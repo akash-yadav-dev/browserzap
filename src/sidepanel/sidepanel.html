@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Browsio</title>
+  <link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <div id="app">
+    <!-- Header -->
+    <header id="header">
+      <div class="header-row">
+        <div class="header-brand">
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+            <rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/>
+            <path d="M1.5 6h13" stroke="currentColor" stroke-width="1.4"/>
+            <circle cx="4" cy="4.25" r="0.75" fill="currentColor"/>
+          </svg>
+          <span class="header-name">Browsio</span>
+        </div>
+        <span id="status-badge" class="badge disconnected">offline</span>
+      </div>
+    </header>
+
+    <!-- Connection Status -->
+    <section id="connection-panel" class="panel">
+      <div id="connection-status" class="connection-status">
+        <div class="status-indicator">
+          <span class="status-dot disconnected"></span>
+        </div>
+        <div class="status-text">
+          <span id="status-message">Waiting for the bridge on port <strong id="port-display">9334</strong></span>
+          <span id="status-hint" class="hint">Start your MCP client to connect</span>
+        </div>
+      </div>
+
+      <!-- Pairing: shown prominently until a token is configured -->
+      <div id="pairing-notice" class="pairing-notice" hidden>
+        <strong>Not paired yet</strong>
+        <p>
+          Run <code>npm run bridge -- --print-token</code> in the Browsio folder,
+          then paste the token below. The bridge only accepts authenticated
+          connections, and it is reachable from this machine only.
+        </p>
+      </div>
+
+      <details class="settings-details">
+        <summary>Settings</summary>
+        <div class="settings-content">
+          <div class="input-group">
+            <label for="token-input">Pairing token</label>
+            <div class="input-row">
+              <input type="password" id="token-input" placeholder="paste token" autocomplete="off" spellcheck="false">
+              <button id="save-token-btn" class="btn btn-small">Save</button>
+            </div>
+            <p class="hint">
+              Stored in this browser profile only. It is never logged and never sent anywhere except the local bridge.
+            </p>
+          </div>
+          <div class="input-group">
+            <label for="port-input">Bridge port</label>
+            <div class="input-row">
+              <input type="number" id="port-input" value="9334" min="1024" max="65535">
+              <button id="save-port-btn" class="btn btn-small">Save</button>
+            </div>
+          </div>
+          <button id="reconnect-btn" class="btn btn-small btn-full">Reconnect</button>
+        </div>
+      </details>
+    </section>
+
+    <!-- Conflict / authorization banners -->
+    <div id="conflict-banner" class="banner banner-error" hidden></div>
+
+    <!-- Sessions (dynamically rendered) -->
+    <div id="sessions-container"></div>
+
+    <!-- Action Log -->
+    <section id="log-panel" class="panel">
+      <div class="log-header">
+        <h2>Activity</h2>
+        <button id="clear-log-btn" class="btn btn-small btn-ghost">Clear</button>
+      </div>
+      <div id="action-log" class="action-log">
+        <div class="log-empty">
+          <span>Waiting for an agent</span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="sidepanel.js"></script>
+</body>
+</html>

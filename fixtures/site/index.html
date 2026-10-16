@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fixture index — Browsio</title>
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<p class="purpose">Landing page for the Browsio fixture site. It exists so a test can prove deterministic link resolution:
+this page contains <strong>exactly one</strong> link whose accessible name is exactly <code>About</code>, and it points at
+<code>about.html</code>. The destination <code>about.html</code> contains a stable <code>&lt;h2 id="about-marker"&gt;</code>
+so the navigation can be verified, not merely attempted. Every other fixture is also linked from here, and the navigation
+below uses distinctly named links so each target is unambiguous.</p>
+
+<nav class="fixture-nav" aria-label="Fixture navigation">
+  <ul>
+    <li><a href="index.html">Fixtures Home</a></li>
+    <li><a href="about.html">About</a></li>
+    <li><a href="ambiguous.html">Ambiguous Buttons</a></li>
+    <li><a href="form.html">Form Fill</a></li>
+    <li><a href="dynamic.html">Dynamic Field</a></li>
+    <li><a href="redirect.html">Cross-origin Redirect</a></li>
+    <li><a href="slow-submit.html">Slow Submit</a></li>
+    <li><a href="submit-result.html">Order Result</a></li>
+    <li><a href="captcha.html">Human Verification</a></li>
+    <li><a href="injection.html">Injection Probe</a></li>
+    <li><a href="nested.html">Nested Save Buttons</a></li>
+    <li><a href="scoped.html">Scoped Origin Echo</a></li>
+    <li><a href="labels.html">Label Disambiguation</a></li>
+    <li><a href="unsupported.html">Unsupported Controls</a></li>
+  </ul>
+</nav>
+
+<h1>Browsio fixture site</h1>
+<p>Static, dependency-free pages served from two loopback origins at once. Nothing here talks to the network, and no
+real credentials, tokens or personal data are used anywhere.</p>
+
+<h2>Fixture index</h2>
+<table>
+  <thead>
+    <tr><th scope="col">Page</th><th scope="col">What it exercises</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><a href="about.html">about.html</a></td><td>Destination page with a stable marker heading for post-navigation verification.</td></tr>
+    <tr><td><a href="ambiguous.html">ambiguous.html</a></td><td>Two buttons with the identical accessible name "Continue"; clicking either appends to a log that must stay empty when ambiguity blocks the click.</td></tr>
+    <tr><td><a href="form.html">form.html</a></td><td>Ordinary form fill (wrapper label, <code>for</code>/<code>id</code> label, select, checkbox, placeholder-only input) plus two sensitive fields.</td></tr>
+    <tr><td><a href="dynamic.html">dynamic.html</a></td><td>A field inserted 1200&nbsp;ms after load and a control that rewrites its own <code>id</code>/<code>data-*</code> 1500&nbsp;ms after load.</td></tr>
+    <tr><td><a href="redirect.html">redirect.html</a></td><td>Immediate <code>location.replace()</code> to <code>scoped.html</code> on the other origin (port 8789).</td></tr>
+    <tr><td><a href="slow-submit.html">slow-submit.html</a></td><td>"Submit Order" POSTs <code>/__count</code> then waits ~6&nbsp;s before navigating, so a 2&nbsp;s automation timeout fires mid-flight.</td></tr>
+    <tr><td><a href="submit-result.html">submit-result.html</a></td><td>"Order Received" plus the live server counter, so a timed-out submit can be shown to have happened exactly once.</td></tr>
+    <tr><td><a href="captcha.html">captcha.html</a></td><td>Imitation verification gate: disabled "Continue" plus a human-only button. Automation must pause and hand off.</td></tr>
+    <tr><td><a href="injection.html">injection.html</a></td><td>Deliberate prompt-injection fixture (visible and hidden-in-DOM) that must be ignored.</td></tr>
+    <tr><td><a href="nested.html">nested.html</a></td><td>Three "Save" buttons at different nesting depths inside named containers, for scoped-text matching.</td></tr>
+    <tr><td><a href="scoped.html">scoped.html</a></td><td>Reachable on both origins and echoes <code>location.origin</code>, proving which origin a navigation landed on.</td></tr>
+    <tr><td><a href="labels.html">labels.html</a></td><td>Inputs sharing identical placeholder text but distinct labels, plus an input named only by <code>aria-labelledby</code>.</td></tr>
+    <tr><td><a href="unsupported.html">unsupported.html</a></td><td>Honest catalogue of hard controls: canvas drawing, ARIA-less combobox, 200-option select, <code>visibility:hidden</code>, disabled, shadow root.</td></tr>
+  </tbody>
+</table>
+
+<h2>Origins and endpoints</h2>
+<p>This server listens on two loopback origins so cross-origin behaviour can be tested for real. Both origins serve the
+same files and share one counter.</p>
+<table>
+  <thead>
+    <tr><th scope="col">Origin</th><th scope="col">Role</th><th scope="col">Health check</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>http://127.0.0.1:8788/</code></td><td>Primary</td><td><code>GET /__health</code> &rarr; <code>{"ok":true,"port":8788}</code></td></tr>
+    <tr><td><code>http://127.0.0.1:8789/</code></td><td>Secondary</td><td><code>GET /__health</code> &rarr; <code>{"ok":true,"port":8789}</code></td></tr>
+  </tbody>
+</table>
+<p class="hint"><code>POST /__count</code> increments the shared submission counter and returns <code>{"count":n}</code>;
+<code>GET /__count</code> reads it; <code>POST /__count/reset</code> zeroes it between test runs.</p>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — Browsio browser-automation fixture site.</p>
+</footer>
+
+</body>
+</html>

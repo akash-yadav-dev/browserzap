@@ -1,0 +1,447 @@
+#!/usr/bin/env node
+
+/**
+ * Browsio — bridge server.
+ *
+ * Multiplexes N agent connections to 1 browser extension. Each agent gets a
+ * session id; the bridge tags messages with the session so the extension can
+ * route actions to the correct tab group and return results to the right agent.
+ *
+ * Derived from Open Browser Control (MIT, Copyright (c) 2026 smankoo) at commit
+ * 4e6c262. Changes from upstream are marked "// BROWSIO:" and are summarised in
+ * docs/PHASE_1_REPORT.md:
+ *
+ *   - the listener binds 127.0.0.1 only and refuses to run otherwise (SEC-01)
+ *   - every connection must authenticate with the per-install secret before it
+ *     may send anything else, and must arrive from loopback (SEC-01, SEC-05)
+ *   - `execute_js` is gone from the action allowlist (SEC-02)
+ *   - inbound frame size, pending-queue size and message rate are capped (SEC-05)
+ *   - the module exports a factory so it can be tested without a fixed socket
+ *
+ * Usage:
+ *   node server.js [--port 9334]
+ *   node server.js --print-token     # print the pairing token and exit
+ */
+
+'use strict';
+
+const net = require('net');
+const { WebSocketServer, WebSocket } = require('ws');
+const crypto = require('crypto');
+
+const { getOrCreateSecret, secretMatches, secretPath } = require('./secret');
+
+// ─── Constants ───────────────────────────────────────────────────────────────
+
+const DEFAULT_PORT = 9334;
+
+// BROWSIO: SEC-01 — loopback only. Never 0.0.0.0.
+const BIND_HOST = '127.0.0.1';
+
+const PROTOCOL_VERSION = 1;
+
+// BROWSIO: SEC-05 — bounds. Oversized frames are rejected by ws before they
+// reach application code.
+const MAX_FRAME_BYTES = 512 * 1024;
+const MAX_PENDING_REQUESTS = 64;
+const PENDING_TIMEOUT_MS = 25_000;
+const HANDSHAKE_TIMEOUT_MS = 5_000;
+const MAX_MESSAGES_PER_SECOND = 50;
+
+// BROWSIO: SEC-02 — `execute_js` is deliberately absent. Arbitrary code
+// execution in the page is not part of this product.
+const VALID_AGENT_ACTIONS = new Set([
+  'screenshot', 'click', 'type', 'keypress', 'scroll', 'navigate', 'wait',
+  'get_dom', 'get_page_info', 'select_option', 'hover',
+  'request_user', 'new_tab', 'new_tab_group', 'close_tab', 'switch_tab', 'list_tabs',
+]);
+
+const VALID_MESSAGE_TYPES = new Set([
+  'action', 'ping', 'pong', 'get_tool_schema', 'tool_schema',
+  'session_start', 'session_end', 'session_update',
+  'result', 'event',
+]);
+
+const CLOSE_UNAUTHORIZED = 4003;
+const CLOSE_PROTOCOL = 4004;
+const CLOSE_CONFLICT = 4002;
+const CLOSE_REPLACED = 4001;
+
+// ─── Message Validation ──────────────────────────────────────────────────────
+
+function isValidMessage(msg) {
+  if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return false;
+  if (!VALID_MESSAGE_TYPES.has(msg.type)) return false;
+  if (msg.type === 'action') {
+    if (typeof msg.id !== 'string' || !msg.id) return false;
+    if (!VALID_AGENT_ACTIONS.has(msg.action)) return false;
+  }
+  if (msg.type === 'session_start' && typeof msg.name !== 'string') return false;
+  return true;
+}
+
+function isLoopbackAddress(address) {
+  if (!address) return false;
+  if (address === '::1' || address === '::ffff:127.0.0.1') return true;
+  const bare = address.startsWith('::ffff:') ? address.slice(7) : address;
+  return net.isIPv4(bare) ? bare.startsWith('127.') : false;
+}
+
+// ─── Server Factory ──────────────────────────────────────────────────────────
+
+/**
+ * Create the bridge server.
+ *
+ * @param {object} [options]
+ * @param {number} [options.port]   Port to bind (default 9334). Use 0 for a random port in tests.
+ * @param {string} [options.host]   Bind address (default 127.0.0.1). Changing this is a security
+ *                                  decision, not a convenience.
+ * @param {string} [options.secret] Expected pairing secret. Defaults to the on-disk secret.
+ * @param {(msg: string) => void} [options.log]
+ */
+function createBridgeServer(options = {}) {
+  const port = options.port ?? DEFAULT_PORT;
+  const host = options.host ?? BIND_HOST;
+  const expectedSecret = options.secret ?? getOrCreateSecret();
+  const log = options.log ?? ((msg) => process.stderr.write(`[browsio-bridge] ${msg}\n`));
+
+  const wss = new WebSocketServer({
+    port,
+    host,
+    maxPayload: MAX_FRAME_BYTES,
+    verifyClient: ({ req }) => isLoopbackAddress(req.socket.remoteAddress),
+  });
+
+  // ─── State ─────────────────────────────────────────────────────────────────
+
+  /** @type {WebSocket | null} */
+  let extensionSocket = null;
+  let extensionInstanceId = null;
+  let extensionBrowser = null;
+
+  /** @type {Map<string, { ws: WebSocket, name: string }>} */
+  const agentSessions = new Map();
+  /** @type {Map<WebSocket, string>} */
+  const socketToSession = new Map();
+  /** @type {Array<{ msg: object, agentWs: WebSocket, deadline: number }>} */
+  const pendingForExtension = [];
+
+  function flushPendingToExtension() {
+    while (pendingForExtension.length) {
+      const { msg } = pendingForExtension.shift();
+      sendToExtension(msg);
+    }
+  }
+
+  function reapExpiredPending() {
+    if (!pendingForExtension.length) return;
+    const now = Date.now();
+    for (let i = pendingForExtension.length - 1; i >= 0; i--) {
+      const p = pendingForExtension[i];
+      if (p.deadline > now) continue;
+      pendingForExtension.splice(i, 1);
+      if (p.agentWs.readyState === WebSocket.OPEN && p.msg.id) {
+        p.agentWs.send(JSON.stringify({
+          type: 'result',
+          id: p.msg.id,
+          session: p.msg.session,
+          success: false,
+          error: 'BRIDGE_DISCONNECTED: the browser extension did not reconnect in time. The browser may be closed, or the extension disabled.',
+        }));
+      }
+    }
+  }
+
+  const reaper = setInterval(reapExpiredPending, 1000);
+  if (typeof reaper.unref === 'function') reaper.unref();
+
+  // ─── Connections ───────────────────────────────────────────────────────────
+
+  wss.on('connection', (ws, req) => {
+    const remote = req?.socket?.remoteAddress ?? '';
+
+    // Defence in depth: verifyClient already rejects non-loopback, but the
+    // control channel never relies on a single check.
+    if (!isLoopbackAddress(remote)) {
+      log(`Rejected non-loopback connection from ${remote}`);
+      ws.close(CLOSE_UNAUTHORIZED, 'loopback-only');
+      return;
+    }
+
+    let identified = false;
+    let role = null;
+    let rateWindowStart = Date.now();
+    let rateCount = 0;
+
+    const handshakeTimer = setTimeout(() => {
+      if (!identified) {
+        log('Closing connection: no handshake within timeout');
+        ws.close(CLOSE_UNAUTHORIZED, 'handshake-timeout');
+      }
+    }, HANDSHAKE_TIMEOUT_MS);
+
+    ws.on('message', (data) => {
+      const now = Date.now();
+      if (now - rateWindowStart >= 1000) {
+        rateWindowStart = now;
+        rateCount = 0;
+      }
+      if (++rateCount > MAX_MESSAGES_PER_SECOND) {
+        log('Closing connection: rate limit exceeded');
+        ws.close(CLOSE_PROTOCOL, 'rate-limit');
+        return;
+      }
+
+      let msg;
+      try {
+        msg = JSON.parse(data.toString());
+      } catch {
+        return;
+      }
+
+      // ── Handshake ──
+      if (!identified) {
+        if (!msg || msg.type !== 'hello') {
+          log('Closing connection: first frame was not a hello');
+          ws.close(CLOSE_UNAUTHORIZED, 'handshake-required');
+          return;
+        }
+        if (!secretMatches(msg.token, expectedSecret)) {
+          log('Closing connection: bad pairing token');
+          ws.close(CLOSE_UNAUTHORIZED, 'unauthorized');
+          return;
+        }
+        clearTimeout(handshakeTimer);
+        identified = true;
+        role = msg.role;
+
+        if (role === 'extension') {
+          acceptExtension(ws, msg);
+        } else if (role === 'agent') {
+          acceptAgent(ws, msg);
+        } else {
+          ws.close(CLOSE_PROTOCOL, 'unknown-role');
+        }
+        return;
+      }
+
+      if (!isValidMessage(msg)) {
+        log(`Rejected invalid message: type=${msg?.type}, action=${msg?.action}`);
+        return;
+      }
+
+      // ── Route ──
+      if (ws === extensionSocket) {
+        const targetSession = msg.session;
+        if (targetSession && agentSessions.has(targetSession)) {
+          const agent = agentSessions.get(targetSession);
+          if (agent.ws.readyState === WebSocket.OPEN) {
+            agent.ws.send(data.toString());
+          }
+        }
+        return;
+      }
+
+      const sessionId = socketToSession.get(ws);
+      if (!sessionId) return;
+
+      if (msg.type === 'session_update') {
+        const session = agentSessions.get(sessionId);
+        if (session) {
+          session.name = typeof msg.name === 'string' ? msg.name : session.name;
+          log(`Agent "${session.name}" renamed (session: ${sessionId})`);
+        }
+      }
+      msg.session = sessionId;
+
+      if (!extensionSocket || extensionSocket.readyState !== WebSocket.OPEN) {
+        if ((msg.type === 'action' || msg.type === 'get_tool_schema') && typeof msg.id === 'string') {
+          if (pendingForExtension.length >= MAX_PENDING_REQUESTS) {
+            safeSend(ws, {
+              type: 'result',
+              id: msg.id,
+              session: sessionId,
+              success: false,
+              error: 'BRIDGE_BUSY: too many requests are already queued waiting for the browser extension.',
+            });
+            return;
+          }
+          pendingForExtension.push({ msg, agentWs: ws, deadline: Date.now() + PENDING_TIMEOUT_MS });
+          return;
+        }
+      }
+
+      sendToExtension(msg);
+    });
+
+    ws.on('close', () => {
+      clearTimeout(handshakeTimer);
+      if (ws === extensionSocket) {
+        log('Browser extension disconnected');
+        extensionSocket = null;
+        extensionInstanceId = null;
+        extensionBrowser = null;
+      } else {
+        const sessionId = socketToSession.get(ws);
+        if (sessionId) {
+          const session = agentSessions.get(sessionId);
+          log(`Agent "${session?.name}" disconnected (session: ${sessionId})`);
+          agentSessions.delete(sessionId);
+          socketToSession.delete(ws);
+          sendToExtension({ type: 'session_end', session: sessionId });
+        }
+      }
+    });
+
+    ws.on('error', () => {});
+  });
+
+  function acceptExtension(ws, hello) {
+    const incomingId = typeof hello.instanceId === 'string' ? hello.instanceId : null;
+    const incomingBrowser = typeof hello.browser === 'string' ? hello.browser : 'unknown';
+
+    if (extensionSocket && extensionSocket.readyState === WebSocket.OPEN) {
+      const bothIdentified = Boolean(incomingId && extensionInstanceId);
+      const differentInstalls = bothIdentified && incomingId !== extensionInstanceId;
+
+      if (differentInstalls) {
+        // Two different installs want the slot. Fails closed — no silent eviction.
+        const detail =
+          `${extensionBrowser === 'chrome' ? 'Chrome' : extensionBrowser === 'firefox' ? 'Firefox' : 'Another browser'} ` +
+          `is already connected to this bridge. Only one browser can attach at a time.`;
+        log(`Rejecting extension connection — bridge held by ${extensionBrowser || 'unknown'}`);
+        safeSend(ws, { type: 'event', event: 'rejected', data: { reason: detail } });
+        ws.close(CLOSE_CONFLICT, `extension-already-attached-${extensionBrowser || 'unknown'}`);
+        return false;
+      }
+
+      log('Browser extension reconnected (replacing old connection)');
+      extensionSocket.close(CLOSE_REPLACED, 'Replaced by new extension connection');
+    }
+
+    extensionSocket = ws;
+    extensionInstanceId = incomingId;
+    extensionBrowser = incomingBrowser;
+    log(`Browser extension connected (${incomingBrowser}, ${incomingId ? incomingId.slice(0, 8) : 'no-id'})`);
+
+    safeSend(ws, {
+      type: 'event',
+      event: 'connected',
+      data: { protocolVersion: PROTOCOL_VERSION },
+    });
+
+    for (const [sessionId, session] of agentSessions) {
+      sendToExtension({ type: 'session_start', session: sessionId, name: session.name });
+    }
+
+    flushPendingToExtension();
+    return true;
+  }
+
+  function acceptAgent(ws, hello) {
+    const requested = typeof hello.session === 'string' && hello.session ? hello.session : null;
+    const sessionId = requested ?? crypto.randomUUID().slice(0, 8);
+    const name = typeof hello.name === 'string' && hello.name ? hello.name : 'Agent';
+
+    agentSessions.set(sessionId, { ws, name });
+    socketToSession.set(ws, sessionId);
+    log(`Agent "${name}" connected (session: ${sessionId})`);
+
+    sendToExtension({ type: 'session_start', session: sessionId, name });
+    safeSend(ws, { type: 'session_started', session: sessionId, name });
+  }
+
+  function sendToExtension(msg) {
+    if (extensionSocket && extensionSocket.readyState === WebSocket.OPEN) {
+      extensionSocket.send(JSON.stringify(msg));
+    }
+  }
+
+  function safeSend(ws, obj) {
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+  }
+
+  // ─── Lifecycle ─────────────────────────────────────────────────────────────
+
+  // Resolves once the listener is bound (or fails), so callers/tests do not race.
+  const ready = new Promise((resolve, reject) => {
+    wss.once('listening', () => {
+      const addr = wss.address();
+      const boundAddress = typeof addr === 'object' && addr ? addr.address : String(addr);
+
+      // BROWSIO: SEC-01 — fail closed. If we are somehow not on loopback, stop.
+      if (!isLoopbackAddress(boundAddress)) {
+        log(`FATAL: bridge bound to ${boundAddress}, which is not loopback. Refusing to run.`);
+        try { wss.close(); } catch { /* already closing */ }
+        reject(new Error(`Bridge refused to start: bound to non-loopback address ${boundAddress}`));
+        return;
+      }
+
+      log(`Bridge listening on ws://${boundAddress}:${addr.port} (loopback only, authenticated)`);
+      resolve({ address: boundAddress, port: addr.port });
+    });
+
+    wss.once('error', (err) => {
+      if (err.code === 'EADDRINUSE') {
+        log(`Port ${port} already in use. Another bridge is running — that's fine.`);
+        log('MCP servers should connect to the existing bridge as clients.');
+      } else {
+        log(`Server error: ${err.message}`);
+      }
+      reject(err);
+    });
+  });
+
+  // Avoid unhandled rejections when nothing awaits `ready`.
+  ready.catch(() => {});
+
+  async function close() {
+    clearInterval(reaper);
+    for (const client of wss.clients) {
+      try { client.close(1001, 'server-shutdown'); } catch { /* best effort */ }
+    }
+    await new Promise((resolve) => wss.close(resolve));
+  }
+
+  return { wss, ready, close, port, host };
+}
+
+// ─── CLI ─────────────────────────────────────────────────────────────────────
+
+if (require.main === module) {
+  const args = process.argv.slice(2);
+
+  if (args.includes('--print-token')) {
+    // Explicit, user-initiated print for the pairing flow. Never automatic and
+    // never written to a log file.
+    process.stdout.write(`${getOrCreateSecret()}\n`);
+    process.stdout.write('Paste this into the Browsio extension side panel to pair it.\n');
+    process.stderr.write(`[browsio-bridge] token file: ${secretPath()}\n`);
+    process.exit(0);
+  }
+
+  const portIdx = args.indexOf('--port');
+  const port = portIdx !== -1 && args[portIdx + 1] ? parseInt(args[portIdx + 1], 10) : DEFAULT_PORT;
+
+  const server = createBridgeServer({ port });
+
+  const shutdown = async () => {
+    await server.close();
+    process.exit(0);
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+}
+
+module.exports = {
+  createBridgeServer,
+  isLoopbackAddress,
+  isValidMessage,
+  VALID_AGENT_ACTIONS,
+  VALID_MESSAGE_TYPES,
+  PROTOCOL_VERSION,
+  BIND_HOST,
+  DEFAULT_PORT,
+  MAX_FRAME_BYTES,
+  MAX_PENDING_REQUESTS,
+};

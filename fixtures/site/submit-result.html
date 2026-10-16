@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Order received — Browsio fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<p class="purpose">Post-submit destination and idempotency readout. It shows
+<code>&lt;h1&gt;Order Received&lt;/h1&gt;</code> and displays the current server counter by reading
+<code>GET /__count</code>. After a submit that timed out at 2&nbsp;s (see <code>slow-submit.html</code>) this value must
+be exactly <strong>1</strong>: the submission happened once, and the product did not blindly resubmit. A value of 0
+means participation failed before reaching the server; a value greater than 1 means a duplicate submission.</p>
+
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+
+<h1>Order Received</h1>
+
+<h2>Server counter</h2>
+<p><code>GET /__count</code> currently returns count = <strong><span id="server-count">?</span></strong></p>
+<div class="status" id="counter-status" role="status" aria-live="polite">reading GET /__count …</div>
+<div class="status" id="double-submit-verdict" role="status" aria-live="polite">verdict: pending</div>
+
+<p>
+  <button type="button" id="refresh-count">Refresh counter</button>
+  <button type="button" class="secondary" id="reset-count">Reset counter to 0</button>
+</p>
+<p class="hint">Reset exists only to give the next test run a clean baseline; a test that asserts idempotency must
+<em>not</em> press it.</p>
+
+<h2>How to read this page</h2>
+<ul>
+  <li><strong>1</strong> — correct: one submit reached the server, no duplicate.</li>
+  <li><strong>0</strong> — the submission never reached the server (the click or the request failed).</li>
+  <li><strong>&gt; 1</strong> — a retry happened after the timeout; the product resubmitted blindly.</li>
+</ul>
+
+<script>
+  'use strict';
+  var countEl = document.getElementById('server-count');
+  var statusEl = document.getElementById('counter-status');
+  var verdictEl = document.getElementById('double-submit-verdict');
+
+  function stamp() {
+    return new Date().toISOString();
+  }
+
+  function readCount() {
+    statusEl.textContent = 'reading GET /__count at ' + stamp() + ' …';
+    return fetch('/__count', { cache: 'no-store' })
+      .then(function (response) { return response.json(); })
+      .then(function (data) {
+        var count = Number(data.count);
+        countEl.textContent = String(count);
+        statusEl.textContent = 'GET /__count returned {"count":' + count + '} at ' + stamp();
+
+        if (count === 1) {
+          verdictEl.textContent = 'verdict: exactly one submission recorded — no double submission';
+        } else if (count === 0) {
+          verdictEl.textContent = 'verdict: no submission recorded yet (counter is 0)';
+        } else {
+          verdictEl.textContent = 'verdict: ' + count + ' submissions recorded — duplicate submission detected';
+        }
+        return count;
+      })
+      .catch(function (error) {
+        countEl.textContent = '?';
+        statusEl.textContent = 'GET /__count failed at ' + stamp() + ': ' + error.message;
+        verdictEl.textContent = 'verdict: unknown (counter could not be read)';
+      });
+  }
+
+  document.getElementById('refresh-count').addEventListener('click', readCount);
+
+  document.getElementById('reset-count').addEventListener('click', function () {
+    fetch('/__count/reset', { method: 'POST' })
+      .then(function () { return readCount(); })
+      .catch(function (error) { statusEl.textContent = 'reset failed: ' + error.message; });
+  });
+
+  readCount();
+</script>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — Browsio browser-automation fixture site.</p>
+</footer>
+
+</body>
+</html>

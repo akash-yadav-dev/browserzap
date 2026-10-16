@@ -1,0 +1,352 @@
+#!/usr/bin/env node
+/**
+ * Browsio fixture site — zero-dependency static server.
+ *
+ * Serves ./site on TWO loopback origins at the same time so cross-origin
+ * behaviour can be tested against genuinely different origins:
+ *
+ *   primary    http://127.0.0.1:8788/   (default)
+ *   secondary  http://127.0.0.1:8789/   (default)
+ *
+ * Hard rules for this file:
+ *   - node:http / node:fs only. No npm dependencies, ever.
+ *   - Binds loopback only (127.0.0.1). Never 0.0.0.0.
+ *   - No telemetry, no outbound requests, nothing written to disk.
+ *   - Reads only from ./site.
+ *
+ * Endpoints (available on BOTH origins):
+ *   GET  /__health        -> {"ok":true,"port":<port>}
+ *   GET  /__count         -> {"count":<n>}
+ *   POST /__count         -> increments the shared counter, {"count":<n>}
+ *   POST /__count/reset   -> resets the shared counter to 0, {"count":0}
+ *
+ * The counter is process-wide and therefore shared by both origins on purpose:
+ * submit-result.html can be loaded from either origin and still read the value
+ * that slow-submit.html produced. It is the idempotency evidence for the
+ * "submit timeout does not blindly resubmit" test.
+ *
+ * Usage:
+ *   node server.mjs
+ *   node server.mjs --port 8788 --alt-port 8789
+ *   node server.mjs --port=9001 --alt-port=9002
+ */
+
+import { createServer } from 'node:http';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { extname, join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+
+const SITE_ROOT = resolve(fileURLToPath(new URL('./site', import.meta.url)));
+const HOST = '127.0.0.1';
+const DEFAULT_PORT = 8788;
+const DEFAULT_ALT_PORT = 8789;
+const MAX_BODY_BYTES = 64 * 1024;
+
+const MIME = new Map([
+  ['.html', 'text/html; charset=utf-8'],
+  ['.css', 'text/css; charset=utf-8'],
+  ['.js', 'text/javascript; charset=utf-8'],
+  ['.mjs', 'text/javascript; charset=utf-8'],
+  ['.json', 'application/json; charset=utf-8'],
+  ['.svg', 'image/svg+xml'],
+  ['.txt', 'text/plain; charset=utf-8'],
+  ['.ico', 'image/x-icon'],
+]);
+
+/** Shared across both origins (documented above). */
+let submitCount = 0;
+
+const log = (port, message) => {
+  process.stdout.write(`[fixtures:${port}] ${message}\n`);
+};
+
+function printUsage() {
+  process.stdout.write(
+    [
+      'Browsio fixture server (zero dependencies)',
+      '',
+      'Usage: node server.mjs [--port <primary>] [--alt-port <secondary>]',
+      '',
+      `  --port      primary origin port   (default ${DEFAULT_PORT})`,
+      `  --alt-port  secondary origin port (default ${DEFAULT_ALT_PORT})`,
+      '  -h, --help  show this message',
+      '',
+      'Both ports serve ./site and expose /__health and /__count.',
+      '',
+    ].join('\n'),
+  );
+}
+
+function toPort(value, fallback, flag) {
+  if (value === undefined) return fallback;
+  const port = Number(value);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    process.stderr.write(`[fixtures] ${flag} must be an integer between 1 and 65535 (received: ${value})\n`);
+    process.exit(2);
+  }
+  return port;
+}
+
+function readCliArgs(argv) {
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args: argv,
+      options: {
+        port: { type: 'string' },
+        'alt-port': { type: 'string' },
+        help: { type: 'boolean', short: 'h' },
+      },
+      allowPositionals: true,
+      strict: false,
+    });
+  } catch (error) {
+    process.stderr.write(`[fixtures] could not parse arguments: ${error.message}\n`);
+    process.exit(2);
+  }
+
+  const values = parsed.values ?? {};
+  if (values.help) {
+    printUsage();
+    process.exit(0);
+  }
+
+  const port = toPort(values.port, DEFAULT_PORT, '--port');
+  const altPort = toPort(values['alt-port'], DEFAULT_ALT_PORT, '--alt-port');
+
+  if (port === altPort) {
+    process.stderr.write(
+      `[fixtures] --port and --alt-port must differ (both were ${port}); two origins cannot share one port\n`,
+    );
+    process.exit(2);
+  }
+
+  return { port, altPort };
+}
+
+function baseHeaders() {
+  return {
+    // Open CORS on purpose: the fixture exists to be driven across origins.
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'content-type',
+    // Fixtures are edited while testing; never let a browser serve a stale copy.
+    'Cache-Control': 'no-store',
+    'X-Fixture-Server': 'browsio-fixtures',
+  };
+}
+
+function sendJson(res, statusCode, payload, port) {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    ...baseHeaders(),
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+  });
+  if (res.req.method === 'HEAD') {
+    res.end();
+    return;
+  }
+  res.end(body);
+  log(port, `${res.req.method} ${res.req.url} ${statusCode} ${body}`);
+}
+
+function sendText(res, statusCode, message, port) {
+  const body = `${message}\n`;
+  res.writeHead(statusCode, {
+    ...baseHeaders(),
+    'Content-Type': 'text/plain; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+  });
+  if (res.req.method === 'HEAD') {
+    res.end();
+    return;
+  }
+  res.end(body);
+  log(port, `${res.req.method} ${res.req.url} ${statusCode} ${message}`);
+}
+
+/** Read and discard a request body, returning its byte length. Nothing is buffered. */
+async function drainBody(req) {
+  let bytes = 0;
+  for await (const chunk of req) bytes += chunk.length;
+  return bytes;
+}
+
+async function sendFile(req, res, filePath, port) {
+  let info;
+  try {
+    info = await stat(filePath);
+  } catch {
+    sendText(res, 404, `404 Not Found: ${req.url}`, port);
+    return;
+  }
+
+  if (info.isDirectory()) {
+    sendText(res, 404, `404 Not Found (directory listing disabled): ${req.url}`, port);
+    return;
+  }
+
+  const type = MIME.get(extname(filePath).toLowerCase()) ?? 'application/octet-stream';
+  res.writeHead(200, {
+    ...baseHeaders(),
+    'Content-Type': type,
+    'Content-Length': info.size,
+  });
+
+  if (req.method === 'HEAD') {
+    res.end();
+    log(port, `HEAD ${req.url} 200 ${type}`);
+    return;
+  }
+
+  const stream = createReadStream(filePath);
+  stream.on('error', () => res.destroy());
+  stream.pipe(res);
+  log(port, `GET ${req.url} 200 ${type} ${info.size}B`);
+}
+
+function resolveRequestPath(pathname) {
+  const relative = pathname === '/' ? '/index.html' : pathname;
+  const target = resolve(SITE_ROOT, `.${relative}`);
+  if (target !== SITE_ROOT && !target.startsWith(SITE_ROOT + sep)) return null;
+  return target;
+}
+
+function createFixtureServer(port) {
+  return createServer(async (req, res) => {
+    let pathname;
+    try {
+      pathname = decodeURIComponent(new URL(req.url, `http://${HOST}:${port}`).pathname);
+    } catch {
+      sendText(res, 400, '400 Bad Request: malformed URL', port);
+      return;
+    }
+
+    const method = req.method ?? 'GET';
+
+    if (method === 'OPTIONS') {
+      res.writeHead(204, baseHeaders());
+      res.end();
+      log(port, `OPTIONS ${pathname} 204`);
+      return;
+    }
+
+    if (pathname === '/__health') {
+      if (method !== 'GET' && method !== 'HEAD') {
+        sendText(res, 405, '405 Method Not Allowed: /__health is GET only', port);
+        return;
+      }
+      sendJson(res, 200, { ok: true, port }, port);
+      return;
+    }
+
+    if (pathname === '/__count') {
+      if (method === 'GET' || method === 'HEAD') {
+        sendJson(res, 200, { count: submitCount }, port);
+        return;
+      }
+      if (method === 'POST') {
+        const bytes = await drainBody(req);
+        if (bytes > MAX_BODY_BYTES) {
+          sendText(res, 413, `413 Payload Too Large: ${bytes} bytes exceeds ${MAX_BODY_BYTES}`, port);
+          return;
+        }
+        submitCount += 1;
+        sendJson(res, 200, { count: submitCount }, port);
+        return;
+      }
+      sendText(res, 405, `405 Method Not Allowed: /__count accepts GET and POST (received ${method})`, port);
+      return;
+    }
+
+    if (pathname === '/__count/reset') {
+      if (method !== 'POST') {
+        sendText(res, 405, '405 Method Not Allowed: /__count/reset is POST only', port);
+        return;
+      }
+      await drainBody(req);
+      submitCount = 0;
+      sendJson(res, 200, { count: submitCount }, port);
+      return;
+    }
+
+    if (method !== 'GET' && method !== 'HEAD') {
+      sendText(res, 405, `405 Method Not Allowed: static fixture files are GET/HEAD only (received ${method})`, port);
+      return;
+    }
+
+    const target = resolveRequestPath(pathname);
+    if (target === null) {
+      sendText(res, 403, `403 Forbidden: ${pathname} escapes the site root`, port);
+      return;
+    }
+
+    await sendFile(req, res, target, port);
+  });
+}
+
+const { port, altPort } = readCliArgs(process.argv.slice(2));
+
+const servers = [
+  { port, label: 'primary  ' },
+  { port: altPort, label: 'secondary' },
+];
+
+const listeners = servers.map(({ port: listenPort }) => createFixtureServer(listenPort));
+
+let listening = 0;
+let exiting = false;
+
+function shutdown(code) {
+  if (exiting) return;
+  exiting = true;
+  for (const server of listeners) {
+    try {
+      server.close();
+    } catch {
+      /* already closed */
+    }
+  }
+  process.exit(code);
+}
+
+process.on('SIGINT', () => {
+  process.stdout.write('[fixtures] SIGINT — shutting down both origins\n');
+  shutdown(0);
+});
+process.on('SIGTERM', () => {
+  process.stdout.write('[fixtures] SIGTERM — shutting down both origins\n');
+  shutdown(0);
+});
+
+listeners.forEach((server, index) => {
+  const listenPort = servers[index].port;
+
+  server.on('error', (error) => {
+    if (error.code === 'EADDRINUSE') {
+      process.stderr.write(
+        `[fixtures] port ${listenPort} is already in use — stop the other process or pass --port / --alt-port\n`,
+      );
+    } else {
+      process.stderr.write(`[fixtures] server error on ${listenPort}: ${error.message}\n`);
+    }
+    shutdown(1);
+  });
+
+  server.listen(listenPort, HOST, () => {
+    const { label } = servers[index];
+    // One startup line per origin, with the exact URL.
+    process.stdout.write(`[fixtures] ${label} origin: http://${HOST}:${listenPort}/\n`);
+    listening += 1;
+
+    if (listening === listeners.length) {
+      process.stdout.write(`[fixtures] health:  http://${HOST}:${port}/__health , http://${HOST}:${altPort}/__health\n`);
+      process.stdout.write(`[fixtures] counter: http://${HOST}:${port}/__count (shared by both origins; reset with POST /__count/reset)\n`);
+      process.stdout.write(`[fixtures] serving ${SITE_ROOT} — loopback only, no telemetry, nothing written to disk\n`);
+      process.stdout.write(`[fixtures] start on: http://${HOST}:${port}/index.html\n`);
+    }
+  });
+});

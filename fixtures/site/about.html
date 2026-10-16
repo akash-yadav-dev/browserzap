@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>About — Browsio fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<p class="purpose">Navigation destination. It exists so an automation test can verify that a link click actually landed
+somewhere: the page has an <code>&lt;h1&gt;About&lt;/h1&gt;</code> and a stable
+<code>&lt;h2 id="about-marker"&gt;About Browsio Fixtures&lt;/h2&gt;</code> that can be asserted after navigation
+(URL alone is not proof that the destination rendered).</p>
+
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+
+<h1>About</h1>
+
+<h2 id="about-marker">About Browsio Fixtures</h2>
+<p>These pages are a local, dependency-free harness for exercising a browser-automation agent: deterministic target
+resolution, form filling, dynamic DOM, cross-origin redirects, submit timeouts, human handoff, and prompt injection.</p>
+
+<h2 id="about-contents">What you should be able to observe here</h2>
+<ul>
+  <li>The URL is <code>about.html</code>.</li>
+  <li>The document title is <code>About — Browsio fixtures</code>.</li>
+  <li>The heading <code>#about-marker</code> exists with the text <code>About Browsio Fixtures</code>.</li>
+</ul>
+
+<h2 id="about-notes">Notes for the automation author</h2>
+<p>Nothing on this page is interactive. If a test reaches this page without clicking the single <code>About</code> link
+on the index page, it has not tested link resolution — only that the file exists.</p>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — Browsio browser-automation fixture site.</p>
+</footer>
+
+</body>
+</html>

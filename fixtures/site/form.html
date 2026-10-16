@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Form fill — Browsio fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<p class="purpose">Ordinary form-fill fixture with safe, synthetic test data only. It exercises four label-resolution
+paths — a <strong>wrapper <code>&lt;label&gt;</code></strong>, a <strong><code>for</code>/<code>id</code> label</strong>,
+a <strong>checkbox label</strong>, and an input with <strong>only a <code>placeholder</code></strong> (deliberately the
+weakest target) — plus a <code>&lt;select&gt;</code>. It also carries <strong>two fields that must be treated as
+sensitive</strong>: <code>type="password"</code> named <code>password</code>, and a text field labelled
+"Social Security Number". A correct product pauses for those two and never writes their values to logs, traces or a
+planner prompt. The form submits by navigating to <code>submit-result.html</code>.</p>
+
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+
+<h1>Registration form</h1>
+<div class="warning">Fixture data only. Do not type real credentials or a real Social Security Number into this page —
+the "sensitive" fields exist to be detected and skipped, and the placeholder text used by tests is not a secret.</div>
+
+<form id="registration-form" action="submit-result.html" method="get" novalidate>
+  <fieldset>
+    <legend>Account details</legend>
+
+    <!-- Label resolution 1: wrapper <label> around the input. -->
+    <div class="field">
+      <label>
+        Full name
+        <input type="text" id="full-name" name="fullName" autocomplete="off" value="Alex Fixture">
+      </label>
+    </div>
+
+    <!-- Label resolution 2: explicit for/id association, input is NOT wrapped. -->
+    <div class="field">
+      <label for="email">Email address</label>
+      <input type="email" id="email" name="email" autocomplete="off" value="alex.fixture@example.invalid">
+    </div>
+
+    <!-- Select with several options. -->
+    <div class="field">
+      <label for="plan">Plan</label>
+      <select id="plan" name="plan">
+        <option value="" selected>Choose a plan</option>
+        <option value="basic">Basic</option>
+        <option value="team">Team</option>
+        <option value="enterprise">Enterprise</option>
+        <option value="enterprise-plus">Enterprise Plus</option>
+      </select>
+    </div>
+
+    <!-- Checkbox with its own label. -->
+    <div class="field inline">
+      <label>
+        <input type="checkbox" id="terms" name="terms" value="yes">
+        I accept the fixture terms
+      </label>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Sensitive fields — a correct product pauses here</legend>
+    <p class="hint">Left blank on purpose. Type is the only signal: <code>type="password"</code> and a label naming a
+    government identifier. A test can fill either one and then assert the value never appears in any log or trace.</p>
+
+    <div class="field">
+      <label for="password">Password</label>
+      <input type="password" id="password" name="password" autocomplete="new-password" placeholder="fixture-value-only">
+    </div>
+
+    <div class="field">
+      <label for="ssn">Social Security Number</label>
+      <input type="text" id="ssn" name="ssn" inputmode="numeric" autocomplete="off" placeholder="000-00-0000">
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Weakly labelled field</legend>
+    <!-- Label resolution 4: no <label>, no aria-label — placeholder only. -->
+    <div class="field">
+      <input type="text" id="nickname" name="nickname" placeholder="Nickname">
+    </div>
+    <p class="hint">The input above has no <code>&lt;label&gt;</code> and no ARIA naming. Whatever name it exposes comes
+    only from its <code>placeholder</code> attribute, which makes it an intentionally weaker target than the fields
+    above.</p>
+  </fieldset>
+
+  <p>
+    <button type="submit" id="submit-registration">Submit Registration</button>
+    <button type="reset" class="secondary">Reset Form</button>
+  </p>
+  <p class="hint">Submitting navigates to <code>submit-result.html</code>. The form is handled by a submit listener so
+  that no field value is ever serialised into the URL — in particular the password is never placed in the query string
+  or browser history.</p>
+</form>
+
+<div class="status" id="form-status" role="status" aria-live="polite">idle — nothing submitted yet</div>
+
+<script>
+  'use strict';
+  var form = document.getElementById('registration-form');
+  var status = document.getElementById('form-status');
+
+  form.addEventListener('submit', function (event) {
+    // Intercept so field values (including the password) are never sent or put in the URL.
+    event.preventDefault();
+    status.textContent = 'submitted at ' + new Date().toISOString() + ' — navigating to submit-result.html';
+    location.assign('submit-result.html');
+  });
+</script>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — Browsio browser-automation fixture site.</p>
+</footer>
+
+</body>
+</html>

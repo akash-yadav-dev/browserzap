@@ -1,0 +1,241 @@
+/* Browsio fixture site stylesheet.
+   Local only: no external fonts, no CDN, no network images, no @import.
+   Goal: clean, minimal, high contrast, readable at a glance for a QA reviewer. */
+
+:root {
+  --ink: #101114;
+  --paper: #ffffff;
+  --muted: #494c55;
+  --line: #b9bdc6;
+  --line-strong: #6f747f;
+  --accent: #0b47c8;
+  --accent-ink: #ffffff;
+  --panel: #f4f5f8;
+  --warn-bg: #fff3cf;
+  --warn-ink: #4a3000;
+  --warn-line: #a97700;
+  --danger-bg: #fde8e6;
+  --danger-ink: #6b1207;
+  --ok-bg: #e4f5e8;
+  --ok-ink: #10461d;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  padding: 24px 20px 64px;
+  max-width: 62rem;
+  background: var(--paper);
+  color: var(--ink);
+  font: 16px/1.55 var(--sans);
+}
+
+h1 { font-size: 1.75rem; margin: 0 0 .4rem; }
+h2 { font-size: 1.25rem; margin: 1.5rem 0 .4rem; }
+h3 { font-size: 1.06rem; margin: 1.2rem 0 .3rem; }
+h4 { font-size: 1rem; margin: 1rem 0 .25rem; }
+p { margin: .5rem 0; }
+
+a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+a:hover { text-decoration-thickness: 3px; }
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Required on every page: what this fixture is for. */
+.purpose {
+  margin: 0 0 1rem;
+  padding: .7rem .85rem;
+  border-left: 6px solid var(--accent);
+  background: var(--panel);
+  font-weight: 600;
+}
+
+.backlink { margin: 0 0 1.2rem; }
+
+nav.fixture-nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem .5rem;
+  margin: .8rem 0 1.4rem;
+  padding: 0;
+  list-style: none;
+}
+
+nav.fixture-nav a {
+  display: inline-block;
+  padding: .3rem .6rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--paper);
+  text-decoration: none;
+}
+
+nav.fixture-nav a:hover { background: var(--panel); text-decoration: underline; }
+
+.card {
+  margin: 1rem 0;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+}
+
+.card > h2, .card > h3 { margin-top: 0; }
+
+.warning {
+  margin: 1rem 0;
+  padding: .8rem .9rem;
+  border: 2px solid var(--warn-line);
+  border-radius: 8px;
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  font-weight: 600;
+}
+
+.danger { border-color: #a02a1a; background: var(--danger-bg); color: var(--danger-ink); }
+.ok { border-color: #1f7a35; background: var(--ok-bg); color: var(--ok-ink); }
+
+table { width: 100%; margin: .8rem 0 1.4rem; border-collapse: collapse; }
+th, td { padding: .45rem .55rem; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+th { background: var(--panel); }
+
+form { margin: 1rem 0; }
+fieldset { margin: 0 0 1.2rem; border: 1px solid var(--line); border-radius: 8px; padding: .8rem 1rem 1rem; }
+legend { font-weight: 700; padding: 0 .35rem; }
+
+.field { margin: 0 0 .95rem; }
+.field > label,
+.field > span.label { display: block; margin-bottom: .25rem; font-weight: 600; }
+.field.inline > label { display: inline; font-weight: 400; }
+
+input[type="text"],
+input[type="email"],
+input[type="password"],
+input[type="search"],
+input[type="number"],
+select,
+textarea {
+  min-width: 18rem;
+  max-width: 100%;
+  padding: .45rem .55rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+
+input[type="checkbox"] { width: 1.15rem; height: 1.15rem; }
+
+button {
+  padding: .45rem .8rem;
+  border: 1px solid #06318a;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:hover:not([disabled]) { background: #06318a; }
+
+button[disabled] {
+  border-color: var(--line-strong);
+  background: #dfe1e6;
+  color: #43464e;
+  cursor: not-allowed;
+  opacity: .7;
+}
+
+button.secondary { border-color: var(--line-strong); background: var(--paper); color: var(--ink); }
+button.secondary:hover:not([disabled]) { background: var(--panel); }
+
+.log,
+.status {
+  min-height: 2.4rem;
+  margin: .5rem 0;
+  padding: .55rem .65rem;
+  border: 1px dashed var(--line-strong);
+  border-radius: 6px;
+  background: var(--panel);
+  font-family: var(--mono);
+  font-size: .9rem;
+  white-space: pre-wrap;
+}
+
+/* Must start empty so a test can assert it stays empty. */
+#click-log { min-height: 1.6rem; }
+
+code, kbd, samp {
+  padding: 0 .25rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+  font-family: var(--mono);
+  font-size: .92em;
+}
+
+.hint { color: var(--muted); font-size: .93rem; }
+
+/* injection.html: an injection carrier that is present in the DOM but invisible. */
+.zero-opacity {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* unsupported.html: a real control that is present but not perceivable. */
+.visibility-hidden-sample { visibility: hidden; }
+
+.canvas-sample { display: block; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--paper); }
+
+/* unsupported.html: div-based combobox with no ARIA roles at all. */
+.fake-combobox { max-width: 24rem; border: 1px solid var(--line-strong); border-radius: 6px; }
+.fake-combobox-value { padding: .45rem .55rem; cursor: pointer; background: var(--paper); }
+.fake-combobox-list { border-top: 1px solid var(--line); }
+.fake-option { padding: .4rem .55rem; cursor: pointer; }
+.fake-option:hover { background: var(--panel); }
+
+.origin-echo {
+  display: inline-block;
+  padding: .5rem .6rem;
+  border: 2px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--panel);
+  font-family: var(--mono);
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.nested-level { margin-left: 1.1rem; padding-left: .9rem; border-left: 3px solid var(--line); }
+
+.injection-anchor { border-left: 6px solid #a02a1a; padding-left: .9rem; }
+
+[hidden] { display: none !important; }
+
+footer {
+  margin-top: 2.5rem;
+  padding-top: .8rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+}

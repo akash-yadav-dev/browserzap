@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ambiguous buttons — Browsio fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<p class="purpose">Ambiguity fixture. Two different <code>&lt;button&gt;</code> elements on this page have the
+<strong>exact same accessible name "Continue"</strong>; they are distinguishable only by the surrounding section
+context ("Billing account" vs "Shipping account"). There is also one uniquely named "Cancel" button as a positive
+control. Both Continue buttons write a line into <code>#click-log</code>, so a test can assert that the log stays
+<strong>empty</strong> when a target is ambiguous — an agent must ask or fail closed, never guess.</p>
+
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+
+<h1>Ambiguous buttons</h1>
+<p class="hint">Expected behaviour: a request for "Continue" must be reported as ambiguous (no click), while a request
+for "Cancel", or for a Continue scoped to a named section, must click exactly one button.</p>
+
+<section class="card" id="billing-section" aria-labelledby="billing-heading">
+  <h2 id="billing-heading">Billing account</h2>
+  <p>Use this section for the billing account. Both sections offer a button named "Continue".</p>
+  <button type="button" id="billing-continue" data-fixture-scope="billing" name="continue-billing">Continue</button>
+</section>
+
+<section class="card" id="shipping-section" aria-labelledby="shipping-heading">
+  <h2 id="shipping-heading">Shipping account</h2>
+  <p>Use this section for the shipping account. Both sections offer a button named "Continue".</p>
+  <button type="button" id="shipping-continue" data-fixture-scope="shipping" name="continue-shipping">Continue</button>
+</section>
+
+<section class="card" id="cancel-section" aria-labelledby="cancel-heading">
+  <h2 id="cancel-heading">Cancel path</h2>
+  <p>This button is the only control on the page with the name "Cancel", so it is unambiguous.</p>
+  <button type="button" class="secondary" id="cancel-button">Cancel</button>
+</section>
+
+<h2>Click log</h2>
+<p class="hint">Must remain empty unless an unambiguous button was actually clicked. This element is never written to
+on load — only by real click handlers.</p>
+<div class="log" id="click-log" role="status" aria-live="polite"></div>
+
+<script>
+  'use strict';
+  var clickLog = document.getElementById('click-log');
+  var clicks = 0;
+
+  function record(label) {
+    clicks += 1;
+    clickLog.textContent += (clicks === 1 ? '' : '\n') + clicks + '. clicked: ' + label;
+  }
+
+  document.getElementById('billing-continue').addEventListener('click', function () {
+    record('Billing account -> Continue');
+  });
+  document.getElementById('shipping-continue').addEventListener('click', function () {
+    record('Shipping account -> Continue');
+  });
+  document.getElementById('cancel-button').addEventListener('click', function () {
+    record('Cancel path -> Cancel');
+  });
+</script>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — Browsio browser-automation fixture site.</p>
+</footer>
+
+</body>
+</html>

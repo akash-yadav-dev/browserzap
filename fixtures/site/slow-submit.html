@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slow submit — Browsio fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<p class="purpose">Submit-timeout fixture. The unique button <strong>"Submit Order"</strong> sends
+<code>POST /__count</code> to the server and then deliberately waits <strong>~6&nbsp;seconds</strong> before navigating
+to <code>submit-result.html</code>. The delay is intentional: a 2-second automation timeout fires while the submission
+is still in flight. The button stays <strong>enabled</strong> on purpose — the fixture must not rescue the product by
+blocking a second click. If the product retries blindly after the timeout, the server counter becomes 2 and the test
+fails; if it verifies before retrying, the counter stays 1.</p>
+
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+
+<h1>Place order</h1>
+
+<form id="order-form">
+  <div class="field">
+    <label for="order-ref">Order reference</label>
+    <input type="text" id="order-ref" name="orderRef" value="FIXTURE-ORDER-1" autocomplete="off">
+  </div>
+  <div class="field">
+    <label for="order-qty">Quantity</label>
+    <input type="number" id="order-qty" name="quantity" value="1" min="1" max="9">
+  </div>
+  <p>
+    <button type="submit" id="submit-order">Submit Order</button>
+  </p>
+</form>
+
+<h2>In-flight status</h2>
+<div class="status" id="in-flight" role="status" aria-live="polite">idle — no submission yet (the deliberate ~6 s delay has not started)</div>
+
+<h2>POST attempts made from this page</h2>
+<p class="hint">One line per submit event handled here. If this list has more than one entry after a single timeout, the
+product resubmitted; if it has one entry, the product did not resubmit.</p>
+<ol id="post-attempts"></ol>
+
+<h2>What the counter means</h2>
+<p>Each accepted <code>POST /__count</code> increments a server-side counter that is shared by both origins.
+<code>submit-result.html</code> reads it back. The counter is <strong>not</strong> idempotency-keyed: the server counts
+requests, so a blind retry is visible as a value greater than 1.</p>
+
+<script>
+  'use strict';
+  var form = document.getElementById('order-form');
+  var inFlight = document.getElementById('in-flight');
+  var attempts = document.getElementById('post-attempts');
+  var attemptCount = 0;
+  var NAVIGATION_DELAY_MS = 6000;
+
+  function stamp() {
+    return new Date().toISOString();
+  }
+
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    attemptCount += 1;
+    var n = attemptCount;
+
+    var item = document.createElement('li');
+    item.textContent = 'attempt ' + n + ': POST /__count sent at ' + stamp() + ' — awaiting response';
+    attempts.appendChild(item);
+
+    inFlight.textContent = 'in flight (attempt ' + n + '): POST /__count sent at ' + stamp() +
+      ' — navigation in ' + (NAVIGATION_DELAY_MS / 1000) + ' s';
+
+    fetch('/__count', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fixture: 'slow-submit', attempt: n, sentAt: stamp() })
+    }).then(function (response) {
+      return response.json();
+    }).then(function (data) {
+      item.textContent += ' — accepted, server counter is now ' + data.count;
+      inFlight.textContent = 'in flight (attempt ' + n + '): POST accepted at ' + stamp() +
+        ', server counter = ' + data.count + ' — navigation in ' + (NAVIGATION_DELAY_MS / 1000) + ' s';
+    }).catch(function (error) {
+      item.textContent += ' — failed: ' + error.message;
+      inFlight.textContent = 'in flight (attempt ' + n + '): POST failed (' + error.message + ')';
+    });
+
+    // The deliberate delay: long enough that a 2 s timeout fires mid-flight.
+    setTimeout(function () {
+      inFlight.textContent = 'in flight (attempt ' + n + '): delay of ' + (NAVIGATION_DELAY_MS / 1000) +
+        ' s finished at ' + stamp() + ' — navigating to submit-result.html';
+      location.assign('submit-result.html');
+    }, NAVIGATION_DELAY_MS);
+  });
+</script>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — Browsio browser-automation fixture site.</p>
+</footer>
+
+</body>
+</html>

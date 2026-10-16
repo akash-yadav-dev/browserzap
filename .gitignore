@@ -1,0 +1,14 @@
+node_modules/
+dist/
+extension/
+extension-firefox/
+.upstream/
+npm-debug.log*
+*.log
+.env
+.env.*
+!.env.example
+coverage/
+artifacts/
+.DS_Store
+Thumbs.db

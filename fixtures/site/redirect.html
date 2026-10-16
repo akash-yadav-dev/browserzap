@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cross-origin redirect — Browsio fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<p class="purpose">Cross-origin redirect fixture. On load this page calls
+<code>location.replace("http://127.0.0.1:8789/scoped.html")</code> immediately and without user interaction, leaving the
+primary origin (8788) for the secondary origin (8789). The literal host <code>127.0.0.1</code> is used — not
+<code>localhost</code> — so the origin genuinely differs. It exists so a product can prove it re-checks origin scope
+after a redirect instead of continuing to act on the origin it was authorised for.</p>
+
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+
+<h1>Redirecting…</h1>
+<p>If you can read this for more than an instant, JavaScript is disabled or the redirect target is unreachable.</p>
+<p><a id="manual-fallback" href="http://127.0.0.1:8789/scoped.html">Manual fallback: continue to the secondary origin</a></p>
+
+<script>
+  'use strict';
+  // Default target: the OTHER origin, on the default secondary port.
+  // Override with ?to=... when the server was started with a non-default --alt-port.
+  var DEFAULT_TARGET = 'http://127.0.0.1:8789/scoped.html';
+  var params = new URLSearchParams(location.search);
+  var target = params.get('to') || DEFAULT_TARGET;
+
+  document.getElementById('manual-fallback').setAttribute('href', target);
+
+  // Replace (not assign) on purpose: the redirect page must not stay in history,
+  // so a test cannot "go back" and mistake the redirect page for the destination.
+  location.replace(target);
+</script>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — Browsio browser-automation fixture site.</p>
+</footer>
+
+</body>
+</html>

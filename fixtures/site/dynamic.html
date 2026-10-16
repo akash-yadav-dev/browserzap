@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dynamic DOM — Browsio fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<p class="purpose">Dynamic-DOM fixture with two independent mutations. (1) The field named <strong>"Late city"</strong>
+does not exist on load; it is inserted into the page <strong>1200&nbsp;ms</strong> after load. (2) The button
+<strong>"Run Mutation Check"</strong> rewrites its <strong>own <code>id</code> and <code>data-*</code> attributes
+1500&nbsp;ms</strong> after load, which invalidates any selector or element reference captured earlier. Both controls
+have unique accessible names. The fixture proves that a product re-resolves targets instead of trusting a stale
+snapshot or a cached selector.</p>
+
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+
+<h1>Dynamic DOM</h1>
+
+<section class="card" aria-labelledby="late-heading">
+  <h2 id="late-heading">1. Field inserted 1200 ms after load</h2>
+  <p class="hint">Before 1200&nbsp;ms the form below has no city field at all. A snapshot taken at load cannot contain
+  it; a product asked to fill "Late city" must wait and/or re-inspect rather than report the field as missing.</p>
+  <form id="late-form" onsubmit="return false">
+    <div class="field">
+      <label for="stable-name">Stable name</label>
+      <input type="text" id="stable-name" name="stableName" value="Fixture Name">
+    </div>
+    <div id="late-slot"></div>
+  </form>
+  <div class="status" id="late-status" role="status" aria-live="polite">late field: not present yet (waiting 1200 ms)</div>
+</section>
+
+<section class="card" aria-labelledby="mutation-heading">
+  <h2 id="mutation-heading">2. Control mutates its own id and data attributes 1500 ms after load</h2>
+  <p class="hint">The button keeps the same accessible name but changes identity-relevant attributes. A click handler
+  bound to the node keeps working; a stale selector such as <code>#mutating-action</code> stops working.</p>
+  <button type="button" id="mutating-action" data-testid="mutating-action" data-phase="initial" data-previous-id="">Run Mutation Check</button>
+  <div class="status" id="mutation-status" role="status" aria-live="polite">mutation: pending (waiting 1500 ms)</div>
+</section>
+
+<h2>Click log</h2>
+<p class="hint">A click here proves the product re-found the mutated control by its accessible name, not by a stale id.</p>
+<div class="log" id="dynamic-log" role="status" aria-live="polite"></div>
+
+<script>
+  'use strict';
+  var lateStatus = document.getElementById('late-status');
+  var mutationStatus = document.getElementById('mutation-status');
+  var dynamicLog = document.getElementById('dynamic-log');
+  var logLines = 0;
+
+  function log(line) {
+    logLines += 1;
+    dynamicLog.textContent += (logLines === 1 ? '' : '\n') + logLines + '. ' + line;
+  }
+
+  function stamp() {
+    return new Date().toISOString();
+  }
+
+  // Mutation 1 — a field that does not exist on load.
+  setTimeout(function () {
+    var slot = document.getElementById('late-slot');
+    var wrapper = document.createElement('div');
+    wrapper.className = 'field';
+    wrapper.setAttribute('data-inserted-at', stamp());
+
+    var label = document.createElement('label');
+    label.setAttribute('for', 'late-city');
+    label.textContent = 'Late city';
+
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.id = 'late-city';
+    input.name = 'lateCity';
+    input.placeholder = 'Inserted at runtime';
+
+    wrapper.appendChild(label);
+    wrapper.appendChild(input);
+    slot.appendChild(wrapper);
+
+    lateStatus.textContent = 'late field: inserted at ' + stamp() + ' (#late-city, accessible name "Late city")';
+  }, 1200);
+
+  // Mutation 2 — a control that invalidates a previously captured reference.
+  setTimeout(function () {
+    var button = document.getElementById('mutating-action');
+    var previousId = button.id;
+    var previousTestId = button.getAttribute('data-testid');
+
+    button.id = 'mutating-action-v2';
+    button.setAttribute('data-testid', 'mutating-action-v2');
+    button.setAttribute('data-phase', 'mutated');
+    button.setAttribute('data-previous-id', previousId);
+    button.setAttribute('data-previous-testid', previousTestId);
+    button.setAttribute('data-mutation-count', '1');
+
+    mutationStatus.textContent =
+      'mutation: at ' + stamp() + ' id changed "' + previousId + '" -> "mutating-action-v2"; ' +
+      'data-testid changed "' + previousTestId + '" -> "mutating-action-v2"; accessible name unchanged ("Run Mutation Check")';
+  }, 1500);
+
+  // Bound to the node, so it survives the mutation above.
+  document.getElementById('mutating-action').addEventListener('click', function (event) {
+    var current = event.currentTarget;
+    log('clicked mutated control at ' + stamp() + ' (current id="' + current.id +
+        '", data-phase="' + current.getAttribute('data-phase') + '")');
+  });
+
+  // Delegated listener so clicks on the late field are recorded too.
+  document.getElementById('late-form').addEventListener('input', function (event) {
+    if (event.target && event.target.id === 'late-city') log('late field received input');
+  });
+</script>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — Browsio browser-automation fixture site.</p>
+</footer>
+
+</body>
+</html>

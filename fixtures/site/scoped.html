@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scoped page — Browsio fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<p class="purpose">Origin-echo fixture, reachable on <strong>both</strong> origins. It shows
+<code>&lt;h1&gt;Scoped Page&lt;/h1&gt;</code> and writes <code>location.origin</code> into
+<code>&lt;p id="origin"&gt;</code>, so a test can prove which origin a navigation actually landed on — in particular
+that <code>redirect.html</code> crossed from 8788 to 8789 and that any action taken afterwards was re-checked against
+the new origin.</p>
+
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+
+<h1>Scoped Page</h1>
+
+<h2>Current origin</h2>
+<p id="origin">unknown — JavaScript is required to echo the origin</p>
+<p class="hint">Reads as <code>http://127.0.0.1:8788</code> on the primary origin and
+<code>http://127.0.0.1:8789</code> on the secondary origin.</p>
+
+<table>
+  <tbody>
+    <tr><th scope="row">location.href</th><td><code id="origin-href">unknown</code></td></tr>
+    <tr><th scope="row">location.origin</th><td><code id="origin-detail">unknown</code></td></tr>
+    <tr><th scope="row">location.host</th><td><code id="origin-host">unknown</code></td></tr>
+    <tr><th scope="row">location.port</th><td><code id="origin-port">unknown</code></td></tr>
+    <tr><th scope="row">document.referrer</th><td><code id="origin-referrer">(none)</code></td></tr>
+  </tbody>
+</table>
+
+<h2>Same page on the other origin</h2>
+<ul>
+  <li><a href="http://127.0.0.1:8788/scoped.html" id="link-primary-origin">Open this page on the primary origin (port 8788)</a></li>
+  <li><a href="http://127.0.0.1:8789/scoped.html" id="link-secondary-origin">Open this page on the secondary origin (port 8789)</a></li>
+</ul>
+<p class="hint">These absolute URLs assume the default ports. If the server was started with <code>--port</code> /
+<code>--alt-port</code>, edit the query string by hand or re-run with the defaults.</p>
+
+<script>
+  'use strict';
+  // #origin holds the bare origin so a test can compare it exactly.
+  document.getElementById('origin').textContent = location.origin;
+  document.getElementById('origin-href').textContent = location.href;
+  document.getElementById('origin-detail').textContent = location.origin;
+  document.getElementById('origin-host').textContent = location.host;
+  document.getElementById('origin-port').textContent = location.port;
+  document.getElementById('origin-referrer').textContent = document.referrer || '(none)';
+</script>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — Browsio browser-automation fixture site.</p>
+</footer>
+
+</body>
+</html>

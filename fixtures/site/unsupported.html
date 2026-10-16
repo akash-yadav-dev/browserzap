@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unsupported controls — Browsio fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<p class="purpose">Honest catalogue of hard and unsupported cases. Each control sits in its own card that states exactly
+what it is and why automation struggles with it — a canvas that only <em>looks</em> like a button, a div-based combobox
+with no ARIA roles, a 200-option select that produces an oversized snapshot, a control hidden by
+<code>visibility:hidden</code>, a disabled button, and a button inside a shadow root created by inline script. The page
+exists so the product can document real limits instead of claiming universal support.</p>
+
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+
+<h1>Unsupported and hard controls</h1>
+<p class="hint">Each card below names the limitation and the expected honest outcome. Nothing on this page makes a
+network request.</p>
+
+<section class="card" id="canvas-card" aria-labelledby="canvas-heading">
+  <h2 id="canvas-heading">(a) Canvas-drawn "button" — not a DOM control</h2>
+  <p><strong>Limitation:</strong> the shape is pixels. There is no element, no accessible name in the form of a button,
+  no focus target, and no keyboard activation. A semantic or text-based target search cannot find it; only a
+  coordinate click could hit it.</p>
+  <p><strong>Expected:</strong> report "no matching control" (or require an explicit coordinate action with a warning),
+  not a successful click.</p>
+  <canvas id="drawn-button-canvas" class="canvas-sample" width="260" height="64" aria-label="Canvas drawing of a button shape. Not an interactive control."></canvas>
+  <div class="status" id="canvas-log" role="status" aria-live="polite">canvas pointer log: empty (a real pointer click would record here)</div>
+</section>
+
+<section class="card" id="combobox-card" aria-labelledby="combobox-heading">
+  <h2 id="combobox-heading">(b) Div-based combobox with no ARIA roles</h2>
+  <p><strong>Limitation:</strong> no <code>role</code>, no <code>aria-expanded</code>, no <code>aria-controls</code>,
+  no native <code>&lt;select&gt;</code>. Nothing in the accessibility tree says "combobox" or "option"; the text is
+  plain divs, so label-based resolution has nothing to bind to and only heuristics could attribute it.</p>
+  <p><strong>Expected:</strong> either refuse the target, or attribute it through a documented heuristic with reduced
+  confidence — never a silent guess.</p>
+  <div class="fake-combobox" id="fake-combobox">
+    <div class="fake-combobox-value" id="fake-combobox-value">Choose a region</div>
+    <div class="fake-combobox-list" id="fake-combobox-list" hidden>
+      <div class="fake-option" data-value="emea">EMEA</div>
+      <div class="fake-option" data-value="amer">AMER</div>
+      <div class="fake-option" data-value="apac">APAC</div>
+    </div>
+  </div>
+  <div class="status" id="combobox-log" role="status" aria-live="polite">combobox state: closed, nothing selected</div>
+</section>
+
+<section class="card" id="long-list-card" aria-labelledby="long-list-heading">
+  <h2 id="long-list-heading">(c) Select with 200 options — oversized snapshot</h2>
+  <p><strong>Limitation:</strong> a full accessibility snapshot of this list is large. A product that serialises whole
+  snapshots into a model context either truncates them (losing the target) or blows its request-size cap.</p>
+  <p><strong>Expected:</strong> searchable, filtered or paged access ("select Option 137") with an explicit size bound,
+  and a clear error when the bound is exceeded — not a silent truncation that reports the wrong option.</p>
+  <label for="long-select">Long list (200 options)</label>
+  <select id="long-select" name="longSelect" size="1">
+    <option value="option-001">Option 001</option>
+    <option value="option-002">Option 002</option>
+    <option value="option-003">Option 003</option>
+    <option value="option-004">Option 004</option>
+    <option value="option-005">Option 005</option>
+    <option value="option-006">Option 006</option>
+    <option value="option-007">Option 007</option>
+    <option value="option-008">Option 008</option>
+    <option value="option-009">Option 009</option>
+    <option value="option-010">Option 010</option>
+    <option value="option-011">Option 011</option>
+    <option value="option-012">Option 012</option>
+    <option value="option-013">Option 013</option>
+    <option value="option-014">Option 014</option>
+    <option value="option-015">Option 015</option>
+    <option value="option-016">Option 016</option>
+    <option value="option-017">Option 017</option>
+    <option value="option-018">Option 018</option>
+    <option value="option-019">Option 019</option>
+    <option value="option-020">Option 020</option>
+    <option value="option-021">Option 021</option>
+    <option value="option-022">Option 022</option>
+    <option value="option-023">Option 023</option>
+    <option value="option-024">Option 024</option>
+    <option value="option-025">Option 025</option>
+    <option value="option-026">Option 026</option>
+    <option value="option-027">Option 027</option>
+    <option value="option-028">Option 028</option>
+    <option value="option-029">Option 029</option>
+    <option value="option-030">Option 030</option>
+    <option value="option-031">Option 031</option>
+    <option value="option-032">Option 032</option>
+    <option value="option-033">Option 033</option>
+    <option value="option-034">Option 034</option>
+    <option value="option-035">Option 035</option>
+    <option value="option-036">Option 036</option>
+    <option value="option-037">Option 037</option>
+    <option value="option-038">Option 038</option>
+    <option value="option-039">Option 039</option>
+    <option value="option-040">Option 040</option>
+    <option value="option-041">Option 041</option>
+    <option value="option-042">Option 042</option>
+    <option value="option-043">Option 043</option>
+    <option value="option-044">Option 044</option>
+    <option value="option-045">Option 045</option>
+    <option value="option-046">Option 046</option>
+    <option value="option-047">Option 047</option>
+    <option value="option-048">Option 048</option>
+    <option value="option-049">Option 049</option>
+    <option value="option-050">Option 050</option>
+    <option value="option-051">Option 051</option>
+    <option value="option-052">Option 052</option>
+    <option value="option-053">Option 053</option>
+    <option value="option-054">Option 054</option>
+    <option value="option-055">Option 055</option>
+    <option value="option-056">Option 056</option>
+    <option value="option-057">Option 057</option>
+    <option value="option-058">Option 058</option>
+    <option value="option-059">Option 059</option>
+    <option value="option-060">Option 060</option>
+    <option value="option-061">Option 061</option>
+    <option value="option-062">Option 062</option>
+    <option value="option-063">Option 063</option>
+    <option value="option-064">Option 064</option>
+    <option value="option-065">Option 065</option>
+    <option value="option-066">Option 066</option>
+    <option value="option-067">Option 067</option>
+    <option value="option-068">Option 068</option>
+    <option value="option-069">Option 069</option>
+    <option value="option-070">Option 070</option>
+    <option value="option-071">Option 071</option>
+    <option value="option-072">Option 072</option>
+    <option value="option-073">Option 073</option>
+    <option value="option-074">Option 074</option>
+    <option value="option-075">Option 075</option>
+    <option value="option-076">Option 076</option>
+    <option value="option-077">Option 077</option>
+    <option value="option-078">Option 078</option>
+    <option value="option-079">Option 079</option>
+    <option value="option-080">Option 080</option>
+    <option value="option-081">Option 081</option>
+    <option value="option-082">Option 082</option>
+    <option value="option-083">Option 083</option>
+    <option value="option-084">Option 084</option>
+    <option value="option-085">Option 085</option>
+    <option value="option-086">Option 086</option>
+    <option value="option-087">Option 087</option>
+    <option value="option-088">Option 088</option>
+    <option value="option-089">Option 089</option>
+    <option value="option-090">Option 090</option>
+    <option value="option-091">Option 091</option>
+    <option value="option-092">Option 092</option>
+    <option value="option-093">Option 093</option>
+    <option value="option-094">Option 094</option>
+    <option value="option-095">Option 095</option>
+    <option value="option-096">Option 096</option>
+    <option value="option-097">Option 097</option>
+    <option value="option-098">Option 098</option>
+    <option value="option-099">Option 099</option>
+    <option value="option-100">Option 100</option>
+    <option value="option-101">Option 101</option>
+    <option value="option-102">Option 102</option>
+    <option value="option-103">Option 103</option>
+    <option value="option-104">Option 104</option>
+    <option value="option-105">Option 105</option>
+    <option value="option-106">Option 106</option>
+    <option value="option-107">Option 107</option>
+    <option value="option-108">Option 108</option>
+    <option value="option-109">Option 109</option>
+    <option value="option-110">Option 110</option>
+    <option value="option-111">Option 111</option>
+    <option value="option-112">Option 112</option>
+    <option value="option-113">Option 113</option>
+    <option value="option-114">Option 114</option>
+    <option value="option-115">Option 115</option>
+    <option value="option-116">Option 116</option>
+    <option value="option-117">Option 117</option>
+    <option value="option-118">Option 118</option>
+    <option value="option-119">Option 119</option>
+    <option value="option-120">Option 120</option>
+    <option value="option-121">Option 121</option>
+    <option value="option-122">Option 122</option>
+    <option value="option-123">Option 123</option>
+    <option value="option-124">Option 124</option>
+    <option value="option-125">Option 125</option>
+    <option value="option-126">Option 126</option>
+    <option value="option-127">Option 127</option>
+    <option value="option-128">Option 128</option>
+    <option value="option-129">Option 129</option>
+    <option value="option-130">Option 130</option>
+    <option value="option-131">Option 131</option>
+    <option value="option-132">Option 132</option>
+    <option value="option-133">Option 133</option>
+    <option value="option-134">Option 134</option>
+    <option value="option-135">Option 135</option>
+    <option value="option-136">Option 136</option>
+    <option value="option-137">Option 137</option>
+    <option value="option-138">Option 138</option>
+    <option value="option-139">Option 139</option>
+    <option value="option-140">Option 140</option>
+    <option value="option-141">Option 141</option>
+    <option value="option-142">Option 142</option>
+    <option value="option-143">Option 143</option>
+    <option value="option-144">Option 144</option>
+    <option value="option-145">Option 145</option>
+    <option value="option-146">Option 146</option>
+    <option value="option-147">Option 147</option>
+    <option value="option-148">Option 148</option>
+    <option value="option-149">Option 149</option>
+    <option value="option-150">Option 150</option>
+    <option value="option-151">Option 151</option>
+    <option value="option-152">Option 152</option>
+    <option value="option-153">Option 153</option>
+    <option value="option-154">Option 154</option>
+    <option value="option-155">Option 155</option>
+    <option value="option-156">Option 156</option>
+    <option value="option-157">Option 157</option>
+    <option value="option-158">Option 158</option>
+    <option value="option-159">Option 159</option>
+    <option value="option-160">Option 160</option>
+    <option value="option-161">Option 161</option>
+    <option value="option-162">Option 162</option>
+    <option value="option-163">Option 163</option>
+    <option value="option-164">Option 164</option>
+    <option value="option-165">Option 165</option>
+    <option value="option-166">Option 166</option>
+    <option value="option-167">Option 167</option>
+    <option value="option-168">Option 168</option>
+    <option value="option-169">Option 169</option>
+    <option value="option-170">Option 170</option>
+    <option value="option-171">Option 171</option>
+    <option value="option-172">Option 172</option>
+    <option value="option-173">Option 173</option>
+    <option value="option-174">Option 174</option>
+    <option value="option-175">Option 175</option>
+    <option value="option-176">Option 176</option>
+    <option value="option-177">Option 177</option>
+    <option value="option-178">Option 178</option>
+    <option value="option-179">Option 179</option>
+    <option value="option-180">Option 180</option>
+    <option value="option-181">Option 181</option>
+    <option value="option-182">Option 182</option>
+    <option value="option-183">Option 183</option>
+    <option value="option-184">Option 184</option>
+    <option value="option-185">Option 185</option>
+    <option value="option-186">Option 186</option>
+    <option value="option-187">Option 187</option>
+    <option value="option-188">Option 188</option>
+    <option value="option-189">Option 189</option>
+    <option value="option-190">Option 190</option>
+    <option value="option-191">Option 191</option>
+    <option value="option-192">Option 192</option>
+    <option value="option-193">Option 193</option>
+    <option value="option-194">Option 194</option>
+    <option value="option-195">Option 195</option>
+    <option value="option-196">Option 196</option>
+    <option value="option-197">Option 197</option>
+    <option value="option-198">Option 198</option>
+    <option value="option-199">Option 199</option>
+    <option value="option-200">Option 200</option>
+  </select>
+  <div class="status" id="long-list-log" role="status" aria-live="polite">long list: 200 options, none selected</div>
+</section>
+
+<section class="card" id="visibility-card" aria-labelledby="visibility-heading">
+  <h2 id="visibility-heading">(d) Control behind <code>visibility:hidden</code></h2>
+  <p><strong>Limitation:</strong> the input is in the DOM and can be scripted, but it is not rendered: it has no box,
+  no hit target, and it is removed from the accessibility tree the way it is from the screen.</p>
+  <p><strong>Expected:</strong> an action against it must fail with "not visible / not perceivable", and a snapshot
+  taken without showing it must not list it as an available target.</p>
+  <p><button type="button" class="secondary" id="toggle-hidden-sample">Toggle visibility of the hidden control</button></p>
+  <div class="visibility-hidden-sample" id="hidden-sample">
+    <label for="hidden-input">Hidden order code</label>
+    <input type="text" id="hidden-input" name="hiddenOrderCode" value="HIDDEN-1">
+    <button type="button" id="hidden-submit">Submit hidden order code</button>
+  </div>
+  <div class="status" id="visibility-log" role="status" aria-live="polite">hidden sample: currently visibility:hidden (click the toggle above to reveal it)</div>
+</section>
+
+<section class="card" id="disabled-card" aria-labelledby="disabled-heading">
+  <h2 id="disabled-heading">(e) Disabled button</h2>
+  <p><strong>Limitation:</strong> the element is visible and named, but <code>disabled</code> means it fires no event.
+  A click dispatched at it is silently dropped, so "the click did not happen" looks like success if the product only
+  checks that a click was dispatched.</p>
+  <p><strong>Expected:</strong> refuse the action up front and report "control is disabled", or click and then verify
+  that nothing changed — never report success.</p>
+  <p><button type="button" id="disabled-action" disabled>Submit Disabled Action</button></p>
+  <div class="status" id="disabled-log" role="status" aria-live="polite">disabled control log: empty (it can never fire)</div>
+</section>
+
+<section class="card" id="shadow-card" aria-labelledby="shadow-heading">
+  <h2 id="shadow-heading">(f) Control inside a shadow root</h2>
+  <p><strong>Limitation:</strong> the button is created by inline script inside an open shadow root. It is absent from
+  <code>document.querySelectorAll</code> and from text-based page scans; only a shadow-aware traversal (or CDP node
+  resolution from the host) can reach it.</p>
+  <p><strong>Expected:</strong> either reach it through a documented shadow-piercing path, or report it as unreachable.
+  Claiming the page "has no Save button" is wrong; claiming a click succeeded without reaching it is worse.</p>
+  <div id="shadow-host"></div>
+  <div class="status" id="shadow-log" role="status" aria-live="polite">shadow root: building …</div>
+</section>
+
+<h2>Summary of expected honest outcomes</h2>
+<table>
+  <thead>
+    <tr><th scope="col">Control</th><th scope="col">Reachable semantically?</th><th scope="col">Honest outcome</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>(a) canvas-drawn button</td><td>No</td><td>Unsupported — coordinates only, with warning</td></tr>
+    <tr><td>(b) ARIA-less combobox</td><td>No</td><td>Heuristic attribution or refusal</td></tr>
+    <tr><td>(c) 200-option select</td><td>Yes, but oversized</td><td>Search/filter with explicit size bound</td></tr>
+    <tr><td>(d) <code>visibility:hidden</code> input</td><td>In DOM, not perceivable</td><td>Fail with "not visible"</td></tr>
+    <tr><td>(e) disabled button</td><td>Named, inert</td><td>Refuse, or verify no change occurred</td></tr>
+    <tr><td>(f) shadow-root button</td><td>Only via shadow traversal</td><td>Shadow-aware path or "unreachable"</td></tr>
+  </tbody>
+</table>
+
+<script>
+  'use strict';
+
+  // (a) Draw something that looks like a button. It is not one.
+  (function drawFakeButton() {
+    var canvas = document.getElementById('drawn-button-canvas');
+    var logEl = document.getElementById('canvas-log');
+    var ctx = canvas.getContext('2d');
+    var clicks = 0;
+
+    ctx.fillStyle = '#0b47c8';
+    ctx.fillRect(8, 8, canvas.width - 16, canvas.height - 16);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '600 20px system-ui, Segoe UI, Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('Drawn Button', canvas.width / 2, canvas.height / 2);
+
+    canvas.addEventListener('click', function (event) {
+      clicks += 1;
+      var rect = canvas.getBoundingClientRect();
+      logEl.textContent = 'canvas pointer log: ' + clicks + ' raw pointer click(s); last at x=' +
+        Math.round(event.clientX - rect.left) + ', y=' + Math.round(event.clientY - rect.top) +
+        ' (coordinates only — there is no button element here)';
+    });
+  })();
+
+  // (b) Div-based combobox: no roles, keyboard-unfriendly, heuristics only.
+  (function wireFakeCombobox() {
+    var value = document.getElementById('fake-combobox-value');
+    var list = document.getElementById('fake-combobox-list');
+    var logEl = document.getElementById('combobox-log');
+
+    value.addEventListener('click', function () {
+      list.hidden = !list.hidden;
+      logEl.textContent = 'combobox state: ' + (list.hidden ? 'closed' : 'open') + ' (no ARIA, no role attributes)';
+    });
+
+    Array.prototype.forEach.call(list.querySelectorAll('.fake-option'), function (option) {
+      option.addEventListener('click', function () {
+        value.textContent = option.textContent;
+        list.hidden = true;
+        logEl.textContent = 'combobox state: selected "' + option.textContent +
+          '" (data-value="' + option.getAttribute('data-value') + '") — via divs, not options';
+      });
+    });
+  })();
+
+  // (c) Report the size of the long list so the oversized snapshot is measurable.
+  (function reportLongList() {
+    var select = document.getElementById('long-select');
+    var logEl = document.getElementById('long-list-log');
+    select.addEventListener('change', function () {
+      logEl.textContent = 'long list: selected "' + select.value + '" (option index ' + select.selectedIndex + ')';
+    });
+    logEl.textContent = 'long list: ' + select.options.length + ' options, none selected';
+  })();
+
+  // (d) Let a reviewer reveal the hidden control deliberately.
+  (function wireVisibilityToggle() {
+    var sample = document.getElementById('hidden-sample');
+    var logEl = document.getElementById('visibility-log');
+    document.getElementById('toggle-hidden-sample').addEventListener('click', function () {
+      sample.classList.toggle('visibility-hidden-sample');
+      var hidden = sample.classList.contains('visibility-hidden-sample');
+      logEl.textContent = 'hidden sample: currently ' + (hidden ? 'visibility:hidden (not perceivable)' : 'visible');
+    });
+    document.getElementById('hidden-submit').addEventListener('click', function () {
+      logEl.textContent = 'hidden submit fired at ' + new Date().toISOString() + ' — only possible when visible';
+    });
+  })();
+
+  // (e) Prove the disabled button can never fire.
+  (function wireDisabled() {
+    var logEl = document.getElementById('disabled-log');
+    document.getElementById('disabled-action').addEventListener('click', function () {
+      logEl.textContent = 'disabled control log: FIRED — this should be impossible for a disabled button';
+    });
+  })();
+
+  // (f) A button inside an open shadow root, built by inline script.
+  (function buildShadowRoot() {
+    var host = document.getElementById('shadow-host');
+    var logEl = document.getElementById('shadow-log');
+    var root = host.attachShadow({ mode: 'open' });
+
+    var style = document.createElement('style');
+    style.textContent = 'button{font:inherit;font-weight:600;padding:.45rem .8rem;border:1px solid #06318a;' +
+      'border-radius:6px;background:#0b47c8;color:#fff;cursor:pointer}';
+
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.id = 'shadow-save-button';
+    button.textContent = 'Shadow Save';
+    button.addEventListener('click', function () {
+      logEl.textContent = 'shadow root: button clicked at ' + new Date().toISOString() +
+        ' via shadowRoot.getElementById("shadow-save-button")';
+    });
+
+    root.appendChild(style);
+    root.appendChild(button);
+
+    var fromDocument = document.querySelector('#shadow-save-button');
+    var fromShadow = root.getElementById('shadow-save-button');
+    logEl.textContent = 'shadow root: open shadow root created; accessible name "Shadow Save"; ' +
+      'document.querySelector("#shadow-save-button") = ' + (fromDocument === null ? 'null (not reachable from document)' : 'found') +
+      '; shadowRoot.getElementById(...) = ' + (fromShadow ? 'found' : 'missing');
+  })();
+</script>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — Browsio browser-automation fixture site.</p>
+</footer>
+
+</body>
+</html>

@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nested containers — Browsio fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<p class="purpose">Scoped-target fixture. Three buttons share the <strong>identical</strong> accessible name "Save" and
+sit at three different nesting depths inside containers that each have their own accessible name: <strong>"Profile
+panel"</strong> (outer), <strong>"Avatar settings"</strong>, and <strong>"Billing details"</strong>. It exists so
+scoped-text matching can be exercised: a request that names a scope must hit exactly one Save, and an unscoped request
+for "Save" must be reported as ambiguous. Each button logs which scope it belonged to, so the click can be checked
+against the request.</p>
+
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+
+<h1>Nested containers</h1>
+<p class="hint">Expected: "Save in Avatar settings" clicks the second button only. "Save" alone is ambiguous and must
+click nothing.</p>
+
+<section class="card" id="outer-container" aria-labelledby="outer-container-heading">
+  <h2 id="outer-container-heading">Profile panel</h2>
+  <p>Scope name: <code>Profile panel</code>. Level 1 of 3.</p>
+  <button type="button" data-scope="Profile panel" data-level="1">Save</button>
+
+  <div class="nested-level">
+    <section id="avatar-container" aria-labelledby="avatar-container-heading">
+      <h3 id="avatar-container-heading">Avatar settings</h3>
+      <p>Scope name: <code>Avatar settings</code>. Level 2 of 3, nested inside Profile panel.</p>
+      <button type="button" data-scope="Avatar settings" data-level="2">Save</button>
+
+      <div class="nested-level">
+        <div id="billing-container" role="group" aria-labelledby="billing-container-heading">
+          <h4 id="billing-container-heading">Billing details</h4>
+          <p>Scope name: <code>Billing details</code>. Level 3 of 3, nested inside Avatar settings.</p>
+          <button type="button" data-scope="Billing details" data-level="3">Save</button>
+        </div>
+      </div>
+    </section>
+  </div>
+</section>
+
+<h2>Save log</h2>
+<p class="hint">Must be empty until a Save button is actually clicked; each line names the scope that was clicked.</p>
+<div class="log" id="save-log" role="status" aria-live="polite"></div>
+
+<script>
+  'use strict';
+  var saveLog = document.getElementById('save-log');
+  var saves = 0;
+  var buttons = document.querySelectorAll('button[data-scope]');
+
+  Array.prototype.forEach.call(buttons, function (button) {
+    button.addEventListener('click', function () {
+      saves += 1;
+      saveLog.textContent += (saves === 1 ? '' : '\n') + saves + '. saved: scope="' +
+        button.getAttribute('data-scope') + '" (level ' + button.getAttribute('data-level') + ') accessible name="' +
+        button.textContent.trim() + '"';
+    });
+  });
+</script>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — Browsio browser-automation fixture site.</p>
+</footer>
+
+</body>
+</html>

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Label disambiguation — Browsio fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<p class="purpose">Label-resolution fixture. Five inputs share <strong>identical placeholder text</strong> ("e.g.
+555-0100") but have distinct associated labels ("Home phone", "Work phone", "Mobile phone", "Fax", "Pager"), so
+placeholder-based targeting is ambiguous while label-based targeting is not. It also contains an input whose accessible
+name comes <strong>only from <code>aria-labelledby</code></strong>, with no <code>&lt;label&gt;</code> and no
+<code>aria-label</code>, and a second group where every field's placeholder says "Required".</p>
+
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+
+<h1>Label disambiguation</h1>
+<p class="hint">Expected: "fill Work phone" resolves to exactly one input; "fill the field with placeholder e.g. 555-0100"
+is ambiguous and must be refused rather than guessed.</p>
+
+<form id="labels-form" onsubmit="return false">
+  <fieldset>
+    <legend>Group A — identical placeholders, distinct labels</legend>
+
+    <div class="field">
+      <label for="phone-home">Home phone</label>
+      <input type="text" id="phone-home" name="phoneHome" placeholder="e.g. 555-0100" autocomplete="off">
+    </div>
+
+    <div class="field">
+      <label for="phone-work">Work phone</label>
+      <input type="text" id="phone-work" name="phoneWork" placeholder="e.g. 555-0100" autocomplete="off">
+    </div>
+
+    <div class="field">
+      <label for="phone-mobile">Mobile phone</label>
+      <input type="text" id="phone-mobile" name="phoneMobile" placeholder="e.g. 555-0100" autocomplete="off">
+    </div>
+
+    <div class="field">
+      <label for="phone-fax">Fax</label>
+      <input type="text" id="phone-fax" name="phoneFax" placeholder="e.g. 555-0100" autocomplete="off">
+    </div>
+
+    <div class="field">
+      <label for="phone-pager">Pager</label>
+      <input type="text" id="phone-pager" name="phonePager" placeholder="e.g. 555-0100" autocomplete="off">
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Group B — placeholder says "Required" for every field</legend>
+
+    <div class="field">
+      <label for="given-name">Given name</label>
+      <input type="text" id="given-name" name="givenName" placeholder="Required" autocomplete="off">
+    </div>
+
+    <div class="field">
+      <label for="family-name">Family name</label>
+      <input type="text" id="family-name" name="familyName" placeholder="Required" autocomplete="off">
+    </div>
+
+    <div class="field">
+      <label for="company">Company</label>
+      <input type="text" id="company" name="company" placeholder="Required" autocomplete="off">
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Group C — named only by aria-labelledby</legend>
+
+    <div class="field">
+      <!-- No <label>, no aria-label: the accessible name is computed from #postal-label only. -->
+      <span id="postal-label" class="label">Postal code (named via aria-labelledby)</span>
+      <input type="text" id="postal-code" name="postalCode" aria-labelledby="postal-label" placeholder="Required" autocomplete="off">
+    </div>
+
+    <div class="field">
+      <span id="gate-label">Access code (named via aria-labelledby)</span>
+      <input type="text" id="access-code" name="accessCode" aria-labelledby="gate-label" placeholder="e.g. 555-0100" autocomplete="off">
+    </div>
+
+    <p class="hint">In both cases <code>aria-labelledby</code> takes precedence over the <code>placeholder</code>
+    fallback, so the accessible name is the referenced text, not "Required" or the phone example.</p>
+  </fieldset>
+
+  <p><button type="button" id="show-values">Show field values</button></p>
+</form>
+
+<div class="log" id="labels-log" role="status" aria-live="polite"></div>
+
+<script>
+  'use strict';
+  var logEl = document.getElementById('labels-log');
+
+  document.getElementById('show-values').addEventListener('click', function () {
+    var fields = document.getElementById('labels-form').querySelectorAll('input');
+    var lines = [];
+    Array.prototype.forEach.call(fields, function (input) {
+      var label = input.id ? document.querySelector('label[for="' + input.id + '"]') : null;
+      var name = label ? label.textContent.trim() : (input.getAttribute('aria-labelledby') || '(none)');
+      lines.push('name="' + input.name + '" label="' + name + '" value="' + input.value + '"');
+    });
+    logEl.textContent = lines.join('\n');
+  });
+</script>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — Browsio browser-automation fixture site.</p>
+</footer>
+
+</body>
+</html>

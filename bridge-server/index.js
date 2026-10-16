@@ -1,0 +1,156 @@
+#!/usr/bin/env node
+
+/**
+ * Browsio — entry point.
+ *
+ * When used as an MCP server (the primary use case), this starts the MCP
+ * server, which embeds the WebSocket bridge. The Chrome extension is installed
+ * separately; pass --extension to plant a copy under the user's home directory
+ * and print the path for a "Load unpacked" install.
+ *
+ * Derived from Open Browser Control (MIT, Copyright (c) 2026 smankoo) at commit
+ * 4e6c262. Browsio drops the Firefox target and rebrands.
+ *
+ * MCP config (stdio):
+ *   { "mcpServers": { "browsio": { "command": "node", "args": ["<path>/bridge-server/index.js"] } } }
+ *
+ * Standalone:
+ *   node bridge-server/index.js                 # MCP mode (default)
+ *   node bridge-server/index.js --bridge        # standalone WebSocket bridge
+ *   node bridge-server/index.js --extension     # install + print the extension path
+ *   node bridge-server/index.js --print-token   # print the pairing token
+ */
+
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+
+const { getOrCreateSecret, secretPath } = require('./secret');
+const { DEFAULT_PORT } = require('./server');
+
+const args = process.argv.slice(2);
+
+const EXTENSION_HOME = path.join(os.homedir(), 'Browsio', 'extension');
+
+function log(msg) {
+  process.stderr.write(msg ? `[browsio] ${msg}\n` : '\n');
+}
+
+// ─── Install Extension ───────────────────────────────────────────────────────
+
+function copyDir(src, dest) {
+  fs.mkdirSync(dest, { recursive: true });
+  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+    const from = path.join(src, entry.name);
+    const to = path.join(dest, entry.name);
+    if (entry.isDirectory()) copyDir(from, to);
+    else fs.copyFileSync(from, to);
+  }
+}
+
+function installExtension() {
+  const bundled = path.join(__dirname, '..', 'extension');
+
+  if (!fs.existsSync(path.join(bundled, 'manifest.json'))) {
+    // Dev mode — fall back to the raw webpack output.
+    const devDist = path.join(__dirname, '..', 'dist', 'chrome');
+    if (fs.existsSync(path.join(devDist, 'manifest.json'))) {
+      copyDir(devDist, EXTENSION_HOME);
+      return;
+    }
+    log('Pre-built extension not found. Run "npm run build" first.');
+    return;
+  }
+
+  const bundledVersion = JSON.parse(fs.readFileSync(path.join(bundled, 'manifest.json'), 'utf8')).version;
+  const installedManifest = path.join(EXTENSION_HOME, 'manifest.json');
+
+  if (fs.existsSync(installedManifest)) {
+    const installedVersion = JSON.parse(fs.readFileSync(installedManifest, 'utf8')).version;
+    if (installedVersion === bundledVersion) return;
+    log(`Updating extension: ${installedVersion} → ${bundledVersion}`);
+  } else {
+    log('Installing extension...');
+  }
+
+  copyDir(bundled, EXTENSION_HOME);
+
+  log(`Extension installed to: ${EXTENSION_HOME}`);
+  log('');
+  log('To load it in Chrome:');
+  log('  1. Open chrome://extensions');
+  log('  2. Enable "Developer mode"');
+  log('  3. Click "Load unpacked"');
+  log(`  4. Select: ${EXTENSION_HOME}`);
+  log('');
+  log('Then pair the extension: the side panel expects the token printed by');
+  log('  npm run bridge -- --print-token');
+  log('');
+}
+
+// ─── CLI Flags ───────────────────────────────────────────────────────────────
+
+if (args.includes('--print-token')) {
+  // Explicit, user-initiated print for pairing. Never automatic, never logged.
+  process.stdout.write(`${getOrCreateSecret()}\n`);
+  process.stdout.write('Paste this into the Browsio side panel (Settings → Pairing token).\n');
+  process.stderr.write(`[browsio] token file: ${secretPath()}\n`);
+  process.exit(0);
+}
+
+if (args.includes('--extension') || args.includes('--extension-path')) {
+  installExtension();
+  console.log(EXTENSION_HOME);
+  process.exit(0);
+}
+
+if (args.includes('--help') || args.includes('-h')) {
+  console.log(`
+browsio — let an AI agent act on the browser tab you already have open.
+
+Usage:
+  node bridge-server/index.js                 Start the MCP server (default)
+  node bridge-server/index.js --bridge        Start the standalone WebSocket bridge
+  node bridge-server/index.js --extension     Install + print the extension path
+  node bridge-server/index.js --print-token    Print the pairing token
+  node bridge-server/index.js --port 9000      Use a custom bridge port
+
+The bridge listens on 127.0.0.1 only and requires the pairing token.
+It is never reachable from the network. See docs/SECURITY.md.
+
+MCP config (stdio):
+  {
+    "mcpServers": {
+      "browsio": {
+        "command": "node",
+        "args": ["${path.join(__dirname, 'index.js')}"]
+      }
+    }
+  }
+
+Extension path: ${EXTENSION_HOME}
+Bridge port:    ${DEFAULT_PORT} (override with BROWSIO_BRIDGE_PORT)
+  `.trim());
+  process.exit(0);
+}
+
+// ─── Start ───────────────────────────────────────────────────────────────────
+
+function resolvePort() {
+  const portIdx = args.indexOf('--port');
+  return portIdx !== -1 && args[portIdx + 1] ? parseInt(args[portIdx + 1], 10) : DEFAULT_PORT;
+}
+
+if (args.includes('--bridge')) {
+  // server.js only self-starts when it is the entry module, so start it here.
+  const { createBridgeServer } = require('./server.js');
+  const server = createBridgeServer({ port: resolvePort() });
+  const shutdown = async () => {
+    await server.close();
+    process.exit(0);
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+} else {
+  require('./mcp-server.js');
+}
