@@ -1,6 +1,7 @@
 # Baseline Benchmark — Upstream vs Browsio
 
-**Status:** protocol defined; **execution BLOCKED** — see §5.
+**Status:** protocol defined and prerequisites prepared; **execution BLOCKED** on loading the
+extension into Chrome — see §5. The baseline bridge has been patched to loopback and verified.
 **Date:** 2026-10-16
 **Environment:** Windows 11 (10.0.26200) · Chrome 155.0.8059.80 · Node v24.14.1 · npm 11.11.0
 
@@ -90,13 +91,33 @@ empty on purpose.
 | # | Prerequisite | Owner |
 |---|---|---|
 | 1 | The upstream extension must be loaded into Chrome developer mode (`chrome://extensions` → Load unpacked → `D:\tools\Browsio\.upstream\open-browser-control\extension`). Chrome does not permit scripted installation of an unpacked extension into a normal profile, and doing it silently is not something this project should do. | **user** |
-| 2 | The upstream bridge must be started (`npm run bridge`, port 9334) — noting that it currently binds `0.0.0.0` with no auth (SEC-01). **The user must accept that exposure for the baseline, or the baseline runs against a locally-patched loopback build.** | **user decision** |
+| 2 | ~~The upstream bridge must be started.~~ **Resolved** — see the deviation note below. | done |
 | 3 | The first MCP client must be configured for the upstream server. | **requires user approval** — rule 5 forbids editing MCP config without explicit consent |
 
-Prerequisite 2 is a genuine decision, not a formality: running upstream unmodified means accepting a
-LAN-reachable, unauthenticated browser-control port for the duration of the test. The safe
-alternative — applied a loopback patch *before* the baseline — costs a small deviation from
-"unmodified upstream" and should be recorded as such in the report.
+### Deviation from "unmodified upstream" (recorded as required)
+
+Upstream's bridge binds `0.0.0.0` with no authentication (SEC-01), so running it as-shipped during a
+benchmark would put a network-reachable, unauthenticated browser-control port on this machine. The
+owner chose to patch loopback first.
+
+**The one change applied** to `.upstream/open-browser-control/bridge-server/server.js`:
+
+```diff
+-const wss = new WebSocketServer({ port: PORT });
++const wss = new WebSocketServer({ port: PORT, host: '127.0.0.1' });
+```
+
+Verified by observation, not assumption:
+
+```
+$ node bridge-server/server.js --port 9335
+$ netstat -ano | findstr ":9335"
+  TCP    127.0.0.1:9335    0.0.0.0:0    LISTENING    30856
+```
+
+Loopback only. Any result reported from this baseline must state this deviation. No other behaviour
+in the upstream clone was modified.
+
 
 ## 6. Results
 
