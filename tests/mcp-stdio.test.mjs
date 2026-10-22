@@ -21,12 +21,15 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const root = path.join(import.meta.dirname, '..');
 
-const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'browsio-mcp-test-'));
-process.env.BROWSIO_HOME = sandbox;
+const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-mcp-test-'));
+process.env.BROWSERZAP_HOME = sandbox;
 
 const { createBridgeServer } = require('../bridge-server/server.js');
 
 const TEST_SECRET = 'c'.repeat(64);
+// The MCP child reads its token from BROWSERZAP_HOME; give it the bridge's secret so
+// these tests exercise an authenticated session, not a rejected one.
+fs.writeFileSync(path.join(sandbox, 'bridge-secret'), TEST_SECRET, { mode: 0o600 });
 
 /** Start the MCP server against a private bridge and wire up JSON-RPC plumbing. */
 async function startMcpServer() {
@@ -36,8 +39,8 @@ async function startMcpServer() {
   const child = spawn(process.execPath, [path.join(root, 'bridge-server', 'index.js')], {
     env: {
       ...process.env,
-      BROWSIO_HOME: sandbox,
-      BROWSIO_BRIDGE_PORT: String(port),
+      BROWSERZAP_HOME: sandbox,
+      BROWSERZAP_BRIDGE_PORT: String(port),
     },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
@@ -102,7 +105,7 @@ test.after(() => {
   fs.rmSync(sandbox, { recursive: true, force: true });
 });
 
-test('initialize reports the browsio server identity', async (t) => {
+test('initialize reports the browserzap server identity', async (t) => {
   const server = await startMcpServer();
   t.after(() => stop(server));
 
@@ -112,8 +115,49 @@ test('initialize reports the browsio server identity', async (t) => {
   });
 
   assert.ok(response.result, `expected a result, got ${JSON.stringify(response)}`);
-  assert.equal(response.result.serverInfo.name, 'browsio');
+  assert.equal(response.result.serverInfo.name, 'browserzap');
   assert.ok(response.result.capabilities.tools);
+});
+
+test('protocol version is negotiated: a supported version is echoed, anything else gets the newest', async (t) => {
+  const server = await startMcpServer();
+  t.after(() => stop(server));
+  for (const [asked, answered] of [
+    ['2024-11-05', '2024-11-05'],
+    ['2025-03-26', '2025-03-26'],
+    ['2025-06-18', '2025-06-18'],
+    ['2099-01-01', '2025-06-18'],
+    [undefined, '2025-06-18'],
+  ]) {
+    const response = await server.request('initialize', { protocolVersion: asked, clientInfo: { name: 'negotiation-test', version: '1' } });
+    assert.equal(response.result.protocolVersion, answered, `client asked ${asked}`);
+  }
+});
+
+test('optional MCP methods some clients call anyway get valid empty answers', async (t) => {
+  const server = await startMcpServer();
+  t.after(() => stop(server));
+  assert.deepEqual((await server.request('resources/list', {})).result, { resources: [] });
+  assert.deepEqual((await server.request('resources/templates/list', {})).result, { resourceTemplates: [] });
+  assert.deepEqual((await server.request('prompts/list', {})).result, { prompts: [] });
+  assert.deepEqual((await server.request('logging/setLevel', { level: 'info' })).result, {});
+});
+
+test('every tool carries a title and MCP annotations that match what it does', async (t) => {
+  const server = await startMcpServer();
+  t.after(() => stop(server));
+  const { tools } = (await server.request('tools/list', {})).result;
+  for (const tool of tools) {
+    assert.ok(tool.title && tool.annotations?.title, `${tool.name} has a title`);
+    for (const hint of ['readOnlyHint', 'openWorldHint']) assert.equal(typeof tool.annotations[hint], 'boolean', `${tool.name}.${hint}`);
+  }
+  const byName = Object.fromEntries(tools.map((t2) => [t2.name, t2.annotations]));
+  for (const name of ['page_inspect', 'browser_status', 'wait_for_state', 'screenshot_capture', 'workflow_list', 'workflow_get']) {
+    assert.equal(byName[name].readOnlyHint, true, `${name} is read-only`);
+  }
+  for (const name of ['element_click', 'browser_press_key', 'workflow_run', 'workflow_delete']) {
+    assert.equal(byName[name].destructiveHint, true, `${name} may be destructive`);
+  }
 });
 
 test('tools/list exposes the tool surface and no arbitrary-code-execution tool', async (t) => {
@@ -124,9 +168,15 @@ test('tools/list exposes the tool surface and no arbitrary-code-execution tool',
   const tools = response.result.tools;
   const names = tools.map((tool) => tool.name);
 
-  assert.ok(names.includes('browser_get_page_info'), 'expected the page-info tool');
-  assert.ok(names.includes('browser_click'), 'expected the click tool');
-  assert.ok(names.includes('browser_request_user'), 'expected the human-handoff tool');
+  for (const expected of [
+    'browser_status', 'page_inspect', 'browser_navigate', 'element_click', 'field_fill',
+    'select_option', 'wait_for_state', 'screenshot_capture', 'task_pause', 'task_resume',
+  ]) {
+    assert.ok(names.includes(expected), `expected the ${expected} tool (plan section 6)`);
+  }
+  for (const removed of ['browser_click', 'browser_type', 'browser_get_dom', 'browser_hover']) {
+    assert.equal(names.includes(removed), false, `${removed} bypassed the safe path and must stay removed`);
+  }
 
   assert.equal(
     names.includes('browser_execute_js'),
@@ -163,19 +213,18 @@ test('a tool call fails closed when no browser extension is attached', async (t)
   await new Promise((resolve) => setTimeout(resolve, 600));
 
   const response = await server.request('tools/call', {
-    name: 'browser_get_page_info',
+    name: 'browser_status',
     arguments: {},
   });
 
-  // No extension is connected, so the bridge buffers the request and eventually
-  // answers with a disconnect error. Either an immediate error or a timeout
-  // error is acceptable — what must never happen is a fabricated success.
-  const text = JSON.stringify(response);
-  assert.equal(text.includes('"ok":true'), false, 'must not report success without a browser');
-  assert.ok(
-    /Error|error/i.test(text),
-    `expected an error result, got ${text.slice(0, 300)}`,
-  );
+  // The bridge is up but no extension is attached: the status tool must say so
+  // plainly. What must never happen is a fabricated success.
+  const envelope = JSON.parse(response.result.content.at(-1).text);
+  assert.equal(response.result.isError, true);
+  assert.equal(envelope.ok, false, 'must not report success without a browser');
+  assert.equal(envelope.error.code, 'BRIDGE_DISCONNECTED');
+  assert.equal(envelope.evidence.extension, 'not_connected');
+  assert.ok(envelope.nextAction, 'a recovery hint is provided');
 });
 
 test('malformed input does not take the server down', async (t) => {

@@ -1,0 +1,97 @@
+/**
+ * Shared stdio stack for MCP-layer tests: a real bridge, a scripted fake
+ * extension and the real MCP server as a child process. Used by
+ * tests/contract.test.mjs and tests/workflows-mcp.test.mjs.
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import readline from 'node:readline';
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const root = path.join(import.meta.dirname, '..', '..');
+const { createBridgeServer, PROTOCOL_VERSION } = require('../../bridge-server/server.js');
+const { WebSocket } = require('ws');
+
+export const TEST_SECRET = 'd'.repeat(64);
+
+/**
+ * Start bridge + fake extension + MCP server. `onAction(msg, reply)` scripts
+ * the extension; by default it answers every action with a completed result.
+ */
+export async function startStdioStack({ sandbox, onAction, env = {}, nodeArgs = [], home } = {}) {
+  const bridge = createBridgeServer({ port: 0, secret: TEST_SECRET, log: () => {} });
+  const { port } = await bridge.ready;
+
+  const extension = new WebSocket(`ws://127.0.0.1:${port}`);
+  await new Promise((resolve) => extension.on('open', resolve));
+  extension.send(JSON.stringify({
+    type: 'hello', role: 'extension', token: TEST_SECRET,
+    protocolVersion: PROTOCOL_VERSION, browser: 'chrome', instanceId: 'fake-extension',
+  }));
+  const received = [];
+  extension.on('message', (data) => {
+    const msg = JSON.parse(data.toString());
+    received.push(msg);
+    if (msg.type !== 'action') return;
+    const reply = (result) => extension.send(JSON.stringify({ type: 'result', id: msg.id, session: msg.session, ...result }));
+    if (onAction) onAction(msg, reply);
+    else reply({ success: true, data: { state: 'completed', summary: 'ok', evidence: {} } });
+  });
+
+  // The secret file is what the MCP server reads; write the test secret there.
+  home ??= fs.mkdtempSync(path.join(sandbox, 'home-'));
+  fs.writeFileSync(path.join(home, 'bridge-secret'), TEST_SECRET, { mode: 0o600 });
+
+  const child = spawn(process.execPath, [...nodeArgs, path.join(root, 'bridge-server', 'index.js')], {
+    env: { ...process.env, BROWSERZAP_HOME: home, BROWSERZAP_BRIDGE_PORT: String(port), ...env },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  let stderr = '';
+  child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+
+  const pending = new Map();
+  let nextId = 1;
+  readline.createInterface({ input: child.stdout }).on('line', (line) => {
+    let message;
+    try { message = JSON.parse(line); } catch { return; }
+    pending.get(message.id)?.(message);
+    pending.delete(message.id);
+  });
+
+  function send(method, params, id = nextId++) {
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+    return id;
+  }
+  function request(method, params, timeout = 15000) {
+    const id = send(method, params);
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { pending.delete(id); reject(new Error(`no response to ${method}`)); }, timeout);
+      pending.set(id, (m) => { clearTimeout(timer); resolve(m); });
+    });
+  }
+  async function call(name, args = {}) {
+    const response = await request('tools/call', { name, arguments: args });
+    const content = response.result.content;
+    return { envelope: JSON.parse(content.at(-1).text), result: response.result };
+  }
+
+  // Wait until the MCP server's session is registered with the bridge.
+  for (let i = 0; i < 50 && !stderr.includes('session_registered'); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+
+  async function stop() {
+    child.stdin.end();
+    await new Promise((resolve) => {
+      child.once('exit', resolve);
+      setTimeout(() => { try { child.kill(); } catch { /* gone */ } resolve(); }, 3000);
+    });
+    extension.close();
+    await bridge.close();
+  }
+
+  return { call, request, send, pending, received, stop, home, stderr: () => stderr };
+}

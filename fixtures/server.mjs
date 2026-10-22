@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Browsio fixture site — zero-dependency static server.
+ * BrowserZap fixture site — zero-dependency static server.
  *
  * Serves ./site on TWO loopback origins at the same time so cross-origin
  * behaviour can be tested against genuinely different origins:
@@ -65,7 +65,7 @@ const log = (port, message) => {
 function printUsage() {
   process.stdout.write(
     [
-      'Browsio fixture server (zero dependencies)',
+      'BrowserZap fixture server (zero dependencies)',
       '',
       'Usage: node server.mjs [--port <primary>] [--alt-port <secondary>]',
       '',
@@ -134,7 +134,7 @@ function baseHeaders() {
     'Access-Control-Allow-Headers': 'content-type',
     // Fixtures are edited while testing; never let a browser serve a stale copy.
     'Cache-Control': 'no-store',
-    'X-Fixture-Server': 'browsio-fixtures',
+    'X-Fixture-Server': 'browserzap-fixtures',
   };
 }
 

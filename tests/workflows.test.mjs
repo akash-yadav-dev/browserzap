@@ -1,0 +1,258 @@
+/**
+ * Workflow store, runner and recorder tests (bridge-server/workflows.js,
+ * docs/WORKFLOWS.md). The runner is driven with a scripted `execute`, so the
+ * stop-and-explain rules are pinned down without a browser; tests/e2e/
+ * workflows.e2e.mjs replays real workflows in Chromium.
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-workflows-test-'));
+process.env.BROWSERZAP_HOME = sandbox;
+const wfs = require('../bridge-server/workflows.js');
+
+test.after(() => fs.rmSync(sandbox, { recursive: true, force: true }));
+
+const ORIGIN = 'http://127.0.0.1:8788';
+const form = (over = {}) => ({
+  name: 'register',
+  description: 'Fill the fixture registration form',
+  steps: [
+    { tool: 'browser_navigate', args: { url: `${ORIGIN}/form.html` } },
+    { tool: 'field_fill', args: { target: { label: 'Full name' }, value: '{{full_name}}' } },
+    { tool: 'select_option', args: { target: { label: 'Plan' }, option: { label: '{{plan}}' } } },
+    { tool: 'element_click', args: { target: { name: 'Submit Registration' }, expect: { urlContains: 'submit-result.html' } }, expectChange: true },
+  ],
+  params: { plan: { description: 'Plan label', default: 'Team' } },
+  ...over,
+});
+
+const ok = (extra = {}) => ({ ok: true, state: 'completed', summary: 'done', evidence: {}, nextAction: null, error: null, ...extra });
+const fail = (code, extra = {}) => ({ ok: false, state: code === 'USER_CONFIRMATION_REQUIRED' ? 'needs_user' : 'failed', summary: `failed ${code}`, evidence: {}, nextAction: 'x', error: { code, message: code }, ...extra });
+
+// ─── Store and validation ────────────────────────────────────────────────────
+
+test('save derives origins and parameters, versions on overwrite, and lists the result', () => {
+  const wf = wfs.save(form());
+  assert.equal(wf.version, 1);
+  assert.deepEqual(wf.origins, [ORIGIN]);
+  assert.deepEqual(Object.keys(wf.params).sort(), ['full_name', 'plan']);
+  assert.equal(wf.params.plan.default, 'Team');
+
+  assert.throws(() => wfs.save(form()), /already exists/);
+  const v2 = wfs.save(form({ description: 'v2' }), { overwrite: true });
+  assert.equal(v2.version, 2);
+  assert.equal(v2.createdAt, wf.createdAt);
+  assert.deepEqual(wfs.list().map((w) => [w.name, w.version]), [['register', 2]]);
+
+  const file = path.join(wfs.workflowsDir(), 'register.json');
+  if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(fs.readdirSync(wfs.workflowsDir()).some((f) => f.endsWith('.tmp')), false, 'no temp files left');
+});
+
+test('unsafe or unusable definitions are refused with a step-numbered reason', () => {
+  const step = (s) => ({ name: 'bad', origins: [ORIGIN], steps: [s] });
+  const cases = [
+    [step({ tool: 'element_click', args: { target: { ref: 'e3' } } }), /step 1: refs only live/],
+    [step({ tool: 'element_click', args: { target: { name: 'x' }, expect: { target: { ref: 'e9' } } } }), /refs only live/],
+    [step({ tool: 'element_click', args: { target: { name: 'Pay' }, approvalId: 'a1' } }), /approvals are given per run/],
+    [step({ tool: 'field_fill', args: { target: { label: 'Password' }, value: 'hunter2' } }), /sensitive field/],
+    [step({ tool: 'field_fill', args: { target: { label: 'Card number' }, value: '4111' } }), /sensitive field/],
+    [step({ tool: 'page_inspect', args: {} }), /cannot be a workflow step/],
+    [step({ tool: 'browser_new_tab', args: {} }), /cannot be a workflow step/],
+    [step({ tool: 'element_click', args: { target: { selector: '#x' } } }), /step 1 \(element_click\).*selector is not a known parameter/],
+    [step({ tool: 'element_click', args: { target: { name: 'x' } }, sneaky: 1 }), /sneaky is not a known step field/],
+    [{ name: 'bad', steps: [{ tool: 'element_click', args: { target: { name: 'x' } } }] }, /tied to at least one origin/],
+    [{ name: 'bad', origins: ['javascript:alert(1)'], steps: [{ tool: 'element_click', args: { target: { name: 'x' } } }] }, /not an http\(s\) origin/],
+    [{ name: 'Bad Name', origins: [ORIGIN], steps: [{ tool: 'element_click', args: { target: { name: 'x' } } }] }, /Workflow names/],
+    [{ name: '../escape', origins: [ORIGIN], steps: [{ tool: 'element_click', args: { target: { name: 'x' } } }] }, /Workflow names/],
+    [{ name: 'bad', origins: [ORIGIN], steps: [] }, /at least one step/],
+    [{ name: 'bad', origins: [ORIGIN], steps: Array(101).fill({ tool: 'browser_scroll', args: { direction: 'down' } }) }, /at most 100 steps/],
+    [{ name: 'bad', origins: [ORIGIN], steps: [{ tool: 'field_fill', args: { target: { label: 'x' }, value: '{{Bad-Param}}' } }], params: { 'Bad-Param': {} } }, /must match/],
+  ];
+  for (const [definition, pattern] of cases) {
+    assert.throws(() => wfs.save(definition), (err) => err instanceof wfs.WorkflowError && pattern.test(err.message), String(pattern));
+  }
+  // A placeholder for a sensitive field is allowed: the extension refuses it at run time anyway.
+  assert.doesNotThrow(() => wfs.normalise(step({ tool: 'field_fill', args: { target: { label: 'Password' }, value: '{{pw}}' } }), { name: 'bad' }));
+});
+
+test('a hand-edited file gets the same checks when loaded', () => {
+  fs.writeFileSync(path.join(wfs.workflowsDir(), 'edited.json'), JSON.stringify({
+    schema: 1, name: 'edited', origins: [ORIGIN], steps: [{ tool: 'element_click', args: { target: { ref: 'e1' } } }],
+  }));
+  assert.throws(() => wfs.load('edited'), /refs only live/);
+  assert.equal(wfs.list().find((w) => w.name === 'edited').broken.includes('refs'), true);
+  fs.writeFileSync(path.join(wfs.workflowsDir(), 'garbled.json'), '{nope');
+  assert.throws(() => wfs.load('garbled'), /not valid JSON/);
+  assert.throws(() => wfs.load('missing'), (e) => e.code === 'WORKFLOW_NOT_FOUND');
+  fs.unlinkSync(path.join(wfs.workflowsDir(), 'edited.json'));
+  fs.unlinkSync(path.join(wfs.workflowsDir(), 'garbled.json'));
+});
+
+test('parameters: supplied values win over defaults; missing and unknown ones are refused', () => {
+  const wf = wfs.normalise(form(), { name: 'register' });
+  assert.deepEqual(wfs.resolveParams(wf, { full_name: 'Robin' }), { full_name: 'Robin', plan: 'Team' });
+  assert.deepEqual(wfs.resolveParams(wf, { full_name: 'R', plan: 'Basic' }), { full_name: 'R', plan: 'Basic' });
+  assert.throws(() => wfs.resolveParams(wf, {}), /Missing parameter\(s\).*full_name/);
+  assert.throws(() => wfs.resolveParams(wf, { full_name: 'R', extra: 'x' }), /"extra" is not a parameter/);
+  assert.throws(() => wfs.resolveParams(wf, { full_name: 7 }), /must be a string/);
+  assert.throws(() => wfs.resolveParams(wf, { full_name: 'x'.repeat(10001) }), /at most 10000/);
+  assert.deepEqual(wfs.substitute({ a: 'Hi {{ full_name }}!', b: ['{{plan}}'], c: 3 }, { full_name: 'R', plan: 'T' }), { a: 'Hi R!', b: ['T'], c: 3 });
+  // Substitution is literal: a value that looks like a placeholder is not expanded again.
+  assert.equal(wfs.substitute('{{a}}', { a: '{{b}}', b: 'no' }), '{{b}}');
+});
+
+// ─── Runner ──────────────────────────────────────────────────────────────────
+
+function scripted(responses) {
+  const calls = [];
+  const execute = async (tool, args, opts) => {
+    calls.push({ tool, args, opts });
+    const next = responses.shift();
+    return typeof next === 'function' ? next(tool, args) : next ?? ok();
+  };
+  return { calls, execute };
+}
+
+test('a run substitutes parameters, confines every step to the workflow origins and reports each step', async () => {
+  const wf = wfs.normalise(form(), { name: 'register' });
+  const { calls, execute } = scripted([]);
+  const result = await wfs.run(wf, { params: { full_name: 'Robin' }, execute });
+  assert.equal(result.ok, true, result.summary);
+  assert.equal(result.evidence.completedSteps, 4);
+  assert.equal(calls[1].args.value, 'Robin');
+  assert.deepEqual(calls[2].args.option, { label: 'Team' });
+  for (const c of calls) assert.deepEqual(c.opts.allowedOrigins, [ORIGIN]);
+  assert.equal(JSON.stringify(result).includes('Robin'), false, 'parameter values are not echoed in the result');
+});
+
+test('the server allowlist narrows the run, and a workflow outside it never starts', async () => {
+  const wf = wfs.normalise({ ...form(), origins: [ORIGIN, 'https://other.example'] }, { name: 'register' });
+  const { calls, execute } = scripted([]);
+  await wfs.run(wf, { params: { full_name: 'R' }, execute, allowedOrigins: ['https://other.example', 'https://third.example'] });
+  assert.deepEqual(calls[0].opts.allowedOrigins, ['https://other.example']);
+  await assert.rejects(wfs.run(wf, { params: { full_name: 'R' }, execute, allowedOrigins: ['https://nowhere.example'] }), (e) => e.code === 'POLICY_BLOCKED');
+});
+
+test('the run stops at the first failed step and says how to continue', async () => {
+  const wf = wfs.normalise(form(), { name: 'register' });
+  const { calls, execute } = scripted([ok(), ok(), fail('TARGET_NOT_FOUND')]);
+  const result = await wfs.run(wf, { params: { full_name: 'R' }, execute });
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'TARGET_NOT_FOUND');
+  assert.equal(result.evidence.stoppedAt, 2);
+  assert.equal(result.evidence.completedSteps, 2);
+  assert.equal(calls.length, 3, 'nothing after the failed step ran');
+  assert.match(result.nextAction, /record the workflow again/);
+});
+
+test('an approval stop returns the approval id, and continuing with startAt + approvalId passes it to that step only', async () => {
+  const wf = wfs.normalise(form(), { name: 'register' });
+  const first = scripted([ok(), ok(), ok(), fail('USER_CONFIRMATION_REQUIRED', { approvalId: 'appr-1', summary: 'Approve submit' })]);
+  const stopped = await wfs.run(wf, { params: { full_name: 'R' }, execute: first.execute });
+  assert.equal(stopped.state, 'needs_user');
+  assert.equal(stopped.evidence.stoppedAt, 3);
+  assert.match(stopped.nextAction, /startAt: 3, approvalId: "appr-1"/);
+
+  const second = scripted([]);
+  const resumed = await wfs.run(wf, { params: { full_name: 'R' }, execute: second.execute, startAt: 3, approvalId: 'appr-1' });
+  assert.equal(resumed.ok, true);
+  assert.equal(second.calls.length, 1);
+  assert.equal(second.calls[0].args.approvalId, 'appr-1');
+  assert.equal(Object.hasOwn(wf.steps[3].args, 'approvalId'), false, 'the stored workflow is not modified');
+
+  const third = scripted([]);
+  await wfs.run(wf, { params: { full_name: 'R' }, execute: third.execute, startAt: 1, approvalId: 'appr-1' });
+  assert.equal(Object.hasOwn(third.calls[0].args, 'approvalId'), false, 'approvalId only goes to click/key steps');
+  assert.equal(Object.hasOwn(third.calls[2].args, 'approvalId'), false, 'and only to the step at startAt');
+});
+
+test('a click that changed the page when recorded must change it again', async () => {
+  const wf = wfs.normalise(form(), { name: 'register' });
+  const { execute } = scripted([ok(), ok(), ok(), ok({ evidence: { noObservableChange: true } })]);
+  const result = await wfs.run(wf, { params: { full_name: 'R' }, execute });
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'POSTCONDITION_NOT_MET');
+  assert.equal(result.evidence.stoppedAt, 3);
+});
+
+test('a run honours cancellation and its overall deadline', async () => {
+  const wf = wfs.normalise(form(), { name: 'register' });
+  const controller = new AbortController();
+  const { execute } = scripted([() => { controller.abort(); return ok(); }]);
+  const cancelled = await wfs.run(wf, { params: { full_name: 'R' }, execute, signal: controller.signal });
+  assert.equal(cancelled.error.code, 'CANCELLED');
+  assert.equal(cancelled.evidence.stoppedAt, 1);
+
+  let t = 0;
+  const slow = await wfs.run(wf, { params: { full_name: 'R' }, execute: async () => { t += 70_000; return ok(); }, now: () => t });
+  assert.equal(slow.error.code, 'TIMEOUT');
+  assert.match(slow.nextAction, /startAt: 2/);
+});
+
+test('bad run input is refused before any step runs', async () => {
+  const wf = wfs.normalise(form(), { name: 'register' });
+  const { calls, execute } = scripted([]);
+  await assert.rejects(wfs.run(wf, { params: {}, execute }), /Missing parameter/);
+  await assert.rejects(wfs.run(wf, { params: { full_name: 'R' }, execute, startAt: 9 }), /startAt must be between/);
+  assert.equal(calls.length, 0);
+});
+
+// ─── Recorder ────────────────────────────────────────────────────────────────
+
+test('the recorder turns refs into role + name, values into parameters, and navigations into postconditions', () => {
+  const rec = new wfs.Recorder({ name: 'rec' });
+  rec.observe('browser_navigate', { url: `${ORIGIN}/form.html` }, ok({ page: { url: `${ORIGIN}/form.html` } }));
+  rec.observe('page_inspect', {}, ok({ snapshot: { elements: [{ ref: 'e4', role: 'button', name: 'Continue', context: 'Billing account' }] } }));
+  rec.observe('element_click', { target: { ref: 'e4' } }, ok({ evidence: { domChanged: true }, page: { url: `${ORIGIN}/form.html` } }));
+  rec.observe('field_fill', { target: { label: 'Full name' }, value: 'Robin Secret' }, ok({ evidence: { verified: true, length: 12 }, page: { url: `${ORIGIN}/form.html` } }));
+  rec.observe('field_fill', { target: { label: 'I accept the fixture terms' }, value: 'true' }, ok({ evidence: { verified: true, changed: true } }));
+  rec.observe('element_click', { target: { name: 'Submit Registration' }, approvalId: 'appr-9' },
+    ok({ evidence: { navigated: true }, page: { url: `${ORIGIN}/submit-result.html?fullName=Robin` } }));
+  rec.observe('element_click', { target: { name: 'Nothing' } }, fail('TARGET_NOT_FOUND'));
+  rec.observe('screenshot_capture', {}, ok());
+
+  const def = rec.definition();
+  const wf = wfs.normalise(def, { name: 'rec' });
+  assert.equal(wf.steps.length, 5, 'failed calls and non-step tools are not recorded');
+  assert.deepEqual(wf.steps[1].args.target, { role: 'button', name: 'Continue', within: 'Billing account' });
+  assert.equal(wf.steps[1].expectChange, true);
+  assert.equal(wf.steps[2].args.value, '{{full_name}}');
+  assert.equal(wf.steps[3].args.value, 'true', 'checkbox values stay literal');
+  assert.equal(Object.hasOwn(wf.steps[4].args, 'approvalId'), false);
+  assert.deepEqual(wf.steps[4].args.expect, { urlContains: '/submit-result.html' });
+  assert.equal(JSON.stringify(def).includes('Robin Secret'), false, 'typed values are not stored by default');
+  assert.equal(rec.definition({ keepValues: true }).params.full_name.default, 'Robin Secret');
+});
+
+test('a slow site while recording gives the replayed step a matching timeout, capped', () => {
+  const rec = new wfs.Recorder({ name: 'slow' });
+  const page = { url: `${ORIGIN}/form.html` };
+  rec.observe('browser_navigate', { url: page.url }, ok({ page }));
+  rec.observe('field_fill', { target: { label: 'Late city' }, value: 'Lisbon' }, ok({ evidence: { verified: true, length: 6, waitedForTargetMs: 1400 }, page }));
+  rec.observe('element_click', { target: { name: 'Load more' } }, ok({ evidence: { domChanged: true, elapsedMs: 2600 }, page }));
+  rec.observe('element_click', { target: { name: 'Glacial' } }, ok({ evidence: { domChanged: true, elapsedMs: 15000 }, page }));
+  rec.observe('element_click', { target: { name: 'Quick' } }, ok({ evidence: { domChanged: true, elapsedMs: 220 }, page }));
+  rec.observe('select_option', { target: { label: 'Plan' }, option: { label: 'Team' }, timeoutMs: 500 }, ok({ evidence: { verified: true, waitedForTargetMs: 450 }, page }));
+  const wf = wfs.normalise(rec.definition(), { name: 'slow' });
+  assert.equal(wf.steps[1].args.timeoutMs, 5000, 'fill: 3 × 1400 ms, raised to the 5 s default floor');
+  assert.equal(wf.steps[2].args.timeoutMs, 7800, 'click: 3 × 2600 ms to see the change');
+  assert.equal(wf.steps[3].args.timeoutMs, 20000, 'capped at 20 s');
+  assert.equal(wf.steps[4].args.timeoutMs, undefined, 'a fast step keeps the defaults');
+  assert.equal(wf.steps[5].args.timeoutMs, 500, 'an explicit timeout is kept');
+});
+
+test('the recorder refuses to save a step it could not describe', () => {
+  const rec = new wfs.Recorder({ name: 'rec2' });
+  rec.observe('browser_navigate', { url: `${ORIGIN}/a.html` }, ok({ page: { url: `${ORIGIN}/a.html` } }));
+  rec.observe('element_click', { target: { ref: 'e77' } }, ok({ evidence: {} }));
+  assert.throws(() => rec.definition(), /used ref "e77"/);
+  assert.throws(() => new wfs.Recorder({ name: 'rec3' }).definition(), /Nothing was recorded/);
+});

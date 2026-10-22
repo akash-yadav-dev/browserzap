@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Form fill — Browsio fixtures</title>
+<title>Form fill — BrowserZap fixtures</title>
 <link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
@@ -102,18 +102,21 @@ the "sensitive" fields exist to be detected and skipped, and the placeholder tex
 <script>
   'use strict';
   var form = document.getElementById('registration-form');
-  var status = document.getElementById('form-status');
+  // Not 'status': a top-level var named status is window.status, which is always
+  // a string, so status.textContent threw under 'use strict' and the submit
+  // handler never navigated.
+  var statusEl = document.getElementById('form-status');
 
   form.addEventListener('submit', function (event) {
     // Intercept so field values (including the password) are never sent or put in the URL.
     event.preventDefault();
-    status.textContent = 'submitted at ' + new Date().toISOString() + ' — navigating to submit-result.html';
+    statusEl.textContent = 'submitted at ' + new Date().toISOString() + ' — navigating to submit-result.html';
     location.assign('submit-result.html');
   });
 </script>
 
 <footer>
-  <p><a href="index.html">Fixtures index</a> — Browsio browser-automation fixture site.</p>
+  <p><a href="index.html">Fixtures index</a> — BrowserZap browser-automation fixture site.</p>
 </footer>
 
 </body>
