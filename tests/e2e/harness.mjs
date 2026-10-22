@@ -379,6 +379,46 @@ async function launch(cleanup) {
     }
   }
 
+  /**
+   * Act as the person at the keyboard on the first page whose URL contains
+   * `fragment`: real (isTrusted) input through Chrome's input pipeline.
+   *   { click: 'css selector' } · { type: 'text' } (into the focused field) · { key: 'Tab' | 'Enter' }
+   */
+  async function userInput(fragment, steps) {
+    const { targetInfos } = await cdp.send('Target.getTargets');
+    const target = targetInfos.find((t) => t.type === 'page' && t.url.includes(fragment));
+    if (!target) throw new Error(`no page matching ${fragment}`);
+    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
+    const KEYS = { Tab: 9, Enter: 13 };
+    try {
+      for (const step of steps) {
+        if (step.click) {
+          const { result } = await cdp.send('Runtime.evaluate', {
+            expression: `(() => { const el = document.querySelector(${JSON.stringify(step.click)}); if (!el) return null;
+              el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect();
+              return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`,
+            returnByValue: true,
+          }, sessionId);
+          if (!result.value) throw new Error(`userInput: nothing matches ${step.click}`);
+          const { x, y } = result.value;
+          await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, sessionId);
+          await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 }, sessionId);
+          await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }, sessionId);
+        } else if (step.type !== undefined) {
+          await cdp.send('Input.insertText', { text: step.type }, sessionId);
+        } else if (step.key) {
+          const code = KEYS[step.key];
+          await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: step.key, code: step.key, windowsVirtualKeyCode: code }, sessionId);
+          if (step.key === 'Enter') await cdp.send('Input.dispatchKeyEvent', { type: 'char', key: 'Enter', text: '\r' }, sessionId);
+          await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: step.key, code: step.key, windowsVirtualKeyCode: code }, sessionId);
+        }
+        await sleep(120);
+      }
+    } finally {
+      await cdp.send('Target.detachFromTarget', { sessionId }).catch(() => {});
+    }
+  }
+
   /** Close the first page whose URL contains `fragment`, the way a user closes a tab. */
   async function closePage(fragment) {
     const { targetInfos } = await cdp.send('Target.getTargets');
@@ -419,6 +459,7 @@ async function launch(cleanup) {
     pageEval,
     screenshot,
     closePage,
+    userInput,
     restartBridge,
     stopBridge,
     stop,
