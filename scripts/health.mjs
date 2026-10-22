@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Browsio health check.
+ * BrowserZap health check.
  *
  * Reports a clear pass/fail for each local dependency and prints the next
  * action for anything that fails. Never prints the pairing token and never
@@ -20,10 +20,13 @@ import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PORT = parseInt(process.env.BROWSIO_BRIDGE_PORT || process.env.BRIDGE_PORT || '9334', 10);
+const PORT = parseInt(process.env.BROWSERZAP_BRIDGE_PORT || process.env.BRIDGE_PORT || '9334', 10);
 const LOOPBACK = '127.0.0.1';
+const { PROTOCOL_VERSION } = createRequire(import.meta.url)('../bridge-server/server.js');
+const { currentPlan } = createRequire(import.meta.url)('../bridge-server/entitlements.js');
 
 const results = [];
 let criticalFailure = false;
@@ -33,13 +36,13 @@ function record(name, ok, detail, nextStep) {
 }
 
 function configDir() {
-  if (process.env.BROWSIO_HOME) return process.env.BROWSIO_HOME;
+  if (process.env.BROWSERZAP_HOME) return process.env.BROWSERZAP_HOME;
   if (process.platform === 'win32') {
     const base = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-    return path.join(base, 'Browsio');
+    return path.join(base, 'BrowserZap');
   }
   const base = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
-  return path.join(base, 'Browsio');
+  return path.join(base, 'BrowserZap');
 }
 
 function tcpProbe(host, port, timeout = 1500) {
@@ -95,16 +98,24 @@ async function handshakeProbe(token) {
         type: 'hello',
         role: 'agent',
         token,
-        protocolVersion: 1,
+        protocolVersion: PROTOCOL_VERSION,
         session: 'health',
         name: 'health-check',
       }));
     });
+    let extensionTimer = null;
     ws.on('message', (data) => {
       try {
         const msg = JSON.parse(data.toString());
         if (msg.type === 'session_started') {
-          finish({ ok: true, reason: 'authenticated session accepted' });
+          // Authenticated. Now ask the extension itself — the bridge holds
+          // actions for an absent extension, so a short timeout means "not attached".
+          ws.send(JSON.stringify({ type: 'action', action: 'status', id: 'health-status', params: {} }));
+          extensionTimer = setTimeout(() => finish({ ok: true, reason: 'authenticated session accepted', extension: false }), 3000);
+        } else if (msg.type === 'result' && String(msg.id).endsWith('health-status')) {
+          clearTimeout(extensionTimer);
+          const version = msg.data?.extension?.version;
+          finish({ ok: true, reason: 'authenticated session accepted', extension: msg.success === true, version });
         } else if (msg.type === 'event' && msg.event === 'rejected') {
           finish({ ok: false, reason: 'bridge rejected the client' });
         }
@@ -112,13 +123,16 @@ async function handshakeProbe(token) {
         // Ignore unparseable frames; the timeout covers a stuck handshake.
       }
     });
-    ws.on('close', (code) => finish({ ok: false, reason: `closed (code ${code})` }));
+    ws.on('close', (code, why) => finish({
+      ok: false,
+      reason: code === 4005 ? `protocol version mismatch: ${why}` : code === 4003 ? 'pairing token rejected (4003)' : `closed (code ${code})`,
+    }));
     ws.on('error', (err) => finish({ ok: false, reason: err.code || err.message }));
   });
 }
 
 async function main() {
-  process.stdout.write('Browsio health check\n');
+  process.stdout.write('BrowserZap health check\n');
   process.stdout.write(`  platform : ${process.platform} ${os.release()}\n`);
   process.stdout.write(`  node     : ${process.version}\n`);
   process.stdout.write(`  bridge   : ws://${LOOPBACK}:${PORT}\n\n`);
@@ -185,11 +199,22 @@ async function main() {
         : 'Re-pair the extension: npm run bridge -- --print-token, then paste the token into the side panel.',
     );
     if (!probe.ok) criticalFailure = true;
+
+    // 6. Extension attached
+    record(
+      'Browser extension attached',
+      probe.extension === true,
+      probe.extension
+        ? `BrowserZap extension v${probe.version ?? '?'} answered through the bridge`
+        : probe.ok ? 'the bridge has no extension connected' : 'skipped (handshake failed)',
+      'Open Chrome, load extension/ (chrome://extensions → Load unpacked), open the BrowserZap side panel and paste the token from: npm run bridge -- --print-token',
+    );
   } else {
     record('Authenticated handshake accepted', false, 'skipped (bridge not listening)', 'Start the bridge first.');
+    record('Browser extension attached', false, 'skipped (bridge not listening)', 'Start the bridge first.');
   }
 
-  // 6. Loopback-only regression guard (SEC-01)
+  // 7. Loopback-only regression guard (SEC-01)
   const lan = lanAddresses();
   if (!listening || lan.length === 0) {
     record(
@@ -214,6 +239,21 @@ async function main() {
     );
     if (!ok) criticalFailure = true;
   }
+
+  // 8. Plan and licence (informational unless a licence file is unusable)
+  const plan = currentPlan();
+  const proInstalled = fs.existsSync(path.join(root, 'pro', 'index.js')) || fs.existsSync(path.join(root, 'node_modules', '@browserzap', 'pro'));
+  const planDetail = [
+    `${plan.plan} plan (licence: ${plan.licenseStatus}${plan.reason ? `, ${plan.reason}` : ''})`,
+    plan.expiresAt ? `paid to ${plan.expiresAt.slice(0, 10)}` : null,
+    plan.plan !== 'free' && !proInstalled ? 'but @browserzap/pro is not installed' : null,
+  ].filter(Boolean).join(', ');
+  record(
+    'Plan and licence',
+    plan.licenseStatus !== 'invalid',
+    planDetail,
+    'The licence file is unusable. Activate a new one: node bridge-server/index.js --license <token>, or remove it: --license-remove',
+  );
 
   // Report
   let width = 0;

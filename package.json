@@ -1,6 +1,6 @@
 {
-  "name": "browsio",
-  "version": "0.1.0",
+  "name": "browserzap",
+  "version": "0.3.0",
   "description": "Local-first bridge that lets an AI agent act on the browser tab you already have open.",
   "license": "MIT",
   "private": true,
@@ -12,10 +12,10 @@
     "agent",
     "automation",
     "chrome-extension",
-    "browsio"
+    "browserzap"
   ],
   "bin": {
-    "browsio": "bridge-server/index.js"
+    "browserzap": "bridge-server/index.js"
   },
   "files": [
     "bridge-server/",
@@ -28,7 +28,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "npm run clean && webpack --mode production && npm run package:extension",
+    "build": "node scripts/clean.mjs --dist-only && webpack --mode production && npm run package:extension",
     "dev": "webpack --mode development --watch",
     "clean": "node scripts/clean.mjs",
     "package:extension": "node scripts/package-extension.mjs",
@@ -40,7 +40,13 @@
     "test": "node --test \"tests/**/*.test.mjs\"",
     "audit": "npm audit --audit-level=high",
     "license:scan": "node scripts/license-scan.mjs",
-    "verify": "npm run lint && npm run typecheck && npm run test"
+    "verify": "npm run lint && npm run typecheck && npm run test",
+    "test:e2e": "node --test --test-concurrency=1 \"tests/e2e/**/*.e2e.mjs\"",
+    "config": "node scripts/mcp-config.mjs",
+    "test:clients": "node tests/e2e/clients.mjs",
+    "benchmark": "node tests/e2e/benchmark.mjs",
+    "demo": "node tests/e2e/demo.mjs",
+    "compare:duplicates": "node tests/e2e/duplicates.mjs"
   },
   "devDependencies": {
     "@types/chrome": "^0.1.38",
