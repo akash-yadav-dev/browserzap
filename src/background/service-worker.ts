@@ -1,19 +1,40 @@
 /**
- * Background service worker for the Open Browser Control extension.
+ * Background service worker for BrowserZap.
  *
  * Manages multiple agent sessions, each with its own Chrome tab group.
  * Actions from agent A only affect tabs in agent A's tab group.
+ *
+ * Derived from Open Browser Control (MIT, Copyright (c) 2026 smankoo). BrowserZap
+ * adds the enforcement half of the tool contract here, because the extension
+ * is the component the user trusts — an MCP client cannot skip it:
+ *   - per-tab action locks and cancellation
+ *   - side-panel approval for consequential actions
+ *   - task_pause / task_resume human handoff, and the verification-page gate
+ *   - redacted activity log (never field values)
  */
 
 import { WebSocketBridge } from '../bridge/websocket-bridge';
-import { executeAction, getToolSchema, markDetached } from '../actions/browser-actions';
+import {
+  clearUserDetached,
+  completed,
+  executeAction,
+  failed,
+  isPageAction,
+  markDetached,
+  type ActionContext,
+  type ApprovalDecision,
+  type ApprovalRequest,
+} from '../actions/browser-actions';
 import type {
-  AgentMessage,
-  ExtensionMessage,
-  AgentSession,
-  ExtensionState,
   ActionLogEntry,
+  ActionResult,
+  AgentAction,
+  AgentMessage,
+  AgentSession,
   ControlMode,
+  ExtensionMessage,
+  ExtensionState,
+  PendingApproval,
 } from '../types/protocol';
 import { isSafeUrl } from '../utils/url-utils';
 import { getInstanceId } from '../utils/instance-id';
@@ -25,27 +46,79 @@ const actionLog: ActionLogEntry[] = [];
 
 let conflictReason: string | null = null;
 let authorizationError: string | null = null;
+let versionError: string | null = null;
+
+const APPROVAL_TTL_MS = 5 * 60_000;
+const APPROVAL_WAIT_MS = 20_000;
+const RESUME_MAX_WAIT_MS = 20_000;
+
+interface ApprovalRecord extends PendingApproval {
+  sessionId: string;
+  fingerprint: string;
+  waiters: Array<() => void>;
+}
+
+const approvals = new Map<string, ApprovalRecord>();
+const pauseWaiters = new Map<string, Array<() => void>>();
+/** Documents where the user completed a verification handoff (docId → session). */
+const clearedChallenges = new Map<string, string>();
+/** In-flight actions, for cancellation. */
+const inflight = new Map<string, AbortController>();
+/** One action at a time per tab; a second session gets TAB_BUSY. */
+const tabLocks = new Map<number, { session: string; tail: Promise<void> }>();
 
 function getState(): ExtensionState {
   return {
     connected: bridge.status === 'connected',
     sessions: Array.from(sessions.values()).map(({ ownedTabIds: _, ...rest }) => ({
       ...rest,
+      approvals: approvalsFor(rest.id),
       ownedTabIds: new Set<number>(),
     })),
     actionLog,
     conflictReason,
     authorizationError,
+    versionError,
     paired: bridge.isPaired,
   };
 }
 
-function addLog(entry: Omit<ActionLogEntry, 'timestamp'>): void {
-  actionLog.push({ ...entry, timestamp: Date.now() });
+function addLog(entry: Omit<ActionLogEntry, 'timestamp'>): ActionLogEntry {
+  const full = { ...entry, timestamp: Date.now() };
+  actionLog.push(full);
   if (actionLog.length > 200) {
     actionLog.splice(0, actionLog.length - 100);
   }
   broadcastState();
+  return full;
+}
+
+/**
+ * Log-safe summary of action parameters. Values the agent types, approval ids
+ * and anything not on this list are dropped — the log is visible in the side
+ * panel and must never show form values (plan §7).
+ */
+function redactParams(action: string, params: Record<string, unknown> | undefined): string {
+  if (!params) return '';
+  const target = params.target as Record<string, unknown> | undefined;
+  const parts: string[] = [];
+  if (target) {
+    const t = target.ref ?? target.name ?? target.label ?? target.text ?? target.href ?? target.role;
+    if (t !== undefined) parts.push(`target=${String(t).slice(0, 60)}`);
+    if (target.within) parts.push(`within=${String(target.within).slice(0, 40)}`);
+  }
+  if (action === 'navigate' && typeof params.url === 'string') {
+    try {
+      const u = new URL(params.url);
+      parts.push(`${u.origin}${u.pathname}`.slice(0, 120));
+    } catch {
+      parts.push('(invalid url)');
+    }
+  }
+  if (action === 'fill' && typeof params.value === 'string') parts.push(`value=<${params.value.length} chars>`);
+  if (action === 'press_key' && typeof params.key === 'string') parts.push(params.key);
+  if (action === 'pause' && typeof params.message === 'string') parts.push(params.message.slice(0, 120));
+  return parts.join(' ');
 }
 
 // ─── WebSocket Bridge ────────────────────────────────────────────────────────
@@ -59,8 +132,9 @@ const bridge = new WebSocketBridge(
 
       conflictReason = status === 'conflict' ? (reason ?? 'Port already claimed by another extension') : null;
       authorizationError = status === 'unauthorized'
-        ? 'Not paired with the Browsio bridge. Open the side panel and paste the pairing token.'
+        ? 'Not paired with the BrowserZap bridge. Open the side panel and paste the pairing token.'
         : null;
+      versionError = status === 'mismatch' ? (reason ?? 'The bridge speaks a different protocol version.') : null;
 
       if (isConnected && !wasConnected) {
         addLog({ source: 'system', action: 'Connected to bridge', status: 'success' });
@@ -79,6 +153,9 @@ const bridge = new WebSocketBridge(
       if (status === 'unauthorized') {
         addLog({ source: 'system', action: 'Bridge rejected the pairing token', status: 'error' });
       }
+      if (status === 'mismatch') {
+        addLog({ source: 'system', action: 'Bridge protocol version mismatch', status: 'error' });
+      }
       broadcastState();
     },
   },
@@ -86,6 +163,14 @@ const bridge = new WebSocketBridge(
   // setIdentity() before connect() runs.
   { browser: 'chrome', instanceId: 'pending', token: '' },
 );
+
+function send(message: ExtensionMessage): void {
+  bridge.send(message);
+}
+
+function reply(sessionId: string, result: ActionResult): void {
+  send({ ...result, session: sessionId });
+}
 
 // ─── Session Management ──────────────────────────────────────────────────────
 
@@ -102,9 +187,7 @@ async function createSession(sessionId: string, name: string): Promise<void> {
     const sessionMap = stored.obc_sessions as Record<string, { tabGroupId: number | null }> | undefined;
     const savedGroupId = sessionMap?.[sessionId]?.tabGroupId;
     if (savedGroupId != null) {
-      // Check if this tab group still exists
-      const allTabs = await chrome.tabs.query({});
-      const groupTabs = allTabs.filter((t) => t.groupId === savedGroupId);
+      const groupTabs = await chrome.tabs.query({ groupId: savedGroupId });
       if (groupTabs.length > 0) {
         tabGroupId = savedGroupId;
         activeTabId = groupTabs[0].id ?? null;
@@ -117,9 +200,7 @@ async function createSession(sessionId: string, name: string): Promise<void> {
     // Storage read failed — no reclaim
   }
 
-  // Don't create any tabs or groups here — wait until an action actually needs one.
-  // Tabs are created on demand by getSessionTab, new_tab, new_tab_group, or navigate.
-
+  // Tabs are created on demand by getSessionTab, new_tab or navigate.
   const session: AgentSession = {
     id: sessionId,
     name,
@@ -127,7 +208,8 @@ async function createSession(sessionId: string, name: string): Promise<void> {
     activeTabId,
     controlMode: 'collaborative',
     pendingUserAction: null,
-    pendingUserActionId: null,
+    pause: null,
+    approvals: [],
     ownedTabIds,
   };
 
@@ -146,16 +228,24 @@ function persistSessions(): void {
 }
 
 function cleanupSession(sessionId: string, session: AgentSession): void {
-  // Don't close tabs — user might want to keep them.
-  // Just ungroup them and remove the group.
+  // Don't close tabs — user might want to keep them. Just ungroup them.
   if (session.tabGroupId !== null) {
-    chrome.tabs.query({}, (tabs) => {
-      const groupTabs = tabs.filter((t) => t.groupId === session.tabGroupId);
-      if (groupTabs.length > 0) {
-        const ids = groupTabs.map((t) => t.id!).filter(Boolean) as [number, ...number[]];
-        if (ids.length > 0) chrome.tabs.ungroup(ids).catch(() => {});
-      }
+    chrome.tabs.query({ groupId: session.tabGroupId }, (groupTabs) => {
+      const ids = groupTabs.map((t) => t.id).filter((id): id is number => typeof id === 'number');
+      if (ids.length > 0) chrome.tabs.ungroup(ids as [number, ...number[]]).catch(() => {});
     });
+  }
+  for (const [id, approval] of approvals) {
+    if (approval.sessionId === sessionId) {
+      approvals.delete(id);
+      approval.waiters.forEach((wake) => wake());
+    }
+  }
+  for (const [docId, owner] of clearedChallenges) {
+    if (owner === sessionId) clearedChallenges.delete(docId);
+  }
+  for (const [actionId, controller] of inflight) {
+    if (actionId.startsWith(`${sessionId}-`)) controller.abort();
   }
   addLog({ source: 'system', session: sessionId, action: `Agent "${session.name}" disconnected`, status: 'pending' });
 }
@@ -166,33 +256,30 @@ function pickColor(index: number): typeof TAB_GROUP_COLORS[number] {
   return TAB_GROUP_COLORS[index % TAB_GROUP_COLORS.length];
 }
 
+function tabBelongs(session: AgentSession, tab: chrome.tabs.Tab): boolean {
+  return session.tabGroupId !== null
+    ? tab.groupId === session.tabGroupId
+    : tab.id !== undefined && session.ownedTabIds.has(tab.id);
+}
+
 /** Get the active tab for a session (must be in the session's tab group) */
 async function getSessionTab(session: AgentSession): Promise<number | null> {
   if (session.activeTabId) {
     try {
       const tab = await chrome.tabs.get(session.activeTabId);
-      // Tab still exists and belongs to this session
-      const belongs = session.tabGroupId !== null
-        ? tab.groupId === session.tabGroupId
-        : session.ownedTabIds.has(session.activeTabId);
-      if (belongs) {
-        return session.activeTabId;
-      }
+      if (tabBelongs(session, tab)) return session.activeTabId;
     } catch {
-      // Tab was closed — remove from owned set
       session.ownedTabIds.delete(session.activeTabId);
     }
   }
 
-  // Find any tab in this session's group or owned set
   if (session.tabGroupId !== null) {
-    const tabs = await chrome.tabs.query({});
-    const groupTab = tabs.find((t) => t.groupId === session.tabGroupId);
+    const [groupTab] = await chrome.tabs.query({ groupId: session.tabGroupId });
     if (groupTab?.id) {
       session.activeTabId = groupTab.id;
       return groupTab.id;
     }
-  } else if (session.ownedTabIds.size > 0) {
+  } else {
     for (const tabId of session.ownedTabIds) {
       try {
         await chrome.tabs.get(tabId);
@@ -206,40 +293,247 @@ async function getSessionTab(session: AgentSession): Promise<number | null> {
 
   // No tab exists — create one on demand
   const tab = await chrome.tabs.create({ url: 'about:blank', active: false });
-  if (tab.id) {
-    session.ownedTabIds.add(tab.id);
-    if (session.tabGroupId !== null) {
-      try {
-        await chrome.tabs.group({ tabIds: [tab.id], groupId: session.tabGroupId });
-      } catch {}
-    } else {
-      // No group yet — create one with the session name
-      try {
-        session.tabGroupId = await chrome.tabs.group({ tabIds: [tab.id] });
-        await chrome.tabGroups.update(session.tabGroupId, {
-          title: session.name,
-          color: pickColor(sessions.size),
-          collapsed: false,
-        });
-        persistSessions();
-      } catch {}
+  if (!tab.id) return null;
+  await adoptTab(session, tab.id);
+  session.activeTabId = tab.id;
+  return tab.id;
+}
+
+async function adoptTab(session: AgentSession, tabId: number): Promise<void> {
+  session.ownedTabIds.add(tabId);
+  if (session.tabGroupId !== null) {
+    try {
+      await chrome.tabs.group({ tabIds: [tabId], groupId: session.tabGroupId });
+      return;
+    } catch {
+      // Chrome deletes a group when its last tab closes. Grouping into the old
+      // id then fails, the tab never "belongs", and every later call would open
+      // yet another blank tab (defect D-20). Start a fresh group instead.
+      session.tabGroupId = null;
     }
-    session.activeTabId = tab.id;
-    return tab.id;
+  }
+  try {
+    session.tabGroupId = await chrome.tabs.group({ tabIds: [tabId] });
+    await chrome.tabGroups.update(session.tabGroupId, {
+      title: session.name,
+      color: pickColor(sessions.size),
+      collapsed: false,
+    });
+    persistSessions();
+  } catch {
+    // Tab groups unavailable — ownedTabIds still isolates the session.
+  }
+}
+
+// ─── Approvals (consequential actions) ───────────────────────────────────────
+
+function approvalsFor(sessionId: string): PendingApproval[] {
+  const now = Date.now();
+  const out: PendingApproval[] = [];
+  for (const [id, a] of approvals) {
+    if (a.expiresAt < now) {
+      approvals.delete(id);
+      a.waiters.splice(0).forEach((wake) => wake());
+      chrome.notifications.clear(`approval-${id}`).catch(() => {});
+      continue;
+    }
+    if (a.sessionId === sessionId && a.status === 'pending') {
+      out.push({ id: a.id, summary: a.summary, risk: a.risk, origin: a.origin, status: a.status, expiresAt: a.expiresAt });
+    }
+  }
+  return out;
+}
+
+function waitFor(list: Array<() => void>, ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done, { once: true });
+    list.push(done);
+  });
+}
+
+function makeApprover(session: AgentSession, signal: AbortSignal) {
+  return async (request: ApprovalRequest, approvalId?: string): Promise<ApprovalDecision> => {
+    const existing = approvalId ? approvals.get(approvalId) : undefined;
+    if (existing && existing.sessionId === session.id && existing.expiresAt > Date.now()) {
+      // An approval is bound to the exact element and site the user saw.
+      if (existing.fingerprint !== request.fingerprint || existing.origin !== request.origin) {
+        approvals.delete(existing.id);
+        return { status: 'denied', approvalId: existing.id };
+      }
+      if (existing.status === 'pending') {
+        await waitFor(existing.waiters, APPROVAL_WAIT_MS, signal);
+      }
+      if (existing.status === 'approved') {
+        approvals.delete(existing.id); // single use
+        addLog({ source: 'user', session: session.id, action: 'Approved', details: existing.summary, status: 'success' });
+        return { status: 'approved' };
+      }
+      if (existing.status === 'denied') {
+        approvals.delete(existing.id);
+        return { status: 'denied', approvalId: existing.id };
+      }
+      return { status: 'pending', approvalId: existing.id };
+    }
+
+    // A new request supersedes this session's older pending ones: the agent has
+    // moved on, and a stale prompt left in the panel could be approved by
+    // mistake in place of the one the user is reading about.
+    for (const [oldId, old] of approvals) {
+      if (old.sessionId === session.id && old.status === 'pending') {
+        approvals.delete(oldId);
+        old.waiters.splice(0).forEach((wake) => wake());
+        chrome.notifications.clear(`approval-${oldId}`).catch(() => {});
+      }
+    }
+
+    const id = crypto.randomUUID();
+    approvals.set(id, {
+      id,
+      sessionId: session.id,
+      fingerprint: request.fingerprint,
+      origin: request.origin,
+      summary: request.summary,
+      risk: request.risk,
+      status: 'pending',
+      expiresAt: Date.now() + APPROVAL_TTL_MS,
+      waiters: [],
+    });
+    notify(`approval-${id}`, `${session.name} wants to act`, `${request.summary} — approve or deny in the BrowserZap side panel.`);
+    addLog({ source: 'ai', session: session.id, action: 'Needs approval', details: request.summary, status: 'pending' });
+    broadcastState();
+    return { status: 'pending', approvalId: id };
+  };
+}
+
+function decideApproval(sessionId: string, approvalId: string, approve: boolean): void {
+  const record = approvals.get(approvalId);
+  if (!record || record.sessionId !== sessionId || record.status !== 'pending') return;
+  record.status = approve ? 'approved' : 'denied';
+  if (!approve) {
+    addLog({ source: 'user', session: sessionId, action: 'Denied', details: record.summary, status: 'error' });
+  }
+  record.waiters.splice(0).forEach((wake) => wake());
+  chrome.notifications.clear(`approval-${approvalId}`).catch(() => {});
+  broadcastState();
+}
+
+function notify(id: string, title: string, message: string): void {
+  try {
+    chrome.notifications.create(id, { type: 'basic', iconUrl: 'icons/icon128.png', title, message });
+  } catch {
+    // Notifications are a convenience; the side panel is the source of truth.
+  }
+}
+
+// ─── Pause / resume (human handoff) ──────────────────────────────────────────
+
+async function currentDocId(tabId: number): Promise<{ docId: string | null; url: string }> {
+  let url = '';
+  try {
+    url = (await chrome.tabs.get(tabId)).url ?? '';
+    const [frame] = await chrome.scripting.executeScript({
+      target: { tabId, frameIds: [0] },
+      func: () => (globalThis as { __browserzapEngine?: { run: (o: string, a: object) => unknown } }).__browserzapEngine?.run('observe', {}) ?? null,
+    });
+    const obs = frame?.result as { docId?: string; challenge?: unknown } | null;
+    return { docId: obs?.docId ?? null, url };
+  } catch {
+    return { docId: null, url };
+  }
+}
+
+async function handlePause(message: AgentAction, session: AgentSession): Promise<void> {
+  const text = String(message.params?.message ?? '').slice(0, 500) || 'The agent needs you to take over this tab.';
+  const tabId = await getSessionTab(session);
+  const where = tabId ? await currentDocId(tabId) : { docId: null, url: '' };
+  const pauseId = crypto.randomUUID();
+  session.pause = { id: pauseId, message: text, docId: where.docId, url: where.url, done: false, userMessage: null };
+  session.pendingUserAction = text;
+  session.controlMode = 'user';
+  if (tabId) chrome.tabs.update(tabId, { active: true }).catch(() => {});
+  notify(`user-action-${session.id}`, `${session.name} needs your help`, text);
+  addLog({ source: 'ai', session: session.id, action: 'pause', details: text.slice(0, 120), status: 'pending' });
+  broadcastState();
+  reply(session.id, completed(message.id, 'Paused. The user has been asked to take over in the BrowserZap side panel.', {
+    state: 'needs_user',
+    payload: { pauseId },
+    nextAction: 'Call task_resume (it waits up to 20 s per call) until the user hands control back.',
+  }));
+}
+
+async function handleResume(message: AgentAction, session: AgentSession, signal: AbortSignal): Promise<void> {
+  const pause = session.pause;
+  if (!pause) {
+    reply(session.id, failed(message.id, 'INVALID_ARGUMENT', 'There is no open pause for this session.'));
+    return;
+  }
+  const waitMs = Math.min(Math.max(Number(message.params?.waitMs) || RESUME_MAX_WAIT_MS, 0), RESUME_MAX_WAIT_MS);
+  if (!pause.done && waitMs > 0) {
+    const list = pauseWaiters.get(pause.id) ?? [];
+    pauseWaiters.set(pause.id, list);
+    await waitFor(list, waitMs, signal);
+  }
+  if (!pause.done) {
+    reply(session.id, completed(message.id, 'Still waiting for the user.', {
+      state: 'needs_user',
+      payload: { pauseId: pause.id },
+      nextAction: 'Call task_resume again.',
+    }));
+    return;
   }
 
-  return null;
+  // Never assume the user's step worked — re-observe the page and report.
+  const tabId = await getSessionTab(session);
+  const now = tabId ? await currentDocId(tabId) : { docId: null, url: '' };
+  const evidence: Record<string, unknown> = {
+    urlChanged: now.url !== pause.url,
+    navigated: Boolean(pause.docId && now.docId && pause.docId !== now.docId),
+  };
+  if (pause.docId && now.docId === pause.docId) {
+    // The user attested they completed the step on this document.
+    clearedChallenges.set(pause.docId, session.id);
+  }
+  session.pause = null;
+  pauseWaiters.delete(pause.id);
+  const userNote = pause.userMessage ? ` The user said: "${pause.userMessage}".` : '';
+  reply(session.id, completed(message.id, `The user handed control back.${userNote} Inspect the page before continuing.`, {
+    evidence,
+    nextAction: 'Call page_inspect to verify the page state before acting.',
+  }, tabId ? { url: now.url, title: '', tabId } : undefined));
+}
+
+// ─── Per-tab locking ─────────────────────────────────────────────────────────
+
+async function withTabLock<T>(tabId: number, sessionId: string, run: () => Promise<T>): Promise<T | 'busy'> {
+  const held = tabLocks.get(tabId);
+  if (held && held.session !== sessionId) return 'busy';
+  const previous = held?.tail ?? Promise.resolve();
+  let release!: () => void;
+  const tail = new Promise<void>((resolve) => { release = resolve; });
+  tabLocks.set(tabId, { session: sessionId, tail });
+  try {
+    await previous;
+    return await run();
+  } finally {
+    release();
+    if (tabLocks.get(tabId)?.tail === tail) tabLocks.delete(tabId);
+  }
 }
 
 // ─── Message Handling ────────────────────────────────────────────────────────
 
 async function handleBridgeMessage(message: AgentMessage): Promise<void> {
   if (message.type === 'ping') {
-    bridge.send({ type: 'pong' } as ExtensionMessage);
+    send({ type: 'pong' } as ExtensionMessage);
     return;
   }
 
-  // Session lifecycle
   if (message.type === 'session_start') {
     await createSession(message.session, message.name);
     broadcastState();
@@ -260,13 +554,8 @@ async function handleBridgeMessage(message: AgentMessage): Promise<void> {
     const session = sessions.get(message.session);
     if (session) {
       session.name = message.name;
-      // Update the Chrome tab group title
       if (session.tabGroupId !== null) {
-        try {
-          await chrome.tabGroups.update(session.tabGroupId, { title: message.name });
-        } catch {
-          // Tab group may have been closed
-        }
+        chrome.tabGroups.update(session.tabGroupId, { title: message.name }).catch(() => {});
       }
       addLog({ source: 'system', session: message.session, action: `Session renamed to "${message.name}"`, status: 'success' });
       broadcastState();
@@ -274,14 +563,9 @@ async function handleBridgeMessage(message: AgentMessage): Promise<void> {
     return;
   }
 
-  // Tool schema (session-scoped)
-  if (message.type === 'get_tool_schema') {
-    bridge.send({
-      type: 'tool_schema',
-      id: message.id,
-      session: message.session,
-      tools: getToolSchema(),
-    } as ExtensionMessage);
+  if (message.type === 'cancel') {
+    // Ids are "<session>-<n>"; a session can only cancel its own actions.
+    if (message.id.startsWith(`${message.session}-`)) inflight.get(message.id)?.abort();
     return;
   }
 
@@ -289,286 +573,181 @@ async function handleBridgeMessage(message: AgentMessage): Promise<void> {
 
   const sessionId = message.session;
   const session = sessions.get(sessionId);
-
   if (!session) {
-    bridge.send({
-      type: 'result',
-      id: message.id,
-      session: sessionId,
-      success: false,
-      error: `Unknown session: ${sessionId}`,
-    } as ExtensionMessage);
+    reply(sessionId, failed(message.id, 'BRIDGE_DISCONNECTED', `Unknown session: ${sessionId}`));
     return;
   }
 
-  // Check control mode
-  if (session.controlMode === 'user') {
-    bridge.send({
-      type: 'result',
-      id: message.id,
-      session: sessionId,
-      success: false,
-      error: 'User currently has control. Wait for user to hand back control.',
-    } as ExtensionMessage);
+  const controller = new AbortController();
+  inflight.set(message.id, controller);
+  try {
+    await routeAction(message, session, controller.signal);
+  } catch (err) {
+    reply(sessionId, failed(message.id, 'INTERNAL', err instanceof Error ? err.message : String(err)));
+  } finally {
+    inflight.delete(message.id);
+  }
+}
+
+async function routeAction(message: AgentAction, session: AgentSession, signal: AbortSignal): Promise<void> {
+  const sessionId = session.id;
+  const params = message.params ?? {};
+
+  if (message.action === 'resume') {
+    await handleResume(message, session, signal);
     return;
   }
 
-  // Handle request_user
-  if (message.action === 'request_user') {
-    session.pendingUserAction = message.params.message;
-    session.pendingUserActionId = message.id;
-    session.controlMode = 'user';
-
-    addLog({
-      source: 'ai',
-      session: sessionId,
-      action: 'request_user',
-      details: message.params.message,
-      status: 'pending',
-    });
-
-    try {
-      chrome.notifications.create(`user-action-${sessionId}`, {
-        type: 'basic',
-        iconUrl: 'icons/icon128.png',
-        title: `${session.name} needs your help`,
-        message: message.params.message,
-      });
-    } catch {}
-
-    if (message.params.timeout) {
-      setTimeout(() => {
-        if (session.controlMode === 'user' && session.pendingUserActionId === message.id) {
-          session.controlMode = 'collaborative';
-          session.pendingUserAction = null;
-          session.pendingUserActionId = null;
-          bridge.send({
-            type: 'result',
-            id: message.id,
-            session: sessionId,
-            success: true,
-            data: { userAction: 'timeout', message: 'Auto-resumed after timeout' },
-          } as ExtensionMessage);
-          broadcastState();
-        }
-      }, message.params.timeout);
-    }
-
-    broadcastState();
+  if (message.action === 'status') {
+    const tabId = session.activeTabId;
+    let tab: chrome.tabs.Tab | null = null;
+    if (tabId) tab = await chrome.tabs.get(tabId).catch(() => null);
+    const url = tab?.url ?? '';
+    reply(sessionId, completed(message.id, 'Browser extension connected.', {
+      payload: {
+        extension: { connected: true, version: chrome.runtime.getManifest().version },
+        session: {
+          controlMode: session.controlMode,
+          paused: Boolean(session.pause),
+          pendingApprovals: approvalsFor(sessionId).length,
+        },
+        tab: tab
+          ? {
+              id: tab.id,
+              supported: /^https?:/.test(url),
+              ...(params.includeTab ? { url, title: tab.title ?? '' } : {}),
+            }
+          : null,
+      },
+    }));
     return;
   }
 
-  // Handle new_tab_group — create a new named tab group for this session
-  if (message.action === 'new_tab_group') {
-    const groupName = message.params?.name || 'Task';
-    const requestedUrl = message.params?.url ?? 'about:blank';
-    if (requestedUrl !== 'about:blank' && !isSafeUrl(requestedUrl)) {
-      bridge.send({ type: 'result', id: message.id, session: sessionId, success: false, error: 'Blocked: only http and https URLs are allowed' });
-      return;
-    }
-
-    const tab = await chrome.tabs.create({ url: requestedUrl, active: false });
-    if (tab.id) {
-      session.ownedTabIds.add(tab.id);
-      try {
-        const newGroupId = await chrome.tabs.group({ tabIds: [tab.id] });
-        await chrome.tabGroups.update(newGroupId, {
-          title: groupName,
-          color: pickColor(sessions.size + (session.tabGroupId ?? 0)),
-          collapsed: false,
-        });
-        session.tabGroupId = newGroupId;
-        persistSessions();
-      } catch (err) {
-        console.error('[OBC] Failed to create tab group:', err);
-      }
-    }
-    session.activeTabId = tab.id ?? null;
-
-    addLog({ source: 'ai', session: sessionId, action: 'new_tab_group', details: groupName, status: 'success' });
-
-    bridge.send({
-      type: 'result',
-      id: message.id,
-      session: sessionId,
-      success: true,
-      data: { tabId: tab.id, groupName, url: tab.url ?? '' },
-    } as ExtensionMessage);
-    broadcastState();
+  if (session.controlMode === 'user' && message.action !== 'pause') {
+    reply(sessionId, failed(message.id, 'USER_ACTION_REQUIRED',
+      'The user currently has control of this session.', {
+        nextAction: session.pause ? 'Call task_resume to wait for the user.' : 'Wait for the user to hand control back.',
+      }));
     return;
   }
 
-  // Handle new_tab — add to session's tab group
+  if (message.action === 'pause') {
+    await handlePause(message, session);
+    return;
+  }
+
   if (message.action === 'new_tab') {
-    const requestedUrl = message.params?.url ?? 'about:blank';
+    const requestedUrl = typeof params.url === 'string' ? params.url : 'about:blank';
     if (requestedUrl !== 'about:blank' && !isSafeUrl(requestedUrl)) {
-      bridge.send({ type: 'result', id: message.id, session: sessionId, success: false, error: 'Blocked: only http and https URLs are allowed' });
+      reply(sessionId, failed(message.id, 'POLICY_BLOCKED', 'Only http and https URLs are allowed.'));
       return;
     }
-    const tab = await chrome.tabs.create({ url: requestedUrl });
-    if (tab.id) {
-      session.ownedTabIds.add(tab.id);
-      if (session.tabGroupId !== null) {
-        try {
-          await chrome.tabs.group({ tabIds: [tab.id], groupId: session.tabGroupId });
-        } catch {}
-      }
-    }
+    const tab = await chrome.tabs.create({ url: requestedUrl, active: false });
+    if (tab.id) await adoptTab(session, tab.id);
     session.activeTabId = tab.id ?? null;
-
-    addLog({ source: 'ai', session: sessionId, action: 'new_tab', details: message.params?.url, status: 'success' });
-
-    bridge.send({
-      type: 'result',
-      id: message.id,
-      session: sessionId,
-      success: true,
-      data: { tabId: tab.id, url: tab.url ?? '' },
-    } as ExtensionMessage);
+    session.tabNotice = null;
+    addLog({ source: 'ai', session: sessionId, action: 'new_tab', status: 'success' });
+    reply(sessionId, completed(message.id, 'Opened a new tab in this session.', { payload: { tabId: tab.id } }));
     broadcastState();
     return;
   }
 
-  // Handle list_tabs — only list tabs in this session's group
   if (message.action === 'list_tabs') {
     const allTabs = await chrome.tabs.query({});
-    const sessionTabs = session.tabGroupId !== null
-      ? allTabs.filter((t) => t.groupId === session.tabGroupId)
-      : allTabs.filter((t) => t.id !== undefined && session.ownedTabIds.has(t.id));
-
-    // `active` here means "the tab this session is currently acting on",
-    // not the browser window's focused tab. chrome.tabs.query's `active`
-    // reports the latter, and in Firefox it's false for every tab in a
-    // non-focused tab group — useless for an agent asking "where am I?".
-    bridge.send({
-      type: 'result',
-      id: message.id,
-      session: sessionId,
-      success: true,
-      data: {
-        tabs: sessionTabs.map((t) => ({
-          id: t.id,
-          url: t.url,
-          title: t.title,
-          active: t.id === session.activeTabId,
-        })),
+    const sessionTabs = allTabs.filter((t) => tabBelongs(session, t));
+    reply(sessionId, completed(message.id, `${sessionTabs.length} tab(s) in this session.`, {
+      payload: {
+        tabs: sessionTabs.map((t) => ({ id: t.id, url: t.url, title: t.title, active: t.id === session.activeTabId })),
       },
-    } as ExtensionMessage);
+    }));
     return;
   }
 
-  // Handle switch_tab — verify tab is in session's group or owned set
   if (message.action === 'switch_tab') {
-    try {
-      const tab = await chrome.tabs.get(message.params.tabId);
-      const tabBelongsToSession = session.tabGroupId !== null
-        ? tab.groupId === session.tabGroupId
-        : session.ownedTabIds.has(message.params.tabId);
-      if (!tabBelongsToSession) {
-        bridge.send({
-          type: 'result',
-          id: message.id,
-          session: sessionId,
-          success: false,
-          error: 'Tab does not belong to this session',
-        } as ExtensionMessage);
-        return;
-      }
-      await chrome.tabs.update(message.params.tabId, { active: true });
-      session.activeTabId = message.params.tabId;
-      bridge.send({
-        type: 'result',
-        id: message.id,
-        session: sessionId,
-        success: true,
-        data: { switchedTo: message.params.tabId },
-        pageState: { url: tab.url ?? '', title: tab.title ?? '', tabId: message.params.tabId },
-      } as ExtensionMessage);
-    } catch (err) {
-      bridge.send({
-        type: 'result',
-        id: message.id,
-        session: sessionId,
-        success: false,
-        error: err instanceof Error ? err.message : String(err),
-      } as ExtensionMessage);
+    const tabId = Number(params.tabId);
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (!tab || !tabBelongs(session, tab)) {
+      reply(sessionId, failed(message.id, 'PERMISSION_REQUIRED', 'That tab does not belong to this session.'));
+      return;
     }
+    session.activeTabId = tabId;
+    session.tabNotice = null;
+    await chrome.tabs.update(tabId, { active: true });
+    reply(sessionId, completed(message.id, `Switched to tab ${tabId}.`, {}, { url: tab.url ?? '', title: tab.title ?? '', tabId }));
     return;
   }
 
-  // All other actions — get tab from session
+  if (!isPageAction(message.action)) {
+    reply(sessionId, failed(message.id, 'INVALID_ARGUMENT', `Unknown action: ${message.action}`));
+    return;
+  }
+
+  // The tab the agent was using went away or was swapped under it. Say so once
+  // instead of acting on a page the agent never chose. Navigating is an explicit
+  // choice of page, so it may proceed.
+  if (session.tabNotice && message.action !== 'navigate') {
+    const notice = session.tabNotice;
+    session.tabNotice = null;
+    reply(sessionId, failed(message.id, 'NO_ACTIVE_TAB', `${notice} Nothing was done.`, {
+      nextAction: 'Call browser_list_tabs and browser_switch_tab, or browser_navigate / browser_new_tab, then page_inspect before acting.',
+    }));
+    return;
+  }
+  session.tabNotice = null;
+
   const tabId = await getSessionTab(session);
   if (!tabId) {
-    bridge.send({
-      type: 'result',
-      id: message.id,
-      session: sessionId,
-      success: false,
-      error: 'No active tab for this session',
-    } as ExtensionMessage);
+    reply(sessionId, failed(message.id, 'NO_ACTIVE_TAB', 'No tab is available for this session.'));
     return;
   }
 
-  addLog({
+  const logEntry = addLog({
     source: 'ai',
     session: sessionId,
     action: message.action,
-    details: JSON.stringify((message as { params?: unknown }).params ?? {}).slice(0, 200),
+    details: redactParams(message.action, params),
     status: 'pending',
   });
 
-  const result = await executeAction(message, tabId);
+  const allowed = Array.isArray(params.allowedOrigins) && params.allowedOrigins.length
+    ? (params.allowedOrigins as unknown[]).filter((o): o is string => typeof o === 'string')
+    : null;
+  const ctx: ActionContext = {
+    tabId,
+    signal,
+    allowedOrigins: allowed,
+    approve: makeApprover(session, signal),
+    challengeCleared: (docId) => clearedChallenges.get(docId) === sessionId,
+  };
 
-  // Tag result with session
-  const taggedResult = { ...result, session: sessionId } as ExtensionMessage;
-
-  // Update log
-  const lastLog = actionLog[actionLog.length - 1];
-  if (lastLog) lastLog.status = result.success ? 'success' : 'error';
-
-  bridge.send(taggedResult);
+  const result = await withTabLock(tabId, sessionId, () => executeAction(message, ctx));
+  if (result === 'busy') {
+    logEntry.status = 'error';
+    reply(sessionId, failed(message.id, 'TAB_BUSY', 'Another agent session is acting on this tab.'));
+    broadcastState();
+    return;
+  }
+  logEntry.status = result.success ? 'success' : 'error';
+  reply(sessionId, result);
   broadcastState();
 }
 
 // ─── Tab Tracking ────────────────────────────────────────────────────────────
 
 chrome.tabs.onActivated.addListener(async (activeInfo) => {
-  // Update the session whose tab group owns this tab
   try {
     const tab = await chrome.tabs.get(activeInfo.tabId);
     for (const session of sessions.values()) {
       if (session.tabGroupId !== null && tab.groupId === session.tabGroupId) {
-        session.activeTabId = activeInfo.tabId;
-        if (bridge.status === 'connected') {
-          bridge.send({
-            type: 'event',
-            event: 'page_navigated',
-            session: session.id,
-            data: { url: tab.url ?? '', title: tab.title ?? '', tabId: activeInfo.tabId },
-          } as ExtensionMessage);
+        if (session.activeTabId !== null && session.activeTabId !== activeInfo.tabId) {
+          session.tabNotice = `The session tab changed: another tab in this session's group (${tab.url || 'a new tab'}) became active.`;
         }
+        session.activeTabId = activeInfo.tabId;
         break;
       }
     }
   } catch {}
   broadcastState();
-});
-
-chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
-  if (changeInfo.status !== 'complete') return;
-  chrome.tabs.get(tabId).then((tab) => {
-    for (const session of sessions.values()) {
-      if (session.activeTabId === tabId && bridge.status === 'connected') {
-        bridge.send({
-          type: 'event',
-          event: 'page_navigated',
-          session: session.id,
-          data: { url: tab.url ?? '', title: tab.title ?? '', tabId },
-        } as ExtensionMessage);
-        break;
-      }
-    }
-  }).catch(() => {});
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
@@ -577,35 +756,43 @@ chrome.tabs.onRemoved.addListener((tabId) => {
     session.ownedTabIds.delete(tabId);
     if (session.activeTabId === tabId) {
       session.activeTabId = null;
+      session.tabNotice = 'The tab this session was acting on was closed.';
     }
   }
 });
 
 // ─── Side Panel Communication ────────────────────────────────────────────────
 
+let broadcastPending = false;
+
+/**
+ * Push state to the side panel, at most once per task. Every action logged
+ * twice and then broadcast again, and each broadcast serialised the whole
+ * activity log (up to 200 entries) — three copies per tool call.
+ */
 function broadcastState(): void {
-  chrome.runtime.sendMessage({
-    source: 'background',
-    type: 'state_update',
-    data: getState(),
-  }).catch(() => {});
+  if (broadcastPending) return;
+  broadcastPending = true;
+  setTimeout(() => {
+    broadcastPending = false;
+    chrome.runtime.sendMessage({
+      source: 'background',
+      type: 'state_update',
+      data: getState(),
+    }).catch(() => {});
+  }, 0);
 }
 
-// Holding a port open keeps the service worker (Chrome) or event page
-// (Firefox) alive. The side panel and every open tab's content script
-// both open these on load — the union covers the realistic cases (either
-// the user is watching the sidebar, or they have at least one web page
-// open). No message exchange needed; the open connection itself is the
-// keepalive.
-const KEEPALIVE_PORTS = new Set(['sidepanel-keepalive', 'content-keepalive']);
+// The open side panel holds a port; that keeps the service worker alive while
+// the user is watching. The bridge WebSocket keepalive covers the rest.
 chrome.runtime.onConnect.addListener((port) => {
-  if (!KEEPALIVE_PORTS.has(port.name)) return;
+  if (port.name !== 'sidepanel-keepalive') return;
   port.onDisconnect.addListener(() => {});
 });
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (message.source === 'content') return true;
-  if (message.source !== 'sidepanel') return true;
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  // Only our own side panel may drive control state.
+  if (sender.id !== chrome.runtime.id || message?.source !== 'sidepanel') return false;
 
   switch (message.type) {
     case 'get_state':
@@ -637,7 +824,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         broadcastState();
         sendResponse({ ok: true });
       });
-      break;
+      return true;
     }
 
     case 'disconnect':
@@ -645,42 +832,43 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       sendResponse({ ok: true });
       break;
 
+    case 'decide_approval':
+      decideApproval(String(message.sessionId), String(message.approvalId), message.approve === true);
+      sendResponse({ ok: true });
+      break;
+
     case 'set_control_mode': {
       const sessionId = message.sessionId as string;
       const newMode = message.data as ControlMode;
       const session = sessions.get(sessionId);
-      if (!session) break;
+      if (!session || !['ai', 'user', 'collaborative'].includes(newMode)) break;
 
       const oldMode = session.controlMode;
       session.controlMode = newMode;
 
       // User handing back control
-      if (oldMode === 'user' && newMode !== 'user' && session.pendingUserActionId) {
-        bridge.send({
-          type: 'result',
-          id: session.pendingUserActionId,
-          session: sessionId,
-          success: true,
-          data: {
-            userAction: 'completed',
-            message: message.userMessage ?? 'User finished the requested action',
-          },
-        } as ExtensionMessage);
-
-        bridge.send({
+      if (oldMode === 'user' && newMode !== 'user') {
+        clearUserDetached();
+        if (session.pause && !session.pause.done) {
+          session.pause.done = true;
+          session.pause.userMessage = typeof message.userMessage === 'string' ? message.userMessage.slice(0, 500) : null;
+          pauseWaiters.get(session.pause.id)?.splice(0).forEach((wake) => wake());
+        }
+        session.pendingUserAction = null;
+        send({
           type: 'event',
           event: 'user_done',
           session: sessionId,
-          data: { message: message.userMessage ?? '' },
+          data: { message: '' },
         } as ExtensionMessage);
-
-        session.pendingUserActionId = null;
-        session.pendingUserAction = null;
       }
 
-      // User taking control
+      // User taking control: stop anything this session is doing right now.
       if (newMode === 'user' && oldMode !== 'user') {
-        bridge.send({
+        for (const [actionId, controller] of inflight) {
+          if (actionId.startsWith(`${sessionId}-`)) controller.abort();
+        }
+        send({
           type: 'event',
           event: 'user_handoff',
           session: sessionId,
@@ -695,7 +883,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     }
   }
 
-  return true;
+  return false;
 });
 
 // ─── Extension Icon → Open Side Panel ────────────────────────────────────────
@@ -719,4 +907,4 @@ Promise.all([
   bridge.connect();
 });
 
-console.log('[Browsio] Background service worker started');
+console.log('[BrowserZap] Background service worker started');

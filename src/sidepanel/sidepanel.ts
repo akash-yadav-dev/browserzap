@@ -32,10 +32,8 @@ function sendToBackground(type: string, data?: Record<string, unknown>): Promise
   return chrome.runtime.sendMessage({ source: 'sidepanel', type, ...data });
 }
 
-// Keep the background alive by cycling a port every 20s. See the matching
-// content-script code for the reasoning — Firefox MV3 event pages can
-// idle-stop even with a quietly-open port, so we rebuild to generate
-// steady chrome.runtime.onConnect activity on the bg side.
+// Keep the background alive while the panel is open by cycling a port every
+// 20s, so Chrome's inactivity timers on the port never tear it down.
 const KEEPALIVE_REBUILD_MS = 20_000;
 
 function openKeepalivePort(): void {
@@ -99,11 +97,22 @@ sessionsContainer.addEventListener('click', (e) => {
     return;
   }
 
+  // Approve / deny a consequential action
+  const approvalBtn = target.closest('.approval-btn') as HTMLElement | null;
+  if (approvalBtn) {
+    sendToBackground('decide_approval', {
+      sessionId: approvalBtn.dataset.session!,
+      approvalId: approvalBtn.dataset.approval!,
+      approve: approvalBtn.dataset.decision === 'approve',
+    });
+    return;
+  }
+
   // User done button
   const doneBtn = target.closest('.user-done-btn') as HTMLElement | null;
   if (doneBtn) {
     const sessionId = doneBtn.dataset.session!;
-    const textarea = sessionsContainer.querySelector(`textarea[data-session="${sessionId}"]`) as HTMLTextAreaElement | null;
+    const textarea = sessionsContainer.querySelector(`textarea[data-session="${CSS.escape(sessionId)}"]`) as HTMLTextAreaElement | null;
     const message = textarea?.value?.trim() || '';
     sendToBackground('set_control_mode', {
       sessionId,
@@ -132,6 +141,12 @@ function render(): void {
       ? 'The bridge rejected the saved pairing token'
       : 'Pair this extension with the bridge to begin';
     statusHint.textContent = 'The bridge only accepts authenticated connections.';
+  } else if (currentState.versionError) {
+    statusBadge.textContent = 'update needed';
+    statusBadge.className = 'badge disconnected';
+    statusDot.className = 'status-dot disconnected';
+    statusMessage.textContent = currentState.versionError;
+    statusHint.textContent = 'Run "npm run build", reload the extension, and restart your agent.';
   } else if (currentState.connected) {
     const count = currentState.sessions.length;
     statusBadge.textContent = count > 0 ? `${count} agent${count > 1 ? 's' : ''}` : 'online';
@@ -146,7 +161,7 @@ function render(): void {
     statusBadge.className = 'badge disconnected';
     statusDot.className = 'status-dot disconnected';
     statusMessage.textContent = currentState.conflictReason;
-    statusHint.textContent = 'Close the other browser, or disable its Browsio extension, to use this one.';
+    statusHint.textContent = 'Close the other browser, or disable its BrowserZap extension, to use this one.';
   } else {
     statusBadge.textContent = 'offline';
     statusBadge.className = 'badge disconnected';
@@ -156,7 +171,7 @@ function render(): void {
   }
 
   // Banner for conflict / authorization detail
-  const bannerText = currentState.authorizationError ?? currentState.conflictReason ?? '';
+  const bannerText = currentState.authorizationError ?? currentState.versionError ?? currentState.conflictReason ?? '';
   (conflictBanner as HTMLElement).hidden = bannerText.length === 0;
   conflictBanner.textContent = bannerText;
 
@@ -178,37 +193,52 @@ function renderSessions(sessions: AgentSession[]): void {
   }
 
   sessionsContainer.innerHTML = sessions.map((session) => {
+    // Session ids and names come from the agent: escape everything.
+    const sid = escapeHtml(session.id);
     const userActionHtml = session.pendingUserAction ? `
       <div class="user-action-alert">
         <h3>Action needed</h3>
         <p>${escapeHtml(session.pendingUserAction)}</p>
-        <textarea data-session="${session.id}" placeholder="Describe what you did (optional)" rows="2"></textarea>
-        <button class="btn btn-primary btn-block user-done-btn" data-session="${session.id}">
+        <textarea data-session="${sid}" placeholder="Describe what you did (optional)" rows="2"></textarea>
+        <button class="btn btn-primary btn-block user-done-btn" data-session="${sid}">
           Hand back to AI
         </button>
       </div>
     ` : '';
 
+    const approvalsHtml = (session.approvals ?? []).map((approval) => `
+      <div class="user-action-alert approval-alert">
+        <h3>Approve this action?</h3>
+        <p>${escapeHtml(approval.summary)}</p>
+        <p class="approval-meta">${escapeHtml(approval.risk.replace(/_/g, ' '))} · ${escapeHtml(approval.origin)}</p>
+        <div class="approval-actions">
+          <button class="btn btn-primary approval-btn" data-session="${sid}" data-approval="${escapeHtml(approval.id)}" data-decision="approve">Approve once</button>
+          <button class="btn btn-ghost approval-btn" data-session="${sid}" data-approval="${escapeHtml(approval.id)}" data-decision="deny">Deny</button>
+        </div>
+      </div>
+    `).join('');
+
     return `
       <section class="session-card">
         <div class="session-header">
           <span class="session-name">${escapeHtml(session.name)}</span>
-          <span class="session-id">${session.id}</span>
+          <span class="session-id">${sid}</span>
         </div>
         <div class="control-modes">
           <button class="mode-btn ${session.controlMode === 'collaborative' ? 'active' : ''}"
-                  data-session="${session.id}" data-mode="collaborative" title="Both user and AI">
+                  data-session="${sid}" data-mode="collaborative" title="Both user and AI">
             <span>Collab</span>
           </button>
           <button class="mode-btn ${session.controlMode === 'ai' ? 'active' : ''}"
-                  data-session="${session.id}" data-mode="ai" title="AI has full control">
+                  data-session="${sid}" data-mode="ai" title="AI has full control">
             <span>AI</span>
           </button>
           <button class="mode-btn ${session.controlMode === 'user' ? 'active' : ''}"
-                  data-session="${session.id}" data-mode="user" title="User has control">
+                  data-session="${sid}" data-mode="user" title="User has control">
             <span>User</span>
           </button>
         </div>
+        ${approvalsHtml}
         ${userActionHtml}
       </section>
     `;
@@ -247,10 +277,14 @@ function renderLog(entries: ActionLogEntry[]): void {
   actionLog.scrollTop = actionLog.scrollHeight;
 }
 
+/** Escapes for both text and attribute contexts (quotes included). */
 function escapeHtml(str: string): string {
-  const div = document.createElement('div');
-  div.textContent = str;
-  return div.innerHTML;
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 // ─── Init ────────────────────────────────────────────────────────────────────

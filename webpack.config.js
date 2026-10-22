@@ -2,9 +2,9 @@ const path = require('path');
 const CopyPlugin = require('copy-webpack-plugin');
 
 /**
- * Browsio builds one extension: Chrome MV3.
+ * BrowserZap builds one extension: Chrome MV3.
  *
- * Upstream also emitted a Firefox bundle. Browsio dropped Firefox for the MVP
+ * Upstream also emitted a Firefox bundle. BrowserZap dropped Firefox for the MVP
  * (decision recorded in docs/PHASE_1_REPORT.md) so every permission and policy
  * change only has to be reasoned about once.
  */
@@ -14,7 +14,8 @@ module.exports = {
   entry: {
     background: './src/background/service-worker.ts',
     sidepanel: './src/sidepanel/sidepanel.ts',
-    content: './src/content/content-script.ts',
+    // Injected on demand into the page's isolated world (chrome.scripting).
+    engine: './src/engine/page-engine.ts',
   },
   output: {
     path: path.resolve(__dirname, 'dist/chrome'),
