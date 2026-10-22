@@ -20,6 +20,7 @@
  * compares locally and reports a boolean.
  */
 
+import { SENSITIVE_SOURCE } from '../types/sensitive';
 import type {
   Candidate,
   ChallengeInfo,
@@ -90,8 +91,7 @@ const FINANCIAL_RE =
 const SIDE_EFFECT_RE =
   /\b(submit|send|post|publish|share|tweet|reply|comment|confirm|apply|book|reserve|sign up|invite|save changes|approve|accept|merge|deploy)\b/i;
 
-const SENSITIVE_RE =
-  /pass(word|code|phrase)?\b|\bpwd\b|\bpin\b|\botp\b|one[-\s]?time|security code|verification code|\bcvv\b|\bcvc\b|\bcsc\b|card ?number|credit ?card|social security|\bssn\b|\biban\b|routing number|account number|tax id|passport/i;
+const SENSITIVE_RE = new RegExp(SENSITIVE_SOURCE, 'i');
 
 const HUMAN_RE =
   /\b(verify (that )?you('re| are) (a )?human|are you a robot|i'?m not a robot|human verification|security check|captcha|checking your browser)\b/i;
@@ -1259,10 +1259,6 @@ function probeResult(args: Record<string, unknown>) {
   return out;
 }
 
-function probe(args: Record<string, unknown>) {
-  return probeResult(args);
-}
-
 /** What pressing a key would do — Enter inside a form is a submission. */
 function keyContext(args: Record<string, unknown>) {
   const active = deepActiveElement();
@@ -1633,7 +1629,6 @@ const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   fillApply,
   selectOption,
   observe,
-  probe,
   keyContext,
   pressKey,
   scroll,

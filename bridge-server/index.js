@@ -128,6 +128,18 @@ if (args.includes('--logs')) {
   process.exit(0);
 }
 
+// ─── Screenshots (docs/PRIVACY.md) ───────────────────────────────────────────
+
+if (args.includes('--screenshots')) {
+  const screenshots = require('./screenshots');
+  if (args.includes('--prune')) process.stdout.write(`Removed ${screenshots.prune()} old screenshot(s).\n`);
+  const s = screenshots.summary();
+  process.stdout.write(`Screenshots: ${s.files} file(s), ${Math.round(s.bytes / 1024)} KB\n`);
+  process.stdout.write(`Folder:      ${s.folder}\n`);
+  process.stdout.write(`Kept:        ${s.keepDays === 0 ? 'until the MCP server exits' : `${s.keepDays} day(s)`}, at most ${s.maxFiles} files (BROWSERZAP_SCREENSHOT_DAYS)\n`);
+  process.exit(0);
+}
+
 // ─── Licence (docs/PRO.md) ───────────────────────────────────────────────────
 
 if (args.includes('--license') || args.includes('--license-status') || args.includes('--license-remove')) {
@@ -180,6 +192,7 @@ Usage:
   node bridge-server/index.js --license-status Show the plan and licence
   node bridge-server/index.js --license-remove Go back to the free plan
   node bridge-server/index.js --logs [N]       Show the last N session-log entries (--json, --session id)
+  node bridge-server/index.js --screenshots    Show where screenshots are kept (--prune removes old ones now)
 
 The bridge listens on 127.0.0.1 only and requires the pairing token.
 It is never reachable from the network. See docs/SECURITY.md.

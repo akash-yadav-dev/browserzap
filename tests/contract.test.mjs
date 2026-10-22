@@ -210,3 +210,16 @@ test('time limits are the same in the bridge and the extension', () => {
   const extension = Object.fromEntries([...block[1].matchAll(/([A-Z_]+):\s*([\d_]+)/g)].map((m) => [m[1], Number(m[2].replace(/_/g, ''))]));
   assert.deepEqual(extension, { ...LIMITS });
 });
+
+test('one sensitive-field word list: the engine and the workflow store agree (AU-16)', () => {
+  const { SENSITIVE_SOURCE } = require('../bridge-server/workflows.js');
+  const source = fs.readFileSync(path.join(root, 'src', 'types', 'sensitive.ts'), 'utf8');
+  const m = source.match(/String\.raw`([^`]*)`/);
+  assert.ok(m, 'SENSITIVE_SOURCE must be a String.raw literal in src/types/sensitive.ts');
+  assert.equal(m[1], SENSITIVE_SOURCE);
+  const re = new RegExp(SENSITIVE_SOURCE, 'i');
+  for (const word of ['Password', 'pwd', 'One-time code', '2FA code', 'MFA', 'CVC', 'Card number', 'IBAN', 'Routing number', 'National ID', 'Passport']) {
+    assert.ok(re.test(word), `${word} is sensitive`);
+  }
+  for (const word of ['Full name', 'City', 'Company', 'Spinach']) assert.equal(re.test(word), false, `${word} is not sensitive`);
+});

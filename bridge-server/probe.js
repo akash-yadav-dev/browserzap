@@ -8,6 +8,7 @@
 'use strict';
 
 const net = require('net');
+const { execFileSync } = require('child_process');
 const { WebSocket } = require('ws');
 
 const { BIND_HOST, PROTOCOL_VERSION } = require('./server');
@@ -72,4 +73,42 @@ function helloProbe({ port, token, session, name, timeoutMs = 3000 }) {
   });
 }
 
-module.exports = { isListening, helloProbe };
+/** The protocol a refusing bridge says it speaks ("Version mismatch: this bridge speaks protocol 2, …"), or null. */
+function bridgeProtocolFrom(reason) {
+  const m = /speaks protocol (\d+)/.exec(String(reason || ''));
+  return m ? Number(m[1]) : null;
+}
+
+/** PIDs of node processes listening on 127.0.0.1:<port>. Never anything that is not node. */
+function nodePidsOnPort(port) {
+  const pids = new Set();
+  try {
+    if (process.platform === 'win32') {
+      const lines = execFileSync('netstat', ['-ano', '-p', 'TCP'], { encoding: 'utf8', windowsHide: true }).split(/\r?\n/);
+      for (const line of lines) {
+        const cols = line.trim().split(/\s+/);
+        if (cols[1] === `${BIND_HOST}:${port}` && cols[3] === 'LISTENING') pids.add(cols[4]);
+      }
+      return [...pids].filter((pid) => /node\.exe/i.test(execFileSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true })));
+    }
+    for (const pid of execFileSync('lsof', ['-ti', `tcp:${port}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).split(/\s+/).filter(Boolean)) {
+      if (/node/i.test(execFileSync('ps', ['-p', pid, '-o', 'comm='], { encoding: 'utf8' }))) pids.add(pid);
+    }
+  } catch { /* netstat/lsof missing or nothing found */ }
+  return [...pids];
+}
+
+/** Stop the node processes holding the port and wait (bounded) until it is free. */
+async function stopBridgeOnPort(port) {
+  const pids = nodePidsOnPort(port);
+  for (const pid of pids) {
+    try {
+      if (process.platform === 'win32') execFileSync('taskkill', ['/PID', pid, '/F'], { stdio: 'ignore', windowsHide: true });
+      else process.kill(Number(pid), 'SIGTERM');
+    } catch { /* already gone */ }
+  }
+  for (let i = 0; i < 20 && (await isListening(port)); i++) await new Promise((resolve) => setTimeout(resolve, 150));
+  return pids;
+}
+
+module.exports = { isListening, helloProbe, bridgeProtocolFrom, nodePidsOnPort, stopBridgeOnPort };

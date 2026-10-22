@@ -496,3 +496,28 @@ test('isValidMessage accepts well-formed messages and rejects malformed ones', (
   assert.equal(isValidMessage({ type: 'action', action: 'rm -rf /', id: 'a1' }), false);
   assert.equal(isValidMessage({ type: 'session_start', session: 's' }), false, 'missing name');
 });
+
+test('the authenticated extension gets a higher message rate than an agent (AU-15)', async (t) => {
+  const { MAX_MESSAGES_PER_SECOND, MAX_EXTENSION_MESSAGES_PER_SECOND } = require('../bridge-server/server.js');
+  assert.ok(MAX_EXTENSION_MESSAGES_PER_SECOND > MAX_MESSAGES_PER_SECOND);
+  const { server, port } = await startBridge();
+  t.after(() => server.close());
+
+  const extension = connect(port);
+  await new Promise((resolve) => extension.on('open', resolve));
+  extension.send(JSON.stringify({ type: 'hello', role: 'extension', token: TEST_SECRET, protocolVersion: PROTOCOL_VERSION, browser: 'chrome', instanceId: 'rate-1' }));
+  await firstMessage(extension);
+  const extensionClosed = closedWith(extension);
+  for (let i = 0; i < MAX_MESSAGES_PER_SECOND * 3; i++) extension.send(JSON.stringify({ type: 'pong' }));
+
+  const agent = connect(port);
+  await new Promise((resolve) => agent.on('open', resolve));
+  agent.send(JSON.stringify({ type: 'hello', role: 'agent', token: TEST_SECRET, protocolVersion: PROTOCOL_VERSION, session: 'rate-agent', name: 'a' }));
+  await firstMessage(agent);
+  const agentClosed = closedWith(agent);
+  for (let i = 0; i < MAX_MESSAGES_PER_SECOND * 3; i++) agent.send(JSON.stringify({ type: 'pong' }));
+
+  assert.equal(await agentClosed, 4004, 'an agent over its limit is closed');
+  assert.equal(await extensionClosed, null, 'the extension stays connected');
+  extension.close();
+});

@@ -121,22 +121,45 @@ function prune() {
  * @param {{ session: string, client: () => string }} who
  * @returns {{ write(entry: object): void, file(): string }}
  */
+/**
+ * One file call per entry (audit AU-21): the folder is created once per
+ * process and per folder, and the day file's size is read once per day file
+ * and then tracked in memory.
+ */
+let madeDir = null;
 function createSessionLog({ session, client }) {
   let full = false;
+  let current = { file: null, size: 0 };
   function write(entry) {
     if (mode() === 'off') return;
     try {
-      fs.mkdirSync(logDir(), { recursive: true, mode: 0o700 });
+      const dir = logDir();
+      if (madeDir !== dir) {
+        fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+        madeDir = dir;
+      }
       prune();
       const file = dayFile();
-      const size = fs.existsSync(file) ? fs.statSync(file).size : 0;
-      if (size > MAX_DAY_BYTES) {
+      if (current.file !== file) {
+        let size = 0;
+        try {
+          size = fs.statSync(file).size;
+        } catch { /* a new day */ }
+        current = { file, size };
+        full = false;
+      }
+      if (current.size > MAX_DAY_BYTES) {
         if (!full) fs.appendFileSync(file, `${JSON.stringify({ ts: new Date().toISOString(), session, kind: 'log_full', note: 'Daily log limit reached; further entries today are dropped.' })}\n`);
         full = true;
         return;
       }
-      fs.appendFileSync(file, `${JSON.stringify({ ts: new Date().toISOString(), session, client: client(), ...entry })}\n`, { mode: 0o600 });
-    } catch { /* logging must never break a call */ }
+      const line = `${JSON.stringify({ ts: new Date().toISOString(), session, client: client(), ...entry })}\n`;
+      fs.appendFileSync(file, line, { mode: 0o600 });
+      current.size += Buffer.byteLength(line);
+    } catch {
+      // logging must never break a call; look at the folder again next time
+      madeDir = null;
+    }
   }
   return { write, file: () => dayFile() };
 }

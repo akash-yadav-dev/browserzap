@@ -29,7 +29,11 @@ const net = require('net');
 const { WebSocketServer, WebSocket } = require('ws');
 const crypto = require('crypto');
 
-const { getOrCreateSecret, secretMatches, secretPath } = require('./secret');
+const fs = require('fs');
+const path = require('path');
+
+const { getOrCreateSecret, secretMatches, secretPath, configDir } = require('./secret');
+const { version: BRIDGE_VERSION } = require('../package.json');
 const { createPanelRunner } = require('./panel');
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -54,6 +58,10 @@ const MAX_PENDING_REQUESTS = 64;
 const PENDING_TIMEOUT_MS = 25_000;
 const HANDSHAKE_TIMEOUT_MS = 5_000;
 const MAX_MESSAGES_PER_SECOND = 50;
+// The authenticated extension carries every session's results, events and
+// side-panel requests; closing it on a burst would fail all in-flight actions
+// (audit AU-15). It gets its own, higher bound.
+const MAX_EXTENSION_MESSAGES_PER_SECOND = 500;
 
 // BROWSERZAP: SEC-02 — `execute_js` is deliberately absent. Arbitrary code
 // execution in the page is not part of this product.
@@ -244,7 +252,7 @@ function createBridgeServer(options = {}) {
         rateWindowStart = now;
         rateCount = 0;
       }
-      if (++rateCount > MAX_MESSAGES_PER_SECOND) {
+      if (++rateCount > (role === 'extension' ? MAX_EXTENSION_MESSAGES_PER_SECOND : MAX_MESSAGES_PER_SECOND)) {
         log('Closing connection: rate limit exceeded');
         ws.close(CLOSE_PROTOCOL, 'rate-limit');
         return;
@@ -445,7 +453,7 @@ function createBridgeServer(options = {}) {
     log(`Agent "${name}" connected (session: ${sessionId})`);
 
     sendToExtension({ type: 'session_start', session: sessionId, name });
-    safeSend(ws, { type: 'session_started', session: sessionId, name });
+    safeSend(ws, { type: 'session_started', session: sessionId, name, bridgeVersion: BRIDGE_VERSION });
   }
 
   function sendToExtension(msg) {
@@ -521,7 +529,11 @@ if (require.main === module) {
   const portIdx = args.indexOf('--port');
   const port = portIdx !== -1 && args[portIdx + 1] ? parseInt(args[portIdx + 1], 10) : DEFAULT_PORT;
 
-  const server = createBridgeServer({ port });
+  // Started in the background by an MCP client (--log-file): nobody sees stderr,
+  // so write the log to <config dir>/logs/bridge-YYYY-MM-DD.log (audit AU-13).
+  // It holds connection events and codes only; never the token or tool arguments.
+  const log = args.includes('--log-file') ? fileLogger() : undefined;
+  const server = createBridgeServer({ port, log });
 
   const shutdown = async () => {
     await server.close();
@@ -529,6 +541,25 @@ if (require.main === module) {
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+}
+
+/** Append-only daily log file for a background bridge; files older than 14 days are removed. */
+function fileLogger() {
+  const dir = path.join(configDir(), 'logs');
+  try {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const cutoff = Date.now() - 14 * 86_400_000;
+    for (const f of fs.readdirSync(dir)) {
+      const m = /^bridge-(\d{4}-\d{2}-\d{2})\.log$/.exec(f);
+      if (m && Date.parse(m[1]) < cutoff) fs.unlinkSync(path.join(dir, f));
+    }
+  } catch { /* logging must never stop the bridge */ }
+  return (msg) => {
+    const now = new Date();
+    try {
+      fs.appendFileSync(path.join(dir, `bridge-${now.toISOString().slice(0, 10)}.log`), `${now.toISOString()} ${msg}\n`, { mode: 0o600 });
+    } catch { /* best effort */ }
+  };
 }
 
 module.exports = {
@@ -544,4 +575,6 @@ module.exports = {
   MAX_FRAME_BYTES,
   MAX_EXTENSION_FRAME_BYTES,
   MAX_PENDING_REQUESTS,
+  MAX_MESSAGES_PER_SECOND,
+  MAX_EXTENSION_MESSAGES_PER_SECOND,
 };

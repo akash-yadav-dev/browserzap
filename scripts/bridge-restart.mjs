@@ -15,19 +15,17 @@
  */
 
 import net from 'node:net';
-import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const { WebSocket } = require('ws');
 const { readSecret } = require('../bridge-server/secret.js');
 const { createBridgeServer, DEFAULT_PORT, PROTOCOL_VERSION } = require('../bridge-server/server.js');
-const { isListening, helloProbe } = require('../bridge-server/probe.js');
+const { isListening, helloProbe, nodePidsOnPort, stopBridgeOnPort } = require('../bridge-server/probe.js');
 
 const port = Number(process.env.BROWSERZAP_BRIDGE_PORT || DEFAULT_PORT);
 const force = process.argv.includes('--force');
 const say = (t) => process.stdout.write(`[bridge:restart] ${t}\n`);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const listening = () => isListening(port);
 
@@ -39,25 +37,6 @@ async function probe() {
     return 'current';
   }
   return result.code === 4005 ? `other:${result.reason}` : 'unknown';
-}
-
-/** PIDs of node processes listening on the port. */
-function nodePidsOnPort() {
-  const pids = new Set();
-  if (process.platform === 'win32') {
-    const lines = execFileSync('netstat', ['-ano', '-p', 'TCP'], { encoding: 'utf8' }).split(/\r?\n/);
-    for (const line of lines) {
-      const cols = line.trim().split(/\s+/);
-      if (cols[1] === `127.0.0.1:${port}` && cols[3] === 'LISTENING') pids.add(cols[4]);
-    }
-    return [...pids].filter((pid) => /node\.exe/i.test(execFileSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8' })));
-  }
-  try {
-    for (const pid of execFileSync('lsof', ['-ti', `tcp:${port}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).split(/\s+/).filter(Boolean)) {
-      if (/node/i.test(execFileSync('ps', ['-p', pid, '-o', 'comm='], { encoding: 'utf8' }))) pids.add(pid);
-    }
-  } catch { /* lsof missing or nothing found */ }
-  return [...pids];
 }
 
 if (await listening()) {
@@ -72,17 +51,12 @@ if (await listening()) {
     process.exit(1);
   }
   say(state.startsWith('other:') ? `Found an outdated bridge: ${state.slice(6)}` : 'Restarting the bridge (--force).');
-  const pids = nodePidsOnPort();
+  const pids = nodePidsOnPort(port);
   if (!pids.length) {
     say('Could not find the node process holding the port. Close the terminal or app that started it, then run "npm run bridge".');
     process.exit(1);
   }
-  for (const pid of pids) {
-    if (process.platform === 'win32') execFileSync('taskkill', ['/PID', pid, '/F'], { stdio: 'ignore' });
-    else process.kill(Number(pid), 'SIGTERM');
-    say(`Stopped the old bridge (PID ${pid}).`);
-  }
-  for (let i = 0; i < 20 && (await listening()); i++) await sleep(150);
+  for (const pid of await stopBridgeOnPort(port)) say(`Stopped the old bridge (PID ${pid}).`);
 }
 
 const server = createBridgeServer({ port });

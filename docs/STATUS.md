@@ -32,10 +32,11 @@ M18, M19, M20 open.
 | Phase | What changed |
 |---|---|
 | 1 Cleanup, no behaviour change | One `poll()` for every wait; browser-actions split into modules; one action client for agent and side panel; shared limits with a contract test; one bridge probe |
+| 4 Security and hygiene | Screenshots kept on the device with 7-day / 200-file retention; an updated MCP server replaces an outdated bridge itself and background bridges log to a file; one sensitive-word list; higher extension rate limit; faster session log; cached workflow list; versions from package.json; legacy storage keys migrated; approvals moved out of the service worker |
 | 3 Slowness diagnostics | Every slow or failed wait says `likelyCause` (server_slow names the request it waits for); MCP progress notifications; safe retries and learned timeouts in workflows; live tickers no longer fake a click's effect; cheaper polling; a click's `timeoutMs` is one budget |
 | 2 Slow-server reliability | Waits up to 120 s; per-call deadlines; navigation bounded and usable at DOMContentLoaded; HTTP 4xx/5xx reported with `httpStatus`; busy pages retried; approval time excluded from the run limit; cancel during reconnect honoured. New `slow-server.e2e.mjs` (6 tests that all failed before) |
 
-Open: phase 4 (screenshots kept on the device with retention, self-replacing stale bridge, smaller fixes). See AUDIT.md.
+30 of 32 fixed. Open: AU-19 (your decision on names in the session log) and the rest of AU-30 (split page-engine.ts). See AUDIT.md → *Pending*.
 
 ### Features
 
