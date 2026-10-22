@@ -174,8 +174,11 @@ server negotiates MCP `2025-06-18`, `2025-03-26` and `2024-11-05`. See MCP_COMPA
 
 ## 6. Wire protocol (bridge ↔ extension)
 
-`hello` must be the first frame and carry `protocolVersion: 2` and the pairing token; a different
+`hello` must be the first frame and carry `protocolVersion: 3` and the pairing token; a different
 version closes with **4005** and both the side panel and `npm run health` say "version mismatch".
 New message type: `cancel { id }`. Action ids are always namespaced `<session>-…` by the bridge, so
-a session can neither address nor cancel another session's actions. Agent frames are capped at
+a session can neither address nor cancel another session's actions. Protocol 3 adds the side-panel workflow messages: `panel_request { id, op, args }` (extension → bridge, accepted from
+the authenticated extension socket only; ops `list`, `get`, `run`, `continue`, `cancel`, `save`, `delete`),
+`panel_response { id, ok, data | error }` and `panel_event { event: "run_update", data }` (bridge → extension; no
+parameter values). The bridge's built-in session `panel` runs those workflows (ADR-008). Agent frames are capped at
 512 KiB; the authenticated extension may send up to 8 MiB (screenshots).

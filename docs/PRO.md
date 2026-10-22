@@ -69,6 +69,11 @@ The signing key was generated on 2026-10-22 and lives **outside the repository**
 %USERPROFILE%\.browserzap-licensing\signing-key-k1.pem     (Ed25519, PKCS#8)
 ```
 
+> **Back it up now, encrypted:** `node pro/scripts/backup-signing-key.mjs --out <file on a USB drive or in your
+> password manager>`. It asks for a passphrase (12+ characters), writes an scrypt + AES-256-GCM encrypted file,
+> and verifies that it decrypts to the key BrowserZap trusts. Restore with `--restore <file>` (never overwrites).
+> The key is never printed.
+>
 > **Back this file up somewhere safe and private (password manager or offline storage).** Anyone with it can mint
 > Pro licences; losing it means rotating keys (below) and reissuing every customer licence. Never commit it, paste it
 > into a chat, or copy it to a shared drive.
