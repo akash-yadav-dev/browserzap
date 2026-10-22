@@ -34,6 +34,8 @@ const { createSessionLog, describeResult } = require('./session-log');
 const PANEL_SESSION = 'panel';
 const PANEL_SESSION_NAME = 'BrowserZap workflows';
 const APPROVAL_WAIT_TOTAL_MS = 5 * 60_000;
+/** How often a running step's elapsed time is shown in the side panel. */
+const HEARTBEAT_MS = 2_000;
 const OPEN = 1; // WebSocket.OPEN, for the bridge's routing checks
 
 const lastRunsPath = () => path.join(configDir(), 'last-runs.json');
@@ -125,7 +127,12 @@ function createPanelRunner({ deliver, toExtension, log = () => {} }) {
     const execute = async (tool, stepArgs, { allowedOrigins }) => {
       const index = current.stepIndex;
       const stepStarted = Date.now();
-      update({ status: 'running', summary: `Step ${index + 1} of ${wf.steps.length}: ${tool}` });
+      const label = `Step ${index + 1} of ${wf.steps.length}: ${tool}`;
+      update({ status: 'running', summary: label });
+      // A slow site should look slow, not stuck: show how long this step has been waiting.
+      const beat = setInterval(() => {
+        if (current?.status === 'running') update({ summary: `${label} (waiting ${Math.round((Date.now() - stepStarted) / 1000)} s)` });
+      }, HEARTBEAT_MS);
       let env = checkStep(`${PANEL_SESSION}-v`, tool, stepArgs)
         ?? await executeStep(startAction, tool, stepArgs, { allowedOrigins, onStart: (c) => { inFlight = c; } });
       // A consequential step waits here for the person's decision in the side
@@ -138,19 +145,22 @@ function createPanelRunner({ deliver, toExtension, log = () => {} }) {
         update({ status: 'awaiting_approval', summary: `Step ${index + 1}: approve "${env.summary}" in the side panel.` });
         env = await executeStep(startAction, tool, { ...stepArgs, approvalId: env.approvalId }, { allowedOrigins, onStart: (c) => { inFlight = c; } });
       }
+      clearInterval(beat);
       inFlight = null;
       // Time spent waiting for the person never counts toward the run's limit.
       if (waited) env = { ...env, evidence: { ...env.evidence, waitedForPersonMs: Date.now() - waitStarted } };
       sessionLog.write(stepLogEntry(wf, tool, stepArgs, env, Date.now() - stepStarted));
-      current.steps.push({ index, tool, ok: env.ok, code: env.error?.code ?? null, summary: env.summary });
+      current.steps.push({ index, tool, ok: env.ok, code: env.error?.code ?? null, likelyCause: env.evidence?.likelyCause ?? null, summary: env.summary });
       current.stepIndex = index + 1;
       return env;
     };
 
     const startedAt = current.startedAt;
     let result;
+    const history = workflows.runHistory(wf);
     try {
-      result = await workflows.run(wf, { params, startAt, execute, signal: controller.signal });
+      result = await workflows.run(wf, { params, startAt, execute, signal: controller.signal, history });
+      history.save();
     } catch (err) {
       result = { ok: false, state: 'failed', summary: err.message, error: { code: err.code || 'INTERNAL', message: err.message }, evidence: { stoppedAt: startAt } };
     }

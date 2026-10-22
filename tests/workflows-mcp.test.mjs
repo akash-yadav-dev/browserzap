@@ -285,3 +285,22 @@ test('Pro: a licence for some features grants only those', async (t) => {
   assert.equal((await s.call('workflow_reports', {})).envelope.ok, true);
   assert.equal((await s.call('workflow_history', { name: 'x' })).envelope.error.code, 'FEATURE_REQUIRES_PRO');
 });
+
+test('a workflow run reports progress per step when the client asks for it (AU-04)', async (t) => {
+  const s = await stack();
+  t.after(() => s.stop());
+  assert.equal((await recordRegister(s)).envelope.ok, true);
+  const response = await s.request('tools/call', {
+    name: 'workflow_run', arguments: { name: 'register', params: { full_name: 'Pat Progress' } }, _meta: { progressToken: 'run-1' },
+  });
+  const progress = s.notifications.filter((n) => n.method === 'notifications/progress' && n.params.progressToken === 'run-1');
+  assert.ok(progress.length >= 3, `got ${progress.length} progress notifications`);
+  assert.match(progress[0].params.message, /^Step 1 of 3: browser_navigate/);
+  const values = progress.map((n) => n.params.progress);
+  assert.deepEqual(values, [...values].sort((a, b) => a - b), 'progress only increases');
+  assert.ok(response.result, 'the run still answers');
+
+  const quiet = s.notifications.length;
+  await s.call('workflow_list', {});
+  assert.equal(s.notifications.length, quiet, 'no progress without a progressToken');
+});

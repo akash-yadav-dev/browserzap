@@ -47,6 +47,20 @@ const SLOW_STEP_MS = 1000;
 const DEFAULT_STEP_TIMEOUT_MS = LIMITS.DEFAULT_TARGET_WAIT_MS;
 const MAX_STEP_TIMEOUT_MS = LIMITS.MAX_WAIT_MS;
 
+/**
+ * Steps that are safe to repeat when they time out or the server is briefly
+ * unavailable: going to a page, waiting, and writing a value that is simply
+ * written again. Never a click or a key press, which may already have
+ * submitted something (audit AU-08).
+ */
+const RETRY_TOOLS = new Set(['browser_navigate', 'wait_for_state', 'field_fill', 'select_option']);
+/** Pauses before the first and second retry. */
+const RETRY_DELAYS_MS = [2000, 5000];
+/** Tools whose waiting can be given a timeoutMs. */
+const TIMEOUT_TOOLS = new Set(['browser_navigate', 'element_click', 'field_fill', 'select_option', 'wait_for_state']);
+/** Durations kept per step for learning how fast a site is (run history). */
+const HISTORY_RUNS = 20;
+
 /** Tools a workflow step may call: the ones that change or wait on the page. */
 const STEP_TOOLS = new Set([
   'browser_navigate', 'element_click', 'field_fill', 'select_option',
@@ -372,6 +386,7 @@ function substitute(value, values) {
  */
 async function run(wf, {
   params = {}, startAt = 0, approvalId, execute, allowedOrigins = null, signal, deadlineMs = RUN_DEADLINE_MS, now = Date.now,
+  history = null, retryDelaysMs = RETRY_DELAYS_MS, onStep = () => {},
 }) {
   const values = resolveParams(wf, params);
   if (!Number.isInteger(startAt) || startAt < 0 || startAt >= wf.steps.length) {
@@ -388,6 +403,7 @@ async function run(wf, {
   let personMs = 0;
   const activeMs = () => now() - started - personMs;
   const steps = [];
+  const slowSteps = [];
   const base = { workflow: wf.name, version: wf.version, startAt, totalSteps: wf.steps.length, origins };
 
   for (let i = startAt; i < wf.steps.length; i++) {
@@ -401,9 +417,25 @@ async function run(wf, {
     if ((step.tool === 'element_click' || step.tool === 'browser_press_key') && i === startAt && approvalId) {
       args.approvalId = approvalId;
     }
+    // A site that has been slow before gets the room it needed then (audit AU-09).
+    const usualMs = history?.typicalMs(i) ?? null;
+    if (usualMs && TIMEOUT_TOOLS.has(step.tool)) {
+      const learned = Math.min(LIMITS.MAX_WAIT_MS, Math.round(usualMs * 3));
+      if (learned > (args.timeoutMs ?? 0) && learned > DEFAULT_STEP_TIMEOUT_MS) args.timeoutMs = learned;
+    }
+    onStep({ index: i, tool: step.tool });
     const stepStarted = now();
-    const env = await execute(step.tool, args, { allowedOrigins: origins, signal });
+    let env = await execute(step.tool, args, { allowedOrigins: origins, signal });
     personMs += Number(env.evidence?.waitedForPersonMs) || 0;
+    let retries = 0;
+    while (shouldRetry(step.tool, env) && retries < retryDelaysMs.length && !signal?.aborted
+      && activeMs() + retryDelaysMs[retries] < deadlineMs) {
+      await pause(retryDelaysMs[retries], signal);
+      retries += 1;
+      onStep({ index: i, tool: step.tool, retry: retries });
+      env = await execute(step.tool, args, { allowedOrigins: origins, signal });
+      personMs += Number(env.evidence?.waitedForPersonMs) || 0;
+    }
     const record = {
       index: i,
       tool: step.tool,
@@ -413,7 +445,16 @@ async function run(wf, {
       summary: env.summary,
       ms: now() - stepStarted,
     };
+    if (retries) record.retries = retries;
+    if (env.evidence?.likelyCause) record.likelyCause = env.evidence.likelyCause;
     steps.push(record);
+    if (env.ok) {
+      const activeStepMs = record.ms - (Number(env.evidence?.waitedForPersonMs) || 0);
+      history?.record(i, activeStepMs);
+      if (usualMs && usualMs >= 500 && activeStepMs > usualMs * 3) {
+        slowSteps.push({ index: i, tool: step.tool, ms: activeStepMs, usualMs, likelyCause: env.evidence?.likelyCause ?? null });
+      }
+    }
 
     if (!env.ok) {
       const code = env.error?.code ?? 'INTERNAL';
@@ -441,13 +482,16 @@ async function run(wf, {
     }
   }
 
+  const slowNote = slowSteps.length
+    ? ` Slower than usual: ${slowSteps.map((s) => `step ${s.index + 1} took ${Math.round(s.ms / 1000)} s (usually ${Math.round(s.usualMs / 1000)} s)`).join('; ')}.`
+    : '';
   return {
     ok: true,
     state: 'completed',
-    summary: `Ran "${wf.name}" v${wf.version}: ${steps.length} step(s), all verified.`,
+    summary: `Ran "${wf.name}" v${wf.version}: ${steps.length} step(s), all verified.${slowNote}`,
     nextAction: null,
     error: null,
-    evidence: { ...base, completedSteps: steps.length, stoppedAt: null, elapsedMs: now() - started, steps },
+    evidence: { ...base, completedSteps: steps.length, stoppedAt: null, elapsedMs: now() - started, steps, ...(slowSteps.length ? { slowSteps } : {}) },
   };
 
   function stopped(code, summary, index, nextAction, state, extra = {}) {
@@ -467,6 +511,69 @@ async function run(wf, {
       ...extra,
     };
   }
+}
+
+function shouldRetry(tool, env) {
+  if (env.ok || !RETRY_TOOLS.has(tool)) return false;
+  const code = env.error?.code;
+  return code === 'TIMEOUT' || (code === 'NAVIGATION_FAILED' && env.evidence?.retryable === true);
+}
+
+/** A cancellable pause between retries. */
+function pause(ms, signal) {
+  return new Promise((resolve) => {
+    if (ms <= 0 || signal?.aborted) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(done, ms);
+    function done() {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    }
+    signal?.addEventListener('abort', done, { once: true });
+  });
+}
+
+// ─── Run history (how fast each step usually is) ─────────────────────────────
+
+function historyFile(name) {
+  checkName(name);
+  return path.join(configDir(), 'workflow-history', `${name}.json`);
+}
+
+/**
+ * How long each step of a workflow took in its last successful runs: numbers
+ * only, never values or page content. Kept per workflow version; a new
+ * version starts afresh. Used to give a slow site's steps more room and to
+ * flag a step that got much slower (audit AU-09).
+ */
+function runHistory(wf) {
+  let data = { version: wf.version, steps: {} };
+  try {
+    const stored = JSON.parse(fs.readFileSync(historyFile(wf.name), 'utf8'));
+    if (stored?.version === wf.version && stored.steps && typeof stored.steps === 'object') data = stored;
+  } catch { /* no history yet */ }
+  return {
+    /** The 95th-percentile duration of a step, once it has run at least three times. */
+    typicalMs(index) {
+      const list = Array.isArray(data.steps[index]) ? data.steps[index].filter((n) => Number.isFinite(n)) : [];
+      if (list.length < 3) return null;
+      const sorted = [...list].sort((a, b) => a - b);
+      return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1)];
+    },
+    record(index, ms) {
+      const list = Array.isArray(data.steps[index]) ? data.steps[index] : [];
+      list.push(Math.max(0, Math.round(ms)));
+      data.steps[index] = list.slice(-HISTORY_RUNS);
+    },
+    save() {
+      try {
+        writeAtomic(historyFile(wf.name), data);
+      } catch { /* best effort: history only tunes timeouts */ }
+    },
+  };
 }
 
 // ─── Recorder ────────────────────────────────────────────────────────────────
@@ -578,6 +685,11 @@ class Recorder {
     // A slow site while recording is a slow site on replay: give the step room
     // (3× what it took, at least the default, at most the 20 s cap). Polling
     // means a fast replay still returns at once.
+    if (['browser_navigate', 'wait_for_state'].includes(tool) && stepArgs.timeoutMs === undefined) {
+      const observed = Number(env.evidence?.elapsedMs) || 0;
+      const floor = tool === 'browser_navigate' ? LIMITS.NAVIGATION_TIMEOUT_MS : LIMITS.DEFAULT_EXPECT_TIMEOUT_MS;
+      if (observed >= SLOW_STEP_MS && observed * 3 > floor) stepArgs.timeoutMs = Math.min(MAX_STEP_TIMEOUT_MS, Math.round(observed * 3));
+    }
     if (['element_click', 'field_fill', 'select_option'].includes(tool) && stepArgs.timeoutMs === undefined) {
       const observed = Math.max(Number(env.evidence?.waitedForTargetMs) || 0,
         tool === 'element_click' && !stepArgs.expect ? Number(env.evidence?.elapsedMs) || 0 : 0);
@@ -636,5 +748,6 @@ module.exports = {
   resolveParams,
   substitute,
   run,
+  runHistory,
   Recorder,
 };

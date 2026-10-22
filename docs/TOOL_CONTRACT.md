@@ -159,6 +159,36 @@ can take, plus 15 s, and never less than 45 s (`bridge-server/limits.js` `callDe
 `timeoutMs: 70000` may wait 70 s for its target, 20 s on an approval and 70 s for its effect. A workflow run may use
 10 minutes of active time; time spent waiting for a person's approval does not count.
 
+**A click's `timeoutMs` is its whole budget** (audit AU-32): finding the target uses part of it, and watching for the
+effect gets what is left (at least 1.5 s, or 5 s with `expect`). Before, both waits got the full `timeoutMs`.
+
+**Why it was slow, or failed (`likelyCause`).** A click, fill or select that waited 1 s or more for its target, and every
+failed click, fill, select, wait or navigation, carries `evidence.likelyCause`:
+
+| `likelyCause` | Meaning | Extra evidence |
+|---|---|---|
+| `server_slow` | A page or API request had been waiting for the server for over 1 s | `slowestRequest`: `{ url (origin + path), type, ageMs }` |
+| `server_error` | The server answered with an HTTP error | `httpStatus`, `retryable` |
+| `still_rendering` | The page shows a spinner, progress bar, `aria-busy` region or a "Loading…" status | `busyIndicator` (its text) |
+| `downloading` | The page is still loading (`readyState`, or requests pending) | `readyState`, `pendingRequests` |
+| `page_busy` | The page's main thread did not answer | `pageBusyMs` |
+| `not_on_page` | Nothing loading, nothing in progress: the element is not on this page | `pendingRequests: 0` |
+| `unknown` | Not enough to tell (the network is visible only while the debugger is attached, which every navigation does) | |
+
+A failure's `summary` ends with one sentence saying the same, e.g. *"Likely cause: the server is slow (still waiting
+for https://shop.example/api/orders, 28 s)."* Requests are seen through the debugger's Network domain, as origin +
+path only; BrowserZap makes no request of its own. A long wait is **never** cut short because the page looks idle: a
+page that reveals content on its own timer looks exactly like an idle one, and the caller chose the bound.
+
+**Live pages.** A node that keeps changing on its own (a ticker, carousel, clock or spinner: three bursts of changes
+within 3 s), or that was already changing in the 1.5 s before the action, does not count as the page reacting to a
+click. A click with no effect on such a page now reports `noObservableChange` instead of "the page changed", and does
+not wait for the page to go quiet. This needs the page watched for about 1.5 s first (any earlier call does that).
+
+**Polling cost.** Verification and `wait_for_state` poll at 40 ms, backing off to 250 ms, and drop back to 40 ms after
+any change, so a click is noticed settling at once and a one-minute wait costs the page about 240 checks instead of
+1,500.
+
 **Navigation evidence.** `loaded`, `elapsedMs`, and from the page's Navigation Timing: `httpStatus`, `ttfbMs`
 (first byte), `domContentLoadedMs`, `loadMs` (ms from the start of the navigation). An error status adds
 `retryable`: true for 408, 425, 429, 502, 503 and 504 (wait and try again), false otherwise.

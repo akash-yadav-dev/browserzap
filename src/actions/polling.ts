@@ -8,6 +8,12 @@ import { ActionFailure } from './results';
 
 /** Verification poll. Clicks and late fields are checked in the page, not screenshots. */
 export const POLL_MS = 40;
+/**
+ * Long waits back off to this. A text check reads the whole page's text, so
+ * polling at 40 ms for a minute would cost the waited-on page ~1,500 full
+ * layouts; with backoff it is ~240 (audit AU-11).
+ */
+export const MAX_POLL_MS = 250;
 
 /** A cancellable sleep; rejects with CANCELLED when the call is cancelled. */
 export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -39,7 +45,7 @@ export function withTimeout<T>(promise: Promise<T>, ms: number, failure: () => E
 export interface PollStep<T> {
   done: boolean;
   value?: T;
-  /** Check again after this long instead of the current interval, without backing off. */
+  /** Check again after this long instead of the current interval, without backing off (e.g. something just changed). */
   retryInMs?: number;
 }
 
@@ -69,21 +75,26 @@ export async function poll<T>(options: PollOptions, check: (elapsedMs: number) =
   const start = Date.now();
   const deadline = start + options.budgetMs;
   let delay = options.intervalMs;
+  let wait = delay;
   let value: T | undefined;
   for (;;) {
     if (options.sleepFirst) {
       if (Date.now() > deadline) break;
-      await sleep(delay, options.signal);
+      await sleep(wait, options.signal);
     }
     const step = await check(Date.now() - start);
     value = step.value;
     if (step.done) return { done: true, value, elapsedMs: Date.now() - start };
-    const wait = step.retryInMs ?? delay;
+    if (step.retryInMs !== undefined) {
+      wait = step.retryInMs;
+    } else {
+      wait = delay;
+      if (options.maxIntervalMs) delay = Math.min(delay * 2, options.maxIntervalMs);
+    }
     if (!options.sleepFirst) {
       if (Date.now() + wait > deadline) break;
       await sleep(wait, options.signal);
     }
-    if (step.retryInMs === undefined && options.maxIntervalMs) delay = Math.min(delay * 2, options.maxIntervalMs);
   }
   return { done: false, value, elapsedMs: Date.now() - start };
 }

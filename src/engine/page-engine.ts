@@ -47,7 +47,7 @@ declare global {
   var __browserzapEngine: { version: number; run: (op: string, args: Record<string, unknown>) => unknown } | undefined;
 }
 
-const ENGINE_VERSION = 4;
+const ENGINE_VERSION = 5;
 
 // ─── Limits ──────────────────────────────────────────────────────────────────
 
@@ -116,10 +116,86 @@ const state: EngineState = {
 };
 
 // Counts DOM changes so the service worker can tell "the click did something"
-// from "nothing happened" without screenshots.
+// from "nothing happened" without screenshots. `state.mutations` counts every
+// change. `changesSince(n)` counts only nodes that are not changing on their
+// own: a ticker, a carousel, a clock or an animated spinner changes in burst
+// after burst, and once a node has had three bursts within three seconds its
+// changes are not "the page reacted" (docs/AUDIT.md AU-10). Nor are changes to
+// a node that was already changing in the moments before the action. Both are
+// checked when asked, so a node that has only just started ticking counts too.
+// Limit: this needs the page watched for about ALREADY_ACTIVE_MS before the
+// action; right after the engine is injected, a ticker's first change cannot
+// be told from an effect.
+const BURST_GAP_MS = 50;
+const CHURN_BURSTS = 3;
+const CHURN_WINDOW_MS = 3000;
+const CHANGE_LOG_MAX = 2000;
+/** A node that changed this soon before the action was already busy on its own. */
+const ALREADY_ACTIVE_MS = 1500;
+interface NodeActivity { last: number; bursts: number[] }
+const activity = new WeakMap<Node, NodeActivity>();
+const changeLog: Array<{ seq: number; at: number; node: WeakRef<Node> }> = [];
+
+function churning(node: Node, now: number): boolean {
+  const a = activity.get(node);
+  return Boolean(a && a.bursts.length >= CHURN_BURSTS && now - a.bursts[0] < CHURN_WINDOW_MS && now - a.last < CHURN_WINDOW_MS);
+}
+
 new MutationObserver((records) => {
-  state.mutations += records.length;
+  const now = performance.now();
+  for (const record of records) {
+    state.mutations += 1;
+    let a = activity.get(record.target);
+    if (!a) {
+      a = { last: -Infinity, bursts: [] };
+      activity.set(record.target, a);
+    }
+    if (now - a.last > BURST_GAP_MS) {
+      a.bursts.push(now);
+      if (a.bursts.length > CHURN_BURSTS) a.bursts.shift();
+    }
+    a.last = now;
+    changeLog.push({ seq: state.mutations, at: now, node: new WeakRef(record.target) });
+    if (changeLog.length > CHANGE_LOG_MAX) changeLog.shift();
+  }
 }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+
+/**
+ * Changes after change number `since`, not counting nodes that keep changing
+ * on their own: how many distinct nodes changed, and how long ago the latest
+ * of those changes was (ms; null when there was none).
+ */
+function changesSince(since: number): { count: number; quietMs: number | null } {
+  if (since >= state.mutations) return { count: 0, quietMs: null };
+  const now = performance.now();
+  // The log no longer reaches back that far: far too much happened to call it "no change".
+  if (changeLog.length && changeLog[0].seq > since + 1) return { count: CHANGE_LOG_MAX, quietMs: 0 };
+  // When the action happened: the time of change number `since` (or now, if
+  // nothing had changed since the engine started watching).
+  let actionAt = now;
+  const before = new Set<Node>();
+  for (let i = changeLog.length - 1; i >= 0; i--) {
+    const entry = changeLog[i];
+    if (entry.seq > since) continue;
+    if (actionAt === now) actionAt = entry.at;
+    if (entry.at < actionAt - ALREADY_ACTIVE_MS) break;
+    const node = entry.node.deref();
+    if (node) before.add(node);
+  }
+  const seen = new Set<Node>();
+  let latest: number | null = null;
+  let count = 0;
+  for (let i = changeLog.length - 1; i >= 0 && changeLog[i].seq > since; i--) {
+    const node = changeLog[i].node.deref();
+    if (!node || seen.has(node)) continue;
+    seen.add(node);
+    if (before.has(node) || churning(node, now)) continue;
+    count++;
+    const last = activity.get(node)?.last ?? now;
+    if (latest === null || last > latest) latest = last;
+  }
+  return { count, quietMs: latest === null ? null : Math.round(now - latest) };
+}
 
 // ─── Text helpers ────────────────────────────────────────────────────────────
 
@@ -1151,6 +1227,11 @@ function observe(args: Record<string, unknown>) {
     mutations: state.mutations,
     target,
   };
+  if (typeof args.since === 'number') {
+    const changes = changesSince(args.since);
+    out.changes = changes.count;
+    out.changeQuietMs = changes.quietMs;
+  }
   // One call, not two: postcondition checks used to cost an observe plus a
   // probe round-trip on every poll (the dominant cost of wait_for_state).
   if (args.expect && typeof args.expect === 'object') {
@@ -1516,8 +1597,33 @@ function loadInfo() {
   };
 }
 
+const BUSY_SELECTOR = [
+  '[aria-busy="true"]', '[role="progressbar"]', 'progress', '[role="status"]', '[role="alert"]',
+  '[class*="spinner" i]', '[class*="loading" i]', '[class*="loader" i]', '[id*="spinner" i]', '[id*="loading" i]',
+].join(', ');
+const BUSY_WORDS = /load|wait|fetch|progress|processing|please|searching|saving/i;
+
+/**
+ * Whether the page shows that it is still working: a visible spinner,
+ * progress bar, aria-busy region or a "Loading…" status. Returns a short label
+ * for it (page text, like any snapshot), or null.
+ */
+function busyState() {
+  let indicator: string | null = null;
+  for (const el of Array.from(document.querySelectorAll(BUSY_SELECTOR))) {
+    if (!isVisible(el)) continue;
+    const role = el.getAttribute('role');
+    const text = clean((el as HTMLElement).innerText ?? el.textContent);
+    if ((role === 'status' || role === 'alert') && !BUSY_WORDS.test(text)) continue;
+    indicator = clip(text || el.getAttribute('aria-label') || role || el.tagName.toLowerCase(), 60);
+    break;
+  }
+  return { ok: true, docId: state.docId, readyState: document.readyState, mutations: state.mutations, indicator };
+}
+
 const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   loadInfo,
+  busyState,
   recordStart,
   recordStop,
   snapshot,

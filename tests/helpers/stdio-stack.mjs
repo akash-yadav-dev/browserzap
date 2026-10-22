@@ -53,10 +53,12 @@ export async function startStdioStack({ sandbox, onAction, env = {}, nodeArgs = 
   child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
 
   const pending = new Map();
+  const notifications = [];
   let nextId = 1;
   readline.createInterface({ input: child.stdout }).on('line', (line) => {
     let message;
     try { message = JSON.parse(line); } catch { return; }
+    if (message.method && message.id === undefined) notifications.push(message);
     pending.get(message.id)?.(message);
     pending.delete(message.id);
   });
@@ -93,5 +95,5 @@ export async function startStdioStack({ sandbox, onAction, env = {}, nodeArgs = 
     await bridge.close();
   }
 
-  return { call, request, send, pending, received, stop, home, stderr: () => stderr };
+  return { call, request, send, pending, received, notifications, stop, home, stderr: () => stderr };
 }

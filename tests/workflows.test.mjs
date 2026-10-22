@@ -265,3 +265,59 @@ test('time spent waiting for a person does not count toward the run limit (AU-05
   const result = await wfs.run(wf, { params: { full_name: 'R' }, execute, now: () => t });
   assert.equal(result.ok, true, result.summary);
 });
+
+test('safe steps are retried after a timeout or a busy server; clicks never are (AU-08)', async () => {
+  const wf = wfs.normalise(form(), { name: 'register' });
+  const { calls, execute } = scripted([
+    fail('NAVIGATION_FAILED', { evidence: { httpStatus: 503, retryable: true } }), ok(), // navigate: retried once
+    fail('TIMEOUT'), fail('TIMEOUT'), ok(), // fill: retried twice
+  ]);
+  const result = await wfs.run(wf, { params: { full_name: 'R' }, execute, retryDelaysMs: [0, 0] });
+  assert.equal(result.ok, true, result.summary);
+  assert.equal(result.evidence.steps[0].retries, 1);
+  assert.equal(result.evidence.steps[1].retries, 2);
+  assert.equal(calls.length, 7);
+
+  const notRetried = scripted([ok(), ok(), ok(), fail('TIMEOUT')]);
+  const click = await wfs.run(wf, { params: { full_name: 'R' }, execute: notRetried.execute, retryDelaysMs: [0, 0] });
+  assert.equal(click.error.code, 'TIMEOUT');
+  assert.equal(notRetried.calls.length, 4, 'the click was not repeated');
+
+  const missing = scripted([fail('NAVIGATION_FAILED', { evidence: { httpStatus: 404, retryable: false } })]);
+  await wfs.run(wf, { params: { full_name: 'R' }, execute: missing.execute, retryDelaysMs: [0, 0] });
+  assert.equal(missing.calls.length, 1, 'a 404 is not retried');
+});
+
+test('run history gives a slow step more room and flags a step that got much slower (AU-09)', async () => {
+  const wf = wfs.save(form({ name: 'history-demo' }), { overwrite: true });
+  const history = wfs.runHistory(wf);
+  for (let n = 0; n < 5; n++) history.record(1, 4000); // the fill usually takes 4 s
+  history.save();
+
+  let t = 0;
+  const seen = [];
+  const execute = async (tool, args) => {
+    seen.push({ tool, timeoutMs: args.timeoutMs });
+    t += tool === 'field_fill' ? 20_000 : 100;
+    return ok();
+  };
+  const fresh = wfs.runHistory(wf);
+  const result = await wfs.run(wf, { params: { full_name: 'R' }, execute, now: () => t, history: fresh });
+  assert.equal(seen[1].timeoutMs, 12_000, 'fill gets 3 × its usual 4 s');
+  assert.equal(seen[0].timeoutMs, undefined, 'a step with no history keeps its defaults');
+  assert.match(result.summary, /step 2 took 20 s \(usually 4 s\)/);
+  assert.equal(result.evidence.slowSteps[0].index, 1);
+  assert.equal(fresh.typicalMs(1), 20_000, 'the new duration is recorded');
+});
+
+test('the recorder learns slow navigations and waits too (AU-09)', () => {
+  const rec = new wfs.Recorder({ name: 'slow-nav' });
+  const page = { url: `${ORIGIN}/form.html` };
+  rec.observe('browser_navigate', { url: page.url }, ok({ page, evidence: { elapsedMs: 9000 } }));
+  rec.observe('wait_for_state', { text: 'Ready' }, ok({ page, evidence: { elapsedMs: 4000 } }));
+  rec.observe('browser_navigate', { url: page.url }, ok({ page, evidence: { elapsedMs: 300 } }));
+  const wf = wfs.normalise(rec.definition(), { name: 'slow-nav' });
+  assert.equal(wf.steps[0].args.timeoutMs, 27_000);
+  assert.equal(wf.steps[1].args.timeoutMs, 12_000);
+  assert.equal(wf.steps[2].args.timeoutMs, undefined);
+});

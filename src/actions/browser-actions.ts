@@ -35,11 +35,13 @@ import {
   pageState,
 } from './context';
 import { ActionFailure, completed, failed, fromEngine } from './results';
-import { POLL_MS, poll, sleep, withTimeout } from './polling';
+import { MAX_POLL_MS, POLL_MS, poll, sleep, withTimeout } from './polling';
 import { Navigating, TARGET_POLL_START_MS, engine, engineSettled, untilTargetReady } from './engine-client';
 import { KEYS, MODIFIER_BITS, cdp, clickResolved, ensureDebuggerAttached, inputViaPage, sendInput } from './input';
 import { type FillApplied, type Observation, expectationMet, observeAfter } from './verify';
 import { doNavigate } from './navigation';
+import { waitCause, withDiagnosis } from './diagnosis';
+import type { NetworkState } from './network';
 
 export type { ActionContext, ApprovalDecision, ApprovalRequest } from './context';
 export { completed, failed } from './results';
@@ -62,6 +64,30 @@ const UNTRUSTED_NOTE =
  * usable (rendered, enabled, not under an overlay) when the call gives no
  * `timeoutMs`. Polled with backoff, so a ready target costs no wait at all.
  */
+/** A wait of at least this long gets an explanation in the result (likelyCause, slowestRequest). */
+const EXPLAIN_WAIT_MS = 1000;
+
+/** Evidence for a step that had to wait for its target: how long, how long the page was unresponsive, and why. */
+function waitEvidence(waitedMs: number, busyMs: number, slowestSeen: NetworkState['slowest']): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (busyMs) out.pageBusyMs = busyMs;
+  if (waitedMs < EXPLAIN_WAIT_MS) return out;
+  out.likelyCause = waitCause(waitedMs, busyMs, slowestSeen);
+  if (slowestSeen && out.likelyCause === 'server_slow') out.slowestRequest = slowestSeen;
+  return out;
+}
+
+/**
+ * How long a click watches for its effect. `timeoutMs` is the click's whole
+ * budget: what finding the target used is not given again to watching the
+ * result, which still gets at least its default (audit AU-32).
+ */
+function watchBudget(params: Params, expect: Expectation | undefined, waitedMs: number): number {
+  const floor = expect ? LIMITS.DEFAULT_EXPECT_TIMEOUT_MS : LIMITS.DEFAULT_SETTLE_MS;
+  if (params.timeoutMs === undefined) return floor;
+  return Math.max(floor, boundedTimeout(params.timeoutMs, floor) - waitedMs);
+}
+
 function targetWait(params: Params): number {
   return params.timeoutMs === undefined ? LIMITS.DEFAULT_TARGET_WAIT_MS : boundedTimeout(params.timeoutMs, LIMITS.DEFAULT_TARGET_WAIT_MS);
 }
@@ -135,9 +161,9 @@ async function resolveTarget(
   target: Target,
   purpose: string,
   waitMs = 0,
-): Promise<{ resolved: ResolvedTarget; reResolved: boolean; waitedMs: number; busyMs: number }> {
-  const { result: first, waitedMs, busyMs } = await untilTargetReady<ResolvedTarget>(ctx, 'resolve', { target, purpose, scroll: true }, waitMs);
-  if (first.ok) return { resolved: first, reResolved: false, waitedMs, busyMs };
+): Promise<{ resolved: ResolvedTarget; reResolved: boolean; waitedMs: number; busyMs: number; slowestSeen?: NetworkState['slowest'] }> {
+  const { result: first, waitedMs, busyMs, slowestSeen } = await untilTargetReady<ResolvedTarget>(ctx, 'resolve', { target, purpose, scroll: true }, waitMs);
+  if (first.ok) return { resolved: first, reResolved: false, waitedMs, busyMs, slowestSeen };
 
   // A stale ref may be refreshed automatically only when the same role+name is
   // still unique in the same context AND the action is not consequential.
@@ -148,7 +174,7 @@ async function resolveTarget(
       purpose,
       scroll: true,
     });
-    if (retry.ok && !CONFIRMATION_RISKS.has(retry.risk)) return { resolved: retry, reResolved: true, waitedMs, busyMs };
+    if (retry.ok && !CONFIRMATION_RISKS.has(retry.risk)) return { resolved: retry, reResolved: true, waitedMs, busyMs, slowestSeen };
   }
   throw fromEngine(first);
 }
@@ -185,7 +211,7 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
   const page = await checkPage(ctx);
   const target = params.target as Target;
   const expect = params.expect as Expectation | undefined;
-  let { resolved, reResolved, waitedMs, busyMs } = await resolveTarget(ctx, target, 'click', targetWait(params));
+  let { resolved, reResolved, waitedMs, busyMs, slowestSeen } = await resolveTarget(ctx, target, 'click', targetWait(params));
   gateChallenge(ctx, resolved);
 
   if (CONFIRMATION_RISKS.has(resolved.risk)) {
@@ -212,14 +238,10 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
     url: resolved.url,
     ref: resolved.ref,
     state: resolved.state,
-  }, expect, expect
-    ? boundedTimeout(params.timeoutMs, LIMITS.DEFAULT_EXPECT_TIMEOUT_MS)
-    // Without `expect`, timeoutMs is how long to watch for *any* change (slow
-    // sites); polling stops as soon as the page changes and goes quiet.
-    : params.timeoutMs === undefined ? LIMITS.DEFAULT_SETTLE_MS : boundedTimeout(params.timeoutMs, LIMITS.DEFAULT_SETTLE_MS));
+  }, expect, watchBudget(params, expect, waitedMs));
   if (reResolved) evidence.reResolvedStaleRef = true;
   if (waitedMs >= TARGET_POLL_START_MS) evidence.waitedForTargetMs = waitedMs;
-  if (busyMs) evidence.pageBusyMs = busyMs;
+  Object.assign(evidence, waitEvidence(waitedMs, busyMs, slowestSeen));
   evidence.risk = resolved.risk;
   evidence.clickVia = clickVia;
   if (evidence.noObservableChange && clickVia === 'dom') {
@@ -273,7 +295,7 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
   );
   let prep = waited.result;
   const waitedForTargetMs = waited.waitedMs >= TARGET_POLL_START_MS ? waited.waitedMs : undefined;
-  const pageBusyMs = waited.busyMs || undefined;
+  const slow = waitEvidence(waited.waitedMs, waited.busyMs, waited.slowestSeen);
   let reResolved = false;
   if (!prep.ok && prep.code === 'STALE_SNAPSHOT' && prep.staleFingerprint) {
     const [role, ...rest] = prep.staleFingerprint.split('|');
@@ -298,7 +320,7 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
     const want = TRUE_WORDS.has(word);
     if (prep.checked === want) {
       return completed(id, `${what} was already ${want ? 'checked' : 'unchecked'}.`, {
-        evidence: { changed: false, verified: true, waitedForTargetMs },
+        evidence: { changed: false, verified: true, waitedForTargetMs, ...slow },
         payload: { ref: prep.ref, element: elementOf(prep) },
       }, await pageState(ctx.tabId));
     }
@@ -314,7 +336,7 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
       return failed(id, 'POSTCONDITION_NOT_MET', `Clicked ${what}, but it is not ${want ? 'checked' : 'unchecked'}.`, {}, await pageState(ctx.tabId));
     }
     return completed(id, `${want ? 'Checked' : 'Unchecked'} ${what} and verified it.`, {
-      evidence: { changed: true, verified: true, input: clickVia, reResolvedStaleRef: reResolved || undefined, waitedForTargetMs },
+      evidence: { changed: true, verified: true, input: clickVia, reResolvedStaleRef: reResolved || undefined, waitedForTargetMs, ...slow },
       payload: { ref: prep.ref, element: elementOf(prep) },
     }, await pageState(ctx.tabId));
   }
@@ -326,7 +348,7 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
   );
   if (!verify.ok) throw fromEngine(verify);
   const v = verify;
-  const evidence = { verified: v.verified, method: v.method, length: v.length, reResolvedStaleRef: reResolved || undefined, waitedForTargetMs, pageBusyMs };
+  const evidence = { verified: v.verified, method: v.method, length: v.length, reResolvedStaleRef: reResolved || undefined, waitedForTargetMs, ...slow };
   if (!v.verified) {
     return failed(id, 'POSTCONDITION_NOT_MET', `${what} did not accept the value (it may reformat or restrict input).`, { evidence }, await pageState(ctx.tabId));
   }
@@ -339,14 +361,14 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
 async function doSelect(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
   await checkPage(ctx);
   // Also covers options that arrive late (a list filled by a network request).
-  const { result, waitedMs, busyMs } = await untilTargetReady<{ ok: true; ref: string; name: string; selected: { label: string; value: string }; changed: boolean; verified: boolean }>(
+  const { result, waitedMs, busyMs, slowestSeen } = await untilTargetReady<{ ok: true; ref: string; name: string; selected: { label: string; value: string }; changed: boolean; verified: boolean }>(
     ctx, 'selectOption', { target: params.target, option: params.option }, targetWait(params),
   );
   if (!result.ok) throw fromEngine(result);
   const evidence = {
     verified: result.verified, changed: result.changed, selected: result.selected,
     waitedForTargetMs: waitedMs >= TARGET_POLL_START_MS ? waitedMs : undefined,
-    pageBusyMs: busyMs || undefined,
+    ...waitEvidence(waitedMs, busyMs, slowestSeen),
   };
   if (!result.verified) {
     return failed(id, 'POSTCONDITION_NOT_MET', `"${result.name}" did not keep the selected option.`, { evidence }, await pageState(ctx.tabId));
@@ -371,7 +393,7 @@ async function doWaitFor(id: string, ctx: ActionContext, params: Params): Promis
   }
   const timeoutMs = boundedTimeout(params.timeoutMs, LIMITS.DEFAULT_EXPECT_TIMEOUT_MS);
   let lastUrl = '';
-  const outcome = await poll<true>({ budgetMs: timeoutMs, intervalMs: POLL_MS, signal: ctx.signal }, async () => {
+  const outcome = await poll<true>({ budgetMs: timeoutMs, intervalMs: POLL_MS, maxIntervalMs: MAX_POLL_MS, signal: ctx.signal }, async () => {
     try {
       const obs = await engine<Observation>(ctx.tabId, 'observe', { expect });
       lastUrl = obs.url;
@@ -520,6 +542,11 @@ export function isPageAction(action: string): boolean {
 export async function executeAction(action: AgentAction, ctx: ActionContext): Promise<ActionResult> {
   const handler = HANDLERS[action.action];
   if (!handler) return failed(action.id, 'INVALID_ARGUMENT', `Unknown action: ${action.action}`);
+  // A failed wait says what the page was doing (likelyCause, audit AU-12).
+  return withDiagnosis(action.action, ctx, await runHandler(handler, action, ctx));
+}
+
+async function runHandler(handler: (id: string, ctx: ActionContext, params: Params) => Promise<ActionResult>, action: AgentAction, ctx: ActionContext): Promise<ActionResult> {
   try {
     return await handler(action.id, ctx, (action.params ?? {}) as Params);
   } catch (err) {

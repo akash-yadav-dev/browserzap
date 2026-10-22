@@ -95,8 +95,19 @@ a literal value next to a target named like a password, one-time code, card numb
    did before stops the run with `POSTCONDITION_NOT_MET`.
 5. **Stop and explain.** The run stops at the first step that is not verified. The result says which step
    (`evidence.stoppedAt`, zero-based), what happened, and how to continue.
-6. **Bounded.** ≤ 100 steps; ≤ 120 s per run (then `TIMEOUT` with a `startAt` to continue); cancellable through MCP
-   `notifications/cancelled`, which also cancels the step in flight.
+6. **Bounded.** ≤ 100 steps; ≤ 10 minutes of active time per run (then `TIMEOUT` with a `startAt` to continue). Time
+   spent waiting for a person's approval does not count. Cancellable through MCP `notifications/cancelled`, which also
+   cancels the step in flight.
+7. **Safe retries.** `browser_navigate`, `wait_for_state`, `field_fill` and `select_option` are retried up to twice
+   (after 2 s, then 5 s) when they time out or the server answers 408/425/429/502/503/504. Clicks and key presses are
+   **never** retried: they may already have submitted something. A step's `retries` count is in its record.
+8. **Learns the site's speed.** A step that was slow while recording is saved with `timeoutMs` of 3× what it took
+   (navigation, waits, clicks, fills, selects). Every successful run also records each step's duration (numbers
+   only) in `<config dir>/workflow-history/<name>.json`; once a step has run three times it gets 3× its 95th
+   percentile as its timeout, and a step that takes over 3× its usual time is flagged in the summary and in
+   `evidence.slowSteps` ("step 3 took 41 s (usually 6 s)").
+9. **Progress.** An agent run reports `notifications/progress` per step, and every 5 s while a step waits, when the
+   client sends a `progressToken`. The side panel shows how long the current step has been waiting.
 
 ### Continuing a stopped run
 
@@ -117,12 +128,15 @@ a literal value next to a target named like a password, one-time code, card numb
   "workflow": "registration", "version": 2, "startAt": 0, "totalSteps": 6,
   "origins": ["http://127.0.0.1:8788"], "completedSteps": 5, "stoppedAt": 5, "elapsedMs": 812,
   "steps": [
-    { "index": 0, "tool": "browser_navigate", "ok": true, "state": "completed", "code": null, "summary": "…", "ms": 201 },
+    { "index": 0, "tool": "browser_navigate", "ok": true, "state": "completed", "code": null, "summary": "…", "ms": 201, "retries": 1 },
     { "index": 5, "tool": "element_click", "ok": false, "state": "needs_user", "code": "USER_CONFIRMATION_REQUIRED",
       "summary": "…", "ms": 22, "approvalId": "a1b2…" }
   ]
 }
 ```
+
+A step record can also carry `retries` and `likelyCause` (why it was slow or failed, see TOOL_CONTRACT.md §4a). A
+completed run whose steps were much slower than usual adds `slowSteps`.
 
 Bulk runs (Pro) return `evidence.runs[]`, `completedRuns` and `nextParamSetIndex`.
 
@@ -132,6 +146,7 @@ Bulk runs (Pro) return `evidence.runs[]`, `completedRuns` and `nextParamSetIndex
 <config dir>\workflows\<name>.json            current version (atomic write, 0600)
 <config dir>\workflows\.history\<name>\vN.json every version            (Pro)
 <config dir>\runs\<timestamp>-<id>.json       one report per run, last 500 kept (Pro)
+<config dir>\workflow-history\<name>.json     step durations of the last 20 successful runs (numbers only)
 ```
 
 `<config dir>` is `%LOCALAPPDATA%\BrowserZap` on Windows, `~/.config/BrowserZap` elsewhere, or `$BROWSERZAP_HOME`. The files are

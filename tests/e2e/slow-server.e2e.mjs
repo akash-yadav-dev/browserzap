@@ -91,9 +91,14 @@ e2e('data from an API that takes 50 s is waited for when the call allows it (old
   assert.equal(nav.ok, true, nav.summary);
   // This test client waits up to 150 s. Real MCP clients often give up at 60 s unless the server
   // reports progress (audit AU-04, phase 3).
+  const started = Date.now();
   const r = await mcp.call('element_click', { target: { name: 'Open order' }, timeoutMs: 70_000 }, { timeoutMs: 150_000 });
   assert.equal(r.ok, true, r.summary);
   assert.ok(r.evidence.waitedForTargetMs >= 45_000, `waited ${r.evidence.waitedForTargetMs} ms`);
+  assert.equal(r.evidence.likelyCause, 'server_slow', 'the wait is explained');
+  assert.match(r.evidence.slowestRequest.url, /__slow\/50000\/api-orders\.json$/);
+  // timeoutMs is the click's whole budget: the 20 s left after finding the target, not another 70 s (AU-32).
+  assert.ok(Date.now() - started < 85_000, `took ${Date.now() - started} ms`);
   assert.deepEqual(JSON.parse(await stack.pageEval('slow-server.html', 'JSON.stringify(window.__events)')), ['open-order']);
 });
 
@@ -103,4 +108,36 @@ e2e('a page whose main thread is blocked for 12 s is waited on, not failed as fr
   const r = await call('field_fill', { target: { label: 'Late name' }, value: 'Patient Pat', timeoutMs: 30_000 });
   assert.equal(r.ok, true, r.summary);
   assert.equal(await stack.pageEval('busy.html', `document.getElementById('late').value`), 'Patient Pat');
+});
+
+e2e('a target held up by a slow API: the failure names the request it is waiting for (AU-12)', async () => {
+  assert.equal((await call('browser_navigate', { url: `${base}/slow-server.html?api=30000` })).ok, true);
+  const r = await call('element_click', { target: { name: 'Open order' }, timeoutMs: 3000 });
+  assert.equal(r.ok, false);
+  assert.equal(r.error.code, 'TARGET_NOT_FOUND');
+  assert.equal(r.evidence.likelyCause, 'server_slow');
+  assert.match(r.evidence.slowestRequest.url, /api-orders\.json$/);
+  assert.equal(r.evidence.slowestRequest.url.includes('?'), false, 'no query string');
+  assert.match(r.summary, /server is slow \(still waiting for .*api-orders\.json/);
+});
+
+e2e('a target that is not on an idle page: likelyCause not_on_page', async () => {
+  assert.equal((await call('browser_navigate', { url: `${base}/slow-server.html` })).ok, true);
+  const r = await call('element_click', { target: { name: 'No such button' }, timeoutMs: 2000 });
+  assert.equal(r.error.code, 'TARGET_NOT_FOUND');
+  assert.equal(r.evidence.likelyCause, 'not_on_page');
+  assert.equal(r.evidence.pendingRequests, 0);
+});
+
+e2e('a live ticker does not hide that a click did nothing, and the click is not slowed by it (AU-10)', async () => {
+  assert.equal((await call('browser_navigate', { url: `${base}/slow-server.html?ticker=1` })).ok, true);
+  // Telling a ticker from an effect needs the page watched for a moment first (an agent looks with
+  // page_inspect before it clicks). In this background tab Chrome slows the ticker to once a second.
+  assert.equal((await call('page_inspect', {})).ok, true);
+  await new Promise((resolve) => setTimeout(resolve, 2500));
+  const started = Date.now();
+  const r = await call('element_click', { target: { name: 'Ready button' } });
+  assert.equal(r.ok, true, r.summary);
+  assert.equal(r.evidence.noObservableChange, true, 'the ticker is not the click\'s effect');
+  assert.ok(Date.now() - started < 4000, `took ${Date.now() - started} ms`);
 });

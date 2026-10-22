@@ -7,6 +7,7 @@ import type { EngineFailure } from '../types/engine';
 import type { ActionContext } from './context';
 import { ActionFailure } from './results';
 import { POLL_MS, poll, withTimeout } from './polling';
+import { networkState, type NetworkState } from './network';
 
 /** No single page-engine call may take longer; a stuck page fails clearly. */
 const ENGINE_CALL_TIMEOUT_MS = 10_000;
@@ -99,16 +100,22 @@ const WAITABLE_CODES = new Set<string>(['TARGET_NOT_FOUND', 'TARGET_NOT_INTERACT
  * A page whose main thread is blocked (a heavy app booting) cannot answer the
  * engine at all; within the wait that is retried too, and the time it was
  * unresponsive is reported as `busyMs` (audit AU-06).
+ *
+ * The slowest request the page was waiting on is remembered (`slowestSeen`)
+ * to explain a slow wait (audit AU-12). The wait never stops early because the
+ * page looks idle: a page that reveals content on its own timer looks exactly
+ * like an idle one, and the caller chose the bound.
  */
 export async function untilTargetReady<T extends { ok: boolean }>(
   ctx: ActionContext,
   op: string,
   args: Record<string, unknown>,
   waitMs: number,
-): Promise<{ result: T | EngineFailure; waitedMs: number; busyMs: number }> {
+): Promise<{ result: T | EngineFailure; waitedMs: number; busyMs: number; slowestSeen?: NetworkState['slowest'] }> {
   const deadline = Date.now() + waitMs;
   let busyMs = 0;
   let busyError: unknown = null;
+  let slowestSeen: NetworkState['slowest'];
   const outcome = await poll<T | EngineFailure>(
     { budgetMs: waitMs, intervalMs: TARGET_POLL_START_MS, maxIntervalMs: TARGET_POLL_MAX_MS, signal: ctx.signal },
     async () => {
@@ -127,6 +134,8 @@ export async function untilTargetReady<T extends { ok: boolean }>(
         if (!(err instanceof Navigating || busy) || Date.now() > deadline) throw err;
         return { done: false, retryInMs: POLL_MS };
       }
+      const net = networkState(ctx.tabId);
+      if (net.slowest && (!slowestSeen || net.slowest.ageMs > slowestSeen.ageMs)) slowestSeen = net.slowest;
       return { done: !isWaitable(result), value: result };
     },
   );
@@ -144,7 +153,7 @@ export async function untilTargetReady<T extends { ok: boolean }>(
     const failure = result as EngineFailure;
     failure.message = `${failure.message} (waited ${outcome.elapsedMs} ms)`;
   }
-  return { result, waitedMs: outcome.elapsedMs, busyMs };
+  return { result, waitedMs: outcome.elapsedMs, busyMs, slowestSeen };
 }
 
 function isWaitable(result: { ok: boolean }): boolean {

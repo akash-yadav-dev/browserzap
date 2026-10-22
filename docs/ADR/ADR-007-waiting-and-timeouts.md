@@ -85,9 +85,22 @@ The first version was tested only against pages that delay themselves with timer
 | AU-06 | A page whose main thread was blocked >10 s failed with `TIMEOUT` at once | Retried within the target wait; `pageBusyMs` reports how long it did not respond |
 | AU-05 | A workflow run's 120 s limit counted time spent waiting for a person's approval | 10 minutes of **active** time |
 
-Still open (phase 3): progress notifications so MCP clients with a 60 s request timeout keep waiting (AU-04), a
-`likelyCause` for every slow or failed step (AU-12), safe retries in workflows (AU-08), and a click without `expect`
-using its `timeoutMs` both for the target and for watching the effect (AU-32).
+### Phase 3: diagnostics (audit, 2026-10-22)
+
+| Finding | Now |
+|---|---|
+| AU-12 | Every slow or failed wait says `likelyCause` (server_slow, server_error, still_rendering, downloading, page_busy, not_on_page, unknown) with its evidence; the page's own requests are watched through the debugger's Network domain (origin + path only) |
+| AU-04 | MCP `notifications/progress` every 5 s during a call and per workflow step, when the client sends a `progressToken` |
+| AU-08 | Workflow steps that are safe to repeat are retried twice (2 s, 5 s) on `TIMEOUT` or a retryable HTTP status; clicks and keys never |
+| AU-09 | Recorded navigations and waits learn their timeout too; run history (durations only) gives each step 3× its p95 and flags slowdowns |
+| AU-10 | Nodes that keep changing on their own, or were already changing before the action, do not count as the page reacting |
+| AU-11 | Polls back off from 40 to 250 ms, and return to 40 ms after a change |
+| AU-32 | A click's `timeoutMs` is its whole budget (target, then effect) |
+
+**Rejected: stopping a long wait early when the page looks idle.** It was built and taken out. A page that shows
+content after its own timer (no request, no spinner, no DOM change) is indistinguishable from an idle page, so an
+early stop would fail a step the caller explicitly gave a long bound. The diagnosis says `not_on_page` instead, and
+the agent decides.
 
 ## Tests
 
