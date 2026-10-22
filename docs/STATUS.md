@@ -45,6 +45,12 @@ M18, M19, M20 open.
 | D-21 | When the agent's tab closed, or another tab of its group became active (user click, or Chrome's auto-activation after a close), the session moved to that tab without telling the agent | A name-based click could land on a **page the agent never chose** | The next page action fails once with `NO_ACTIVE_TAB` and does nothing; navigate, new tab and switch tab remain allowed (`tabNotice`) |
 | D-22 | The argument validator looked parameter names up through the prototype chain | `__proto__`, `constructor`, `toString`… passed `additionalProperties: false` and were forwarded to the extension (no pollution, but a contract hole) | Own-property lookup (`Object.hasOwn`) in `tools.js`; regression assertions in `contract.test.mjs` |
 
+### Fix: stale bridge after an update (2026-10-22)
+
+| # | Defect | Fix |
+|---|---|---|
+| D-28 | After updating, a bridge started earlier kept running the old code; the updated extension was refused ("this bridge speaks protocol 2, the client sent 3") and nothing told the person how to recover | `npm run bridge:restart` replaces an outdated BrowserZap bridge (node only; a current one is left alone); the side panel and `npm run health` name that command when they detect an older bridge |
+
 ### Phase 9: usable without an agent (2026-10-22)
 
 | Item | Status |

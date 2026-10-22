@@ -196,7 +196,9 @@ async function main() {
       probe.reason,
       probe.ok
         ? undefined
-        : 'Re-pair the extension: npm run bridge -- --print-token, then paste the token into the side panel.',
+        : /mismatch/.test(probe.reason)
+          ? 'An older bridge is still running from before an update. Run: npm run bridge:restart'
+          : 'Re-pair the extension: npm run bridge -- --print-token, then paste the token into the side panel.',
     );
     if (!probe.ok) criticalFailure = true;
 

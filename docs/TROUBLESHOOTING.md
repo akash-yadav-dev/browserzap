@@ -229,6 +229,22 @@ still go through trusted input.
 
 ---
 
+## 16a. "Version mismatch: this bridge speaks protocol N, the client sent M"
+
+A bridge started before an update (by `npm run bridge` or an MCP client) is still running the old code; rebuilding
+changes the files, not the running process. Run:
+
+```cmd
+npm run bridge:restart
+```
+
+It asks the process on 127.0.0.1:9334 for its protocol, stops it only if it is an outdated BrowserZap bridge (a
+`node` process), and starts the current bridge in that terminal. A current bridge is left alone; anything that is not a
+BrowserZap bridge is never touched (`--force` overrides, for a bridge that no longer answers). `npm run health` and
+the side panel point here when they see an older bridge.
+
+---
+
 ## 17a. Slow sites
 
 Click, fill and select wait up to **5 s** for their element to appear and become usable, polling, so a slow form
