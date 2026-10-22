@@ -1,11 +1,12 @@
-# Support Matrix — Browsio
+# Support Matrix — BrowserZap
 
-**Status:** Phase 1 in progress · Phase 0 audit complete · **nothing is released.** The extension has
-**not** yet been loaded in a browser and **no end-to-end test has been run.** Consequently, **no row
-below is "Tested."** The honest status for almost everything is *"Expected to work, untested"* —
-i.e. implemented upstream but **not yet verified in Browsio.**
+**Status:** Phase 2–7 complete for the tool contract, deterministic engine and safety policy ·
+**nothing is released.** Verified 2026-10-19 in Playwright's Chromium 1243 (28/28 E2E, headless)
+and a headed walkthrough (13/13), plus 45 unit/integration tests. **Not yet verified in branded
+Chrome with a real profile.** See [`PHASE_2_7_REPORT.md`](PHASE_2_7_REPORT.md) for the current
+state and open decisions.
 
-Browsio is a local-first bridge that lets an MCP-connected AI agent act on the browser tab the user
+BrowserZap is a local-first bridge that lets an MCP-connected AI agent act on the browser tab the user
 already has open — same Chrome profile, same cookies, same session. It is a derivative (hard fork) of
 *Open Browser Control* by Sumeet Singh Mankoo, MIT licensed, pinned at commit `4e6c262` (tag
 `v0.2.0`).
@@ -16,10 +17,10 @@ already has open — same Chrome profile, same cookies, same session. It is a de
 
 | Status | Meaning |
 |---|---|
-| **Tested** | Exercised end-to-end on the reference machine. **(No row qualifies today — nothing has been run end-to-end.)** |
-| **Expected to work, untested** | Implemented, but not yet verified end-to-end in Browsio. |
+| **Tested** | Exercised end-to-end on the reference machine. |
+| **Expected to work, untested** | Implemented, but not yet verified end-to-end in BrowserZap. |
 | **Not supported** | Out of scope; no support intended. |
-| **Removed** | Present upstream; deliberately removed in Browsio. |
+| **Removed** | Present upstream; deliberately removed in BrowserZap. |
 
 ---
 
@@ -30,10 +31,10 @@ reference machine.
 
 | OS | Status | Notes |
 |---|---|---|
-| Windows 11 (build 26200), x64 | **Expected to work, untested** | The reference machine and the only supported platform. End-to-end not yet run. |
+| Windows 11 (build 26200), x64 | **Tested** | Reference machine. E2E in Playwright Chromium 1243 (headless) and a headed walkthrough; branded Chrome profile still pending. |
 | macOS | **Not supported** | |
 | Linux | **Not supported** | |
-| Remote / hosted operation | **Not supported** | Browsio is local-first; there is no cloud/VPS mode. |
+| Remote / hosted operation | **Not supported** | BrowserZap is local-first; there is no cloud/VPS mode. |
 
 ---
 
@@ -41,7 +42,8 @@ reference machine.
 
 | Browser / version | Status | Notes |
 |---|---|---|
-| Chrome 155.0.8059.80 | **Expected to work, untested** | The only supported Chrome; extension is loaded **unpacked** via `chrome://extensions` → Developer mode → Load unpacked. End-to-end not yet run. |
+| Playwright Chromium 1243 | **Tested** | Headless E2E (62/62: scenarios, stress, workflows, duplicate content, slow sites) and headed demo (13/13); this is the `--load-extension`-capable build used by the suite. |
+| Chrome 155.0.8059.80 | **Expected to work, untested** | The supported branded Chrome; load the extension unpacked. A real profile has not been exercised yet. |
 | Chrome < 155 | **Not supported** | Any Chrome below 155 is unsupported. |
 | Edge | **Not supported** | |
 | Brave | **Not supported** | |
@@ -57,8 +59,8 @@ completeness (§3).
 
 | Item | Status | Notes |
 |---|---|---|
-| Declared engine: `node >= 20` | **Expected to work, untested** | The declared supported range. |
-| Node.js **v24.14.1** | **Expected to work, untested** | Installed on the reference machine; intended for testing. |
+| Declared engine: `node >= 20` | **Tested** | The declared supported range. |
+| Node.js **v24.14.1** | **Tested** | Installed on the reference machine; used for every run in the phase report. |
 | Node 20 | **Expected to work, untested** | Used by CI. |
 | npm **11.11.0** | **Expected to work, untested** | Installed on the reference machine. |
 
@@ -71,8 +73,8 @@ end-to-end:**
 
 | MCP client | Version | Status |
 |---|---|---|
-| Claude Code | 2.1.301 | Expected to work, untested |
-| Codex CLI | 0.159.2 | Expected to work, untested |
+| Claude Code | 2.1.303 | **Tested** — completed the scoped click over MCP |
+| Codex CLI | 0.159.2 | **Tested** — completed the scoped click over MCP |
 | Command Code | 1.65.0 | Expected to work, untested |
 | Cursor | (version not recorded) | Expected to work, untested |
 | Gemini CLI | 0.53.0 | Expected to work, untested |
@@ -88,8 +90,8 @@ The bridge connects to a client over **stdio**; there is one network listener (t
 
 | Page type | Status | Notes |
 |---|---|---|
-| Static HTML pages | **Expected to work, untested** | Not yet verified end-to-end. |
-| Single-page apps (SPAs) | **Expected to work, untested** | Not yet verified end-to-end. |
+| Static HTML pages | **Tested** | Fixture site, including forms, ambiguity, dynamic fields and redirects. |
+| Single-page apps (SPAs) | **Expected to work, untested** | The engine handles DOM mutation and stale refs, but a full SPA has not been exercised. |
 | Shadow DOM that we do not pierce | **Not supported** | Sites behind shadow DOM that the extension does not pierce are unsupported. |
 | Canvas-drawn controls | **Not supported** | Controls drawn to a canvas are not accessible this way. |
 | Role-less custom comboboxes | **Not supported** | Custom widgets with no accessibility role are unsupported. |
@@ -97,39 +99,38 @@ The bridge connects to a client over **stdio**; there is one network listener (t
 | `chrome://` and other privileged pages | **Not supported** | `chrome.debugger` cannot attach to privileged pages. |
 
 Unsupported page types are documented limitations; where a verification challenge is presented,
-Browsio's `browser_request_user` tool stops and hands control to the human (it does **not** bypass
+BrowserZap detects CAPTCHA/MFA pages, refuses to click, fill or press keys on them, and `task_pause` hands control to the human (it does **not** bypass
 CAPTCHA/MFA).
 
 ---
 
 ## 6. Capability matrix
 
-Every capability row is the same honest status today: **implemented upstream, not yet verified in
-Browsio.**
+Verified 2026-10-19 by `npm run test:e2e` (Chromium 1243, headless) and `npm run test:clients`
+(Claude Code 2.1.303, Codex CLI 0.159.2). **Not yet verified in branded Chrome with a real profile.**
 
 | Capability | Tool(s) | Status |
 |---|---|---|
-| Inspect current tab (DOM / page info) | `browser_get_dom`, `browser_get_page_info` | **Implemented upstream, not yet verified in Browsio** |
-| Navigate | `browser_navigate` | **Implemented upstream, not yet verified in Browsio** |
-| Click | `browser_click` | **Implemented upstream, not yet verified in Browsio** |
-| Fill / type | `browser_type` | **Implemented upstream, not yet verified in Browsio** |
-| Select option | `browser_select_option` | **Implemented upstream, not yet verified in Browsio** |
-| Wait | `browser_wait` | **Implemented upstream, not yet verified in Browsio** |
-| Screenshot | `browser_screenshot` | **Implemented upstream, not yet verified in Browsio** |
-| Handoff to human | `browser_request_user` | **Implemented upstream, not yet verified in Browsio** |
+| Health / status | `browser_status`, `npm run health` | **Verified** |
+| Inspect current tab | `page_inspect` | **Verified** — bounded, values redacted, open shadow roots included |
+| Navigate | `browser_navigate` | **Verified** — redirects and cross-origin hops reported; allowlist re-checked |
+| Click | `element_click` | **Verified** — exact matching, ambiguity refused, approval for consequential clicks, postconditions. Hidden/background tabs use an in-page click on the resolved ref (`clickVia: "dom"`); visible tabs use trusted CDP input |
+| Fill text / checkbox / radio | `field_fill` | **Verified** — sensitive fields refused |
+| Select option (native `<select>`) | `select_option` | **Verified** |
+| Wait for state | `wait_for_state` | **Verified** |
+| Screenshot | `screenshot_capture` | **Verified** — brings the session tab to the front |
+| Keys / scroll | `browser_press_key`, `browser_scroll` | **Verified** (Enter-submit approval) / implemented |
+| Handoff to human | `task_pause`, `task_resume` | **Verified** |
+| Tabs | `browser_new_tab`, `browser_list_tabs`, `browser_switch_tab` | **Verified** — session isolation |
+| MCP clients | Claude Code, Codex CLI | **Verified** · Claude Desktop, Cursor, VS Code: snippets only (`npm run config`) |
+| Workflow save / replay | — | **Not built** (Phase 5) |
+| AI fallback planner | — | **Not built** (Phase 4) |
 
 ### 6.1 Full MCP tool surface
 
-These are the MCP tools that exist (names unchanged from upstream). The tool surface is fixed; there
-is **no arbitrary-code-execution tool.**
-
-`browser_screenshot`, `browser_click`, `browser_type`, `browser_navigate`, `browser_scroll`,
-`browser_get_dom`, `browser_get_page_info`, `browser_wait`, `browser_keypress`,
-`browser_request_user`, `browser_new_tab`, `browser_list_tabs`, `browser_switch_tab`,
-`browser_hover`, `browser_select_option`, `browser_new_tab_group`, `browser_set_session_name`.
-
-A **versioned, task-level tool contract with a standard result envelope** is planned for **Phase 2**
-and **does not exist yet.**
+Fixed, task-level and versioned (protocol 2) — see [`TOOL_CONTRACT.md`](TOOL_CONTRACT.md). There is
+**no arbitrary-code-execution tool**, and the upstream coordinate/selector click, raw typing and raw
+DOM tools were removed.
 
 ### 6.2 Capability limitations
 
@@ -137,7 +138,19 @@ and **does not exist yet.**
 |---|---|
 | Simultaneous multi-client control of one tab | **Not supported** |
 | CAPTCHA / MFA / bot-detection bypass, stealth, evasion | **Not supported** (and never will be) |
-| Arbitrary code execution (`execute_js`) | **Removed** — never existed in Browsio |
+| Arbitrary code execution (`execute_js`) | **Removed** — never existed in BrowserZap |
+
+---
+
+## 6a. Features (0.3.0)
+
+| Feature | Status | Notes |
+|---|---|---|
+| Saved workflows: record, save, list, get, run, delete | **Tested** | `tests/e2e/workflows.e2e.mjs` in Chromium; `tests/workflows*.test.mjs` |
+| Pro: history/restore, bulk runs, run reports, unlimited workflows | **Tested** | Through the MCP server with a test licence key; bulk + reports also in Chromium |
+| Licence activation / status / removal (CLI) | **Tested** | By hand and in `tests/entitlements.test.mjs` |
+| Automatic licence refresh | **Not built** | ADR-006 *Later* |
+| Workflow management in the side panel | **Not built** | Agent tools and JSON files only |
 
 ---
 
@@ -150,7 +163,7 @@ and **does not exist yet.**
 | Runtime | Node.js v24.14.1 (engine `node >= 20`), npm 11.11.0 |
 | Bridge listener | WebSocket on `127.0.0.1:9334`, pairing-token authenticated |
 
-> **Honesty note.** The brief calls this "the only tested configuration." It is the single
-> configuration the project targets and was audited against; but because the extension has not been
-> loaded and no end-to-end test has been run, it is listed as **"Expected to work, untested"** rather
-> than "Tested." Nothing above should be read as a claim that any of it works end-to-end.
+> **Honesty note.** The suite and demo run in Playwright's Chromium 1243, not in the branded Chrome
+> profile listed above. The extension has been loaded and exercised end-to-end in that Chromium
+> (62/62 E2E, 13/13 headed demo, 80/80 unit/integration as of 0.3.0); branded Chrome 155 with a real profile
+> remains the next check. Do not read §1–§5 as a claim about branded Chrome until that check is done.

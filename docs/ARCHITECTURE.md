@@ -1,11 +1,11 @@
-# Architecture — Browsio
+# Architecture — BrowserZap
 
 **Status:** proposed (Phase 0 deliverable). Every claim about upstream behaviour is sourced from the
 audit in `docs/REPOSITORY_AUDIT.md`; anything not yet demonstrated is marked **UNVERIFIED**.
 
 ---
 
-## 1. What Browsio is
+## 1. What BrowserZap is
 
 A local-first bridge that lets an AI agent act on the browser tab a human is already using —
 same profile, same cookies, same logged-in session, no re-authentication and no cookie copying.
@@ -30,7 +30,7 @@ schema-validated *proposal*, and the local policy engine authorises it before a 
         │  stdio  — no network listener, no port, no auth surface
         ▼
   ┌─────────────────────────────────────────────────────────┐
-  │  Browsio MCP server  (local process, Node)              │
+  │  BrowserZap MCP server  (local process, Node)              │
   │   • tool schema validation + request size/time caps      │
   │   • session identity, per-tab action lock                │
   │   • policy engine (origin scope, risk class, confirm)    │
@@ -60,7 +60,7 @@ WebSocket. It is loopback-only and authenticated. The client ↔ server leg is s
 
 ## 3. Control mechanism
 
-Upstream (and therefore Browsio) attaches the Chrome DevTools Protocol to the live tab:
+Upstream (and therefore BrowserZap) attaches the Chrome DevTools Protocol to the live tab:
 
 - `chrome.debugger.attach({ tabId }, '1.3')`
 - Reads and actions via `Runtime.evaluate`, `Input.dispatchMouseEvent`, `Input.dispatchKeyEvent`
@@ -146,8 +146,10 @@ Tiers 0–4 are model-free and cover the overwhelming majority of real actions.
 | MCP server | Tool contract, validation, locks, policy, verification, audit | A public or unauthenticated control endpoint |
 | Deterministic core | Target resolution, postcondition checks, error taxonomy, retries | The assumption that a dispatched event equals a completed task |
 | AI adapter | Proposals for ambiguity/recovery, minimal redacted context | Direct browser control, policy override, arbitrary code |
-| Workflow store | Versioned, preconditioned, origin-scoped steps | Stored credentials, blind replay of stale selectors |
-| Licence service (later, optional) | Entitlement checks only | Page content, screenshots, cookies, credentials |
+| Workflow store (`bridge-server/workflows.js`, 0.3.0) | Versioned, origin-scoped steps as local JSON; replay through the live tool path (ADR-005) | Stored credentials, refs, approvals; blind replay; a replay path that skips extension policy |
+| Entitlements (`bridge-server/entitlements.js`, 0.3.0) | Offline licence verification, plan, features, free limits; the single `proGate` in the MCP server (ADR-006) | Any network call; any safety decision; code in the extension (INV-7) |
+| `@browserzap/pro` (`pro/`, proprietary) | History, bulk runs, run reports, licence issuer | Page content in reports; inclusion in the MIT package (INV-8) |
+| Licence service (later, optional) | Issuing tokens after payment; later, refresh | Page content, screenshots, cookies, credentials, workflows |
 
 ---
 

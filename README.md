@@ -1,12 +1,16 @@
-# Browsio
+# BrowserZap
+
+*Formerly Browsio, renamed on 2026-10-22 to avoid a name conflict. See [`docs/NAMING.md`](docs/NAMING.md).*
 
 A local-first bridge that lets an AI agent act on **the browser tab you are already using** — same
 Chrome profile, same session, same logins. No cookie copying, no re-authentication, no cloud browser.
 
-> **Status: Phase 1 complete (fork hardened, build reproducible, 30 tests passing).**
-> **The extension has not yet been loaded in a browser and no end-to-end browser test has run.**
-> Nothing is released. See [`docs/PHASE_1_REPORT.md`](docs/PHASE_1_REPORT.md) for exactly what was
-> and was not verified.
+> **Status: v0.3.0 — tool contract, deterministic engine, safety policy, saved workflows and the BrowserZap Pro
+> licensing seam built; verified in a real browser (62/62 end-to-end tests headless incl. stress, duplicate-content and slow-site passes,
+> 13/13 headed walkthrough) and earlier from two real MCP clients (Claude Code, Codex CLI).** Not yet run in a
+> branded Chrome profile; nothing is released. **What is done and what is pending:**
+> [`docs/STATUS.md`](docs/STATUS.md). The visual report is
+> [`artifacts/browserzap-demo-report.html`](artifacts/browserzap-demo-report.html).
 
 ---
 
@@ -15,11 +19,25 @@ Chrome profile, same session, same logins. No cookie copying, no re-authenticati
 | Path | Behaviour | Cost |
 |---|---|---|
 | **Deterministic fast path** (default) | Clear actions — navigate, click a uniquely-named control, fill a labelled field — with no model call | free |
-| **AI planner** (optional, not built) | Only for genuine ambiguity, unfamiliar flows, or safe recovery. It proposes; local policy authorises | metered |
+| **Saved workflows** (0.3.0) | Record a task once, replay it with new values; every step re-checked, confined to its site, stops at the first unverified step | free (Pro: history, bulk runs, reports) |
+| **AI planner** (optional, not built — Phase 4) | Only for genuine ambiguity, unfamiliar flows, or safe recovery. It proposes; local policy authorises | metered |
+
+Every action is resolved to **exactly one** element by role and accessible name. If two elements
+match, nothing happens and the agent gets both candidates. After acting, BrowserZap reports what
+actually changed — never "success" on a click alone. Submits, payments, deletions and posts wait for
+you to press **Approve once** in the side panel; passwords and other sensitive fields are never
+typed by the agent; CAPTCHA and MFA pages stop the agent until you hand control back.
 
 The extension drives your real tab through Chrome's debugger API. Chrome shows its standard
 "started debugging this browser" infobar the whole time control is active — that visibility is the
 point, not a side effect.
+
+## Who is responsible
+
+BrowserZap does what the AI agent you chose asks, on your logged-in browser, and asks **you** before anything that
+submits, sends, pays or deletes. The agent and its provider decide what to do; you decide whether consequential steps
+happen; BrowserZap does exactly the approved step or stops and says why. Details:
+[`docs/RESPONSIBILITY.md`](docs/RESPONSIBILITY.md).
 
 ## What it will never do
 
@@ -51,45 +69,41 @@ npm run bridge -- --print-token
 **4. Load the extension** — Chrome does not allow this to be scripted:
 1. Open `chrome://extensions`
 2. Enable **Developer mode**
-3. Click **Load unpacked** and select `D:\tools\Browsio\extension`
-4. Click the Browsio toolbar icon to open the side panel
+3. Click **Load unpacked** and select this repository's `extension` folder
+   (after each `npm run build`, press the reload ↻ icon on the BrowserZap card)
+4. Click the BrowserZap toolbar icon to open the side panel
 5. Under **Settings → Pairing token**, paste the token from step 3
 
-**5. Start the bridge and check it:**
+**5. Connect your agent.** `npm run config` prints the exact snippet for your paths — it never
+edits client configuration itself. For Claude Code it is one command:
 
 ```cmd
-npm run bridge                      :: in its own terminal
-npm run health                      :: in another
+claude mcp add browserzap --scope user -- node "<repo>\bridge-server\index.js"
+```
+
+The MCP server starts the bridge if it is not running and authenticates with the on-disk secret, so
+the client config never contains a token. Optional: set `BROWSERZAP_ALLOWED_ORIGINS` in the server's
+`env` to restrict the agent to listed sites.
+
+**6. Check everything:**
+
+```cmd
+npm run health
 ```
 
 Expected output:
 
 ```
   PASS  Node.js >= 20                          found v24.14.1
-  PASS  Pairing secret exists                  C:\Users\...\Browsio\bridge-secret (contents never printed)
-  PASS  Extension built                        Browsio v0.1.0
+  PASS  Pairing secret exists                  C:\Users\...\BrowserZap\bridge-secret (contents never printed)
+  PASS  Extension built                        BrowserZap v0.2.0
   PASS  Bridge listening on loopback           127.0.0.1:9334 accepts connections
   PASS  Authenticated handshake accepted       authenticated session accepted
+  PASS  Browser extension attached             BrowserZap extension v0.2.0 answered through the bridge
   PASS  Bridge NOT reachable from the network  refused on 10.0.0.5 — loopback-only confirmed
 ```
 
-**6. Connect an MCP client.** stdio only — no URL, no port, no token needed on this leg:
-
-```json
-{
-  "mcpServers": {
-    "browsio": {
-      "command": "node",
-      "args": ["D:\\tools\\Browsio\\bridge-server\\index.js"]
-    }
-  }
-}
-```
-
-The bridge authenticates to itself via the on-disk secret, so the client config never contains one.
-
-> MCP client config was **not** modified automatically. Paths for each client are documented in
-> [`docs/SUPPORT_MATRIX.md`](docs/SUPPORT_MATRIX.md); apply them yourself.
+Then follow the 10-minute manual check in [`docs/TESTING.md`](docs/TESTING.md).
 
 ### Fixture site (for testing without touching real websites)
 
@@ -103,20 +117,56 @@ prompt injection, and deliberately unsupported controls.
 
 ---
 
+## Tools the agent gets
+
+`browser_status` · `page_inspect` · `browser_navigate` · `element_click` · `field_fill` ·
+`select_option` · `wait_for_state` · `screenshot_capture` · `browser_press_key` · `browser_scroll` ·
+`task_pause` / `task_resume` · `browser_new_tab` / `browser_list_tabs` / `browser_switch_tab` ·
+`browser_set_session_name`. Every result uses one envelope (`ok`, `state`, `summary`, `evidence`,
+`nextAction`, `error.code`). Full reference: [`docs/TOOL_CONTRACT.md`](docs/TOOL_CONTRACT.md).
+
+**Workflows:** `workflow_record` · `workflow_save` · `workflow_list` · `workflow_get` · `workflow_run` ·
+`workflow_delete`, plus the Pro tools `workflow_history` and `workflow_reports`. Guide:
+[`docs/WORKFLOWS.md`](docs/WORKFLOWS.md).
+
+---
+
+## Free and Pro
+
+| Free (MIT core) | Pro (licence + `@browserzap/pro`) |
+|---|---|
+| Every browser tool and every safety control | Everything in Free |
+| Record, save, run and delete up to 10 workflows | Unlimited workflows, version history and restore, bulk runs over up to 50 parameter sets, local run reports |
+
+Safety is never paywalled, and a lapsed licence deletes nothing. Licences are signed tokens checked offline:
+`node bridge-server/index.js --license <token>` · `--license-status` · `--license-remove`. Details, issuing,
+keys and payments: [`docs/PRO.md`](docs/PRO.md). Decision record: [ADR-006](docs/ADR/ADR-006-free-pro-boundary.md).
+
+---
+
 ## Scripts
 
 | Script | Purpose |
 |---|---|
-| `npm run build` | clean → webpack → package `extension/` |
+| `npm run build` | webpack → sync `extension/` in place (Chrome never sees it missing) |
 | `npm run verify` | lint + typecheck + tests (run this before every commit) |
-| `npm test` | 30 tests: bridge auth, bind scope, bounds, secret handling, MCP stdio |
-| `npm run lint` | syntax check + 6 enforced security invariants |
+| `npm test` | 80 tests: bridge auth/bounds, secret, MCP stdio, tool contract, licences, workflows, the free/Pro gate |
+| `npm run test:e2e` | 62 tests in real Chromium: 29 plan scenarios, 13 stress, 5 workflow, 9 duplicate-content, 6 slow-site cases (needs `npm run build`) |
+| `npm run compare:duplicates` | look-alike targeting vs Playwright MCP + Chrome DevTools MCP; writes `artifacts/duplicates-<label>.json` |
+| `npm run test:clients` | Claude Code / Codex CLI drive BrowserZap over MCP (spends a few model calls) |
+| `npm run demo` | headed walkthrough; writes screenshots + `demo.json` to `artifacts/demo/` |
+| `npm run benchmark` | head-to-head speed/safety comparison; writes `artifacts/benchmark.json` |
+| `node scripts/demo-report.mjs` | builds the self-contained visual report + GIF in `artifacts/` |
+| `npm run config` | print MCP client config snippets for this checkout (writes nothing) |
+| `npm run lint` | syntax check + 8 enforced security invariants |
 | `npm run typecheck` | `tsc --noEmit` |
-| `npm run health` | 6-point environment check with a loopback-exposure regression guard |
+| `npm run health` | 8-point check incl. "extension attached", a loopback-exposure guard and the plan/licence |
 | `npm run audit` | `npm audit --audit-level=high` |
 | `npm run license:scan` | fails on copyleft / restricted / unlicensed dependencies |
 | `npm run bridge` | start the standalone bridge |
 | `npm run bridge -- --print-token` | print the pairing token |
+| `node bridge-server/index.js --license-status` | plan, licence status and expiry (`--license <token>` activates, `--license-remove` removes) |
+| `node pro/scripts/issue-license.mjs --id <id> --days 31` | seller side: issue a Pro licence (needs the private signing key; see docs/PRO.md §4) |
 
 ## Security invariants enforced by `npm run lint`
 
@@ -128,17 +178,23 @@ prompt injection, and deliberately unsupported controls.
 | INV-4 | the extension reaches the bridge over `127.0.0.1`, not `localhost` |
 | INV-5 | the pairing secret cannot reach a log statement |
 | INV-6 | the manifest permission set cannot drift silently |
+| INV-7 | the extension makes no network request of its own and contains no licence logic |
+| INV-8 | the proprietary `pro/` package is never included in the MIT core package |
 
 ---
 
 ## Repository layout
 
 ```
-Browsio/
-├── bridge-server/     Node bridge + MCP server (only runtime dep: ws)
+BrowserZap/
+├── bridge-server/     bridge, MCP server, tool schemas, workflows, entitlements (only runtime dep: ws)
 ├── src/               Chrome MV3 extension (TypeScript)
+│   ├── engine/        page engine: snapshot, matching, refs, risk — isolated world
+│   ├── actions/       action layer: policy, verification, evidence
+│   └── background/    sessions, approvals, pause/resume, tab locks
+├── pro/               @browserzap/pro (proprietary): workflow history, bulk runs, reports, licence issuer
 ├── scripts/           cross-platform build, health, lint, licence scan
-├── tests/             30 automated tests
+├── tests/             unit/integration tests; tests/e2e real-browser suite
 ├── fixtures/          local fixture site for testing
 ├── docs/              audits, architecture, ADRs, threat model, phase reports
 └── .upstream/         pinned upstream clone for audit + rebase reference (gitignored)
@@ -151,28 +207,45 @@ Browsio/
 | [`docs/IMPLEMENTATION_PLAN.html`](docs/IMPLEMENTATION_PLAN.html) | Source-of-truth implementation plan |
 | [`docs/REPOSITORY_AUDIT.md`](docs/REPOSITORY_AUDIT.md) | What upstream actually is — 9 findings, verified from files |
 | [`docs/PHASE_0_REPORT.md`](docs/PHASE_0_REPORT.md) | Audit phase, raw command output |
-| [`docs/PHASE_1_REPORT.md`](docs/PHASE_1_REPORT.md) | This phase — what changed, what was run, what passed |
+| [`docs/PHASE_1_REPORT.md`](docs/PHASE_1_REPORT.md) | Fork hardening, reproducible build |
+| [`docs/STATUS.md`](docs/STATUS.md) | **Current status**: what is done, what is pending, decisions needed (living document) |
+| [`docs/PHASE_2_7_REPORT.md`](docs/PHASE_2_7_REPORT.md) | Phases 2–7: contract, engine, policy, browser verification (historical) |
+| [`docs/WORKFLOWS.md`](docs/WORKFLOWS.md) | Record and replay workflows: tools, safety rules, file format |
+| [`docs/PRO.md`](docs/PRO.md) | Free vs Pro, licences, issuing, signing keys, payments, packaging |
+| [`docs/TARGETING_COMPARISON.md`](docs/TARGETING_COMPARISON.md) | Duplicate-heavy pages: BrowserZap vs Playwright MCP vs Chrome DevTools MCP, method and results |
+| [`docs/MCP_COMPATIBILITY.md`](docs/MCP_COMPATIBILITY.md) | Using BrowserZap from any MCP client: versions, annotations, config for 9 clients |
+| [`docs/RESPONSIBILITY.md`](docs/RESPONSIBILITY.md) | Who is responsible for what; how destructive actions are handled |
+| [`docs/design/RECORD_ONCE_REPLAY_MANY.md`](docs/design/RECORD_ONCE_REPLAY_MANY.md) | Future: record a task once, replay it across many sites with no model calls |
+| [`docs/DEVELOPMENT_WORKFLOW.md`](docs/DEVELOPMENT_WORKFLOW.md) | Branch per feature/phase, PR, verification, merge |
+| [`docs/NAMING.md`](docs/NAMING.md) | Why the product is called BrowserZap (formerly Browsio), the checks behind it, launch to-dos |
+| [`docs/TOOL_CONTRACT.md`](docs/TOOL_CONTRACT.md) | Tools, envelope, error taxonomy, targets, policy |
+| [`docs/TESTING.md`](docs/TESTING.md) | How to test — automated layers and a manual checklist |
+| [`artifacts/browserzap-demo-report.html`](artifacts/browserzap-demo-report.html) | **Visual report**: headed walkthrough screenshots/GIF, benchmark charts, safety comparison |
+| [`artifacts/README.md`](artifacts/README.md) | Index of the machine-readable test artifacts — start here if you are an agent |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Topology, trust boundaries, target resolution, error taxonomy |
 | [`docs/SECURITY.md`](docs/SECURITY.md) | Threat model |
 | [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) | Symptom → cause → fix |
 | [`docs/SUPPORT_MATRIX.md`](docs/SUPPORT_MATRIX.md) | What is tested, expected, and unsupported |
-| [`docs/BASELINE_BENCHMARK.md`](docs/BASELINE_BENCHMARK.md) | Benchmark protocol (not yet run — blocked on a browser) |
-| [`docs/ADR/`](docs/ADR/) | Fork strategy, transports, target matching, AI provider |
+| [`docs/BASELINE_BENCHMARK.md`](docs/BASELINE_BENCHMARK.md) | Benchmark protocol (upstream baseline not yet run — see report §8) |
+| [`docs/ADR/`](docs/ADR/) | Fork strategy, transports, target matching, AI provider, workflow persistence, free/Pro boundary, waiting and timeouts |
 | [`PRIVACY.md`](PRIVACY.md) | Privacy policy |
 | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | Upstream MIT notice + dependency attribution |
 
 ## Relationship to upstream
 
-Browsio is a derivative of [Open Browser Control](https://github.com/smankoo/open-browser-control) by
+BrowserZap is a derivative of [Open Browser Control](https://github.com/smankoo/open-browser-control) by
 Sumeet Singh Mankoo, pinned at commit `4e6c262` (tag `v0.2.0`), MIT licensed. The upstream copyright
 notice is preserved in [`LICENSE-UPSTREAM`](LICENSE-UPSTREAM) and
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md), and must ship with every distribution.
 
-Browsio is an independent project and is not an official upstream release.
+BrowserZap is an independent project and is not an official upstream release.
 
 ## Known limitations
 
 See [`docs/SUPPORT_MATRIX.md`](docs/SUPPORT_MATRIX.md) for the full list. The short version:
 Windows only so far; Chrome only (Firefox support was removed); `chrome://` pages unsupported; canvas,
-role-less custom widgets and shadow roots need human handoff; one browser install per bridge; no
-simultaneous multi-client control of a single tab; and **no browser-level verification has happened yet**.
+role-less custom widgets and cross-origin iframes need human handoff (open shadow roots work); one
+browser install per bridge; one session per tab; risk classification is heuristic; verified in
+Playwright's Chromium, **not yet in a branded Chrome profile**. Background-tab clicks are dispatched
+inside the page at the resolved element (`clickVia: "dom"`) because Chrome does not deliver trusted
+CDP input to a hidden tab; visible tabs use trusted input.

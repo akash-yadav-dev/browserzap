@@ -10,9 +10,9 @@
 
 The system has exactly two communication legs, and they have very different threat models:
 
-1. **MCP client → Browsio server.** The client is a trusted local caller (Claude Code, Codex CLI,
+1. **MCP client → BrowserZap server.** The client is a trusted local caller (Claude Code, Codex CLI,
    Cursor). Upstream already speaks **stdio** here.
-2. **Browsio server → browser extension.** Upstream runs a **WebSocket server on port 9334** and the
+2. **BrowserZap server → browser extension.** Upstream runs a **WebSocket server on port 9334** and the
    extension connects to it as a client. This leg is the only network listener in the system, and
    upstream gets it wrong:
 
@@ -40,7 +40,7 @@ convenience".
 | Control | Requirement |
 |---|---|
 | Bind | `host: '127.0.0.1'` explicitly. Never rely on a default. Assert it at startup and fail loudly if the resolved address is not loopback. |
-| Authentication | A per-install secret (≥32 bytes, CSPRNG) stored at `%LOCALAPPDATA%\Browsio\bridge-secret` with owner-only permissions, read by both the server and the extension during a documented one-time pairing step. |
+| Authentication | A per-install secret (≥32 bytes, CSPRNG) stored at `%LOCALAPPDATA%\BrowserZap\bridge-secret` with owner-only permissions, read by both the server and the extension during a documented one-time pairing step. |
 | First frame | Must be a handshake carrying the secret and the protocol version. Any other first frame → close with a policy code. No implicit identification, no "legacy auto-assign" path. |
 | Peer check | On an accepted connection, verify the remote address is loopback. |
 | Size caps | Hard maximum on inbound frame size and on buffered pending requests; overflow → reject, never queue without bound. |

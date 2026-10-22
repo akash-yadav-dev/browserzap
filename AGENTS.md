@@ -1,0 +1,85 @@
+# BrowserZap — agent guide
+
+BrowserZap is a local-first Chrome extension plus a loopback bridge that lets an MCP agent drive a tab
+in the user's own browser (same profile, same logins). Since 0.3.0 it also saves and replays
+workflows, and has a free/Pro split. This file is the entry point for coding agents; the
+human-facing overview is `README.md`.
+
+## Start here
+
+- `docs/STATUS.md` — **current status**: phases, defect log (D-20…D-22 are the latest), latest
+  results, pending work in priority order, decisions needed. Update it when any of those change.
+- `docs/TOOL_CONTRACT.md` — 24 tools, result envelope, 21-code error taxonomy, target matching.
+- `docs/TARGETING_COMPARISON.md` — duplicate-heavy pages vs Playwright MCP and Chrome DevTools MCP.
+- `docs/WORKFLOWS.md` — record/replay: what is stored, how a run stays safe, file format.
+- `docs/PRO.md` — free vs Pro, licence tokens, issuing, signing keys, packaging, payments.
+- `docs/TESTING.md` — the test layers, the stress and workflow suites, the headed check headless
+  cannot replace, and latest results.
+- `docs/ADR/` — decisions; ADR-005 (workflow persistence) and ADR-006 (free/Pro boundary) are new.
+- `artifacts/browserzap-demo-report.html` — self-contained visual report (headed walkthrough, GIF,
+  benchmark charts). `artifacts/README.md` describes `benchmark.json` and `demo/demo.json`.
+- `docs/IMPLEMENTATION_PLAN.html` — the plan; §0 is a status snapshot.
+- `docs/NAMING.md` — the product was renamed Browsio → BrowserZap on 2026-10-22; read before any naming change.
+- `docs/DEVELOPMENT_WORKFLOW.md` — **branch per feature/phase off `main`, PR, full verification, merge.** Follow it.
+- `docs/MCP_COMPATIBILITY.md`, `docs/RESPONSIBILITY.md`, `docs/ADR/ADR-007-waiting-and-timeouts.md`,
+  `docs/design/RECORD_ONCE_REPLAY_MANY.md` (next big feature, design only).
+
+## Verify before changing
+
+```cmd
+npm run verify                          :: lint (8 invariants) + typecheck + 80 tests
+npm run build                           :: webpack -> extension/
+npm run test:e2e                        :: 62 real-browser tests: scenarios, stress, workflows, duplicates, slow sites (needs build)
+npm run compare:duplicates              :: look-alike targeting vs Playwright MCP + Chrome DevTools MCP
+npm run demo                            :: headed 13-step walkthrough -> artifacts/demo/
+npm run benchmark                       :: vs Playwright MCP + Chrome DevTools MCP
+node scripts/demo-report.mjs            :: -> artifacts/browserzap-demo-report.html
+node bridge-server/index.js --license-status
+```
+
+## Key code
+
+| File | Responsibility |
+|---|---|
+| `src/engine/page-engine.ts` | Isolated-world snapshot, exact matching, container naming (rows, cards), modal scoping, refs, visibility, risk, in-page click |
+| `src/actions/browser-actions.ts` | Policy, approvals, trusted vs in-page click, postcondition verification, `element` payload |
+| `src/background/service-worker.ts` | Sessions, tab groups, approvals, pause/resume, per-tab locks, `tabNotice` |
+| `bridge-server/server.js` | Authenticated loopback-only WebSocket bridge |
+| `bridge-server/mcp-server.js` | MCP stdio server, envelope, `executeTool` (live calls and workflow steps), workflow tools, `proGate` |
+| `bridge-server/tools.js` | Tool schemas, validator, `LOCAL_TOOLS` (answered by the MCP server) |
+| `bridge-server/workflows.js` | Workflow store, validation, parameters, runner, recorder |
+| `bridge-server/entitlements.js` | Licence verification (Ed25519, offline), plans, features, free limits |
+| `pro/` | `@browserzap/pro` (**proprietary**): history, bulk runs, reports, licence issuer |
+| `tests/e2e/` | Real-Chromium harness; `scenarios`, `stress`, `workflows` suites; benchmark and demo |
+| `tests/helpers/` | Shared stdio stack; test-only licence-key preload |
+
+## Known traps
+
+- **Background tabs.** Headless Chromium still renders background tabs, so trusted CDP input can
+  pass in tests and fail in a real visible Chrome window. When `chrome.tabs.get(tabId).active` is
+  false (or the document reports `visibilityState === "hidden"`), `element_click` and checkbox/radio
+  fills dispatch an in-page click on the exact resolved ref and report `clickVia: "dom"` /
+  `input: "dom"`. Visible tabs keep trusted input. After changing click or tab behaviour, run
+  `npm run demo` (headed), not only `npm run test:e2e`.
+- **Tab groups disappear.** Chrome deletes a group when its last tab closes; never assume
+  `session.tabGroupId` is still valid (D-20). A session must never move to a tab the agent did not
+  choose without saying so (D-21, `tabNotice`).
+- **Validator lookups** must use own properties (`Object.hasOwn`), never `schema.properties[key]`
+  (D-22).
+- **Test streams.** In tests, do not `close()` a second `readline` on a child's stdout; it pauses the
+  shared stream. Use a `data` listener.
+
+## Ground rules
+
+- Do not commit, push or open a pull request unless the user asks. When asked, work on a `feature/…` or `fix/…`
+  branch off `main` and merge through a PR (docs/DEVELOPMENT_WORKFLOW.md); never commit straight to `main`.
+- Never add a fixed sleep. Waits are bounded polls (ADR-007); only failures that can clear up are waited on.
+- The bridge is loopback-only and authenticated; do not weaken either.
+- Never add arbitrary code execution (`execute_js`) or log form values, credentials or page text.
+- Workflow steps must go through `executeTool`; never add a replay-only path that skips extension
+  policy. Never store refs, approval ids or sensitive values in a workflow.
+- Never gate a safety control behind Pro. Licensing and any network call stay out of `src/` (INV-7);
+  `pro/` stays out of the core package (INV-8).
+- The licence-signing private key lives in `%USERPROFILE%\.browserzap-licensing\` and must never be read
+  into output, copied into the repository or logged.
+- `npm run lint` enforces eight security invariants; `npm run verify` must pass before a change is done.

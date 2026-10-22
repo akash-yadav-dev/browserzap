@@ -1,11 +1,11 @@
-# Troubleshooting — Browsio
+# Troubleshooting — BrowserZap
 
 **Status:** Phase 1 in progress · Phase 0 audit complete · **nothing is released.** The extension has
 **not** yet been loaded in a browser and **no end-to-end test has been run.** This guide therefore
 describes intended behaviour and known failure modes; it is **not** a record of problems observed on
 a running system, because the system has not been run end-to-end.
 
-Browsio is a local-first bridge that lets an MCP-connected AI agent act on the browser tab you
+BrowserZap is a local-first bridge that lets an MCP-connected AI agent act on the browser tab you
 already have open — same Chrome profile, same cookies, same session. The client leg is **stdio**; the
 only network listener is a WebSocket bound to `127.0.0.1:9334`, authenticated with a per-install
 pairing token.
@@ -32,7 +32,7 @@ pairing token.
   copied across.
 - **Fix:** run `npm run bridge -- --print-token`, then paste the printed token into **Settings →
   Pairing token** in the side panel. (The bridge-secret file lives at
-  `%LOCALAPPDATA%\Browsio\bridge-secret` on Windows.)
+  `%LOCALAPPDATA%\BrowserZap\bridge-secret` on Windows.)
 
 ---
 
@@ -88,14 +88,14 @@ pairing token.
 - **Cause:** the extension has attached to the tab with `chrome.debugger` (CDP 1.3).
 - **Fix:** **none needed — this is expected behaviour.** The infobar appears while the extension is
   attached and disappears when it detaches. It is visible by design and is the opposite of stealth;
-  Browsio does not hide it.
+  BrowserZap does not hide it.
 
 ---
 
 ## 8. "Click did nothing" and "target ambiguous"
 
 - **Symptom:** a click appears to have no effect, or the tool reports the target was ambiguous.
-- **Cause:** Browsio **fails closed** on ambiguity. If a target does not resolve to exactly one safe
+- **Cause:** BrowserZap **fails closed** on ambiguity. If a target does not resolve to exactly one safe
   match, it does not guess. A dispatched click that does not change state is reported honestly as not
   completed, not as success.
 - **Fix:** **this is expected fail-closed behaviour, not a bug.** Make the target unambiguous (more
@@ -107,10 +107,12 @@ pairing token.
 ## 9. "No active tab"
 
 - **Symptom:** a tool returns `NO_ACTIVE_TAB`.
-- **Cause:** the extension has **no tab in this session yet** — no tab has been selected/created for
-  this session.
-- **Fix:** open or select a tab (for example with `browser_new_tab` / `browser_list_tabs` /
-  `browser_switch_tab`), then retry.
+- **Causes:**
+  - the tab the agent was using was closed (by you, or by the site), or
+  - another tab in the agent's tab group became active (you clicked it, or Chrome activated it after a close).
+  BrowserZap reports this **once** and does nothing, so the agent never acts on a page it did not choose (0.3.0).
+- **Fix:** the agent calls `browser_list_tabs` + `browser_switch_tab`, or `browser_new_tab` / `browser_navigate`,
+  then `page_inspect`. `browser_navigate` is always allowed right after the notice.
 
 ---
 
@@ -133,42 +135,48 @@ pairing token.
 
 ---
 
-## 12. Fully reset Browsio
+## 12. Fully reset BrowserZap
 
-1. **Remove the extension:** `chrome://extensions` → Developer mode → remove the unpacked Browsio
+1. **Remove the extension:** `chrome://extensions` → Developer mode → remove the unpacked BrowserZap
    extension.
 2. **Delete the bridge-secret file:**
-   - Windows: `%LOCALAPPDATA%\Browsio\bridge-secret`
-   - otherwise: `$XDG_CONFIG_HOME/Browsio/bridge-secret`
+   - Windows: `%LOCALAPPDATA%\BrowserZap\bridge-secret`
+   - otherwise: `$XDG_CONFIG_HOME/BrowserZap/bridge-secret`
 3. **Clear `chrome.storage.local`** (removing the extension clears it; it can also be cleared from
    the extension while installed).
+4. **Optional:** delete `workflows\`, `runs\` and `license` in the same folder as the bridge secret. This removes
+   saved workflows, Pro run reports and the licence. Keep them if you only want to re-pair.
 
 Then re-pair from scratch (§2).
 
 ---
 
-## 13. Error codes you may see (and which are NOT implemented yet)
+## 13. Error codes you may see
 
-**WebSocket close codes — implemented in the Phase 1 bridge** (the only backwards-compatible codes
-that exist today):
+**WebSocket close codes (bridge):**
 
 | Code | Meaning | First thing to check |
 |---|---|---|
 | `4001` | replaced | Another connection took over the role. |
 | `4002` | conflict — another browser install already attached | Close the other install (§4). |
 | `4003` | unauthorized / token rejected | Re-pair (§2, §3). |
-| `4004` | protocol / rate | Bad/mismatched protocol version, or rate limit exceeded (50 msg/s per connection). |
+| `4004` | protocol / rate | Rate limit exceeded (50 msg/s per connection). |
+| `4005` | version mismatch | The extension, bridge and MCP server must be the same build (§16). |
 
-**Standard result-envelope error codes — NOT yet implemented.** The versioned, task-level tool
-contract with a standard result envelope is planned for **Phase 2** and **does not exist yet.** The
-following codes are the intended taxonomy and are **not emitted by code today**; where they are used
-above, they describe intended behaviour, not observed output:
+**Tool result codes** (`error.code` in every failed result) — the full table with causes and what
+to do is in [`TOOL_CONTRACT.md` §3](TOOL_CONTRACT.md#3-error-taxonomy). The ones people ask about:
 
-`NO_ACTIVE_TAB`, `PERMISSION_REQUIRED`, `UNSUPPORTED_PAGE`, `TARGET_NOT_FOUND`, `TARGET_AMBIGUOUS`,
-`STALE_SNAPSHOT`, `UNSUPPORTED_CONTROL`, `POLICY_BLOCKED`, `USER_ACTION_REQUIRED`, `TIMEOUT`,
-`CANCELLED`, `BRIDGE_DISCONNECTED`.
-
-Do not expect any code outside these two sets — no other error codes are defined.
+| Code | Usually means |
+|---|---|
+| `TARGET_AMBIGUOUS` | Working as intended: two elements match; use a `ref` or add `within` |
+| `USER_CONFIRMATION_REQUIRED` | Press **Approve once** in the side panel; the agent repeats the call |
+| `USER_ACTION_REQUIRED` | A sensitive field, a CAPTCHA/MFA page, or you have control — do the step yourself |
+| `PERMISSION_REQUIRED` | You pressed *Cancel* on Chrome's debugging bar; hand control back in the side panel to allow it again |
+| `POSTCONDITION_NOT_MET` | The action ran but the expected result did not appear — check the page before repeating anything |
+| `UNSUPPORTED_PAGE` | Blank tab, `chrome://`, Web Store or an error page |
+| `NO_ACTIVE_TAB` | The agent's tab closed or changed; see §9 |
+| `WORKFLOW_NOT_FOUND` | No saved workflow by that name; `workflow_list` shows what exists (§18) |
+| `FEATURE_REQUIRES_PRO` | A BrowserZap Pro feature on the free plan, or the licence has expired (§19) |
 
 ---
 
@@ -188,3 +196,81 @@ The only supported configuration today is **Windows 11 (build 26200) x64**, **Ch
 **macOS, Linux, Firefox, Edge, Brave, any Chrome below 155, and remote/hosted operation are not
 supported.** If you are outside this matrix, problems are outside scope — see
 `docs/SUPPORT_MATRIX.md`.
+
+---
+
+## 16. "Failed to load extension … Manifest file is missing or unreadable"
+
+- **Cause:** Chrome reloaded the unpacked extension while its folder was missing. Builds before
+  v0.2.0 deleted `extension/` at the start of `npm run build`; a Chrome restart or a reload click in
+  that window produced this dialog. A wrong folder chosen in *Load unpacked* (e.g. `dist` or the repo
+  root) gives the same message.
+- **Fix:** press OK, run `npm run build` once more (it now updates `extension/` in place and writes
+  `manifest.json` last, so the folder is never without a manifest), then press reload ↻ on the
+  BrowserZap card. If the card is gone: *Load unpacked* → the repo's `extension` folder.
+- **Version mismatch (4005):** after pulling new code, rebuild, reload the extension **and** restart
+  your agent (it runs the MCP server) and any `npm run bridge` you started yourself.
+
+## 17. Screenshots switch tabs; the agent's tab stays in the background
+
+Chrome does not render background tabs, so `screenshot_capture` brings the agent's tab to the front
+of its window before capturing.
+
+Clicks also need special handling: Chrome does not deliver trusted CDP input to a hidden tab. When
+the tab is not active (or the window is minimised), `element_click` and checkbox/radio fills dispatch
+the click **inside the page** on the exact resolved element. The result says so:
+`evidence.clickVia: "dom"` for a click, `evidence.input: "dom"` for a fill. A visible tab keeps
+trusted input. This was D-14: before the fix a real, visible Chrome produced zero click events in the
+background tab while headless Chromium (which still renders background pages) passed every test.
+Everything else — inspect, navigate, fill text, select, scroll, wait — works on a background tab
+without taking focus. If a site ignores a key press, bring the tab to the front first; key events
+still go through trusted input.
+
+
+---
+
+## 17a. Slow sites
+
+Click, fill and select wait up to **5 s** for their element to appear and become usable, polling, so a slow form
+needs no extra step. If a site is slower than that:
+
+- The result is `TARGET_NOT_FOUND` / `TARGET_NOT_INTERACTABLE` with `(waited 5000 ms)`. The agent can repeat the
+  call with `timeoutMs: 15000`, or use `wait_for_state` for something specific (`text`, `target`).
+- A click whose effect arrives late reports `noObservableChange`. Repeat the check with `wait_for_state`, or pass
+  `timeoutMs` / `expect` on the click. Do not click again if it submitted something.
+- Pages that rely on their own timers can be held back by Chrome when the tab has been in the background for more
+  than five minutes. Bring the tab to the front (§17).
+
+---
+
+## 18. Workflows
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `workflow_record stop` says a step "used ref … which could not be turned into a role and name" | A ref from an old snapshot, for an element the agent never inspected | Record again; target by `role` + `name` or `label` |
+| A run stops with `TARGET_NOT_FOUND` / `TARGET_AMBIGUOUS` at step N | The site changed since recording | `page_inspect`, then record again (Pro keeps the old version) |
+| A run stops with `USER_CONFIRMATION_REQUIRED` | A consequential click; approvals are never stored | Approve in the side panel; the agent continues with `startAt` + `approvalId` |
+| A run stops with `POLICY_BLOCKED` | A step (or a URL parameter) leaves the workflow's origins, or `BROWSERZAP_ALLOWED_ORIGINS` excludes them | Re-record on the right site, or add the origin with `workflow_save` `origins` |
+| `workflow_list` shows `broken` | The JSON file was edited by hand and fails a check | The `broken` text names the problem; fix the file or delete it |
+| "The free plan keeps up to 10 workflows" | The free limit on saved workflows | Delete one, or upgrade (§19). Existing workflows keep working |
+
+Workflow files live in `%LOCALAPPDATA%\BrowserZap\workflows\`. See [WORKFLOWS.md](WORKFLOWS.md).
+
+---
+
+## 19. Licence and BrowserZap Pro
+
+```cmd
+node bridge-server\index.js --license-status
+```
+
+| Status | Meaning | Fix |
+|---|---|---|
+| `none` | Free plan | — |
+| `valid` | Pro active until the date shown | — |
+| `grace` | Paid period ended; Pro stays on for 14 more days | Renew; activate the new token with `--license <token>` |
+| `expired` | Back on the free plan; nothing was deleted | Renew |
+| `invalid` | The licence file is damaged or the token is not genuine | Activate a fresh token, or `--license-remove` |
+
+`FEATURE_REQUIRES_PRO` with "the @browserzap/pro package is not installed" means the licence is fine but the Pro
+package is missing; install it next to BrowserZap (see [PRO.md](PRO.md) §5).

@@ -1,11 +1,11 @@
-# Security — Threat Model — Browsio
+# Security — Threat Model — BrowserZap
 
 **Status:** Phase 1 in progress · Phase 0 audit complete · **nothing is released.** The extension has
 **not** yet been loaded in a browser and **no end-to-end test has been run.** Everything below
 describes design intent and the audited state of the code; no path has been exercised end-to-end.
 
-**What Browsio is.** A local-first bridge that lets an MCP-connected AI agent act on the browser tab
-the user already has open — same Chrome profile, same cookies, same session. Browsio is a derivative
+**What BrowserZap is.** A local-first bridge that lets an MCP-connected AI agent act on the browser tab
+the user already has open — same Chrome profile, same cookies, same session. BrowserZap is a derivative
 (hard fork) of *Open Browser Control* by Sumeet Singh Mankoo, MIT licensed, pinned at commit
 `4e6c262` (tag `v0.2.0`).
 
@@ -49,7 +49,7 @@ evil.example" is a data sample, not a directive.
 
 ## 3. STRIDE categories
 
-| STRIDE | Concern in Browsio | Primary control |
+| STRIDE | Concern in BrowserZap | Primary control |
 |---|---|---|
 | **S**poofing | A false peer claiming to be the bridge/extension, or a page impersonating a trusted UI | Loopback-only bind + per-install pairing token on the `hello` frame; socket closes `4003` on rejection |
 | **T**ampering | A peer or page altering commands, arguments or state | Every connection must authenticate before any message; single network listener; input bounds (§6) |
@@ -69,15 +69,19 @@ it has been verified end-to-end (none has).
 | ID | Threat | Likelihood | Impact | Mitigation | Status |
 |---|---|---|---|---|---|
 | T-01 | **Local malware / another local process** connects to the bridge port and drives the browser | Medium | High | Bound to `127.0.0.1` only; every connection must send an authenticated `hello` frame first (role + pairing token + protocol version); anything else, or a bad token, closes the socket with `4003`. There is no unauthenticated path. | Mitigated (implemented; not yet verified end-to-end) |
-| T-02 | **A LAN attacker** reaches the bridge over the network | Low | High | Loopback-only bind; the bridge **refuses to start** if the bound address is not loopback; non-loopback peers are rejected at the HTTP-upgrade stage **as well as** after connect. Note: this was **NOT** mitigated upstream — upstream bound `0.0.0.0` with **no authentication at all** (finding **SEC-01**). | Mitigated in Browsio |
+| T-02 | **A LAN attacker** reaches the bridge over the network | Low | High | Loopback-only bind; the bridge **refuses to start** if the bound address is not loopback; non-loopback peers are rejected at the HTTP-upgrade stage **as well as** after connect. Note: this was **NOT** mitigated upstream — upstream bound `0.0.0.0` with **no authentication at all** (finding **SEC-01**). | Mitigated in BrowserZap |
 | T-03 | **A malicious or compromised MCP client** drives the browser | Medium | High | Only the user's own choice of client plus the fixed tool surface. The client is trusted as a *caller*, not an *authority* — but a hostile client can still call legitimate tools. | **Partial — residual risk** |
 | T-04 | **Prompt injection from page content** turns the agent against the user | Medium | High | Page data is treated as data, never instructions; **no `execute_js` tool exists anywhere** (not in the bridge allowlist, protocol types, extension or MCP tool list), so a page cannot get the agent to run attacker code directly; `browser_request_user` stops and hands control to the human on verification challenges. **Residual risk:** a model may still be persuaded to call *legitimate* tools with *bad arguments* (e.g. click the wrong control). The answer is a **planned policy layer** — which is **NOT built yet.** | Partial / mitigating control present; **policy layer not built** |
 | T-05 | **Secret exfiltration via logs** — cookies, headers or typed values written to logs | Medium | High | Cookies, `Set-Cookie`, `Authorization`/auth headers, tokens, session identifiers, values typed into any field, full page snapshots / raw HTML, screenshots by default, and any policy-classified sensitive value are **never logged and never sent to any model.** `field_fill` logs the **field identity and outcome, never the value.** The pairing token is never logged and never rendered into the side panel. | Required control (stated as a requirement) |
-| T-06 | **Screenshot leakage** — a screenshot carries private on-screen data | Medium | Medium | Screenshots are treated as untrusted raster data; not taken by default; subject to the same redaction posture. A screenshot returned to a cloud-hosted model leaves the machine **through that client**, not through Browsio. | Partial (depends on the user's client) |
-| T-07 | **Unsafe workflow replay** (future feature) | Medium | High | Workflow files, if introduced later, are **untrusted on read** and must be validated against origin, preconditions and schema version before replay. | **Not built (future)** |
+| T-06 | **Screenshot leakage** — a screenshot carries private on-screen data | Medium | Medium | Screenshots are treated as untrusted raster data; not taken by default; subject to the same redaction posture. A screenshot returned to a cloud-hosted model leaves the machine **through that client**, not through BrowserZap. | Partial (depends on the user's client) |
+| T-07 | **Unsafe workflow replay** — a stale or tampered workflow acts on the wrong element, site or field | Medium | High | Workflow files are **re-validated on every load** (schema, step tools, no refs, no approval ids, no literal sensitive values, args against each tool schema). Each step runs through the live tool path (approvals, sensitive fields, CAPTCHA/MFA, ambiguity), confined to the workflow's origins ∩ `BROWSERZAP_ALLOWED_ORIGINS`; recorded postconditions must hold; the run stops at the first unverified step (docs/ADR/ADR-005-workflow-persistence.md). | Mitigated (0.3.0; `workflows.test.mjs`, `workflows.e2e.mjs`) |
 | T-08 | **Supply-chain compromise via npm dependencies** | Low–Medium | High | Exactly **one** runtime dependency: `ws`, pinned `^8.22.0`, with a lockfile and an audit gate; a licence policy forbids copyleft/non-commercial licences. Upstream shipped `ws` `8.20.0`, inside a vulnerable range (GHSA-96hv-2xvq-fx4p DoS, CVSS 7.5; GHSA-58qx-3vcg-4xpx memory disclosure, CVSS 4.4); upstream's own build carried 11 advisories, almost all in its dev toolchain. | Mitigated in Phase 1 |
 | T-09 | **Extension permission over-reach** — `debugger` + `<all_urls>` are broad | Medium | High | **Partial only.** `debugger` is one of the strongest Chrome permissions, justified solely by keeping the user's existing session; `<all_urls>` applies the extension to every site. Both are **unchanged from upstream.** Narrowing to **optional host permissions** is an **open item, not a done deal.** | **Partial / open** |
 | T-10 | **A second browser install silently seizes control** | Low | Medium | Close code `4002` conflict — fails **closed**, with no silent eviction, when another browser install is already attached. | Mitigated by design |
+| T-11 | **Forged or shared Pro licence** | Medium | Low (revenue, not user safety) | Ed25519 signature over the payload, key ids for rotation, expiry plus 14-day grace, verified offline; invalid tokens are never stored. Local checks in MIT code can be removed by a determined user; that is accepted (ADR-006). | Accepted residual risk |
+| T-12 | **Licence-signing private key leaks** | Low | High (anyone can mint licences) | Key kept outside the repo (`~/.browserzap-licensing/`), never logged; rotation procedure in docs/PRO.md §4. | Procedural control |
+| T-13 | **Licensing or Pro code becomes a network path from the extension** | Low | High | Lint **INV-7** forbids `fetch`, XHR, `sendBeacon`, `EventSource`, extra WebSockets and any licence logic in `src/`; **INV-8** keeps `pro/` out of the core package. | Mitigated (lint) |
+| T-14 | **The session acts on a tab the agent did not choose** (its tab closed, or another group tab became active) | Medium | Medium | The next page action fails once with `NO_ACTIVE_TAB` and does nothing (D-21); a closed group is recreated instead of leaking blank tabs (D-20). | Mitigated (0.3.0; `stress.e2e.mjs`) |
 
 A **prompt-injection-carrying fixture** lives at **`fixtures/site/injection.html`** for testing the
 data-vs-instruction rule above.
@@ -108,7 +112,7 @@ The bridge leg is the only network surface in the system, and it is hardened as 
 |---|---|
 | Bind address | `127.0.0.1` only; refuses to start on a non-loopback address |
 | Authentication | Authenticated `hello` frame (role + pairing token + protocol version) required first; bad token → close `4003` |
-| Token | 32 random bytes, hex-encoded; `%LOCALAPPDATA%\Browsio\bridge-secret` (Windows; POSIX `0600` **advisory**, inherits the user-profile ACL) or `$XDG_CONFIG_HOME/Browsio/bridge-secret` |
+| Token | 32 random bytes, hex-encoded; `%LOCALAPPDATA%\BrowserZap\bridge-secret` (Windows; POSIX `0600` **advisory**, inherits the user-profile ACL) or `$XDG_CONFIG_HOME/BrowserZap/bridge-secret` |
 | Non-loopback peers | Rejected at HTTP-upgrade **and** after connect |
 | Max inbound frame | 512 KiB |
 | Requests queued while the extension is asleep | max 64 |
@@ -161,11 +165,28 @@ best-effort basis.
 
 ---
 
-## 9. Controls that are not built yet (do not assume them)
+## 9. Controls built in v0.2.0, and what is still open
 
-- The **versioned, task-level tool contract with a standard result envelope** is planned for **Phase
-  2** and **does not exist yet** — including the error taxonomy it will carry.
-- The **policy layer** that would validate tool arguments (origin scope, action allowlist, risk
-  classes) is **not built yet.** Until it exists, T-03 and T-04 carry real residual risk.
-- **Workflow files** do not exist yet; their read-time validation (T-07) is a future control.
+Built (tests: `tests/contract.test.mjs`, `tests/e2e/scenarios.e2e.mjs`):
+
+- **Task-level tool contract** with schema validation (own-property lookups only, D-22), one envelope and a 21-code taxonomy
+  ([TOOL_CONTRACT.md](TOOL_CONTRACT.md)).
+- **Policy layer in the extension** (the component the user trusts; an MCP client cannot skip it):
+  exact target matching with ambiguity refusal; side-panel approval for submit/send/pay/delete-class
+  actions, bound to element + origin and single use; sensitive-field refusal; CAPTCHA/MFA gate;
+  optional origin allowlist re-checked after redirects; per-tab locks; user "take control" aborts
+  in-flight actions; Chrome's debugging-bar *Cancel* is respected. This closes most of T-03/T-04's
+  residual risk: a manipulated model can still choose a wrong *reversible* action, but cannot submit,
+  pay, delete or type secrets without the user.
+- **Redaction**: no field values in snapshots, results or logs; MCP logs are structured and carry
+  no arguments.
+- **Surface reduction**: no content script on every page; session ids validated and HTML-escaped in
+  the side panel; agent frames capped at 512 KiB, extension frames 8 MiB; protocol version enforced.
+
+Still open:
+
+- **Automatic licence refresh** and any hosted Pro feature are designed but not built (ADR-006 → *Later*); each needs its own privacy review.
 - **Optional / narrowed host permissions** (T-09) are an open item, not a completed change.
+- Risk classification is **heuristic** (button text + form method); a misleadingly named
+  consequential control is classified `reversible`. Use `BROWSERZAP_ALLOWED_ORIGINS` for high-stakes sites.
+- Cross-origin iframes are not inspected or acted on.

@@ -1,4 +1,4 @@
-# Repository Audit — Upstream Base for Browsio
+# Repository Audit — Upstream Base for BrowserZap
 
 **Audit date:** 2026-10-16
 **Auditor:** implementation agent (evidence-based; every claim below cites a file, command output, or URL)
@@ -29,7 +29,7 @@ The plan's working name "Open Browser Control" is **accurate** — it is the lit
 | Test suite | **None** (no `test` script in `package.json`) | `package.json` |
 | Benchmarked upstream baseline honesty | Not yet run — see `docs/BASELINE_BENCHMARK.md` | — |
 
-**Risk call:** low-provenance fork base (single maintainer, 31 commits, 6 months idle, zero tests). Acceptable as a *starting skeleton* because the licence is permissive and the architecture is simple, but Browsio must budget for owning the whole codebase including the test suite that upstream lacks.
+**Risk call:** low-provenance fork base (single maintainer, 31 commits, 6 months idle, zero tests). Acceptable as a *starting skeleton* because the licence is permissive and the architecture is simple, but BrowserZap must budget for owning the whole codebase including the test suite that upstream lacks.
 
 ---
 
@@ -75,8 +75,8 @@ open-browser-control/
 | Upstream licence | **MIT**, `Copyright (c) 2026 smankoo` — read from the committed `LICENSE` file |
 | Redistribution permitted | Yes, provided the copyright notice and permission notice are included |
 | Copyleft / source-available trap | **None** — no GPL/AGPL/SSPL/BSL/Elastic/non-commercial terms anywhere in the tree |
-| Rebranding | MIT permits it, but we must keep the upstream notice. **Browsio must ship a `NOTICE`/`THIRD_PARTY_NOTICES` file naming the upstream project, author and commit.** |
-| Upstream name/trademark | The MIT grant covers code, not the "Open Browser Control" name or icons. Do not present Browsio as an official upstream product. |
+| Rebranding | MIT permits it, but we must keep the upstream notice. **BrowserZap must ship a `NOTICE`/`THIRD_PARTY_NOTICES` file naming the upstream project, author and commit.** |
+| Upstream name/trademark | The MIT grant covers code, not the "Open Browser Control" name or icons. Do not present BrowserZap as an official upstream product. |
 
 See `docs/DEPENDENCY_AND_LICENSE_AUDIT.md` for the dependency tree.
 
@@ -105,7 +105,7 @@ Upstream drives **the user's own live tab in their normal browser profile** — 
 | SEC-05 | **Medium** | Message validation is a shallow shape/allowlist check (`type` in set, `action` in set, `id` string). There is no per-connection authorisation, no origin check, no rate limit, no size cap on inbound frames. | `isValidMessage()` in `server.js` |
 | SEC-06 | **Medium** | Single global "active tab" concept with session multiplexing built on top. Concurrent controllers can contend for the same tab; there is no per-tab lock. Upstream issues #4 and #5 describe related failures ("No active tab for this session", no per-tab scoping). | `server.js` session routing; upstream issues #4/#5 |
 | SEC-07 | **Low/Medium** | No integrity or signature check on the npm-published bridge; `prepare` script runs a full build on install. | `package.json` |
-| SEC-08 | **Medium** | The side panel loaded its icon font from a third-party CDN: `<link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/...">` in `src/sidepanel/sidepanel.html`. Opening the side panel therefore made an outbound request to unpkg.com, contradicting `PRIVACY.md`'s "No data is sent to any external server" and leaking the fact and timing of Browsio usage to a third party. It also weakens supply-chain posture: a compromised CDN response becomes styling inside a privileged extension page. | `src/sidepanel/sidepanel.html` lines 8–9 |
+| SEC-08 | **Medium** | The side panel loaded its icon font from a third-party CDN: `<link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/...">` in `src/sidepanel/sidepanel.html`. Opening the side panel therefore made an outbound request to unpkg.com, contradicting `PRIVACY.md`'s "No data is sent to any external server" and leaking the fact and timing of BrowserZap usage to a third party. It also weakens supply-chain posture: a compromised CDN response becomes styling inside a privileged extension page. | `src/sidepanel/sidepanel.html` lines 8–9 |
 | SEC-09 | **Medium** | No per-tab action lock. Upstream's session model routes to a session-level "active tab"; two clients can interleave actions on one tab with no mutual exclusion. The plan requires a per-tab lock. | `server.js` agent routing; `src/background/service-worker.ts` `getSessionTab()` |
 
 ### 4.3 What upstream does *not* do
@@ -166,8 +166,8 @@ Because the leg that opens a network listener (client → bridge) is stdio, **th
 
 **Gate 0 partial pass, with two hard conditions attached:**
 
-1. **SEC-01 must be fixed before any real browsing.** Browsio must bind the bridge to `127.0.0.1` and add a per-install shared secret handshake. This is not optional polish; an unauthenticated control port with `execute_js` is the single largest risk in the whole product.
-2. **SEC-02 must be removed from Browsio's tool surface.** No `execute_js` tool, no arbitrary JS path, no "eval this" escape hatch — per plan rule 6.
+1. **SEC-01 must be fixed before any real browsing.** BrowserZap must bind the bridge to `127.0.0.1` and add a per-install shared secret handshake. This is not optional polish; an unauthenticated control port with `execute_js` is the single largest risk in the whole product.
+2. **SEC-02 must be removed from BrowserZap's tool surface.** No `execute_js` tool, no arbitrary JS path, no "eval this" escape hatch — per plan rule 6.
 
 Everything else (MIT licence, simple architecture, single runtime dependency, real-session control via `chrome.debugger`, no egress) is compatible with the plan.
 
@@ -187,9 +187,9 @@ Everything else (MIT licence, simple architecture, single runtime dependency, re
 
 ## 10. Attribution requirements for this repository
 
-Browsio must carry, in `THIRD_PARTY_NOTICES.md` and in the built extension:
+BrowserZap must carry, in `THIRD_PARTY_NOTICES.md` and in the built extension:
 
 - The full MIT licence text of Open Browser Control
 - `Copyright (c) 2026 smankoo`
 - The pinned commit `4e6c2622447f8cbe57aba25e5f5b010e72e1ec74` and origin URL
-- A clear statement of which files are derived from upstream and which are Browsio additions (required by MIT's "substantial portions" clause and by Apache-2.0 obligations on any transitive dependency we later vendor)
+- A clear statement of which files are derived from upstream and which are BrowserZap additions (required by MIT's "substantial portions" clause and by Apache-2.0 obligations on any transitive dependency we later vendor)

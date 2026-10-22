@@ -1,26 +1,29 @@
-# Privacy Policy — Browsio
+# Privacy Policy — BrowserZap
 
-**Status:** Phase 1 in progress · Phase 0 audit complete · **nothing is released.** The extension has
-**not** yet been loaded in a browser and **no end-to-end test has been run.** This policy describes
-what Browsio is designed to do and what it never does; it is not a claim that any path has been
-exercised end-to-end, because none has.
+**Status:** 0.3.0, pre-release (no public release or Web Store listing yet) · last reviewed 2026-10-22.
+The paths this policy describes are exercised by the automated suites (75 unit/integration tests and
+56 real-Chromium end-to-end tests, including checks that typed values never reach logs, results or
+reports). Branded Chrome with a real profile has not yet been run by the automated suite; see
+`docs/TESTING.md` → *Manual check*.
 
-**What Browsio is.** A local-first bridge that lets an MCP-connected AI agent act on the browser tab
+**What BrowserZap is.** A local-first bridge that lets an MCP-connected AI agent act on the browser tab
 you already have open — the same Chrome profile, the same cookies, the same session. No cookie
-copying and no re-login. Browsio is a derivative (hard fork) of *Open Browser Control* by Sumeet
+copying and no re-login. BrowserZap is a derivative (hard fork) of *Open Browser Control* by Sumeet
 Singh Mankoo, MIT licensed, pinned at commit `4e6c262` (tag `v0.2.0`).
 
 ---
 
 ## 1. At a glance
 
-- Browsio runs on **your** machine. There is no Browsio cloud service, no Browsio account and no
-  Browsio server listening on the internet.
+- BrowserZap runs on **your** machine. There is no BrowserZap cloud service, no BrowserZap account and no
+  BrowserZap server listening on the internet.
+- **BrowserZap Pro** is unlocked by a signed licence token that is checked **offline** on your machine.
+  Activating, checking or using a licence sends nothing anywhere (§3a).
 - The extension and the bridge handle data **locally** so that an agent can act on the tab you
   already have open.
 - There is **no telemetry, no analytics and no external egress from the extension.**
 - The extension pages load **no remote fonts, icons or styles.**
-- Page data does **not** leave your machine **through Browsio**. It may still leave your machine
+- Page data does **not** leave your machine **through BrowserZap**. It may still leave your machine
   through the AI client you chose to connect (see §8).
 
 ---
@@ -31,7 +34,7 @@ Singh Mankoo, MIT licensed, pinned at commit `4e6c262` (tag `v0.2.0`).
 MCP client (Claude Code, Codex CLI, Cursor, …)
    │ stdio  (no network listener)
    ▼
-Browsio MCP server (local Node process)
+BrowserZap MCP server (local Node process)
    │ WebSocket on 127.0.0.1:9334, authenticated with a per-install pairing token
    ▼
 Chrome extension (MV3, loaded unpacked)
@@ -62,8 +65,28 @@ All processing is local. In the course of acting on a tab, the extension and bri
 How the browser is actually controlled: `chrome.debugger.attach({tabId}, '1.3')` plus CDP commands
 (`Runtime.evaluate`, `Input.dispatchMouseEvent`, `Input.dispatchKeyEvent`). This is the same
 mechanism the DevTools protocol uses on the tab you are already logged into — which is the whole
-point of Browsio: it acts on your existing, authorised session instead of copying cookies or logging
+point of BrowserZap: it acts on your existing, authorised session instead of copying cookies or logging
 in again.
+
+---
+
+## 3a. Files BrowserZap writes on your machine (0.3.0)
+
+All in the BrowserZap config directory (`%LOCALAPPDATA%\BrowserZap` on Windows, `$XDG_CONFIG_HOME/BrowserZap`
+elsewhere, or `$BROWSERZAP_HOME`), written with mode `0600`:
+
+| File | What it holds | What it never holds |
+|---|---|---|
+| `bridge-secret` | The pairing token | — |
+| `workflows\<name>.json` | A workflow **you or your agent chose to save**: tool names, element names/labels, URLs, option labels, and `{{parameter}}` placeholders for typed text | Typed values (unless you asked to keep them as defaults with `keepValues`), passwords and other sensitive-field values, cookies, page content, screenshots, approval ids |
+| `workflows\.history\<name>\vN.json` | Earlier versions of a workflow (Pro) | Same as above |
+| `runs\*.json` | One report per workflow run (Pro): which step ran, its result code and timing, and the *names* of the parameters used | Parameter values, step summaries, page text, URLs visited |
+| `license` | Your BrowserZap Pro licence token: plan, licence id, expiry | Your name, email or payment details |
+
+Screenshots are written to a private temp folder (`browserzap-screenshots-*`) only when the agent asks for one.
+
+A workflow file can contain things you typed if you saved it with `keepValues: true`. Treat such a file like
+any document holding that information.
 
 ---
 
@@ -89,12 +112,12 @@ These are stated as **requirements** on the implementation, not as observations 
 
 ## 5. No telemetry, no analytics, no third-party code in extension pages
 
-- Browsio collects **no telemetry.**
-- Browsio performs **no analytics.**
+- BrowserZap collects **no telemetry.**
+- BrowserZap performs **no analytics.**
 - The extension performs **no external egress.**
 - The extension pages load **no third-party code.** In particular, the side panel loads **no remote
   fonts, no remote icons and no remote styles.** The upstream version loaded icon CSS from
-  `unpkg.com`; that was removed in Browsio. There is no third-party script, style or font fetched at
+  `unpkg.com`; that was removed in BrowserZap. There is no third-party script, style or font fetched at
   runtime by the extension's own pages.
 
 ---
@@ -103,21 +126,29 @@ These are stated as **requirements** on the implementation, not as observations 
 
 Chrome shows its standard "…started debugging this browser" infobar for as long as the extension is
 attached to a tab. This is **visible by design.** It is the opposite of stealth: the browser tells you
-when control is active, and the infobar disappears when the extension detaches. Browsio does not hide,
+when control is active, and the infobar disappears when the extension detaches. BrowserZap does not hide,
 suppress or work around this infobar.
 
 ---
 
 ## 7. What the `debugger` and `<all_urls>` permissions mean, in plain language
 
-Browsio requests these Chrome permissions (from `src/manifest.json`): `debugger`, `tabs`,
-`tabGroups`, `sidePanel`, `storage`, `notifications`, `alarms`; `host_permissions: ["<all_urls>"]`;
-and a content script on `<all_urls>`.
+BrowserZap requests these Chrome permissions (from `src/manifest.json`): `debugger`, `scripting`, `tabs`,
+`tabGroups`, `sidePanel`, `storage`, `notifications`, `alarms`; and `host_permissions: ["<all_urls>"]`.
+Since v0.2.0 there is **no content script**: nothing is injected into pages you browse. BrowserZap's page
+engine is injected only into the tab an agent session is acting on, at the moment it acts, into an
+isolated world the page cannot read (`scripting`).
+
+What the agent receives from a page: element roles and names, headings and visible text (bounded).
+It never receives the **contents of form fields** — only whether a field is filled — and BrowserZap
+never types into password, one-time-code, card or government-ID fields. Typed values are not logged
+anywhere (the side-panel log shows `value=<N chars>`). Screenshots are taken only when the agent asks,
+saved to a private temp folder, and returned to the agent; BrowserZap uploads nothing.
 
 Two of those deserve plain-language honesty:
 
 - **`debugger`** is one of the strongest permissions Chrome offers. It lets an extension drive a tab
-  the way DevTools does — read the page and dispatch input. Browsio is justified in asking for it
+  the way DevTools does — read the page and dispatch input. BrowserZap is justified in asking for it
   *only* by the requirement to work inside your **existing** logged-in session instead of copying
   cookies or re-logging in. Anything a debugger client can do on a tab, an extension with this
   permission can in principle do there; scope therefore has to be enforced by policy, not by the
@@ -132,12 +163,12 @@ Narrowing these to **optional host permissions** is an **open item** — it is a
 
 ## 8. Your AI client and model may be cloud-hosted — what this policy does not cover
 
-Browsio is the local bridge and extension only. The **MCP client** you connect (for example Claude
+BrowserZap is the local bridge and extension only. The **MCP client** you connect (for example Claude
 Code, Codex CLI, Cursor, and the AI model behind it) is chosen by you and is governed by **its own**
 data practices. This policy does **not** cover them.
 
-Concretely: page data does **not** leave your machine **through Browsio**. But once the agent that
-drives Browsio hands data to a cloud-hosted model, that data is subject to **that** provider's policy,
+Concretely: page data does **not** leave your machine **through BrowserZap**. But once the agent that
+drives BrowserZap hands data to a cloud-hosted model, that data is subject to **that** provider's policy,
 not this one. The same is true for a screenshot or any context the client chooses to send onward.
 Read your client's and model provider's privacy terms as well as this one.
 
@@ -145,35 +176,44 @@ Read your client's and model provider's privacy terms as well as this one.
 
 ## 9. How to delete your local data
 
-Browsio keeps no server-side copy of anything — there is nothing to delete on a Browsio side. To
+BrowserZap keeps no server-side copy of anything — there is nothing to delete on a BrowserZap side. To
 remove the local data:
 
 1. **Remove the extension.** Open `chrome://extensions`, enable Developer mode, and remove (or
-   disable) the unpacked Browsio extension. This removes the extension and its local state.
+   disable) the unpacked BrowserZap extension. This removes the extension and its local state.
 2. **Clear `chrome.storage.local`.** Removing the extension clears it; it can also be cleared from
    the extension's own controls while it is installed.
 3. **Delete the bridge-secret file.** The pairing token is a 32-byte, hex-encoded secret written with
    mode `0600` at:
-   - Windows: `%LOCALAPPDATA%\Browsio\bridge-secret`
-   - otherwise: `$XDG_CONFIG_HOME/Browsio/bridge-secret`
+   - Windows: `%LOCALAPPDATA%\BrowserZap\bridge-secret`
+   - otherwise: `$XDG_CONFIG_HOME/BrowserZap/bridge-secret`
 
    Note on Windows: the POSIX `0600` mode is **advisory** — the file inherits the user-profile ACL
    under `%LOCALAPPDATA%`. Deleting the file invalidates existing pairings; you would re-pair on next
    use by generating a fresh token.
 
-No cookies, credentials or page content are stored in any of these locations by Browsio.
+4. **Delete workflows, run reports and the licence** (0.3.0): remove the `workflows\`, `runs\` folders and
+   the `license` file in the same directory, or the whole `BrowserZap` folder. `node bridge-server/index.js
+   --license-remove` removes just the licence.
+
+No cookies, credentials or page content are stored in any of these locations by BrowserZap.
 
 ---
 
 ## 10. Contact
 
-Privacy questions: **[PRIVACY CONTACT — placeholder, to be set before release]**
+Privacy questions: X (formerly Twitter) [@akashyadav_dev](https://x.com/akashyadav_dev). A dedicated
+privacy email address must be added here before a Chrome Web Store submission.
 
 ---
 
 ## 11. Changes to this policy
 
-This policy is a pre-release draft for software that has not been released (Phase 1 in progress,
-Phase 0 audit complete, extension not yet loaded, no end-to-end test run). It will be revised before
-any release, and it must be re-checked against the shipped `src/manifest.json`, the bridge security
-model and the logging rules before it is published.
+This policy is a pre-release draft. It must be re-checked against the shipped `src/manifest.json`, the
+bridge security model and the logging rules before any release, and again whenever a feature makes a
+network request. Planned changes that will require an update first: automatic licence refresh and any
+hosted Pro feature (docs/ADR/ADR-006-free-pro-boundary.md → *Later*).
+
+| Date | Change |
+|---|---|
+| 2026-10-22 | 0.3.0: workflows, run reports and the offline licence file (§1, §3a, §9); status updated; contact set |

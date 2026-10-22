@@ -22,7 +22,7 @@ target-matching engine (Phase 3).
 |---|---|---|
 | 1 | Bridge binds `127.0.0.1` and **refuses to start** if the bound address is not loopback | SEC-01 (critical) |
 | 2 | Every connection must open with an authenticated `hello` frame; anything else or a bad token closes with 4003 | SEC-01 (critical) |
-| 3 | Per-install pairing secret: 32 random bytes, hex, `%LOCALAPPDATA%\Browsio\bridge-secret`, mode 0600, constant-time comparison | SEC-01 |
+| 3 | Per-install pairing secret: 32 random bytes, hex, `%LOCALAPPDATA%\BrowserZap\bridge-secret`, mode 0600, constant-time comparison | SEC-01 |
 | 4 | `execute_js` removed from the bridge allowlist, protocol types, extension action layer and MCP tool list | SEC-02 (critical) |
 | 5 | Bounds: 512 KiB frame cap, 64-request pending queue, 5 s handshake timeout, 50 msg/s per connection | SEC-05 |
 | 6 | External resources removed from extension pages — the unpkg.com icon stylesheet **and** a Google Fonts `@import` | SEC-08 (found twice) |
@@ -32,7 +32,7 @@ target-matching engine (Phase 3).
 | 10 | `health`, `test`, `lint`, `typecheck`, `audit`, `license:scan`, `verify` scripts added | Phase 1 acceptance criteria |
 | 11 | 30 automated tests: bridge auth, bind scope, protocol bounds, secret handling, MCP stdio integration | Evidence, not assertion |
 | 12 | Dependency-free local lint that enforces six security invariants (INV-1…INV-6) | Stops these findings regressing |
-| 13 | Rebrand to Browsio; upstream MIT notice preserved in `LICENSE-UPSTREAM` + `THIRD_PARTY_NOTICES.md` | Licence compliance |
+| 13 | Rebrand to BrowserZap; upstream MIT notice preserved in `LICENSE-UPSTREAM` + `THIRD_PARTY_NOTICES.md` | Licence compliance |
 | 14 | `PRIVACY.md` rewritten; `docs/SECURITY.md`, `docs/TROUBLESHOOTING.md`, `docs/SUPPORT_MATRIX.md` added | Plan Phase 7 documents, written early because they constrain design |
 | 15 | 17-page local fixture site with two origins and a submission counter | Baseline + every required test scenario |
 
@@ -72,7 +72,7 @@ src/types/protocol.ts                      ExecuteJsAction removed, HelloMessage
 src/actions/browser-actions.ts             execute_js handler + schema entry removed
 src/background/service-worker.ts           token from storage, pairing state, set_token handler
 src/sidepanel/sidepanel.{html,ts,css}      pairing UI, external resources removed, dark-theme fixes
-src/manifest.json                          Browsio branding
+src/manifest.json                          BrowserZap branding
 ```
 
 **Deleted**
@@ -95,7 +95,7 @@ package-lock.json                          regenerated against ws ^8.22.0
 | `npm run typecheck` | exit 0 — `tsc --noEmit`, no diagnostics |
 | `npm test` (first run) | **exit 1** — `node --test tests/` resolved `tests` as a module. Script changed to a glob. |
 | `npm test` (after fix) | **30/30 pass, 0 fail**, 6.8 s |
-| `npm run build` | exit 0 — clean → webpack `compiled successfully in 2508 ms` (90.1 KiB, all first-party `./src`) → `extension/` packaged, `Browsio v0.1.0` |
+| `npm run build` | exit 0 — clean → webpack `compiled successfully in 2508 ms` (90.1 KiB, all first-party `./src`) → `extension/` packaged, `BrowserZap v0.1.0` |
 | `npm run audit` | **`found 0 vulnerabilities`** (upstream baseline: 11 — 9 high, 2 moderate) |
 | `npm run license:scan` | `PASS` — 142 packages, no denied or missing licences |
 | `node -e "require('ws/package.json').version"` | `8.22.0` (was `8.20.0`, inside a vulnerable range) |
@@ -116,7 +116,7 @@ package-lock.json                          regenerated against ws ^8.22.0
 | Authentication (SEC-01) | 8 | non-`hello` first frame → 4003; wrong token → 4003; truncated token → 4003; valid agent token → session started; unknown role → 4004; extension handshake acknowledged; **a different install is rejected (4002) without evicting the incumbent**; a reconnect of the same install replaces its own socket (4001) |
 | Code execution (SEC-02) | 3 | `execute_js` is not in the allowlist; fails validation; and **is never forwarded to an attached extension even when an authenticated agent sends it** |
 | Bounds (SEC-05) | 4 | oversized frame → close 1009; frame cap bounded; malformed JSON, unknown types and arrays do not take the connection down; `isValidMessage` rejects 9 malformed shapes |
-| MCP contract | 6 | over real stdin/stdout: `initialize` identifies `browsio`; `tools/list` exposes 17 tools and **no** exec/eval-shaped tool; unknown method → −32601; a tool call with no extension attached **never reports success**; malformed input leaves the process alive; stdin close exits cleanly |
+| MCP contract | 6 | over real stdin/stdout: `initialize` identifies `browserzap`; `tools/list` exposes 17 tools and **no** exec/eval-shaped tool; unknown method → −32601; a tool call with no extension attached **never reports success**; malformed input leaves the process alive; stdin close exits cleanly |
 | Secret lifecycle | 6 | stable across calls; 64-char lowercase hex; stored outside the repo; reading has no side effects; constant-time comparison rejects truncation/extension/case changes/non-strings; two installs differ |
 
 **Tools:** the MCP server now exposes **17** tools and the bridge allowlists **17** actions — the two
@@ -131,11 +131,11 @@ was removed; the documentation was corrected rather than the number.)
 |---|---|
 | Fresh clone builds with documented commands | **Met** — verified on this machine end-to-end |
 | Health check gives a clear pass/fail for each dependency | **Met** — 6 checks, each with a next step; verified in both the failing and passing state |
-| No secrets committed | **Met** — secret lives in `%LOCALAPPDATA%\Browsio`, outside the repo; scan found 0 occurrences in 68 files |
+| No secrets committed | **Met** — secret lives in `%LOCALAPPDATA%\BrowserZap`, outside the repo; scan found 0 occurrences in 68 files |
 | Lint / typecheck / build reproducible | **Met** — all three run clean; lint enforces 6 invariants |
 | Windows-first install walkthrough | **Partially met** — the build is proven on Windows; the step-by-step README walkthrough is written but has not been walked by a second person from scratch |
 | Structured logs with redaction | **Partially met** — logging rules are implemented and enforced by INV-5, and the bridge logs to stderr without secrets; a dedicated structured/redacting logger module is **not** built |
-| Keep upstream changes isolated, document rebase | **Partially met** — the delta is documented in ADR-001 and marked inline with `// BROWSIO:`, but there is no separate REBASE runbook |
+| Keep upstream changes isolated, document rebase | **Partially met** — the delta is documented in ADR-001 and marked inline with `// BROWSERZAP:`, but there is no separate REBASE runbook |
 
 **Gate 1: PASSED** on the security and reproducibility criteria, with the three partial items above carried forward.
 
