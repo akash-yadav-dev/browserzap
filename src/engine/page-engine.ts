@@ -47,7 +47,7 @@ declare global {
   var __browserzapEngine: { version: number; run: (op: string, args: Record<string, unknown>) => unknown } | undefined;
 }
 
-const ENGINE_VERSION = 2;
+const ENGINE_VERSION = 3;
 
 // ─── Limits ──────────────────────────────────────────────────────────────────
 
@@ -1370,9 +1370,136 @@ function scroll(args: Record<string, unknown>) {
   };
 }
 
+// ─── Teach by demonstration (Phase 9) ────────────────────────────────────────
+
+/**
+ * While recording, the person's own clicks, typing, choices and Enter presses
+ * become workflow steps. Only trusted events count (`isTrusted`): a page
+ * script cannot add steps by dispatching synthetic events. Each step's target
+ * is checked to resolve back to the same element (adding `within` if needed);
+ * when no unique target exists the step is marked `ambiguous`. Values typed
+ * into sensitive fields are never captured.
+ */
+let recording: { off: () => void } | null = null;
+let recordSeq = 0;
+const recordedValues = new WeakMap<Element, string>();
+
+function controlFor(node: EventTarget | null): Element | null {
+  let current = node instanceof Element ? node : null;
+  while (current && !isInteractive(current)) current = parentOf(current);
+  return current;
+}
+
+function recordTarget(el: Element): { target: Target; ambiguous: boolean; name: string } {
+  // Listeners run outside run(), so start from fresh label caches each time.
+  labelMemo = new Map();
+  siblingMemo = new Map();
+  const { name, source } = accessibleName(el);
+  const role = roleOf(el);
+  const base: Target = isFormField(el) && name && source !== 'placeholder'
+    ? { label: name }
+    : name && source === 'placeholder' ? { text: name } : { role, name };
+  const scopes = [nearestContainer(el), ...containerChain(el)].filter((s, i, all) => s && all.indexOf(s) === i);
+  for (const target of [base, ...scopes.map((within) => ({ ...base, within }))]) {
+    if (!name) break;
+    const hit = match(target);
+    if ('el' in hit && hit.el === el) return { target, ambiguous: false, name };
+  }
+  return { target: scopes[0] ? { ...base, within: scopes[0] } : base, ambiguous: true, name };
+}
+
+function emit(step: Record<string, unknown>, value?: string): void {
+  try {
+    chrome.runtime.sendMessage({ source: 'engine-recorder', step: { ...step, id: `${state.docId}-${++recordSeq}` }, value });
+  } catch { /* extension reloaded: recording ends with it */ }
+}
+
+function isTextField(el: Element): boolean {
+  return (el instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'image', 'hidden', 'range', 'color'].includes(el.type)) ||
+    el instanceof HTMLTextAreaElement;
+}
+
+/** Record a text field's current value once (on change, or just before Enter submits it). */
+function recordFill(el: Element): void {
+  const value = (el as HTMLInputElement | HTMLTextAreaElement).value;
+  if (recordedValues.get(el) === value) return;
+  recordedValues.set(el, value);
+  const { target, ambiguous, name } = recordTarget(el);
+  const sensitive = Boolean(sensitivity(el, name));
+  emit({ tool: 'field_fill', args: { target }, label: `Type into "${name || 'field'}"`, param: name || 'value', sensitive, ambiguous },
+    sensitive ? undefined : value);
+}
+
+function recordStart(): { ok: true; recording: true } {
+  if (recording) return { ok: true, recording: true };
+  const onClick = (event: Event) => {
+    if (!event.isTrusted) return;
+    const el = controlFor(event.composedPath()[0] ?? null);
+    if (!el || isTextField(el) || el instanceof HTMLSelectElement) return;
+    if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) return; // see onChange
+    const before = state.mutations;
+    const url = location.href;
+    const { target, ambiguous, name } = recordTarget(el);
+    const step = { tool: 'element_click', args: { target }, label: `Click ${roleOf(el)} "${name || '(unnamed)'}"`, ambiguous, expectChange: true };
+    emit(step);
+    const id = `${state.docId}-${recordSeq}`;
+    // A click that changed nothing must not demand a change on replay.
+    setTimeout(() => {
+      if (state.mutations === before && location.href === url) {
+        try { chrome.runtime.sendMessage({ source: 'engine-recorder', patch: { id, expectChange: false } }); } catch { /* gone */ }
+      }
+    }, 800);
+  };
+  const onChange = (event: Event) => {
+    if (!event.isTrusted) return;
+    const el = event.composedPath()[0];
+    if (!(el instanceof Element)) return;
+    if (isTextField(el)) {
+      recordFill(el);
+    } else if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) {
+      if (el.type === 'radio' && !el.checked) return;
+      const { target, ambiguous, name } = recordTarget(el);
+      emit({ tool: 'field_fill', args: { target, value: String(el.checked) }, label: `${el.checked ? 'Check' : 'Uncheck'} "${name}"`, ambiguous });
+    } else if (el instanceof HTMLSelectElement) {
+      const option = el.selectedOptions[0];
+      if (!option) return;
+      const { target, ambiguous, name } = recordTarget(el);
+      const label = clean(option.label || option.text);
+      emit({ tool: 'select_option', args: { target, option: { label } }, label: `Choose "${label}" in "${name}"`, ambiguous });
+    }
+  };
+  const onKey = (event: Event) => {
+    const key = event as KeyboardEvent;
+    if (!key.isTrusted || key.key !== 'Enter' || key.isComposing) return;
+    const el = key.composedPath()[0];
+    if (!(el instanceof HTMLInputElement) || !isTextField(el)) return;
+    recordFill(el); // the value is committed by Enter: record it before the key
+    emit({ tool: 'browser_press_key', args: { key: 'Enter' }, label: 'Press Enter', expectChange: true });
+  };
+  document.addEventListener('click', onClick, true);
+  document.addEventListener('change', onChange, true);
+  document.addEventListener('keydown', onKey, true);
+  recording = {
+    off: () => {
+      document.removeEventListener('click', onClick, true);
+      document.removeEventListener('change', onChange, true);
+      document.removeEventListener('keydown', onKey, true);
+    },
+  };
+  return { ok: true, recording: true };
+}
+
+function recordStop(): { ok: true; recording: false } {
+  recording?.off();
+  recording = null;
+  return { ok: true, recording: false };
+}
+
 // ─── Dispatch ────────────────────────────────────────────────────────────────
 
 const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
+  recordStart,
+  recordStop,
   snapshot,
   resolve,
   click,

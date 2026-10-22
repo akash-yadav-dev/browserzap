@@ -22,6 +22,15 @@ const sessionsContainer = document.getElementById('sessions-container')!;
 const actionLog = document.getElementById('action-log')!;
 const clearLogBtn = document.getElementById('clear-log-btn')!;
 
+// ─── Styles (Tailwind utilities; see sidepanel.css) ──────────────────────────
+
+const BADGE = { on: 'pill pill-ok', off: 'pill pill-muted' };
+const DOT_BASE = 'mt-1 inline-block size-2 shrink-0 rounded-full';
+/** .status-dot and connected/disconnected are test hooks; the colour comes from the utility. */
+const DOT = { on: `status-dot connected ${DOT_BASE} bg-ok`, off: `status-dot disconnected ${DOT_BASE} bg-fg-2` };
+const LOG_DOT: Record<string, string> = { success: 'bg-ok', error: 'bg-danger', pending: 'bg-warn' };
+const modeClass = (active: boolean) => (active ? 'active border-accent bg-accent/15 text-accent' : '');
+
 // ─── State ───────────────────────────────────────────────────────────────────
 
 let currentState: ExtensionState | null = null;
@@ -81,7 +90,7 @@ reconnectBtn.addEventListener('click', async () => {
 });
 
 clearLogBtn.addEventListener('click', () => {
-  actionLog.innerHTML = '<div class="log-empty"><span>Log cleared</span></div>';
+  actionLog.innerHTML = '<div class="hint py-2">Log cleared</div>';
 });
 
 // Delegate clicks on session controls
@@ -135,37 +144,37 @@ function render(): void {
   // Connection status
   if (needsPairing) {
     statusBadge.textContent = currentState.paired ? 'token rejected' : 'not paired';
-    statusBadge.className = 'badge disconnected';
-    statusDot.className = 'status-dot disconnected';
+    statusBadge.className = BADGE.off;
+    statusDot.className = DOT.off;
     statusMessage.textContent = currentState.authorizationError
       ? 'The bridge rejected the saved pairing token'
       : 'Pair this extension with the bridge to begin';
     statusHint.textContent = 'The bridge only accepts authenticated connections.';
   } else if (currentState.versionError) {
     statusBadge.textContent = 'update needed';
-    statusBadge.className = 'badge disconnected';
-    statusDot.className = 'status-dot disconnected';
+    statusBadge.className = BADGE.off;
+    statusDot.className = DOT.off;
     statusMessage.textContent = currentState.versionError;
     statusHint.textContent = 'Run "npm run build", reload the extension, and restart your agent.';
   } else if (currentState.connected) {
-    const count = currentState.sessions.length;
+    const count = agentSessions(currentState.sessions).length;
     statusBadge.textContent = count > 0 ? `${count} agent${count > 1 ? 's' : ''}` : 'online';
-    statusBadge.className = 'badge connected';
-    statusDot.className = 'status-dot connected';
+    statusBadge.className = BADGE.on;
+    statusDot.className = DOT.on;
     statusMessage.textContent = count > 0
       ? `${count} agent session${count > 1 ? 's' : ''} active`
       : 'Bridge connected, waiting for an agent';
     statusHint.textContent = '';
   } else if (currentState.conflictReason) {
     statusBadge.textContent = 'conflict';
-    statusBadge.className = 'badge disconnected';
-    statusDot.className = 'status-dot disconnected';
+    statusBadge.className = BADGE.off;
+    statusDot.className = DOT.off;
     statusMessage.textContent = currentState.conflictReason;
     statusHint.textContent = 'Close the other browser, or disable its BrowserZap extension, to use this one.';
   } else {
     statusBadge.textContent = 'offline';
-    statusBadge.className = 'badge disconnected';
-    statusDot.className = 'status-dot disconnected';
+    statusBadge.className = BADGE.off;
+    statusDot.className = DOT.off;
     statusMessage.innerHTML = `Waiting for the bridge on port <strong>${portDisplay.textContent}</strong>`;
     statusHint.textContent = 'The extension retries automatically';
   }
@@ -176,16 +185,24 @@ function render(): void {
   conflictBanner.textContent = bannerText;
 
   // Sessions
-  renderSessions(currentState.sessions);
+  // The built-in workflow runner is not an agent: show it only when it needs the person.
+  renderSessions(currentState.sessions.filter((s) => s.id !== PANEL_SESSION || (s.approvals ?? []).length > 0 || s.pendingUserAction));
 
   // Action log
   renderLog(currentState.actionLog);
+
+  // Workflows: recording, current run
+  renderWorkflows();
 }
+
+/** The bridge's side-panel workflow runner (bridge-server/panel.js). */
+const PANEL_SESSION = 'panel';
+const agentSessions = (sessions: AgentSession[]) => sessions.filter((s) => s.id !== PANEL_SESSION);
 
 function renderSessions(sessions: AgentSession[]): void {
   if (sessions.length === 0) {
     if (currentState?.connected) {
-      sessionsContainer.innerHTML = '<div class="no-sessions">Waiting for agent sessions...</div>';
+      sessionsContainer.innerHTML = '<div class="hint mx-3 my-1">Waiting for agent sessions…</div>';
     } else {
       sessionsContainer.innerHTML = '';
     }
@@ -196,22 +213,22 @@ function renderSessions(sessions: AgentSession[]): void {
     // Session ids and names come from the agent: escape everything.
     const sid = escapeHtml(session.id);
     const userActionHtml = session.pendingUserAction ? `
-      <div class="user-action-alert">
-        <h3>Action needed</h3>
+      <div class="user-action-alert mt-1 flex flex-col gap-1.5 rounded-md border border-warn/40 bg-warn/10 p-2">
+        <h3 class="m-0 text-[12px] font-bold">Action needed</h3>
         <p>${escapeHtml(session.pendingUserAction)}</p>
         <textarea data-session="${sid}" placeholder="Describe what you did (optional)" rows="2"></textarea>
-        <button class="btn btn-primary btn-block user-done-btn" data-session="${sid}">
+        <button class="btn btn-primary w-full user-done-btn" data-session="${sid}">
           Hand back to AI
         </button>
       </div>
     ` : '';
 
     const approvalsHtml = (session.approvals ?? []).map((approval) => `
-      <div class="user-action-alert approval-alert">
-        <h3>Approve this action?</h3>
+      <div class="user-action-alert approval-alert mt-1 flex flex-col gap-1.5 rounded-md border border-accent/40 bg-accent/10 p-2">
+        <h3 class="m-0 text-[12px] font-bold">Approve this action?</h3>
         <p>${escapeHtml(approval.summary)}</p>
-        <p class="approval-meta">${escapeHtml(approval.risk.replace(/_/g, ' '))} · ${escapeHtml(approval.origin)}</p>
-        <div class="approval-actions">
+        <p class="meta m-0">${escapeHtml(approval.risk.replace(/_/g, ' '))} · ${escapeHtml(approval.origin)}</p>
+        <div class="flex gap-1.5">
           <button class="btn btn-primary approval-btn" data-session="${sid}" data-approval="${escapeHtml(approval.id)}" data-decision="approve">Approve once</button>
           <button class="btn btn-ghost approval-btn" data-session="${sid}" data-approval="${escapeHtml(approval.id)}" data-decision="deny">Deny</button>
         </div>
@@ -219,21 +236,21 @@ function renderSessions(sessions: AgentSession[]): void {
     `).join('');
 
     return `
-      <section class="session-card">
-        <div class="session-header">
-          <span class="session-name">${escapeHtml(session.name)}</span>
-          <span class="session-id">${sid}</span>
+      <section class="session-card panel flex flex-col gap-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-semibold">${escapeHtml(session.name)}</span>
+          <span class="font-mono text-[10px] text-fg-2">${sid}</span>
         </div>
-        <div class="control-modes">
-          <button class="mode-btn ${session.controlMode === 'collaborative' ? 'active' : ''}"
+        <div class="flex gap-1">
+          <button class="mode-btn btn flex-1 ${modeClass(session.controlMode === 'collaborative')}"
                   data-session="${sid}" data-mode="collaborative" title="Both user and AI">
             <span>Collab</span>
           </button>
-          <button class="mode-btn ${session.controlMode === 'ai' ? 'active' : ''}"
+          <button class="mode-btn btn flex-1 ${modeClass(session.controlMode === 'ai')}"
                   data-session="${sid}" data-mode="ai" title="AI has full control">
             <span>AI</span>
           </button>
-          <button class="mode-btn ${session.controlMode === 'user' ? 'active' : ''}"
+          <button class="mode-btn btn flex-1 ${modeClass(session.controlMode === 'user')}"
                   data-session="${sid}" data-mode="user" title="User has control">
             <span>User</span>
           </button>
@@ -247,7 +264,7 @@ function renderSessions(sessions: AgentSession[]): void {
 
 function renderLog(entries: ActionLogEntry[]): void {
   if (entries.length === 0) {
-    actionLog.innerHTML = '<div class="log-empty"><span>Waiting for an agent</span></div>';
+    actionLog.innerHTML = '<div class="hint py-2">Waiting for an agent</div>';
     return;
   }
 
@@ -257,19 +274,19 @@ function renderLog(entries: ActionLogEntry[]): void {
       hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit',
     });
     const sessionLabel = entry.session
-      ? `<span class="log-session">${entry.session.slice(0, 4)}</span>`
+      ? `<span class="font-mono text-fg-2">${entry.session.slice(0, 4)}</span>`
       : '';
 
     return `
-      <div class="log-entry">
-        <div class="log-status ${entry.status}"></div>
-        <span class="log-source ${entry.source}">${entry.source}</span>
+      <div class="log-entry flex items-start gap-1.5 border-b border-line py-1 text-[11px]">
+        <div class="log-status ${entry.status} mt-1 size-1.5 shrink-0 rounded-full ${LOG_DOT[entry.status] ?? 'bg-fg-2'}"></div>
+        <span class="log-source ${entry.source} text-[9px] font-bold uppercase text-fg-2">${entry.source}</span>
         ${sessionLabel}
-        <div class="log-content">
-          <div class="log-action">${escapeHtml(entry.action)}</div>
-          ${entry.details ? `<div class="log-details" title="${escapeHtml(entry.details)}">${escapeHtml(entry.details)}</div>` : ''}
+        <div class="min-w-0 flex-1">
+          <div>${escapeHtml(entry.action)}</div>
+          ${entry.details ? `<div class="truncate text-fg-2" title="${escapeHtml(entry.details)}">${escapeHtml(entry.details)}</div>` : ''}
         </div>
-        <span class="log-time">${time}</span>
+        <span class="font-mono text-[10px] text-fg-2">${time}</span>
       </div>
     `;
   }).join('');
@@ -287,6 +304,242 @@ function escapeHtml(str: string): string {
     .replace(/'/g, '&#39;');
 }
 
+// ─── Workflows (Phase 9) ─────────────────────────────────────────────────────
+
+interface WorkflowSummary { name: string; description?: string; version?: number; steps?: number; params?: string[]; origins?: string[]; broken?: string }
+interface WorkflowDetail { name: string; params: Record<string, { description?: string; default?: string }> }
+interface LastRun { at: string; ok: boolean; code: string | null; stoppedAt: number | null; completedSteps: number; totalSteps: number; summary: string }
+interface PanelReply { ok: boolean; data?: Record<string, unknown>; error?: { code: string; message: string } }
+
+const wfPanel = document.getElementById('workflows-panel')!;
+const wfRecording = document.getElementById('wf-recording')!;
+const wfRun = document.getElementById('wf-run')!;
+const wfMessage = document.getElementById('wf-message')!;
+const wfList = document.getElementById('wf-list')!;
+
+let wfItems: WorkflowSummary[] = [];
+let wfLastRuns: Record<string, LastRun> = {};
+let wfOpenForm: { name: string; detail: WorkflowDetail } | null = null;
+/** Values for the current run, kept only so "Continue" can resend them. Never stored. */
+let wfRunParams: Record<string, string> = {};
+let wfLastStatus = '';
+
+const isSensitiveParam = (spec?: { description?: string }) => /is sensitive/.test(spec?.description ?? '');
+
+function panelRequest(op: string, args: Record<string, unknown> = {}): Promise<PanelReply> {
+  return sendToBackground('panel', { op, args }) as Promise<PanelReply>;
+}
+
+function wfSay(text: string, isError = false): void {
+  wfMessage.textContent = text;
+  wfMessage.classList.toggle('text-danger', isError);
+}
+
+async function refreshWorkflows(): Promise<void> {
+  const reply = await panelRequest('list');
+  if (!reply?.ok) {
+    wfItems = [];
+    wfSay(reply?.error?.message ?? 'Could not load workflows.', true);
+  } else {
+    wfItems = (reply.data?.workflows as WorkflowSummary[]) ?? [];
+    wfLastRuns = (reply.data?.lastRuns as Record<string, LastRun>) ?? {};
+    wfSay('');
+  }
+  renderWorkflowList();
+}
+
+function renderWorkflowList(): void {
+  if (wfItems.length === 0) {
+    wfList.innerHTML = '<div class="hint">No workflows yet. Press <b>Record</b>, do a task once in the current tab, then save it.</div>';
+    return;
+  }
+  wfList.innerHTML = wfItems.map((wf) => {
+    const name = escapeHtml(wf.name);
+    if (wf.broken) return `<div class="card"><span class="break-words font-semibold">${name}</span><span class="meta">Cannot be used: ${escapeHtml(wf.broken)}</span></div>`;
+    const last = wfLastRuns[wf.name];
+    const lastHtml = last
+      ? `<span class="pill ${last.ok ? 'pill-ok' : last.code === 'USER_ACTION_REQUIRED' ? 'pill-warn' : 'pill-bad'}">${last.ok ? 'last run ok' : escapeHtml((last.code ?? 'failed').toLowerCase().replace(/_/g, ' '))}</span>`
+      : '<span class="pill pill-muted">never run</span>';
+    const form = wfOpenForm?.name === wf.name ? renderParamForm(wfOpenForm.detail) : '';
+    return `
+      <div class="card">
+        <div class="flex items-center justify-between gap-2"><span class="break-words font-semibold">${name}</span>${lastHtml}</div>
+        ${wf.description ? `<span class="meta">${escapeHtml(wf.description)}</span>` : ''}
+        <span class="meta">${wf.steps ?? 0} steps · ${escapeHtml((wf.origins ?? []).join(', '))}${last ? ` · ${escapeHtml(new Date(last.at).toLocaleString())}` : ''}</span>
+        ${last && !last.ok ? `<span class="meta">${escapeHtml(last.summary)}</span>` : ''}
+        ${form || `<div class="flex flex-wrap gap-1.5"><button class="btn btn-primary wf-open" data-name="${name}">Run…</button></div>`}
+      </div>`;
+  }).join('');
+}
+
+function renderParamForm(detail: WorkflowDetail): string {
+  const name = escapeHtml(detail.name);
+  const fields = Object.entries(detail.params ?? {}).map(([key, spec]) => {
+    const k = escapeHtml(key);
+    if (isSensitiveParam(spec)) {
+      return `<label class="flex flex-col gap-0.5 meta">${k}<span class="meta">Sensitive: the run pauses and you type it yourself in the page.</span></label>`;
+    }
+    return `<label class="flex flex-col gap-0.5 meta">${escapeHtml(spec.description || key)}
+      <input type="text" data-param="${k}" value="${escapeHtml(spec.default ?? '')}" autocomplete="off" spellcheck="false"></label>`;
+  }).join('');
+  return `
+    <div class="wf-form flex flex-col gap-1.5" data-name="${name}">
+      ${fields || '<span class="meta">No values needed.</span>'}
+      <div class="flex flex-wrap gap-1.5">
+        <button class="btn btn-primary wf-start" data-name="${name}">Start</button>
+        <button class="btn btn-ghost wf-close">Close</button>
+      </div>
+    </div>`;
+}
+
+function renderRecording(rec: ExtensionState['recording']): void {
+  if (!rec) {
+    wfRecording.innerHTML = '';
+    return;
+  }
+  const steps = rec.steps.map((s, i) => `
+    <li>${escapeHtml(s.label)}${s.sensitive ? '<span class="ml-1 text-[10px] font-bold text-accent" title="You type this yourself on every run">sensitive</span>' : ''}${s.ambiguous ? '<span class="ml-1 text-[10px] font-bold text-warn" title="This target is not unique; the run may stop here">check</span>' : ''}
+      ${i > 0 ? `<button class="btn btn-ghost wf-remove ml-1 px-1 py-0 text-[10px]" data-index="${i}" title="Remove this step">✕</button>` : ''}</li>`).join('');
+  if (!rec.stopped) {
+    wfRecording.innerHTML = `
+      <div class="card border-danger/40 bg-danger/10">
+        <div class="flex items-center justify-between gap-2"><span class="break-words font-semibold"><span class="mr-1.5 inline-block size-2 animate-pulse rounded-full bg-danger motion-reduce:animate-none"></span>Recording</span><span class="meta">${rec.steps.length} steps</span></div>
+        <span class="meta">Do the task in the tab as you normally would. Only your own clicks and typing are recorded.</span>
+        <ol class="m-0 flex list-decimal flex-col gap-0.5 pl-4 text-[12px]">${steps}</ol>
+        <div class="flex flex-wrap gap-1.5">
+          <button class="btn btn-primary wf-rec-stop">Stop</button>
+          <button class="btn btn-ghost wf-rec-discard">Discard</button>
+        </div>
+      </div>`;
+    return;
+  }
+  wfRecording.innerHTML = `
+    <div class="card border-accent/40 bg-accent/10">
+      <div class="flex items-center justify-between gap-2"><span class="break-words font-semibold">Review and save</span><span class="meta">${rec.steps.length} steps</span></div>
+      <ol class="m-0 flex list-decimal flex-col gap-0.5 pl-4 text-[12px]">${steps}</ol>
+      <div class="wf-form flex flex-col gap-1.5">
+        <label class="flex flex-col gap-0.5 meta">Name (lowercase letters, digits, - and _)<input type="text" id="wf-save-name" placeholder="e.g. enable-comments" autocomplete="off" spellcheck="false"></label>
+        <label class="flex flex-col gap-0.5 meta">Description<input type="text" id="wf-save-desc" autocomplete="off"></label>
+        <label class="flex flex-row items-center gap-1.5 meta"><input type="checkbox" id="wf-save-keep"> Keep what I typed as default values</label>
+        <label class="flex flex-row items-center gap-1.5 meta"><input type="checkbox" id="wf-save-overwrite"> Replace a workflow with the same name</label>
+        <div class="flex flex-wrap gap-1.5">
+          <button class="btn btn-primary wf-rec-save">Save workflow</button>
+          <button class="btn btn-ghost wf-rec-discard">Discard</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderRun(run: ExtensionState['workflowRun']): void {
+  if (!run) {
+    wfRun.innerHTML = '';
+    return;
+  }
+  const active = run.status === 'running' || run.status === 'awaiting_approval';
+  const pill = run.status === 'completed' ? 'ok' : active || run.status === 'needs_user' ? 'wait' : 'bad';
+  const steps = run.steps.map((s) => `<li>${s.ok ? '✓' : '✗'} ${escapeHtml(s.tool)}${s.ok ? '' : ` — ${escapeHtml(s.summary)}`}</li>`).join('');
+  wfRun.innerHTML = `
+    <div class="card border-accent/40 bg-accent/10">
+      <div class="flex items-center justify-between gap-2"><span class="break-words font-semibold">${escapeHtml(run.workflow)}</span><span class="pill pill-${pill}">${escapeHtml(run.status.replace(/_/g, ' '))}</span></div>
+      <span class="meta">Step ${Math.min(run.stepIndex + 1, run.totalSteps)} of ${run.totalSteps}</span>
+      <span class="meta">${escapeHtml(run.summary)}</span>
+      ${run.status === 'awaiting_approval' ? '<span class="text-[12px] font-semibold">Approve or deny the step below, under "BrowserZap workflows".</span>' : ''}
+      ${run.nextAction ? `<span class="text-[12px] font-semibold">${escapeHtml(run.nextAction)}</span>` : ''}
+      ${steps ? `<ol class="m-0 flex list-decimal flex-col gap-0.5 pl-4 text-[12px]">${steps}</ol>` : ''}
+      <div class="flex flex-wrap gap-1.5">
+        ${active ? '<button class="btn btn-danger wf-cancel">Cancel run</button>' : ''}
+        ${run.canContinueFrom !== null && !active ? `<button class="btn btn-primary wf-continue" data-name="${escapeHtml(run.workflow)}" data-start="${run.canContinueFrom}">Continue</button>` : ''}
+        ${!active ? '<button class="btn btn-ghost wf-dismiss">Dismiss</button>' : ''}
+      </div>
+    </div>`;
+}
+
+let wfRunDismissed = '';
+let wfWasConnected = false;
+
+function renderWorkflows(): void {
+  // The list comes from the bridge: load it again whenever the bridge (re)connects.
+  if (currentState?.connected && !wfWasConnected) refreshWorkflows();
+  wfWasConnected = Boolean(currentState?.connected);
+  const run = currentState?.workflowRun ?? null;
+  renderRecording(currentState?.recording ?? null);
+  renderRun(run && run.runId !== wfRunDismissed ? run : null);
+  const status = run ? `${run.runId}:${run.status}` : '';
+  if (status !== wfLastStatus) {
+    const finished = run && !['running', 'awaiting_approval'].includes(run.status);
+    wfLastStatus = status;
+    if (finished) refreshWorkflows();
+  }
+}
+
+wfPanel.addEventListener('click', async (event) => {
+  const target = event.target as HTMLElement;
+  const button = target.closest('button') as HTMLButtonElement | null;
+  if (!button) return;
+
+  if (button.id === 'wf-refresh-btn') return refreshWorkflows();
+
+  if (button.id === 'wf-record-btn') {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const reply = await sendToBackground('record_start', { tabId: tab?.id }) as { ok: boolean; error?: string };
+    wfSay(reply?.ok ? '' : reply?.error ?? 'Could not start recording.', !reply?.ok);
+    return;
+  }
+  if (button.classList.contains('wf-rec-stop')) return void sendToBackground('record_stop');
+  if (button.classList.contains('wf-rec-discard')) return void sendToBackground('record_discard');
+  if (button.classList.contains('wf-remove')) return void sendToBackground('record_remove_step', { index: Number(button.dataset.index) });
+
+  if (button.classList.contains('wf-rec-save')) {
+    const name = (document.getElementById('wf-save-name') as HTMLInputElement).value.trim();
+    const reply = await sendToBackground('record_save', {
+      name,
+      description: (document.getElementById('wf-save-desc') as HTMLInputElement).value.trim(),
+      keepValues: (document.getElementById('wf-save-keep') as HTMLInputElement).checked,
+      overwrite: (document.getElementById('wf-save-overwrite') as HTMLInputElement).checked,
+    }) as PanelReply;
+    wfSay(reply?.ok ? `Saved "${name}".` : reply?.error?.message ?? 'Could not save.', !reply?.ok);
+    if (reply?.ok) refreshWorkflows();
+    return;
+  }
+
+  if (button.classList.contains('wf-open')) {
+    const reply = await panelRequest('get', { name: button.dataset.name });
+    if (!reply?.ok) return wfSay(reply?.error?.message ?? 'Could not open the workflow.', true);
+    wfOpenForm = { name: button.dataset.name!, detail: reply.data!.workflow as WorkflowDetail };
+    return renderWorkflowList();
+  }
+  if (button.classList.contains('wf-close')) {
+    wfOpenForm = null;
+    return renderWorkflowList();
+  }
+  if (button.classList.contains('wf-start')) {
+    const form = button.closest('.wf-form')!;
+    const params: Record<string, string> = {};
+    for (const [key, spec] of Object.entries(wfOpenForm?.detail.params ?? {})) {
+      if (isSensitiveParam(spec)) params[key] = '';
+    }
+    form.querySelectorAll<HTMLInputElement>('input[data-param]').forEach((input) => { params[input.dataset.param!] = input.value; });
+    wfRunParams = params;
+    const reply = await panelRequest('run', { name: button.dataset.name, params });
+    if (!reply?.ok) return wfSay(reply?.error?.message ?? 'Could not start the run.', true);
+    wfSay('');
+    wfRunDismissed = '';
+    wfOpenForm = null;
+    return renderWorkflowList();
+  }
+  if (button.classList.contains('wf-continue')) {
+    const reply = await panelRequest('continue', { name: button.dataset.name, params: wfRunParams, startAt: Number(button.dataset.start) });
+    wfSay(reply?.ok ? '' : reply?.error?.message ?? 'Could not continue.', !reply?.ok);
+    return;
+  }
+  if (button.classList.contains('wf-cancel')) return void panelRequest('cancel');
+  if (button.classList.contains('wf-dismiss')) {
+    wfRunDismissed = currentState?.workflowRun?.runId ?? '';
+    wfRunParams = {};
+    return renderWorkflows();
+  }
+});
+
 // ─── Init ────────────────────────────────────────────────────────────────────
 
 async function init(): Promise<void> {
@@ -299,6 +552,8 @@ async function init(): Promise<void> {
     // Indicate a token is configured without ever rendering its value.
     tokenInput.placeholder = 'paired — paste a new token to replace';
   }
+
+  refreshWorkflows();
 
   try {
     const state = await sendToBackground('get_state');

@@ -353,6 +353,11 @@ function engine<T>(tabId: number, op: string, args: Record<string, unknown> = {}
   ));
 }
 
+/** Run one page-engine operation (injecting the engine if needed). Used by teach-by-demonstration. */
+export function runEngine<T>(tabId: number, op: string, args: Record<string, unknown> = {}): Promise<T> {
+  return engine<T>(tabId, op, args);
+}
+
 async function engineCall<T>(tabId: number, op: string, args: Record<string, unknown>): Promise<T> {
   const call = async () => {
     try {
