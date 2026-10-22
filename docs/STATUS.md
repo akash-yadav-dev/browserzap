@@ -45,6 +45,19 @@ M18, M19, M20 open.
 | D-21 | When the agent's tab closed, or another tab of its group became active (user click, or Chrome's auto-activation after a close), the session moved to that tab without telling the agent | A name-based click could land on a **page the agent never chose** | The next page action fails once with `NO_ACTIVE_TAB` and does nothing; navigate, new tab and switch tab remain allowed (`tabNotice`) |
 | D-22 | The argument validator looked parameter names up through the prototype chain | `__proto__`, `constructor`, `toString`… passed `additionalProperties: false` and were forwarded to the extension (no pollution, but a contract hole) | Own-property lookup (`Object.hasOwn`) in `tools.js`; regression assertions in `contract.test.mjs` |
 
+### Phase 9: usable without an agent (2026-10-22)
+
+| Item | Status |
+|---|---|
+| Side-panel workflow library: list, run with values, live progress, approve in place, Continue after a person's step, last result | **Done** (ADR-008, `bridge-server/panel.js`, protocol 3) |
+| Teach by demonstration: record the person's own trusted clicks and typing, review, save | **Done** (`page-engine.ts` recorder, `workflow-panel.ts`) |
+| Session log of every call and step, value-free, 14-day retention, `npm run logs` | **Done** (SESSION_LOG.md) |
+| Side panel styled with Tailwind v4, compiled at build time (`npm run build:css`); 750 lines of hand CSS removed | **Done** |
+| Real-Chrome check `npm run check:chrome` (9 checks incl. a person's approval and the page's automation signals) | **Done**: passes against the test browser; **you run it once in your Chrome** |
+| Encrypted signing-key backup `pro/scripts/backup-signing-key.mjs` | **Done**: **you choose where to store the backup** |
+| Register browserzap.com | **Yours**: a purchase |
+| Automation-fingerprint benchmark `npm run bench:fingerprints`, public method in BENCHMARKS.md | **Done** |
+
 ### Slow sites, MCP compatibility, rename (2026-10-22, later)
 
 | # | Item | Change |
@@ -77,8 +90,8 @@ shared stdout stream and made unrelated calls look hung.
 
 | Command | Result |
 |---|---|
-| `npm run verify` | lint PASS (8 invariants), typecheck PASS, **80/80** tests |
-| `npm run test:e2e` | **62/62**: 29 scenarios, 13 stress, 5 workflow, 9 duplicate-content, 6 slow-site (Chromium 1243 headless) |
+| `npm run verify` | lint PASS (8 invariants), typecheck PASS, **84/84** tests |
+| `npm run test:e2e` | **71/71**: 29 scenarios, 13 stress, 5 workflow, 9 duplicate-content, 6 slow-site, 8 side-panel, 1 real-Chrome checker (Chromium 1243 headless) |
 | `npm run compare:duplicates` | BrowserZap 10/10 correct, 0 wrong for careful, careless and snapshot-first agents; Playwright MCP and Chrome DevTools MCP 10/10 careful, 3/10 careless with 6 wrong clicks each (TARGETING_COMPARISON.md) |
 | `npm run demo` | **13/13** headed steps |
 | `node scripts/demo-report.mjs` | report regenerated |
@@ -91,15 +104,15 @@ shared stdout stream and made unrelated calls look hung.
 | # | Item | Why it matters | Effort |
 |---|---|---|---|
 | 1 | ~~Commit the work~~ **Done 2026-10-22:** private repo `akash-yadav-dev/browserzap`, merged to `main` in PR #1 | — | — |
-| 2 | **Back up the licence signing key** `%USERPROFILE%\.browserzap-licensing\signing-key-k1.pem` | Losing it means rotating keys and reissuing every licence | minutes |
-| 3 | **Manual check in your real Chrome** (TESTING.md → *Manual check*), now including one workflow record/replay | Automated tests use Playwright's Chromium in a throwaway profile | 15 min |
+| 2 | **Back up the licence signing key**: `node pro/scripts/backup-signing-key.mjs --out <file off this machine>` (encrypted, verified) | Losing it means rotating keys and reissuing every licence | minutes |
+| 3 | **Check in your real Chrome**: reload the extension, then `npm run check:chrome` (9 checks, one approval by you) | Automated tests use Playwright's Chromium in a throwaway profile | 5 min |
 | 4 | ~~Re-run `npm run test:clients`~~ Done 2026-10-22: both clients PASS with 24 tools | — | — |
 | 5 | Move `pro/` to a private repository before publishing the core | The core is MIT; Pro is proprietary | 1 h |
 | 6 | Pilot: 5–20 users, manual licences, measure repeat workflow use (plan M20) | Validates paid intent before billing work | weeks |
 | 7 | Payments: merchant-of-record checkout → webhook → signed token (PRO.md §4) | Self-serve Pro | 1–2 days |
 | 8 | Phase 6: install / upgrade / uninstall tests, release package, rollback (M17, M19) | Release readiness | 1–2 days |
 | 9 | T-09: narrow `debugger` + `<all_urls>` or justify for the Web Store | Store review | 1–3 days |
-| 10 | Side-panel workflow list (run, see last result) | Usability without an agent | 1–2 days |
+| 10 | ~~Side-panel workflow list~~ **Done in Phase 9** (+ teach by demonstration) | — | — |
 | 11 | Automatic licence refresh (ADR-006 *Later*) | Removes the monthly token paste | 1 day + privacy update |
 | 12 | Phase 4 AI fallback | Only if real usage shows ambiguity agents cannot resolve | defer |
 | 13 | Upstream baseline benchmark (M18) | Needs your OK (upstream binds 0.0.0.0 unauthenticated) | 1 h |

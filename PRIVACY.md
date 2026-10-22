@@ -82,6 +82,12 @@ elsewhere, or `$BROWSERZAP_HOME`), written with mode `0600`:
 | `workflows\.history\<name>\vN.json` | Earlier versions of a workflow (Pro) | Same as above |
 | `runs\*.json` | One report per workflow run (Pro): which step ran, its result code and timing, and the *names* of the parameters used | Parameter values, step summaries, page text, URLs visited |
 | `license` | Your BrowserZap Pro licence token: plan, licence id, expiry | Your name, email or payment details |
+| `logs\YYYY-MM-DD.jsonl` | The session log: each tool call and workflow step, its target as named, outcome, timing, page as origin + path. Kept 14 days. `BROWSERZAP_LOG=off` disables it; `verbose` adds result summaries (which quote page text) | Typed values, parameter values, URL query strings, approval ids, page text (unless verbose), screenshots |
+| `last-runs.json` | For each workflow run from the side panel: when, ok or not, where it stopped | Parameter values |
+
+**Teach by demonstration** (side panel → Record) listens only in the tab you choose, only while recording, and only to
+your own clicks, typing, choices and Enter presses. What you type stays in the extension's memory until you save. It is
+written to the workflow only if you tick "Keep what I typed as default values", and never for sensitive fields.
 
 Screenshots are written to a private temp folder (`browserzap-screenshots-*`) only when the agent asks for one.
 

@@ -112,6 +112,15 @@ test('record → save → replay: values become parameters, approvals are asked 
   for (const m of sent) assert.deepEqual(m.params.allowedOrigins, [ORIGIN], `${m.action} is confined to the workflow origin`);
   assert.equal(s.stderr().includes('Zed Replay'), false, 'parameter values never reach the log');
   assert.equal(JSON.stringify(done).includes('Zed Replay'), false, 'or the result');
+
+  // The session log records every call and replayed step, with no typed values.
+  const logDir = path.join(s.home, 'logs');
+  const logText = fs.readdirSync(logDir).map((f) => fs.readFileSync(path.join(logDir, f), 'utf8')).join('');
+  const entries = logText.trim().split('\n').map((line) => JSON.parse(line));
+  assert.ok(entries.some((e) => e.kind === 'tool' && e.tool === 'workflow_record'));
+  assert.ok(entries.some((e) => e.kind === 'workflow_step' && e.workflow === 'register' && e.tool === 'field_fill' && e.args.valueLength === 10));
+  assert.ok(entries.some((e) => e.code === 'USER_CONFIRMATION_REQUIRED'), 'failures are logged with their code');
+  for (const secret of ['Zed Replay', 'Robin Typed', 'appr-ok']) assert.equal(logText.includes(secret), false, `${secret} is not logged`);
 });
 
 test('workflow_list, workflow_get and workflow_delete', async (t) => {

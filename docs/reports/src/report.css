@@ -1,0 +1,27 @@
+/*
+ * Tailwind source for the HTML reports in docs/reports/ (compiled and inlined
+ * by `npm run build:reports`, so each report is one self-contained file).
+ * Reusable pieces are @utility definitions; everything else is utility classes
+ * in the report itself.
+ */
+
+@import "tailwindcss";
+@source "./*.html";
+
+@utility card { border-radius: 1rem; border: 1px solid var(--color-slate-200); background: white; padding: 1.5rem; box-shadow: 0 1px 2px rgb(0 0 0 / 0.05); }
+@utility h2 { margin-bottom: 1rem; font-size: var(--text-xl); line-height: var(--text-xl--line-height); font-weight: 700; color: var(--color-slate-900); }
+
+@utility badge-base { display: inline-flex; align-items: center; gap: 0.25rem; white-space: nowrap; border-radius: 9999px; padding: 0.125rem 0.625rem; font-size: var(--text-xs); line-height: var(--text-xs--line-height); font-weight: 700; }
+@utility done { @apply badge-base bg-emerald-100 text-emerald-800 ring-1 ring-emerald-300; }
+@utility you { @apply badge-base bg-amber-100 text-amber-900 ring-1 ring-amber-300; }
+@utility next { @apply badge-base bg-sky-100 text-sky-800 ring-1 ring-sky-300; }
+@utility later { @apply badge-base bg-slate-100 text-slate-600 ring-1 ring-slate-300; }
+
+@utility bar { height: 0.625rem; width: 100%; overflow: hidden; border-radius: 9999px; background: var(--color-slate-200); }
+@utility fill { display: block; height: 100%; border-radius: 9999px; background-image: linear-gradient(to right, var(--color-indigo-500), var(--color-emerald-500)); }
+
+@layer base {
+  th { @apply bg-slate-50 px-3 py-2 text-left text-xs font-bold tracking-wide text-slate-600 uppercase; }
+  td { @apply border-t border-slate-100 px-3 py-2.5 align-top text-sm; }
+  code { @apply rounded bg-slate-100 px-1 text-[0.85em]; }
+}

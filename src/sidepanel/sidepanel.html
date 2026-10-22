@@ -7,85 +7,93 @@
   <link rel="stylesheet" href="sidepanel.css">
 </head>
 <body>
-  <div id="app">
+  <div id="app" class="flex min-h-screen flex-col pb-2">
     <!-- Header -->
-    <header id="header">
-      <div class="header-row">
-        <div class="header-brand">
-          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+    <header id="header" class="sticky top-0 z-10 border-b border-line bg-bg-1 px-3 py-2">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2 font-bold">
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false" class="text-accent">
             <rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/>
             <path d="M1.5 6h13" stroke="currentColor" stroke-width="1.4"/>
             <circle cx="4" cy="4.25" r="0.75" fill="currentColor"/>
           </svg>
-          <span class="header-name">BrowserZap</span>
+          <span>BrowserZap</span>
         </div>
-        <span id="status-badge" class="badge disconnected">offline</span>
+        <span id="status-badge" class="pill pill-muted">offline</span>
       </div>
     </header>
 
-    <!-- Connection Status -->
+    <!-- Connection -->
     <section id="connection-panel" class="panel">
-      <div id="connection-status" class="connection-status">
-        <div class="status-indicator">
-          <span class="status-dot disconnected"></span>
-        </div>
-        <div class="status-text">
+      <div id="connection-status" class="flex items-start gap-2">
+        <span class="status-dot mt-1 inline-block size-2 shrink-0 rounded-full bg-fg-2"></span>
+        <div class="flex flex-col gap-0.5">
           <span id="status-message">Waiting for the bridge on port <strong id="port-display">9334</strong></span>
-          <span id="status-hint" class="hint">Start your MCP client to connect</span>
+          <span id="status-hint" class="hint">Start your MCP client, or run "npm run bridge"</span>
         </div>
       </div>
 
-      <!-- Pairing: shown prominently until a token is configured -->
-      <div id="pairing-notice" class="pairing-notice" hidden>
+      <!-- Pairing: shown until a token is configured -->
+      <div id="pairing-notice" class="mt-2 rounded-md border border-warn/40 bg-warn/10 p-2 text-[12px]" hidden>
         <strong>Not paired yet</strong>
-        <p>
-          Run <code>npm run bridge -- --print-token</code> in the BrowserZap folder,
-          then paste the token below. The bridge only accepts authenticated
-          connections, and it is reachable from this machine only.
+        <p class="my-1">
+          Run <code>npm run bridge -- --print-token</code> in the BrowserZap folder, then paste the token below.
+          The bridge only accepts authenticated connections from this machine.
         </p>
       </div>
 
-      <details class="settings-details">
-        <summary>Settings</summary>
-        <div class="settings-content">
-          <div class="input-group">
-            <label for="token-input">Pairing token</label>
-            <div class="input-row">
+      <details class="mt-2">
+        <summary class="cursor-pointer text-[12px] text-fg-1">Settings</summary>
+        <div class="mt-2 flex flex-col gap-3">
+          <div class="flex flex-col gap-1">
+            <label for="token-input" class="meta">Pairing token</label>
+            <div class="flex gap-1.5">
               <input type="password" id="token-input" placeholder="paste token" autocomplete="off" spellcheck="false">
-              <button id="save-token-btn" class="btn btn-small">Save</button>
+              <button id="save-token-btn" class="btn">Save</button>
             </div>
-            <p class="hint">
-              Stored in this browser profile only. It is never logged and never sent anywhere except the local bridge.
-            </p>
+            <p class="hint">Stored in this browser profile only. Never logged, never sent anywhere but the local bridge.</p>
           </div>
-          <div class="input-group">
-            <label for="port-input">Bridge port</label>
-            <div class="input-row">
+          <div class="flex flex-col gap-1">
+            <label for="port-input" class="meta">Bridge port</label>
+            <div class="flex gap-1.5">
               <input type="number" id="port-input" value="9334" min="1024" max="65535">
-              <button id="save-port-btn" class="btn btn-small">Save</button>
+              <button id="save-port-btn" class="btn">Save</button>
             </div>
           </div>
-          <button id="reconnect-btn" class="btn btn-small btn-full">Reconnect</button>
+          <button id="reconnect-btn" class="btn w-full">Reconnect</button>
         </div>
       </details>
     </section>
 
-    <!-- Conflict / authorization banners -->
-    <div id="conflict-banner" class="banner banner-error" hidden></div>
+    <!-- Conflict / authorization / version banner -->
+    <div id="conflict-banner" class="mx-2 rounded-md border border-danger/40 bg-danger/10 p-2 text-[12px] text-danger" hidden></div>
 
-    <!-- Sessions (dynamically rendered) -->
-    <div id="sessions-container"></div>
-
-    <!-- Action Log -->
-    <section id="log-panel" class="panel">
-      <div class="log-header">
-        <h2>Activity</h2>
-        <button id="clear-log-btn" class="btn btn-small btn-ghost">Clear</button>
-      </div>
-      <div id="action-log" class="action-log">
-        <div class="log-empty">
-          <span>Waiting for an agent</span>
+    <!-- Workflows: library, runs and teach-by-demonstration -->
+    <section id="workflows-panel" class="panel flex flex-col gap-2">
+      <div class="flex items-center justify-between">
+        <h2 class="panel-title">Workflows</h2>
+        <div class="flex gap-1.5">
+          <button id="wf-record-btn" class="btn" title="Record what you do in the current tab">Record</button>
+          <button id="wf-refresh-btn" class="btn btn-ghost">Refresh</button>
         </div>
+      </div>
+      <div id="wf-recording"></div>
+      <div id="wf-run"></div>
+      <p id="wf-message" class="hint" role="status"></p>
+      <div id="wf-list" class="flex flex-col gap-2"></div>
+    </section>
+
+    <!-- Sessions (rendered) -->
+    <div id="sessions-container" class="flex flex-col"></div>
+
+    <!-- Activity -->
+    <section id="log-panel" class="panel">
+      <div class="mb-1.5 flex items-center justify-between">
+        <h2 class="panel-title">Activity</h2>
+        <button id="clear-log-btn" class="btn btn-ghost">Clear</button>
+      </div>
+      <div id="action-log" class="flex max-h-72 flex-col overflow-y-auto">
+        <div class="hint py-2">Waiting for an agent</div>
       </div>
     </section>
   </div>

@@ -19,6 +19,7 @@ human-facing overview is `README.md`.
 - `artifacts/browserzap-demo-report.html` — self-contained visual report (headed walkthrough, GIF,
   benchmark charts). `artifacts/README.md` describes `benchmark.json` and `demo/demo.json`.
 - `docs/IMPLEMENTATION_PLAN.html` — the plan; §0 is a status snapshot.
+- `docs/REAL_CHROME_TESTING.md` — how the owner tests in their own Chrome (`npm run check:chrome`).
 - `docs/NAMING.md` — the product was renamed Browsio → BrowserZap on 2026-10-22; read before any naming change.
 - `docs/DEVELOPMENT_WORKFLOW.md` — **branch per feature/phase off `main`, PR, full verification, merge.** Follow it.
 - `docs/MCP_COMPATIBILITY.md`, `docs/RESPONSIBILITY.md`, `docs/ADR/ADR-007-waiting-and-timeouts.md`,
@@ -27,10 +28,13 @@ human-facing overview is `README.md`.
 ## Verify before changing
 
 ```cmd
-npm run verify                          :: lint (8 invariants) + typecheck + 80 tests
+npm run verify                          :: lint (8 invariants) + typecheck + 84 tests
 npm run build                           :: webpack -> extension/
-npm run test:e2e                        :: 62 real-browser tests: scenarios, stress, workflows, duplicates, slow sites (needs build)
+npm run test:e2e                        :: 71 real-browser tests: scenarios, stress, workflows, duplicates, slow sites, side panel (needs build)
 npm run compare:duplicates              :: look-alike targeting vs Playwright MCP + Chrome DevTools MCP
+npm run bench:fingerprints              :: automation signals a page sees, per tool (docs/BENCHMARKS.md)
+npm run check:chrome                    :: guided check in the owner's real Chrome
+npm run logs                            :: session log (docs/SESSION_LOG.md)
 npm run demo                            :: headed 13-step walkthrough -> artifacts/demo/
 npm run benchmark                       :: vs Playwright MCP + Chrome DevTools MCP
 node scripts/demo-report.mjs            :: -> artifacts/browserzap-demo-report.html
@@ -48,10 +52,22 @@ node bridge-server/index.js --license-status
 | `bridge-server/mcp-server.js` | MCP stdio server, envelope, `executeTool` (live calls and workflow steps), workflow tools, `proGate` |
 | `bridge-server/tools.js` | Tool schemas, validator, `LOCAL_TOOLS` (answered by the MCP server) |
 | `bridge-server/workflows.js` | Workflow store, validation, parameters, runner, recorder |
+| `bridge-server/panel.js` | Side-panel workflow runner: built-in `panel` session (ADR-008) |
+| `bridge-server/executor.js`, `workflow-service.js` | Shared step execution and workflow rules (agent and panel) |
+| `bridge-server/session-log.js` | Value-free session log |
+| `src/background/workflow-panel.ts` | Panel relay and teach-by-demonstration orchestration |
 | `bridge-server/entitlements.js` | Licence verification (Ed25519, offline), plans, features, free limits |
 | `pro/` | `@browserzap/pro` (**proprietary**): history, bulk runs, reports, licence issuer |
 | `tests/e2e/` | Real-Chromium harness; `scenarios`, `stress`, `workflows` suites; benchmark and demo |
 | `tests/helpers/` | Shared stdio stack; test-only licence-key preload |
+
+## Styling
+
+The side panel uses **Tailwind v4, compiled at build time** (`src/sidepanel/sidepanel.css` is the Tailwind source;
+`npm run build:css` writes `dist/chrome/sidepanel.css`). Style with utility classes in `sidepanel.html` /
+`sidepanel.ts`; add an `@apply` component class only for a pattern repeated many times. Never load a CDN in an
+extension page (MV3 CSP, lint INV-3). Plain classes such as `.status-dot`, `.approval-btn`, `.wf-start` are
+JavaScript and test hooks: keep them.
 
 ## Known traps
 

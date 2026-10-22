@@ -6,8 +6,8 @@ suite after any change under `src/`.
 | Layer | Command | Needs | Time | What it proves |
 |---|---|---|---|---|
 | Static | `npm run lint` · `npm run typecheck` · `npm run audit` · `npm run license:scan` | Node | ~10 s | Syntax (core, scripts and `pro/`), 8 security invariants, types, 0 known vulnerabilities, licence policy |
-| Unit + integration | `npm test` | Node | ~15 s | 80 tests: bridge auth/bind/bounds, secret lifecycle, MCP stdio, tool contract against a scripted extension (validation incl. prototype keys, envelope, log redaction, cancellation, allowlist, screenshots), licence verification (`entitlements.test.mjs`), workflow store/runner/recorder (`workflows.test.mjs`), workflows and the free/Pro gate through the real MCP server (`workflows-mcp.test.mjs`) |
-| **Browser E2E** | `npm run build && npm run test:e2e` | Playwright's Chromium (see below) | ~6 min | 62 tests in five files: `scenarios.e2e.mjs` (29 plan scenarios), `stress.e2e.mjs` (13 abuse and load cases), `workflows.e2e.mjs` (5 record/replay cases) `duplicates.e2e.mjs` (9 look-alike targeting cases) and `slow.e2e.mjs` (6 slow-site waiting cases). The 29 plan scenarios run in a real browser with the real extension, bridge and MCP server; every result is re-checked by reading the page itself. The About-link scenario also asserts that a hidden tab used the in-page click path (D-14), and the key scenarios assert that a hidden tab receives key events and an approved Enter submits (D-15) |
+| Unit + integration | `npm test` | Node | ~15 s | 84 tests (incl. the session log, `session-log.test.mjs`): bridge auth/bind/bounds, secret lifecycle, MCP stdio, tool contract against a scripted extension (validation incl. prototype keys, envelope, log redaction, cancellation, allowlist, screenshots), licence verification (`entitlements.test.mjs`), workflow store/runner/recorder (`workflows.test.mjs`), workflows and the free/Pro gate through the real MCP server (`workflows-mcp.test.mjs`) |
+| **Browser E2E** | `npm run build && npm run test:e2e` | Playwright's Chromium (see below) | ~8 min | 71 tests in seven files (adds `panel.e2e.mjs`: 8 side-panel library and teach-by-demonstration cases, and `real-chrome-check.e2e.mjs`): `scenarios.e2e.mjs` (29 plan scenarios), `stress.e2e.mjs` (13 abuse and load cases), `workflows.e2e.mjs` (5 record/replay cases) `duplicates.e2e.mjs` (9 look-alike targeting cases) and `slow.e2e.mjs` (6 slow-site waiting cases). The 29 plan scenarios run in a real browser with the real extension, bridge and MCP server; every result is re-checked by reading the page itself. The About-link scenario also asserts that a hidden tab used the in-page click path (D-14), and the key scenarios assert that a hidden tab receives key events and an approved Enter submits (D-15) |
 | **Real MCP clients** | `npm run test:clients` | Claude Code and/or Codex CLI, logged in | ~1–2 min | An actual agent drives BrowserZap over MCP; spends a few model calls on your account |
 
 ## Browser E2E
@@ -107,6 +107,8 @@ check because it keeps the agent's tab behind the side panel.
 
 ## Manual check in your own Chrome (10 minutes)
 
+> Current, step-by-step version: [REAL_CHROME_TESTING.md](REAL_CHROME_TESTING.md) (`npm run check:chrome` automates most of it).
+
 This is the part automation cannot do for you: your real profile, your real sites.
 
 1. `npm ci && npm run build`
@@ -133,8 +135,8 @@ Note anything it gets wrong in `docs/SUPPORT_MATRIX.md`.
 
 ## Latest results (2026-10-22, this machine, 0.3.0)
 
-- `npm run verify`: lint PASS (8 invariants), typecheck PASS, **80/80** tests.
-- `npm run test:e2e`: **62/62** (29 scenarios + 13 stress + 5 workflow + 9 duplicate-content + 6 slow-site), Chromium 1243 headless.
+- `npm run verify`: lint PASS (8 invariants), typecheck PASS, **84/84** tests.
+- `npm run test:e2e`: **71/71** (29 scenarios + 13 stress + 5 workflow + 9 duplicate-content + 6 slow-site + 8 side-panel + 1 checker), Chromium 1243 headless.
 - `npm run test:clients`: **Claude Code PASS (38 s), Codex CLI PASS (19 s)** with the full 24-tool surface (2026-10-22).
 - `npm run compare:duplicates`: BrowserZap 10/10 correct and 0 wrong for every agent style; Playwright MCP and Chrome DevTools MCP 10/10 with a careful agent, 6/10 wrong clicks with a careless one (docs/TARGETING_COMPARISON.md).
 - `npm run demo`: **13/13** headed steps after the tab-tracking fixes.

@@ -30,6 +30,7 @@ const { WebSocketServer, WebSocket } = require('ws');
 const crypto = require('crypto');
 
 const { getOrCreateSecret, secretMatches, secretPath } = require('./secret');
+const { createPanelRunner } = require('./panel');
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
@@ -40,7 +41,7 @@ const BIND_HOST = '127.0.0.1';
 
 // Bumped to 2 with the task-level tool contract (docs/TOOL_CONTRACT.md). The
 // extension must speak the same version; a mismatch closes with 4005.
-const PROTOCOL_VERSION = 2;
+const PROTOCOL_VERSION = 3;
 
 // BROWSERZAP: SEC-05 — bounds. Agent frames are small (tool arguments). The
 // extension's frames carry screenshots, so it gets a larger cap — but only once
@@ -66,6 +67,8 @@ const VALID_MESSAGE_TYPES = new Set([
   'action', 'cancel', 'ping', 'pong',
   'session_start', 'session_end', 'session_update',
   'result', 'event',
+  // Side panel → bridge workflow requests (Phase 9). Accepted from the extension only.
+  'panel_request',
 ]);
 
 // Agent-chosen session ids end up in extension UI and in action ids.
@@ -143,6 +146,19 @@ function createBridgeServer(options = {}) {
   const agentSessions = new Map();
   /** @type {Map<WebSocket, string>} */
   const socketToSession = new Map();
+
+  // The side panel's workflow runner: a built-in session that drives the
+  // extension like an agent would, so every step gets the same checks.
+  const panel = options.panel === false ? null : createPanelRunner({
+    deliver: (msg, socket) => {
+      if (!extensionSocket || extensionSocket.readyState !== WebSocket.OPEN) return false;
+      deliverAction(msg, socket);
+      return true;
+    },
+    toExtension: (msg) => sendToExtension(msg),
+    log: (event, fields) => log(`panel ${event}${fields ? ` ${JSON.stringify(fields)}` : ''}`),
+  });
+  if (panel) agentSessions.set(panel.session, { ws: panel.socket, name: panel.sessionName });
   /** @type {Array<{ msg: object, agentWs: WebSocket, deadline: number }>} */
   const pendingForExtension = [];
   /**
@@ -286,6 +302,11 @@ function createBridgeServer(options = {}) {
 
       // ── Route ──
       if (ws === extensionSocket) {
+        if (msg.type === 'panel_request') {
+          if (!panel || typeof msg.id !== 'string') return;
+          panel.handle(msg.op, msg.args).then((reply) => safeSend(ws, { type: 'panel_response', id: msg.id, ...reply }));
+          return;
+        }
         if (msg.type === 'result' && typeof msg.id === 'string') inflight.delete(msg.id);
         const targetSession = msg.session;
         if (targetSession && agentSessions.has(targetSession)) {
@@ -299,6 +320,8 @@ function createBridgeServer(options = {}) {
 
       const sessionId = socketToSession.get(ws);
       if (!sessionId) return;
+      // Only the extension may talk to the panel runner.
+      if (msg.type === 'panel_request') return;
 
       if (msg.type === 'session_update') {
         const session = agentSessions.get(sessionId);
@@ -470,6 +493,7 @@ function createBridgeServer(options = {}) {
 
   async function close() {
     clearInterval(reaper);
+    panel?.close();
     for (const client of wss.clients) {
       try { client.close(1001, 'server-shutdown'); } catch { /* best effort */ }
     }

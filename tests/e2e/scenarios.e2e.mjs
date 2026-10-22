@@ -102,7 +102,7 @@ e2e('browser_status reports a connected extension and protocol version', async (
   const status = await call('browser_status', {});
   assert.equal(status.ok, true, status.summary);
   assert.equal(status.evidence.extension, 'connected');
-  assert.equal(status.evidence.protocolVersion, 2);
+  assert.equal(status.evidence.protocolVersion, 3);
 });
 
 e2e('unsupported page: inspecting a blank tab fails with UNSUPPORTED_PAGE, not a fake snapshot', async () => {

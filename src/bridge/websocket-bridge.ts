@@ -9,7 +9,7 @@
  * The user should never notice a delay when they start their agent.
  */
 
-import { AGENT_ACTIONS, type AgentMessage, type ExtensionMessage } from '../types/protocol';
+import { AGENT_ACTIONS, type AgentMessage, type ExtensionMessage, type PanelEventMessage, type PanelResponseMessage } from '../types/protocol';
 
 const VALID_AGENT_ACTIONS: ReadonlySet<string> = new Set(AGENT_ACTIONS);
 
@@ -33,6 +33,8 @@ export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'co
 
 export interface BridgeCallbacks {
   onMessage: (message: AgentMessage) => void | Promise<void>;
+  /** Panel replies and run progress (protocol 3). */
+  onPanel?: (message: PanelResponseMessage | PanelEventMessage) => void;
   onStatusChange: (status: ConnectionStatus, reason?: string) => void;
 }
 
@@ -48,7 +50,7 @@ export interface BridgeIdentity {
 // some Windows configurations, so the address is pinned.
 const BRIDGE_HOST = '127.0.0.1';
 // Must equal PROTOCOL_VERSION in bridge-server/server.js.
-const PROTOCOL_VERSION = 2;
+const PROTOCOL_VERSION = 3;
 
 const DEFAULT_PORT = 9334;
 
@@ -258,6 +260,11 @@ export class WebSocketBridge {
         // reason — onclose will flip us to the 'conflict' state with it.
         if (parsed?.type === 'event' && parsed?.event === 'rejected') {
           this.pendingRejectionReason = typeof parsed.data?.reason === 'string' ? parsed.data.reason : null;
+          return;
+        }
+        if ((parsed?.type === 'panel_response' && typeof parsed.id === 'string') ||
+          (parsed?.type === 'panel_event' && parsed.event === 'run_update' && parsed.data && typeof parsed.data === 'object')) {
+          this.callbacks.onPanel?.(parsed);
           return;
         }
         if (!isValidAgentMessage(parsed)) {

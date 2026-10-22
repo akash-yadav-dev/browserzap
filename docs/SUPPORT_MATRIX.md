@@ -42,7 +42,7 @@ reference machine.
 
 | Browser / version | Status | Notes |
 |---|---|---|
-| Playwright Chromium 1243 | **Tested** | Headless E2E (62/62: scenarios, stress, workflows, duplicate content, slow sites) and headed demo (13/13); this is the `--load-extension`-capable build used by the suite. |
+| Playwright Chromium 1243 | **Tested** | Headless E2E (71/71: scenarios, stress, workflows, duplicate content, slow sites, side panel) and headed demo (13/13); this is the `--load-extension`-capable build used by the suite. |
 | Chrome 155.0.8059.80 | **Expected to work, untested** | The supported branded Chrome; load the extension unpacked. A real profile has not been exercised yet. |
 | Chrome < 155 | **Not supported** | Any Chrome below 155 is unsupported. |
 | Edge | **Not supported** | |
@@ -165,5 +165,5 @@ DOM tools were removed.
 
 > **Honesty note.** The suite and demo run in Playwright's Chromium 1243, not in the branded Chrome
 > profile listed above. The extension has been loaded and exercised end-to-end in that Chromium
-> (62/62 E2E, 13/13 headed demo, 80/80 unit/integration as of 0.3.0); branded Chrome 155 with a real profile
+> (71/71 E2E, 13/13 headed demo, 84/84 unit/integration after Phase 9); branded Chrome 155 with a real profile
 > remains the next check. Do not read §1–§5 as a claim about branded Chrome until that check is done.

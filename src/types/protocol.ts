@@ -152,7 +152,76 @@ export interface HelloMessage {
 // ─── Union Types ─────────────────────────────────────────────────────────────
 
 export type AgentMessage = AgentAction | CancelMessage | PingMessage | SessionStartMessage | SessionEndMessage | SessionUpdateMessage;
-export type ExtensionMessage = ActionResult | ExtensionEvent | PongMessage | SessionStartMessage | SessionEndMessage | HelloMessage;
+export type ExtensionMessage = ActionResult | ExtensionEvent | PongMessage | SessionStartMessage | SessionEndMessage | HelloMessage | PanelRequestMessage;
+
+// ─── Side panel workflows (protocol 3, Phase 9) ──────────────────────────────
+
+/** Side panel → bridge, relayed by the service worker. */
+export interface PanelRequestMessage {
+  type: 'panel_request';
+  id: string;
+  op: 'list' | 'get' | 'run' | 'continue' | 'cancel' | 'save' | 'delete';
+  args?: Record<string, unknown>;
+}
+
+/** Bridge → extension: the answer to one panel_request. */
+export interface PanelResponseMessage {
+  type: 'panel_response';
+  id: string;
+  ok: boolean;
+  data?: Record<string, unknown>;
+  error?: { code: string; message: string };
+}
+
+/** A workflow run started from the side panel. Carries no parameter values. */
+export interface PanelRun {
+  runId: string;
+  workflow: string;
+  version: number;
+  status: 'running' | 'awaiting_approval' | 'needs_user' | 'completed' | 'failed' | 'cancelled';
+  startAt: number;
+  totalSteps: number;
+  stepIndex: number;
+  steps: Array<{ index: number; tool: string; ok: boolean; code: string | null; summary: string }>;
+  summary: string;
+  code: string | null;
+  nextAction: string | null;
+  canContinueFrom: number | null;
+  startedAt: string;
+  finishedAt?: string;
+}
+
+/** Bridge → extension: progress of the panel's workflow run. */
+export interface PanelEventMessage {
+  type: 'panel_event';
+  event: 'run_update';
+  data: PanelRun;
+}
+
+/** One step captured while the person demonstrates a task (teach by demonstration). */
+export interface RecordedStep {
+  tool: 'browser_navigate' | 'element_click' | 'field_fill' | 'select_option' | 'browser_press_key';
+  args: Record<string, unknown>;
+  /** Human-readable description for the review list. */
+  label: string;
+  /** Field the person typed into (text fields only): becomes a {{parameter}}. */
+  param?: string;
+  /** A sensitive field: never stored; the person types it on every run. */
+  sensitive?: boolean;
+  /** The target could not be made unique when recorded; replay may stop here. */
+  ambiguous?: boolean;
+  expectChange?: boolean;
+  /** Engine-assigned id, so a later patch can find the step. */
+  id?: string;
+}
+
+export interface RecordingState {
+  tabId: number;
+  startedAt: number;
+  steps: RecordedStep[];
+  /** Stopped and waiting for review / save. */
+  stopped?: boolean;
+}
 export type AnyMessage = AgentMessage | ExtensionMessage;
 
 // ─── Internal Extension Messages (between background/sidepanel/content) ──────
@@ -224,6 +293,10 @@ export interface ExtensionState {
   paired: boolean;
   /** Populated when the bridge speaks a different protocol version. */
   versionError?: string | null;
+  /** The side panel's current or last workflow run. */
+  workflowRun?: PanelRun | null;
+  /** Teach-by-demonstration recording in progress, if any. */
+  recording?: RecordingState | null;
 }
 
 export interface ActionLogEntry {

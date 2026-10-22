@@ -25,7 +25,7 @@
 <tr><td>7 Security &amp; release</td><td>Partial: no release tag, no Web Store work</td><td>docs/SECURITY.md</td></tr>
 <tr><td>8 Pro monetisation</td><td><strong>Seam built</strong>: offline licences, gate, @browserzap/pro (history, bulk, reports, unlimited); payments and pilot not started</td><td>docs/PRO.md, ADR-006</td></tr>
 </tbody></table>
-<p><strong>Verification:</strong> 80/80 unit/integration, 62/62 real-Chromium E2E (incl. slow sites), real MCP clients PASS, 13/13 headed demo; duplicate-content comparison 10/10 correct, 0 wrong for every agent style. <strong>Free vs Pro:</strong>
+<p><strong>Verification:</strong> 84/84 unit/integration, 71/71 real-Chromium E2E (incl. slow sites and the side panel), real MCP clients PASS. <strong>Phase 9 done:</strong> side-panel workflow library, teach by demonstration, session log, Tailwind side panel, real-Chrome check, encrypted key backup (docs/STATUS.md), 13/13 headed demo; duplicate-content comparison 10/10 correct, 0 wrong for every agent style. <strong>Free vs Pro:</strong>
 free keeps every tool, every safety control and up to 10 workflows; Pro adds version history, bulk runs, run reports and
 unlimited workflows. Safety is never gated. <strong>Next:</strong> (committed and merged to <code>main</code>, PR #1) back up the signing key, manual check in real
 Chrome, re-run real-client tests, move <code>pro/</code> to a private repo, then a paid pilot (M20).</p></section>

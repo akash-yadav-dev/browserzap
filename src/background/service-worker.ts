@@ -37,6 +37,7 @@ import type {
   PendingApproval,
 } from '../types/protocol';
 import { isSafeUrl } from '../utils/url-utils';
+import { createWorkflowPanel } from './workflow-panel';
 import { getInstanceId } from '../utils/instance-id';
 
 // ─── State ───────────────────────────────────────────────────────────────────
@@ -80,6 +81,7 @@ function getState(): ExtensionState {
     authorizationError,
     versionError,
     paired: bridge.isPaired,
+    ...(workflowPanel?.state() ?? {}),
   };
 }
 
@@ -123,9 +125,13 @@ function redactParams(action: string, params: Record<string, unknown> | undefine
 
 // ─── WebSocket Bridge ────────────────────────────────────────────────────────
 
+/** Side-panel workflows: library relay and teach-by-demonstration (Phase 9). */
+let workflowPanel: ReturnType<typeof createWorkflowPanel> | null = null;
+
 const bridge = new WebSocketBridge(
   {
     onMessage: handleBridgeMessage,
+    onPanel: (message) => workflowPanel?.onBridge(message),
     onStatusChange: (status, reason) => {
       const wasConnected = getState().connected;
       const isConnected = status === 'connected';
@@ -163,6 +169,13 @@ const bridge = new WebSocketBridge(
   // setIdentity() before connect() runs.
   { browser: 'chrome', instanceId: 'pending', token: '' },
 );
+
+workflowPanel = createWorkflowPanel({
+  send: (message) => bridge.send(message),
+  connected: () => bridge.status === 'connected',
+  changed: () => broadcastState(),
+  log: (action, details, status = 'success') => { addLog({ source: 'user', action, details, status }); },
+});
 
 function send(message: ExtensionMessage): void {
   bridge.send(message);
@@ -750,7 +763,10 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
   broadcastState();
 });
 
+chrome.tabs.onUpdated.addListener((tabId, info) => workflowPanel?.onTabUpdated(tabId, info));
+
 chrome.tabs.onRemoved.addListener((tabId) => {
+  workflowPanel?.onTabRemoved(tabId);
   markDetached(tabId);
   for (const session of sessions.values()) {
     session.ownedTabIds.delete(tabId);
@@ -791,6 +807,12 @@ chrome.runtime.onConnect.addListener((port) => {
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  // The page engine reports the person's own actions while recording; only
+  // from our own extension, and only the recorded tab is listened to.
+  if (sender.id === chrome.runtime.id && message?.source === 'engine-recorder') {
+    workflowPanel?.onRecorderMessage(message, sender.tab?.id);
+    return false;
+  }
   // Only our own side panel may drive control state.
   if (sender.id !== chrome.runtime.id || message?.source !== 'sidepanel') return false;
 
@@ -831,6 +853,33 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       bridge.disconnect();
       sendResponse({ ok: true });
       break;
+
+    case 'panel':
+      workflowPanel?.request(String(message.op), (message.args ?? {}) as Record<string, unknown>).then(sendResponse);
+      return true;
+
+    case 'record_start':
+      workflowPanel?.startRecording(Number(message.tabId)).then(sendResponse);
+      return true;
+
+    case 'record_stop':
+      workflowPanel?.stopRecording().then(() => sendResponse({ ok: true }));
+      return true;
+
+    case 'record_discard':
+      workflowPanel?.discardRecording();
+      sendResponse({ ok: true });
+      break;
+
+    case 'record_remove_step':
+      workflowPanel?.removeStep(Number(message.index));
+      sendResponse({ ok: true });
+      break;
+
+    case 'record_save':
+      workflowPanel?.saveRecording(String(message.name ?? ''), String(message.description ?? ''), message.keepValues === true, message.overwrite === true)
+        .then(sendResponse);
+      return true;
 
     case 'decide_approval':
       decideApproval(String(message.sessionId), String(message.approvalId), message.approve === true);

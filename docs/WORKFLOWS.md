@@ -27,6 +27,24 @@ workflow_run     { "name": "weekly-report", "params": { "week": "2026-W44" } }
 The user can ask in plain words: *"Record what you just did as `weekly-report`"* and later *"Run weekly-report for week
 44"*. The MCP server's `instructions` tell agents these tools exist.
 
+## 1a. From the side panel, with no agent (Phase 9)
+
+**Run:** open the BrowserZap side panel → *Workflows* → *Run…* next to a workflow → fill in its values → *Start*.
+The run shows its progress step by step. A step that submits, sends, pays or deletes shows an **Approve once** card
+and continues by itself when you approve. A step only you can do (a password, a CAPTCHA) stops with **Continue**: do
+it in the workflow's tab, then press Continue. Each workflow shows its last result. The bridge must be running
+(`npm run bridge`, or any MCP client).
+
+**Teach by demonstration:** open the page where the task starts → *Record* → do the task once as usual → *Stop*. Review
+the steps (remove any you did not mean), name it, optionally keep what you typed as default values, then *Save
+workflow*.
+- Only your own clicks, typing, choices and Enter presses are recorded (`isTrusted` events). A page cannot add steps.
+- Each target is checked to be unique when recorded, and flagged **check** when it is not.
+- Passwords and other sensitive fields are never recorded. They become "you type this during the run".
+- Navigations are followed: a click that opened another page verifies it arrived there.
+
+Design: ADR-008.
+
 ## 2. Tools
 
 | Tool | Plan | What it does |

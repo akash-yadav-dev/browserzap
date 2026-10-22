@@ -6,7 +6,7 @@ A local-first bridge that lets an AI agent act on **the browser tab you are alre
 Chrome profile, same session, same logins. No cookie copying, no re-authentication, no cloud browser.
 
 > **Status: v0.3.0 — tool contract, deterministic engine, safety policy, saved workflows and the BrowserZap Pro
-> licensing seam built; verified in a real browser (62/62 end-to-end tests headless incl. stress, duplicate-content and slow-site passes,
+> licensing seam built; verified in a real browser (71/71 end-to-end tests headless incl. stress, duplicate-content, slow-site and side-panel passes,
 > 13/13 headed walkthrough) and earlier from two real MCP clients (Claude Code, Codex CLI).** Not yet run in a
 > branded Chrome profile; nothing is released. **What is done and what is pending:**
 > [`docs/STATUS.md`](docs/STATUS.md). The visual report is
@@ -125,6 +125,10 @@ prompt injection, and deliberately unsupported controls.
 `browser_set_session_name`. Every result uses one envelope (`ok`, `state`, `summary`, `evidence`,
 `nextAction`, `error.code`). Full reference: [`docs/TOOL_CONTRACT.md`](docs/TOOL_CONTRACT.md).
 
+**Without an agent (Phase 9):** the side panel lists your workflows, runs them with new values (approving
+consequential steps in place), and can **record a task while you do it once**. See
+[`docs/WORKFLOWS.md`](docs/WORKFLOWS.md) §1a. Every call and step is in a value-free **session log**: `npm run logs`.
+
 **Workflows:** `workflow_record` · `workflow_save` · `workflow_list` · `workflow_get` · `workflow_run` ·
 `workflow_delete`, plus the Pro tools `workflow_history` and `workflow_reports`. Guide:
 [`docs/WORKFLOWS.md`](docs/WORKFLOWS.md).
@@ -150,8 +154,8 @@ keys and payments: [`docs/PRO.md`](docs/PRO.md). Decision record: [ADR-006](docs
 |---|---|
 | `npm run build` | webpack → sync `extension/` in place (Chrome never sees it missing) |
 | `npm run verify` | lint + typecheck + tests (run this before every commit) |
-| `npm test` | 80 tests: bridge auth/bounds, secret, MCP stdio, tool contract, licences, workflows, the free/Pro gate |
-| `npm run test:e2e` | 62 tests in real Chromium: 29 plan scenarios, 13 stress, 5 workflow, 9 duplicate-content, 6 slow-site cases (needs `npm run build`) |
+| `npm test` | 84 tests: bridge auth/bounds, secret, MCP stdio, tool contract, licences, workflows, the free/Pro gate, session log |
+| `npm run test:e2e` | 71 tests in real Chromium: 29 plan scenarios, 13 stress, 5 workflow, 9 duplicate-content, 6 slow-site, 8 side-panel, 1 real-Chrome-checker (needs `npm run build`) |
 | `npm run compare:duplicates` | look-alike targeting vs Playwright MCP + Chrome DevTools MCP; writes `artifacts/duplicates-<label>.json` |
 | `npm run test:clients` | Claude Code / Codex CLI drive BrowserZap over MCP (spends a few model calls) |
 | `npm run demo` | headed walkthrough; writes screenshots + `demo.json` to `artifacts/demo/` |
@@ -160,6 +164,11 @@ keys and payments: [`docs/PRO.md`](docs/PRO.md). Decision record: [ADR-006](docs
 | `npm run config` | print MCP client config snippets for this checkout (writes nothing) |
 | `npm run lint` | syntax check + 8 enforced security invariants |
 | `npm run typecheck` | `tsc --noEmit` |
+| `npm run build:css` / `dev:css` | compile the side panel's Tailwind (v4) to `dist/chrome/sidepanel.css` (part of `npm run build`) |
+| `npm run build:reports` | compile Tailwind for `docs/reports/src/*.html` and write self-contained reports to `docs/reports/` |
+| `npm run logs` | the session log: what each session did, call by call (`-- 200`, `-- --json`, `-- --session <id>`) |
+| `npm run check:chrome` | guided 9-point check in **your own Chrome** (reload the extension first) |
+| `npm run bench:fingerprints` | which automation signals a page sees per tool (`BENCH_HEADED=1` for visible windows) |
 | `npm run health` | 8-point check incl. "extension attached", a loopback-exposure guard and the plan/licence |
 | `npm run audit` | `npm audit --audit-level=high` |
 | `npm run license:scan` | fails on copyleft / restricted / unlicensed dependencies |
@@ -217,6 +226,9 @@ BrowserZap/
 | [`docs/RESPONSIBILITY.md`](docs/RESPONSIBILITY.md) | Who is responsible for what; how destructive actions are handled |
 | [`docs/design/RECORD_ONCE_REPLAY_MANY.md`](docs/design/RECORD_ONCE_REPLAY_MANY.md) | Future: record a task once, replay it across many sites with no model calls |
 | [`docs/DEVELOPMENT_WORKFLOW.md`](docs/DEVELOPMENT_WORKFLOW.md) | Branch per feature/phase, PR, verification, merge |
+| [`docs/REAL_CHROME_TESTING.md`](docs/REAL_CHROME_TESTING.md) | **Try it in your own Chrome**: build, load, pair, automatic check, side panel and agent walkthroughs |
+| [`docs/SESSION_LOG.md`](docs/SESSION_LOG.md) | What the session log records, where, how long; how to read it |
+| [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) | Reproducible benchmarks (speed, duplicates, automation fingerprints) and how to publish them |
 | [`docs/NAMING.md`](docs/NAMING.md) | Why the product is called BrowserZap (formerly Browsio), the checks behind it, launch to-dos |
 | [`docs/TOOL_CONTRACT.md`](docs/TOOL_CONTRACT.md) | Tools, envelope, error taxonomy, targets, policy |
 | [`docs/TESTING.md`](docs/TESTING.md) | How to test — automated layers and a manual checklist |
