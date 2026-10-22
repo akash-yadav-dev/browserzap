@@ -11,7 +11,8 @@
 <p class="purpose">Slow-server fixture (audit AU-31). Delays come from the <em>server</em>, not page timers.
 Serve it through <code>/__slow/&lt;ms&gt;/slow-server.html</code> for a slow first byte. Query options:
 <code>?api=&lt;ms&gt;</code> loads the order list from an API that answers after that long, then shows "Open order";
-<code>?hang=1</code> adds an image whose request never finishes, so the page's <code>load</code> event never fires.
+<code>?hang=1</code> adds an image whose request never finishes, so the page's <code>load</code> event never fires;
+<code>?ticker=1</code> adds a clock that changes every 200 ms, like a live price or a carousel.
 Every action is appended to <code>window.__events</code>.</p>
 
 <p class="backlink"><a href="/index.html">Fixtures index</a></p>
@@ -23,6 +24,7 @@ Every action is appended to <code>window.__events</code>.</p>
 </section>
 
 <button type="button" id="ready">Ready button</button>
+<p id="ticker" hidden></p>
 
 <script>
   window.__events = [];
@@ -33,6 +35,11 @@ Every action is appended to <code>window.__events</code>.</p>
     img.alt = '';
     img.src = '/__hang/pixel.png';
     document.body.appendChild(img);
+  }
+  if (params.get('ticker') === '1') {
+    var tick = document.getElementById('ticker');
+    tick.hidden = false;
+    setInterval(function () { tick.textContent = 'Live: ' + Date.now(); }, 200);
   }
   var api = Number(params.get('api'));
   if (api > 0) {

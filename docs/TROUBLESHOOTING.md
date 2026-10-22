@@ -267,7 +267,8 @@ needs no extra step. If a site is slower than that:
 | `NAVIGATION_FAILED` with `httpStatus` and `retryable: true` (429, 502, 503, 504…) | The server is busy or briefly down | Wait, then navigate again |
 | `NAVIGATION_FAILED` with `retryable: false` (404, 403, 500…) | Wrong URL, no access, or a server bug | Check the URL; do not act on the error page |
 | `pageBusyMs` in a result, or `TIMEOUT` saying the page did not respond | The page blocked its own main thread (a heavy app starting) | Larger `timeoutMs`; if it keeps happening, the tab may be frozen |
-| Your MCP client gives up after about 60 s on a long call | The client has its own request timeout | Progress reporting is planned (docs/AUDIT.md AU-04); meanwhile keep single calls under a minute and split long waits into several `wait_for_state` calls |
+| Your MCP client gives up after about 60 s on a long call | The client has its own request timeout | BrowserZap sends MCP progress every 5 s when the client asks for it (a `progressToken`); clients that reset their timeout on progress keep waiting. If yours does not, keep single calls under a minute and split long waits into several `wait_for_state` calls |
+| `likelyCause` in a failed result | What the page was doing when the step gave up | `server_slow` / `downloading` / `still_rendering`: give it more time. `page_busy`: the tab is overloaded. `not_on_page`: the element is not there; inspect the page. `npm run logs` shows the same for past runs |
 
 ---
 

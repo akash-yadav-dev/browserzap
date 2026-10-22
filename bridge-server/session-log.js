@@ -35,6 +35,8 @@ const EVIDENCE_KEYS = [
   'workflow', 'version', 'stoppedAt', 'completedSteps', 'totalSteps', 'completedRuns',
   // slow-server evidence (docs/AUDIT.md AU-02, AU-06, AU-07, AU-05)
   'loaded', 'httpStatus', 'retryable', 'ttfbMs', 'domContentLoadedMs', 'loadMs', 'waitingFor', 'pageBusyMs', 'waitedForPersonMs',
+  // why a step was slow or failed (AU-12); slowestRequest is origin + path only. busyIndicator is page text: verbose only.
+  'likelyCause', 'slowestRequest', 'pendingRequests', 'readyState', 'slowSteps',
 ];
 const PLAIN_ARGS = [
   'key', 'direction', 'amount', 'timeoutMs', 'maxElements', 'includeText', 'maxTextChars', 'within', 'tabId',
@@ -95,6 +97,7 @@ function describeResult(env = {}) {
   if (Object.keys(evidence).length) out.evidence = evidence;
   if (Array.isArray(env.candidates)) out.candidates = env.candidates.length;
   if (mode() === 'verbose') {
+    if (env.evidence?.busyIndicator) (out.evidence ??= {}).busyIndicator = env.evidence.busyIndicator;
     out.summary = env.summary;
     if (env.nextAction) out.nextAction = env.nextAction;
   }

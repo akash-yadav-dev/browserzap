@@ -5,7 +5,7 @@
 import type { Expectation } from '../types/engine';
 import type { ActionContext } from './context';
 import { Navigating, engine } from './engine-client';
-import { POLL_MS, poll } from './polling';
+import { MAX_POLL_MS, POLL_MS, poll } from './polling';
 
 export interface Before {
   docId: string;
@@ -24,6 +24,10 @@ export interface Observation {
   title: string;
   readyState: string;
   mutations: number;
+  /** Distinct nodes changed since the action, not counting nodes that keep changing on their own. */
+  changes?: number;
+  /** ms since the latest of those changes. */
+  changeQuietMs?: number | null;
   target?: Record<string, unknown>;
   expect?: { text?: boolean; target?: boolean; targetGone?: boolean; ambiguous?: boolean };
 }
@@ -68,10 +72,10 @@ export async function observeAfter(
 
   // URL-only expectations need no page probe; the engine call does the rest.
   const probeExpect = expect && (expect.text !== undefined || expect.target || expect.targetGone) ? expect : undefined;
-  const outcome = await poll<boolean>({ budgetMs: timeoutMs, intervalMs: POLL_MS, signal: ctx.signal, sleepFirst: true }, async () => {
+  const outcome = await poll<boolean>({ budgetMs: timeoutMs, intervalMs: POLL_MS, maxIntervalMs: MAX_POLL_MS, signal: ctx.signal, sleepFirst: true }, async () => {
     let obs: Observation;
     try {
-      obs = await engine<Observation>(ctx.tabId, 'observe', { ref: before.ref, expect: probeExpect });
+      obs = await engine<Observation>(ctx.tabId, 'observe', { ref: before.ref, expect: probeExpect, since: before.mutations });
     } catch (err) {
       if (err instanceof Navigating) {
         navigated = true;
@@ -81,18 +85,24 @@ export async function observeAfter(
     }
     last = obs;
     if (obs.docId !== before.docId) navigated = true;
+    let changedNow = false;
     if (!navigated && obs.mutations !== mutations) {
       mutations = obs.mutations;
-      domChanged = true;
+      changedNow = true;
       lastChange = Date.now();
     }
+    // Only nodes that are not changing on their own count as the page reacting (AU-10).
+    if (!navigated) domChanged = (obs.changes ?? (obs.mutations !== before.mutations ? 1 : 0)) > 0;
     if (before.state && obs.target && obs.target.connected !== false) {
       targetStateChanged = JSON.stringify({ ...before.state }) !== JSON.stringify(stripConnected(obs.target));
     }
     if (expect) return expectationMet(expect, obs) ? { done: true, value: true } : { done: false };
     if (navigated && obs.readyState === 'complete') return { done: true, value: false };
-    if ((domChanged || targetStateChanged || acted) && Date.now() - lastChange > 150) return { done: true, value: false };
-    return { done: false };
+    // Settled: no change that counts for 150 ms (a ticker elsewhere does not keep the click waiting).
+    const quietMs = obs.changes !== undefined && domChanged ? (obs.changeQuietMs ?? 0) : Date.now() - lastChange;
+    if ((domChanged || targetStateChanged || acted) && quietMs > 150) return { done: true, value: false };
+    // Something is happening: look again soon, so a settled page is noticed at once.
+    return changedNow && domChanged ? { done: false, retryInMs: POLL_MS } : { done: false };
   });
   if (outcome.value === true) return evidence(true);
 

@@ -246,12 +246,56 @@ function toolResult(env, extraContent = []) {
   };
 }
 
+// ─── Progress (MCP notifications/progress) ───────────────────────────────────
+
+/** How often a long call reports that it is still working. */
+const PROGRESS_INTERVAL_MS = 5_000;
+
+/**
+ * Progress for one tools/call, when the client asked for it with
+ * `_meta.progressToken`. Clients that time requests out (many give up after
+ * 60 s) keep waiting while progress arrives, so a slow site or a long
+ * workflow run is not mistaken for a hung server (audit AU-04).
+ */
+function createProgress(token) {
+  let count = 0;
+  let timer = null;
+  const started = Date.now();
+  const send = (message) => {
+    if (token === undefined || token === null) return;
+    count += 1;
+    sendJsonRpc({ jsonrpc: '2.0', method: 'notifications/progress', params: { progressToken: token, progress: count, message } });
+  };
+  return {
+    send,
+    /** Report every few seconds until stopped: "<label>: still working (15 s)". */
+    heartbeat(label) {
+      if (token === undefined || token === null || timer) return;
+      timer = setInterval(() => send(`${label()}: still working (${Math.round((Date.now() - started) / 1000)} s)`), PROGRESS_INTERVAL_MS);
+      if (typeof timer.unref === 'function') timer.unref();
+    },
+    stop() {
+      if (timer) clearInterval(timer);
+      timer = null;
+    },
+  };
+}
+
 // ─── Tool calls ──────────────────────────────────────────────────────────────
 
 /** JSON-RPC request id → in-flight action, for notifications/cancelled. */
 const inflightByRequest = new Map();
 
-async function callTool(requestId, toolName, args) {
+async function callTool(requestId, toolName, args, progressToken) {
+  const progress = createProgress(progressToken);
+  try {
+    return await callToolWith(progress, requestId, toolName, args);
+  } finally {
+    progress.stop();
+  }
+}
+
+async function callToolWith(progress, requestId, toolName, args) {
   const started = Date.now();
   const traceId = `${SESSION_ID}-t${++traceSeq}`;
   const finish = (env, extraContent) => {
@@ -283,7 +327,8 @@ async function callTool(requestId, toolName, args) {
 
   if (toolName === 'browser_status') return finish(await statusTool(traceId, args));
 
-  if (LOCAL_TOOLS.has(toolName)) return finish(await workflowTool(requestId, traceId, toolName, args));
+  if (LOCAL_TOOLS.has(toolName)) return finish(await workflowTool(requestId, traceId, toolName, args, progress));
+  progress.heartbeat(() => toolName);
 
   const call = { cancel: () => {} };
   inflightByRequest.set(requestId, call);
@@ -333,7 +378,7 @@ function fromWorkflowError(traceId, err) {
   return errorEnvelope(traceId, 'INTERNAL', `Workflow error: ${err.message}`);
 }
 
-async function workflowTool(requestId, traceId, toolName, args) {
+async function workflowTool(requestId, traceId, toolName, args, progress) {
   try {
     switch (toolName) {
       case 'workflow_record': return recordTool(traceId, args);
@@ -379,7 +424,7 @@ async function workflowTool(requestId, traceId, toolName, args) {
         const reports = pro.reports({ name: args.name, limit: args.limit ?? 20 });
         return okEnvelope(traceId, `${reports.length} run report(s).`, { reports });
       }
-      case 'workflow_run': return await runTool(requestId, traceId, args);
+      case 'workflow_run': return await runTool(requestId, traceId, args, progress);
       default: return errorEnvelope(traceId, 'INVALID_ARGUMENT', `Unknown tool ${toolName}`);
     }
   } catch (err) {
@@ -429,7 +474,7 @@ function recordTool(traceId, args) {
   }
 }
 
-async function runTool(requestId, traceId, args) {
+async function runTool(requestId, traceId, args, progress) {
   if (args.version !== undefined) {
     const gate = proGate(traceId, 'workflow.history');
     if (gate) return gate;
@@ -459,9 +504,17 @@ async function runTool(requestId, traceId, args) {
     return env;
   };
 
+  let currentStep = '';
+  progress.heartbeat(() => `workflow_run "${wf.name}"${currentStep}`);
   const runOnce = async (params, first = true) => {
     const startedAt = new Date().toISOString();
+    const history = workflows.runHistory(wf);
     const result = await workflows.run(wf, {
+      history,
+      onStep: ({ index, tool, retry }) => {
+        currentStep = `, step ${index + 1} of ${wf.steps.length} (${tool}${retry ? `, retry ${retry}` : ''})`;
+        progress.send(`Step ${index + 1} of ${wf.steps.length}: ${tool}${retry ? ` (retry ${retry})` : ''}`);
+      },
       params,
       startAt: first ? args.startAt ?? 0 : 0,
       approvalId: first ? args.approvalId : undefined,
@@ -469,6 +522,7 @@ async function runTool(requestId, traceId, args) {
       allowedOrigins: ALLOWED_ORIGINS,
       signal: controller.signal,
     });
+    history.save();
     service.recordRun({ wf, result, params, startedAt });
     return result;
   };
@@ -605,7 +659,7 @@ async function handleRequest(request) {
     case 'tools/call': {
       const toolName = params?.name;
       const args = params?.arguments ?? {};
-      const result = await callTool(id, toolName, args);
+      const result = await callTool(id, toolName, args, params?._meta?.progressToken);
       if (result === null) {
         sendError(id, -32602, `Unknown tool: ${toolName}`);
         return;

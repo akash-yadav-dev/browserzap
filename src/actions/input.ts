@@ -8,6 +8,7 @@ import type { ActionContext } from './context';
 import { ActionFailure, fromEngine } from './results';
 import { sleep } from './polling';
 import { Navigating, engine } from './engine-client';
+import { trackTab, untrackTab } from './network';
 import type { EngineFailure } from '../types/engine';
 
 const attachedTabs = new Set<number>();
@@ -33,10 +34,15 @@ export async function ensureDebuggerAttached(tabId: number): Promise<void> {
       resolve();
     });
   });
+  // Watch the page's own requests so a slow step can say what it waited for
+  // (network.ts). Best effort: without it, diagnosis just says less.
+  trackTab(tabId);
+  await cdp(tabId, 'Network.enable', { maxTotalBufferSize: 0, maxResourceBufferSize: 0 }).catch(() => untrackTab(tabId));
 }
 
 export function markDetached(tabId: number): void {
   attachedTabs.delete(tabId);
+  untrackTab(tabId);
   userDetachedTabs.delete(tabId);
 }
 
@@ -48,6 +54,7 @@ export function clearUserDetached(): void {
 chrome.debugger.onDetach.addListener((source, reason) => {
   if (!source.tabId) return;
   attachedTabs.delete(source.tabId);
+  untrackTab(source.tabId);
   if (reason === 'canceled_by_user') userDetachedTabs.add(source.tabId);
 });
 

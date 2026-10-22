@@ -38,6 +38,7 @@ file in `evidence.sessionLog`.
 | `ok`, `state`, `code`, `ms` | Outcome and duration |
 | `page` | Origin + path of the page after the call |
 | `evidence` | `waitedForTargetMs`, `clickVia`, `risk`, `navigated`, `noObservableChange`, `expectationMet`, `stoppedAt`, … |
+| Why it was slow | `likelyCause` (`server_slow`, `server_error`, `still_rendering`, `downloading`, `page_busy`, `not_on_page`, `unknown`), `slowestRequest` (origin + path, type, age), `pendingRequests`, `pageBusyMs`, `readyState`; for navigation `loaded`, `httpStatus`, `retryable`, `ttfbMs`, `domContentLoadedMs`, `loadMs`, `waitingFor`; for runs `slowSteps`. The page's own loading label (`busyIndicator`) is page text and is written only with `BROWSERZAP_LOG=verbose` |
 
 **Never written:** typed values, parameter values, URL query strings or fragments, approval ids, page text,
 screenshots, cookies, tokens.
