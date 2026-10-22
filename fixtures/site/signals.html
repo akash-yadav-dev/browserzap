@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Automation signals — BrowserZap fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<p class="purpose">Automation-signal fixture for the public fingerprint benchmark (docs/BENCHMARKS.md). It only
+<em>reads</em> the signals that bot-detection scripts commonly look at, and records how the "Run check" click arrived
+(trusted or synthetic, with or without pointer events and mouse movement). It changes nothing and sends nothing.</p>
+
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+<h1>Automation signals</h1>
+<button type="button" id="run-check">Run check</button>
+<pre id="signals" role="status" aria-live="polite">waiting for the click</pre>
+
+<script>
+  'use strict';
+  var moves = 0;
+  var sawPointerDown = false;
+  var sawMouseDown = false;
+  document.addEventListener('mousemove', function () { moves++; }, true);
+  document.addEventListener('pointerdown', function () { sawPointerDown = true; }, true);
+  document.addEventListener('mousedown', function () { sawMouseDown = true; }, true);
+
+  function staticSignals() {
+    var globals = Object.getOwnPropertyNames(window);
+    return {
+      webdriver: navigator.webdriver === true,
+      headlessUserAgent: /HeadlessChrome/.test(navigator.userAgent),
+      chromeObject: typeof window.chrome === 'object',
+      plugins: navigator.plugins ? navigator.plugins.length : 0,
+      languages: navigator.languages ? navigator.languages.length : 0,
+      automationGlobals: globals.filter(function (k) { return /^(cdc_|__playwright|__pw|__puppeteer|callPhantom|_phantom|__selenium|__webdriver|domAutomation)/.test(k); }),
+      outerSizeZero: window.outerWidth === 0 || window.outerHeight === 0,
+    };
+  }
+
+  document.getElementById('run-check').addEventListener('click', function (event) {
+    window.__signals = Object.assign(staticSignals(), {
+      clickTrusted: event.isTrusted,
+      pointerDownBeforeClick: sawPointerDown,
+      mouseDownBeforeClick: sawMouseDown,
+      mouseMovesBeforeClick: moves,
+    });
+    document.getElementById('signals').textContent = JSON.stringify(window.__signals, null, 2);
+  });
+</script>
+</body>
+</html>
