@@ -52,7 +52,8 @@
     "logs": "node bridge-server/index.js --logs",
     "check:chrome": "node scripts/real-chrome-check.mjs",
     "bench:fingerprints": "node tests/e2e/fingerprints.mjs",
-    "build:reports": "node scripts/build-reports.mjs"
+    "build:reports": "node scripts/build-reports.mjs",
+    "bridge:restart": "node scripts/bridge-restart.mjs"
   },
   "devDependencies": {
     "@tailwindcss/cli": "4.3.0",

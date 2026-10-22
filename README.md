@@ -174,6 +174,7 @@ keys and payments: [`docs/PRO.md`](docs/PRO.md). Decision record: [ADR-006](docs
 | `npm run license:scan` | fails on copyleft / restricted / unlicensed dependencies |
 | `npm run bridge` | start the standalone bridge |
 | `npm run bridge -- --print-token` | print the pairing token |
+| `npm run bridge:restart` | replace a bridge left running from before an update (fixes "version mismatch") |
 | `node bridge-server/index.js --license-status` | plan, licence status and expiry (`--license <token>` activates, `--license-remove` removes) |
 | `node pro/scripts/issue-license.mjs --id <id> --days 31` | seller side: issue a Pro licence (needs the private signing key; see docs/PRO.md §4) |
 

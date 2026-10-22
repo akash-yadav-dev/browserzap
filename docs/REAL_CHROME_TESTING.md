@@ -88,7 +88,8 @@ Workflows are in `%LOCALAPPDATA%\BrowserZap\workflows\`, logs in `%LOCALAPPDATA%
 
 | Symptom | Fix |
 |---|---|
-| Side panel shows **update needed** / version mismatch | You rebuilt but did not reload: reload the extension, restart the bridge and your MCP client (protocol 3) |
+| **Version mismatch: this bridge speaks protocol 2, the client sent 3** | A bridge started before the update is still running the old code. Run `npm run bridge:restart` (stops the outdated bridge, starts the current one; keep the terminal open) |
+| Side panel shows **update needed** for another reason | Rebuild (`npm run build`), reload the extension, then `npm run bridge:restart` |
 | Workflows says **the bridge is not running** | Run `npm run bridge` (or start your MCP client) |
 | **Not paired** / **token rejected** | Section 2 |
 | A click "had no visible effect" on some site | That site ignores clicks in background tabs: bring the BrowserZap tab to the front and retry (TROUBLESHOOTING.md §17) |

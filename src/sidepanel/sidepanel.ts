@@ -155,7 +155,12 @@ function render(): void {
     statusBadge.className = BADGE.off;
     statusDot.className = DOT.off;
     statusMessage.textContent = currentState.versionError;
-    statusHint.textContent = 'Run "npm run build", reload the extension, and restart your agent.';
+    // "this bridge speaks protocol 2, the client sent 3": an older bridge is
+    // still running from before an update; the files on disk are already new.
+    const spoken = /bridge speaks protocol (\d+), the client sent (\d+)/.exec(currentState.versionError);
+    statusHint.textContent = spoken && Number(spoken[1]) < Number(spoken[2])
+      ? 'An older BrowserZap bridge is still running. In the BrowserZap folder run: npm run bridge:restart'
+      : 'Run "npm run build", reload the extension in chrome://extensions, then run: npm run bridge:restart';
   } else if (currentState.connected) {
     const count = agentSessions(currentState.sessions).length;
     statusBadge.textContent = count > 0 ? `${count} agent${count > 1 ? 's' : ''}` : 'online';
