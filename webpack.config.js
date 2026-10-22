@@ -34,7 +34,6 @@ module.exports = {
       patterns: [
         { from: 'src/manifest.json', to: 'manifest.json' },
         { from: 'src/sidepanel/sidepanel.html', to: 'sidepanel.html' },
-        { from: 'src/sidepanel/sidepanel.css', to: 'sidepanel.css' },
         { from: 'icons', to: 'icons', noErrorOnMissing: true },
       ],
     }),

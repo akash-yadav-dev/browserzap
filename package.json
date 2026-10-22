@@ -28,7 +28,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "node scripts/clean.mjs --dist-only && webpack --mode production && npm run package:extension",
+    "build": "node scripts/clean.mjs --dist-only && webpack --mode production && npm run build:css && npm run package:extension",
     "dev": "webpack --mode development --watch",
     "clean": "node scripts/clean.mjs",
     "package:extension": "node scripts/package-extension.mjs",
@@ -46,13 +46,21 @@
     "test:clients": "node tests/e2e/clients.mjs",
     "benchmark": "node tests/e2e/benchmark.mjs",
     "demo": "node tests/e2e/demo.mjs",
-    "compare:duplicates": "node tests/e2e/duplicates.mjs"
+    "compare:duplicates": "node tests/e2e/duplicates.mjs",
+    "build:css": "tailwindcss -i src/sidepanel/sidepanel.css -o dist/chrome/sidepanel.css --minify",
+    "dev:css": "tailwindcss -i src/sidepanel/sidepanel.css -o dist/chrome/sidepanel.css --watch",
+    "logs": "node bridge-server/index.js --logs",
+    "check:chrome": "node scripts/real-chrome-check.mjs",
+    "bench:fingerprints": "node tests/e2e/fingerprints.mjs",
+    "build:reports": "node scripts/build-reports.mjs"
   },
   "devDependencies": {
+    "@tailwindcss/cli": "4.3.0",
     "@types/chrome": "^0.1.38",
     "copy-webpack-plugin": "^14.0.0",
     "css-loader": "^7.1.2",
     "style-loader": "^4.0.0",
+    "tailwindcss": "4.3.0",
     "ts-loader": "^9.5.1",
     "typescript": "^5.6.3",
     "webpack": "^5.96.1",
