@@ -87,7 +87,7 @@ function createPanelRunner({ deliver, toExtension, log = () => {} }) {
     deadlineMs: CALL_DEADLINE_MS,
     cancelMessage: 'Cancelled from the side panel.',
   });
-  const startAction = (action, params) => actions.start(action, params);
+  const startAction = (action, params, deadlineMs) => actions.start(action, params, deadlineMs);
 
   function publicRun(run) {
     if (!run) return null;
@@ -131,11 +131,16 @@ function createPanelRunner({ deliver, toExtension, log = () => {} }) {
       // A consequential step waits here for the person's decision in the side
       // panel; the extension holds each call up to 20 s while it is pending.
       const until = Date.now() + APPROVAL_WAIT_TOTAL_MS;
+      const waitStarted = Date.now();
+      let waited = false;
       while (env.error?.code === 'USER_CONFIRMATION_REQUIRED' && env.approvalId && Date.now() < until && !controller.signal.aborted) {
+        waited = true;
         update({ status: 'awaiting_approval', summary: `Step ${index + 1}: approve "${env.summary}" in the side panel.` });
         env = await executeStep(startAction, tool, { ...stepArgs, approvalId: env.approvalId }, { allowedOrigins, onStart: (c) => { inFlight = c; } });
       }
       inFlight = null;
+      // Time spent waiting for the person never counts toward the run's limit.
+      if (waited) env = { ...env, evidence: { ...env.evidence, waitedForPersonMs: Date.now() - waitStarted } };
       sessionLog.write(stepLogEntry(wf, tool, stepArgs, env, Date.now() - stepStarted));
       current.steps.push({ index, tool, ok: env.ok, code: env.error?.code ?? null, summary: env.summary });
       current.stepIndex = index + 1;

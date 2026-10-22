@@ -257,6 +257,18 @@ needs no extra step. If a site is slower than that:
 - Pages that rely on their own timers can be held back by Chrome when the tab has been in the background for more
   than five minutes. Bring the tab to the front (§17).
 
+**Slow servers** (anything up to two minutes, ADR-007 *Revision*). Every `timeoutMs` accepts up to 120000.
+
+| You see | It means | Do |
+|---|---|---|
+| `browser_navigate` → `TIMEOUT`, `waitingFor: "server response"` | The server sent nothing back within `timeoutMs` | Retry later, or with a larger `timeoutMs`. The tab may still finish loading: `page_inspect` first |
+| `browser_navigate` → `TIMEOUT`, `waitingFor: "page content"` | The server answered, but the page never became usable | `page_inspect`; retry with a larger `timeoutMs` |
+| `loaded: "dom"` | The page is usable; an image, ad or tracker never finished | Nothing: carry on |
+| `NAVIGATION_FAILED` with `httpStatus` and `retryable: true` (429, 502, 503, 504…) | The server is busy or briefly down | Wait, then navigate again |
+| `NAVIGATION_FAILED` with `retryable: false` (404, 403, 500…) | Wrong URL, no access, or a server bug | Check the URL; do not act on the error page |
+| `pageBusyMs` in a result, or `TIMEOUT` saying the page did not respond | The page blocked its own main thread (a heavy app starting) | Larger `timeoutMs`; if it keeps happening, the tab may be frozen |
+| Your MCP client gives up after about 60 s on a long call | The client has its own request timeout | Progress reporting is planned (docs/AUDIT.md AU-04); meanwhile keep single calls under a minute and split long waits into several `wait_for_state` calls |
+
 ---
 
 ## 18. Workflows

@@ -47,7 +47,7 @@ declare global {
   var __browserzapEngine: { version: number; run: (op: string, args: Record<string, unknown>) => unknown } | undefined;
 }
 
-const ENGINE_VERSION = 3;
+const ENGINE_VERSION = 4;
 
 // ─── Limits ──────────────────────────────────────────────────────────────────
 
@@ -1497,7 +1497,27 @@ function recordStop(): { ok: true; recording: false } {
 
 // ─── Dispatch ────────────────────────────────────────────────────────────────
 
+/**
+ * How this document loaded, from the Navigation Timing API: the HTTP status
+ * of the main document, and when the first byte, DOMContentLoaded and load
+ * arrived (ms from the start of the navigation). Numbers only; no URLs.
+ */
+function loadInfo() {
+  const nav = performance.getEntriesByType('navigation')[0] as (PerformanceNavigationTiming & { responseStatus?: number }) | undefined;
+  const ms = (v: number | undefined) => (typeof v === 'number' && v > 0 ? Math.round(v) : null);
+  return {
+    ok: true,
+    docId: state.docId,
+    readyState: document.readyState,
+    httpStatus: nav?.responseStatus || null,
+    ttfbMs: ms(nav?.responseStart),
+    domContentLoadedMs: ms(nav?.domContentLoadedEventStart),
+    loadMs: ms(nav?.loadEventEnd),
+  };
+}
+
 const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
+  loadInfo,
   recordStart,
   recordStop,
   snapshot,

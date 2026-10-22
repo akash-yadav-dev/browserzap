@@ -24,6 +24,19 @@ M18, M19, M20 open.
 
 ## 2. What changed in 0.3.0
 
+### Audit 2026-10-22: security, bugs, performance, slow servers
+
+31 findings (AU-01…AU-32), tracked one by one in **[AUDIT.md](AUDIT.md)**, with the visual report in
+`reports/browserzap-audit.html`. Fixed so far:
+
+| Phase | What changed |
+|---|---|
+| 1 Cleanup, no behaviour change | One `poll()` for every wait; browser-actions split into modules; one action client for agent and side panel; shared limits with a contract test; one bridge probe |
+| 2 Slow-server reliability | Waits up to 120 s; per-call deadlines; navigation bounded and usable at DOMContentLoaded; HTTP 4xx/5xx reported with `httpStatus`; busy pages retried; approval time excluded from the run limit; cancel during reconnect honoured. New `slow-server.e2e.mjs` (6 tests that all failed before) |
+
+Open: phase 3 (why-slow diagnostics, MCP progress, safe retries) and phase 4 (screenshots kept on the device with retention,
+self-replacing stale bridge, smaller fixes). See AUDIT.md.
+
 ### Features
 
 - **Saved workflows (free core):** `workflow_record`, `workflow_save`, `workflow_list`, `workflow_get`,

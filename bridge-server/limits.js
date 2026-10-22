@@ -11,20 +11,69 @@
 
 const LIMITS = Object.freeze({
   /** Longest wait any one call may ask for (timeoutMs). */
-  MAX_WAIT_MS: 20000,
+  MAX_WAIT_MS: 120000,
   /** click / fill / select: how long to wait for the target when no timeoutMs is given. */
   DEFAULT_TARGET_WAIT_MS: 5000,
   /** expect / wait_for_state when no timeoutMs is given. */
   DEFAULT_EXPECT_TIMEOUT_MS: 5000,
   /** browser_navigate when no timeoutMs is given. */
   NAVIGATION_TIMEOUT_MS: 15000,
+  /** How long the extension holds a call while its approval is pending; the agent then repeats it. */
+  APPROVAL_HOLD_MS: 20000,
+  /** A click or key press without `expect` watches this long for the page to react. */
+  DEFAULT_SETTLE_MS: 1500,
 });
 
-/** Hard ceiling for one call to the extension; a lost reply can never hang the caller. */
+/**
+ * The least time any call to the extension gets before the caller gives up.
+ * Calls that ask for long waits get more: see callDeadlineMs.
+ */
 const CALL_DEADLINE_MS = 45_000;
+/** Room for engine calls, input and messaging on top of a call's own waits. */
+const DEADLINE_MARGIN_MS = 15_000;
 /** browser_status: the extension either answers at once or is not there. */
 const STATUS_DEADLINE_MS = 4_000;
-/** One workflow run. */
-const RUN_DEADLINE_MS = 120_000;
+/**
+ * One workflow run, counting active time only: time spent waiting for a
+ * person (an approval in the side panel) does not count (audit AU-05).
+ */
+const RUN_DEADLINE_MS = 600_000;
 
-module.exports = { LIMITS, CALL_DEADLINE_MS, STATUS_DEADLINE_MS, RUN_DEADLINE_MS };
+/**
+ * How long the caller waits for the extension to answer one call: the sum of
+ * every wait the call can do, plus a margin, and never less than
+ * CALL_DEADLINE_MS. The extension bounds each wait itself, so it answers
+ * before this; the deadline only catches a reply that was lost (audit AU-03).
+ */
+function callDeadlineMs(tool, args = {}) {
+  const asked = Number.isFinite(args?.timeoutMs) && args.timeoutMs > 0 ? Math.min(args.timeoutMs, LIMITS.MAX_WAIT_MS) : null;
+  let waits;
+  switch (tool) {
+    case 'browser_navigate':
+      waits = asked ?? LIMITS.NAVIGATION_TIMEOUT_MS;
+      break;
+    case 'element_click':
+      // find the target, maybe hold for an approval, then watch the result
+      waits = (asked ?? LIMITS.DEFAULT_TARGET_WAIT_MS) + LIMITS.APPROVAL_HOLD_MS
+        + (asked ?? (args?.expect ? LIMITS.DEFAULT_EXPECT_TIMEOUT_MS : LIMITS.DEFAULT_SETTLE_MS));
+      break;
+    case 'browser_press_key':
+      waits = LIMITS.APPROVAL_HOLD_MS + LIMITS.DEFAULT_SETTLE_MS;
+      break;
+    case 'field_fill':
+    case 'select_option':
+      waits = asked ?? LIMITS.DEFAULT_TARGET_WAIT_MS;
+      break;
+    case 'wait_for_state':
+      waits = asked ?? LIMITS.DEFAULT_EXPECT_TIMEOUT_MS;
+      break;
+    case 'task_resume':
+      waits = Number.isFinite(args?.waitMs) ? args.waitMs : 20_000;
+      break;
+    default:
+      waits = 0;
+  }
+  return Math.max(CALL_DEADLINE_MS, waits + DEADLINE_MARGIN_MS);
+}
+
+module.exports = { LIMITS, CALL_DEADLINE_MS, STATUS_DEADLINE_MS, RUN_DEADLINE_MS, callDeadlineMs };

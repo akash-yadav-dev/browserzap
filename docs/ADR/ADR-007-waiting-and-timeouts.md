@@ -1,6 +1,6 @@
 # ADR-007 — Waiting for slow pages: bounded polling, not fixed sleeps
 
-**Status:** Accepted — implemented in 0.3.0
+**Status:** Accepted — implemented in 0.3.0; revised by audit phase 2 (see *Revision: slow servers* below)
 **Date:** 2026-10-22
 
 ---
@@ -71,7 +71,26 @@ agent can repeat the observation with a longer `timeoutMs` or use `wait_for_stat
   a minute; no bound in BrowserZap can make that page faster. Network-driven rendering is not throttled. For such sites,
   bring the tab to the front (TROUBLESHOOTING.md §17).
 
+## Revision: slow servers (audit phase 2, 2026-10-22)
+
+The first version was tested only against pages that delay themselves with timers on a fast local server. The audit
+(docs/AUDIT.md) traced what a slow *server* does and found that a page taking a minute could not work at all. Changes:
+
+| Finding | Before | Now |
+|---|---|---|
+| AU-01 | Every `timeoutMs` capped at 20 s | Capped at **120 s**. Defaults are unchanged, so a fast page is just as fast |
+| AU-03 | Every call cut off after 45 s, however long it was allowed to wait; a slow click could be reported as `TIMEOUT` after it happened | Each call's deadline is the sum of its own waits + 15 s (`callDeadlineMs`) |
+| AU-02 | Navigation waited for the full `load` event; one hanging image or tracker failed it after 15 s. And the navigation request itself was unbounded: a server that never answered held the call until the 45 s cut-off, ignoring `timeoutMs` | The request is bounded by `timeoutMs` (`TIMEOUT`, `waitingFor: "server response"`). The page counts as loaded at DOMContentLoaded + 1.5 s (`loaded: "dom"`) when `load` never comes |
+| AU-07 | A 4xx/5xx error page was a successful navigation | `NAVIGATION_FAILED` with `httpStatus` and `retryable` |
+| AU-06 | A page whose main thread was blocked >10 s failed with `TIMEOUT` at once | Retried within the target wait; `pageBusyMs` reports how long it did not respond |
+| AU-05 | A workflow run's 120 s limit counted time spent waiting for a person's approval | 10 minutes of **active** time |
+
+Still open (phase 3): progress notifications so MCP clients with a 60 s request timeout keep waiting (AU-04), a
+`likelyCause` for every slow or failed step (AU-12), safe retries in workflows (AU-08), and a click without `expect`
+using its `timeoutMs` both for the target and for watching the effect (AU-32).
+
 ## Tests
 
-`tests/e2e/slow.e2e.mjs` (late form, disabled button, overlay, late options, slow effect, a target that never comes,
+`tests/e2e/slow-server.e2e.mjs` (3 s first byte, a server slower than `timeoutMs`, a request that never finishes,
+HTTP 503 and 404, data from a 50 s API, a main thread blocked for 12 s), `tests/e2e/slow.e2e.mjs` (late form, disabled button, overlay, late options, slow effect, a target that never comes,
 ambiguity not waited on), `tests/workflows.test.mjs` (recorded timeouts).

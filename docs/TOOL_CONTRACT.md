@@ -11,11 +11,11 @@ pin this document down.
 |---|---|---|
 | `browser_status` | Bridge + extension health, session tab support | No URL unless `includeTab: true` |
 | `page_inspect` | Bounded semantic snapshot: interactive elements (role, accessible name, state, `context` = nearest section / form / fieldset / dialog / table row / card, `ref`), headings, visible text. `within` lists one part of the page only (its controls and headings) | Never returns field values (only `filled`); ≤ 400 elements, ≤ 96 KiB of elements, ≤ 20 000 chars of text; labelled untrusted; flags verification pages; while a modal dialog is open, lists only its controls (`snapshot.modal`) |
-| `browser_navigate` | Go to an http(s) URL and wait until it settles | Blocks other schemes and `user:pass@`; reports redirects and cross-origin hops; re-checks the origin allowlist after redirects |
+| `browser_navigate` | Go to an http(s) URL and wait until it is usable | Blocks other schemes and `user:pass@`; reports redirects and cross-origin hops; re-checks the origin allowlist after redirects; an HTTP 4xx/5xx page is `NAVIGATION_FAILED` with `httpStatus` |
 | `element_click` | Click exactly one element, observe what changed | Refuses ambiguous / hidden / disabled / covered targets; consequential clicks need side-panel approval; optional `expect` postcondition |
 | `field_fill` | Replace a text field's content, or set a checkbox/radio | Refuses sensitive fields; value never logged or echoed; verified locally |
 | `select_option` | Pick a `<select>` option by exact label or value | Ambiguous option labels are refused; selection verified |
-| `wait_for_state` | Wait for URL / text / element appear / disappear | Bounded (≤ 20 s), cancellable, no fixed sleeps |
+| `wait_for_state` | Wait for URL / text / element appear / disappear | Bounded (≤ 120 s), cancellable, no fixed sleeps |
 | `screenshot_capture` | JPEG of the viewport or one element | On demand only; brings the session tab to the front (Chrome does not render hidden tabs) |
 | `browser_press_key` | One allowlisted key | Enter inside a form is treated as submitting it (same approval rule); Enter on a focused button or link is gated on that control. Evidence: `input` (`trusted`/`dom`), and on the in-page path `defaultAction` (`submit`, `activate`, `focus`, `scroll`, `closeDialog`, `delete`, `none`) |
 | `browser_scroll` | Bounded scroll of the page or an element | ≤ 5000 px |
@@ -148,11 +148,20 @@ Every wait is a poll with a bound; nothing is a fixed sleep. A ready page costs 
 
 | What | Default | Set with | Polls every | Notes |
 |---|---|---|---|---|
-| Target of `element_click` / `field_fill` / `select_option` exists and is usable (rendered, enabled, not covered, option present) | **5000 ms** | `timeoutMs` (100–20000) | 50 → 250 ms | Only `TARGET_NOT_FOUND` / `TARGET_NOT_INTERACTABLE` are waited on; ambiguity, stale refs, policy and sensitive fields answer at once. Evidence: `waitedForTargetMs`; failures say `(waited N ms)` |
+| Target of `element_click` / `field_fill` / `select_option` exists and is usable (rendered, enabled, not covered, option present) | **5000 ms** | `timeoutMs` (100–120000) | 50 → 250 ms | Only `TARGET_NOT_FOUND` / `TARGET_NOT_INTERACTABLE` are waited on; ambiguity, stale refs, policy and sensitive fields answer at once. A page too busy to answer (main thread blocked) is retried within the wait. Evidence: `waitedForTargetMs`, `pageBusyMs`; failures say `(waited N ms)` |
 | A click's effect, no `expect` | 1500 ms | `timeoutMs` | 40 ms | Ends once the page changed and was quiet for 150 ms; otherwise `noObservableChange` |
 | Click `expect` | 5000 ms | `timeoutMs` | 40 ms | `POSTCONDITION_NOT_MET` when it does not hold |
-| `wait_for_state` | as given | `timeoutMs` (≤ 20000) | 40 ms | |
-| `browser_navigate` | 15000 ms | `timeoutMs` | 25 ms | Loaded = `complete` for 60 ms |
+| `wait_for_state` | as given | `timeoutMs` (≤ 120000) | 40 ms | |
+| `browser_navigate` | 15000 ms | `timeoutMs` (≤ 120000), covering both the server's answer and the load | 25 ms | `loaded: "full"` once `complete` for 60 ms; `loaded: "dom"` once the DOM has been ready for 1.5 s while something (an image, a tracker) never finishes. A server that does not answer in time: `TIMEOUT`, `waitingFor: "server response"` |
+
+**How long the caller waits.** The MCP server and the side-panel runner wait for each call as long as every wait in it
+can take, plus 15 s, and never less than 45 s (`bridge-server/limits.js` `callDeadlineMs`). For example, a click with
+`timeoutMs: 70000` may wait 70 s for its target, 20 s on an approval and 70 s for its effect. A workflow run may use
+10 minutes of active time; time spent waiting for a person's approval does not count.
+
+**Navigation evidence.** `loaded`, `elapsedMs`, and from the page's Navigation Timing: `httpStatus`, `ttfbMs`
+(first byte), `domContentLoadedMs`, `loadMs` (ms from the start of the navigation). An error status adds
+`retryable`: true for 408, 425, 429, 502, 503 and 504 (wait and try again), false otherwise.
 
 ## 4b. MCP metadata
 

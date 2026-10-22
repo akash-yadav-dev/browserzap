@@ -303,7 +303,7 @@ async function callTool(requestId, toolName, args) {
  * the server's allowlist.
  */
 async function executeTool(toolName, args, { allowedOrigins = ALLOWED_ORIGINS, onStart } = {}) {
-  const env = await executeStep((action, params) => startAction(action, params, CALL_DEADLINE_MS), toolName, args, { allowedOrigins, onStart });
+  const env = await executeStep(startAction, toolName, args, { allowedOrigins, onStart });
   const extra = [];
   if (typeof env.screenshot === 'string') {
     const format = env.format || 'jpeg';

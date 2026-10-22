@@ -364,6 +364,8 @@ function substitute(value, values) {
  *
  *   execute(tool, args, { allowedOrigins }) → envelope   (the live tool path)
  *
+ * The deadline counts active time: a step that waited for a person reports it
+ * as evidence.waitedForPersonMs, and that time is not counted (audit AU-05).
  * Returns { ok, state, summary, nextAction, error, evidence: { steps, ... } }.
  * Never throws for a failed step; throws WorkflowError only for bad input
  * before anything ran.
@@ -383,12 +385,14 @@ async function run(wf, {
   }
 
   const started = now();
+  let personMs = 0;
+  const activeMs = () => now() - started - personMs;
   const steps = [];
   const base = { workflow: wf.name, version: wf.version, startAt, totalSteps: wf.steps.length, origins };
 
   for (let i = startAt; i < wf.steps.length; i++) {
     if (signal?.aborted) return stopped('CANCELLED', `Cancelled before step ${i + 1}.`, i, null);
-    if (now() - started > deadlineMs) {
+    if (activeMs() > deadlineMs) {
       return stopped('TIMEOUT', `The run reached its ${Math.round(deadlineMs / 1000)} s limit before step ${i + 1}.`, i,
         `Call workflow_run again with startAt: ${i} (and the same params) to continue.`);
     }
@@ -399,6 +403,7 @@ async function run(wf, {
     }
     const stepStarted = now();
     const env = await execute(step.tool, args, { allowedOrigins: origins, signal });
+    personMs += Number(env.evidence?.waitedForPersonMs) || 0;
     const record = {
       index: i,
       tool: step.tool,

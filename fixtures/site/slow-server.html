@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slow server — BrowserZap fixtures</title>
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+
+<p class="purpose">Slow-server fixture (audit AU-31). Delays come from the <em>server</em>, not page timers.
+Serve it through <code>/__slow/&lt;ms&gt;/slow-server.html</code> for a slow first byte. Query options:
+<code>?api=&lt;ms&gt;</code> loads the order list from an API that answers after that long, then shows "Open order";
+<code>?hang=1</code> adds an image whose request never finishes, so the page's <code>load</code> event never fires.
+Every action is appended to <code>window.__events</code>.</p>
+
+<p class="backlink"><a href="/index.html">Fixtures index</a></p>
+<h1>Slow server</h1>
+
+<section aria-labelledby="orders-h">
+  <h2 id="orders-h">Orders</h2>
+  <div id="orders" role="status">No orders requested.</div>
+</section>
+
+<button type="button" id="ready">Ready button</button>
+
+<script>
+  window.__events = [];
+  var params = new URLSearchParams(location.search);
+  document.getElementById('ready').addEventListener('click', function () { window.__events.push('ready'); });
+  if (params.get('hang') === '1') {
+    var img = document.createElement('img');
+    img.alt = '';
+    img.src = '/__hang/pixel.png';
+    document.body.appendChild(img);
+  }
+  var api = Number(params.get('api'));
+  if (api > 0) {
+    document.getElementById('orders').textContent = 'Loading orders…';
+    fetch('/__slow/' + api + '/api-orders.json').then(function (r) { return r.json(); }).then(function (data) {
+      var slot = document.getElementById('orders');
+      slot.textContent = data.orders.length + ' orders loaded.';
+      var open = document.createElement('button');
+      open.type = 'button';
+      open.textContent = 'Open order';
+      open.addEventListener('click', function () { window.__events.push('open-order'); });
+      slot.after(open);
+    });
+  }
+</script>
+</body>
+</html>

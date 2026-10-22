@@ -174,9 +174,9 @@ export function startMcp({ home, port, env = {}, nodeArgs = [] }) {
     });
   }
 
-  async function call(name, args = {}) {
+  async function call(name, args = {}, { timeoutMs = 60000 } = {}) {
     const started = Date.now();
-    const response = await request('tools/call', { name, arguments: args });
+    const response = await request('tools/call', { name, arguments: args }, timeoutMs);
     if (response.error) throw new Error(`${name}: ${response.error.message}`);
     const content = response.result.content;
     const envelope = JSON.parse(content.at(-1).text);

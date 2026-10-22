@@ -33,8 +33,8 @@ function classifyScriptingError(err: unknown): never {
   throw new ActionFailure('INTERNAL', message);
 }
 
-export function engine<T>(tabId: number, op: string, args: Record<string, unknown> = {}): Promise<T> {
-  return withTimeout(engineCall<T>(tabId, op, args), ENGINE_CALL_TIMEOUT_MS, () => new ActionFailure(
+export function engine<T>(tabId: number, op: string, args: Record<string, unknown> = {}, timeoutMs = ENGINE_CALL_TIMEOUT_MS): Promise<T> {
+  return withTimeout(engineCall<T>(tabId, op, args), timeoutMs, () => new ActionFailure(
     'TIMEOUT',
     'The page did not respond in time. It may be busy, frozen, or still loading.',
     { nextAction: 'Try page_inspect again; if it keeps failing, ask the user to check the tab.' },
@@ -95,34 +95,56 @@ const WAITABLE_CODES = new Set<string>(['TARGET_NOT_FOUND', 'TARGET_NOT_INTERACT
  * a spinner still covering it. Polls at 50 ms, backing off to 250 ms, and
  * returns the moment the target is ready, or the last failure when `waitMs`
  * runs out. A failing call changes nothing on the page, so retrying it is safe.
+ *
+ * A page whose main thread is blocked (a heavy app booting) cannot answer the
+ * engine at all; within the wait that is retried too, and the time it was
+ * unresponsive is reported as `busyMs` (audit AU-06).
  */
 export async function untilTargetReady<T extends { ok: boolean }>(
   ctx: ActionContext,
   op: string,
   args: Record<string, unknown>,
   waitMs: number,
-): Promise<{ result: T | EngineFailure; waitedMs: number }> {
+): Promise<{ result: T | EngineFailure; waitedMs: number; busyMs: number }> {
   const deadline = Date.now() + waitMs;
+  let busyMs = 0;
+  let busyError: unknown = null;
   const outcome = await poll<T | EngineFailure>(
     { budgetMs: waitMs, intervalMs: TARGET_POLL_START_MS, maxIntervalMs: TARGET_POLL_MAX_MS, signal: ctx.signal },
     async () => {
       let result: T | EngineFailure;
+      const callStarted = Date.now();
+      // While waiting, one unanswered call must not outlast the wait itself.
+      const callMs = waitMs > 0 ? Math.max(1000, Math.min(ENGINE_CALL_TIMEOUT_MS, deadline - callStarted)) : ENGINE_CALL_TIMEOUT_MS;
       try {
-        result = await engine<T | EngineFailure>(ctx.tabId, op, args);
+        result = await engine<T | EngineFailure>(ctx.tabId, op, args, callMs);
       } catch (err) {
-        if (!(err instanceof Navigating) || Date.now() > deadline) throw err;
+        const busy = err instanceof ActionFailure && err.code === 'TIMEOUT';
+        if (busy) {
+          busyMs += Date.now() - callStarted;
+          busyError = err;
+        }
+        if (!(err instanceof Navigating || busy) || Date.now() > deadline) throw err;
         return { done: false, retryInMs: POLL_MS };
       }
       return { done: !isWaitable(result), value: result };
     },
   );
   const result = outcome.value;
-  if (result === undefined) throw new Navigating('the page kept navigating');
+  if (result === undefined) {
+    if (busyError) {
+      throw new ActionFailure('TIMEOUT', `The page did not respond for ${busyMs} ms of the ${waitMs} ms wait: it is busy or frozen.`, {
+        evidence: { pageBusyMs: busyMs },
+        nextAction: 'The page is overloaded. Wait and try again with a larger timeoutMs, or ask the user to check the tab.',
+      });
+    }
+    throw new Navigating('the page kept navigating');
+  }
   if (!outcome.done && outcome.elapsedMs > 0) {
     const failure = result as EngineFailure;
     failure.message = `${failure.message} (waited ${outcome.elapsedMs} ms)`;
   }
-  return { result, waitedMs: outcome.elapsedMs };
+  return { result, waitedMs: outcome.elapsedMs, busyMs };
 }
 
 function isWaitable(result: { ok: boolean }): boolean {

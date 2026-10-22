@@ -1,0 +1,106 @@
+/**
+ * Slow servers in real Chromium (audit AU-31; fixtures/site/slow-server.html, busy.html).
+ *
+ *   npm run build && npm run test:e2e
+ *
+ * The delays come from the fixture server (a slow first byte, an API that
+ * answers after 50 s, a request that never finishes, an error status) or from
+ * a page that blocks its own main thread. Before audit phase 2, each of these
+ * failed: waits were capped at 20 s, every call at 45 s, navigation waited for
+ * every subresource, error pages counted as success and a busy page failed
+ * like a frozen one.
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { startStack, startMcp, until } from './harness.mjs';
+
+let stack;
+let mcp;
+let base;
+let skipReason = null;
+
+test.before(async () => {
+  stack = await startStack();
+  if (stack.skip) {
+    skipReason = stack.skip;
+    return;
+  }
+  base = stack.fixtures.base;
+  mcp = startMcp({ home: stack.home, port: stack.bridgePort });
+  await until(() => mcp.stderr().includes('session_registered'), { what: 'MCP session' });
+});
+
+test.after(async () => {
+  if (mcp) await mcp.stop();
+  if (stack && !stack.skip) await stack.stop();
+});
+
+function e2e(name, fn) {
+  test(name, async (t) => {
+    if (skipReason) {
+      t.skip(skipReason);
+      return;
+    }
+    await fn(t);
+  });
+}
+
+const call = (tool, args) => mcp.call(tool, args);
+
+e2e('a server that answers after 3 s: navigation succeeds and reports the wait for the first byte', async () => {
+  const r = await call('browser_navigate', { url: `${base}/__slow/3000/slow-server.html` });
+  assert.equal(r.ok, true, r.summary);
+  assert.equal(r.evidence.loaded, 'full');
+  assert.equal(r.evidence.httpStatus, 200);
+  assert.ok(r.evidence.ttfbMs >= 2500, `ttfbMs ${r.evidence.ttfbMs}`);
+});
+
+e2e('a server slower than timeoutMs: a clear TIMEOUT at the budget, never a hang', async () => {
+  const started = Date.now();
+  const r = await call('browser_navigate', { url: `${base}/__slow/60000/slow-server.html`, timeoutMs: 3000 });
+  const took = Date.now() - started;
+  assert.equal(r.ok, false);
+  assert.equal(r.error.code, 'TIMEOUT');
+  assert.match(r.summary, /did not answer|did not finish loading/);
+  assert.ok(took < 10_000, `returned after ${took} ms`);
+});
+
+e2e('a request that never finishes does not fail navigation: the page is usable at DOMContentLoaded', async () => {
+  const r = await call('browser_navigate', { url: `${base}/slow-server.html?hang=1` });
+  assert.equal(r.ok, true, r.summary);
+  assert.equal(r.evidence.loaded, 'dom', 'load never fired, the DOM was ready');
+  const click = await call('element_click', { target: { name: 'Ready button' } });
+  assert.equal(click.ok, true, click.summary);
+});
+
+e2e('HTTP error pages are NAVIGATION_FAILED with the status, not a successful navigation', async () => {
+  const unavailable = await call('browser_navigate', { url: `${base}/__status/503` });
+  assert.equal(unavailable.ok, false);
+  assert.equal(unavailable.error.code, 'NAVIGATION_FAILED');
+  assert.equal(unavailable.evidence.httpStatus, 503);
+  assert.equal(unavailable.evidence.retryable, true);
+  const missing = await call('browser_navigate', { url: `${base}/__status/404` });
+  assert.equal(missing.error.code, 'NAVIGATION_FAILED');
+  assert.equal(missing.evidence.httpStatus, 404);
+  assert.equal(missing.evidence.retryable, false);
+});
+
+e2e('data from an API that takes 50 s is waited for when the call allows it (old caps: 20 s wait, 45 s call)', async () => {
+  const nav = await call('browser_navigate', { url: `${base}/slow-server.html?api=50000` });
+  assert.equal(nav.ok, true, nav.summary);
+  // This test client waits up to 150 s. Real MCP clients often give up at 60 s unless the server
+  // reports progress (audit AU-04, phase 3).
+  const r = await mcp.call('element_click', { target: { name: 'Open order' }, timeoutMs: 70_000 }, { timeoutMs: 150_000 });
+  assert.equal(r.ok, true, r.summary);
+  assert.ok(r.evidence.waitedForTargetMs >= 45_000, `waited ${r.evidence.waitedForTargetMs} ms`);
+  assert.deepEqual(JSON.parse(await stack.pageEval('slow-server.html', 'JSON.stringify(window.__events)')), ['open-order']);
+});
+
+e2e('a page whose main thread is blocked for 12 s is waited on, not failed as frozen', async () => {
+  const nav = await call('browser_navigate', { url: `${base}/busy.html?freeze=12000` });
+  assert.equal(nav.ok, true, nav.summary);
+  const r = await call('field_fill', { target: { label: 'Late name' }, value: 'Patient Pat', timeoutMs: 30_000 });
+  assert.equal(r.ok, true, r.summary);
+  assert.equal(await stack.pageEval('busy.html', `document.getElementById('late').value`), 'Patient Pat');
+});
