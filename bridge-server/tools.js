@@ -1,5 +1,7 @@
 'use strict';
 
+const { LIMITS } = require('./limits');
+
 /**
  * BrowserZap MCP tool contract (docs/TOOL_CONTRACT.md).
  *
@@ -44,12 +46,12 @@ const EXPECT = {
   },
 };
 
-const TIMEOUT = { type: 'integer', minimum: 100, maximum: 20000, description: 'Milliseconds (max 20000).' };
+const TIMEOUT = { type: 'integer', minimum: 100, maximum: LIMITS.MAX_WAIT_MS, description: `Milliseconds (max ${LIMITS.MAX_WAIT_MS}).` };
 
 /** For click / fill / select: the target is polled for until it exists and is usable (default 5000 ms). */
 const ACTION_TIMEOUT = {
   ...TIMEOUT,
-  description: 'Max ms to wait for the target to appear and become usable (default 5000), and for a click with no ' +
+  description: `Max ms to wait for the target to appear and become usable (default ${LIMITS.DEFAULT_TARGET_WAIT_MS}), and for a click with no ` +
     '`expect` to change the page (default 1500). Polled: returns as soon as ready. Raise it for slow sites.',
 };
 

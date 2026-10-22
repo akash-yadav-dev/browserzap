@@ -26,14 +26,13 @@ const path = require('path');
 const { configDir } = require('./secret');
 const { currentPlan } = require('./entitlements');
 const workflows = require('./workflows');
-const { MCP_TOOLS, validateArguments } = require('./tools');
-const { errorEnvelope, executeStep } = require('./executor');
-const { createWorkflowService } = require('./workflow-service');
-const { createSessionLog, describeArgs, describeResult } = require('./session-log');
+const { executeStep, createActionClient } = require('./executor');
+const { CALL_DEADLINE_MS } = require('./limits');
+const { createWorkflowService, checkStep, stepLogEntry } = require('./workflow-service');
+const { createSessionLog, describeResult } = require('./session-log');
 
 const PANEL_SESSION = 'panel';
 const PANEL_SESSION_NAME = 'BrowserZap workflows';
-const STEP_DEADLINE_MS = 45_000;
 const APPROVAL_WAIT_TOTAL_MS = 5 * 60_000;
 const OPEN = 1; // WebSocket.OPEN, for the bridge's routing checks
 
@@ -66,54 +65,29 @@ function writeLastRuns(runs) {
 function createPanelRunner({ deliver, toExtension, log = () => {} }) {
   const service = createWorkflowService({ log });
   const sessionLog = createSessionLog({ session: PANEL_SESSION, client: () => 'side panel' });
-  const pending = new Map();
-  let nextId = 0;
   let current = null;
 
   /** Stands in for an agent's WebSocket: the bridge routes the panel session's results here. */
   const socket = {
     readyState: OPEN,
     send(data) {
-      let msg;
       try {
-        msg = JSON.parse(String(data));
-      } catch {
-        return;
-      }
-      if (msg?.type !== 'result' || !pending.has(msg.id)) return;
-      const { resolve, timer } = pending.get(msg.id);
-      clearTimeout(timer);
-      pending.delete(msg.id);
-      resolve(msg);
+        actions.deliver(JSON.parse(String(data)));
+      } catch { /* not a result for us */ }
     },
   };
 
-  function startAction(action, params) {
-    const id = `${PANEL_SESSION}-${++nextId}`;
-    let cancel = () => {};
-    const promise = new Promise((resolve, reject) => {
-      const fail = (code, message) => reject(Object.assign(new Error(message), { code }));
-      const timer = setTimeout(() => {
-        if (!pending.delete(id)) return;
-        toExtension({ type: 'cancel', id, session: PANEL_SESSION });
-        fail('TIMEOUT', `No result from the browser within ${STEP_DEADLINE_MS / 1000} s.`);
-      }, STEP_DEADLINE_MS);
-      pending.set(id, { resolve, timer });
-      cancel = () => {
-        if (!pending.delete(id)) return;
-        clearTimeout(timer);
-        toExtension({ type: 'cancel', id, session: PANEL_SESSION });
-        fail('CANCELLED', 'Cancelled from the side panel.');
-      };
-      const sent = deliver({ type: 'action', action, id, session: PANEL_SESSION, params }, socket);
-      if (!sent) {
-        pending.delete(id);
-        clearTimeout(timer);
-        fail('BRIDGE_DISCONNECTED', 'The BrowserZap extension is not connected to the bridge.');
-      }
-    });
-    return { id, promise, cancel: () => cancel() };
-  }
+  const actions = createActionClient({
+    session: PANEL_SESSION,
+    send: (msg) => {
+      if (msg.type === 'action') return deliver(msg, socket);
+      toExtension(msg);
+      return true;
+    },
+    deadlineMs: CALL_DEADLINE_MS,
+    cancelMessage: 'Cancelled from the side panel.',
+  });
+  const startAction = (action, params) => actions.start(action, params);
 
   function publicRun(run) {
     if (!run) return null;
@@ -152,10 +126,8 @@ function createPanelRunner({ deliver, toExtension, log = () => {} }) {
       const index = current.stepIndex;
       const stepStarted = Date.now();
       update({ status: 'running', summary: `Step ${index + 1} of ${wf.steps.length}: ${tool}` });
-      const problem = validateArguments(MCP_TOOLS.find((t) => t.name === tool), stepArgs);
-      let env = problem
-        ? errorEnvelope(`${PANEL_SESSION}-v`, 'INVALID_ARGUMENT', `${problem} (after filling in parameters)`)
-        : await executeStep(startAction, tool, stepArgs, { allowedOrigins, onStart: (c) => { inFlight = c; } });
+      let env = checkStep(`${PANEL_SESSION}-v`, tool, stepArgs)
+        ?? await executeStep(startAction, tool, stepArgs, { allowedOrigins, onStart: (c) => { inFlight = c; } });
       // A consequential step waits here for the person's decision in the side
       // panel; the extension holds each call up to 20 s while it is pending.
       const until = Date.now() + APPROVAL_WAIT_TOTAL_MS;
@@ -164,7 +136,7 @@ function createPanelRunner({ deliver, toExtension, log = () => {} }) {
         env = await executeStep(startAction, tool, { ...stepArgs, approvalId: env.approvalId }, { allowedOrigins, onStart: (c) => { inFlight = c; } });
       }
       inFlight = null;
-      sessionLog.write({ kind: 'workflow_step', workflow: wf.name, tool, traceId: env.traceId, args: describeArgs(stepArgs), ...describeResult(env), ms: Date.now() - stepStarted });
+      sessionLog.write(stepLogEntry(wf, tool, stepArgs, env, Date.now() - stepStarted));
       current.steps.push({ index, tool, ok: env.ok, code: env.error?.code ?? null, summary: env.summary });
       current.stepIndex = index + 1;
       return env;
@@ -253,8 +225,7 @@ function createPanelRunner({ deliver, toExtension, log = () => {} }) {
 
   function close() {
     current?.controller?.abort();
-    for (const { timer } of pending.values()) clearTimeout(timer);
-    pending.clear();
+    actions.failAll('CANCELLED', 'The bridge is shutting down.');
   }
 
   return { session: PANEL_SESSION, sessionName: PANEL_SESSION_NAME, socket, handle, close };

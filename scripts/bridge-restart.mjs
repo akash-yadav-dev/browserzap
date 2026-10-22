@@ -22,33 +22,23 @@ const require = createRequire(import.meta.url);
 const { WebSocket } = require('ws');
 const { readSecret } = require('../bridge-server/secret.js');
 const { createBridgeServer, DEFAULT_PORT, PROTOCOL_VERSION } = require('../bridge-server/server.js');
+const { isListening, helloProbe } = require('../bridge-server/probe.js');
 
 const port = Number(process.env.BROWSERZAP_BRIDGE_PORT || DEFAULT_PORT);
 const force = process.argv.includes('--force');
 const say = (t) => process.stdout.write(`[bridge:restart] ${t}\n`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function listening() {
-  return new Promise((resolve) => {
-    const s = net.connect(port, '127.0.0.1');
-    s.once('connect', () => { s.destroy(); resolve(true); });
-    s.once('error', () => resolve(false));
-  });
-}
+const listening = () => isListening(port);
 
 /** 'current' | 'other:<reason>' | 'unknown' — what the listener says to a current-protocol hello. */
-function probe() {
-  return new Promise((resolve) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}`);
-    const done = (v) => { try { ws.terminate(); } catch { /* closed */ } resolve(v); };
-    const timer = setTimeout(() => done('unknown'), 3000);
-    ws.on('open', () => ws.send(JSON.stringify({ type: 'hello', role: 'agent', token: readSecret() ?? '', protocolVersion: PROTOCOL_VERSION, session: 'bridge-restart-probe', name: 'bridge:restart' })));
-    ws.on('message', (d) => {
-      try { if (JSON.parse(String(d)).type === 'session_started') { clearTimeout(timer); done('current'); } } catch { /* ignore */ }
-    });
-    ws.on('close', (code, reason) => { clearTimeout(timer); done(code === 4005 ? `other:${String(reason)}` : 'unknown'); });
-    ws.on('error', () => { clearTimeout(timer); done('unknown'); });
-  });
+async function probe() {
+  const result = await helloProbe({ port, token: readSecret(), session: 'bridge-restart-probe', name: 'bridge:restart' });
+  if (result.ok) {
+    result.ws.close();
+    return 'current';
+  }
+  return result.code === 4005 ? `other:${result.reason}` : 'unknown';
 }
 
 /** PIDs of node processes listening on the port. */

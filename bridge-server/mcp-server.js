@@ -27,15 +27,16 @@ const readline = require('readline');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const net = require('net');
 const crypto = require('crypto');
 
 const { getOrCreateSecret } = require('./secret');
-const { BIND_HOST, DEFAULT_PORT, PROTOCOL_VERSION } = require('./server');
+const { BIND_HOST, DEFAULT_PORT, PROTOCOL_VERSION, sanitizeSessionName } = require('./server');
+const { isListening } = require('./probe');
+const { CALL_DEADLINE_MS, STATUS_DEADLINE_MS } = require('./limits');
 const { MCP_TOOLS, LOCAL_TOOLS, validateArguments } = require('./tools');
 const { currentPlan, hasFeature } = require('./entitlements');
-const { envelope, errorEnvelope, executeStep } = require('./executor');
-const { createWorkflowService } = require('./workflow-service');
+const { envelope, errorEnvelope, executeStep, createActionClient } = require('./executor');
+const { createWorkflowService, checkStep, stepLogEntry } = require('./workflow-service');
 const { createSessionLog, describeArgs, describeResult } = require('./session-log');
 const workflows = require('./workflows');
 
@@ -52,11 +53,6 @@ const sessionLog = createSessionLog({ session: SESSION_ID, client: () => session
 // Optional self-restriction: only act on these origins (comma-separated).
 // Enforced by the extension for every page action and after every navigation.
 const ALLOWED_ORIGINS = parseAllowedOrigins(process.env.BROWSERZAP_ALLOWED_ORIGINS);
-
-// Hard ceiling for one tool call. The extension bounds its own waits well below
-// this; the ceiling exists so a lost reply can never hang the client.
-const CALL_DEADLINE_MS = 45_000;
-const STATUS_DEADLINE_MS = 4_000;
 
 function parseAllowedOrigins(raw) {
   if (!raw) return null;
@@ -102,8 +98,7 @@ let ws = null;
 let sessionStarted = false;
 let lastCloseCode = null;
 let lastCloseReason = '';
-let actionId = 0;
-const pendingActions = new Map();
+let traceSeq = 0;
 const sessionWaiters = [];
 
 // Read once at startup. The bridge reads the same file, so both sides agree
@@ -150,11 +145,7 @@ function connectToBridge() {
       sessionWaiters.splice(0).forEach((wake) => wake());
       return;
     }
-    if (msg.type === 'result' && pendingActions.has(msg.id)) {
-      const { resolve } = pendingActions.get(msg.id);
-      pendingActions.delete(msg.id);
-      resolve(msg);
-    }
+    actions.deliver(msg);
   });
 
   ws.on('close', (code, reason) => {
@@ -163,10 +154,7 @@ function connectToBridge() {
     lastCloseReason = reason ? reason.toString() : '';
     const fatal = code === 4003 || code === 4005;
     const errorCode = fatal ? 'BRIDGE_UNAUTHORIZED' : 'BRIDGE_DISCONNECTED';
-    for (const [id, { reject }] of pendingActions) {
-      reject(Object.assign(new Error(describeBridgeProblem()), { code: 'BRIDGE_DISCONNECTED', detail: errorCode }));
-      pendingActions.delete(id);
-    }
+    actions.failAll('BRIDGE_DISCONNECTED', describeBridgeProblem(), errorCode);
     if (fatal) {
       // Not transient: a wrong token or a version mismatch needs the user.
       log('bridge_rejected', { code });
@@ -211,53 +199,23 @@ function updateSessionName(name) {
   }
 }
 
-function sendCancel(id) {
-  if (ws?.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({ type: 'cancel', id, session: SESSION_ID }));
-  }
-}
-
-/**
- * Send one action and wait for its result. Returns { id, promise, cancel }.
- */
-function startAction(action, params, deadlineMs) {
-  const id = `${SESSION_ID}-${++actionId}`;
-  let cancel = () => {};
-  const promise = ensureSession().then(() => new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      if (!pendingActions.has(id)) return;
-      pendingActions.delete(id);
-      sendCancel(id);
-      reject(Object.assign(new Error(`No result from the browser within ${Math.round(deadlineMs / 1000)} s.`), { code: 'TIMEOUT' }));
-    }, deadlineMs);
-    pendingActions.set(id, {
-      resolve: (msg) => { clearTimeout(timer); resolve(msg); },
-      reject: (err) => { clearTimeout(timer); reject(err); },
-    });
-    cancel = () => {
-      if (!pendingActions.has(id)) return;
-      pendingActions.delete(id);
-      clearTimeout(timer);
-      sendCancel(id);
-      reject(Object.assign(new Error('Cancelled by the client.'), { code: 'CANCELLED' }));
-    };
-    ws.send(JSON.stringify({ type: 'action', action, id, session: SESSION_ID, params }));
-  }));
-  return { id, promise, cancel: () => cancel() };
-}
+/** Actions this session sends to the extension; results are matched by id (bridge-server/executor.js). */
+const actions = createActionClient({
+  session: SESSION_ID,
+  ready: () => ensureSession(),
+  send: (msg) => {
+    if (ws?.readyState !== WebSocket.OPEN) return false;
+    ws.send(JSON.stringify(msg));
+    return true;
+  },
+  deadlineMs: CALL_DEADLINE_MS,
+  cancelMessage: 'Cancelled by the client.',
+});
+const startAction = (action, params, deadlineMs) => actions.start(action, params, deadlineMs);
 
 // ─── Start or Connect to Bridge ──────────────────────────────────────────────
 
-function isPortInUse(port) {
-  return new Promise((resolve) => {
-    const socket = new net.Socket();
-    socket.setTimeout(500);
-    socket.on('connect', () => { socket.destroy(); resolve(true); });
-    socket.on('timeout', () => { socket.destroy(); resolve(false); });
-    socket.on('error', () => { socket.destroy(); resolve(false); });
-    socket.connect(port, BIND_HOST);
-  });
-}
+const isPortInUse = (port) => isListening(port);
 
 async function ensureBridge() {
   if (await isPortInUse(BRIDGE_PORT)) {
@@ -295,7 +253,7 @@ const inflightByRequest = new Map();
 
 async function callTool(requestId, toolName, args) {
   const started = Date.now();
-  const traceId = `${SESSION_ID}-t${++actionId}`;
+  const traceId = `${SESSION_ID}-t${++traceSeq}`;
   const finish = (env, extraContent) => {
     log('tool_call', {
       tool: toolName,
@@ -316,7 +274,7 @@ async function callTool(requestId, toolName, args) {
   if (problem) return finish(errorEnvelope(traceId, 'INVALID_ARGUMENT', problem));
 
   if (toolName === 'browser_set_session_name') {
-    sessionName = args.name.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 80) || sessionName;
+    sessionName = sanitizeSessionName(args.name) ?? sessionName;
     updateSessionName(sessionName);
     return finish({
       ok: true, traceId, state: 'completed', summary: `Session name set to "${sessionName}".`, evidence: {}, nextAction: null, error: null,
@@ -491,14 +449,13 @@ async function runTool(requestId, traceId, args) {
   inflightByRequest.set(requestId, { cancel: () => { controller.abort(); current?.cancel(); } });
 
   const execute = async (tool, stepArgs, { allowedOrigins }) => {
-    const schema = MCP_TOOLS.find((t) => t.name === tool);
-    const problem = validateArguments(schema, stepArgs);
-    if (problem) return errorEnvelope(traceId, 'INVALID_ARGUMENT', `${problem} (after filling in parameters)`);
+    const invalid = checkStep(traceId, tool, stepArgs);
+    if (invalid) return invalid;
     const stepStarted = Date.now();
     const { env } = await executeTool(tool, stepArgs, { allowedOrigins, onStart: (c) => { current = c; } });
     current = null;
     log('workflow_step', { workflow: wf.name, tool, ok: env.ok, code: env.error?.code, ms: Date.now() - stepStarted });
-    sessionLog.write({ kind: 'workflow_step', workflow: wf.name, tool, traceId: env.traceId, args: describeArgs(stepArgs), ...describeResult(env), ms: Date.now() - stepStarted });
+    sessionLog.write(stepLogEntry(wf, tool, stepArgs, env, Date.now() - stepStarted));
     return env;
   };
 

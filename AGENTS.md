@@ -7,6 +7,7 @@ human-facing overview is `README.md`.
 
 ## Start here
 
+- `docs/AUDIT.md` — **audit tracker**: every 2026-10-22 finding (AU-01…AU-31) and whether it is fixed, open or awaiting a decision.
 - `docs/STATUS.md` — **current status**: phases, defect log (D-20…D-22 are the latest), latest
   results, pending work in priority order, decisions needed. Update it when any of those change.
 - `docs/TOOL_CONTRACT.md` — 24 tools, result envelope, 21-code error taxonomy, target matching.
@@ -28,7 +29,7 @@ human-facing overview is `README.md`.
 ## Verify before changing
 
 ```cmd
-npm run verify                          :: lint (8 invariants) + typecheck + 84 tests
+npm run verify                          :: lint (8 invariants) + typecheck + unit tests
 npm run build                           :: webpack -> extension/
 npm run test:e2e                        :: 71 real-browser tests: scenarios, stress, workflows, duplicates, slow sites, side panel (needs build)
 npm run compare:duplicates              :: look-alike targeting vs Playwright MCP + Chrome DevTools MCP
@@ -46,14 +47,17 @@ node bridge-server/index.js --license-status
 | File | Responsibility |
 |---|---|
 | `src/engine/page-engine.ts` | Isolated-world snapshot, exact matching, container naming (rows, cards), modal scoping, refs, visibility, risk, in-page click |
-| `src/actions/browser-actions.ts` | Policy, approvals, trusted vs in-page click, postcondition verification, `element` payload |
+| `src/actions/browser-actions.ts` | The actions and their dispatcher: policy, approvals, target resolution, `element` payload |
+| `src/actions/{polling,engine-client,input,verify,navigation,results,context}.ts` | One `poll()` for every wait; engine calls and target polling; trusted vs in-page input; postcondition watch; navigation; result shapes |
+| `src/types/limits.ts` ↔ `bridge-server/limits.js` | Every time limit, mirrored and checked by a contract test |
 | `src/background/service-worker.ts` | Sessions, tab groups, approvals, pause/resume, per-tab locks, `tabNotice` |
 | `bridge-server/server.js` | Authenticated loopback-only WebSocket bridge |
 | `bridge-server/mcp-server.js` | MCP stdio server, envelope, `executeTool` (live calls and workflow steps), workflow tools, `proGate` |
 | `bridge-server/tools.js` | Tool schemas, validator, `LOCAL_TOOLS` (answered by the MCP server) |
 | `bridge-server/workflows.js` | Workflow store, validation, parameters, runner, recorder |
 | `bridge-server/panel.js` | Side-panel workflow runner: built-in `panel` session (ADR-008) |
-| `bridge-server/executor.js`, `workflow-service.js` | Shared step execution and workflow rules (agent and panel) |
+| `bridge-server/executor.js`, `workflow-service.js` | Shared action client, step execution and workflow rules (agent and panel) |
+| `bridge-server/probe.js` | "Is a bridge listening, and which protocol?" (MCP server, health, bridge:restart) |
 | `bridge-server/session-log.js` | Value-free session log |
 | `src/background/workflow-panel.ts` | Panel relay and teach-by-demonstration orchestration |
 | `bridge-server/entitlements.js` | Licence verification (Ed25519, offline), plans, features, free limits |

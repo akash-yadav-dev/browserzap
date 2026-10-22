@@ -69,4 +69,71 @@ async function executeStep(startAction, toolName, args, { allowedOrigins = null,
   }
 }
 
-module.exports = { envelope, errorEnvelope, executeStep };
+/**
+ * Send actions to the extension and match their results, for one session.
+ * Used by the MCP server (an agent) and the panel runner (the side panel), so
+ * both time out, cancel and fail on a lost connection the same way.
+ *
+ *   send(msg)          → false when the message could not be sent
+ *   ready()            → resolves when sending is possible (default: at once)
+ *   cancelMessage      → the error text for a caller-side cancel
+ *
+ * start(action, params, deadlineMs) returns { id, promise, cancel }: the
+ * promise resolves with the extension's result message, or rejects with an
+ * error whose `code` is TIMEOUT, CANCELLED or BRIDGE_DISCONNECTED.
+ */
+function createActionClient({ session, send, ready = () => Promise.resolve(), deadlineMs, cancelMessage = 'Cancelled.' }) {
+  const pending = new Map();
+  let nextId = 0;
+
+  const failure = (code, message) => Object.assign(new Error(message), { code });
+
+  function start(action, params, callDeadlineMs = deadlineMs) {
+    const id = `${session}-${++nextId}`;
+    let cancel = () => {};
+    const promise = ready().then(() => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (!pending.delete(id)) return;
+        send({ type: 'cancel', id, session });
+        reject(failure('TIMEOUT', `No result from the browser within ${Math.round(callDeadlineMs / 1000)} s.`));
+      }, callDeadlineMs);
+      pending.set(id, {
+        resolve: (msg) => { clearTimeout(timer); resolve(msg); },
+        reject: (err) => { clearTimeout(timer); reject(err); },
+      });
+      cancel = () => {
+        if (!pending.delete(id)) return;
+        clearTimeout(timer);
+        send({ type: 'cancel', id, session });
+        reject(failure('CANCELLED', cancelMessage));
+      };
+      if (!send({ type: 'action', action, id, session, params })) {
+        pending.delete(id);
+        clearTimeout(timer);
+        reject(failure('BRIDGE_DISCONNECTED', 'The BrowserZap extension is not connected to the bridge.'));
+      }
+    }));
+    return { id, promise, cancel: () => cancel() };
+  }
+
+  /** Hand a result message to its waiting call. False when no call waits for it. */
+  function deliver(msg) {
+    const entry = msg?.type === 'result' ? pending.get(msg.id) : undefined;
+    if (!entry) return false;
+    pending.delete(msg.id);
+    entry.resolve(msg);
+    return true;
+  }
+
+  /** Fail every waiting call (the connection is gone). */
+  function failAll(code, message, detail) {
+    for (const [id, { reject }] of pending) {
+      pending.delete(id);
+      reject(Object.assign(failure(code, message), detail ? { detail } : {}));
+    }
+  }
+
+  return { start, deliver, failAll };
+}
+
+module.exports = { envelope, errorEnvelope, executeStep, createActionClient };

@@ -14,6 +14,8 @@ const { configDir } = require('./secret');
 const { currentPlan, hasFeature, PRO_FEATURES } = require('./entitlements');
 const workflows = require('./workflows');
 const { errorEnvelope } = require('./executor');
+const { MCP_TOOLS, validateArguments } = require('./tools');
+const { describeArgs, describeResult } = require('./session-log');
 
 /** @browserzap/pro when installed (its features still need a licence). */
 function loadPro(log = () => {}) {
@@ -82,4 +84,15 @@ function createWorkflowService({ log = () => {} } = {}) {
   return { pro, proGate, saveWorkflow, recordRun };
 }
 
-module.exports = { createWorkflowService, loadPro };
+/** A step's arguments after parameter substitution get the same checks as a live call. Null when valid. */
+function checkStep(traceId, tool, stepArgs) {
+  const problem = validateArguments(MCP_TOOLS.find((t) => t.name === tool), stepArgs);
+  return problem ? errorEnvelope(traceId, 'INVALID_ARGUMENT', `${problem} (after filling in parameters)`) : null;
+}
+
+/** The session-log entry for one workflow step (docs/SESSION_LOG.md). */
+function stepLogEntry(wf, tool, stepArgs, env, ms) {
+  return { kind: 'workflow_step', workflow: wf.name, tool, traceId: env.traceId, args: describeArgs(stepArgs), ...describeResult(env), ms };
+}
+
+module.exports = { createWorkflowService, loadPro, checkStep, stepLogEntry };

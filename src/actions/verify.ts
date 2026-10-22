@@ -1,0 +1,119 @@
+/**
+ * Postcondition checks: watch the page after an action and say what changed.
+ */
+
+import type { Expectation } from '../types/engine';
+import type { ActionContext } from './context';
+import { Navigating, engine } from './engine-client';
+import { POLL_MS, poll } from './polling';
+
+export interface Before {
+  docId: string;
+  mutations: number;
+  url: string;
+  ref?: string;
+  state?: Record<string, unknown>;
+  /** The action itself is known to have had an effect the DOM does not show (focus moved, page scrolled). */
+  acted?: boolean;
+}
+
+export interface Observation {
+  ok: true;
+  docId: string;
+  url: string;
+  title: string;
+  readyState: string;
+  mutations: number;
+  target?: Record<string, unknown>;
+  expect?: { text?: boolean; target?: boolean; targetGone?: boolean; ambiguous?: boolean };
+}
+
+export interface FillApplied {
+  ok: true;
+  verified: boolean;
+  method: string;
+  length: number;
+}
+
+export function expectationMet(expect: Expectation, obs: Observation): boolean {
+  if (expect.urlContains && !obs.url.includes(expect.urlContains)) return false;
+  if (expect.text === undefined && !expect.target && !expect.targetGone) return true;
+  const result = obs.expect;
+  if (!result) return false;
+  if (expect.text !== undefined && result.text !== true) return false;
+  if (expect.target && result.target !== true) return false;
+  if (expect.targetGone && result.targetGone !== true) return false;
+  return true;
+}
+
+/**
+ * Watch the page after an action. With an expectation, wait for it (bounded).
+ * Without one, wait for the page to react and settle, and say honestly when
+ * nothing observable happened.
+ */
+export async function observeAfter(
+  ctx: ActionContext,
+  before: Before,
+  expect: Expectation | undefined,
+  timeoutMs: number,
+): Promise<Record<string, unknown>> {
+  const start = Date.now();
+  let navigated = false;
+  let mutations = before.mutations;
+  let domChanged = false;
+  let lastChange = start;
+  let last: Observation | null = null;
+  let targetStateChanged = false;
+  const acted = before.acted === true;
+
+  // URL-only expectations need no page probe; the engine call does the rest.
+  const probeExpect = expect && (expect.text !== undefined || expect.target || expect.targetGone) ? expect : undefined;
+  const outcome = await poll<boolean>({ budgetMs: timeoutMs, intervalMs: POLL_MS, signal: ctx.signal, sleepFirst: true }, async () => {
+    let obs: Observation;
+    try {
+      obs = await engine<Observation>(ctx.tabId, 'observe', { ref: before.ref, expect: probeExpect });
+    } catch (err) {
+      if (err instanceof Navigating) {
+        navigated = true;
+        return { done: false };
+      }
+      throw err;
+    }
+    last = obs;
+    if (obs.docId !== before.docId) navigated = true;
+    if (!navigated && obs.mutations !== mutations) {
+      mutations = obs.mutations;
+      domChanged = true;
+      lastChange = Date.now();
+    }
+    if (before.state && obs.target && obs.target.connected !== false) {
+      targetStateChanged = JSON.stringify({ ...before.state }) !== JSON.stringify(stripConnected(obs.target));
+    }
+    if (expect) return expectationMet(expect, obs) ? { done: true, value: true } : { done: false };
+    if (navigated && obs.readyState === 'complete') return { done: true, value: false };
+    if ((domChanged || targetStateChanged || acted) && Date.now() - lastChange > 150) return { done: true, value: false };
+    return { done: false };
+  });
+  if (outcome.value === true) return evidence(true);
+
+  return evidence(expect ? false : undefined);
+
+  function evidence(verified: boolean | undefined): Record<string, unknown> {
+    const url = (last as Observation | null)?.url ?? before.url;
+    const out: Record<string, unknown> = {
+      navigated,
+      urlChanged: url !== before.url,
+      domChanged,
+      targetStateChanged,
+      elapsedMs: Date.now() - start,
+    };
+    if (verified !== undefined) out.expectationMet = verified;
+    if (!navigated && !domChanged && !targetStateChanged && !acted && url === before.url) out.noObservableChange = true;
+    return out;
+  }
+}
+
+export function stripConnected(target: Record<string, unknown>): Record<string, unknown> {
+  const { connected: _ignored, ...rest } = target;
+  return rest;
+}

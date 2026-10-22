@@ -27,6 +27,8 @@ const PORT = parseInt(process.env.BROWSERZAP_BRIDGE_PORT || process.env.BRIDGE_P
 const LOOPBACK = '127.0.0.1';
 const { PROTOCOL_VERSION } = createRequire(import.meta.url)('../bridge-server/server.js');
 const { currentPlan } = createRequire(import.meta.url)('../bridge-server/entitlements.js');
+const { configDir } = createRequire(import.meta.url)('../bridge-server/secret.js');
+const { isListening, helloProbe } = createRequire(import.meta.url)('../bridge-server/probe.js');
 
 const results = [];
 let criticalFailure = false;
@@ -35,37 +37,7 @@ function record(name, ok, detail, nextStep) {
   results.push({ name, ok, detail, nextStep });
 }
 
-function configDir() {
-  if (process.env.BROWSERZAP_HOME) return process.env.BROWSERZAP_HOME;
-  if (process.platform === 'win32') {
-    const base = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-    return path.join(base, 'BrowserZap');
-  }
-  const base = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
-  return path.join(base, 'BrowserZap');
-}
-
-function tcpProbe(host, port, timeout = 1500) {
-  return new Promise((resolve) => {
-    const socket = new net.Socket();
-    let settled = false;
-    const done = (reachable) => {
-      if (settled) return;
-      settled = true;
-      socket.destroy();
-      resolve(reachable);
-    };
-    socket.setTimeout(timeout);
-    socket.once('connect', () => done(true));
-    socket.once('timeout', () => done(false));
-    socket.once('error', () => done(false));
-    try {
-      socket.connect(port, host);
-    } catch {
-      done(false);
-    }
-  });
-}
+const tcpProbe = (host, port, timeout = 1500) => isListening(port, host, timeout);
 
 function lanAddresses() {
   const found = [];
@@ -79,55 +51,34 @@ function lanAddresses() {
 }
 
 async function handshakeProbe(token) {
-  const { WebSocket } = await import('ws');
+  const hello = await helloProbe({ port: PORT, token, session: 'health', name: 'health-check', timeoutMs: 4000 });
+  if (!hello.ok) {
+    const reason = hello.code === 4005 ? `protocol version mismatch: ${hello.reason}`
+      : hello.code === 4003 ? 'pairing token rejected (4003)'
+        : hello.code === 4002 ? 'bridge rejected the client'
+          : hello.code ? `closed (code ${hello.code})` : hello.reason === 'no answer in time' ? 'handshake timed out' : hello.reason;
+    return { ok: false, reason };
+  }
+  // Authenticated. Now ask the extension itself — the bridge holds actions for
+  // an absent extension, so a short timeout means "not attached".
+  const ws = hello.ws;
   return new Promise((resolve) => {
-    const ws = new WebSocket(`ws://${LOOPBACK}:${PORT}`);
-    const timer = setTimeout(() => {
-      try { ws.terminate(); } catch {}
-      resolve({ ok: false, reason: 'handshake timed out' });
-    }, 4000);
-
     const finish = (result) => {
       clearTimeout(timer);
-      try { ws.close(); } catch {}
+      try { ws.close(); } catch { /* closed */ }
       resolve(result);
     };
-
-    ws.on('open', () => {
-      ws.send(JSON.stringify({
-        type: 'hello',
-        role: 'agent',
-        token,
-        protocolVersion: PROTOCOL_VERSION,
-        session: 'health',
-        name: 'health-check',
-      }));
-    });
-    let extensionTimer = null;
+    const timer = setTimeout(() => finish({ ok: true, reason: 'authenticated session accepted', extension: false }), 3000);
     ws.on('message', (data) => {
       try {
         const msg = JSON.parse(data.toString());
-        if (msg.type === 'session_started') {
-          // Authenticated. Now ask the extension itself — the bridge holds
-          // actions for an absent extension, so a short timeout means "not attached".
-          ws.send(JSON.stringify({ type: 'action', action: 'status', id: 'health-status', params: {} }));
-          extensionTimer = setTimeout(() => finish({ ok: true, reason: 'authenticated session accepted', extension: false }), 3000);
-        } else if (msg.type === 'result' && String(msg.id).endsWith('health-status')) {
-          clearTimeout(extensionTimer);
-          const version = msg.data?.extension?.version;
-          finish({ ok: true, reason: 'authenticated session accepted', extension: msg.success === true, version });
-        } else if (msg.type === 'event' && msg.event === 'rejected') {
-          finish({ ok: false, reason: 'bridge rejected the client' });
+        if (msg.type === 'result' && String(msg.id).endsWith('health-status')) {
+          finish({ ok: true, reason: 'authenticated session accepted', extension: msg.success === true, version: msg.data?.extension?.version });
         }
-      } catch {
-        // Ignore unparseable frames; the timeout covers a stuck handshake.
-      }
+      } catch { /* ignore unparseable frames */ }
     });
-    ws.on('close', (code, why) => finish({
-      ok: false,
-      reason: code === 4005 ? `protocol version mismatch: ${why}` : code === 4003 ? 'pairing token rejected (4003)' : `closed (code ${code})`,
-    }));
-    ws.on('error', (err) => finish({ ok: false, reason: err.code || err.message }));
+    ws.on('close', () => finish({ ok: true, reason: 'authenticated session accepted', extension: false }));
+    ws.send(JSON.stringify({ type: 'action', action: 'status', id: 'health-status', params: {} }));
   });
 }
 
