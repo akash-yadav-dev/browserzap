@@ -16,7 +16,7 @@ Status: **Fixed** (merged, with a test) · **Open** (agreed, not done yet) · **
 | 1 | `refactor/polling-and-limits` | AU-23, 24, 25, 26, 27, 30 (no behaviour change) | **Done**: 89/89 unit, 71/71 E2E unchanged |
 | 2 | `fix/slow-server-reliability` | AU-31 tests first, then AU-01, 02, 03, 05, 06, 07, 14 | **Done** |
 | 3 | `feature/slowness-diagnostics` | AU-12, 04, 08, 09, 10, 11, 32 | **Done** |
-| 4 | `fix/audit-security-hygiene` | AU-13, 15, 16, 17, 18, 20, 21, 22, 28, 29 | Open |
+| 4 | `fix/audit-security-hygiene` | AU-13, 15, 16, 17, 18, 20, 21, 22, 28, 29, 30 (approvals) | **Done** |
 
 ## Findings
 
@@ -34,23 +34,36 @@ Status: **Fixed** (merged, with a test) · **Open** (agreed, not done yet) · **
 | AU-10 | Medium | Slow servers | Live-updating pages never "settle" | **Fixed** | Phase 3: engine `changesSince` ignores nodes that churn or were already changing before the action; needs ~1.5 s of watching first (documented); e2e ticker test |
 | AU-11 | Low | Performance | Waits poll at a fixed 40 ms (full-page layout per text check) | **Fixed** | Phase 3: `MAX_POLL_MS` 250 backoff for verification and `wait_for_state`, back to 40 ms after a change |
 | AU-12 | High | Diagnostics | Results never say why something was slow | **Fixed** | Phase 3: `likelyCause` + `slowestRequest` / `pendingRequests` / `busyIndicator` / `pageBusyMs` (`diagnosis.ts`, `network.ts`, engine `busyState`); e2e: server_slow names the request, not_on_page. Early stop on idle pages built and rejected (ADR-007) |
-| AU-13 | High | Bug / security | Bridge started by an MCP client lives forever, logs nowhere (stale-bridge "version mismatch") | Open | |
+| AU-13 | High | Bug / security | Bridge started by an MCP client lives forever, logs nowhere (stale-bridge "version mismatch") | **Fixed** | Phase 4: background bridge logs to `logs/bridge-YYYY-MM-DD.log`; MCP server replaces an older-protocol bridge (`replaceOutdatedBridge`, `probe.js` `stopBridgeOnPort`), never a newer one; `bridgeVersion` reported; `tests/stale-bridge.test.mjs` |
 | AU-14 | Medium | Bug | Cancel lost while the MCP server waits for its bridge session | **Fixed** | Phase 2: `createActionClient` drops a call cancelled before it was sent; unit test |
-| AU-15 | Low | Bug | Agent rate limit also applies to the extension socket | Open | |
-| AU-16 | Low | Bug / security | Two different sensitive-field word lists | Open | |
-| AU-17 | Low | Bug | `npm run health` critical flag is dead code | Open | |
-| AU-18 | Medium | Privacy | Screenshots never deleted from `%TEMP%` | Open | Owner: keep them on the device, managed properly |
+| AU-15 | Low | Bug | Agent rate limit also applies to the extension socket | **Fixed** | Phase 4: extension socket limit 500 msg/s, agents 50 (`server.js`); test in `bridge.test.mjs` |
+| AU-16 | Low | Bug / security | Two different sensitive-field word lists | **Fixed** | Phase 4: one list `src/types/sensitive.ts` (union of both), mirrored in `workflows.js`; contract test |
+| AU-17 | Low | Bug | `npm run health` critical flag is dead code | **Fixed** | Phase 4: `npm run health` exits 1 for a critical failure, 2 for non-critical only |
+| AU-18 | Medium | Privacy | Screenshots never deleted from `%TEMP%` | **Fixed** | Phase 4: kept on the device in `<config dir>/screenshots` (0700/0600), 7 days / 200 files, `BROWSERZAP_SCREENSHOT_DAYS`, `--screenshots [--prune]`, old `%TEMP%` folders cleaned; `tests/screenshots.test.mjs` |
 | AU-19 | Low | Privacy | Standard session log keeps target names (can be page text) | **Decision** | Keep for debugging, or log role + hash outside verbose mode? |
-| AU-20 | Info | Security | Pairing token plain in `chrome.storage.local`; `0600` ignored on Windows | Open | Document only |
-| AU-21 | Low | Performance | Session log: 4 sync file calls per entry | Open | |
-| AU-22 | Low | Performance | `workflows.list()` re-reads every file | Open | |
+| AU-20 | Info | Security | Pairing token plain in `chrome.storage.local`; `0600` ignored on Windows | **Fixed** | Phase 4: documented in SECURITY.md §6 (where the token lives, Windows ACL, rotation) |
+| AU-21 | Low | Performance | Session log: 4 sync file calls per entry | **Fixed** | Phase 4: folder created once, day-file size tracked in memory, one append per entry |
+| AU-22 | Low | Performance | `workflows.list()` re-reads every file | **Fixed** | Phase 4: `list()` cache by path + mtime + size, cleared on save/remove; unit test |
 | AU-23 | Medium | Duplication | `startAction` written twice | **Fixed** | Phase 1: `createActionClient` in `executor.js`; unit tests `tests/executor.test.mjs` |
 | AU-24 | Low | Duplication | Workflow-step wrapper duplicated | **Fixed** | Phase 1: `checkStep` / `stepLogEntry` in `workflow-service.js` |
 | AU-25 | Low | Duplication | Port / handshake probes ×3, `configDir` copy | **Fixed** | Phase 1: `bridge-server/probe.js` (`isListening`, `helloProbe`); health uses `secret.js` `configDir` |
 | AU-26 | Medium | Duplication | Six hand-written polling loops | **Fixed** | Phase 1: one `poll()` in `src/actions/polling.ts`, used by all six waits |
 | AU-27 | Low | Duplication | Timeout limits in 3 places, deadlines in 2, name cleaning in 2 | **Fixed** | Phase 1: `bridge-server/limits.js` ↔ `src/types/limits.ts` (contract test); `sanitizeSessionName` shared |
-| AU-28 | Low | Hygiene | Server version hard-coded | Open | |
-| AU-29 | Info | Hygiene | `obc_*` storage keys, stale protocol comment, pass-through `probe()` | Open | |
-| AU-30 | Medium | Hygiene | Files too large (page-engine 1,535, browser-actions 1,124, service-worker 959 lines) | **Partly fixed** | Phase 1: browser-actions split into `context`, `results`, `polling`, `engine-client`, `input`, `verify`, `navigation` (533 lines left). page-engine and service-worker splits still open |
+| AU-28 | Low | Hygiene | Server version hard-coded | **Fixed** | Phase 4: `SERVER_VERSION` read from package.json; bridge reports `bridgeVersion` |
+| AU-29 | Info | Hygiene | `obc_*` storage keys, stale protocol comment, pass-through `probe()` | **Fixed** | Phase 4: `bz_sessions` / `bz_instance_id` with one-time migration from `obc_*` (install id kept); pass-through `probe` op removed; protocol comment fixed (phase 1) |
+| AU-30 | Medium | Hygiene | Files too large (page-engine 1,535, browser-actions 1,124, service-worker 959 lines) | **Partly fixed** | Phase 1: browser-actions split (533 lines). Phase 4: approvals moved to `src/background/approvals.ts` (service-worker 959 → 856). Open: page-engine.ts (≈1,600 lines) — see Pending |
 | AU-31 | High | Tests | No test covers a slow *server* | **Fixed** | Phase 2: fixture routes `/__slow`, `/__hang`, `/__status`; `busy.html`; `tests/e2e/slow-server.e2e.mjs` (6 tests, all failed before the fix) |
 | AU-32 | Medium | Slow servers | A click without `expect` uses one `timeoutMs` twice: to wait for its target, then to watch for any change. A slow target plus a click with no visible effect waits both (the 50 s API e2e took 120 s) | **Fixed** | Phase 3: a click’s `timeoutMs` is its whole budget (`watchBudget`); the 50 s API e2e went from 120 s to 70 s |
+
+## Pending — start here next time
+
+| ID | What is left | Why it is not done | Suggested next step |
+|---|---|---|---|
+| AU-19 | **Decision needed.** The standard session log keeps element names and `within` (they can be page text, e.g. a row named after a customer) | Useful for debugging, but it is page text in a log that is otherwise value-free | Choose: keep as is (document it), or log role + a short hash outside `BROWSERZAP_LOG=verbose` |
+| AU-30 | `src/engine/page-engine.ts` is still ~1,600 lines (targeting, snapshot, fill, recorder, change tracking in one file) | It is injected into pages as one bundle and its parts share state; splitting needs care and the full E2E run | A `refactor/page-engine-modules` branch: move recorder, change tracking (`changesSince`, `busyState`) and fill into modules; no behaviour change; 80 E2E as the gate |
+| — | Real-Chrome check of phases 2–4 | All tests run in the test browser; the slow-server behaviour has not been tried in your everyday Chrome | `npm run build`, reload the extension, `npm run bridge:restart`, `npm run check:chrome`; then try a slow real site |
+| — | Known limits, by design | A ticker's first change cannot be told from an effect until the page has been watched ~1.5 s (AU-10). Network diagnosis needs the debugger attached (every navigation attaches it) (AU-12). Long waits are never cut short on idle-looking pages (ADR-007) | Nothing to do unless they cause trouble in real use |
+
+## Found later
+
+New findings get the next AU number and a row in the table above, with the phase or branch that will fix them.

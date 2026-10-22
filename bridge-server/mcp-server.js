@@ -24,14 +24,12 @@
 const { WebSocket } = require('ws');
 const { spawn } = require('child_process');
 const readline = require('readline');
-const fs = require('fs');
 const path = require('path');
-const os = require('os');
 const crypto = require('crypto');
 
 const { getOrCreateSecret } = require('./secret');
 const { BIND_HOST, DEFAULT_PORT, PROTOCOL_VERSION, sanitizeSessionName } = require('./server');
-const { isListening } = require('./probe');
+const { isListening, helloProbe, bridgeProtocolFrom, stopBridgeOnPort } = require('./probe');
 const { CALL_DEADLINE_MS, STATUS_DEADLINE_MS } = require('./limits');
 const { MCP_TOOLS, LOCAL_TOOLS, validateArguments } = require('./tools');
 const { currentPlan, hasFeature } = require('./entitlements');
@@ -39,12 +37,13 @@ const { envelope, errorEnvelope, executeStep, createActionClient } = require('./
 const { createWorkflowService, checkStep, stepLogEntry } = require('./workflow-service');
 const { createSessionLog, describeArgs, describeResult } = require('./session-log');
 const workflows = require('./workflows');
+const screenshots = require('./screenshots');
 
 const { WorkflowError, Recorder } = workflows;
 
 const BRIDGE_PORT = parseInt(process.env.BROWSERZAP_BRIDGE_PORT || process.env.BRIDGE_PORT || String(DEFAULT_PORT), 10);
 const SERVER_NAME = 'browserzap';
-const SERVER_VERSION = '0.3.0';
+const { version: SERVER_VERSION } = require('../package.json');
 const SESSION_ID = crypto.randomUUID().slice(0, 8);
 let sessionName = `MCP-${SESSION_ID}`;
 /** Transparent, value-free record of every call this session makes (docs/SESSION_LOG.md). */
@@ -70,16 +69,10 @@ function parseAllowedOrigins(raw) {
   return origins.length ? origins : null;
 }
 
-// Screenshots saved to disk, paths returned to agent
-const SCREENSHOT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-screenshots-'));
-fs.chmodSync(SCREENSHOT_DIR, 0o700);
-
-function saveScreenshot(base64Data, format) {
-  const filename = `screenshot-${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${format === 'jpeg' ? 'jpg' : 'png'}`;
-  const filepath = path.join(SCREENSHOT_DIR, filename);
-  fs.writeFileSync(filepath, Buffer.from(base64Data, 'base64'), { mode: 0o600 });
-  return filepath;
-}
+// Screenshots stay on this device, in the config folder, with retention
+// (bridge-server/screenshots.js, docs/AUDIT.md AU-18). Old ones are pruned at start.
+setImmediate(() => screenshots.prune());
+const saveScreenshot = (base64Data, format) => screenshots.save(base64Data, format);
 
 // ─── Logging ─────────────────────────────────────────────────────────────────
 
@@ -96,6 +89,8 @@ function log(event, fields = {}) {
 
 let ws = null;
 let sessionStarted = false;
+/** The bridge's package version (null from bridges before 0.3.1). */
+let bridgeVersion = null;
 let lastCloseCode = null;
 let lastCloseReason = '';
 let traceSeq = 0;
@@ -140,6 +135,8 @@ function connectToBridge() {
     }
     if (msg.type === 'session_started') {
       sessionStarted = true;
+      bridgeVersion = typeof msg.bridgeVersion === 'string' ? msg.bridgeVersion : null;
+      if (bridgeVersion !== SERVER_VERSION) log('bridge_version_differs', { bridge: bridgeVersion, server: SERVER_VERSION });
       lastCloseCode = null;
       log('session_registered');
       sessionWaiters.splice(0).forEach((wake) => wake());
@@ -217,12 +214,39 @@ const startAction = (action, params, deadlineMs) => actions.start(action, params
 
 const isPortInUse = (port) => isListening(port);
 
+/**
+ * A bridge left running from before an update speaks an older protocol and
+ * refuses this server and the updated extension ("Version mismatch"). It is a
+ * BrowserZap bridge (it answered our hello with 4005 and its protocol), older
+ * than us, and a node process on the loopback port: replace it, the same way
+ * `npm run bridge:restart` does (audit AU-13). A newer bridge is never touched;
+ * then this server is the outdated one and says so.
+ */
+async function replaceOutdatedBridge() {
+  const hello = await helloProbe({ port: BRIDGE_PORT, token: pairingToken(), session: `${SESSION_ID}-probe`, name: 'version check' });
+  if (hello.ok) {
+    hello.ws.close();
+    return;
+  }
+  if (hello.code !== 4005) return;
+  const theirs = bridgeProtocolFrom(hello.reason);
+  if (theirs === null || theirs >= PROTOCOL_VERSION) {
+    log('bridge_newer', { theirs, ours: PROTOCOL_VERSION });
+    return;
+  }
+  log('bridge_outdated', { theirs, ours: PROTOCOL_VERSION });
+  const stopped = await stopBridgeOnPort(BRIDGE_PORT);
+  log('bridge_replaced', { stopped: stopped.length });
+}
+
 async function ensureBridge() {
   if (await isPortInUse(BRIDGE_PORT)) {
     log('bridge_found', { port: BRIDGE_PORT });
-  } else {
+    await replaceOutdatedBridge().catch((err) => log('bridge_check_failed', { message: err.message }));
+  }
+  if (!(await isPortInUse(BRIDGE_PORT))) {
     log('bridge_starting', { port: BRIDGE_PORT });
-    const child = spawn(process.execPath, [path.join(__dirname, 'server.js'), '--port', String(BRIDGE_PORT)], {
+    const child = spawn(process.execPath, [path.join(__dirname, 'server.js'), '--port', String(BRIDGE_PORT), '--log-file'], {
       stdio: 'ignore',
       detached: true,
       windowsHide: true,
@@ -557,10 +581,12 @@ async function statusTool(traceId, args) {
     bridge: sessionStarted ? 'connected' : lastCloseCode === 4003 ? 'unauthorized' : lastCloseCode === 4005 ? 'version_mismatch' : 'unreachable',
     protocolVersion: PROTOCOL_VERSION,
     serverVersion: SERVER_VERSION,
+    bridgeVersion,
     allowedOrigins: ALLOWED_ORIGINS,
     extension: 'unknown',
     plan: planEvidence(),
     sessionLog: process.env.BROWSERZAP_LOG === 'off' ? null : sessionLog.file(),
+    screenshots: { folder: screenshots.screenshotDir(), keepDays: screenshots.keepDays() },
   };
   if (!sessionStarted) {
     try {
@@ -726,14 +752,15 @@ rl.on('line', (line) => {
 
 rl.on('close', () => {
   log('stdin_closed');
+  screenshots.pruneOnExit();
   if (ws) ws.close();
   process.exit(0);
 });
 
 // ─── Cleanup ─────────────────────────────────────────────────────────────────
 
-process.on('SIGINT', () => { if (ws) ws.close(); process.exit(0); });
-process.on('SIGTERM', () => { if (ws) ws.close(); process.exit(0); });
+process.on('SIGINT', () => { screenshots.pruneOnExit(); if (ws) ws.close(); process.exit(0); });
+process.on('SIGTERM', () => { screenshots.pruneOnExit(); if (ws) ws.close(); process.exit(0); });
 
 // ─── Start ───────────────────────────────────────────────────────────────────
 

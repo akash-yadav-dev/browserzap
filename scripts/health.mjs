@@ -13,6 +13,10 @@
  *   4. Bridge is listening on the configured loopback port
  *   5. An authenticated handshake is accepted
  *   6. The bridge is NOT reachable on a non-loopback address  (SEC-01 regression guard)
+ *
+ * Exit code: 0 all passed; 1 a critical check failed (Node, pairing secret,
+ * handshake, loopback guard); 2 only non-critical checks failed (for example
+ * the extension is not attached yet).
  */
 
 import net from 'node:net';
@@ -224,7 +228,7 @@ async function main() {
     process.exit(0);
   }
   process.stdout.write(`${failed.length} check(s) failed.\n`);
-  process.exit(criticalFailure ? 1 : 1);
+  process.exit(criticalFailure ? 1 : 2);
 }
 
 main().catch((err) => {

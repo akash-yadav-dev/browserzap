@@ -67,8 +67,13 @@ const STEP_TOOLS = new Set([
   'wait_for_state', 'browser_press_key', 'browser_scroll',
 ]);
 
-/** Same words the page engine treats as sensitive; a literal value next to one is refused at save time. */
-const SENSITIVE_TARGET = /pass(word|code|phrase)|\bpin\b|one[- ]?time|\botp\b|2fa|mfa|verification code|security code|\bcvv\b|\bcvc\b|card number|credit card|\biban\b|\bssn\b|social security|passport|national id|tax id/i;
+/**
+ * The words the page engine treats as sensitive (src/types/sensitive.ts; the
+ * contract test keeps the two identical). A literal value next to one is
+ * refused at save time.
+ */
+const SENSITIVE_SOURCE = String.raw`pass(word|code|phrase)?\b|\bpwd\b|\bpin\b|\botp\b|one[-\s]?time|2fa|\bmfa\b|security code|verification code|\bcvv\b|\bcvc\b|\bcsc\b|card ?number|credit ?card|social security|\bssn\b|\biban\b|routing number|account number|tax id|national id|passport`;
+const SENSITIVE_TARGET = new RegExp(SENSITIVE_SOURCE, 'i');
 
 class WorkflowError extends Error {
   constructor(code, message, nextAction = null) {
@@ -133,6 +138,13 @@ function load(name) {
   return normalise(data, { name });
 }
 
+/**
+ * Parsed summaries by file, reused while the file's modification time and size
+ * are unchanged; a hand-edited file is read again (audit AU-22).
+ * @type {Map<string, { mtimeMs: number, size: number, summary: object }>}
+ */
+const listCache = new Map();
+
 function list() {
   let entries = [];
   try {
@@ -141,17 +153,32 @@ function list() {
     return [];
   }
   const out = [];
+  const seen = new Set();
   for (const entry of entries) {
     if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
     const name = entry.name.slice(0, -5);
     if (!NAME_PATTERN.test(name)) continue;
+    const file = path.join(workflowsDir(), entry.name);
+    seen.add(file);
+    let stat = null;
     try {
-      const wf = load(name);
-      out.push(summaryOf(wf));
-    } catch (err) {
-      out.push({ name, broken: err.message });
+      stat = fs.statSync(file);
+    } catch { /* removed meanwhile */ }
+    const cached = listCache.get(file);
+    if (stat && cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+      out.push(cached.summary);
+      continue;
     }
+    let summary;
+    try {
+      summary = summaryOf(load(name));
+    } catch (err) {
+      summary = { name, broken: err.message };
+    }
+    if (stat) listCache.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, summary });
+    out.push(summary);
   }
+  for (const file of listCache.keys()) if (!seen.has(file)) listCache.delete(file);
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -194,6 +221,7 @@ function save(definition, { overwrite = false } = {}) {
   wf.createdAt = previous?.createdAt ?? now;
   wf.updatedAt = now;
   writeAtomic(fileFor(wf.name), wf);
+  listCache.delete(fileFor(wf.name));
   return wf;
 }
 
@@ -201,6 +229,7 @@ function remove(name) {
   const file = fileFor(name);
   if (!fs.existsSync(file)) throw new WorkflowError('WORKFLOW_NOT_FOUND', `No workflow named "${name}".`);
   fs.unlinkSync(file);
+  listCache.delete(file);
 }
 
 // ─── Validation ──────────────────────────────────────────────────────────────
@@ -732,6 +761,7 @@ class Recorder {
 
 module.exports = {
   SCHEMA_VERSION,
+  SENSITIVE_SOURCE,
   STEP_TOOLS,
   MAX_STEPS,
   WorkflowError,

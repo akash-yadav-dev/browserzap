@@ -39,6 +39,7 @@ import type {
 } from '../types/protocol';
 import { isSafeUrl } from '../utils/url-utils';
 import { createWorkflowPanel } from './workflow-panel';
+import { createApprovals, notify, waitFor } from './approvals';
 import { getInstanceId } from '../utils/instance-id';
 
 // ─── State ───────────────────────────────────────────────────────────────────
@@ -50,16 +51,8 @@ let conflictReason: string | null = null;
 let authorizationError: string | null = null;
 let versionError: string | null = null;
 
-const APPROVAL_TTL_MS = 5 * 60_000;
 const RESUME_MAX_WAIT_MS = 20_000;
 
-interface ApprovalRecord extends PendingApproval {
-  sessionId: string;
-  fingerprint: string;
-  waiters: Array<() => void>;
-}
-
-const approvals = new Map<string, ApprovalRecord>();
 const pauseWaiters = new Map<string, Array<() => void>>();
 /** Documents where the user completed a verification handoff (docId → session). */
 const clearedChallenges = new Map<string, string>();
@@ -150,7 +143,7 @@ const bridge = new WebSocketBridge(
           cleanupSession(sessionId, session);
         }
         sessions.clear();
-        chrome.storage.local.remove('obc_sessions').catch(() => {});
+        chrome.storage.local.remove([SESSIONS_KEY, LEGACY_SESSIONS_KEY]).catch(() => {});
         addLog({ source: 'system', action: 'Disconnected from bridge', status: 'pending' });
       }
       if (status === 'conflict') {
@@ -196,8 +189,8 @@ async function createSession(sessionId: string, name: string): Promise<void> {
   const ownedTabIds = new Set<number>();
 
   try {
-    const stored = await chrome.storage.local.get(['obc_sessions']);
-    const sessionMap = stored.obc_sessions as Record<string, { tabGroupId: number | null }> | undefined;
+    const stored = await chrome.storage.local.get([SESSIONS_KEY, LEGACY_SESSIONS_KEY]);
+    const sessionMap = (stored[SESSIONS_KEY] ?? stored[LEGACY_SESSIONS_KEY]) as Record<string, { tabGroupId: number | null }> | undefined;
     const savedGroupId = sessionMap?.[sessionId]?.tabGroupId;
     if (savedGroupId != null) {
       const groupTabs = await chrome.tabs.query({ groupId: savedGroupId });
@@ -231,13 +224,19 @@ async function createSession(sessionId: string, name: string): Promise<void> {
   addLog({ source: 'system', session: sessionId, action: `Agent "${name}" connected`, status: 'success' });
 }
 
+/** Storage key of the session→tab-group map; the "obc_" name came from the original project (audit AU-29). */
+const SESSIONS_KEY = 'bz_sessions';
+const LEGACY_SESSIONS_KEY = 'obc_sessions';
+
 /** Persist session→tabGroup mapping so we can reclaim groups after service worker restart */
 function persistSessions(): void {
   const data: Record<string, { tabGroupId: number | null }> = {};
   for (const [id, session] of sessions) {
     data[id] = { tabGroupId: session.tabGroupId };
   }
-  chrome.storage.local.set({ obc_sessions: data }).catch(() => {});
+  chrome.storage.local.set({ [SESSIONS_KEY]: data })
+    .then(() => chrome.storage.local.remove(LEGACY_SESSIONS_KEY))
+    .catch(() => {});
 }
 
 function cleanupSession(sessionId: string, session: AgentSession): void {
@@ -338,111 +337,9 @@ async function adoptTab(session: AgentSession, tabId: number): Promise<void> {
   }
 }
 
-// ─── Approvals (consequential actions) ───────────────────────────────────────
+// ─── Approvals (consequential actions): src/background/approvals.ts ───────────
 
-function approvalsFor(sessionId: string): PendingApproval[] {
-  const now = Date.now();
-  const out: PendingApproval[] = [];
-  for (const [id, a] of approvals) {
-    if (a.expiresAt < now) {
-      approvals.delete(id);
-      a.waiters.splice(0).forEach((wake) => wake());
-      chrome.notifications.clear(`approval-${id}`).catch(() => {});
-      continue;
-    }
-    if (a.sessionId === sessionId && a.status === 'pending') {
-      out.push({ id: a.id, summary: a.summary, risk: a.risk, origin: a.origin, status: a.status, expiresAt: a.expiresAt });
-    }
-  }
-  return out;
-}
-
-function waitFor(list: Array<() => void>, ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const done = () => {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', done);
-      resolve();
-    };
-    const timer = setTimeout(done, ms);
-    signal.addEventListener('abort', done, { once: true });
-    list.push(done);
-  });
-}
-
-function makeApprover(session: AgentSession, signal: AbortSignal) {
-  return async (request: ApprovalRequest, approvalId?: string): Promise<ApprovalDecision> => {
-    const existing = approvalId ? approvals.get(approvalId) : undefined;
-    if (existing && existing.sessionId === session.id && existing.expiresAt > Date.now()) {
-      // An approval is bound to the exact element and site the user saw.
-      if (existing.fingerprint !== request.fingerprint || existing.origin !== request.origin) {
-        approvals.delete(existing.id);
-        return { status: 'denied', approvalId: existing.id };
-      }
-      if (existing.status === 'pending') {
-        await waitFor(existing.waiters, LIMITS.APPROVAL_HOLD_MS, signal);
-      }
-      if (existing.status === 'approved') {
-        approvals.delete(existing.id); // single use
-        addLog({ source: 'user', session: session.id, action: 'Approved', details: existing.summary, status: 'success' });
-        return { status: 'approved' };
-      }
-      if (existing.status === 'denied') {
-        approvals.delete(existing.id);
-        return { status: 'denied', approvalId: existing.id };
-      }
-      return { status: 'pending', approvalId: existing.id };
-    }
-
-    // A new request supersedes this session's older pending ones: the agent has
-    // moved on, and a stale prompt left in the panel could be approved by
-    // mistake in place of the one the user is reading about.
-    for (const [oldId, old] of approvals) {
-      if (old.sessionId === session.id && old.status === 'pending') {
-        approvals.delete(oldId);
-        old.waiters.splice(0).forEach((wake) => wake());
-        chrome.notifications.clear(`approval-${oldId}`).catch(() => {});
-      }
-    }
-
-    const id = crypto.randomUUID();
-    approvals.set(id, {
-      id,
-      sessionId: session.id,
-      fingerprint: request.fingerprint,
-      origin: request.origin,
-      summary: request.summary,
-      risk: request.risk,
-      status: 'pending',
-      expiresAt: Date.now() + APPROVAL_TTL_MS,
-      waiters: [],
-    });
-    notify(`approval-${id}`, `${session.name} wants to act`, `${request.summary} — approve or deny in the BrowserZap side panel.`);
-    addLog({ source: 'ai', session: session.id, action: 'Needs approval', details: request.summary, status: 'pending' });
-    broadcastState();
-    return { status: 'pending', approvalId: id };
-  };
-}
-
-function decideApproval(sessionId: string, approvalId: string, approve: boolean): void {
-  const record = approvals.get(approvalId);
-  if (!record || record.sessionId !== sessionId || record.status !== 'pending') return;
-  record.status = approve ? 'approved' : 'denied';
-  if (!approve) {
-    addLog({ source: 'user', session: sessionId, action: 'Denied', details: record.summary, status: 'error' });
-  }
-  record.waiters.splice(0).forEach((wake) => wake());
-  chrome.notifications.clear(`approval-${approvalId}`).catch(() => {});
-  broadcastState();
-}
-
-function notify(id: string, title: string, message: string): void {
-  try {
-    chrome.notifications.create(id, { type: 'basic', iconUrl: 'icons/icon128.png', title, message });
-  } catch {
-    // Notifications are a convenience; the side panel is the source of truth.
-  }
-}
+const { approvals, approvalsFor, makeApprover, decideApproval } = createApprovals({ addLog, broadcastState });
 
 // ─── Pause / resume (human handoff) ──────────────────────────────────────────
 

@@ -1,0 +1,131 @@
+/**
+ * Approvals for consequential actions (submit, delete, pay…): one-time,
+ * bound to the element's role + name and the origin the user saw, valid
+ * 5 minutes, single use, superseded by the session's next request.
+ * Moved out of service-worker.ts (docs/AUDIT.md AU-30); behaviour unchanged.
+ */
+
+import type { ApprovalDecision, ApprovalRequest } from '../actions/browser-actions';
+import type { ActionLogEntry, AgentSession, PendingApproval } from '../types/protocol';
+import { LIMITS } from '../types/limits';
+
+const APPROVAL_TTL_MS = 5 * 60_000;
+
+interface ApprovalRecord extends PendingApproval {
+  sessionId: string;
+  fingerprint: string;
+  waiters: Array<() => void>;
+}
+
+export function waitFor(list: Array<() => void>, ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done, { once: true });
+    list.push(done);
+  });
+}
+
+export function notify(id: string, title: string, message: string): void {
+  try {
+    chrome.notifications.create(id, { type: 'basic', iconUrl: 'icons/icon128.png', title, message });
+  } catch {
+    // Notifications are a convenience; the side panel is the source of truth.
+  }
+}
+
+export function createApprovals({ addLog, broadcastState }: {
+  addLog: (entry: Omit<ActionLogEntry, 'timestamp'>) => ActionLogEntry;
+  broadcastState: () => void;
+}) {
+  const approvals = new Map<string, ApprovalRecord>();
+
+  function approvalsFor(sessionId: string): PendingApproval[] {
+    const now = Date.now();
+    const out: PendingApproval[] = [];
+    for (const [id, a] of approvals) {
+      if (a.expiresAt < now) {
+        approvals.delete(id);
+        a.waiters.splice(0).forEach((wake) => wake());
+        chrome.notifications.clear(`approval-${id}`).catch(() => {});
+        continue;
+      }
+      if (a.sessionId === sessionId && a.status === 'pending') {
+        out.push({ id: a.id, summary: a.summary, risk: a.risk, origin: a.origin, status: a.status, expiresAt: a.expiresAt });
+      }
+    }
+    return out;
+  }
+
+  function makeApprover(session: AgentSession, signal: AbortSignal) {
+    return async (request: ApprovalRequest, approvalId?: string): Promise<ApprovalDecision> => {
+      const existing = approvalId ? approvals.get(approvalId) : undefined;
+      if (existing && existing.sessionId === session.id && existing.expiresAt > Date.now()) {
+        // An approval is bound to the exact element and site the user saw.
+        if (existing.fingerprint !== request.fingerprint || existing.origin !== request.origin) {
+          approvals.delete(existing.id);
+          return { status: 'denied', approvalId: existing.id };
+        }
+        if (existing.status === 'pending') {
+          await waitFor(existing.waiters, LIMITS.APPROVAL_HOLD_MS, signal);
+        }
+        if (existing.status === 'approved') {
+          approvals.delete(existing.id); // single use
+          addLog({ source: 'user', session: session.id, action: 'Approved', details: existing.summary, status: 'success' });
+          return { status: 'approved' };
+        }
+        if (existing.status === 'denied') {
+          approvals.delete(existing.id);
+          return { status: 'denied', approvalId: existing.id };
+        }
+        return { status: 'pending', approvalId: existing.id };
+      }
+
+      // A new request supersedes this session's older pending ones: the agent has
+      // moved on, and a stale prompt left in the panel could be approved by
+      // mistake in place of the one the user is reading about.
+      for (const [oldId, old] of approvals) {
+        if (old.sessionId === session.id && old.status === 'pending') {
+          approvals.delete(oldId);
+          old.waiters.splice(0).forEach((wake) => wake());
+          chrome.notifications.clear(`approval-${oldId}`).catch(() => {});
+        }
+      }
+
+      const id = crypto.randomUUID();
+      approvals.set(id, {
+        id,
+        sessionId: session.id,
+        fingerprint: request.fingerprint,
+        origin: request.origin,
+        summary: request.summary,
+        risk: request.risk,
+        status: 'pending',
+        expiresAt: Date.now() + APPROVAL_TTL_MS,
+        waiters: [],
+      });
+      notify(`approval-${id}`, `${session.name} wants to act`, `${request.summary} — approve or deny in the BrowserZap side panel.`);
+      addLog({ source: 'ai', session: session.id, action: 'Needs approval', details: request.summary, status: 'pending' });
+      broadcastState();
+      return { status: 'pending', approvalId: id };
+    };
+  }
+
+  function decideApproval(sessionId: string, approvalId: string, approve: boolean): void {
+    const record = approvals.get(approvalId);
+    if (!record || record.sessionId !== sessionId || record.status !== 'pending') return;
+    record.status = approve ? 'approved' : 'denied';
+    if (!approve) {
+      addLog({ source: 'user', session: sessionId, action: 'Denied', details: record.summary, status: 'error' });
+    }
+    record.waiters.splice(0).forEach((wake) => wake());
+    chrome.notifications.clear(`approval-${approvalId}`).catch(() => {});
+    broadcastState();
+  }
+
+  return { approvals, approvalsFor, makeApprover, decideApproval };
+}

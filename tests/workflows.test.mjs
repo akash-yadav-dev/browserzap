@@ -321,3 +321,17 @@ test('the recorder learns slow navigations and waits too (AU-09)', () => {
   assert.equal(wf.steps[1].args.timeoutMs, 12_000);
   assert.equal(wf.steps[2].args.timeoutMs, undefined);
 });
+
+test('the workflow list is cached per file, re-read when a file is edited, and forgets a deleted one (AU-22)', () => {
+  const wf = wfs.save(form({ name: 'cache-demo' }), { overwrite: true });
+  const file = path.join(wfs.workflowsDir(), 'cache-demo.json');
+  assert.equal(wfs.list().find((w) => w.name === 'cache-demo').description, wf.description);
+  const edited = JSON.parse(fs.readFileSync(file, 'utf8'));
+  edited.description = 'Edited by hand';
+  fs.writeFileSync(file, JSON.stringify(edited, null, 2));
+  const later = new Date(Date.now() + 5000);
+  fs.utimesSync(file, later, later);
+  assert.equal(wfs.list().find((w) => w.name === 'cache-demo').description, 'Edited by hand');
+  wfs.remove('cache-demo');
+  assert.equal(wfs.list().some((w) => w.name === 'cache-demo'), false);
+});

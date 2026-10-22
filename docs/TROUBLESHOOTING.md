@@ -243,6 +243,10 @@ It asks the process on 127.0.0.1:9334 for its protocol, stops it only if it is a
 BrowserZap bridge is never touched (`--force` overrides, for a bridge that no longer answers). `npm run health` and
 the side panel point here when they see an older bridge.
 
+Since audit phase 4, an MCP client that starts an updated BrowserZap does this itself: its MCP server replaces an older
+bridge on the port (stderr `bridge_outdated`, then `bridge_replaced`). Reload the extension afterwards. A bridge
+started by a client writes its log to `<config dir>\logs\bridge-YYYY-MM-DD.log`; look there when it misbehaves.
+
 ---
 
 ## 17a. Slow sites

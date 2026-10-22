@@ -82,6 +82,9 @@ elsewhere, or `$BROWSERZAP_HOME`), written with mode `0600`:
 | `workflows\.history\<name>\vN.json` | Earlier versions of a workflow (Pro) | Same as above |
 | `runs\*.json` | One report per workflow run (Pro): which step ran, its result code and timing, and the *names* of the parameters used | Parameter values, step summaries, page text, URLs visited |
 | `license` | Your BrowserZap Pro licence token: plan, licence id, expiry | Your name, email or payment details |
+| `screenshots\screenshot-<time>-<id>.jpg` | A screenshot the agent asked for | Kept 7 days by default, at most 200 (`BROWSERZAP_SCREENSHOT_DAYS`) |
+| `workflow-history\<name>.json` | How long each step of a workflow took in its last 20 successful runs: numbers only | Values, targets, page content |
+| `logs\bridge-YYYY-MM-DD.log` | The log of a bridge started in the background by an MCP client: connections, sessions, error codes. Kept 14 days | The pairing token, tool arguments, page content |
 | `logs\YYYY-MM-DD.jsonl` | The session log: each tool call and workflow step, its target as named, outcome, timing, page as origin + path. Kept 14 days. `BROWSERZAP_LOG=off` disables it; `verbose` adds result summaries (which quote page text) | Typed values, parameter values, URL query strings, approval ids, page text (unless verbose), screenshots |
 | `last-runs.json` | For each workflow run from the side panel: when, ok or not, where it stopped | Parameter values |
 
@@ -89,7 +92,13 @@ elsewhere, or `$BROWSERZAP_HOME`), written with mode `0600`:
 your own clicks, typing, choices and Enter presses. What you type stays in the extension's memory until you save. It is
 written to the workflow only if you tick "Keep what I typed as default values", and never for sensitive fields.
 
-Screenshots are written to a private temp folder (`browserzap-screenshots-*`) only when the agent asks for one.
+Screenshots are taken only when the agent asks for one, and **stay on this computer**, in
+`<config dir>\screenshots\` (folder readable by you only; files `0600`). They are deleted after **7 days**, and at most
+200 are kept (the oldest go first). Change this with `BROWSERZAP_SCREENSHOT_DAYS` (`0` deletes them when the MCP server
+exits; up to `365`). See what is there with `node bridge-server/index.js --screenshots`; add `--prune` to apply the
+retention now. Releases up to 0.3.0 left screenshots in `%TEMP%\browserzap-screenshots-*` folders; those are cleaned
+with the same retention. A screenshot your agent passes to a cloud model leaves the machine through that client, not
+through BrowserZap.
 
 A workflow file can contain things you typed if you saved it with `keepValues: true`. Treat such a file like
 any document holding that information.

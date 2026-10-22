@@ -134,6 +134,22 @@ The bridge leg is the only network surface in the system, and it is hardened as 
 There is exactly **one** network listener in the whole system (the extension leg). The client leg is
 **stdio** — no port, no auth surface.
 
+**Where the pairing token lives (audit AU-20).** On disk: `<config dir>\bridge-secret`. The file is written with mode
+`0600`; on Windows that mode is not enforced, and protection comes from the folder being in your own profile
+(`%LOCALAPPDATA%`), which other non-admin accounts cannot read. In the extension: `chrome.storage.local`, readable only
+by the BrowserZap extension itself. Neither is encrypted at rest: anything running as you can read both, which is
+the same trust level as your browser profile. Rotate it by deleting `bridge-secret` and pairing again.
+
+**Outdated bridges (audit AU-13).** A bridge started in the background by an MCP client writes its log to
+`<config dir>\logs\bridge-YYYY-MM-DD.log` (no token, no arguments; kept 14 days). When an updated MCP server finds an
+older bridge on the port (it answers with 4005 and an older protocol), it stops that `node` process and starts the
+current bridge, as `npm run bridge:restart` does, so a security fix in the bridge cannot be left un-applied by a
+process that keeps running. A newer bridge, or anything that does not answer as a BrowserZap bridge, is never touched.
+`session_started` carries `bridgeVersion`; `browser_status` reports it, and the MCP server logs when it differs.
+
+**Screenshots (audit AU-18).** Kept on this device under `<config dir>\screenshots` (`0700` folder, `0600` files),
+7 days and 200 files by default (PRIVACY.md).
+
 ---
 
 ## 7. Supply chain
