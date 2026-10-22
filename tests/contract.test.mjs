@@ -1,0 +1,203 @@
+/**
+ * Tool-contract tests (docs/TOOL_CONTRACT.md).
+ *
+ * The MCP server runs as a real child process over stdio against a real bridge.
+ * A scripted fake extension answers on the extension side, so these tests pin
+ * down everything the MCP layer owns without needing Chrome:
+ *   - the three action allowlists agree (MCP tools, bridge, extension)
+ *   - argument validation happens before anything reaches the browser
+ *   - every result uses the standard envelope and error taxonomy
+ *   - typed values never reach the stderr log
+ *   - MCP cancellation reaches the extension and produces no response
+ *   - BROWSERZAP_ALLOWED_ORIGINS is attached to page actions only
+ *
+ * Browser behaviour itself is covered by tests/e2e (npm run test:e2e).
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { startStdioStack, TEST_SECRET } from './helpers/stdio-stack.mjs';
+
+const require = createRequire(import.meta.url);
+const root = path.join(import.meta.dirname, '..');
+
+const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-contract-test-'));
+process.env.BROWSERZAP_HOME = sandbox;
+
+const { VALID_AGENT_ACTIONS, PROTOCOL_VERSION } = require('../bridge-server/server.js');
+const { MCP_TOOLS, TOOL_TO_ACTION, PAGE_TOOLS, LOCAL_TOOLS, validateArguments } = require('../bridge-server/tools.js');
+
+
+test.after(() => {
+  fs.rmSync(sandbox, { recursive: true, force: true });
+});
+
+// ─── Static contract ─────────────────────────────────────────────────────────
+
+test('MCP tools, the bridge allowlist and the extension allowlist agree', () => {
+  const protocolSource = fs.readFileSync(path.join(root, 'src', 'types', 'protocol.ts'), 'utf8');
+  const block = protocolSource.match(/AGENT_ACTIONS = \[([\s\S]*?)\] as const/);
+  assert.ok(block, 'AGENT_ACTIONS must be declared in src/types/protocol.ts');
+  const extensionActions = new Set([...block[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]));
+
+  const mcpActions = new Set(Object.values(TOOL_TO_ACTION));
+  assert.deepEqual([...mcpActions].sort(), [...VALID_AGENT_ACTIONS].sort(), 'MCP actions = bridge allowlist');
+  assert.deepEqual([...extensionActions].sort(), [...VALID_AGENT_ACTIONS].sort(), 'extension allowlist = bridge allowlist');
+
+  for (const tool of MCP_TOOLS) {
+    if (LOCAL_TOOLS.has(tool.name)) {
+      assert.equal(TOOL_TO_ACTION[tool.name], undefined, `${tool.name} is handled in the MCP server, not the extension`);
+      continue;
+    }
+    assert.ok(TOOL_TO_ACTION[tool.name], `${tool.name} maps to an action`);
+  }
+  for (const name of PAGE_TOOLS) assert.ok(MCP_TOOLS.some((t) => t.name === name), `${name} is a real tool`);
+});
+
+test('the bridge and the extension agree on the protocol version', () => {
+  const bridgeClient = fs.readFileSync(path.join(root, 'src', 'bridge', 'websocket-bridge.ts'), 'utf8');
+  const match = bridgeClient.match(/const PROTOCOL_VERSION = (\d+);/);
+  assert.equal(Number(match?.[1]), PROTOCOL_VERSION);
+});
+
+test('every tool schema is closed and documented', () => {
+  for (const tool of MCP_TOOLS) {
+    assert.equal(tool.inputSchema.type, 'object', tool.name);
+    assert.equal(tool.inputSchema.additionalProperties, false, `${tool.name} must reject unknown parameters`);
+    assert.ok(tool.description.length > 40, `${tool.name} needs a usable description`);
+  }
+});
+
+test('argument validation rejects malformed input with a precise message', () => {
+  const tool = (name) => MCP_TOOLS.find((t) => t.name === name);
+
+  assert.equal(validateArguments(tool('element_click'), { target: { name: 'Save' } }), null);
+  assert.equal(validateArguments(tool('element_click'), { target: { ref: 'e1' }, expect: { urlContains: '/done' } }), null);
+
+  assert.match(validateArguments(tool('element_click'), {}), /target is required/);
+  assert.match(validateArguments(tool('element_click'), { target: {} }), /needs at least one of/);
+  assert.match(validateArguments(tool('element_click'), { target: { selector: '#x' } }), /selector is not a known parameter/);
+  assert.match(validateArguments(tool('element_click'), { target: { name: 7 } }), /must be a string/);
+  assert.match(validateArguments(tool('element_click'), { target: { name: 'x' }, timeoutMs: 999999 }), /at most 20000/);
+  assert.match(validateArguments(tool('browser_navigate'), { url: 'x'.repeat(3000) }), /longer than 2048/);
+  assert.match(validateArguments(tool('browser_press_key'), { key: 'F12' }), /must be one of/);
+  assert.match(validateArguments(tool('field_fill'), { target: { name: 'x' } }), /value is required/);
+  assert.match(validateArguments(tool('page_inspect'), { maxElements: 1.5 }), /must be an integer/);
+  assert.match(validateArguments(tool('wait_for_state'), {}), /needs at least one of/);
+  assert.match(validateArguments(tool('browser_status'), { evil: true }), /not a known parameter/);
+
+  // Prototype keys must not resolve through Object.prototype and pass as known.
+  for (const raw of ['{"__proto__":{"polluted":true}}', '{"constructor":{"prototype":{}}}', '{"toString":"x"}', '{"hasOwnProperty":1}']) {
+    assert.match(validateArguments(tool('browser_status'), JSON.parse(raw)), /not a known parameter/, raw);
+    assert.match(validateArguments(tool('element_click'), { target: JSON.parse(raw) }), /not a known parameter/, `target ${raw}`);
+  }
+});
+
+// ─── Live MCP server against a scripted extension ────────────────────────────
+
+const startStack = (options = {}) => startStdioStack({ sandbox, ...options });
+
+test('invalid arguments never reach the browser', async (t) => {
+  const stack = await startStack();
+  t.after(() => stack.stop());
+
+  const { envelope, result } = await stack.call('element_click', { target: { selector: '#buy' } });
+  assert.equal(result.isError, true);
+  assert.equal(envelope.ok, false);
+  assert.equal(envelope.error.code, 'INVALID_ARGUMENT');
+  assert.equal(stack.received.filter((m) => m.type === 'action').length, 0, 'nothing was forwarded');
+});
+
+test('results use the standard envelope', async (t) => {
+  const stack = await startStack({
+    onAction: (msg, reply) => reply({
+      success: false,
+      code: 'TARGET_AMBIGUOUS',
+      error: '2 elements match',
+      data: {
+        state: 'ambiguous',
+        summary: '2 elements match name="Continue". Nothing was done.',
+        evidence: {},
+        nextAction: 'Call again with one of the candidate refs.',
+        candidates: [{ ref: 'e1', role: 'button', name: 'Continue', context: 'Billing account' }],
+      },
+      pageState: { url: 'http://127.0.0.1/x', title: 'X', tabId: 1 },
+    }),
+  });
+  t.after(() => stack.stop());
+
+  const { envelope } = await stack.call('element_click', { target: { name: 'Continue' } });
+  for (const key of ['ok', 'traceId', 'state', 'summary', 'evidence', 'nextAction', 'error']) {
+    assert.ok(key in envelope, `envelope has ${key}`);
+  }
+  assert.equal(envelope.ok, false);
+  assert.equal(envelope.state, 'ambiguous');
+  assert.equal(envelope.error.code, 'TARGET_AMBIGUOUS');
+  assert.equal(envelope.candidates[0].context, 'Billing account');
+  assert.deepEqual(envelope.page, { url: 'http://127.0.0.1/x', title: 'X' });
+});
+
+test('typed values and arguments never reach the log', async (t) => {
+  const stack = await startStack();
+  t.after(() => stack.stop());
+
+  const secretValue = 'hunter2-correct-horse-battery';
+  await stack.call('field_fill', { target: { label: 'Nickname' }, value: secretValue });
+  await stack.call('browser_navigate', { url: 'http://127.0.0.1:8788/form.html?q=private-query-string' });
+
+  const log = stack.stderr();
+  assert.ok(log.includes('"event":"tool_call"'), 'tool calls are logged');
+  assert.equal(log.includes(secretValue), false, 'the typed value must not be logged');
+  assert.equal(log.includes('private-query-string'), false, 'URLs passed as arguments must not be logged');
+  assert.equal(log.includes(TEST_SECRET), false, 'the pairing secret must not be logged');
+  for (const line of log.trim().split('\n')) {
+    assert.doesNotThrow(() => JSON.parse(line), `log lines are structured JSON: ${line.slice(0, 80)}`);
+  }
+});
+
+test('MCP cancellation reaches the extension and the request gets no response', async (t) => {
+  const stack = await startStack({ onAction: () => { /* never answer */ } });
+  t.after(() => stack.stop());
+
+  const id = stack.send('tools/call', { name: 'wait_for_state', arguments: { text: 'never' } });
+  let responded = false;
+  stack.pending.set(id, () => { responded = true; });
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  stack.send('notifications/cancelled', { requestId: id, reason: 'test' }, undefined);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+
+  const action = stack.received.find((m) => m.type === 'action');
+  const cancel = stack.received.find((m) => m.type === 'cancel');
+  assert.ok(cancel, 'a cancel message was sent to the extension');
+  assert.equal(cancel.id, action.id, 'it cancels the right action');
+  assert.equal(responded, false, 'a cancelled request gets no response');
+});
+
+test('the origin allowlist is attached to page actions only', async (t) => {
+  const stack = await startStack({ env: { BROWSERZAP_ALLOWED_ORIGINS: 'http://127.0.0.1:8788, not a url' } });
+  t.after(() => stack.stop());
+
+  await stack.call('page_inspect', {});
+  await stack.call('browser_list_tabs', {});
+  const [inspect, list] = stack.received.filter((m) => m.type === 'action');
+  assert.deepEqual(inspect.params.allowedOrigins, ['http://127.0.0.1:8788']);
+  assert.equal(list.params.allowedOrigins, undefined);
+});
+
+test('screenshots are returned as an image and saved, not inlined in the envelope', async (t) => {
+  const tinyJpeg = Buffer.from('ffd8ffd9', 'hex').toString('base64');
+  const stack = await startStack({
+    onAction: (msg, reply) => reply({ success: true, data: { state: 'completed', summary: 'shot', screenshot: tinyJpeg, format: 'jpeg' } }),
+  });
+  t.after(() => stack.stop());
+
+  const { envelope, result } = await stack.call('screenshot_capture', {});
+  assert.equal(result.content[0].type, 'image');
+  assert.equal(result.content[0].mimeType, 'image/jpeg');
+  assert.equal(envelope.screenshot, undefined, 'base64 is not duplicated into the text envelope');
+  assert.ok(fs.existsSync(envelope.screenshotPath));
+});

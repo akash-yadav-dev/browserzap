@@ -1,0 +1,156 @@
+# Workflows — record once, replay safely
+
+**Since:** 0.3.0 · **Code:** `bridge-server/workflows.js` (store, recorder, runner), `bridge-server/mcp-server.js`
+(tools) · **Decision record:** [ADR-005](ADR/ADR-005-workflow-persistence.md) · **Tests:** `tests/workflows.test.mjs`,
+`tests/workflows-mcp.test.mjs`, `tests/e2e/workflows.e2e.mjs`
+
+A workflow is a named, versioned list of ordinary BrowserZap tool calls that worked once, so an agent can repeat
+the task without rediscovering the page. A run is never blind: each step goes through the same checks as a live
+call, and the run stops at the first step it cannot verify.
+
+---
+
+## 1. Quick start (what an agent does)
+
+```text
+workflow_record  { "action": "start", "name": "weekly-report", "description": "Download the weekly sales report" }
+browser_navigate { "url": "https://reports.example.com/" }
+field_fill       { "target": { "label": "Week" }, "value": "2026-W43" }
+element_click    { "target": { "role": "button", "name": "Export CSV" } }
+workflow_record  { "action": "stop" }
+   → Saved "weekly-report" v1: 3 step(s), parameters: week.
+
+workflow_run     { "name": "weekly-report", "params": { "week": "2026-W44" } }
+   → Ran "weekly-report" v1: 3 step(s), all verified.
+```
+
+The user can ask in plain words: *"Record what you just did as `weekly-report`"* and later *"Run weekly-report for week
+44"*. The MCP server's `instructions` tell agents these tools exist.
+
+## 2. Tools
+
+| Tool | Plan | What it does |
+|---|---|---|
+| `workflow_record` | Free | `start` (name, description, overwrite) · `status` · `stop` (keepValues) · `discard` |
+| `workflow_save` | Free | Save from explicit `steps` (for agents that build or edit a workflow) |
+| `workflow_list` | Free | Saved workflows plus the plan's limits |
+| `workflow_get` | Free | One workflow's steps, parameters and origins |
+| `workflow_run` | Free | Replay once with `params`; continue a stopped run with `startAt` (+ `approvalId`) |
+| `workflow_delete` | Free | Delete (with Pro, its history stays and can be restored) |
+| `workflow_run` + `version` | **Pro** | Run an older saved version |
+| `workflow_run` + `paramSets` | **Pro** | Run once per parameter set (≤ 50), stopping at the first that does not complete |
+| `workflow_history` | **Pro** | List all versions; `restoreVersion` makes an old one the newest |
+| `workflow_reports` | **Pro** | Local reports of past runs (no values, no page text) |
+
+The free plan keeps up to **10** workflows. See [PRO.md](PRO.md).
+
+## 3. What gets recorded, and what never does
+
+While recording, every **successful** call to `browser_navigate`, `element_click`, `field_fill`, `select_option`,
+`wait_for_state`, `browser_press_key` or `browser_scroll` becomes a step. Failed calls, `page_inspect`,
+`screenshot_capture` and tab tools are not steps.
+
+| Recorded call | Stored as |
+|---|---|
+| Target given as `ref` | `role` + `name` + `within` (nearest container) of the element it acted on. If that cannot be stated, `stop` refuses to save and says which step |
+| Text typed by `field_fill` | A `{{parameter}}` named after the field (`Full name` → `full_name`). The value stays in memory only; pass `keepValues: true` to `stop` to keep it as the parameter's default |
+| Checkbox / radio `true`/`false`, option labels, keys, URLs | Literal |
+| `approvalId` | Dropped. Each run asks the user again |
+| A click that changed the page | `expectChange: true`: on replay it must change the page again |
+| A click that navigated (no `expect` given) | `expect.urlContains` = the destination path, so replay verifies it arrived |
+| A step that had to wait ≥ 1 s (slow site) | `timeoutMs` = 3× what it took (at least 5 s, at most 20 s), so a replay on the same slow site does not stop early (ADR-007) |
+
+**Never stored:** refs, approval ids, page content, screenshots, values for sensitive fields. `workflow_save` refuses
+a literal value next to a target named like a password, one-time code, card number, CVV, IBAN, SSN or passport
+(a `{{parameter}}` is allowed, and the extension still refuses to type into the field at run time).
+
+## 4. How a run is kept safe
+
+1. **Same path as a live call.** Each step is sent through `executeTool` in the MCP server, exactly like a tool call
+   from the agent. Approvals, sensitive-field refusal, CAPTCHA/MFA gates, ambiguity, visibility and stale checks all
+   apply per step.
+2. **Semantic targets only.** A page that changed fails `TARGET_NOT_FOUND` or `TARGET_AMBIGUOUS` (nothing is
+   clicked) instead of hitting a different element.
+3. **Origin confinement.** Every step carries the workflow's `origins` as its allowlist, intersected with
+   `BROWSERZAP_ALLOWED_ORIGINS` when set. A parameter cannot send the tab elsewhere (`POLICY_BLOCKED`).
+4. **Verified progress.** Recorded postconditions (`expect`, `expectChange`) are checked; a step that does nothing it
+   did before stops the run with `POSTCONDITION_NOT_MET`.
+5. **Stop and explain.** The run stops at the first step that is not verified. The result says which step
+   (`evidence.stoppedAt`, zero-based), what happened, and how to continue.
+6. **Bounded.** ≤ 100 steps; ≤ 120 s per run (then `TIMEOUT` with a `startAt` to continue); cancellable through MCP
+   `notifications/cancelled`, which also cancels the step in flight.
+
+### Continuing a stopped run
+
+| Stopped with | Do this |
+|---|---|
+| `USER_CONFIRMATION_REQUIRED` (consequential click) | Ask the user to approve in the side panel, then `workflow_run` with the same `params`, `startAt: <stoppedAt>`, `approvalId` from `evidence.steps[-1].approvalId` |
+| `USER_ACTION_REQUIRED` (sensitive field, CAPTCHA, MFA) | `task_pause`, let the user finish, check with `page_inspect`, then `startAt: <stoppedAt + 1>` |
+| `TARGET_NOT_FOUND` / `TARGET_AMBIGUOUS` / `STALE_SNAPSHOT` | The site changed. Inspect it and record the workflow again (with Pro, the old version stays in history) |
+| `POSTCONDITION_NOT_MET` | **Do not rerun from the start**; a submit may be in progress. Check the page first |
+| `TIMEOUT` (run limit) | `startAt` from `nextAction` |
+
+## 5. Result shape
+
+`workflow_run` returns the standard envelope. `evidence` holds:
+
+```json
+{
+  "workflow": "registration", "version": 2, "startAt": 0, "totalSteps": 6,
+  "origins": ["http://127.0.0.1:8788"], "completedSteps": 5, "stoppedAt": 5, "elapsedMs": 812,
+  "steps": [
+    { "index": 0, "tool": "browser_navigate", "ok": true, "state": "completed", "code": null, "summary": "…", "ms": 201 },
+    { "index": 5, "tool": "element_click", "ok": false, "state": "needs_user", "code": "USER_CONFIRMATION_REQUIRED",
+      "summary": "…", "ms": 22, "approvalId": "a1b2…" }
+  ]
+}
+```
+
+Bulk runs (Pro) return `evidence.runs[]`, `completedRuns` and `nextParamSetIndex`.
+
+## 6. Files
+
+```
+<config dir>\workflows\<name>.json            current version (atomic write, 0600)
+<config dir>\workflows\.history\<name>\vN.json every version            (Pro)
+<config dir>\runs\<timestamp>-<id>.json       one report per run, last 500 kept (Pro)
+```
+
+`<config dir>` is `%LOCALAPPDATA%\BrowserZap` on Windows, `~/.config/BrowserZap` elsewhere, or `$BROWSERZAP_HOME`. The files are
+plain JSON: you can keep them in git, copy them to another machine, or edit them by hand. A loaded file gets every
+check a new one gets, and a broken file shows as `broken` in `workflow_list` instead of failing the list.
+
+### File format (schema 1)
+
+```json
+{
+  "schema": 1,
+  "name": "registration",
+  "description": "Fixture registration",
+  "version": 1,
+  "origins": ["http://127.0.0.1:8788"],
+  "params": { "full_name": { "description": "Value for \"Full name\"" } },
+  "steps": [
+    { "tool": "browser_navigate", "args": { "url": "http://127.0.0.1:8788/form.html" } },
+    { "tool": "field_fill", "args": { "target": { "label": "Full name" }, "value": "{{full_name}}" } },
+    { "tool": "element_click", "args": { "target": { "name": "Submit Registration" },
+      "expect": { "urlContains": "/submit-result.html" } }, "expectChange": true }
+  ],
+  "createdAt": "2026-10-22T05:30:00.000Z",
+  "updatedAt": "2026-10-22T05:30:00.000Z"
+}
+```
+
+Rules: names `[a-z0-9][a-z0-9_-]{0,63}`; parameters `[a-z][a-z0-9_]{0,39}` used as `{{name}}` inside strings;
+substitution is single-pass (a value that looks like `{{x}}` is not expanded again); ≤ 100 steps, ≤ 40 parameters,
+≤ 10 origins, ≤ 512 KiB per file; `args` are validated against the tool's own schema.
+
+## 7. Limits and known gaps
+
+- A workflow runs only on the origins it was recorded on. Running the same steps on many sites (for example the same
+  CMS on 20 sites) is designed in [design/RECORD_ONCE_REPLAY_MANY.md](design/RECORD_ONCE_REPLAY_MANY.md), not built.
+
+- One recording per MCP session; recordings live in memory and are lost if the MCP server restarts.
+- Steps that need a human (sensitive fields, CAPTCHA) are not skipped — the run stops there by design.
+- Workflows do not branch or loop. Bulk runs (Pro) cover the common "same task, many rows" case.
+- No side-panel UI for workflows yet: they are managed through the agent (or the JSON files).

@@ -1,0 +1,77 @@
+# ADR-007 — Waiting for slow pages: bounded polling, not fixed sleeps
+
+**Status:** Accepted — implemented in 0.3.0
+**Date:** 2026-10-22
+
+---
+
+## Context
+
+Some sites are slow: a form is rendered after a network request, a button stays disabled until something loads, a
+spinner covers the page, a list gets its options late, or a click's effect appears seconds later. Until 0.3.0,
+BrowserZap waited properly for **navigation** (polled until loaded, up to 15 s) and for **explicit** `wait_for_state` /
+`expect`. But click, fill and select resolved their target **once**: if the form was not there yet, they failed at
+once with `TARGET_NOT_FOUND`, and the agent had to know to call `wait_for_state` first.
+
+The question raised was whether to give such pages "2–3 seconds, but polled". The constraints are speed (a ready page
+must not pay for a slow one), correctness (never act on a half-rendered page as if it were ready, never act twice),
+and honesty (say how long was waited and why something failed).
+
+## Decision
+
+### 1. Every wait is a poll with a bound; nothing is a fixed sleep
+
+| What | Default bound | Poll | Ends early when |
+|---|---|---|---|
+| **Target of click / fill / select** to exist and be usable (rendered, enabled, not covered, option present) | **5 s** (`timeoutMs`, ≤ 20 s) | 50 ms, backing off to 250 ms | The target is ready, or a failure that waiting cannot fix |
+| **Effect of a click** with no `expect` | **1.5 s** (`timeoutMs` raises it) | 40 ms | The page changed and stayed quiet for 150 ms, or navigated and loaded |
+| **Click `expect` / `wait_for_state`** | 5 s / as given (≤ 20 s) | 40 ms | The condition holds |
+| **Navigation** | 15 s | 25 ms | The page stays `complete` for 60 ms |
+
+A ready element therefore costs no wait at all. Only a target that never appears costs the full bound, and the agent
+can set `timeoutMs: 500` when it only wants to check.
+
+### 2. Only failures that can clear up are waited on
+
+Polling continues only for `TARGET_NOT_FOUND` and `TARGET_NOT_INTERACTABLE` (not there yet, disabled, hidden, covered,
+option missing). **Ambiguity, stale refs, sensitive fields, verification pages, policy and approval** are answered at
+once. Waiting cannot fix them, and an ambiguity that "resolves itself" mid-render would be a guess. A failed resolve
+changes nothing on the page, so retrying it is safe: there is no risk of a double click or a double fill.
+
+### 3. Why 5 s for targets
+
+Measured on `fixtures/site/slow.html`, a form that renders 1.4 s after load appeared after **1.44 s in one run and
+2.23 s in the next**. BrowserZap acts in a background tab, and Chrome throttles a background page's timers, so a page's
+own delays stretch. A 3 s bound sits too close to that. 5 s matches Playwright MCP's default action timeout, covers
+throttled timers and typical slow API calls, and costs nothing when the page is ready.
+
+Rejected: **giving up early once the page goes quiet.** A form waiting on a slow network request looks exactly like an
+idle page (no DOM changes until the response arrives), which is precisely the slow-site case. **Waiting on network
+idle** is not visible to the isolated-world engine, and on the trusted path it would need extra debugger traffic for
+every call.
+
+### 4. Workflows learn the site's speed
+
+When a recorded step had to wait (≥ 1 s for its target, or for a click's effect), the saved step gets `timeoutMs` of
+3× what it took (at least 5 s, at most 20 s). A replay on the same slow site does not stop early, and a fast replay
+still returns at once.
+
+### 5. Evidence
+
+Results report `waitedForTargetMs` when a target was waited for. A failure after waiting says so (`… (waited 5004 ms)`).
+A click whose effect did not appear within its window says `noObservableChange` (it never claims success), and the
+agent can repeat the observation with a longer `timeoutMs` or use `wait_for_state`.
+
+## Consequences
+
+- Slow sites work without extra `wait_for_state` calls; agents spend fewer calls and tokens.
+- A mistyped target now costs up to 5 s before `TARGET_NOT_FOUND` (it was instant). The near-miss candidates in the
+  error still point at the typo.
+- **Chrome's intensive throttling** of pages hidden for more than five minutes can delay a page's own timers by up to
+  a minute; no bound in BrowserZap can make that page faster. Network-driven rendering is not throttled. For such sites,
+  bring the tab to the front (TROUBLESHOOTING.md §17).
+
+## Tests
+
+`tests/e2e/slow.e2e.mjs` (late form, disabled button, overlay, late options, slow effect, a target that never comes,
+ambiguity not waited on), `tests/workflows.test.mjs` (recorded timeouts).

@@ -1,0 +1,181 @@
+# BrowserZap tool contract
+
+**Protocol version 2** · **0.3.0** · plan §6 · implemented in `bridge-server/tools.js` (schemas + validation),
+`bridge-server/mcp-server.js` (envelope), `src/actions/browser-actions.ts` (policy + verification) and
+`src/engine/page-engine.ts` (matching). `tests/contract.test.mjs` and `tests/e2e/scenarios.e2e.mjs`
+pin this document down.
+
+## 1. Tools
+
+| Tool | What it does | Safety behaviour |
+|---|---|---|
+| `browser_status` | Bridge + extension health, session tab support | No URL unless `includeTab: true` |
+| `page_inspect` | Bounded semantic snapshot: interactive elements (role, accessible name, state, `context` = nearest section / form / fieldset / dialog / table row / card, `ref`), headings, visible text. `within` lists one part of the page only (its controls and headings) | Never returns field values (only `filled`); ≤ 400 elements, ≤ 96 KiB of elements, ≤ 20 000 chars of text; labelled untrusted; flags verification pages; while a modal dialog is open, lists only its controls (`snapshot.modal`) |
+| `browser_navigate` | Go to an http(s) URL and wait until it settles | Blocks other schemes and `user:pass@`; reports redirects and cross-origin hops; re-checks the origin allowlist after redirects |
+| `element_click` | Click exactly one element, observe what changed | Refuses ambiguous / hidden / disabled / covered targets; consequential clicks need side-panel approval; optional `expect` postcondition |
+| `field_fill` | Replace a text field's content, or set a checkbox/radio | Refuses sensitive fields; value never logged or echoed; verified locally |
+| `select_option` | Pick a `<select>` option by exact label or value | Ambiguous option labels are refused; selection verified |
+| `wait_for_state` | Wait for URL / text / element appear / disappear | Bounded (≤ 20 s), cancellable, no fixed sleeps |
+| `screenshot_capture` | JPEG of the viewport or one element | On demand only; brings the session tab to the front (Chrome does not render hidden tabs) |
+| `browser_press_key` | One allowlisted key | Enter inside a form is treated as submitting it (same approval rule); Enter on a focused button or link is gated on that control. Evidence: `input` (`trusted`/`dom`), and on the in-page path `defaultAction` (`submit`, `activate`, `focus`, `scroll`, `closeDialog`, `delete`, `none`) |
+| `browser_scroll` | Bounded scroll of the page or an element | ≤ 5000 px |
+| `task_pause` / `task_resume` | Hand the tab to the user; wait (≤ 20 s per call) for them to hand back | Agent is locked out while paused; resume re-observes the page and never assumes success |
+| `browser_new_tab` / `browser_list_tabs` / `browser_switch_tab` | Tabs inside this session's tab group | A session cannot see or switch to another session's tabs |
+| `browser_set_session_name` | Label the Chrome tab group | Control characters stripped, ≤ 80 chars |
+| `workflow_record` | `start` / `status` / `stop` / `discard` recording of this session's successful page calls | Typed values become `{{parameters}}` and are kept only in memory unless `keepValues`; refs become role + name; approvals are never stored |
+| `workflow_save` | Save a workflow from explicit steps | Seven page tools only; no refs, no `approvalId`; no literal value for a sensitive-looking field; args validated against each tool's schema |
+| `workflow_list` / `workflow_get` / `workflow_delete` | Manage saved workflows | Local files only (docs/WORKFLOWS.md §6) |
+| `workflow_run` | Replay a workflow (`params`, `startAt`, `approvalId`; Pro: `version`, `paramSets`) | Every step runs through the live tool path; confined to the workflow's origins; stops at the first unverified step with `stoppedAt` |
+| `workflow_history` / `workflow_reports` | **Pro:** versions and restore; local run reports | `FEATURE_REQUIRES_PRO` without a licence; reports hold no values or page text |
+
+Browser tools are executed by the extension. `browser_status`, `browser_set_session_name` and the `workflow_*` tools are
+answered by the MCP server (`LOCAL_TOOLS` in `tools.js`); workflow steps are then sent as ordinary browser tool calls.
+
+Removed from upstream because they bypassed the safe path: coordinate/selector/first-text-match
+`browser_click`, raw `browser_type`, `browser_get_dom` (returned password values), `browser_hover`,
+`browser_request_user` (always timed out at the MCP layer), `execute_js` (never existed in BrowserZap).
+
+## 2. Result envelope
+
+Every tool returns one text block containing:
+
+```json
+{
+  "ok": false,
+  "traceId": "a1b2c3d4-7",
+  "state": "ambiguous",
+  "summary": "2 elements match name=\"Continue\" by name. Nothing was done. Use a ref from the candidates, or add role/within to narrow it.",
+  "evidence": {},
+  "nextAction": "Call again with one of the candidate refs, or add role/within.",
+  "error": { "code": "TARGET_AMBIGUOUS", "message": "…" },
+  "candidates": [
+    { "ref": "e1", "role": "button", "name": "Continue", "context": "Billing account", "visible": true },
+    { "ref": "e2", "role": "button", "name": "Continue", "context": "Shipping account", "visible": true }
+  ],
+  "page": { "url": "http://127.0.0.1:8788/ambiguous.html", "title": "Ambiguous buttons — BrowserZap" }
+}
+```
+
+`state` is one of `completed · needs_user · ambiguous · failed`. MCP `isError` equals `!ok`.
+`screenshot_capture` additionally returns an MCP `image` block and `screenshotPath`.
+
+### Evidence after actions
+
+| Field | Meaning |
+|---|---|
+| `navigated`, `urlChanged`, `domChanged`, `targetStateChanged` | What was observed after the action |
+| `noObservableChange` | Nothing changed — the summary says the click "may have had no effect"; never reported as a plain success |
+| `expectationMet` | Result of the caller's `expect` postcondition |
+| `risk` | `reversible · external_side_effect · destructive · financial` |
+| `verified`, `length`, `method` | Fill verification (length only — never the value) |
+| `requestedUrl`, `finalUrl`, `redirected`, `crossOrigin` | Navigation outcome |
+| `reResolvedStaleRef` | A stale ref was safely re-found by role + name in the same context (non-consequential actions only) |
+
+Click, fill and select results also carry `ref` and `element: { role, name, context }` (the element acted on; `role` is
+omitted for `select_option`). Workflow recording uses it to replace a short-lived ref with a stable target.
+
+`browser_status` evidence includes `plan: { plan, licenseStatus, features, limits, expiresAt, notice, proPackage, recording }`
+(no licence id). See docs/PRO.md.
+
+## 3. Error taxonomy
+
+| Code | State | Typical cause | What the agent should do |
+|---|---|---|---|
+| `INVALID_ARGUMENT` | failed | Schema violation, unknown parameter | Fix the call — nothing reached the browser |
+| `NO_ACTIVE_TAB` | failed | Session tab closed, or another tab of the session's group became active (the user clicked it, or Chrome activated it after a close). Reported **once**, nothing done (D-21) | `browser_list_tabs` + `browser_switch_tab`, or `browser_new_tab` / `browser_navigate`, then `page_inspect` |
+| `UNSUPPORTED_PAGE` | failed | `about:blank`, `chrome://`, Web Store, error page | Navigate to an http(s) page |
+| `PERMISSION_REQUIRED` | failed | User pressed *Cancel* on Chrome's debugging bar; tab of another session | Ask the user |
+| `TARGET_NOT_FOUND` | failed | No exact match (near misses in `candidates`) | `page_inspect` or `wait_for_state` |
+| `TARGET_AMBIGUOUS` | ambiguous | 2+ matches; **nothing was clicked** | Use a candidate `ref` or add `role` / `within` |
+| `TARGET_NOT_INTERACTABLE` | failed | Hidden, disabled, read-only, covered by another element | Change page state or hand off |
+| `STALE_SNAPSHOT` | failed | Ref's element removed/renamed, or page reloaded | `page_inspect` again |
+| `UNSUPPORTED_CONTROL` | failed | Custom combobox in `select_option`, non-text field in `field_fill` | Use clicks, or hand off |
+| `POLICY_BLOCKED` | failed | Origin outside allowlist, blocked scheme, user denied approval, approval used for a different element | Do not retry |
+| `USER_ACTION_REQUIRED` | needs_user | Sensitive field, CAPTCHA/MFA page, user has control | `task_pause` and let the user act |
+| `USER_CONFIRMATION_REQUIRED` | needs_user | Consequential action; `approvalId` returned | Ask the user to approve in the side panel, repeat the call with `approvalId` |
+| `POSTCONDITION_NOT_MET` | failed | `expect` not satisfied in time | **Do not repeat consequential actions**; check with `wait_for_state` / `page_inspect` |
+| `NAVIGATION_FAILED` | failed | DNS / connection / non-web final page | Check the URL |
+| `TIMEOUT` | failed | Bounded wait expired; page unresponsive | Inspect before repeating anything |
+| `CANCELLED` | failed | MCP `notifications/cancelled` | — |
+| `TAB_BUSY` | failed | Another session holds the tab lock | Retry later |
+| `BRIDGE_DISCONNECTED` | failed | Bridge or extension not reachable | `browser_status`, then `npm run health` |
+| `WORKFLOW_NOT_FOUND` | failed | No saved workflow (or version) by that name | `workflow_list` / `workflow_history` |
+| `FEATURE_REQUIRES_PRO` | needs_user | A Pro feature on the free plan, an expired licence, a licence without that feature, or `@browserzap/pro` not installed. `evidence`: `feature`, `plan`, `licenseStatus`. Nothing was done | Tell the user; free features keep working |
+| `INTERNAL` | failed | Bug | Report it |
+
+## 4. Targets
+
+```json
+{ "ref": "e12" }
+{ "role": "button", "name": "Continue", "within": "Billing account" }
+{ "label": "Email address" }
+{ "href": "/about.html" }
+{ "text": "e.g. 555-0100" }
+```
+
+Matching runs in tiers (ADR-003): **ref → label → href → exact accessible name → exact visible text →
+placeholder.** Comparison is exact after whitespace collapsing and case folding — never substring.
+Each tier stops the search: two matches in a tier are `TARGET_AMBIGUOUS` even if a weaker tier would
+be unique. `within` first tries the element's *nearest* labelled container, then any labelled ancestor.
+Open shadow roots are searched; cross-origin iframes are not (reported in `snapshot.limits`).
+
+**How containers are named** (the `context` of every snapshot element and candidate, and what `within` matches):
+
+| Container | Name |
+|---|---|
+| Any element with `aria-labelledby` / `aria-label` | That label |
+| `section`, `article`, `aside`, `nav`, `main`, `form`, `fieldset`, `dialog`, `header`, `footer`, `li`, `table`, `tr`, ARIA region/group/dialog/form/tabpanel/navigation/listitem/row | Its own heading, `legend` or `caption` (direct child) |
+| Table row (`tr`, `role=row`) without one | Its row header, else its first cell that has text and no controls (`"Edit" within "Jordan Lee"`) — 0.3.0 |
+| List item / `article` without one | Its first visible text that is not, and does not hold, a control (not `<label>` text) — 0.3.0 |
+| **Repeated card** — one of ≥ 2 sibling elements with the same tag and class that holds a control | Its first visible text (a div-only card's title: `"Choose plan" within "Pro"`, not "Pro Max") — 0.3.0 |
+
+Names are compared exactly (after whitespace and case folding), so `within: "Pro"` never matches "Pro Max" and
+`within: "Jordan Lee"` never matches "Jordan Leeds".
+
+**Open modal dialogs.** While a native modal `<dialog>` or a visible `aria-modal="true"` dialog is open, only the
+controls inside it are candidates and only they appear in `page_inspect` — as for a person, the page behind is out
+of reach. A background "Confirm" never makes "Confirm" ambiguous (0.3.0).
+
+**Ambiguity lists up to 50 candidates** (was 8), each with its `context`, so an agent can always choose one by ref
+or retry with `within`; the summary says when more than 50 matched.
+
+A `ref` is stable while its element stays in the document with the same role and accessible name —
+attribute churn (ids, `data-*`) does not invalidate it. Removal, renaming or navigation does.
+
+## 4a. Waiting (ADR-007)
+
+Every wait is a poll with a bound; nothing is a fixed sleep. A ready page costs no waiting.
+
+| What | Default | Set with | Polls every | Notes |
+|---|---|---|---|---|
+| Target of `element_click` / `field_fill` / `select_option` exists and is usable (rendered, enabled, not covered, option present) | **5000 ms** | `timeoutMs` (100–20000) | 50 → 250 ms | Only `TARGET_NOT_FOUND` / `TARGET_NOT_INTERACTABLE` are waited on; ambiguity, stale refs, policy and sensitive fields answer at once. Evidence: `waitedForTargetMs`; failures say `(waited N ms)` |
+| A click's effect, no `expect` | 1500 ms | `timeoutMs` | 40 ms | Ends once the page changed and was quiet for 150 ms; otherwise `noObservableChange` |
+| Click `expect` | 5000 ms | `timeoutMs` | 40 ms | `POSTCONDITION_NOT_MET` when it does not hold |
+| `wait_for_state` | as given | `timeoutMs` (≤ 20000) | 40 ms | |
+| `browser_navigate` | 15000 ms | `timeoutMs` | 25 ms | Loaded = `complete` for 60 ms |
+
+## 4b. MCP metadata
+
+Every tool has a `title` and MCP `annotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`).
+`element_click`, `browser_press_key`, `workflow_run` and `workflow_delete` are marked potentially destructive. The
+server negotiates MCP `2025-06-18`, `2025-03-26` and `2024-11-05`. See MCP_COMPATIBILITY.md.
+
+## 5. Policy (enforced in the extension, not the MCP server)
+
+| Rule | Where |
+|---|---|
+| Clicks and Enter-submits classified `external_side_effect`, `destructive` or `financial` need **one-time side-panel approval**, bound to that element's role + name and origin, valid 5 minutes, single use. A newer request supersedes older pending ones. | `requireApproval`, `makeApprover` |
+| Sensitive fields (password, one-time code, card, CVV, SSN, IBAN, passport…) are never typed into | `sensitivity()` |
+| CAPTCHA / MFA pages block clicks, fills and keys until the user completes a `task_pause` on that document | `detectChallenge()`, `gateChallenge()` |
+| `BROWSERZAP_ALLOWED_ORIGINS` (optional, per MCP server) restricts every page action and is re-checked after redirects | `checkPage()`, `doNavigate()` |
+| One action at a time per tab; a different session gets `TAB_BUSY` | `withTabLock()` |
+| Taking control in the side panel aborts the session's in-flight actions | `set_control_mode` |
+| Pressing *Cancel* on Chrome's debugging bar is respected — BrowserZap does not silently re-attach | `userDetachedTabs` |
+
+## 6. Wire protocol (bridge ↔ extension)
+
+`hello` must be the first frame and carry `protocolVersion: 2` and the pairing token; a different
+version closes with **4005** and both the side panel and `npm run health` say "version mismatch".
+New message type: `cancel { id }`. Action ids are always namespaced `<session>-…` by the bridge, so
+a session can neither address nor cancel another session's actions. Agent frames are capped at
+512 KiB; the authenticated extension may send up to 8 MiB (screenshots).

@@ -1,0 +1,426 @@
+/**
+ * End-to-end harness: real Chromium + the built extension + the real bridge +
+ * the real MCP server + the fixture site.
+ *
+ * Nothing here is mocked. The extension is loaded unpacked into a throwaway
+ * profile, paired through its own side panel exactly as a user would, and
+ * driven only through MCP tools/call. The harness talks CDP to the browser
+ * solely to (a) operate the side panel the way a person would — paste the
+ * token, press Approve, press "Hand back to AI" — and (b) read fixture pages
+ * independently, so results are checked against the page, not just against
+ * what BrowserZap claims.
+ *
+ * Needs a Chromium that still honours --load-extension (Chrome-branded builds
+ * removed it). Resolution order: $BROWSERZAP_E2E_CHROME, then Playwright's cached
+ * Chromium. If none is found the suite is skipped with a message.
+ */
+
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import readline from 'node:readline';
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { WebSocket } = require('ws');
+
+export const ROOT = path.resolve(import.meta.dirname, '..', '..');
+const EXTENSION_DIR = path.join(ROOT, 'extension');
+
+// ─── Chromium discovery ──────────────────────────────────────────────────────
+
+export function findChromium() {
+  if (process.env.BROWSERZAP_E2E_CHROME) return process.env.BROWSERZAP_E2E_CHROME;
+  const cacheRoots = [
+    process.env.PLAYWRIGHT_BROWSERS_PATH,
+    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'ms-playwright'),
+    path.join(os.homedir(), '.cache', 'ms-playwright'),
+    path.join(os.homedir(), 'Library', 'Caches', 'ms-playwright'),
+  ].filter(Boolean);
+  const binaries = [
+    ['chrome-win64', 'chrome.exe'],
+    ['chrome-win', 'chrome.exe'],
+    ['chrome-linux64', 'chrome'],
+    ['chrome-linux', 'chrome'],
+    ['chrome-mac', 'Chromium.app', 'Contents', 'MacOS', 'Chromium'],
+  ];
+  for (const cache of cacheRoots) {
+    if (!fs.existsSync(cache)) continue;
+    const builds = fs.readdirSync(cache)
+      .filter((d) => /^chromium-\d+$/.test(d))
+      .sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]));
+    for (const build of builds) {
+      for (const parts of binaries) {
+        const candidate = path.join(cache, build, ...parts);
+        if (fs.existsSync(candidate)) return candidate;
+      }
+    }
+  }
+  return null;
+}
+
+export function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+    server.on('error', reject);
+  });
+}
+
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export async function until(fn, { timeout = 10000, interval = 100, what = 'condition' } = {}) {
+  const deadline = Date.now() + timeout;
+  let last;
+  while (Date.now() < deadline) {
+    try {
+      last = await fn();
+      if (last) return last;
+    } catch (err) {
+      last = err;
+    }
+    await sleep(interval);
+  }
+  throw new Error(`Timed out waiting for ${what} (last: ${last instanceof Error ? last.message : JSON.stringify(last)})`);
+}
+
+// ─── Minimal CDP client (flattened sessions over one socket) ────────────────
+
+class Cdp {
+  constructor(ws) {
+    this.ws = ws;
+    this.nextId = 1;
+    this.pending = new Map();
+    ws.on('message', (data) => {
+      const msg = JSON.parse(data.toString());
+      if (msg.id && this.pending.has(msg.id)) {
+        const { resolve, reject } = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        if (msg.error) reject(new Error(`${msg.error.message} (${msg.error.code})`));
+        else resolve(msg.result);
+      }
+    });
+  }
+
+  static async connect(url) {
+    const ws = new WebSocket(url, { perMessageDeflate: false });
+    await new Promise((resolve, reject) => {
+      ws.once('open', resolve);
+      ws.once('error', reject);
+    });
+    return new Cdp(ws);
+  }
+
+  send(method, params = {}, sessionId) {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    });
+  }
+
+  close() {
+    this.ws.close();
+  }
+}
+
+// ─── Fixture server ──────────────────────────────────────────────────────────
+
+async function startFixtures() {
+  const port = await freePort();
+  let altPort = await freePort();
+  while (altPort === port) altPort = await freePort();
+  const child = spawn(process.execPath, [path.join(ROOT, 'fixtures', 'server.mjs'), '--port', String(port), '--alt-port', String(altPort)], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+  });
+  await until(async () => (await fetch(`http://127.0.0.1:${port}/__health`)).ok, { what: 'fixture server' });
+  await until(async () => (await fetch(`http://127.0.0.1:${altPort}/__health`)).ok, { what: 'fixture alt origin' });
+  return { child, base: `http://127.0.0.1:${port}`, altBase: `http://127.0.0.1:${altPort}` };
+}
+
+// ─── MCP client over stdio ───────────────────────────────────────────────────
+
+export function startMcp({ home, port, env = {}, nodeArgs = [] }) {
+  const child = spawn(process.execPath, [...nodeArgs, path.join(ROOT, 'bridge-server', 'index.js')], {
+    env: { ...process.env, BROWSERZAP_HOME: home, BROWSERZAP_BRIDGE_PORT: String(port), ...env },
+    stdio: ['pipe', 'pipe', 'pipe'],
+    windowsHide: true,
+  });
+  let stderr = '';
+  child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+  const pending = new Map();
+  let nextId = 1;
+  readline.createInterface({ input: child.stdout }).on('line', (line) => {
+    let msg;
+    try { msg = JSON.parse(line); } catch { return; }
+    pending.get(msg.id)?.(msg);
+    pending.delete(msg.id);
+  });
+
+  const timings = [];
+
+  function request(method, params, timeout = 60000) {
+    const id = nextId++;
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { pending.delete(id); reject(new Error(`MCP ${method} timed out`)); }, timeout);
+      pending.set(id, (msg) => { clearTimeout(timer); resolve(msg); });
+    });
+  }
+
+  async function call(name, args = {}) {
+    const started = Date.now();
+    const response = await request('tools/call', { name, arguments: args });
+    if (response.error) throw new Error(`${name}: ${response.error.message}`);
+    const content = response.result.content;
+    const envelope = JSON.parse(content.at(-1).text);
+    timings.push({ tool: name, ms: Date.now() - started, ok: envelope.ok, code: envelope.error?.code });
+    return Object.assign(envelope, { _content: content });
+  }
+
+  async function stop() {
+    child.stdin.end();
+    await new Promise((resolve) => {
+      child.once('exit', resolve);
+      setTimeout(() => { try { child.kill(); } catch { /* gone */ } resolve(); }, 3000);
+    });
+  }
+
+  return { child, request, call, stop, timings, stderr: () => stderr };
+}
+
+// ─── The whole stack ─────────────────────────────────────────────────────────
+
+export async function startStack() {
+  const cleanup = [];
+  try {
+    return await launch(cleanup);
+  } catch (err) {
+    // Never leave a browser, fixture server or bridge behind after a failed start.
+    for (const fn of cleanup.reverse()) await Promise.resolve().then(fn).catch(() => {});
+    throw err;
+  }
+}
+
+async function launch(cleanup) {
+  const chromium = findChromium();
+  if (!chromium) return { skip: 'No Chromium with --load-extension support found (set BROWSERZAP_E2E_CHROME).' };
+  if (!fs.existsSync(path.join(EXTENSION_DIR, 'manifest.json'))) {
+    return { skip: 'extension/ is not built. Run "npm run build" first.' };
+  }
+
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-e2e-'));
+  const home = path.join(work, 'home');
+  const profile = path.join(work, 'profile');
+  fs.mkdirSync(home);
+  fs.mkdirSync(profile);
+  const secret = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  fs.writeFileSync(path.join(home, 'bridge-secret'), secret, { mode: 0o600 });
+
+  // Load a private, absolute-path copy: the test browser never touches the
+  // extension/ folder a developer has loaded in their own Chrome, and a build
+  // running alongside cannot pull files out from under the test.
+  const extensionCopy = path.join(work, 'extension');
+  fs.cpSync(EXTENSION_DIR, extensionCopy, { recursive: true });
+  const manifest = JSON.parse(fs.readFileSync(path.join(extensionCopy, 'manifest.json'), 'utf8'));
+  cleanup.push(() => fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+
+  const fixtures = await startFixtures();
+  cleanup.push(() => fixtures.child.kill());
+  const bridgePort = await freePort();
+
+  process.env.BROWSERZAP_HOME = home;
+  const { createBridgeServer } = require(path.join(ROOT, 'bridge-server', 'server.js'));
+  let bridge = createBridgeServer({ port: bridgePort, secret, log: process.env.BROWSERZAP_E2E_DEBUG ? (m) => process.stderr.write(`[bridge] ${m}
+`) : () => {} });
+  await bridge.ready;
+  cleanup.push(() => bridge.close());
+
+  // Headless by default: a headed browser can raise modal dialogs (e.g. "Error
+  // Loading Extension") that block the run until someone clicks OK.
+  const headless = process.env.BROWSERZAP_E2E_HEADED ? [] : ['--headless=new'];
+  const browser = spawn(chromium, [
+    `--user-data-dir=${profile}`,
+    `--load-extension=${extensionCopy}`,
+    `--disable-extensions-except=${extensionCopy}`,
+    '--remote-debugging-port=0',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-background-networking',
+    '--disable-component-update',
+    '--window-size=1280,900',
+    ...headless,
+    'about:blank',
+  ], { stdio: 'ignore', windowsHide: true });
+  cleanup.push(() => browser.kill());
+
+  const portFile = path.join(profile, 'DevToolsActivePort');
+  const [cdpPort, browserPath] = await until(() => {
+    if (!fs.existsSync(portFile)) return null;
+    const lines = fs.readFileSync(portFile, 'utf8').trim().split('\n');
+    return lines.length >= 2 ? lines : null;
+  }, { timeout: 20000, what: 'Chromium DevTools port' });
+  const cdp = await Cdp.connect(`ws://127.0.0.1:${cdpPort}${browserPath}`);
+
+  cleanup.push(() => cdp.close());
+
+  // Identify BrowserZap by asking each extension service worker for its manifest
+  // name. Chromium ships component extensions with service workers of its own,
+  // so "the first service worker" is not necessarily ours.
+  const extensionId = await until(async () => {
+    const { targetInfos } = await cdp.send('Target.getTargets');
+    for (const t of targetInfos) {
+      if (t.type !== 'service_worker' || !t.url.startsWith('chrome-extension://')) continue;
+      const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: t.targetId, flatten: true });
+      try {
+        const { result } = await cdp.send('Runtime.evaluate', {
+          expression: 'chrome.runtime.getManifest().name', returnByValue: true,
+        }, sessionId);
+        if (result?.value === manifest.name) return new URL(t.url).host;
+      } finally {
+        await cdp.send('Target.detachFromTarget', { sessionId }).catch(() => {});
+      }
+    }
+    return null;
+  }, { timeout: 15000, what: `the ${manifest.name} extension to load (is extension/manifest.json valid?)` });
+
+  // Open the side panel page as a tab and pair through its UI.
+  const panelUrl = `chrome-extension://${extensionId}/sidepanel.html`;
+  let panelSession = null;
+
+  async function panelEval(expression) {
+    const { result, exceptionDetails } = await cdp.send('Runtime.evaluate', {
+      expression, awaitPromise: true, returnByValue: true,
+    }, panelSession);
+    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    return result.value;
+  }
+
+  // Right after startup the extension can still be registering, and the first
+  // load of its page lands on chrome-error://. Retry a few times.
+  for (let attempt = 1; ; attempt++) {
+    const { targetId } = await cdp.send('Target.createTarget', { url: panelUrl });
+    ({ sessionId: panelSession } = await cdp.send('Target.attachToTarget', { targetId, flatten: true }));
+    const ready = await until(() => panelEval(`location.protocol === 'chrome-extension:' && !!document.getElementById('save-token-btn')`), {
+      timeout: 4000, what: 'side panel UI',
+    }).catch(() => false);
+    if (ready) break;
+    await cdp.send('Target.closeTarget', { targetId }).catch(() => {});
+    if (attempt === 5) throw new Error('The BrowserZap side panel page never loaded.');
+    await sleep(1000);
+  }
+
+  // The page's script attaches the button handlers and then renders state; the
+  // static HTML says "offline" until it has run. Clicking earlier does nothing.
+  await until(() => panelEval(`document.getElementById('status-badge').textContent.trim() !== 'offline'`), {
+    what: 'side panel script to initialise',
+  });
+  await panelEval(`(async () => {
+    document.getElementById('port-input').value = '${bridgePort}';
+    document.getElementById('save-port-btn').click();
+    await new Promise((r) => setTimeout(r, 300));
+    document.getElementById('token-input').value = '${secret}';
+    document.getElementById('save-token-btn').click();
+  })()`);
+  await until(() => panelEval(
+    `chrome.storage.local.get(['bridgeToken', 'bridgePort']).then((s) => s.bridgeToken === '${secret}' && s.bridgePort === ${bridgePort})`,
+  ), { what: 'pairing token and port to be saved' });
+  await until(() => panelEval(`document.querySelector('.status-dot')?.classList.contains('connected')`), {
+    timeout: 15000, what: 'extension connected to bridge',
+  }).catch(async (err) => {
+    const panel = await panelEval(`document.getElementById('status-badge').textContent + ' | ' +
+      document.getElementById('status-message').textContent + ' | ' + document.getElementById('conflict-banner').textContent`).catch((e) => e.message);
+    throw new Error(`${err.message}; side panel says: ${panel}`);
+  });
+
+  /** Evaluate in the first page whose URL contains `fragment` (independent check). */
+  async function pageEval(fragment, expression) {
+    const { targetInfos } = await cdp.send('Target.getTargets');
+    const target = targetInfos.find((t) => t.type === 'page' && t.url.includes(fragment));
+    if (!target) throw new Error(`no page matching ${fragment}`);
+    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
+    try {
+      const { result, exceptionDetails } = await cdp.send('Runtime.evaluate', {
+        expression, awaitPromise: true, returnByValue: true,
+      }, sessionId);
+      if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+      return result.value;
+    } finally {
+      await cdp.send('Target.detachFromTarget', { sessionId }).catch(() => {});
+    }
+  }
+
+  /**
+   * Screenshot a page (first URL containing `fragment`) or the side panel
+   * (`fragment === 'sidepanel'`) at a fixed viewport, for the demo report.
+   */
+  async function screenshot(fragment, { width = 1280, height = 800 } = {}) {
+    const { targetInfos } = await cdp.send('Target.getTargets');
+    const target = fragment === 'sidepanel'
+      ? targetInfos.find((t) => t.url.startsWith(panelUrl))
+      : targetInfos.find((t) => t.type === 'page' && t.url.includes(fragment));
+    if (!target) throw new Error(`no page matching ${fragment}`);
+    await cdp.send('Target.activateTarget', { targetId: target.targetId });
+    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
+    try {
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
+      await sleep(250);
+      const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' }, sessionId);
+      await cdp.send('Emulation.clearDeviceMetricsOverride', {}, sessionId).catch(() => {});
+      return Buffer.from(data, 'base64');
+    } finally {
+      await cdp.send('Target.detachFromTarget', { sessionId }).catch(() => {});
+    }
+  }
+
+  /** Close the first page whose URL contains `fragment`, the way a user closes a tab. */
+  async function closePage(fragment) {
+    const { targetInfos } = await cdp.send('Target.getTargets');
+    const target = targetInfos.find((t) => t.type === 'page' && t.url.includes(fragment));
+    if (!target) throw new Error(`no page matching ${fragment}`);
+    await cdp.send('Target.closeTarget', { targetId: target.targetId });
+  }
+
+  async function restartBridge() {
+    await bridge.close();
+    await sleep(300);
+    bridge = createBridgeServer({ port: bridgePort, secret, log: process.env.BROWSERZAP_E2E_DEBUG ? (m) => process.stderr.write(`[bridge] ${m}
+`) : () => {} });
+    await bridge.ready;
+  }
+
+  async function stopBridge() {
+    await bridge.close();
+  }
+
+  async function stop() {
+    try { cdp.close(); } catch { /* gone */ }
+    try { browser.kill(); } catch { /* gone */ }
+    try { fixtures.child.kill(); } catch { /* gone */ }
+    await bridge.close().catch(() => {});
+    await sleep(500);
+    try { fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* Windows file locks */ }
+  }
+
+  return {
+    chromium,
+    extensionId,
+    home,
+    secret,
+    bridgePort,
+    fixtures,
+    panelEval,
+    pageEval,
+    screenshot,
+    closePage,
+    restartBridge,
+    stopBridge,
+    stop,
+  };
+}

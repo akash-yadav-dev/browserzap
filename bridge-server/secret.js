@@ -1,19 +1,19 @@
 /**
- * Browsio — per-install bridge secret.
+ * BrowserZap — per-install bridge secret.
  *
  * The bridge WebSocket is the only network listener in the system. Upstream
  * shipped it bound to 0.0.0.0 with no authentication at all (finding SEC-01 in
  * docs/REPOSITORY_AUDIT.md), which let any local or LAN process drive the
  * user's logged-in browser.
  *
- * Browsio closes that by requiring a shared secret on the first frame of every
+ * BrowserZap closes that by requiring a shared secret on the first frame of every
  * connection. This module owns generation, storage and comparison of that
  * secret.
  *
  * Storage location:
- *   Windows: %LOCALAPPDATA%\Browsio\bridge-secret
- *   other:   $XDG_CONFIG_HOME/Browsio/bridge-secret  (default ~/.config/Browsio)
- *   override: $BROWSIO_HOME
+ *   Windows: %LOCALAPPDATA%\BrowserZap\bridge-secret
+ *   other:   $XDG_CONFIG_HOME/BrowserZap/bridge-secret  (default ~/.config/BrowserZap)
+ *   override: $BROWSERZAP_HOME
  *
  * The secret never leaves the machine and is never logged.
  */
@@ -28,14 +28,35 @@ const path = require('path');
 const SECRET_BYTES = 32;
 const SECRET_FILENAME = 'bridge-secret';
 
+/** Before 0.3.0 the product was called Browsio and kept its files under this folder name. */
+const LEGACY_DIR_NAME = 'Browsio';
+let legacyChecked = false;
+
 function configDir() {
-  if (process.env.BROWSIO_HOME) return process.env.BROWSIO_HOME;
-  if (process.platform === 'win32') {
-    const base = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-    return path.join(base, 'Browsio');
+  if (process.env.BROWSERZAP_HOME) return process.env.BROWSERZAP_HOME;
+  const base = process.platform === 'win32'
+    ? process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local')
+    : process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+  const dir = path.join(base, 'BrowserZap');
+  if (!legacyChecked) {
+    legacyChecked = true;
+    migrateLegacyDir(path.join(base, LEGACY_DIR_NAME), dir);
   }
-  const base = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
-  return path.join(base, 'Browsio');
+  return dir;
+}
+
+/**
+ * One-time move of the pre-rename folder, so an existing install keeps its
+ * pairing (the extension already holds this secret), workflows and licence.
+ * Never overwrites: if the new folder exists, the old one is left alone.
+ */
+function migrateLegacyDir(legacy, dir) {
+  try {
+    if (fs.existsSync(dir) || !fs.existsSync(legacy)) return;
+    fs.renameSync(legacy, dir);
+  } catch {
+    // Folder in use or not movable: start fresh; re-pairing is documented.
+  }
 }
 
 function secretPath() {

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 /**
- * Browsio — entry point.
+ * BrowserZap — entry point.
  *
  * When used as an MCP server (the primary use case), this starts the MCP
  * server, which embeds the WebSocket bridge. The Chrome extension is installed
@@ -9,10 +9,10 @@
  * and print the path for a "Load unpacked" install.
  *
  * Derived from Open Browser Control (MIT, Copyright (c) 2026 smankoo) at commit
- * 4e6c262. Browsio drops the Firefox target and rebrands.
+ * 4e6c262. BrowserZap drops the Firefox target and rebrands.
  *
  * MCP config (stdio):
- *   { "mcpServers": { "browsio": { "command": "node", "args": ["<path>/bridge-server/index.js"] } } }
+ *   { "mcpServers": { "browserzap": { "command": "node", "args": ["<path>/bridge-server/index.js"] } } }
  *
  * Standalone:
  *   node bridge-server/index.js                 # MCP mode (default)
@@ -30,10 +30,10 @@ const { DEFAULT_PORT } = require('./server');
 
 const args = process.argv.slice(2);
 
-const EXTENSION_HOME = path.join(os.homedir(), 'Browsio', 'extension');
+const EXTENSION_HOME = path.join(os.homedir(), 'BrowserZap', 'extension');
 
 function log(msg) {
-  process.stderr.write(msg ? `[browsio] ${msg}\n` : '\n');
+  process.stderr.write(msg ? `[browserzap] ${msg}\n` : '\n');
 }
 
 // ─── Install Extension ───────────────────────────────────────────────────────
@@ -93,8 +93,40 @@ function installExtension() {
 if (args.includes('--print-token')) {
   // Explicit, user-initiated print for pairing. Never automatic, never logged.
   process.stdout.write(`${getOrCreateSecret()}\n`);
-  process.stdout.write('Paste this into the Browsio side panel (Settings → Pairing token).\n');
-  process.stderr.write(`[browsio] token file: ${secretPath()}\n`);
+  process.stdout.write('Paste this into the BrowserZap side panel (Settings → Pairing token).\n');
+  process.stderr.write(`[browserzap] token file: ${secretPath()}\n`);
+  process.exit(0);
+}
+
+// ─── Licence (docs/PRO.md) ───────────────────────────────────────────────────
+
+if (args.includes('--license') || args.includes('--license-status') || args.includes('--license-remove')) {
+  const entitlements = require('./entitlements');
+  if (args.includes('--license-remove')) {
+    const removed = entitlements.removeLicense();
+    process.stdout.write(removed ? 'Licence removed. BrowserZap is on the free plan.\n' : 'No licence was installed.\n');
+    process.exit(0);
+  }
+  if (args.includes('--license')) {
+    const token = args[args.indexOf('--license') + 1];
+    if (!token || token.startsWith('--')) {
+      process.stderr.write('Usage: node bridge-server/index.js --license <licence token>\n');
+      process.exit(2);
+    }
+    const result = entitlements.activateLicense(token);
+    if (result.status === 'invalid') {
+      process.stderr.write(`That licence was not accepted: ${result.reason}. Nothing was changed.\n`);
+      process.exit(1);
+    }
+  }
+  const plan = entitlements.currentPlan();
+  process.stdout.write(`Plan:     ${plan.plan}\n`);
+  process.stdout.write(`Licence:  ${plan.licenseStatus}${plan.reason ? ` (${plan.reason})` : ''}\n`);
+  if (plan.expiresAt) process.stdout.write(`Paid to:  ${plan.expiresAt}  (grace until ${plan.graceEndsAt})\n`);
+  process.stdout.write(`Features: ${plan.features.length ? plan.features.join(', ') : 'free core'}\n`);
+  if (plan.limits.workflows !== undefined) process.stdout.write(`Limits:   ${plan.limits.workflows} saved workflows\n`);
+  if (plan.notice) process.stdout.write(`${plan.notice}\n`);
+  process.stderr.write(`[browserzap] licence file: ${entitlements.licensePath()}\n`);
   process.exit(0);
 }
 
@@ -106,7 +138,7 @@ if (args.includes('--extension') || args.includes('--extension-path')) {
 
 if (args.includes('--help') || args.includes('-h')) {
   console.log(`
-browsio — let an AI agent act on the browser tab you already have open.
+browserzap — let an AI agent act on the browser tab you already have open.
 
 Usage:
   node bridge-server/index.js                 Start the MCP server (default)
@@ -114,6 +146,9 @@ Usage:
   node bridge-server/index.js --extension     Install + print the extension path
   node bridge-server/index.js --print-token    Print the pairing token
   node bridge-server/index.js --port 9000      Use a custom bridge port
+  node bridge-server/index.js --license <tok>  Activate a BrowserZap Pro licence
+  node bridge-server/index.js --license-status Show the plan and licence
+  node bridge-server/index.js --license-remove Go back to the free plan
 
 The bridge listens on 127.0.0.1 only and requires the pairing token.
 It is never reachable from the network. See docs/SECURITY.md.
@@ -121,7 +156,7 @@ It is never reachable from the network. See docs/SECURITY.md.
 MCP config (stdio):
   {
     "mcpServers": {
-      "browsio": {
+      "browserzap": {
         "command": "node",
         "args": ["${path.join(__dirname, 'index.js')}"]
       }
@@ -129,7 +164,7 @@ MCP config (stdio):
   }
 
 Extension path: ${EXTENSION_HOME}
-Bridge port:    ${DEFAULT_PORT} (override with BROWSIO_BRIDGE_PORT)
+Bridge port:    ${DEFAULT_PORT} (override with BROWSERZAP_BRIDGE_PORT)
   `.trim());
   process.exit(0);
 }

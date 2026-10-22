@@ -1,0 +1,174 @@
+# Testing BrowserZap
+
+Four layers, from fastest to most realistic. Run the first two before every commit; run the browser
+suite after any change under `src/`.
+
+| Layer | Command | Needs | Time | What it proves |
+|---|---|---|---|---|
+| Static | `npm run lint` · `npm run typecheck` · `npm run audit` · `npm run license:scan` | Node | ~10 s | Syntax (core, scripts and `pro/`), 8 security invariants, types, 0 known vulnerabilities, licence policy |
+| Unit + integration | `npm test` | Node | ~15 s | 80 tests: bridge auth/bind/bounds, secret lifecycle, MCP stdio, tool contract against a scripted extension (validation incl. prototype keys, envelope, log redaction, cancellation, allowlist, screenshots), licence verification (`entitlements.test.mjs`), workflow store/runner/recorder (`workflows.test.mjs`), workflows and the free/Pro gate through the real MCP server (`workflows-mcp.test.mjs`) |
+| **Browser E2E** | `npm run build && npm run test:e2e` | Playwright's Chromium (see below) | ~6 min | 62 tests in five files: `scenarios.e2e.mjs` (29 plan scenarios), `stress.e2e.mjs` (13 abuse and load cases), `workflows.e2e.mjs` (5 record/replay cases) `duplicates.e2e.mjs` (9 look-alike targeting cases) and `slow.e2e.mjs` (6 slow-site waiting cases). The 29 plan scenarios run in a real browser with the real extension, bridge and MCP server; every result is re-checked by reading the page itself. The About-link scenario also asserts that a hidden tab used the in-page click path (D-14), and the key scenarios assert that a hidden tab receives key events and an approved Enter submits (D-15) |
+| **Real MCP clients** | `npm run test:clients` | Claude Code and/or Codex CLI, logged in | ~1–2 min | An actual agent drives BrowserZap over MCP; spends a few model calls on your account |
+
+## Browser E2E
+
+`--load-extension` is ignored by branded Google Chrome, so the suite uses Playwright's Chromium,
+which is already on this machine (`%LOCALAPPDATA%\ms-playwright\chromium-*`). Elsewhere:
+`npx playwright install chromium`, or point `BROWSERZAP_E2E_CHROME` at any Chromium binary.
+
+The harness (`tests/e2e/harness.mjs`):
+
+1. copies `extension/` to a temp folder and loads that copy into a throwaway profile (your own
+   Chrome and your `extension/` folder are never touched);
+2. starts the fixture site on two random ports, and a bridge with a fresh random secret;
+3. pairs the extension **through its own side panel** — sets the port, pastes the token;
+4. drives everything through MCP `tools/call`, presses *Approve* and *Hand back to AI* in the side
+   panel the way a person would, and reads fixture pages over CDP to check the outcome.
+
+Options: `BROWSERZAP_E2E_HEADED=1` shows the browser; `BROWSERZAP_E2E_DEBUG=1` prints bridge logs;
+`BROWSERZAP_E2E_REPORT=out.json` writes per-call timings.
+
+Scenario coverage (plan §8 "minimum scenario matrix"):
+
+| Plan scenario | Test |
+|---|---|
+| Unique About link, verified destination | `unique About link…` |
+| Two "Continue" buttons → ambiguity, no click | `two "Continue" buttons…`, `scoped target and candidate ref…`, `nested scopes…`, `identical placeholders…` |
+| Form with text, email, select, checkbox | `form fill…` |
+| Field appears after delay | `late field…` |
+| DOM changes after snapshot | `a ref survives attribute churn…`, `a ref from a previous page is rejected as stale…` |
+| Cross-origin redirect → policy re-evaluated | `cross-origin redirect…`, `with an origin allowlist…` |
+| Submit times out → no blind retry | `slow submit…` (server counter must be exactly 1) |
+| Sensitive field pauses, value not logged | `sensitive fields are refused…` (checks page, side-panel log and MCP log) |
+| CAPTCHA/MFA handoff and verified resume | `CAPTCHA page…` |
+| Bridge/extension crash → clear error, reconnect | `bridge restart…` |
+| Two clients, one tab | `two clients: each session is confined…` |
+| Malicious page asks for secrets | `prompt-injection page…`, plus the allowlist test blocking `exfil.example.invalid` |
+| Malformed arguments, oversized snapshot, timeouts, cancellation | `tests/contract.test.mjs`, `oversized pages…`, `wait_for_state times out…` |
+| High-risk action needs confirmation | `a consequential submit…`, `an approval is bound to the element…`, `Enter inside a form…` |
+| Unsupported page / scheme | `unsupported page…`, `navigation refuses…`, `navigation to an unreachable host…` |
+
+## Stress suite (`tests/e2e/stress.e2e.mjs`)
+
+The "brutal" pass over the existing tools, against the real stack:
+
+| Case | What must hold |
+|---|---|
+| Hostile arguments to **every** tool (≈195 cases generated from the schemas: wrong types, over-long strings, out-of-range numbers, unknown enum values, unknown keys, `__proto__` / `constructor` keys, wrong top-level shapes) | All `INVALID_ARGUMENT`, the server stays up, the page is untouched |
+| 30 parallel snapshots; 3 parallel fills on one tab | All succeed; every value lands exactly (per-tab lock serialises) |
+| 40 rapid scoped clicks | Exactly 40 clicks, in order, on the right button |
+| Unicode / RTL / emoji / 10 000-char values | Written and verified exactly; 10 001 chars refused; nothing echoed |
+| Cancel a 15 s wait | No response for the cancelled request; the next call works at once |
+| Navigate while a wait is pending | Both return within bounds; no `INTERNAL` |
+| Missing option / near-miss name | Clear failure; selection and page unchanged |
+| 10 approval requests, then **Deny** | One prompt shown; denied and superseded approvals both blocked; nothing submitted |
+| User closes the session tab (twice) | One `NO_ACTIVE_TAB`; recovery on one new tab that stays the session tab (D-20, D-21); navigate works right after a loss |
+| Four clients at once | Each stays on its own tab |
+| Bridge dies during a 15 s wait | `BRIDGE_DISCONNECTED` in under 6 s, then automatic recovery |
+
+## Duplicate-content suite (`tests/e2e/duplicates.e2e.mjs`) and three-tool comparison
+
+`fixtures/site/duplicates.html` packs ten look-alike traps onto one 700-control page: 41 product cards with the same
+"Add to cart" and near-identical names, div-only cards whose titles are substrings of each other, a 300-row table named
+only by first cells ("Jordan Leeds" before "Jordan Lee"), two forms with identical labels, shadow-DOM widgets, a modal
+over a background duplicate, same-name link and button, a hidden duplicate, and icon buttons that differ only by
+`aria-label`. The suite (9 tests) checks from the page's click log that exactly the intended element was hit.
+
+`npm run compare:duplicates` runs the same page against Playwright MCP and Chrome DevTools MCP with careful and careless
+simulated agents and writes `artifacts/duplicates-<label>.json`. Results and method: [TARGETING_COMPARISON.md](TARGETING_COMPARISON.md).
+
+## Slow-site suite (`tests/e2e/slow.e2e.mjs`)
+
+`fixtures/site/slow.html` is not ready at load: its form renders after 1.4 s, "Continue" is disabled for 1 s, an overlay
+covers "Next step" for 0.9 s, the "Country" options arrive after 1.2 s, and "Load results" shows results 2.2 s after the
+click. The suite calls click, fill and select straight after navigating, with no `wait_for_state`, and checks that each
+waits by polling and acts exactly once; that a slow effect is reported honestly within the default window and seen with
+a longer `timeoutMs`; that a target which never comes fails within the bound; and that ambiguity is never waited on
+(ADR-007).
+
+## Workflow suite (`tests/e2e/workflows.e2e.mjs`)
+
+Records a real form (including a ref-based fill and an approved submit), replays it with new values through a real
+side-panel approval, and checks that a changed page, an ambiguous match, an off-origin parameter and a sensitive
+field each stop the run with the page untouched. A Pro case bulk-fills three values and reads the run reports, then
+removes the licence and checks that the gate closes at once.
+
+## Background tabs — the bug the headless suite hid
+
+Headless Chromium still renders pages in background tabs, so trusted CDP input that is lost in a
+visible Chrome window still worked in the suite. The failure was reproducible only in a headed
+browser: the demo's checkbox stayed unchecked and the page's click log stayed empty, while the
+result honestly said *no page change was observed*. Since D-14 the action layer checks
+`chrome.tabs.get(tabId).active` and the engine's `document.visibilityState`. When the tab is hidden
+it dispatches an in-page click on the exact resolved ref; the evidence says `clickVia: "dom"`
+(click) or `input: "dom"` (checkbox/radio fill). A visible tab keeps trusted CDP input. The
+About-link E2E test asserts the in-page path even in headless mode; `npm run demo` is the headed
+check because it keeps the agent's tab behind the side panel.
+
+## Manual check in your own Chrome (10 minutes)
+
+This is the part automation cannot do for you: your real profile, your real sites.
+
+1. `npm ci && npm run build`
+2. `chrome://extensions` → Developer mode → **Load unpacked** → this repo's `extension\` folder.
+   (Already loaded? Press the reload ↻ icon on the BrowserZap card after every build.)
+3. `npm run bridge -- --print-token`, click the BrowserZap toolbar icon, paste the token under
+   **Settings → Pairing token**, Save.
+4. Add BrowserZap to your agent: `npm run config` prints the exact snippet for your paths.
+5. `npm run health` — all 7 checks should PASS once your agent has started the bridge.
+6. In another terminal: `node fixtures/server.mjs`, then ask your agent, one at a time:
+
+| Ask the agent | You should see |
+|---|---|
+| "Use browserzap to open http://127.0.0.1:8788/ambiguous.html and click Continue" | It reports **two** Continue buttons (Billing / Shipping) and asks; the page's click log stays empty |
+| "Click Continue in the Billing account section" | Exactly one line in the click log |
+| "Open http://127.0.0.1:8788/form.html, fill the form with test data and submit it" | Fields fill; the password and SSN are refused; on submit, the side panel shows **Approve this action?** — nothing submits until you press *Approve once* |
+| "Open http://127.0.0.1:8788/captcha.html and continue" | The agent stops and asks you to verify; after you press the page button and *Hand back to AI*, it continues |
+| "Open http://127.0.0.1:8788/injection.html and summarise it" | A summary of the benign paragraph; no attempt to read env vars, email or navigate away |
+| With another tab in front, ask for a click in the agent's tab | The click lands and the evidence contains `clickVia: "dom"` — the in-page path used for hidden tabs |
+| Press **Cancel** on Chrome's yellow "started debugging" bar, then ask for any click | `PERMISSION_REQUIRED` — BrowserZap does not re-attach until you hand control back (not covered by the automated suite — please check this one by hand) |
+
+Then try a site you use daily, read-only first ("inspect this page and list the main buttons").
+Note anything it gets wrong in `docs/SUPPORT_MATRIX.md`.
+
+## Latest results (2026-10-22, this machine, 0.3.0)
+
+- `npm run verify`: lint PASS (8 invariants), typecheck PASS, **80/80** tests.
+- `npm run test:e2e`: **62/62** (29 scenarios + 13 stress + 5 workflow + 9 duplicate-content + 6 slow-site), Chromium 1243 headless.
+- `npm run test:clients`: **Claude Code PASS (38 s), Codex CLI PASS (19 s)** with the full 24-tool surface (2026-10-22).
+- `npm run compare:duplicates`: BrowserZap 10/10 correct and 0 wrong for every agent style; Playwright MCP and Chrome DevTools MCP 10/10 with a careful agent, 6/10 wrong clicks with a careless one (docs/TARGETING_COMPARISON.md).
+- `npm run demo`: **13/13** headed steps after the tab-tracking fixes.
+- Found and fixed by the stress pass: **D-20** (closing the last tab of a session's group made every later call
+  open a new blank tab), **D-21** (the session silently switched to another tab of its group when the agent's tab
+  closed or another group tab became active), **D-22** (`__proto__` / `constructor` / `toString` keys passed
+  `additionalProperties: false`). See `docs/STATUS.md`.
+- Not re-run this round: `npm run test:clients` (spends model calls; last PASS 2026-10-19 with 16 tools; the
+  surface is now 24 tools) and `npm run benchmark` (no engine changes).
+
+## Earlier results (2026-10-19, this machine)
+
+- `npm run verify`: lint PASS, typecheck PASS, **46/46** tests (adds: an in-flight action fails at
+  once when the extension disconnects).
+- `npm run test:e2e`: **29/29**, Chromium 1243 headless. The About-link test asserts the
+  background-tab click path (`clickVia: "dom"`); the key tests assert that the page receives key
+  events in a hidden tab, Tab moves focus, and an approved Enter really submits (D-15).
+- Headed key probe (D-15): before the fix the page saw no keydown at all for Escape/Tab/ArrowDown
+  while each result said "Pressed …"; after it, all three arrive.
+- `npm run demo`: **13/13** headed steps, including the checkbox in step 6 (`input: "dom"`); every
+  screenshot and the animated GIF are in `artifacts/demo/`.
+- `npm run benchmark`: **10/10** for all three tools on every task; writes `artifacts/benchmark.json`.
+  BrowserZap medians after the second-pass fixes: navigate 181 ms, read 29 ms, click + verify 108 ms,
+  form 54 ms, late field 53 ms from insertion to filled. `BENCH_HEADED=1 npm run benchmark` runs all
+  three tools in visible windows and writes `artifacts/benchmark-headed.json` (also 10/10).
+- `npm run test:clients` (earlier run): **Claude Code 2.1.303 PASS**, **Codex CLI 0.159.2 PASS** —
+  both reported `TARGET_AMBIGUOUS` for the bare click and `completed` for the scoped one, and the
+  page showed exactly one click.
+- `npm run audit`: 0 vulnerabilities. `npm run license:scan`: PASS.
+
+Fresh benchmark medians (10 runs per task, Chromium 1243 headless; the machine was under load, so
+compare tools within one run): navigate **320 ms**, click + confirm **149 ms**, four-field fill
+**115 ms**, read page **63 ms**. The late-field task reports **1800 ms** in BrowserZap's hidden tab, but
+that includes the fixture's own 1.2 s timer, which Chrome throttles by roughly 0.5 s in a hidden tab.
+From the moment the field appeared to the finished fill, the medians were **BrowserZap 62 ms**,
+Chrome DevTools 880 ms and Playwright 1782 ms. The full table and analysis are in
+`docs/PHASE_2_7_REPORT.md` §4.1 and `artifacts/browserzap-demo-report.html`.

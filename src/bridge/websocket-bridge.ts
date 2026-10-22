@@ -9,16 +9,12 @@
  * The user should never notice a delay when they start their agent.
  */
 
-import type { AgentMessage, ExtensionMessage } from '../types/protocol';
+import { AGENT_ACTIONS, type AgentMessage, type ExtensionMessage } from '../types/protocol';
 
-const VALID_AGENT_ACTIONS = new Set([
-  'screenshot', 'click', 'type', 'keypress', 'scroll', 'navigate', 'wait',
-  'get_dom', 'get_page_info', 'select_option', 'hover',
-  'request_user', 'new_tab', 'new_tab_group', 'close_tab', 'switch_tab', 'list_tabs',
-]);
+const VALID_AGENT_ACTIONS: ReadonlySet<string> = new Set(AGENT_ACTIONS);
 
 const VALID_INBOUND_TYPES = new Set([
-  'action', 'ping', 'session_start', 'session_end', 'session_update', 'get_tool_schema',
+  'action', 'cancel', 'ping', 'session_start', 'session_end', 'session_update',
 ]);
 
 function isValidAgentMessage(msg: unknown): msg is AgentMessage {
@@ -29,10 +25,11 @@ function isValidAgentMessage(msg: unknown): msg is AgentMessage {
     if (typeof m.id !== 'string' || !m.id) return false;
     if (typeof m.action !== 'string' || !VALID_AGENT_ACTIONS.has(m.action)) return false;
   }
+  if (m.type === 'cancel' && (typeof m.id !== 'string' || typeof m.session !== 'string')) return false;
   return true;
 }
 
-export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'conflict' | 'unauthorized';
+export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'conflict' | 'unauthorized' | 'mismatch';
 
 export interface BridgeCallbacks {
   onMessage: (message: AgentMessage) => void | Promise<void>;
@@ -50,7 +47,8 @@ export interface BridgeIdentity {
 // The bridge listens on loopback only. `localhost` would also resolve to ::1 on
 // some Windows configurations, so the address is pinned.
 const BRIDGE_HOST = '127.0.0.1';
-const PROTOCOL_VERSION = 1;
+// Must equal PROTOCOL_VERSION in bridge-server/server.js.
+const PROTOCOL_VERSION = 2;
 
 const DEFAULT_PORT = 9334;
 
@@ -79,6 +77,10 @@ const CLOSE_CODE_CONFLICT = 4002;
 // Bridge rejected our pairing token. Retrying at 2s would just spam the bridge,
 // so we stop and surface a pairing prompt instead.
 const CLOSE_CODE_UNAUTHORIZED = 4003;
+
+// Bridge and extension speak different protocol versions (one was updated
+// without the other). Retrying cannot fix it.
+const CLOSE_CODE_VERSION = 4005;
 
 export class WebSocketBridge {
   private ws: WebSocket | null = null;
@@ -142,10 +144,7 @@ export class WebSocketBridge {
         chrome.alarms.clear(name).catch(() => {});
       }
     }
-    if (this.ws) {
-      this.ws.close();
-      this.ws = null;
-    }
+    this.dropSocket();
     this.setStatus('disconnected');
   }
 
@@ -157,15 +156,7 @@ export class WebSocketBridge {
 
   /** Force a fresh connection attempt, e.g. after the user pastes a pairing token. */
   reconnect(): void {
-    this.intentionalClose = true;
-    if (this.ws) {
-      try {
-        this.ws.close();
-      } catch {
-        // Already closed.
-      }
-      this.ws = null;
-    }
+    this.dropSocket();
     this.intentionalClose = false;
     this.setStatus('connecting');
     this.tryConnect();
@@ -179,12 +170,31 @@ export class WebSocketBridge {
       // Port changed — clear any conflict state (user is telling us to try elsewhere)
       // and force a fresh connection attempt.
       this.intentionalClose = false;
-      if (this.ws) {
-        this.ws.close();
-        this.ws = null;
-      }
+      this.dropSocket();
       this.tryConnect();
       this.startPolling();
+    }
+  }
+
+  /**
+   * Close the current socket without letting its late close event touch the
+   * replacement. Before this, reconnect() closed the old socket and its
+   * asynchronous onclose then nulled out the *new* socket — pasting a pairing
+   * token mid-attempt could leave the panel stuck on "token rejected".
+   */
+  private dropSocket(): void {
+    const old = this.ws;
+    this.ws = null;
+    this.stopKeepalive();
+    if (!old) return;
+    old.onopen = null;
+    old.onmessage = null;
+    old.onerror = null;
+    old.onclose = null;
+    try {
+      old.close();
+    } catch {
+      // Already closed.
     }
   }
 
@@ -254,12 +264,15 @@ export class WebSocketBridge {
           console.warn('[OBCBridge] Rejected invalid message:', parsed?.type);
           return;
         }
-        // Process messages serially so async handlers (e.g. createSession)
-        // finish before the next message is handled.
-        this.messageQueue = this.messageQueue.then(
-          () => this.callbacks.onMessage(parsed),
-          () => this.callbacks.onMessage(parsed),
-        );
+        // Lifecycle messages are processed in order so createSession finishes
+        // before that session's first action. Actions themselves run
+        // concurrently — per-tab locks in the service worker serialise what
+        // must be serialised, so one session's long wait never blocks another.
+        const handle = () => {
+          const pending = this.callbacks.onMessage(parsed);
+          return parsed.type === 'action' ? undefined : pending;
+        };
+        this.messageQueue = this.messageQueue.then(handle, handle);
       } catch (err) {
         console.error('[OBCBridge] Failed to parse message:', err);
       }
@@ -269,6 +282,14 @@ export class WebSocketBridge {
       this.ws = null;
       this.stopKeepalive();
       if (this.intentionalClose) return;
+      if (event.code === CLOSE_CODE_VERSION) {
+        if (this.pollTimer) {
+          clearInterval(this.pollTimer);
+          this.pollTimer = null;
+        }
+        this.setStatus('mismatch', event.reason || 'Bridge and extension versions differ. Rebuild and reload both.');
+        return;
+      }
       if (event.code === CLOSE_CODE_UNAUTHORIZED) {
         // Wrong or missing pairing token. This is not transient — stop the fast
         // reconnect loop and tell the user how to pair.
@@ -277,7 +298,7 @@ export class WebSocketBridge {
           this.pollTimer = null;
         }
         this.pendingRejectionReason = null;
-        this.setStatus('unauthorized', 'Not paired with the Browsio bridge.');
+        this.setStatus('unauthorized', 'Not paired with the BrowserZap bridge.');
         return;
       }
       if (event.code === CLOSE_CODE_CONFLICT) {

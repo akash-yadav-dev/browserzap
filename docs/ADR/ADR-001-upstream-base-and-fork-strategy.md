@@ -32,13 +32,13 @@ first-party extension source).
 **Hard-fork upstream, pinned to a specific commit, and own the codebase.**
 
 - Pin to `4e6c2622447f8cbe57aba25e5f5b010e72e1ec74` (tag `v0.2.0`). Never track `main` implicitly.
-- Rebrand and rename the package to Browsio; keep the upstream MIT notice in the tree **and** in the
+- Rebrand and rename the package to BrowserZap; keep the upstream MIT notice in the tree **and** in the
   shipped bundle (`THIRD_PARTY_NOTICES.md`).
 - Land the seven Phase-1 hardening changes (architecture §11) as the very first commits, before any
   feature work.
 - Track upstream as a read-only remote for cherry-picking security fixes. A quarterly review decides
   whether any upstream change is still worth pulling; assume it is not, and budget accordingly.
-- Replace upstream's assets: the icon set has **no stated licence**, so Browsio ships its own.
+- Replace upstream's assets: the icon set has **no stated licence**, so BrowserZap ships its own.
 
 ## Alternatives considered
 
@@ -59,7 +59,7 @@ first-party extension source).
 dependency); the delta from upstream is small enough to document precisely.
 
 **Negative:** we inherit a project with no tests, no lint, no health check and a single maintainer
-who has not shipped since April 2026. **Browsio owns the test suite, the lint config and the
+who has not shipped since April 2026. **BrowserZap owns the test suite, the lint config and the
 release process from day one** — none of that comes for free.
 
 **Risk accepted:** the upstream project may be abandoned. Mitigation is the hard pin plus a

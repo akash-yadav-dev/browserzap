@@ -16,8 +16,8 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 
 // Isolate the whole file from the developer's real secret before anything loads.
-const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'browsio-secret-test-'));
-process.env.BROWSIO_HOME = sandbox;
+const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-secret-test-'));
+process.env.BROWSERZAP_HOME = sandbox;
 
 const secret = require('../bridge-server/secret.js');
 
@@ -36,19 +36,19 @@ test('creates a secret on first use and reuses it afterwards', () => {
 
 test('writes the secret to disk outside the repository', () => {
   const file = secret.secretPath();
-  assert.ok(file.startsWith(sandbox), `secret must live under BROWSIO_HOME, got ${file}`);
+  assert.ok(file.startsWith(sandbox), `secret must live under BROWSERZAP_HOME, got ${file}`);
   assert.ok(fs.existsSync(file), 'secret file must exist after creation');
 });
 
 test('readSecret does not create a file when none exists', () => {
-  const emptyHome = fs.mkdtempSync(path.join(os.tmpdir(), 'browsio-secret-empty-'));
-  const previous = process.env.BROWSIO_HOME;
-  process.env.BROWSIO_HOME = emptyHome;
+  const emptyHome = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-secret-empty-'));
+  const previous = process.env.BROWSERZAP_HOME;
+  process.env.BROWSERZAP_HOME = emptyHome;
   try {
     assert.equal(secret.readSecret(), null);
     assert.equal(fs.readdirSync(emptyHome).length, 0, 'reading must have no side effects');
   } finally {
-    process.env.BROWSIO_HOME = previous;
+    process.env.BROWSERZAP_HOME = previous;
     fs.rmSync(emptyHome, { recursive: true, force: true });
   }
 });
@@ -68,18 +68,18 @@ test('secretMatches accepts the correct secret and rejects everything else', () 
 });
 
 test('two separate installs generate different secrets', () => {
-  const homeA = fs.mkdtempSync(path.join(os.tmpdir(), 'browsio-a-'));
-  const homeB = fs.mkdtempSync(path.join(os.tmpdir(), 'browsio-b-'));
-  const previous = process.env.BROWSIO_HOME;
+  const homeA = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-a-'));
+  const homeB = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-b-'));
+  const previous = process.env.BROWSERZAP_HOME;
 
   try {
-    process.env.BROWSIO_HOME = homeA;
+    process.env.BROWSERZAP_HOME = homeA;
     const a = secret.getOrCreateSecret();
-    process.env.BROWSIO_HOME = homeB;
+    process.env.BROWSERZAP_HOME = homeB;
     const b = secret.getOrCreateSecret();
     assert.notEqual(a, b);
   } finally {
-    process.env.BROWSIO_HOME = previous;
+    process.env.BROWSERZAP_HOME = previous;
     fs.rmSync(homeA, { recursive: true, force: true });
     fs.rmSync(homeB, { recursive: true, force: true });
   }
@@ -92,4 +92,28 @@ test('the secret is never written back when it already exists', () => {
   const after = fs.readFileSync(file, 'utf8');
   assert.equal(before, after, 'existing secret file must not be rewritten');
   assert.equal(after.trim(), value);
+});
+
+test('a pre-rename "Browsio" folder is moved to "BrowserZap" once, and never over an existing one', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const secretModule = path.join(import.meta.dirname, '..', 'bridge-server', 'secret.js');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-legacy-'));
+  // A child process, so the real LOCALAPPDATA / XDG_CONFIG_HOME are never touched.
+  const run = () => execFileSync(process.execPath, ['-e', `process.stdout.write(require(${JSON.stringify(secretModule)}).readSecret() ?? 'none')`], {
+    env: { ...process.env, BROWSERZAP_HOME: '', LOCALAPPDATA: base, XDG_CONFIG_HOME: base },
+  }).toString();
+  try {
+    fs.mkdirSync(path.join(base, 'Browsio'));
+    fs.writeFileSync(path.join(base, 'Browsio', 'bridge-secret'), 'legacy-secret');
+    assert.equal(run(), 'legacy-secret', 'the existing pairing secret is kept');
+    assert.equal(fs.existsSync(path.join(base, 'Browsio')), false);
+    assert.equal(fs.readFileSync(path.join(base, 'BrowserZap', 'bridge-secret'), 'utf8'), 'legacy-secret');
+
+    fs.mkdirSync(path.join(base, 'Browsio'));
+    fs.writeFileSync(path.join(base, 'Browsio', 'bridge-secret'), 'older');
+    assert.equal(run(), 'legacy-secret', 'an existing BrowserZap folder wins');
+    assert.equal(fs.existsSync(path.join(base, 'Browsio', 'bridge-secret')), true, 'and the old one is left alone');
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
 });

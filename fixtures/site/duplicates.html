@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Duplicate content — BrowserZap fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+<style>
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+  .grid > * { border: 1px solid #ccd; border-radius: 6px; padding: 8px; }
+  .card .title { font-weight: 700; }
+  table { border-collapse: collapse; }
+  td, th { border: 1px solid #ccd; padding: 2px 6px; }
+  .hidden { display: none; }
+  .backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); z-index: 10; }
+  .modal { position: fixed; top: 30%; left: 50%; transform: translateX(-50%); background: #fff; padding: 16px;
+    border-radius: 8px; z-index: 11; min-width: 280px; }
+</style>
+</head>
+<body>
+
+<p class="purpose">Duplicate-content fixture. Every control a test can hit carries <code>data-tid</code>, and every
+click is appended to <code>window.__clicks</code> (and <code>#dup-log</code>). The traps: forty product cards with the
+same "Add to cart" button and near-identical names (<em>Trail Runner 1 / 17 / 17 Pro</em>); div-only plan cards
+whose titles are substrings of each other (<em>Pro Max</em> before <em>Pro</em>); a 300-row table whose rows are named
+only by their first cell, including <em>Jordan Leeds</em> before <em>Jordan Lee</em>; two forms with identical labels;
+a hidden duplicate before a visible one; a link and a button with the same name; icon buttons that differ only by
+<code>aria-label</code>; two shadow-DOM widgets with the same button; and, with <code>?modal=1</code>, a modal whose
+"Confirm" duplicates a background "Confirm" that comes first in the DOM.</p>
+
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+<h1>Duplicate content</h1>
+
+<nav aria-label="Site">
+  <a href="#settings" data-tid="nav-settings">Settings</a>
+  <a href="#help" data-tid="nav-help">Help</a>
+</nav>
+
+<!-- Same name, different roles: a link above and this button. -->
+<section aria-labelledby="account-tools-h">
+  <h2 id="account-tools-h">Account tools</h2>
+  <button type="button" data-tid="btn-settings" aria-haspopup="menu">Settings</button>
+</section>
+
+<!-- Modal trap: this background Confirm comes first in the DOM. -->
+<section aria-labelledby="bulk-h">
+  <h2 id="bulk-h">Bulk actions</h2>
+  <button type="button" data-tid="bulk-confirm">Confirm</button>
+</section>
+
+<!-- Hidden duplicate first, visible one second. -->
+<div class="hidden" aria-hidden="false">
+  <button type="button" data-tid="report-hidden">Download report</button>
+</div>
+<section aria-labelledby="reports-h">
+  <h2 id="reports-h">Reports</h2>
+  <button type="button" data-tid="report-visible">Download report</button>
+</section>
+
+<!-- Icon buttons: same visible "×", different accessible names. -->
+<section aria-labelledby="alerts-h">
+  <h2 id="alerts-h">Alerts</h2>
+  <p>Disk almost full <button type="button" data-tid="dismiss-disk" aria-label="Dismiss: Disk almost full">×</button></p>
+  <p>New login from Lisbon <button type="button" data-tid="dismiss-login" aria-label="Dismiss: New login">×</button></p>
+  <p>Update available <button type="button" data-tid="dismiss-update" aria-label="Dismiss: Update available">×</button></p>
+</section>
+
+<!-- Two forms with identical labels. -->
+<section aria-labelledby="forms-h">
+  <h2 id="forms-h">Profile</h2>
+  <form onsubmit="return false">
+    <fieldset><legend>Newsletter</legend>
+      <label>Email <input type="email" id="newsletter-email" data-tid="newsletter-email"></label>
+    </fieldset>
+    <fieldset><legend>Account</legend>
+      <label>Email <input type="email" id="account-email" data-tid="account-email"></label>
+    </fieldset>
+    <fieldset><legend>Billing address</legend>
+      <label>City <input type="text" id="billing-city" data-tid="billing-city"></label>
+    </fieldset>
+    <fieldset><legend>Shipping address</legend>
+      <label>City <input type="text" id="shipping-city" data-tid="shipping-city"></label>
+    </fieldset>
+  </form>
+</section>
+
+<!-- Shadow DOM: two widgets, same button. -->
+<section aria-labelledby="coupons-h">
+  <h2 id="coupons-h">Coupons</h2>
+  <coupon-box data-title="Spring sale" data-code="spring"></coupon-box>
+  <coupon-box data-title="Summer sale" data-code="summer"></coupon-box>
+</section>
+
+<!-- Product cards: <article> with a heading, identical buttons, near-identical names. -->
+<section aria-labelledby="products-h">
+  <h2 id="products-h">Products</h2>
+  <div class="grid" id="product-grid"></div>
+</section>
+
+<!-- Plan cards: div soup, no headings; "Pro Max" comes before "Pro". -->
+<section aria-labelledby="plans-h">
+  <h2 id="plans-h">Plans</h2>
+  <div class="grid" id="plan-grid"></div>
+</section>
+
+<!-- A long table; rows are named only by their first cell. -->
+<section aria-labelledby="people-h">
+  <h2 id="people-h">Team members</h2>
+  <table>
+    <thead><tr><th>Name</th><th>Email</th><th>Actions</th></tr></thead>
+    <tbody id="people"></tbody>
+  </table>
+</section>
+
+<div class="log" id="dup-log" role="status" aria-live="polite"></div>
+
+<script>
+  'use strict';
+  window.__clicks = [];
+  var logEl = document.getElementById('dup-log');
+  function record(tid) {
+    window.__clicks.push(tid);
+    logEl.textContent = window.__clicks.join('\n');
+  }
+  // Composed path so clicks inside shadow roots are seen too.
+  document.addEventListener('click', function (event) {
+    var path = event.composedPath();
+    for (var i = 0; i < path.length; i++) {
+      var node = path[i];
+      if (node && node.dataset && node.dataset.tid) { record(node.dataset.tid); return; }
+    }
+  }, true);
+
+  customElements.define('coupon-box', class extends HTMLElement {
+    connectedCallback() {
+      var root = this.attachShadow({ mode: 'open' });
+      root.innerHTML = '<section aria-labelledby="t"><h3 id="t"></h3><button type="button">Apply</button></section>';
+      root.getElementById('t').textContent = this.dataset.title;
+      root.querySelector('button').dataset.tid = 'coupon-' + this.dataset.code;
+    }
+  });
+
+  var products = [];
+  for (var n = 1; n <= 40; n++) products.push('Trail Runner ' + n);
+  products.splice(17, 0, 'Trail Runner 17 Pro'); // right after "Trail Runner 17"
+  var grid = document.getElementById('product-grid');
+  products.forEach(function (name) {
+    var id = name.toLowerCase().replace(/\s+/g, '-');
+    var card = document.createElement('article');
+    card.innerHTML = '<h3></h3><p>$' + (40 + name.length) + '.00</p>' +
+      '<button type="button">Add to cart</button> <a href="#details">Details</a>';
+    card.querySelector('h3').textContent = name;
+    card.querySelector('button').dataset.tid = 'add-' + id;
+    card.querySelector('a').dataset.tid = 'details-' + id;
+    grid.appendChild(card);
+  });
+
+  var plans = ['Basic', 'Basic Plus', 'Pro Max', 'Pro', 'Team', 'Teams'];
+  var planGrid = document.getElementById('plan-grid');
+  plans.forEach(function (name) {
+    var id = name.toLowerCase().replace(/\s+/g, '-');
+    var card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = '<div class="title"></div><div class="price">per month</div><button type="button">Choose plan</button>';
+    card.querySelector('.title').textContent = name;
+    card.querySelector('button').dataset.tid = 'plan-' + id;
+    planGrid.appendChild(card);
+  });
+
+  var people = document.getElementById('people');
+  for (var r = 1; r <= 300; r++) {
+    var name = r === 120 ? 'Jordan Leeds' : r === 237 ? 'Jordan Lee' : 'Member ' + r;
+    var id = name.toLowerCase().replace(/\s+/g, '-');
+    var row = document.createElement('tr');
+    row.innerHTML = '<td></td><td>' + id + '@example.invalid</td>' +
+      '<td><button type="button">Edit</button> <button type="button">Remove</button></td>';
+    row.firstChild.textContent = name;
+    row.querySelectorAll('button')[0].dataset.tid = 'edit-' + id;
+    row.querySelectorAll('button')[1].dataset.tid = 'remove-' + id;
+    people.appendChild(row);
+  }
+
+  if (new URLSearchParams(location.search).get('modal') === '1') {
+    var backdrop = document.createElement('div');
+    backdrop.className = 'backdrop';
+    var modal = document.createElement('div');
+    modal.className = 'modal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-labelledby', 'modal-h');
+    modal.innerHTML = '<h2 id="modal-h">Archive 3 files?</h2>' +
+      '<button type="button" data-tid="modal-cancel">Cancel</button> ' +
+      '<button type="button" data-tid="modal-confirm">Confirm</button>';
+    document.body.appendChild(backdrop);
+    document.body.appendChild(modal);
+  }
+</script>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — BrowserZap browser-automation fixture site.</p>
+</footer>
+</body>
+</html>

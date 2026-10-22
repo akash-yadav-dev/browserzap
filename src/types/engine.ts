@@ -1,0 +1,108 @@
+/**
+ * Shared types for the BrowserZap tool contract (docs/TOOL_CONTRACT.md).
+ *
+ * The page engine, the service worker and the MCP server all speak these
+ * shapes. The MCP server is plain JavaScript, so docs/TOOL_CONTRACT.md is the
+ * canonical description; keep the two in step.
+ */
+
+/** Error taxonomy. Every failed tool result carries exactly one of these. */
+export type ErrorCode =
+  | 'INVALID_ARGUMENT'
+  | 'NO_ACTIVE_TAB'
+  | 'UNSUPPORTED_PAGE'
+  | 'PERMISSION_REQUIRED'
+  | 'TARGET_NOT_FOUND'
+  | 'TARGET_AMBIGUOUS'
+  | 'TARGET_NOT_INTERACTABLE'
+  | 'STALE_SNAPSHOT'
+  | 'UNSUPPORTED_CONTROL'
+  | 'POLICY_BLOCKED'
+  | 'USER_ACTION_REQUIRED'
+  | 'USER_CONFIRMATION_REQUIRED'
+  | 'POSTCONDITION_NOT_MET'
+  | 'NAVIGATION_FAILED'
+  | 'TIMEOUT'
+  | 'CANCELLED'
+  | 'TAB_BUSY'
+  | 'BRIDGE_DISCONNECTED'
+  | 'INTERNAL';
+
+export type OutcomeState = 'completed' | 'needs_user' | 'ambiguous' | 'failed';
+
+/** Ordered from least to most consequential. */
+export type Risk = 'read_only' | 'reversible' | 'external_side_effect' | 'destructive' | 'financial';
+
+export const CONFIRMATION_RISKS: ReadonlySet<Risk> = new Set(['external_side_effect', 'destructive', 'financial']);
+
+export interface Target {
+  ref?: string;
+  role?: string;
+  name?: string;
+  label?: string;
+  text?: string;
+  href?: string;
+  within?: string;
+}
+
+export interface Expectation {
+  urlContains?: string;
+  text?: string;
+  target?: Target;
+  targetGone?: Target;
+}
+
+export interface Candidate {
+  ref: string;
+  role: string;
+  name: string;
+  context?: string;
+  visible?: boolean;
+  value?: string;
+}
+
+export interface ChallengeInfo {
+  kind: 'captcha' | 'mfa';
+  evidence: string;
+}
+
+export interface SnapshotElement {
+  ref: string;
+  role: string;
+  name: string;
+  nameSource?: string;
+  context?: string;
+  href?: string;
+  sensitive?: boolean;
+  offscreen?: boolean;
+  [state: string]: unknown;
+}
+
+export interface EngineFailure {
+  ok: false;
+  code: ErrorCode;
+  message: string;
+  candidates?: Candidate[];
+  target?: Partial<Candidate>;
+  staleFingerprint?: string;
+  staleContext?: string;
+}
+
+export interface ResolvedTarget {
+  ok: true;
+  ref: string;
+  role: string;
+  name: string;
+  context?: string;
+  docId: string;
+  risk: Risk;
+  sensitive: string | null;
+  state: Record<string, unknown>;
+  challenge: ChallengeInfo | null;
+  mutations: number;
+  url: string;
+  /** True when document.visibilityState is "hidden" (background tab or minimised window). */
+  hidden: boolean;
+  point?: { x: number; y: number };
+  pageRect?: { x: number; y: number; width: number; height: number };
+}

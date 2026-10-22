@@ -427,6 +427,30 @@ textarea {
   line-height: 1.4;
 }
 
+.approval-alert {
+  background: var(--red-dim);
+  border-color: rgba(240, 80, 80, 0.25);
+}
+
+.approval-alert h3 {
+  color: var(--red);
+}
+
+.approval-meta {
+  font-size: 11px;
+  color: var(--text-2);
+  text-transform: capitalize;
+}
+
+.approval-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.approval-actions .btn {
+  flex: 1;
+}
+
 /* ─── Session Cards ───────────────────────────────────────────────────────── */
 
 .session-card {
@@ -672,7 +696,7 @@ textarea {
   }
 }
 
-/* ─── Browsio additions ──────────────────────────────────────────────────── */
+/* ─── BrowserZap additions ──────────────────────────────────────────────────── */
 
 .pairing-notice {
   margin: 0 0 10px;

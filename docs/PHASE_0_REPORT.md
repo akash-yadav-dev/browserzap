@@ -13,18 +13,18 @@ the browser session, and whether its security posture is acceptable as a fork ba
 
 ## 2. Work completed
 
-- Cloned upstream into `Browsio/.upstream/open-browser-control` (gitignored scratch, pinned revision recorded).
+- Cloned upstream into `BrowserZap/.upstream/open-browser-control` (gitignored scratch, pinned revision recorded).
 - Read the licence, `package.json`, `manifest.json`, the WebSocket bridge, `PRIVACY.md`, the CI workflow and the action layer.
 - Clean-installed dependencies and ran the production build, twice-checked.
 - Ran a full dependency licence scan and `npm audit`.
 - Audited the security model and recorded seven findings (SEC-01…SEC-07).
 - Wrote the four required Phase 0 documents plus four ADRs and the third-party notices.
-- Created the Browsio repository and initialised git.
+- Created the BrowserZap repository and initialised git.
 
 ## 3. Files changed (all new)
 
 ```
-Browsio/
+BrowserZap/
 ├── .gitignore
 ├── THIRD_PARTY_NOTICES.md
 └── docs/
@@ -40,7 +40,7 @@ Browsio/
         └── ADR-004-ai-provider-and-stagehand.md
 ```
 
-Nothing outside `D:\tools\Browsio\` was written. No user configuration was touched. No MCP client
+Nothing outside `D:\tools\BrowserZap\` was written. No user configuration was touched. No MCP client
 config was modified.
 
 ## 4. Commands actually run, with observed results
@@ -58,7 +58,7 @@ config was modified.
 | `node -e require('ws/package.json').version` | `8.20.0` — inside vulnerable range `8.0.0–8.20.1` |
 | `npm view ws version` | `8.22.0` |
 | licence scan over installed tree | **159 packages** — MIT 130, ISC 11, BSD-3 7, BSD-2 6, Apache-2.0 4, CC-BY-4.0 1 · **copyleft: none** · missing licence: none |
-| `git init` in `D:\tools\Browsio` | OK |
+| `git init` in `D:\tools\BrowserZap` | OK |
 
 **Caveat recorded honestly:** the `%errorlevel%` echoed after the build was `0`, but cmd expands
 `%errorlevel%` at parse time, so that value is meaningless. The build failure is established by the
@@ -113,7 +113,7 @@ No cookies, credentials, page content or user data were read, logged or transmit
 ## 8. Remaining risks
 
 1. **Upstream is a thin base** — one maintainer, no commits since April 2026, six open issues with no
-   replies, zero tests. Browsio must own the test suite and release process outright.
+   replies, zero tests. BrowserZap must own the test suite and release process outright.
 2. **`ws` vulnerability must be fixed before anything real** — it is the socket layer of the bridge.
 3. **Windows build is broken upstream** — `rm -rf`/`cp -r` in `package-extension` and `clean`, plus an
    unconditional `prepare` build hook.

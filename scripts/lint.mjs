@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Browsio lint.
+ * BrowserZap lint.
  *
  * Two jobs:
  *   1. Syntax-check every plain JavaScript/ESM file the project ships.
@@ -74,6 +74,8 @@ function listFiles(dir, extension, out = []) {
 const jsFiles = [
   ...listFiles(path.join(root, 'bridge-server'), '.js'),
   ...listFiles(path.join(root, 'scripts'), '.mjs'),
+  ...listFiles(path.join(root, 'pro'), '.js'),
+  ...listFiles(path.join(root, 'pro'), '.mjs'),
 ];
 
 for (const file of jsFiles) {
@@ -154,7 +156,7 @@ for (const file of codeFiles) {
 
 // INV-6: manifest keeps its declared permission set (drift must be deliberate).
 const manifest = JSON.parse(read(path.join(root, 'src', 'manifest.json')));
-const expectedPermissions = ['debugger', 'tabs', 'tabGroups', 'sidePanel', 'storage', 'notifications', 'alarms'];
+const expectedPermissions = ['debugger', 'scripting', 'tabs', 'tabGroups', 'sidePanel', 'storage', 'notifications', 'alarms'];
 const actual = [...manifest.permissions].sort();
 if (JSON.stringify(actual) !== JSON.stringify([...expectedPermissions].sort())) {
   problems.push(
@@ -163,6 +165,34 @@ if (JSON.stringify(actual) !== JSON.stringify([...expectedPermissions].sort())) 
       `      actual:   ${actual.join(', ')}\n` +
       `      If this is intentional, update INV-6 here and the rationale in docs/SECURITY.md.`,
   );
+}
+
+// INV-7: the extension makes no network request of its own. Its one socket is
+// the loopback bridge; licensing and everything Pro live in the Node process
+// (docs/ADR/ADR-006-free-pro-boundary.md), so page content can never share a
+// code path with an outbound call.
+for (const file of listFiles(path.join(root, 'src'), '.ts')) {
+  const content = stripComments(read(file));
+  const isBridgeClient = rel(file) === 'src/bridge/websocket-bridge.ts';
+  for (const [pattern, what] of [
+    [/\bfetch\s*\(/, 'fetch()'],
+    [/\bXMLHttpRequest\b/, 'XMLHttpRequest'],
+    [/\bsendBeacon\b/, 'sendBeacon'],
+    [/\bEventSource\b/, 'EventSource'],
+    [/new\s+WebSocket\s*\(/, 'a WebSocket'],
+    [/\blicen[cs]e\b/i, 'licence logic'],
+  ]) {
+    if (isBridgeClient && what === 'a WebSocket') continue;
+    if (pattern.test(content)) {
+      problems.push(`INV-7 ${rel(file)}: uses ${what}. The extension must not reach the network or handle licensing (ADR-006).`);
+    }
+  }
+}
+
+// INV-8: the Pro package never ships inside the MIT core package.
+const pkg = JSON.parse(read(path.join(root, 'package.json')));
+if ((pkg.files || []).some((f) => /^\.?\/?pro(\/|$)/.test(f))) {
+  problems.push('INV-8 package.json: "files" includes pro/. @browserzap/pro is proprietary and is published separately (docs/PRO.md).');
 }
 
 const wildcardHosts = manifest.host_permissions?.includes('<all_urls>');

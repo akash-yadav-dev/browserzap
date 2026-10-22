@@ -19,11 +19,13 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 
-const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'browsio-bridge-test-'));
-process.env.BROWSIO_HOME = sandbox;
+const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-bridge-test-'));
+process.env.BROWSERZAP_HOME = sandbox;
 
-const { createBridgeServer, isLoopbackAddress, isValidMessage, VALID_AGENT_ACTIONS, MAX_FRAME_BYTES } =
-  require('../bridge-server/server.js');
+const {
+  createBridgeServer, isLoopbackAddress, isValidMessage, VALID_AGENT_ACTIONS, MAX_FRAME_BYTES,
+  MAX_EXTENSION_FRAME_BYTES, PROTOCOL_VERSION,
+} = require('../bridge-server/server.js');
 const { WebSocket } = require('ws');
 
 const TEST_SECRET = 'a'.repeat(64);
@@ -130,7 +132,7 @@ test('a connection with a wrong token is rejected', async (t) => {
 
   const ws = connect(port);
   await new Promise((resolve) => ws.on('open', resolve));
-  ws.send(JSON.stringify({ type: 'hello', role: 'agent', token: 'b'.repeat(64), protocolVersion: 1 }));
+  ws.send(JSON.stringify({ type: 'hello', role: 'agent', token: 'b'.repeat(64), protocolVersion: PROTOCOL_VERSION }));
 
   assert.equal(await closedWith(ws), 4003, 'a bad token must close with 4003');
 });
@@ -141,7 +143,7 @@ test('a connection with a truncated token is rejected', async (t) => {
 
   const ws = connect(port);
   await new Promise((resolve) => ws.on('open', resolve));
-  ws.send(JSON.stringify({ type: 'hello', role: 'agent', token: TEST_SECRET.slice(0, 32), protocolVersion: 1 }));
+  ws.send(JSON.stringify({ type: 'hello', role: 'agent', token: TEST_SECRET.slice(0, 32), protocolVersion: PROTOCOL_VERSION }));
 
   assert.equal(await closedWith(ws), 4003);
 });
@@ -156,7 +158,7 @@ test('a correct token authenticates an agent and starts a session', async (t) =>
     type: 'hello',
     role: 'agent',
     token: TEST_SECRET,
-    protocolVersion: 1,
+    protocolVersion: PROTOCOL_VERSION,
     session: 'test-session',
     name: 'unit-test',
   }));
@@ -175,7 +177,7 @@ test('an unknown role is rejected', async (t) => {
 
   const ws = connect(port);
   await new Promise((resolve) => ws.on('open', resolve));
-  ws.send(JSON.stringify({ type: 'hello', role: 'root', token: TEST_SECRET, protocolVersion: 1 }));
+  ws.send(JSON.stringify({ type: 'hello', role: 'root', token: TEST_SECRET, protocolVersion: PROTOCOL_VERSION }));
 
   assert.equal(await closedWith(ws), 4004, 'an unknown role must close with the protocol code');
 });
@@ -190,7 +192,7 @@ test('a valid extension handshake is acknowledged', async (t) => {
     type: 'hello',
     role: 'extension',
     token: TEST_SECRET,
-    protocolVersion: 1,
+    protocolVersion: PROTOCOL_VERSION,
     browser: 'chrome',
     instanceId: 'instance-1',
   }));
@@ -210,7 +212,7 @@ test('a second, different extension install is rejected instead of evicting the 
   await new Promise((resolve) => first.on('open', resolve));
   first.send(JSON.stringify({
     type: 'hello', role: 'extension', token: TEST_SECRET,
-    protocolVersion: 1, browser: 'chrome', instanceId: 'instance-1',
+    protocolVersion: PROTOCOL_VERSION, browser: 'chrome', instanceId: 'instance-1',
   }));
   await firstMessage(first);
 
@@ -218,7 +220,7 @@ test('a second, different extension install is rejected instead of evicting the 
   await new Promise((resolve) => second.on('open', resolve));
   second.send(JSON.stringify({
     type: 'hello', role: 'extension', token: TEST_SECRET,
-    protocolVersion: 1, browser: 'chrome', instanceId: 'instance-2',
+    protocolVersion: PROTOCOL_VERSION, browser: 'chrome', instanceId: 'instance-2',
   }));
 
   assert.equal(await closedWith(second), 4002, 'a conflicting install must be refused');
@@ -234,7 +236,7 @@ test('the same extension install reconnecting replaces its own socket', async (t
   await new Promise((resolve) => first.on('open', resolve));
   first.send(JSON.stringify({
     type: 'hello', role: 'extension', token: TEST_SECRET,
-    protocolVersion: 1, browser: 'chrome', instanceId: 'instance-1',
+    protocolVersion: PROTOCOL_VERSION, browser: 'chrome', instanceId: 'instance-1',
   }));
   await firstMessage(first);
 
@@ -242,7 +244,7 @@ test('the same extension install reconnecting replaces its own socket', async (t
   await new Promise((resolve) => second.on('open', resolve));
   second.send(JSON.stringify({
     type: 'hello', role: 'extension', token: TEST_SECRET,
-    protocolVersion: 1, browser: 'chrome', instanceId: 'instance-1',
+    protocolVersion: PROTOCOL_VERSION, browser: 'chrome', instanceId: 'instance-1',
   }));
 
   const ack = await firstMessage(second);
@@ -271,7 +273,7 @@ test('an execute_js action is dropped rather than forwarded', async (t) => {
   await new Promise((resolve) => extension.on('open', resolve));
   extension.send(JSON.stringify({
     type: 'hello', role: 'extension', token: TEST_SECRET,
-    protocolVersion: 1, browser: 'chrome', instanceId: 'instance-1',
+    protocolVersion: PROTOCOL_VERSION, browser: 'chrome', instanceId: 'instance-1',
   }));
   await firstMessage(extension);
 
@@ -282,7 +284,7 @@ test('an execute_js action is dropped rather than forwarded', async (t) => {
   await new Promise((resolve) => agent.on('open', resolve));
   agent.send(JSON.stringify({
     type: 'hello', role: 'agent', token: TEST_SECRET,
-    protocolVersion: 1, session: 's1', name: 'unit-test',
+    protocolVersion: PROTOCOL_VERSION, session: 's1', name: 'unit-test',
   }));
   await firstMessage(agent);
 
@@ -297,8 +299,16 @@ test('an execute_js action is dropped rather than forwarded', async (t) => {
 });
 
 test('the known-good action set still works', () => {
-  for (const action of ['click', 'type', 'navigate', 'get_dom', 'select_option', 'request_user']) {
+  for (const action of ['inspect', 'click', 'fill', 'navigate', 'select_option', 'pause', 'resume']) {
     assert.equal(VALID_AGENT_ACTIONS.has(action), true, `${action} should remain allowed`);
+  }
+});
+
+test('upstream actions that bypassed the safe path are gone', () => {
+  // Coordinate/first-text-match clicks, raw typing and raw DOM dumps (which
+  // returned password values) were replaced by the task-level contract.
+  for (const action of ['type', 'get_dom', 'hover', 'request_user', 'close_tab', 'execute_js']) {
+    assert.equal(VALID_AGENT_ACTIONS.has(action), false, `${action} must not be allowed`);
   }
 });
 
@@ -311,18 +321,139 @@ test('a frame larger than the cap is rejected', async (t) => {
   const ws = connect(port);
   await new Promise((resolve) => ws.on('open', resolve));
   ws.send(JSON.stringify({
-    type: 'hello', role: 'agent', token: TEST_SECRET, protocolVersion: 1, session: 'big', name: 'big',
+    type: 'hello', role: 'agent', token: TEST_SECRET, protocolVersion: PROTOCOL_VERSION, session: 'big', name: 'big',
   }));
   await firstMessage(ws);
 
   // oversized payload — well past MAX_FRAME_BYTES
-  ws.send(JSON.stringify({ type: 'action', action: 'type', id: 'big-1', params: { text: 'x'.repeat(MAX_FRAME_BYTES + 1024) } }));
+  ws.send(JSON.stringify({ type: 'action', action: 'fill', id: 'big-1', params: { value: 'x'.repeat(MAX_FRAME_BYTES + 1024) } }));
 
   assert.equal(await closedWith(ws), 1009, 'an oversized frame must close the socket');
 });
 
 test('the declared frame cap is not unbounded', () => {
   assert.ok(MAX_FRAME_BYTES > 0 && MAX_FRAME_BYTES <= 4 * 1024 * 1024);
+  assert.ok(MAX_EXTENSION_FRAME_BYTES >= MAX_FRAME_BYTES && MAX_EXTENSION_FRAME_BYTES <= 16 * 1024 * 1024);
+});
+
+test('an unauthenticated client cannot use the larger extension frame cap', async (t) => {
+  const { server, port } = await startBridge();
+  t.after(() => server.close());
+
+  const ws = connect(port);
+  await new Promise((resolve) => ws.on('open', resolve));
+  // A big first frame, before any hello: must be refused at the agent-sized cap.
+  ws.send('x'.repeat(MAX_FRAME_BYTES + 1024));
+  assert.equal(await closedWith(ws), 1009);
+});
+
+test('an authenticated extension may send a screenshot-sized frame', async (t) => {
+  const { server, port } = await startBridge();
+  t.after(() => server.close());
+
+  const extension = connect(port);
+  await new Promise((resolve) => extension.on('open', resolve));
+  extension.send(JSON.stringify({
+    type: 'hello', role: 'extension', token: TEST_SECRET,
+    protocolVersion: PROTOCOL_VERSION, browser: 'chrome', instanceId: 'big-ext',
+  }));
+  await firstMessage(extension);
+
+  const agent = connect(port);
+  await new Promise((resolve) => agent.on('open', resolve));
+  agent.send(JSON.stringify({ type: 'hello', role: 'agent', token: TEST_SECRET, protocolVersion: PROTOCOL_VERSION, session: 'shot', name: 'n' }));
+  await firstMessage(agent);
+
+  const received = firstMessage(agent, 5000);
+  extension.send(JSON.stringify({
+    type: 'result', id: 'shot-1', session: 'shot', success: true,
+    data: { screenshot: 'A'.repeat(2 * 1024 * 1024) },
+  }));
+  const message = await received;
+  assert.equal(message?.id, 'shot-1', 'a 2 MiB screenshot result must reach the agent');
+  assert.equal(extension.readyState, WebSocket.OPEN);
+  agent.close();
+  extension.close();
+});
+
+test('a client speaking a different protocol version is refused with 4005', async (t) => {
+  const { server, port } = await startBridge();
+  t.after(() => server.close());
+
+  const ws = connect(port);
+  await new Promise((resolve) => ws.on('open', resolve));
+  ws.send(JSON.stringify({ type: 'hello', role: 'agent', token: TEST_SECRET, protocolVersion: PROTOCOL_VERSION + 99 }));
+  assert.equal(await closedWith(ws), 4005);
+});
+
+test('agent-chosen session ids are validated and actions are bound to the session', async (t) => {
+  const { server, port } = await startBridge();
+  t.after(() => server.close());
+
+  const extension = connect(port);
+  await new Promise((resolve) => extension.on('open', resolve));
+  extension.send(JSON.stringify({
+    type: 'hello', role: 'extension', token: TEST_SECRET,
+    protocolVersion: PROTOCOL_VERSION, browser: 'chrome', instanceId: 'ext',
+  }));
+  await firstMessage(extension);
+
+  const seen = [];
+  extension.on('message', (data) => seen.push(JSON.parse(data.toString())));
+
+  const agent = connect(port);
+  await new Promise((resolve) => agent.on('open', resolve));
+  agent.send(JSON.stringify({
+    type: 'hello', role: 'agent', token: TEST_SECRET, protocolVersion: PROTOCOL_VERSION,
+    session: '<img src=x onerror=alert(1)>', name: 'evil\u0007name',
+  }));
+  const started = await firstMessage(agent);
+  assert.match(started.session, /^[A-Za-z0-9_-]{1,64}$/, 'a hostile session id is replaced');
+  assert.equal(started.name, 'evil name', 'control characters are stripped from the name');
+
+  // An agent cannot address another session's actions by choosing the id.
+  agent.send(JSON.stringify({ type: 'action', action: 'inspect', id: 'victim-1', session: 'victim' }));
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  const forwarded = seen.find((m) => m.type === 'action');
+  assert.ok(forwarded, 'the action is forwarded');
+  assert.equal(forwarded.session, started.session);
+  assert.ok(forwarded.id.startsWith(`${started.session}-`), 'the action id is namespaced to the real session');
+  agent.close();
+  extension.close();
+});
+
+test('an action in flight fails at once when the extension disconnects', async (t) => {
+  const { server, port } = await startBridge();
+  t.after(() => server.close());
+
+  const extension = connect(port);
+  await new Promise((resolve) => extension.on('open', resolve));
+  extension.send(JSON.stringify({
+    type: 'hello', role: 'extension', token: TEST_SECRET,
+    protocolVersion: PROTOCOL_VERSION, browser: 'chrome', instanceId: 'ext',
+  }));
+  await firstMessage(extension);
+  const delivered = new Promise((resolve) => extension.on('message', (data) => {
+    if (JSON.parse(data.toString()).type === 'action') resolve();
+  }));
+
+  const agent = connect(port);
+  await new Promise((resolve) => agent.on('open', resolve));
+  agent.send(JSON.stringify({ type: 'hello', role: 'agent', token: TEST_SECRET, protocolVersion: PROTOCOL_VERSION, session: 's1', name: 'a' }));
+  await firstMessage(agent);
+
+  agent.send(JSON.stringify({ type: 'action', action: 'inspect', id: 's1-1', session: 's1' }));
+  await delivered;
+  const started = Date.now();
+  const reply = firstMessage(agent);
+  extension.close();
+  const result = await reply;
+  assert.equal(result?.type, 'result');
+  assert.equal(result.id, 's1-1');
+  assert.equal(result.success, false);
+  assert.equal(result.code, 'BRIDGE_DISCONNECTED', 'a taxonomy code, not a prefixed message');
+  assert.ok(Date.now() - started < 1000, 'the agent is not left waiting for its own deadline');
+  agent.close();
 });
 
 test('malformed JSON and unknown message types do not crash the bridge', async (t) => {
@@ -331,7 +462,7 @@ test('malformed JSON and unknown message types do not crash the bridge', async (
 
   const ws = connect(port);
   await new Promise((resolve) => ws.on('open', resolve));
-  ws.send(JSON.stringify({ type: 'hello', role: 'agent', token: TEST_SECRET, protocolVersion: 1, session: 's', name: 'n' }));
+  ws.send(JSON.stringify({ type: 'hello', role: 'agent', token: TEST_SECRET, protocolVersion: PROTOCOL_VERSION, session: 's', name: 'n' }));
   await firstMessage(ws);
 
   ws.send('{not json');
@@ -350,6 +481,8 @@ test('malformed JSON and unknown message types do not crash the bridge', async (
 
 test('isValidMessage accepts well-formed messages and rejects malformed ones', () => {
   assert.equal(isValidMessage({ type: 'action', action: 'click', id: 'a1' }), true);
+  assert.equal(isValidMessage({ type: 'cancel', id: 'a1' }), true);
+  assert.equal(isValidMessage({ type: 'cancel' }), false, 'cancel needs an id');
   assert.equal(isValidMessage({ type: 'ping' }), true);
   assert.equal(isValidMessage({ type: 'session_start', session: 's', name: 'n' }), true);
 

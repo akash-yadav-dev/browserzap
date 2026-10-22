@@ -1,4 +1,4 @@
-# Dependency and Licence Audit — Browsio
+# Dependency and Licence Audit — BrowserZap
 
 **Audit date:** 2026-10-16
 **Subject:** upstream base `smankoo/open-browser-control` @ `4e6c2622447f8cbe57aba25e5f5b010e72e1ec74` (tag `v0.2.0`)
@@ -87,7 +87,7 @@ Two separate artefacts, with different obligations:
 
 Upstream's `^8.18.0` range resolves, through the committed `package-lock.json`, to **8.20.0** — i.e. the shipped bridge runs a vulnerable socket layer. Latest is **8.22.0** and `npm audit` reports `fixAvailable: true`.
 
-**Impact for Browsio:** the bridge is the component that terminates inbound WebSocket connections. A memory-exhaustion DoS in that layer is directly reachable and is exactly the kind of issue that must not survive into a release.
+**Impact for BrowserZap:** the bridge is the component that terminates inbound WebSocket connections. A memory-exhaustion DoS in that layer is directly reachable and is exactly the kind of issue that must not survive into a release.
 
 **Required action (Phase 1, blocking):** raise the pin to `ws@^8.22.0`, regenerate the lockfile, re-run `npm audit`, and add an automated `npm audit --audit-level=high` gate. Note this is a *version bump*, not an API change — `ws` 8.x is API-stable across this range, and the fix must still be proven by the Phase 0/1 smoke test before being claimed as working.
 
@@ -98,11 +98,11 @@ Upstream's `^8.18.0` range resolves, through the committed `package-lock.json`, 
 - The lockfile (`package-lock.json`) is committed, so `npm ci` is deterministic — good. Keep it that way; never let a fork silently float versions.
 - `@webassemblyjs/*`, `@xtuc/*` arrive via webpack's WASM parser; they are not used by this project's output but are installed. No action beyond awareness.
 - `caniuse-lite` updates frequently and carries a CC-BY-4.0 attribution obligation — dev-only, so it does not affect distributed artefacts.
-- Upstream's `prepare` script runs a **full production build on every `npm install`**. Combined with the Unix-only scripts (§5 of the repository audit) this makes plain `npm install` fail on Windows. Browsio must drop or make conditional the `prepare` hook.
+- Upstream's `prepare` script runs a **full production build on every `npm install`**. Combined with the Unix-only scripts (§5 of the repository audit) this makes plain `npm install` fail on Windows. BrowserZap must drop or make conditional the `prepare` hook.
 
 ---
 
-## 5. Licence policy for Browsio (proposed, must be approved)
+## 5. Licence policy for BrowserZap (proposed, must be approved)
 
 1. Every dependency must declare an SPDX licence. No-licence packages are refused (upstream ecosystem has at least one such project — `kierandrewett/browser-control-mcp` has **no LICENSE file**, so it is all-rights-reserved and must never be vendored).
 2. Denied licences: GPL-2.0/3.0, AGPL-3.0, LGPL (dynamic-linking debate is not worth the risk in a shipped extension), SSPL, BUSL, Elastic-2.0, Commons Clause, and anything "non-commercial".

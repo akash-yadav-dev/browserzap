@@ -1,7 +1,7 @@
 # ADR-004 — AI provider interface and the Stagehand go/no-go
 
 **Status:** Proposed — **decision deferred to a spike** (Phase 4). No Stagehand code may be added to
-Browsio until the spike passes.
+BrowserZap until the spike passes.
 **Date:** 2026-10-16
 
 ---
@@ -37,7 +37,7 @@ exactly the "invent repository facts" failure the plan forbids.
 
 ## Decision (proposed, pending spike)
 
-1. **Build a provider-neutral planner interface in Browsio first.** Stagehand — if it is ever
+1. **Build a provider-neutral planner interface in BrowserZap first.** Stagehand — if it is ever
    adopted — becomes one *implementation* behind that interface, never the architecture.
 2. **The planner is a proposer, never an executor.** It returns schema-validated action proposals
    only. It cannot run code in the extension, and it cannot bypass policy: origin scope, action
@@ -62,7 +62,7 @@ Run on this machine (Chrome 155, Windows 11), recorded with exact commands and o
 | S1 | Attach to the user's normal, already-running Chrome profile **without** launching a second browser | The user's existing tab — with its live login — is drivable |
 | S2 | No requirement for `--remote-debugging-port` on the default profile | Chrome's ≥136 restriction is genuinely not a blocker |
 | S3 | No second/duplicate extension is injected into the user's profile, or, if one is, the user is told explicitly and it is acceptable | Documented either way |
-| S4 | Can it co-exist with Browsio's `chrome.debugger` attachment on the same tab? | Two CDP clients on one tab is a known conflict; if it detaches Browsio's session, that is a **fail** |
+| S4 | Can it co-exist with BrowserZap's `chrome.debugger` attachment on the same tab? | Two CDP clients on one tab is a known conflict; if it detaches BrowserZap's session, that is a **fail** |
 | S5 | Installed size, transitive dependency count, and licence of everything pulled in | Recorded, no denied licences (audit policy §5) |
 | S6 | Measurable benefit over the deterministic path on the ambiguous fixture | Fewer human interventions or higher verified completion, at acceptable latency |
 

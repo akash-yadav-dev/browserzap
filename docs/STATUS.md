@@ -1,0 +1,125 @@
+# BrowserZap — status
+
+**Living document.** Last updated **2026-10-22** · version **0.3.0** · protocol 2. Update this file whenever a phase,
+gate or decision changes. Earlier detail: [PHASE_2_7_REPORT.md](PHASE_2_7_REPORT.md) (2026-10-19).
+
+---
+
+## 1. Where the plan stands
+
+| Phase (plan §5) | Status | Evidence |
+|---|---|---|
+| 0 Audit & baseline | Done, except the upstream benchmark (M18) | PHASE_0_REPORT.md |
+| 1 Fork, setup, health | Done | PHASE_1_REPORT.md; `npm run health` (8 checks) |
+| 2 Stable tool contract | Done | TOOL_CONTRACT.md: 24 tools, 21 error codes |
+| 3 Deterministic engine | Done | `src/engine/page-engine.ts`; 29 scenario + 13 stress + 9 duplicate-content E2E tests |
+| 4 AI fallback / Stagehand | **Not started** (decision §5.1) | ADR-004 |
+| 5 Handoff, policy, workflows | **Done** (workflows added 0.3.0) | WORKFLOWS.md, ADR-005, `workflows*.test.mjs`, `workflows.e2e.mjs` |
+| 6 Clients, packaging | Partial: two clients verified (16-tool surface); install/upgrade/uninstall not exercised | PHASE_2_7_REPORT.md §5 |
+| 7 Security & release readiness | Partial: threat model updated, no release tag, no Web Store work | SECURITY.md |
+| 8 Pro monetisation | **Seam built** (licences, gate, Pro package with 4 features); payments and pilot not started | PRO.md, ADR-006 |
+
+Milestones (plan §14): M1–M9, M12–M16 met; **M13 (workflow save/replay) met in 0.3.0**; M17 partial; M10, M11,
+M18, M19, M20 open.
+
+## 2. What changed in 0.3.0
+
+### Features
+
+- **Saved workflows (free core):** `workflow_record`, `workflow_save`, `workflow_list`, `workflow_get`,
+  `workflow_run`, `workflow_delete`. Replays go through the live tool path, are confined to the recorded origins,
+  verify recorded postconditions, and stop at the first unverified step with a concrete way to continue.
+- **BrowserZap Pro seam:** offline Ed25519 licences with a 14-day grace period (`bridge-server/entitlements.js`); one
+  gate (`FEATURE_REQUIRES_PRO`) in the MCP server; licence CLI (`--license`, `--license-status`,
+  `--license-remove`); plan in `browser_status` and `npm run health`; seller-side issuer
+  (`pro/scripts/issue-license.mjs`).
+- **`@browserzap/pro` (proprietary, `pro/`):** workflow version history and restore, bulk runs (≤ 50 parameter sets),
+  local run reports, unlimited workflows (free: 10).
+- **Lint INV-7** (no network or licence code in the extension) and **INV-8** (Pro never ships in the core package).
+
+### Defects found by the stress pass, all fixed
+
+| # | Defect | Impact | Fix |
+|---|---|---|---|
+| D-20 | When the last tab of a session's tab group closed, Chrome deleted the group; `adoptTab` then failed to group new tabs into the dead group id, silently | **Every following call opened another blank tab** and failed with `UNSUPPORTED_PAGE`; navigation succeeded on one tab and the next call ran on another | Grouping into a dead group starts a fresh group (`service-worker.ts` `adoptTab`) |
+| D-21 | When the agent's tab closed, or another tab of its group became active (user click, or Chrome's auto-activation after a close), the session moved to that tab without telling the agent | A name-based click could land on a **page the agent never chose** | The next page action fails once with `NO_ACTIVE_TAB` and does nothing; navigate, new tab and switch tab remain allowed (`tabNotice`) |
+| D-22 | The argument validator looked parameter names up through the prototype chain | `__proto__`, `constructor`, `toString`… passed `additionalProperties: false` and were forwarded to the extension (no pollution, but a contract hole) | Own-property lookup (`Object.hasOwn`) in `tools.js`; regression assertions in `contract.test.mjs` |
+
+### Slow sites, MCP compatibility, rename (2026-10-22, later)
+
+| # | Item | Change |
+|---|---|---|
+| D-27 | Click, fill and select resolved their target **once**: a form rendered after a slow request, a button still disabled or under a spinner, or late `<select>` options failed at once with `TARGET_NOT_FOUND` / `TARGET_NOT_INTERACTABLE` | They now **poll** for the target (50 → 250 ms backoff, default 5 s, `timeoutMs` up to 20 s) and return as soon as it is ready. Only failures that can clear up are waited on. A click with no `expect` can watch longer for its effect (`timeoutMs`). Recordings store a longer `timeoutMs` for steps that were slow. ADR-007 |
+| — | MCP compatibility | Protocol negotiation (2025-06-18 / 2025-03-26 / 2024-11-05), `title` + annotations on all 24 tools, empty answers for `resources/*`, `prompts/list`, `logging/setLevel`, config snippets for 9 clients. Checked with the official MCP Inspector CLI. MCP_COMPATIBILITY.md |
+| — | Rename **Browsio → BrowserZap** | Name conflict; candidates checked against `.com`, npm, GitHub and web. Existing installs keep their pairing (one-time folder move). NAMING.md |
+| — | Docs | RESPONSIBILITY.md (who is responsible for what; destructive actions), design/RECORD_ONCE_REPLAY_MANY.md (repeat tasks across many sites, token budget), DEVELOPMENT_WORKFLOW.md (branch per feature/phase) |
+
+### Duplicate-content targeting (found by the three-tool comparison, all fixed)
+
+BrowserZap never hit a wrong element in the baseline run, but on real-world markup it could not always *name* the
+right one. Method and full results: [TARGETING_COMPARISON.md](TARGETING_COMPARISON.md).
+
+| # | Gap | Impact | Fix (`src/engine/page-engine.ts`) |
+|---|---|---|---|
+| D-23 | Table rows had no name unless they held a heading; `tr` was not even a container | Every "Edit" in a 300-row table had context "Team members"; `within: "Jordan Lee"` returned `TARGET_NOT_FOUND` | `tr` is a container; a row without a heading is named by its row header or first text cell |
+| D-24 | Div-only cards (no heading, no ARIA) had no container at all | "Choose plan" on the "Pro" card could not be expressed | A repeated sibling (same tag + class, holds a control) is named by its first visible text |
+| D-25 | Ambiguity returned at most 8 candidates | With 41 identical cards, the intended one (17th) was not listed, so the agent could not pick it | Up to 50 candidates, each with its context; the summary says when more matched |
+| D-26 | An open modal did not limit targeting or snapshots | A background "Confirm" made "Confirm" ambiguous; on a 700-control page the dialog's buttons fell past the 400-element snapshot cap | While a modal is open only its controls are candidates and listed (`snapshot.modal`) |
+| — | Optimisation | A scoped look at one row still cost a full page's headings | `page_inspect` `within` lists one part of the page, with that part's headings only (39 KB → < 4 KB for one row) |
+
+Also: the engine is now reinstalled when its version changes (`ENGINE_VERSION` 2), so an updated engine can never
+be shadowed by an old copy in a long-lived page.
+
+One stress-test bug of my own was found and fixed along the way: closing a second `readline` interface paused the
+shared stdout stream and made unrelated calls look hung.
+
+### Verification (this machine, 2026-10-22)
+
+| Command | Result |
+|---|---|
+| `npm run verify` | lint PASS (8 invariants), typecheck PASS, **80/80** tests |
+| `npm run test:e2e` | **62/62**: 29 scenarios, 13 stress, 5 workflow, 9 duplicate-content, 6 slow-site (Chromium 1243 headless) |
+| `npm run compare:duplicates` | BrowserZap 10/10 correct, 0 wrong for careful, careless and snapshot-first agents; Playwright MCP and Chrome DevTools MCP 10/10 careful, 3/10 careless with 6 wrong clicks each (TARGETING_COMPARISON.md) |
+| `npm run demo` | **13/13** headed steps |
+| `node scripts/demo-report.mjs` | report regenerated |
+| Licence CLI | issue → activate → status → forged token refused → remove, checked by hand |
+| `npm run test:clients` | Claude Code PASS, Codex CLI PASS with all 24 tools |
+| `npm run benchmark` | not re-run (no engine changes) |
+
+## 3. Pending work, in priority order
+
+| # | Item | Why it matters | Effort |
+|---|---|---|---|
+| 1 | **Commit the work** (Phases 2–7 and 0.3.0 are all uncommitted on `master`; `main` is the main branch) | One accident loses everything | minutes, after you choose a branch |
+| 2 | **Back up the licence signing key** `%USERPROFILE%\.browserzap-licensing\signing-key-k1.pem` | Losing it means rotating keys and reissuing every licence | minutes |
+| 3 | **Manual check in your real Chrome** (TESTING.md → *Manual check*), now including one workflow record/replay | Automated tests use Playwright's Chromium in a throwaway profile | 15 min |
+| 4 | ~~Re-run `npm run test:clients`~~ Done 2026-10-22: both clients PASS with 24 tools | — | — |
+| 5 | Move `pro/` to a private repository before publishing the core | The core is MIT; Pro is proprietary | 1 h |
+| 6 | Pilot: 5–20 users, manual licences, measure repeat workflow use (plan M20) | Validates paid intent before billing work | weeks |
+| 7 | Payments: merchant-of-record checkout → webhook → signed token (PRO.md §4) | Self-serve Pro | 1–2 days |
+| 8 | Phase 6: install / upgrade / uninstall tests, release package, rollback (M17, M19) | Release readiness | 1–2 days |
+| 9 | T-09: narrow `debugger` + `<all_urls>` or justify for the Web Store | Store review | 1–3 days |
+| 10 | Side-panel workflow list (run, see last result) | Usability without an agent | 1–2 days |
+| 11 | Automatic licence refresh (ADR-006 *Later*) | Removes the monthly token paste | 1 day + privacy update |
+| 12 | Phase 4 AI fallback | Only if real usage shows ambiguity agents cannot resolve | defer |
+| 13 | Upstream baseline benchmark (M18) | Needs your OK (upstream binds 0.0.0.0 unauthenticated) | 1 h |
+
+## 4. Known risks (unchanged unless noted)
+
+1. Not yet run in branded Chrome with a real profile.
+2. Risk classification is heuristic (verb lists + form method).
+3. `debugger` + `<all_urls>` (T-09).
+4. Cross-origin iframes are not inspected.
+5. Hidden-tab clicks are untrusted (`clickVia: "dom"`); sites that check `isTrusted` need the tab in front.
+6. **New:** local licence checks can be removed by a determined user (accepted, ADR-006); the signing key is now a
+   critical secret (T-12).
+7. **New:** recordings live in memory; restarting the MCP server mid-recording loses it.
+
+## 5. Decisions needed from you
+
+1. **Branch for the commit** (recommendation: `feature/workflows-pro` off `main`, committed as reviewable steps:
+   stress fixes → workflows → Pro seam → docs).
+2. **Pricing to pilot:** the plan's $8–12/month hypothesis. Is Pro monthly-only, or also yearly?
+3. **Free workflow limit:** 10 is a placeholder in `FREE_LIMITS`. Keep it, or change it before the pilot?
+4. **Phase 4:** still recommended to defer (ADR-004).
+5. **M18 baseline:** OK to run unmodified upstream in the throwaway profile with the network disconnected?

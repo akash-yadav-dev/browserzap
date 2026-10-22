@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slow page — BrowserZap fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+<style>
+  .overlay { position: absolute; inset: 0; background: rgba(255, 255, 255, .85); display: flex; align-items: center; justify-content: center; }
+  .box { position: relative; padding: 12px; border: 1px solid #ccd; border-radius: 6px; margin: 8px 0; }
+</style>
+</head>
+<body>
+
+<p class="purpose">Slow-site fixture. Nothing here is ready when the page loads: the profile form is rendered
+1.4 s after load (as if fetched), "Continue" is disabled for 1 s, a loading overlay covers "Next step" for 0.9 s, the
+"Country" list gets its options after 1.2 s, and "Load results" shows its results 2.2 s after it is clicked. Every
+action is appended to <code>window.__events</code>. A correct product waits (polling, bounded) instead of failing at
+once, and still fails clearly for something that never comes.</p>
+
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+<h1>Slow page</h1>
+
+<section aria-labelledby="profile-h">
+  <h2 id="profile-h">Profile</h2>
+  <div id="profile-slot" role="status">Loading profile…</div>
+</section>
+
+<section aria-labelledby="steps-h">
+  <h2 id="steps-h">Steps</h2>
+  <button type="button" id="continue" disabled>Continue</button>
+  <div class="box">
+    <button type="button" id="next">Next step</button>
+    <div class="overlay" id="overlay">Loading…</div>
+  </div>
+</section>
+
+<section aria-labelledby="country-h">
+  <h2 id="country-h">Country</h2>
+  <label for="country">Country</label>
+  <select id="country"><option value="">Loading…</option></select>
+</section>
+
+<section aria-labelledby="results-h">
+  <h2 id="results-h">Results</h2>
+  <button type="button" id="load-results">Load results</button>
+  <div id="results"></div>
+</section>
+
+<script>
+  'use strict';
+  window.__events = [];
+  function note(event) { window.__events.push(event); }
+
+  setTimeout(function () {
+    document.getElementById('profile-slot').innerHTML =
+      '<form onsubmit="return false"><label>Display name <input type="text" id="display-name"></label> ' +
+      '<button type="button" id="save-profile">Save profile</button></form>';
+    document.getElementById('save-profile').addEventListener('click', function () { note('save-profile'); });
+  }, 1400);
+
+  var cont = document.getElementById('continue');
+  cont.addEventListener('click', function () { note('continue'); });
+  setTimeout(function () { cont.disabled = false; }, 1000);
+
+  document.getElementById('next').addEventListener('click', function () { note('next'); });
+  setTimeout(function () { document.getElementById('overlay').remove(); }, 900);
+
+  setTimeout(function () {
+    var select = document.getElementById('country');
+    select.innerHTML = '<option value="">Choose…</option><option value="pt">Portugal</option><option value="es">Spain</option>';
+  }, 1200);
+
+  document.getElementById('load-results').addEventListener('click', function () {
+    note('load-results');
+    setTimeout(function () {
+      document.getElementById('results').innerHTML = '<p>3 results</p>';
+      note('results-shown');
+    }, 2200);
+  });
+</script>
+</body>
+</html>
