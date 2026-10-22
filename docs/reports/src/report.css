@@ -17,6 +17,11 @@
 @utility next { @apply badge-base bg-sky-100 text-sky-800 ring-1 ring-sky-300; }
 @utility later { @apply badge-base bg-slate-100 text-slate-600 ring-1 ring-slate-300; }
 
+@utility sev-high { @apply badge-base bg-rose-100 text-rose-800 ring-1 ring-rose-300; }
+@utility sev-med { @apply badge-base bg-amber-100 text-amber-900 ring-1 ring-amber-300; }
+@utility sev-low { @apply badge-base bg-sky-100 text-sky-800 ring-1 ring-sky-300; }
+@utility sev-info { @apply badge-base bg-slate-100 text-slate-600 ring-1 ring-slate-300; }
+
 @utility bar { height: 0.625rem; width: 100%; overflow: hidden; border-radius: 9999px; background: var(--color-slate-200); }
 @utility fill { display: block; height: 100%; border-radius: 9999px; background-image: linear-gradient(to right, var(--color-indigo-500), var(--color-emerald-500)); }
 

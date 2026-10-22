@@ -1,0 +1,89 @@
+/**
+ * Waiting, in one place. Every wait in the action layer is a bounded poll
+ * (ADR-007): it checks, and only if the answer is "not yet" waits a little and
+ * checks again, until a time budget runs out. No fixed sleeps.
+ */
+
+import { ActionFailure } from './results';
+
+/** Verification poll. Clicks and late fields are checked in the page, not screenshots. */
+export const POLL_MS = 40;
+
+/** A cancellable sleep; rejects with CANCELLED when the call is cancelled. */
+export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new ActionFailure('CANCELLED', 'The request was cancelled.'));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new ActionFailure('CANCELLED', 'The request was cancelled.'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+export function withTimeout<T>(promise: Promise<T>, ms: number, failure: () => Error): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([
+    promise.finally(() => clearTimeout(timer)),
+    new Promise<never>((_, reject) => { timer = setTimeout(() => reject(failure()), ms); }),
+  ]);
+}
+
+export interface PollStep<T> {
+  done: boolean;
+  value?: T;
+  /** Check again after this long instead of the current interval, without backing off. */
+  retryInMs?: number;
+}
+
+export interface PollOptions {
+  budgetMs: number;
+  /** First interval between checks. */
+  intervalMs: number;
+  /** When set, the interval doubles after each "not yet", up to this. */
+  maxIntervalMs?: number;
+  signal?: AbortSignal;
+  /** Wait before every check (watching the page after an action) instead of after it. */
+  sleepFirst?: boolean;
+}
+
+export interface PollOutcome<T> {
+  done: boolean;
+  /** The value of the last check, done or not. */
+  value: T | undefined;
+  elapsedMs: number;
+}
+
+/**
+ * Run `check` until it reports done or the budget runs out. Never sleeps past
+ * the budget: a check that would land after it is not started.
+ */
+export async function poll<T>(options: PollOptions, check: (elapsedMs: number) => Promise<PollStep<T>>): Promise<PollOutcome<T>> {
+  const start = Date.now();
+  const deadline = start + options.budgetMs;
+  let delay = options.intervalMs;
+  let value: T | undefined;
+  for (;;) {
+    if (options.sleepFirst) {
+      if (Date.now() > deadline) break;
+      await sleep(delay, options.signal);
+    }
+    const step = await check(Date.now() - start);
+    value = step.value;
+    if (step.done) return { done: true, value, elapsedMs: Date.now() - start };
+    const wait = step.retryInMs ?? delay;
+    if (!options.sleepFirst) {
+      if (Date.now() + wait > deadline) break;
+      await sleep(wait, options.signal);
+    }
+    if (step.retryInMs === undefined && options.maxIntervalMs) delay = Math.min(delay * 2, options.maxIntervalMs);
+  }
+  return { done: false, value, elapsedMs: Date.now() - start };
+}

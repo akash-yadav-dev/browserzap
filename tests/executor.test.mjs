@@ -1,0 +1,52 @@
+/**
+ * The shared action client (bridge-server/executor.js createActionClient):
+ * one implementation for the MCP server and the side-panel runner.
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { createActionClient } = require('../bridge-server/executor.js');
+
+function client(options = {}) {
+  const sent = [];
+  const c = createActionClient({ session: 's1', send: (msg) => { sent.push(msg); return options.send?.(msg) ?? true; }, deadlineMs: 200, ...options.extra });
+  return { c, sent };
+}
+
+test('a result is matched to its call by id', async () => {
+  const { c, sent } = client();
+  const call = c.start('inspect', { a: 1 });
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(sent[0], { type: 'action', action: 'inspect', id: 's1-1', session: 's1', params: { a: 1 } });
+  assert.equal(c.deliver({ type: 'result', id: 'other' }), false);
+  assert.equal(c.deliver({ type: 'result', id: call.id, success: true }), true);
+  assert.equal((await call.promise).success, true);
+  assert.equal(c.deliver({ type: 'result', id: call.id }), false, 'a result is delivered once');
+});
+
+test('no answer in time: TIMEOUT, and the extension is told to cancel', async () => {
+  const { c, sent } = client();
+  const call = c.start('click', {}, 50);
+  await assert.rejects(call.promise, (err) => err.code === 'TIMEOUT' && /0 s|within/.test(err.message));
+  assert.deepEqual(sent.at(-1), { type: 'cancel', id: call.id, session: 's1' });
+});
+
+test('cancel rejects with CANCELLED and sends a cancel; failAll fails what is left', async () => {
+  const { c, sent } = client({ extra: { cancelMessage: 'Stopped.' } });
+  const a = c.start('click', {});
+  const b = c.start('fill', {});
+  await new Promise((r) => setImmediate(r));
+  a.cancel();
+  await assert.rejects(a.promise, (err) => err.code === 'CANCELLED' && err.message === 'Stopped.');
+  assert.equal(sent.at(-1).type, 'cancel');
+  c.failAll('BRIDGE_DISCONNECTED', 'gone', 'BRIDGE_UNAUTHORIZED');
+  await assert.rejects(b.promise, (err) => err.code === 'BRIDGE_DISCONNECTED' && err.detail === 'BRIDGE_UNAUTHORIZED');
+});
+
+test('nothing to send to: BRIDGE_DISCONNECTED at once', async () => {
+  const { c } = client({ send: () => false });
+  await assert.rejects(c.start('click', {}).promise, (err) => err.code === 'BRIDGE_DISCONNECTED');
+});

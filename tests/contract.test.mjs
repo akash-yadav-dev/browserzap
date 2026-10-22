@@ -201,3 +201,12 @@ test('screenshots are returned as an image and saved, not inlined in the envelop
   assert.equal(envelope.screenshot, undefined, 'base64 is not duplicated into the text envelope');
   assert.ok(fs.existsSync(envelope.screenshotPath));
 });
+
+test('time limits are the same in the bridge and the extension', () => {
+  const { LIMITS } = require('../bridge-server/limits.js');
+  const source = fs.readFileSync(path.join(root, 'src', 'types', 'limits.ts'), 'utf8');
+  const block = source.match(/LIMITS = \{([\s\S]*?)\} as const/);
+  assert.ok(block, 'LIMITS must be declared in src/types/limits.ts');
+  const extension = Object.fromEntries([...block[1].matchAll(/([A-Z_]+):\s*([\d_]+)/g)].map((m) => [m[1], Number(m[2].replace(/_/g, ''))]));
+  assert.deepEqual(extension, { ...LIMITS });
+});

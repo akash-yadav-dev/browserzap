@@ -39,7 +39,8 @@ const DEFAULT_PORT = 9334;
 // BROWSERZAP: SEC-01 — loopback only. Never 0.0.0.0.
 const BIND_HOST = '127.0.0.1';
 
-// Bumped to 2 with the task-level tool contract (docs/TOOL_CONTRACT.md). The
+// 2: the task-level tool contract (docs/TOOL_CONTRACT.md). 3: side-panel workflow
+// requests (panel_request / panel_response / panel_event, ADR-008). The
 // extension must speak the same version; a mismatch closes with 4005.
 const PROTOCOL_VERSION = 3;
 
@@ -534,6 +535,7 @@ module.exports = {
   createBridgeServer,
   isLoopbackAddress,
   isValidMessage,
+  sanitizeSessionName,
   VALID_AGENT_ACTIONS,
   VALID_MESSAGE_TYPES,
   PROTOCOL_VERSION,

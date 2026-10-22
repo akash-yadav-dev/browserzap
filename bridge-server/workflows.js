@@ -31,6 +31,7 @@ const path = require('path');
 
 const { configDir } = require('./secret');
 const { MCP_TOOLS, validateArguments } = require('./tools');
+const { LIMITS, RUN_DEADLINE_MS } = require('./limits');
 
 const SCHEMA_VERSION = 1;
 const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -43,8 +44,8 @@ const MAX_FILE_BYTES = 512 * 1024;
 const MAX_ORIGINS = 10;
 /** A recorded step that waited this long marks the site as slow (see Recorder.observe). */
 const SLOW_STEP_MS = 1000;
-const DEFAULT_STEP_TIMEOUT_MS = 5000;
-const MAX_STEP_TIMEOUT_MS = 20000;
+const DEFAULT_STEP_TIMEOUT_MS = LIMITS.DEFAULT_TARGET_WAIT_MS;
+const MAX_STEP_TIMEOUT_MS = LIMITS.MAX_WAIT_MS;
 
 /** Tools a workflow step may call: the ones that change or wait on the page. */
 const STEP_TOOLS = new Set([
@@ -357,8 +358,6 @@ function substitute(value, values) {
 }
 
 // ─── Runner ──────────────────────────────────────────────────────────────────
-
-const RUN_DEADLINE_MS = 120_000;
 
 /**
  * Run one workflow once.
