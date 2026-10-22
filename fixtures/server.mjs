@@ -20,6 +20,11 @@
  *   POST /__count         -> increments the shared counter, {"count":<n>}
  *   POST /__count/reset   -> resets the shared counter to 0, {"count":0}
  *
+ * Slow-server endpoints (tests/e2e/slow-server.e2e.mjs, audit AU-31):
+ *   GET  /__slow/<ms>/<path>  -> waits <ms> (max 120000) before answering, then serves /<path>
+ *   GET  /__hang/<anything>   -> never answers (until the client gives up or the server stops)
+ *   GET  /__status/<code>     -> an HTML page with that HTTP status (400–599)
+ *
  * The counter is process-wide and therefore shared by both origins on purpose:
  * submit-result.html can be loaded from either origin and still read the value
  * that slow-submit.html produced. It is the idempotency evidence for the
@@ -215,6 +220,9 @@ function resolveRequestPath(pathname) {
   return target;
 }
 
+/** Requests held open by /__hang, closed when the server stops. */
+const hanging = new Set();
+
 function createFixtureServer(port) {
   return createServer(async (req, res) => {
     let pathname;
@@ -273,6 +281,36 @@ function createFixtureServer(port) {
       return;
     }
 
+    const slow = pathname.match(/^\/__slow\/(\d+)(\/.*)$/);
+    if (slow) {
+      const ms = Math.min(Number(slow[1]), 120_000);
+      log(port, `${method} ${pathname} delaying ${ms} ms`);
+      const timer = setTimeout(() => {
+        const target = resolveRequestPath(slow[2]);
+        if (target === null) sendText(res, 403, '403 Forbidden', port);
+        else sendFile(req, res, target, port);
+      }, ms);
+      res.on('close', () => clearTimeout(timer));
+      return;
+    }
+
+    if (pathname.startsWith('/__hang/')) {
+      hanging.add(res);
+      res.on('close', () => hanging.delete(res));
+      log(port, `${method} ${pathname} held open`);
+      return;
+    }
+
+    const status = pathname.match(/^\/__status\/([45]\d\d)$/);
+    if (status) {
+      const code = Number(status[1]);
+      const body = `<!doctype html><title>Error ${code}</title><h1>Error ${code}</h1><p>The fixture server answered ${code}.</p>`;
+      res.writeHead(code, { ...baseHeaders(), 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': Buffer.byteLength(body) });
+      res.end(method === 'HEAD' ? undefined : body);
+      log(port, `${method} ${pathname} ${code}`);
+      return;
+    }
+
     if (method !== 'GET' && method !== 'HEAD') {
       sendText(res, 405, `405 Method Not Allowed: static fixture files are GET/HEAD only (received ${method})`, port);
       return;
@@ -303,6 +341,7 @@ let exiting = false;
 function shutdown(code) {
   if (exiting) return;
   exiting = true;
+  for (const res of hanging) res.destroy();
   for (const server of listeners) {
     try {
       server.close();

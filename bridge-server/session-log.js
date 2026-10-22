@@ -33,6 +33,8 @@ const EVIDENCE_KEYS = [
   'waitedForTargetMs', 'clickVia', 'input', 'risk', 'navigated', 'urlChanged', 'domChanged', 'noObservableChange',
   'expectationMet', 'verified', 'redirected', 'crossOrigin', 'reResolvedStaleRef', 'elapsedMs',
   'workflow', 'version', 'stoppedAt', 'completedSteps', 'totalSteps', 'completedRuns',
+  // slow-server evidence (docs/AUDIT.md AU-02, AU-06, AU-07, AU-05)
+  'loaded', 'httpStatus', 'retryable', 'ttfbMs', 'domContentLoadedMs', 'loadMs', 'waitingFor', 'pageBusyMs', 'waitedForPersonMs',
 ];
 const PLAIN_ARGS = [
   'key', 'direction', 'amount', 'timeoutMs', 'maxElements', 'includeText', 'maxTextChars', 'within', 'tabId',

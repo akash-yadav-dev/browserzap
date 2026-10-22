@@ -192,7 +192,7 @@ test('a run honours cancellation and its overall deadline', async () => {
   assert.equal(cancelled.evidence.stoppedAt, 1);
 
   let t = 0;
-  const slow = await wfs.run(wf, { params: { full_name: 'R' }, execute: async () => { t += 70_000; return ok(); }, now: () => t });
+  const slow = await wfs.run(wf, { params: { full_name: 'R' }, execute: async () => { t += 350_000; return ok(); }, now: () => t });
   assert.equal(slow.error.code, 'TIMEOUT');
   assert.match(slow.nextAction, /startAt: 2/);
 });
@@ -238,13 +238,13 @@ test('a slow site while recording gives the replayed step a matching timeout, ca
   rec.observe('browser_navigate', { url: page.url }, ok({ page }));
   rec.observe('field_fill', { target: { label: 'Late city' }, value: 'Lisbon' }, ok({ evidence: { verified: true, length: 6, waitedForTargetMs: 1400 }, page }));
   rec.observe('element_click', { target: { name: 'Load more' } }, ok({ evidence: { domChanged: true, elapsedMs: 2600 }, page }));
-  rec.observe('element_click', { target: { name: 'Glacial' } }, ok({ evidence: { domChanged: true, elapsedMs: 15000 }, page }));
+  rec.observe('element_click', { target: { name: 'Glacial' } }, ok({ evidence: { domChanged: true, elapsedMs: 50000 }, page }));
   rec.observe('element_click', { target: { name: 'Quick' } }, ok({ evidence: { domChanged: true, elapsedMs: 220 }, page }));
   rec.observe('select_option', { target: { label: 'Plan' }, option: { label: 'Team' }, timeoutMs: 500 }, ok({ evidence: { verified: true, waitedForTargetMs: 450 }, page }));
   const wf = wfs.normalise(rec.definition(), { name: 'slow' });
   assert.equal(wf.steps[1].args.timeoutMs, 5000, 'fill: 3 × 1400 ms, raised to the 5 s default floor');
   assert.equal(wf.steps[2].args.timeoutMs, 7800, 'click: 3 × 2600 ms to see the change');
-  assert.equal(wf.steps[3].args.timeoutMs, 20000, 'capped at 20 s');
+  assert.equal(wf.steps[3].args.timeoutMs, 120000, 'capped at 120 s');
   assert.equal(wf.steps[4].args.timeoutMs, undefined, 'a fast step keeps the defaults');
   assert.equal(wf.steps[5].args.timeoutMs, 500, 'an explicit timeout is kept');
 });
@@ -255,4 +255,13 @@ test('the recorder refuses to save a step it could not describe', () => {
   rec.observe('element_click', { target: { ref: 'e77' } }, ok({ evidence: {} }));
   assert.throws(() => rec.definition(), /used ref "e77"/);
   assert.throws(() => new wfs.Recorder({ name: 'rec3' }).definition(), /Nothing was recorded/);
+});
+
+test('time spent waiting for a person does not count toward the run limit (AU-05)', async () => {
+  const wf = wfs.normalise(form(), { name: 'register' });
+  let t = 0;
+  // Each step "took" 4 minutes, of which 3 min 55 s were the person deciding on an approval.
+  const execute = async () => { t += 240_000; return ok({ evidence: { waitedForPersonMs: 235_000 } }); };
+  const result = await wfs.run(wf, { params: { full_name: 'R' }, execute, now: () => t });
+  assert.equal(result.ok, true, result.summary);
 });

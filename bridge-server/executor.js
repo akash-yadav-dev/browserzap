@@ -11,6 +11,7 @@
 'use strict';
 
 const { TOOL_TO_ACTION, PAGE_TOOLS } = require('./tools');
+const { callDeadlineMs } = require('./limits');
 
 const ENVELOPE_KEYS = new Set(['state', 'summary', 'evidence', 'nextAction']);
 
@@ -44,8 +45,9 @@ function errorEnvelope(traceId, code, message, nextAction = null, state = 'faile
 /**
  * Run one browser tool through the extension.
  *
- *   startAction(action, params) → { id, promise, cancel }
+ *   startAction(action, params, deadlineMs) → { id, promise, cancel }
  *
+ * The deadline covers every wait the call itself may do (limits.js callDeadlineMs).
  * `allowedOrigins` narrows (never widens) what the page actions may touch.
  * Never throws: a lost bridge, a timeout or a cancel come back as envelopes.
  */
@@ -54,7 +56,7 @@ async function executeStep(startAction, toolName, args, { allowedOrigins = null,
   const params = { ...args };
   if (allowedOrigins && PAGE_TOOLS.has(toolName)) params.allowedOrigins = allowedOrigins;
 
-  const call = startAction(action, params);
+  const call = startAction(action, params, callDeadlineMs(toolName, args));
   onStart?.(call);
   try {
     return envelope(call.id, await call.promise);
@@ -90,8 +92,15 @@ function createActionClient({ session, send, ready = () => Promise.resolve(), de
 
   function start(action, params, callDeadlineMs = deadlineMs) {
     const id = `${session}-${++nextId}`;
-    let cancel = () => {};
+    // A cancel can arrive before the call is sent (while waiting for the bridge
+    // session); it must stop the call from being sent at all (audit AU-14).
+    let cancelledEarly = false;
+    let cancel = () => { cancelledEarly = true; };
     const promise = ready().then(() => new Promise((resolve, reject) => {
+      if (cancelledEarly) {
+        reject(failure('CANCELLED', cancelMessage));
+        return;
+      }
       const timer = setTimeout(() => {
         if (!pending.delete(id)) return;
         send({ type: 'cancel', id, session });

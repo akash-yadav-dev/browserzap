@@ -49,7 +49,6 @@ export { validateNavigationUrl } from './navigation';
 
 // ─── Limits ──────────────────────────────────────────────────────────────────
 
-const DEFAULT_SETTLE_MS = 1500;
 const MAX_FILL_CHARS = 10000;
 const MAX_SCREENSHOT_BASE64 = 6 * 1024 * 1024;
 const SCREENSHOT_TIMEOUT_MS = 10_000;
@@ -136,9 +135,9 @@ async function resolveTarget(
   target: Target,
   purpose: string,
   waitMs = 0,
-): Promise<{ resolved: ResolvedTarget; reResolved: boolean; waitedMs: number }> {
-  const { result: first, waitedMs } = await untilTargetReady<ResolvedTarget>(ctx, 'resolve', { target, purpose, scroll: true }, waitMs);
-  if (first.ok) return { resolved: first, reResolved: false, waitedMs };
+): Promise<{ resolved: ResolvedTarget; reResolved: boolean; waitedMs: number; busyMs: number }> {
+  const { result: first, waitedMs, busyMs } = await untilTargetReady<ResolvedTarget>(ctx, 'resolve', { target, purpose, scroll: true }, waitMs);
+  if (first.ok) return { resolved: first, reResolved: false, waitedMs, busyMs };
 
   // A stale ref may be refreshed automatically only when the same role+name is
   // still unique in the same context AND the action is not consequential.
@@ -149,7 +148,7 @@ async function resolveTarget(
       purpose,
       scroll: true,
     });
-    if (retry.ok && !CONFIRMATION_RISKS.has(retry.risk)) return { resolved: retry, reResolved: true, waitedMs };
+    if (retry.ok && !CONFIRMATION_RISKS.has(retry.risk)) return { resolved: retry, reResolved: true, waitedMs, busyMs };
   }
   throw fromEngine(first);
 }
@@ -186,7 +185,7 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
   const page = await checkPage(ctx);
   const target = params.target as Target;
   const expect = params.expect as Expectation | undefined;
-  let { resolved, reResolved, waitedMs } = await resolveTarget(ctx, target, 'click', targetWait(params));
+  let { resolved, reResolved, waitedMs, busyMs } = await resolveTarget(ctx, target, 'click', targetWait(params));
   gateChallenge(ctx, resolved);
 
   if (CONFIRMATION_RISKS.has(resolved.risk)) {
@@ -217,9 +216,10 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
     ? boundedTimeout(params.timeoutMs, LIMITS.DEFAULT_EXPECT_TIMEOUT_MS)
     // Without `expect`, timeoutMs is how long to watch for *any* change (slow
     // sites); polling stops as soon as the page changes and goes quiet.
-    : params.timeoutMs === undefined ? DEFAULT_SETTLE_MS : boundedTimeout(params.timeoutMs, DEFAULT_SETTLE_MS));
+    : params.timeoutMs === undefined ? LIMITS.DEFAULT_SETTLE_MS : boundedTimeout(params.timeoutMs, LIMITS.DEFAULT_SETTLE_MS));
   if (reResolved) evidence.reResolvedStaleRef = true;
   if (waitedMs >= TARGET_POLL_START_MS) evidence.waitedForTargetMs = waitedMs;
+  if (busyMs) evidence.pageBusyMs = busyMs;
   evidence.risk = resolved.risk;
   evidence.clickVia = clickVia;
   if (evidence.noObservableChange && clickVia === 'dom') {
@@ -273,6 +273,7 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
   );
   let prep = waited.result;
   const waitedForTargetMs = waited.waitedMs >= TARGET_POLL_START_MS ? waited.waitedMs : undefined;
+  const pageBusyMs = waited.busyMs || undefined;
   let reResolved = false;
   if (!prep.ok && prep.code === 'STALE_SNAPSHOT' && prep.staleFingerprint) {
     const [role, ...rest] = prep.staleFingerprint.split('|');
@@ -325,7 +326,7 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
   );
   if (!verify.ok) throw fromEngine(verify);
   const v = verify;
-  const evidence = { verified: v.verified, method: v.method, length: v.length, reResolvedStaleRef: reResolved || undefined, waitedForTargetMs };
+  const evidence = { verified: v.verified, method: v.method, length: v.length, reResolvedStaleRef: reResolved || undefined, waitedForTargetMs, pageBusyMs };
   if (!v.verified) {
     return failed(id, 'POSTCONDITION_NOT_MET', `${what} did not accept the value (it may reformat or restrict input).`, { evidence }, await pageState(ctx.tabId));
   }
@@ -338,13 +339,14 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
 async function doSelect(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
   await checkPage(ctx);
   // Also covers options that arrive late (a list filled by a network request).
-  const { result, waitedMs } = await untilTargetReady<{ ok: true; ref: string; name: string; selected: { label: string; value: string }; changed: boolean; verified: boolean }>(
+  const { result, waitedMs, busyMs } = await untilTargetReady<{ ok: true; ref: string; name: string; selected: { label: string; value: string }; changed: boolean; verified: boolean }>(
     ctx, 'selectOption', { target: params.target, option: params.option }, targetWait(params),
   );
   if (!result.ok) throw fromEngine(result);
   const evidence = {
     verified: result.verified, changed: result.changed, selected: result.selected,
     waitedForTargetMs: waitedMs >= TARGET_POLL_START_MS ? waitedMs : undefined,
+    pageBusyMs: busyMs || undefined,
   };
   if (!result.verified) {
     return failed(id, 'POSTCONDITION_NOT_MET', `"${result.name}" did not keep the selected option.`, { evidence }, await pageState(ctx.tabId));
@@ -470,7 +472,7 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
     ]);
   }
   const acted = Boolean(keyResult.defaultAction && keyResult.defaultAction !== 'none');
-  const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, url: before.url, acted }, undefined, DEFAULT_SETTLE_MS);
+  const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, url: before.url, acted }, undefined, LIMITS.DEFAULT_SETTLE_MS);
   evidence.input = input;
   if (keyResult.defaultAction) evidence.defaultAction = keyResult.defaultAction;
   if (keyResult.prevented) evidence.pagePreventedDefault = true;

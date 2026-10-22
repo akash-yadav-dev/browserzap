@@ -14,6 +14,7 @@
  */
 
 import { WebSocketBridge } from '../bridge/websocket-bridge';
+import { LIMITS } from '../types/limits';
 import {
   clearUserDetached,
   completed,
@@ -50,7 +51,6 @@ let authorizationError: string | null = null;
 let versionError: string | null = null;
 
 const APPROVAL_TTL_MS = 5 * 60_000;
-const APPROVAL_WAIT_MS = 20_000;
 const RESUME_MAX_WAIT_MS = 20_000;
 
 interface ApprovalRecord extends PendingApproval {
@@ -380,7 +380,7 @@ function makeApprover(session: AgentSession, signal: AbortSignal) {
         return { status: 'denied', approvalId: existing.id };
       }
       if (existing.status === 'pending') {
-        await waitFor(existing.waiters, APPROVAL_WAIT_MS, signal);
+        await waitFor(existing.waiters, LIMITS.APPROVAL_HOLD_MS, signal);
       }
       if (existing.status === 'approved') {
         approvals.delete(existing.id); // single use

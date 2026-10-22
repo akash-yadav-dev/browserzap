@@ -82,7 +82,7 @@ test('argument validation rejects malformed input with a precise message', () =>
   assert.match(validateArguments(tool('element_click'), { target: {} }), /needs at least one of/);
   assert.match(validateArguments(tool('element_click'), { target: { selector: '#x' } }), /selector is not a known parameter/);
   assert.match(validateArguments(tool('element_click'), { target: { name: 7 } }), /must be a string/);
-  assert.match(validateArguments(tool('element_click'), { target: { name: 'x' }, timeoutMs: 999999 }), /at most 20000/);
+  assert.match(validateArguments(tool('element_click'), { target: { name: 'x' }, timeoutMs: 999999 }), /at most 120000/);
   assert.match(validateArguments(tool('browser_navigate'), { url: 'x'.repeat(3000) }), /longer than 2048/);
   assert.match(validateArguments(tool('browser_press_key'), { key: 'F12' }), /must be one of/);
   assert.match(validateArguments(tool('field_fill'), { target: { name: 'x' } }), /value is required/);
