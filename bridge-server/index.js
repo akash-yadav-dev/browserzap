@@ -98,6 +98,36 @@ if (args.includes('--print-token')) {
   process.exit(0);
 }
 
+// ─── Session log (docs/SESSION_LOG.md) ───────────────────────────────────────
+
+if (args.includes('--logs')) {
+  const { readLog, logDir } = require('./session-log');
+  const after = args[args.indexOf('--logs') + 1];
+  const limit = after && /^\d+$/.test(after) ? Number(after) : 50;
+  const sessionIdx = args.indexOf('--session');
+  const session = sessionIdx !== -1 ? args[sessionIdx + 1] : undefined;
+  const entries = readLog({ limit, session });
+  if (args.includes('--json')) {
+    for (const entry of entries) process.stdout.write(`${JSON.stringify(entry)}\n`);
+  } else if (entries.length === 0) {
+    process.stdout.write('No session log entries yet.\n');
+  } else {
+    for (const e of entries) {
+      const time = e.ts.slice(11, 19);
+      const who = `${e.client ?? '?'} ${e.session ?? ''}`.trim();
+      const what = e.kind === 'workflow_run' ? `run ${e.workflow}` : `${e.workflow ? `${e.workflow} › ` : ''}${e.tool ?? e.kind}`;
+      const target = e.args?.target ? ` ${JSON.stringify(e.args.target)}` : e.args?.url ? ` ${e.args.url}` : '';
+      const outcome = e.ok ? 'ok' : `FAILED ${e.code ?? ''}`.trim();
+      const extra = [e.ms !== undefined ? `${e.ms} ms` : '', e.evidence?.waitedForTargetMs ? `waited ${e.evidence.waitedForTargetMs} ms` : '', e.page ?? '']
+        .filter(Boolean).join(' · ');
+      process.stdout.write(`${time}  [${who}]  ${what}${target}  →  ${outcome}${extra ? `  (${extra})` : ''}\n`);
+      if (e.summary) process.stdout.write(`          ${e.summary}\n`);
+    }
+  }
+  process.stderr.write(`[browserzap] log folder: ${logDir()}\n`);
+  process.exit(0);
+}
+
 // ─── Licence (docs/PRO.md) ───────────────────────────────────────────────────
 
 if (args.includes('--license') || args.includes('--license-status') || args.includes('--license-remove')) {
@@ -149,6 +179,7 @@ Usage:
   node bridge-server/index.js --license <tok>  Activate a BrowserZap Pro licence
   node bridge-server/index.js --license-status Show the plan and licence
   node bridge-server/index.js --license-remove Go back to the free plan
+  node bridge-server/index.js --logs [N]       Show the last N session-log entries (--json, --session id)
 
 The bridge listens on 127.0.0.1 only and requires the pairing token.
 It is never reachable from the network. See docs/SECURITY.md.

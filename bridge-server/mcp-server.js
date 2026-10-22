@@ -30,10 +30,13 @@ const os = require('os');
 const net = require('net');
 const crypto = require('crypto');
 
-const { getOrCreateSecret, configDir } = require('./secret');
+const { getOrCreateSecret } = require('./secret');
 const { BIND_HOST, DEFAULT_PORT, PROTOCOL_VERSION } = require('./server');
-const { MCP_TOOLS, TOOL_TO_ACTION, PAGE_TOOLS, LOCAL_TOOLS, validateArguments } = require('./tools');
-const { currentPlan, hasFeature, PRO_FEATURES } = require('./entitlements');
+const { MCP_TOOLS, LOCAL_TOOLS, validateArguments } = require('./tools');
+const { currentPlan, hasFeature } = require('./entitlements');
+const { envelope, errorEnvelope, executeStep } = require('./executor');
+const { createWorkflowService } = require('./workflow-service');
+const { createSessionLog, describeArgs, describeResult } = require('./session-log');
 const workflows = require('./workflows');
 
 const { WorkflowError, Recorder } = workflows;
@@ -43,6 +46,8 @@ const SERVER_NAME = 'browserzap';
 const SERVER_VERSION = '0.3.0';
 const SESSION_ID = crypto.randomUUID().slice(0, 8);
 let sessionName = `MCP-${SESSION_ID}`;
+/** Transparent, value-free record of every call this session makes (docs/SESSION_LOG.md). */
+const sessionLog = createSessionLog({ session: SESSION_ID, client: () => sessionName });
 
 // Optional self-restriction: only act on these origins (comma-separated).
 // Enforced by the extension for every page action and after every navigation.
@@ -274,35 +279,6 @@ async function ensureBridge() {
 
 // ─── Result envelope ─────────────────────────────────────────────────────────
 
-const ENVELOPE_KEYS = new Set(['state', 'summary', 'evidence', 'nextAction']);
-
-/**
- * The standard response envelope (docs/TOOL_CONTRACT.md §2):
- * { ok, traceId, state, summary, evidence, nextAction, error, ...payload }
- */
-function envelope(traceId, result) {
-  const data = result.data || {};
-  const ok = result.success === true;
-  const out = {
-    ok,
-    traceId,
-    state: data.state || (ok ? 'completed' : 'failed'),
-    summary: data.summary || (ok ? 'Done.' : result.error || 'Failed.'),
-    evidence: data.evidence || {},
-    nextAction: data.nextAction ?? null,
-    error: ok ? null : { code: result.code || 'INTERNAL', message: result.error || 'Unknown error' },
-  };
-  for (const [key, value] of Object.entries(data)) {
-    if (!ENVELOPE_KEYS.has(key)) out[key] = value;
-  }
-  if (result.pageState) out.page = { url: result.pageState.url, title: result.pageState.title };
-  return out;
-}
-
-function errorEnvelope(traceId, code, message, nextAction = null, state = 'failed') {
-  return { ok: false, traceId, state, summary: message, evidence: {}, nextAction, error: { code, message } };
-}
-
 function toolResult(env, extraContent = []) {
   return {
     // Compact: the reader is a model, and indentation made a 150-element
@@ -329,6 +305,7 @@ async function callTool(requestId, toolName, args) {
       code: env.error?.code,
       ms: Date.now() - started,
     });
+    sessionLog.write({ kind: 'tool', tool: toolName, traceId: env.traceId, args: describeArgs(args), ...describeResult(env), ms: Date.now() - started });
     return toolResult(env, extraContent);
   };
 
@@ -368,32 +345,15 @@ async function callTool(requestId, toolName, args) {
  * the server's allowlist.
  */
 async function executeTool(toolName, args, { allowedOrigins = ALLOWED_ORIGINS, onStart } = {}) {
-  const action = TOOL_TO_ACTION[toolName];
-  const params = { ...args };
-  if (allowedOrigins && PAGE_TOOLS.has(toolName)) params.allowedOrigins = allowedOrigins;
-
-  const call = startAction(action, params, CALL_DEADLINE_MS);
-  onStart?.(call);
-  try {
-    const result = await call.promise;
-    const env = envelope(call.id, result);
-    const extra = [];
-    if (typeof env.screenshot === 'string') {
-      const format = env.format || 'jpeg';
-      env.screenshotPath = saveScreenshot(env.screenshot, format);
-      extra.push({ type: 'image', data: env.screenshot, mimeType: format === 'jpeg' ? 'image/jpeg' : 'image/png' });
-      delete env.screenshot;
-    }
-    return { env, extra };
-  } catch (err) {
-    const code = err.code || 'INTERNAL';
-    const next = code === 'BRIDGE_DISCONNECTED'
-      ? 'Ask the user to run "npm run health", load the BrowserZap extension, and pair it.'
-      : code === 'TIMEOUT'
-        ? 'Check the page with page_inspect before repeating anything.'
-        : null;
-    return { env: errorEnvelope(call.id, code, err.message, next), extra: [] };
+  const env = await executeStep((action, params) => startAction(action, params, CALL_DEADLINE_MS), toolName, args, { allowedOrigins, onStart });
+  const extra = [];
+  if (typeof env.screenshot === 'string') {
+    const format = env.format || 'jpeg';
+    env.screenshotPath = saveScreenshot(env.screenshot, format);
+    extra.push({ type: 'image', data: env.screenshot, mimeType: format === 'jpeg' ? 'image/jpeg' : 'image/png' });
+    delete env.screenshot;
   }
+  return { env, extra };
 }
 
 // ─── Workflows and plan (docs/WORKFLOWS.md, docs/PRO.md) ─────────────────────
@@ -401,67 +361,18 @@ async function executeTool(toolName, args, { allowedOrigins = ALLOWED_ORIGINS, o
 /** The active recording for this MCP session, if any. In memory only. */
 let recorder = null;
 
-/** @browserzap/pro, when installed. Its features still need a licence. */
-const pro = loadPro();
-
-function loadPro() {
-  for (const id of ['@browserzap/pro', path.join(__dirname, '..', 'pro')]) {
-    try {
-      const mod = require(id);
-      if (typeof mod.createPro === 'function') return mod.createPro({ configDir, workflows });
-    } catch (err) {
-      if (err.code !== 'MODULE_NOT_FOUND') log('pro_load_failed', { message: err.message });
-    }
-  }
-  return null;
-}
+/** Free-plan limit, Pro gate, history and reports: shared with the side-panel runner. */
+const service = createWorkflowService({ log });
+const { pro, proGate, saveWorkflow } = service;
 
 function okEnvelope(traceId, summary, payload = {}, evidence = {}) {
   return { ok: true, traceId, state: 'completed', summary, evidence, nextAction: null, error: null, ...payload };
-}
-
-/** null when the feature may be used, otherwise the FEATURE_REQUIRES_PRO envelope. */
-function proGate(traceId, feature) {
-  const plan = currentPlan();
-  if (plan.features.includes(feature) && pro) return null;
-  const what = PRO_FEATURES[feature];
-  const message = plan.features.includes(feature)
-    ? 'BrowserZap Pro is licensed, but the @browserzap/pro package is not installed, so this feature is unavailable.'
-    : `This needs BrowserZap Pro, which ${what}. This install is on the ${plan.plan} plan` +
-      `${plan.licenseStatus === 'expired' ? ' (the licence has expired)' : ''}.`;
-  return {
-    ...errorEnvelope(traceId, 'FEATURE_REQUIRES_PRO', message,
-      plan.features.includes(feature)
-        ? 'Ask the user to install @browserzap/pro next to BrowserZap (see docs/PRO.md).'
-        : 'Tell the user this is a BrowserZap Pro feature. Nothing was done; the free features keep working.',
-      'needs_user'),
-    evidence: { feature, plan: plan.plan, licenseStatus: plan.licenseStatus },
-  };
 }
 
 function fromWorkflowError(traceId, err) {
   if (err instanceof WorkflowError) return errorEnvelope(traceId, err.code, err.message, err.nextAction);
   log('workflow_internal', { message: err.message });
   return errorEnvelope(traceId, 'INTERNAL', `Workflow error: ${err.message}`);
-}
-
-/** Save through the store, enforcing the free workflow limit and feeding Pro history. */
-function saveWorkflow(traceId, definition, overwrite) {
-  if (!workflows.exists(definition.name)) {
-    const limit = currentPlan().limits.workflows;
-    if (limit !== undefined && workflows.count() >= limit) {
-      const gate = proGate(traceId, 'workflow.unlimited');
-      if (gate) {
-        gate.summary = `The free plan keeps up to ${limit} workflows and ${limit} are saved. ${gate.summary}`;
-        gate.error.message = gate.summary;
-        gate.nextAction = 'Delete a workflow you no longer need (workflow_delete), or tell the user about BrowserZap Pro.';
-        return { gate };
-      }
-    }
-  }
-  const wf = workflows.save(definition, { overwrite });
-  if (pro && hasFeature('workflow.history')) pro.recordVersion(wf);
-  return { wf };
 }
 
 async function workflowTool(requestId, traceId, toolName, args) {
@@ -587,6 +498,7 @@ async function runTool(requestId, traceId, args) {
     const { env } = await executeTool(tool, stepArgs, { allowedOrigins, onStart: (c) => { current = c; } });
     current = null;
     log('workflow_step', { workflow: wf.name, tool, ok: env.ok, code: env.error?.code, ms: Date.now() - stepStarted });
+    sessionLog.write({ kind: 'workflow_step', workflow: wf.name, tool, traceId: env.traceId, args: describeArgs(stepArgs), ...describeResult(env), ms: Date.now() - stepStarted });
     return env;
   };
 
@@ -600,13 +512,7 @@ async function runTool(requestId, traceId, args) {
       allowedOrigins: ALLOWED_ORIGINS,
       signal: controller.signal,
     });
-    if (pro && hasFeature('workflow.reports')) {
-      try {
-        pro.recordRun({ wf, result, params, startedAt });
-      } catch (err) {
-        log('report_write_failed', { message: err.message });
-      }
-    }
+    service.recordRun({ wf, result, params, startedAt });
     return result;
   };
 
@@ -643,6 +549,7 @@ async function statusTool(traceId, args) {
     allowedOrigins: ALLOWED_ORIGINS,
     extension: 'unknown',
     plan: planEvidence(),
+    sessionLog: process.env.BROWSERZAP_LOG === 'off' ? null : sessionLog.file(),
   };
   if (!sessionStarted) {
     try {
