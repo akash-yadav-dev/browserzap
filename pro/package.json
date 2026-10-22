@@ -1,0 +1,11 @@
+{
+  "name": "@browserzap/pro",
+  "version": "0.1.0",
+  "description": "BrowserZap Pro: workflow version history, bulk runs and run reports. Requires a BrowserZap Pro licence.",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "index.js",
+  "engines": {
+    "node": ">=20"
+  }
+}
