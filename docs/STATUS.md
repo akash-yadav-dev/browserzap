@@ -90,7 +90,7 @@ shared stdout stream and made unrelated calls look hung.
 
 | # | Item | Why it matters | Effort |
 |---|---|---|---|
-| 1 | **Commit the work** (Phases 2–7 and 0.3.0 are all uncommitted on `master`; `main` is the main branch) | One accident loses everything | minutes, after you choose a branch |
+| 1 | ~~Commit the work~~ **Done 2026-10-22:** private repo `akash-yadav-dev/browserzap`, merged to `main` in PR #1 | — | — |
 | 2 | **Back up the licence signing key** `%USERPROFILE%\.browserzap-licensing\signing-key-k1.pem` | Losing it means rotating keys and reissuing every licence | minutes |
 | 3 | **Manual check in your real Chrome** (TESTING.md → *Manual check*), now including one workflow record/replay | Automated tests use Playwright's Chromium in a throwaway profile | 15 min |
 | 4 | ~~Re-run `npm run test:clients`~~ Done 2026-10-22: both clients PASS with 24 tools | — | — |
@@ -117,8 +117,7 @@ shared stdout stream and made unrelated calls look hung.
 
 ## 5. Decisions needed from you
 
-1. **Branch for the commit** (recommendation: `feature/workflows-pro` off `main`, committed as reviewable steps:
-   stress fixes → workflows → Pro seam → docs).
+1. ~~Branch for the commit~~ Decided: one branch per feature/phase off `main`, merged by PR (DEVELOPMENT_WORKFLOW.md).
 2. **Pricing to pilot:** the plan's $8–12/month hypothesis. Is Pro monthly-only, or also yearly?
 3. **Free workflow limit:** 10 is a placeholder in `FREE_LIMITS`. Keep it, or change it before the pilot?
 4. **Phase 4:** still recommended to defer (ADR-004).
