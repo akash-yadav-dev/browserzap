@@ -9,18 +9,21 @@
 
 <header class="bg-slate-900 px-5 py-10 text-white">
   <div class="mx-auto max-w-6xl">
-    <p class="text-xs font-extrabold uppercase tracking-widest text-indigo-300">BrowserZap · v0.3.0 · audited at 9d059c6 · fixed in PRs #5–#8 · 22 Oct 2026</p>
+    <p class="text-xs font-extrabold uppercase tracking-widest text-indigo-300">BrowserZap · v0.3.0 · audited at 9d059c6 · fixed in PRs #5–#8 · reviewed 23 Oct 2026</p>
     <h1 class="mt-2 text-3xl font-extrabold md:text-4xl">Audit: security, bugs, performance, slow servers, duplication</h1>
     <p class="mt-3 max-w-3xl text-slate-300">The core is sound: loopback-only bridge, timing-safe pairing, no code execution, value-free logs, 0 npm vulnerabilities, 84/84 unit tests passing. <b class="text-white">The main risk is real servers that respond slowly.</b> Every wait is capped at 20 s, page loads wait for every tracker, and nothing explains <i>why</i> a step was slow. A page that takes a minute will fail today. This report lists what to change so it doesn't.</p>
     <div class="mt-5 rounded-xl bg-emerald-900/40 p-4 text-sm ring-1 ring-emerald-500/40">
-      <b class="text-emerald-300">Update: fixes done.</b> 30 of 32 findings fixed and merged in four phases, each with tests
-      (unit 106, real-browser 80, including 9 new slow-server tests that all failed before the fixes). <span class="next">◐ AU-30</span> is partly done
-      and <span class="you">● AU-19</span> needs your decision. The live tracker is <code class="bg-slate-800">docs/AUDIT.md</code>.
+      <b class="text-emerald-300">Update 23 Oct: no open bugs.</b> 31 of 33 findings are fixed and merged, each with tests
+      (unit 106, real-browser 80, including 9 slow-server tests that failed before the fixes). <span class="next">◐ AU-30</span> is partly done
+      and <span class="you">● AU-19</span> needs your decision. What is left, and how to check it in your own Chrome, is in
+      <a class="underline" href="#pending">Pending</a> and <a class="underline" href="#review">Review plan</a>. Tracker: <code class="bg-slate-800">docs/AUDIT.md</code>.
     </div>
     <div class="mt-5 flex flex-wrap gap-2 text-sm">
-      <span class="sev-high">8 High</span><span class="sev-med">10 Medium</span><span class="sev-low">11 Low</span><span class="sev-info">2 Info</span><span class="sev-med">+1 found while fixing</span>
+      <span class="sev-high">8 High</span><span class="sev-med">10 Medium</span><span class="sev-low">11 Low</span><span class="sev-info">2 Info</span><span class="sev-med">+2 found while fixing and reviewing</span>
     </div>
     <nav class="mt-5 flex flex-wrap gap-2 text-sm">
+      <a class="rounded-full border border-emerald-400 px-3 py-1 hover:bg-slate-800" href="#pending">Pending (review this)</a>
+      <a class="rounded-full border border-emerald-400 px-3 py-1 hover:bg-slate-800" href="#review">Review plan</a>
       <a class="rounded-full border border-slate-600 px-3 py-1 hover:bg-slate-800" href="#minute">The one-minute page</a>
       <a class="rounded-full border border-slate-600 px-3 py-1 hover:bg-slate-800" href="#findings">All findings</a>
       <a class="rounded-full border border-slate-600 px-3 py-1 hover:bg-slate-800" href="#why">Diagnosing slowness</a>
@@ -33,6 +36,64 @@
 <main class="mx-auto max-w-6xl space-y-6 px-4 py-8">
 
 <!-- One-minute page -->
+<section id="pending" class="card border-2 border-emerald-300">
+  <h2 class="h2">Pending: what is left <span class="ml-2 text-sm font-medium text-slate-500">(reviewed 23 Oct 2026)</span></h2>
+  <p class="mb-4 text-sm"><span class="done">✓ No open bugs</span> Every finding in the bug category is fixed and has a test. What remains:</p>
+  <div class="grid gap-4 md:grid-cols-2">
+    <div class="rounded-xl bg-amber-50 p-4 ring-1 ring-amber-200">
+      <h3 class="mb-2 font-bold"><span class="you">● Your decision</span> AU-19</h3>
+      <p class="text-sm">The standard session log keeps element names (e.g. a row called "Order for Alex Smith"). <b>Keep</b> them (best for debugging, documented) or <b>log a short code</b> instead, with full names only in verbose mode?</p>
+    </div>
+    <div class="rounded-xl bg-sky-50 p-4 ring-1 ring-sky-200">
+      <h3 class="mb-2 font-bold"><span class="next">◐ Not finished</span> AU-30</h3>
+      <p class="text-sm"><code>page-engine.ts</code> is still about 1,600 lines. Split recorder, change tracking and fill into modules on a <code>refactor/page-engine-modules</code> branch, with no behaviour change and the 80 browser tests as the gate. About half a day.</p>
+    </div>
+    <div class="rounded-xl bg-rose-50 p-4 ring-1 ring-rose-200">
+      <h3 class="mb-2 font-bold"><span class="you">● Not verified in your Chrome</span></h3>
+      <p class="text-sm">All tests ran in the test browser. The slow-server, diagnosis, screenshot and bridge fixes have not been tried in your everyday Chrome. About 30 minutes: see <a class="text-indigo-700 underline" href="#review">Review plan</a>.</p>
+    </div>
+    <div class="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200">
+      <h3 class="mb-2 font-bold"><span class="done">✓ Fixed in this review</span> AU-33</h3>
+      <p class="text-sm">Docs still showed old values after the fixes: "waits ≤ 20 s, a 60 s client timeout is enough", "protocol 2", "no side-panel UI for workflows", and old test counts. All corrected.</p>
+    </div>
+  </div>
+  <h3 class="mt-6 mb-2 font-bold">Known limits (by design; act only if real use shows a problem)</h3>
+  <div class="overflow-x-auto"><table class="w-full">
+    <thead><tr><th>Limit</th><th>Effect</th></tr></thead>
+    <tbody>
+      <tr><td>Ticker vs effect needs ~1.5 s of watching</td><td>A click right after the page opens, on a page with a ticker, may say "changed" when nothing happened. Any earlier call (e.g. <code>page_inspect</code>) avoids it.</td></tr>
+      <tr><td><code>server_slow</code> needs the debugger attached</td><td>Every navigation attaches it; otherwise the cause is <code>unknown</code> rather than a guess.</td></tr>
+      <tr><td>Long waits are never cut short</td><td>A step given 60 s waits 60 s when the element never comes. This is deliberate, because a page that shows content on a timer looks idle.</td></tr>
+      <tr><td>Background-tab clicks are in-page clicks</td><td>Sites that reject untrusted clicks need the tab in front (the result says so).</td></tr>
+      <tr><td>Cross-origin iframes are not inspected</td><td>Embedded payment or login frames from other sites are out of reach.</td></tr>
+      <tr><td>Approval risk is word-based</td><td>An unusually labelled destructive button might not ask for approval.</td></tr>
+      <tr><td><code>debugger</code> + all-sites permission</td><td>A Chrome Web Store review risk (T-09); needs a written justification before submitting.</td></tr>
+    </tbody>
+  </table></div>
+  <p class="mt-4 text-sm text-slate-600"><b>Release work (not bugs):</b> back up the licence signing key · move <code>pro/</code> to a private repo · install / upgrade / uninstall tests · Web Store justification · payments · pilot users.</p>
+</section>
+
+<section id="review" class="card border-2 border-indigo-300">
+  <h2 class="h2">Review plan: check it in your own Chrome <span class="ml-2 text-sm font-medium text-slate-500">(tick as you go; saved in this browser only)</span></h2>
+  <div class="overflow-x-auto"><table class="w-full" id="rtable">
+    <thead><tr><th>✓</th><th>Step</th><th>Expected</th></tr></thead>
+    <tbody>
+      <tr><td><input type="checkbox" data-key="r1" class="size-4 accent-emerald-600"></td><td><b>1. Update and reload</b><br><span class="text-slate-600">Run <code>npm run build</code>, press reload on the BrowserZap card in <code>chrome://extensions</code>, then <code>npm run bridge:restart</code> (keep that terminal open).</span></td><td>"Bridge running on 127.0.0.1:9334 (protocol 3)". The side panel shows <i>Connected</i>.</td></tr>
+      <tr><td><input type="checkbox" data-key="r2" class="size-4 accent-emerald-600"></td><td><b>2. Health check</b><br><span class="text-slate-600"><code>npm run health</code></span></td><td>Every line PASS; exit code 0.</td></tr>
+      <tr><td><input type="checkbox" data-key="r3" class="size-4 accent-emerald-600"></td><td><b>3. Real-Chrome check</b><br><span class="text-slate-600"><code>npm run check:chrome</code>; press <i>Approve once</i> when the side panel asks.</span></td><td>9/9 checks pass.</td></tr>
+      <tr><td><input type="checkbox" data-key="r4" class="size-4 accent-emerald-600"></td><td><b>4. Slow server</b><br><span class="text-slate-600">Ask your agent: <i>open https://httpbin.org/delay/8 with timeoutMs 3000</i>, then the same with <i>timeoutMs 20000</i>.</span></td><td>First: <code>TIMEOUT</code>, <code>waitingFor: "server response"</code>, returns after about 3 s. Second: success, <code>ttfbMs</code> about 8000.</td></tr>
+      <tr><td><input type="checkbox" data-key="r5" class="size-4 accent-emerald-600"></td><td><b>5. Error page</b><br><span class="text-slate-600">Ask: <i>open https://httpbin.org/status/503</i>, then <i>…/status/404</i>.</span></td><td><code>NAVIGATION_FAILED</code>, <code>httpStatus</code> 503 with <code>retryable: true</code>; 404 with <code>retryable: false</code>.</td></tr>
+      <tr><td><input type="checkbox" data-key="r6" class="size-4 accent-emerald-600"></td><td><b>6. A heavy real site</b><br><span class="text-slate-600">Ask the agent to open a news site you use and click a link in the page.</span></td><td>Navigation succeeds (<code>loaded: "full"</code> or <code>"dom"</code>); the click lands on the right link. Any slow step shows a <code>likelyCause</code>.</td></tr>
+      <tr><td><input type="checkbox" data-key="r7" class="size-4 accent-emerald-600"></td><td><b>7. Live page</b><br><span class="text-slate-600">On a page with a carousel, live price or clock, ask the agent to look (<code>page_inspect</code>) and then click something that does nothing.</span></td><td>The result says <i>no page change was observed</i>, not "the page changed".</td></tr>
+      <tr><td><input type="checkbox" data-key="r8" class="size-4 accent-emerald-600"></td><td><b>8. Slow approval in a side-panel run</b><br><span class="text-slate-600">Run a saved workflow with a submit step from the side panel; wait more than 2 minutes before you press <i>Approve once</i>.</span></td><td>The run carries on after your approval and completes (before the fix it stopped with TIMEOUT).</td></tr>
+      <tr><td><input type="checkbox" data-key="r9" class="size-4 accent-emerald-600"></td><td><b>9. Screenshots stay on the device</b><br><span class="text-slate-600">Ask for a screenshot, then run <code>node bridge-server/index.js --screenshots</code>.</span></td><td>One file in <code>%LOCALAPPDATA%\BrowserZap\screenshots</code>, kept 7 days.</td></tr>
+      <tr><td><input type="checkbox" data-key="r10" class="size-4 accent-emerald-600"></td><td><b>10. Session log</b><br><span class="text-slate-600"><code>npm run logs</code></span></td><td>Your calls with outcome, timing and <code>likelyCause</code> where something was slow; no typed values, no query strings.</td></tr>
+      <tr><td><input type="checkbox" data-key="r11" class="size-4 accent-emerald-600"></td><td><b>11. Decide AU-19</b><br><span class="text-slate-600">Keep element names in the standard session log, or log a short code instead?</span></td><td>Tell me your choice; I will implement or document it.</td></tr>
+    </tbody>
+  </table></div>
+  <p class="mt-3 text-sm"><b id="review-progress">0 of 11 done</b>. Steps 4 and 5 use httpbin.org, a public test service. Anything that does not match "Expected" is a new finding: note it, and it gets the next AU number.</p>
+</section>
+
 <section id="minute" class="card border-2 border-rose-200">
   <h2 class="h2">What happens today when the server is slow</h2>
   <p class="mb-4 text-sm text-slate-600">Traced through the code (not guessed). The local test pages delay by at most about 2 s with in-page timers on a fast static server, which is why everything looked instant.</p>
@@ -82,6 +143,8 @@
       <tr data-c="slow hyg"><td><input type="checkbox" data-key="AU-31" class="size-4 accent-emerald-600"></td><td>AU-31</td><td><span class="done">✓ Fixed</span></td><td><span class="sev-high">High</span></td><td><b>No test covers a slow <i>server</i>.</b> The slow-site suite uses in-page timers of about 2 s or less on a fast static server. Nothing tests a slow first byte, a hanging subresource, a 5xx, a 60 s wait or a busy main thread, so AU-01…07 were invisible.</td><td>Fixture server routes <code>/slow?ttfb=30000</code>, <code>/hang.js</code>, <code>/status/503</code>, <code>/busy?ms=12000</code>, plus a "slow server" e2e suite.</td><td><code>fixtures/site/slow.html</code><br><code>tests/e2e/slow.e2e.mjs</code></td></tr>
 
       <tr data-c="slow"><td><input type="checkbox" data-key="AU-32" class="size-4 accent-emerald-600"></td><td>AU-32</td><td><span class="done">✓ Fixed</span></td><td><span class="sev-med">Medium</span></td><td><b>Found during the fixes.</b> A click without <code>expect</code> used one <code>timeoutMs</code> twice: to find its target, then to watch for any change. A 50 s target took 120 s.</td><td>A click's <code>timeoutMs</code> is its whole budget: the effect gets what is left (at least its default).</td><td><code>browser-actions.ts</code> <code>watchBudget</code></td></tr>
+
+      <tr data-c="hyg"><td><input type="checkbox" data-key="AU-33" class="size-4 accent-emerald-600"></td><td>AU-33</td><td><span class="done">✓ Fixed</span></td><td><span class="sev-low">Low</span></td><td><b>Found in the 23 Oct review.</b> Docs still showed old values after the fixes (20 s waits, 60 s client timeout "enough", protocol 2, no side-panel UI, old test counts).</td><td>Corrected in MCP_COMPATIBILITY, STATUS, SUPPORT_MATRIX, WORKFLOWS, README, TESTING, AGENTS.</td><td><code>docs/</code></td></tr>
 
       <!-- Bugs -->
       <tr data-c="bug sec"><td><input type="checkbox" data-key="AU-13" class="size-4 accent-emerald-600"></td><td>AU-13</td><td><span class="done">✓ Fixed</span></td><td><span class="sev-high">High</span></td><td><b>A bridge started by an MCP client lives forever, with no log.</b> It is spawned detached with <code>stdio: 'ignore'</code> and never exits, so its log is lost and old code keeps running after an update, including after a security fix. This caused the "protocol 2 vs 3" pairing error you hit.</td><td>Bridge writes <code>logs/bridge-YYYY-MM-DD.log</code>. On a 4005 mismatch, the MCP server replaces an <i>older</i> BrowserZap bridge itself (the <code>bridge:restart</code> logic).</td><td><code>mcp-server.js:262-278</code></td></tr>
@@ -221,6 +284,19 @@
       box.closest('tr').style.opacity = box.checked ? '0.5' : '';
     });
   });
+  var rboxes = document.querySelectorAll('#rtable input[type=checkbox]');
+  var rcount = function () {
+    var n = 0;
+    rboxes.forEach(function (b) { if (b.checked) n++; });
+    var el = document.getElementById('review-progress');
+    if (el) el.textContent = n + ' of ' + rboxes.length + ' done';
+  };
+  rboxes.forEach(function (box) {
+    var key = 'bz-review-' + box.dataset.key;
+    box.checked = store.get(key) === '1';
+    box.addEventListener('change', function () { store.set(key, box.checked ? '1' : '0'); rcount(); });
+  });
+  rcount();
   var buttons = document.querySelectorAll('#filters button');
   buttons.forEach(function (b) {
     b.addEventListener('click', function () {

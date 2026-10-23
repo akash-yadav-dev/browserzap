@@ -128,7 +128,7 @@ Verified 2026-10-19 by `npm run test:e2e` (Chromium 1243, headless) and `npm run
 
 ### 6.1 Full MCP tool surface
 
-Fixed, task-level and versioned (protocol 2) — see [`TOOL_CONTRACT.md`](TOOL_CONTRACT.md). There is
+Fixed, task-level and versioned (protocol 3) — see [`TOOL_CONTRACT.md`](TOOL_CONTRACT.md). There is
 **no arbitrary-code-execution tool**, and the upstream coordinate/selector click, raw typing and raw
 DOM tools were removed.
 
