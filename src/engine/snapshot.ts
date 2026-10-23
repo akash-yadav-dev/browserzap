@@ -1,0 +1,189 @@
+/**
+ * Page engine: the bounded semantic snapshot, and target resolution for actions.
+ */
+
+import type { EngineFailure, ResolvedTarget, SnapshotElement, Target } from '../types/engine';
+import { containerChain, containerLabel, nearestContainer } from './context';
+import { clean, clip, composedContains, norm, pageHidden, textOf } from './dom';
+import { collectInteractive, detectChallenge, pruneRefs, refFor, riskOf, visibleOf } from './entries';
+import { fail, match, notInteractable, openModal, quoted, withinMatches } from './match';
+import { accessibleName, labelsOf } from './names';
+import { type Root, state } from './state';
+import { clickProxy, controlState, firstRect, isDisabled, isVisible, sensitivity } from './visibility';
+import { DEFAULT_MAX_ELEMENTS, DEFAULT_TEXT_CHARS, HARD_MAX_ELEMENTS, HARD_TEXT_CHARS, MAX_CONTEXT, MAX_HEADINGS, MAX_NAME, SNAPSHOT_BUDGET_BYTES } from './vocabulary';
+
+// ─── Operations ──────────────────────────────────────────────────────────────
+
+export function snapshot(args: Record<string, unknown>) {
+  const maxElements = Math.min(Number(args.maxElements) || DEFAULT_MAX_ELEMENTS, HARD_MAX_ELEMENTS);
+  const includeText = args.includeText !== false;
+  const maxText = Math.min(Number(args.maxTextChars) || DEFAULT_TEXT_CHARS, HARD_TEXT_CHARS);
+
+  state.snapshotId += 1;
+  const all = collectInteractive();
+  const pageVisible = all.filter(visibleOf);
+  // Only what the user can reach: inside an open modal, and inside `within`.
+  // On a page with hundreds of look-alike controls this keeps the snapshot
+  // small and puts the dialog's own buttons first instead of past the cap.
+  const modal = openModal();
+  let visible = modal ? pageVisible.filter((e) => composedContains(modal, e.el)) : pageVisible;
+  const within = typeof args.within === 'string' && args.within ? args.within : null;
+  if (within) visible = withinMatches(visible, within);
+  pruneRefs();
+
+  const elements: SnapshotElement[] = [];
+  let bytes = 0;
+  let truncated = false;
+  for (const entry of visible) {
+    if (elements.length >= maxElements) {
+      truncated = true;
+      break;
+    }
+    const context = nearestContainer(entry.el);
+    const item: SnapshotElement = {
+      ref: refFor(entry.el, entry.role, entry.name, context),
+      role: entry.role,
+      name: clip(entry.name, MAX_NAME),
+      ...controlState(entry.el),
+    };
+    if (entry.source === 'placeholder' || entry.source === 'none') item.nameSource = entry.source;
+    if (context) item.context = clip(context, MAX_CONTEXT);
+    if (entry.el instanceof HTMLAnchorElement && entry.el.href) item.href = clip(entry.el.href, 200);
+    const sensitive = sensitivity(entry.el, entry.name);
+    if (sensitive) item.sensitive = true;
+    const rect = entry.el.getBoundingClientRect();
+    if (rect.bottom < 0 || rect.top > innerHeight) item.offscreen = true;
+    bytes += JSON.stringify(item).length;
+    if (bytes > SNAPSHOT_BUDGET_BYTES) {
+      truncated = true;
+      break;
+    }
+    elements.push(item);
+  }
+
+  const wantedScope = within ? norm(within) : null;
+  const headings = Array.from(document.querySelectorAll('h1,h2,h3,h4,h5,h6'))
+    .filter((h) => isVisible(h))
+    // A scoped snapshot keeps only the headings of that scope.
+    .filter((h) => !wantedScope || norm(textOf(h)) === wantedScope || containerChain(h).some((l) => norm(l) === wantedScope))
+    .slice(0, MAX_HEADINGS)
+    .map((h) => ({ level: Number(h.tagName[1]), text: clip(textOf(h), MAX_NAME) }));
+
+  const frames = Array.from(document.querySelectorAll('iframe,frame'));
+  const crossOriginFrames = frames.filter((f) => {
+    try {
+      return !(f as HTMLIFrameElement).contentDocument;
+    } catch {
+      return true;
+    }
+  }).length;
+
+  let text: string | undefined;
+  let textTruncated = false;
+  if (includeText) {
+    const full = clean(document.body?.innerText ?? '');
+    textTruncated = full.length > maxText;
+    text = full.slice(0, maxText);
+  }
+
+  return {
+    ok: true,
+    snapshotId: `s${state.snapshotId}`,
+    docId: state.docId,
+    url: location.href,
+    title: clip(document.title, 200),
+    elements,
+    headings,
+    text,
+    challenge: detectChallenge(),
+    counts: {
+      interactive: all.length,
+      visible: pageVisible.length,
+      returned: elements.length,
+      hidden: all.length - pageVisible.length,
+      ...(modal || within ? { inScope: visible.length } : {}),
+    },
+    modal: modal ? { name: clip(accessibleName(modal).name || containerLabel(modal), MAX_NAME), outside: pageVisible.length - (modal ? pageVisible.filter((e) => composedContains(modal, e.el)).length : 0) } : null,
+    within,
+    limits: {
+      truncated,
+      textTruncated,
+      frames: frames.length,
+      crossOriginFrames,
+      note: [
+        modal ? 'A modal dialog is open: only its controls are listed and can be targeted. Close it to reach the page behind.' : '',
+        within && visible.length === 0 ? `No visible controls are inside "${clip(within, 80)}".` : '',
+        crossOriginFrames ? 'Controls inside cross-origin frames are not inspected.' : '',
+      ].filter(Boolean).join(' ') || undefined,
+    },
+  };
+}
+
+export function resolve(args: Record<string, unknown>): ResolvedTarget | EngineFailure {
+  const target = (args.target ?? {}) as Target;
+  const purpose = String(args.purpose ?? 'click');
+  const found = match(target);
+  if ('ok' in found) return found;
+
+  const { el, role, name } = found;
+  const context = nearestContainer(el);
+  const ref = refFor(el, role, name, context);
+  const base = { ref, role, name: clip(name, MAX_NAME), context: context ? clip(context, MAX_CONTEXT) : undefined };
+
+  if (purpose !== 'probe') {
+    if (isDisabled(el)) return notInteractable(`${role} ${quoted(name)}`, 'is disabled.', { target: base });
+    const proxy = clickProxy(el);
+    if (!proxy) return notInteractable(`${role} ${quoted(name)}`, 'is not visible.', { target: base });
+  }
+
+  const result: ResolvedTarget = {
+    ok: true,
+    ...base,
+    docId: state.docId,
+    risk: riskOf(el, role, name),
+    sensitive: sensitivity(el, name),
+    state: controlState(el),
+    challenge: detectChallenge(),
+    mutations: state.mutations,
+    url: location.href,
+    hidden: pageHidden(),
+  };
+
+  if (args.scroll) {
+    const proxy = clickProxy(el)!;
+    proxy.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+    const rect = firstRect(proxy);
+    const x = Math.round(rect.left + rect.width / 2);
+    const y = Math.round(rect.top + rect.height / 2);
+    if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) {
+      return notInteractable(`${role} ${quoted(name)}`, 'could not be scrolled into view.', { target: base });
+    }
+    const root = proxy.getRootNode() as Root;
+    const hit = root.elementFromPoint(x, y);
+    const ok = hit !== null && (composedContains(proxy, hit) || composedContains(el, hit) ||
+      (hit instanceof HTMLLabelElement && labelsOf(el).includes(hit)));
+    if (!ok) {
+      const blocker = hit ? `${hit.tagName.toLowerCase()} "${clip(accessibleName(hit).name || textOf(hit), 40)}"` : 'nothing';
+      return notInteractable(`${role} ${quoted(name)}`, `is covered by ${blocker}.`, { target: base });
+    }
+    result.point = { x, y };
+    result.pageRect = {
+      x: rect.left + scrollX,
+      y: rect.top + scrollY,
+      width: rect.width,
+      height: rect.height,
+    };
+    result.mutations = state.mutations;
+  }
+  return result;
+}
+
+/**
+ * Click through the page's own event path.
+ *
+ * Chrome does not route trusted CDP input to a background tab: no frames are
+ * rendered, so the events are never delivered (the demo's checkbox stayed
+ * unchecked while the result honestly said "no change observed"). Everything
+ * here runs inside the page, where a DOM click is delivered regardless of
+ * visibility. The click is not `isTrusted`, which the action layer reports.
+ */
