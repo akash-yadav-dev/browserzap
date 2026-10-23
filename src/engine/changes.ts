@@ -1,0 +1,186 @@
+/**
+ * Page engine: change tracking and page state — what changed since an action (ignoring nodes that change on
+ * their own), how the document loaded, whether it shows that it is still working, and postcondition probes.
+ */
+
+import type { Target } from '../types/engine';
+import { clean, clip, norm } from './dom';
+import { visibleOf } from './entries';
+import { match } from './match';
+import { state } from './state';
+import { controlState, isVisible } from './visibility';
+
+// Counts DOM changes so the service worker can tell "the click did something"
+// from "nothing happened" without screenshots. `state.mutations` counts every
+// change. `changesSince(n)` counts only nodes that are not changing on their
+// own: a ticker, a carousel, a clock or an animated spinner changes in burst
+// after burst, and once a node has had three bursts within three seconds its
+// changes are not "the page reacted" (docs/AUDIT.md AU-10). Nor are changes to
+// a node that was already changing in the moments before the action. Both are
+// checked when asked, so a node that has only just started ticking counts too.
+// Limit: this needs the page watched for about ALREADY_ACTIVE_MS before the
+// action; right after the engine is injected, a ticker's first change cannot
+// be told from an effect.
+export const BURST_GAP_MS = 50;
+export const CHURN_BURSTS = 3;
+export const CHURN_WINDOW_MS = 3000;
+export const CHANGE_LOG_MAX = 2000;
+/** A node that changed this soon before the action was already busy on its own. */
+export const ALREADY_ACTIVE_MS = 1500;
+export interface NodeActivity { last: number; bursts: number[] }
+export const activity = new WeakMap<Node, NodeActivity>();
+export const changeLog: Array<{ seq: number; at: number; node: WeakRef<Node> }> = [];
+
+export function churning(node: Node, now: number): boolean {
+  const a = activity.get(node);
+  return Boolean(a && a.bursts.length >= CHURN_BURSTS && now - a.bursts[0] < CHURN_WINDOW_MS && now - a.last < CHURN_WINDOW_MS);
+}
+
+new MutationObserver((records) => {
+  const now = performance.now();
+  for (const record of records) {
+    state.mutations += 1;
+    let a = activity.get(record.target);
+    if (!a) {
+      a = { last: -Infinity, bursts: [] };
+      activity.set(record.target, a);
+    }
+    if (now - a.last > BURST_GAP_MS) {
+      a.bursts.push(now);
+      if (a.bursts.length > CHURN_BURSTS) a.bursts.shift();
+    }
+    a.last = now;
+    changeLog.push({ seq: state.mutations, at: now, node: new WeakRef(record.target) });
+    if (changeLog.length > CHANGE_LOG_MAX) changeLog.shift();
+  }
+}).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+
+/**
+ * Changes after change number `since`, not counting nodes that keep changing
+ * on their own: how many distinct nodes changed, and how long ago the latest
+ * of those changes was (ms; null when there was none).
+ */
+export function changesSince(since: number): { count: number; quietMs: number | null } {
+  if (since >= state.mutations) return { count: 0, quietMs: null };
+  const now = performance.now();
+  // The log no longer reaches back that far: far too much happened to call it "no change".
+  if (changeLog.length && changeLog[0].seq > since + 1) return { count: CHANGE_LOG_MAX, quietMs: 0 };
+  // When the action happened: the time of change number `since` (or now, if
+  // nothing had changed since the engine started watching).
+  let actionAt = now;
+  const before = new Set<Node>();
+  for (let i = changeLog.length - 1; i >= 0; i--) {
+    const entry = changeLog[i];
+    if (entry.seq > since) continue;
+    if (actionAt === now) actionAt = entry.at;
+    if (entry.at < actionAt - ALREADY_ACTIVE_MS) break;
+    const node = entry.node.deref();
+    if (node) before.add(node);
+  }
+  const seen = new Set<Node>();
+  let latest: number | null = null;
+  let count = 0;
+  for (let i = changeLog.length - 1; i >= 0 && changeLog[i].seq > since; i--) {
+    const node = changeLog[i].node.deref();
+    if (!node || seen.has(node)) continue;
+    seen.add(node);
+    if (before.has(node) || churning(node, now)) continue;
+    count++;
+    const last = activity.get(node)?.last ?? now;
+    if (latest === null || last > latest) latest = last;
+  }
+  return { count, quietMs: latest === null ? null : Math.round(now - latest) };
+}
+
+export function observe(args: Record<string, unknown>) {
+  let target: Record<string, unknown> | undefined;
+  if (typeof args.ref === 'string') {
+    const record = state.refs.get(args.ref);
+    const el = record?.el.deref();
+    target = el && el.isConnected ? { connected: true, ...controlState(el) } : { connected: false };
+  }
+  // Polled every 40 ms while verifying an action, so it reports only what the
+  // service worker reads: no challenge scan, no accessible-name work.
+  const out: Record<string, unknown> = {
+    ok: true,
+    docId: state.docId,
+    url: location.href,
+    title: document.title,
+    readyState: document.readyState,
+    mutations: state.mutations,
+    target,
+  };
+  if (typeof args.since === 'number') {
+    const changes = changesSince(args.since);
+    out.changes = changes.count;
+    out.changeQuietMs = changes.quietMs;
+  }
+  // One call, not two: postcondition checks used to cost an observe plus a
+  // probe round-trip on every poll (the dominant cost of wait_for_state).
+  if (args.expect && typeof args.expect === 'object') {
+    const result = probeResult(args.expect as Record<string, unknown>);
+    out.expect = { text: result.text, target: result.target, targetGone: result.targetGone, ambiguous: result.targetAmbiguous };
+  }
+  return out;
+}
+
+/** Condition check for wait_for_state and postcondition probes. */
+export function probeResult(args: Record<string, unknown>) {
+  const out: Record<string, unknown> = { ok: true, docId: state.docId, url: location.href };
+  if (typeof args.text === 'string') {
+    out.text = norm(document.body?.innerText).includes(norm(args.text));
+  }
+  if (args.target) {
+    const found = match(args.target as Target);
+    out.target = !('ok' in found) && visibleOf(found);
+    out.targetAmbiguous = 'ok' in found && found.code === 'TARGET_AMBIGUOUS';
+  }
+  if (args.targetGone) {
+    const found = match(args.targetGone as Target);
+    out.targetGone = 'ok' in found ? found.code === 'TARGET_NOT_FOUND' || found.code === 'STALE_SNAPSHOT' : !visibleOf(found);
+  }
+  return out;
+}
+
+/**
+ * How this document loaded, from the Navigation Timing API: the HTTP status
+ * of the main document, and when the first byte, DOMContentLoaded and load
+ * arrived (ms from the start of the navigation). Numbers only; no URLs.
+ */
+export function loadInfo() {
+  const nav = performance.getEntriesByType('navigation')[0] as (PerformanceNavigationTiming & { responseStatus?: number }) | undefined;
+  const ms = (v: number | undefined) => (typeof v === 'number' && v > 0 ? Math.round(v) : null);
+  return {
+    ok: true,
+    docId: state.docId,
+    readyState: document.readyState,
+    httpStatus: nav?.responseStatus || null,
+    ttfbMs: ms(nav?.responseStart),
+    domContentLoadedMs: ms(nav?.domContentLoadedEventStart),
+    loadMs: ms(nav?.loadEventEnd),
+  };
+}
+
+export const BUSY_SELECTOR = [
+  '[aria-busy="true"]', '[role="progressbar"]', 'progress', '[role="status"]', '[role="alert"]',
+  '[class*="spinner" i]', '[class*="loading" i]', '[class*="loader" i]', '[id*="spinner" i]', '[id*="loading" i]',
+].join(', ');
+export const BUSY_WORDS = /load|wait|fetch|progress|processing|please|searching|saving/i;
+
+/**
+ * Whether the page shows that it is still working: a visible spinner,
+ * progress bar, aria-busy region or a "Loading…" status. Returns a short label
+ * for it (page text, like any snapshot), or null.
+ */
+export function busyState() {
+  let indicator: string | null = null;
+  for (const el of Array.from(document.querySelectorAll(BUSY_SELECTOR))) {
+    if (!isVisible(el)) continue;
+    const role = el.getAttribute('role');
+    const text = clean((el as HTMLElement).innerText ?? el.textContent);
+    if ((role === 'status' || role === 'alert') && !BUSY_WORDS.test(text)) continue;
+    indicator = clip(text || el.getAttribute('aria-label') || role || el.tagName.toLowerCase(), 60);
+    break;
+  }
+  return { ok: true, docId: state.docId, readyState: document.readyState, mutations: state.mutations, indicator };
+}

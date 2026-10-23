@@ -1,0 +1,131 @@
+/**
+ * Page engine: element references, snapshot entries, risk and verification-page detection.
+ */
+
+import type { Candidate, ChallengeInfo, Risk } from '../types/engine';
+import { nearestContainer } from './context';
+import { clip, elementsIn, norm, textOf } from './dom';
+import { accessibleName, isFormField, isInteractive, roleOf } from './names';
+import { state } from './state';
+import { clickProxy, isVisible } from './visibility';
+import { DESTRUCTIVE_RE, FINANCIAL_RE, HUMAN_RE, MAX_CONTEXT, MAX_NAME, MFA_RE, SIDE_EFFECT_RE, TEXT_ROLES } from './vocabulary';
+
+// ─── References ──────────────────────────────────────────────────────────────
+
+export function fingerprint(role: string, name: string): string {
+  return `${role}|${norm(name)}`;
+}
+
+export function refFor(el: Element, role: string, name: string, context: string): string {
+  let ref = state.ids.get(el);
+  if (!ref) {
+    ref = `e${state.nextRef++}`;
+    state.ids.set(el, ref);
+  }
+  state.refs.set(ref, { el: new WeakRef(el), fingerprint: fingerprint(role, name), context });
+  return ref;
+}
+
+/**
+ * Drop refs whose element has been garbage-collected. They can only ever
+ * answer "unknown ref", which a missing entry also does, and on a long-lived
+ * single-page app the map otherwise grows with every snapshot.
+ */
+export function pruneRefs(): void {
+  if (state.refs.size < 2000) return;
+  for (const [ref, record] of state.refs) {
+    if (!record.el.deref()) state.refs.delete(ref);
+  }
+}
+
+// ─── Entries ─────────────────────────────────────────────────────────────────
+
+export interface Entry {
+  el: Element;
+  role: string;
+  name: string;
+  source: string;
+  /** Interactive controls count as visible through a label proxy. */
+  proxy: boolean;
+  /** Computed on first use: it forces layout, and a match usually needs it for one element. */
+  visible?: boolean;
+}
+
+export function visibleOf(entry: Entry): boolean {
+  entry.visible ??= entry.proxy ? clickProxy(entry.el) !== null : isVisible(entry.el);
+  return entry.visible;
+}
+
+export function collectInteractive(): Entry[] {
+  const entries: Entry[] = [];
+  for (const el of elementsIn(document)) {
+    if (!isInteractive(el)) continue;
+    const { name, source } = accessibleName(el);
+    entries.push({ el, role: roleOf(el), name: clip(name, 200), source, proxy: true });
+  }
+  return entries;
+}
+
+/** Elements with a non-interactive role (heading, img, dialog, status…), for postconditions. */
+export function collectByRole(role: string): Entry[] {
+  const entries: Entry[] = [];
+  for (const el of elementsIn(document)) {
+    if (roleOf(el) !== role) continue;
+    const { name, source } = accessibleName(el);
+    entries.push({ el, role, name: clip(name, 200), source, proxy: false });
+  }
+  return entries;
+}
+
+export function describe(entry: Entry): Candidate {
+  const context = nearestContainer(entry.el);
+  return {
+    ref: refFor(entry.el, entry.role, entry.name, context),
+    role: entry.role,
+    name: clip(entry.name, MAX_NAME),
+    context: context ? clip(context, MAX_CONTEXT) : undefined,
+    visible: visibleOf(entry),
+  };
+}
+
+// ─── Risk ────────────────────────────────────────────────────────────────────
+
+export function riskOf(el: Element, role: string, name: string): Risk {
+  if (isFormField(el) && TEXT_ROLES.has(role)) return 'reversible';
+  if (DESTRUCTIVE_RE.test(name)) return 'destructive';
+  if (FINANCIAL_RE.test(name)) return 'financial';
+  if (SIDE_EFFECT_RE.test(name)) return 'external_side_effect';
+
+  const isSubmit =
+    (el instanceof HTMLButtonElement && el.type === 'submit' && el.form !== null) ||
+    (el instanceof HTMLInputElement && (el.type === 'submit' || el.type === 'image') && el.form !== null);
+  if (isSubmit) {
+    const form = (el as HTMLButtonElement | HTMLInputElement).form!;
+    return form.method.toLowerCase() === 'post' ? 'external_side_effect' : 'reversible';
+  }
+  return 'reversible';
+}
+
+// ─── Verification pages ──────────────────────────────────────────────────────
+
+export function detectChallenge(): ChallengeInfo | null {
+  const widget = document.querySelector(
+    'iframe[src*="recaptcha"],iframe[src*="hcaptcha"],iframe[src*="challenges.cloudflare.com"],' +
+      'iframe[title*="captcha" i],.g-recaptcha,.h-captcha,.cf-turnstile,#challenge-form,[data-sitekey]',
+  );
+  if (widget) return { kind: 'captcha', evidence: 'a CAPTCHA widget is present' };
+
+  const headings = Array.from(document.querySelectorAll('h1,h2,h3,legend,[role=heading]'))
+    .filter((h) => isVisible(h))
+    .map((h) => textOf(h))
+    .join(' | ');
+  const human = `${document.title} | ${headings}`.match(HUMAN_RE);
+  if (human) return { kind: 'captcha', evidence: `page asks: "${human[0]}"` };
+
+  if (document.querySelector('input[autocomplete="one-time-code"]')) {
+    return { kind: 'mfa', evidence: 'a one-time-code field is present' };
+  }
+  const mfa = headings.match(MFA_RE);
+  if (mfa) return { kind: 'mfa', evidence: `page asks: "${mfa[0]}"` };
+  return null;
+}
