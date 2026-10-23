@@ -157,7 +157,7 @@ shared stdout stream and made unrelated calls look hung.
 | 2 | **Back up the licence signing key**: `node pro/scripts/backup-signing-key.mjs --out <file off this machine>` (encrypted, verified) | Losing it means rotating keys and reissuing every licence | minutes |
 | 3 | **Check in your real Chrome**: reload the extension, then `npm run check:chrome` (9 checks, one approval by you) | Automated tests use Playwright's Chromium in a throwaway profile | 5 min |
 | 4 | ~~Re-run `npm run test:clients`~~ Done 2026-10-22: both clients PASS with 24 tools | — | — |
-| 5 | Move `pro/` to a private repository before publishing the core | The core is MIT; Pro is proprietary | 1 h |
+| 5 | ~~Move `pro/` to a private repository before publishing the core~~ Not needed: BrowserZap is proprietary and the repository stays private (ADR-006 revision 2026-10-23) | — | — |
 | 6 | Pilot: 5–20 users, manual licences, measure repeat workflow use (plan M20) | Validates paid intent before billing work | weeks |
 | 7 | Payments: merchant-of-record checkout → webhook → signed token (PRO.md §4) | Self-serve Pro | 1–2 days |
 | 8 | ~~Phase 6: install / upgrade / uninstall tests, release package, rollback~~ **Done 2026-10-23** (M17, M19): `tests/install.test.mjs`, `tests/release-package.test.mjs`, `npm run release:check`, RELEASE.md | — | — |

@@ -6,6 +6,8 @@
  *   brand/logo-black.svg  black window, white globe and pointer
  *   brand/logo-white.svg  white window, black globe and pointer
  *   site/src/partials/mark.html  the same mark inline, coloured by the site's theme tokens
+ *   icons/icon{16,32,48,128}.png  Chrome toolbar and Web Store icons (black mark)
+ *   site/public/apple-touch-icon.png  iOS home-screen icon
  *
  *   npm run build:brand
  *
@@ -16,6 +18,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -60,3 +63,34 @@ for (const [rel, body] of Object.entries(files)) {
   fs.writeFileSync(path.join(root, rel), body);
   process.stdout.write(`[brand] ${rel}\n`);
 }
+
+// ─── Raster icons, rendered from the same mark (resvg) ───────────────────────
+
+const { Resvg } = createRequire(import.meta.url)('@resvg/resvg-js');
+
+function png(svgText, size, background) {
+  return new Resvg(svgText, { fitTo: { mode: 'width', value: size }, background }).render().asPng();
+}
+
+// Chrome toolbar and Web Store icons: the black mark, full bleed, transparent background.
+for (const size of [16, 32, 48, 128]) {
+  const rel = `icons/icon${size}.png`;
+  fs.writeFileSync(path.join(root, rel), png(files['brand/logo-black.svg'], size));
+  process.stdout.write(`[brand] ${rel}\n`);
+}
+
+// iOS home-screen icon: opaque, with breathing room (iOS adds its own rounded mask).
+const padded = files['brand/logo-black.svg'].replace('viewBox="0 0 64 64"', 'viewBox="-10 -10 84 84"');
+fs.writeFileSync(path.join(root, 'site/public/apple-touch-icon.png'), png(padded, 180, PAPER));
+process.stdout.write('[brand] site/public/apple-touch-icon.png\n');
+
+// Social share image (Open Graph / X), 1200 × 630: the mark, the name and the promise.
+const og = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="${PAPER}"/>
+  <g transform="translate(96 150) scale(2.6)">${shapes({ w: INK, g: PAPER })}</g>
+  <text x="96" y="400" font-family="Georgia, 'Times New Roman', serif" font-size="78" fill="${INK}" letter-spacing="-2">BrowserZap</text>
+  <text x="96" y="470" font-family="Segoe UI, Arial, sans-serif" font-size="34" fill="#525252">Your AI agent, in the Chrome you already use.</text>
+  <text x="96" y="522" font-family="Segoe UI, Arial, sans-serif" font-size="26" fill="#737373">Exact clicks · your approval for anything risky · local-first · any MCP agent</text>
+</svg>`;
+fs.writeFileSync(path.join(root, 'site/public/og.png'), new Resvg(og, { fitTo: { mode: 'original' }, font: { loadSystemFonts: true } }).render().asPng());
+process.stdout.write('[brand] site/public/og.png\n');

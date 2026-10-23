@@ -189,7 +189,7 @@ for (const file of listFiles(path.join(root, 'src'), '.ts')) {
   }
 }
 
-// INV-8: the Pro package never ships inside the MIT core package.
+// INV-8: the Pro package never ships inside the core package.
 const pkg = JSON.parse(read(path.join(root, 'package.json')));
 if ((pkg.files || []).some((f) => /^\.?\/?pro(\/|$)/.test(f))) {
   problems.push('INV-8 package.json: "files" includes pro/. @browserzap/pro is proprietary and is published separately (docs/PRO.md).');
