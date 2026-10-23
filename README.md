@@ -1,12 +1,14 @@
 # BrowserZap
 
+**Website: <https://browserzap.com>** · contact <hello@browserzap.com> · security <security@browserzap.com>
+
 *Formerly Browsio, renamed on 2026-10-22 to avoid a name conflict. See [`docs/NAMING.md`](docs/NAMING.md).*
 
 A local-first bridge that lets an AI agent act on **the browser tab you are already using** — same
 Chrome profile, same session, same logins. No cookie copying, no re-authentication, no cloud browser.
 
 > **Status: v0.3.0 — tool contract, deterministic engine, safety policy, saved workflows and the BrowserZap Pro
-> licensing seam built; verified in a real browser (71/71 end-to-end tests headless incl. stress, duplicate-content, slow-site and side-panel passes,
+> licensing seam built; verified in a real browser (80/80 end-to-end tests headless incl. stress, duplicate-content, slow-site, slow-server and side-panel passes,
 > 13/13 headed walkthrough) and earlier from two real MCP clients (Claude Code, Codex CLI).** Not yet run in a
 > branded Chrome profile; nothing is released. **What is done and what is pending:**
 > [`docs/STATUS.md`](docs/STATUS.md). The visual report is
