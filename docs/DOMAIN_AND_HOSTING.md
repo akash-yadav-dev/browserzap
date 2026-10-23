@@ -1,5 +1,10 @@
 # browserzap.com — domain, hosting and email (Cloudflare)
 
+**State on 2026-10-23:** zone active on Cloudflare (nameservers moved from Spaceship); Pages project `browserzap`
+created and deployed; `browserzap.com` and `www.browserzap.com` connected (proxied CNAMEs to `browserzap.pages.dev`),
+active with TLS. **Still to do:** the www → root redirect rule (§2), Email Routing (§3), DNSSEC and DMARC (§1, §3),
+Search Console verification and sitemap (§4).
+
 The domain was bought on 2026-10-23 and its DNS is moving to Cloudflare. This is the checklist to finish, in order.
 Everything here is done in your Cloudflare and registrar accounts; nothing in the repository holds a credential.
 
