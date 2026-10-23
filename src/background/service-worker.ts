@@ -70,6 +70,9 @@ function getState(): ExtensionState {
       ownedTabIds: new Set<number>(),
     })),
     actionLog,
+    profile: bridge.status === 'connected' && bridge.profileInfo
+      ? { label: bridge.profileInfo.label, connected: bridge.profileInfo.connected }
+      : null,
     conflictReason,
     authorizationError,
     versionError,
@@ -724,6 +727,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendResponse({ ok: true });
       break;
 
+    case 'set_profile_label': {
+      // The person names this Chrome profile so an agent can tell "Work" from
+      // "Personal" when both are connected (docs/MULTI_PROFILE.md).
+      const label = typeof message.label === 'string' ? message.label.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 40) : '';
+      Promise.all([chrome.storage.local.set({ bz_profile_label: label }), getInstanceId(), chrome.storage.local.get(['bridgeToken'])])
+        .then(([, instanceId, stored]) => {
+          bridge.setIdentity({ browser: 'chrome', instanceId, token: typeof stored.bridgeToken === 'string' ? stored.bridgeToken : '', label: label || undefined });
+          if (label) bridge.send({ type: 'profile_update', label });
+          if (bridge.profileInfo && label) bridge.profileInfo.label = label;
+          addLog({ source: 'user', action: label ? `Profile named "${label}"` : 'Profile name cleared', status: 'success' });
+          broadcastState();
+          sendResponse({ ok: true });
+        });
+      return true;
+    }
+
     case 'set_token': {
       // The user pastes the pairing token produced by
       //   npm run bridge -- --print-token
@@ -732,7 +751,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const token = typeof message.token === 'string' ? message.token.trim() : '';
       getInstanceId().then(async (instanceId) => {
         await chrome.storage.local.set({ bridgeToken: token });
-        bridge.setIdentity({ browser: 'chrome', instanceId, token });
+        const { bz_profile_label: label } = await chrome.storage.local.get(['bz_profile_label']);
+        bridge.setIdentity({ browser: 'chrome', instanceId, token, label: typeof label === 'string' ? label : undefined });
         authorizationError = null;
         addLog({
           source: 'user',
@@ -839,7 +859,7 @@ chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => 
 // ─── Startup ─────────────────────────────────────────────────────────────────
 
 Promise.all([
-  chrome.storage.local.get(['bridgePort', 'bridgeToken']),
+  chrome.storage.local.get(['bridgePort', 'bridgeToken', 'bz_profile_label']),
   getInstanceId(),
 ]).then(([storage, instanceId]) => {
   if (typeof storage.bridgePort === 'number') {
@@ -849,6 +869,7 @@ Promise.all([
     browser: 'chrome',
     instanceId,
     token: typeof storage.bridgeToken === 'string' ? storage.bridgeToken : '',
+    label: typeof storage.bz_profile_label === 'string' ? storage.bz_profile_label : undefined,
   });
   bridge.connect();
 });

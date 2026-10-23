@@ -16,6 +16,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const root = path.join(import.meta.dirname, '..');
 const { isListening, stopBridgeOnPort } = require('../bridge-server/probe.js');
+const { PROTOCOL_VERSION } = require('../bridge-server/server.js');
 const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-stale-bridge-test-'));
 
 test.after(() => fs.rmSync(sandbox, { recursive: true, force: true }));
@@ -63,7 +64,7 @@ test('an outdated bridge is stopped and replaced by a current one, which logs to
   t.after(async () => { mcp.child.stdin.end(); mcp.child.kill(); old.kill(); await stopBridgeOnPort(port); });
 
   assert.ok(await until(() => mcp.stderr().includes('session_registered')), `no session; stderr:\n${mcp.stderr()}`);
-  assert.match(mcp.stderr(), /"event":"bridge_outdated","theirs":2,"ours":3/);
+  assert.match(mcp.stderr(), new RegExp(`"event":"bridge_outdated","theirs":2,"ours":${PROTOCOL_VERSION}`));
   assert.match(mcp.stderr(), /"event":"bridge_replaced"/);
   await exited;
   assert.ok(await isListening(port), 'a current bridge listens');

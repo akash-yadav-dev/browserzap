@@ -63,26 +63,33 @@ async function handshakeProbe(token) {
           : hello.code ? `closed (code ${hello.code})` : hello.reason === 'no answer in time' ? 'handshake timed out' : hello.reason;
     return { ok: false, reason };
   }
-  // Authenticated. Now ask the extension itself — the bridge holds actions for
-  // an absent extension, so a short timeout means "not attached".
+  // Authenticated. Ask the bridge which Chrome profiles are connected, then
+  // (with exactly one) the extension itself — the bridge holds actions for an
+  // absent extension, so a short timeout means "not attached".
   const ws = hello.ws;
   return new Promise((resolve) => {
+    let profiles = null;
     const finish = (result) => {
       clearTimeout(timer);
       try { ws.close(); } catch { /* closed */ }
-      resolve(result);
+      resolve({ ...result, profiles });
     };
     const timer = setTimeout(() => finish({ ok: true, reason: 'authenticated session accepted', extension: false }), 3000);
     ws.on('message', (data) => {
       try {
         const msg = JSON.parse(data.toString());
-        if (msg.type === 'result' && String(msg.id).endsWith('health-status')) {
+        if (msg.type === 'bridge_reply' && msg.id === 'health-profiles') {
+          profiles = msg.data?.profiles ?? [];
+          if (profiles.length === 0) finish({ ok: true, reason: 'authenticated session accepted', extension: false });
+          else if (profiles.length > 1) finish({ ok: true, reason: 'authenticated session accepted', extension: true });
+          else ws.send(JSON.stringify({ type: 'action', action: 'status', id: 'health-status', params: {} }));
+        } else if (msg.type === 'result' && String(msg.id).endsWith('health-status')) {
           finish({ ok: true, reason: 'authenticated session accepted', extension: msg.success === true, version: msg.data?.extension?.version });
         }
       } catch { /* ignore unparseable frames */ }
     });
     ws.on('close', () => finish({ ok: true, reason: 'authenticated session accepted', extension: false }));
-    ws.send(JSON.stringify({ type: 'action', action: 'status', id: 'health-status', params: {} }));
+    ws.send(JSON.stringify({ type: 'profiles_list', id: 'health-profiles' }));
   });
 }
 
@@ -162,7 +169,9 @@ async function main() {
       'Browser extension attached',
       probe.extension === true,
       probe.extension
-        ? `BrowserZap extension v${probe.version ?? '?'} answered through the bridge`
+        ? probe.profiles && probe.profiles.length > 1
+          ? `${probe.profiles.length} Chrome profiles connected: ${probe.profiles.map((p) => `"${p.label}"`).join(', ')}`
+          : `BrowserZap extension v${probe.version ?? '?'} answered through the bridge${probe.profiles?.[0] ? ` (profile "${probe.profiles[0].label}")` : ''}`
         : probe.ok ? 'the bridge has no extension connected' : 'skipped (handshake failed)',
       'Open Chrome, load extension/ (chrome://extensions → Load unpacked), open the BrowserZap side panel and paste the token from: npm run bridge -- --print-token',
     );

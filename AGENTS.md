@@ -10,7 +10,8 @@ human-facing overview is `README.md`.
 - `docs/AUDIT.md` — **audit tracker**: every 2026-10-22 finding (AU-01…AU-31) and whether it is fixed, open or awaiting a decision.
 - `docs/STATUS.md` — **current status**: phases, defect log (D-20…D-28), the audit summary, latest
   results, pending work in priority order, decisions needed. Update it when any of those change.
-- `docs/TOOL_CONTRACT.md` — 24 tools, result envelope, 21-code error taxonomy, target matching.
+- `docs/TOOL_CONTRACT.md` — 26 tools, result envelope, 22-code error taxonomy, target matching.
+- `docs/MULTI_PROFILE.md` — several Chrome profiles at once (protocol 4): one connection per profile, sessions bound to one, `PROFILE_REQUIRED`.
 - `docs/TARGETING_COMPARISON.md` — duplicate-heavy pages vs Playwright MCP and Chrome DevTools MCP.
 - `docs/WORKFLOWS.md` — record/replay: what is stored, how a run stays safe, file format.
 - `docs/PRO.md` — free vs Pro, licence tokens, issuing, signing keys, packaging, payments.

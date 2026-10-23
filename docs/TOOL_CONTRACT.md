@@ -82,6 +82,7 @@ omitted for `select_option`). Workflow recording uses it to replace a short-live
 | Code | State | Typical cause | What the agent should do |
 |---|---|---|---|
 | `INVALID_ARGUMENT` | failed | Schema violation, unknown parameter | Fix the call — nothing reached the browser |
+| `PROFILE_REQUIRED` | failed | More than one Chrome profile is connected and this session has not chosen one; nothing was done (docs/MULTI_PROFILE.md) | `browser_list_profiles`, then `browser_select_profile` (ask the user which account if unclear) |
 | `NO_ACTIVE_TAB` | failed | Session tab closed, or another tab of the session's group became active (the user clicked it, or Chrome activated it after a close). Reported **once**, nothing done (D-21) | `browser_list_tabs` + `browser_switch_tab`, or `browser_new_tab` / `browser_navigate`, then `page_inspect` |
 | `UNSUPPORTED_PAGE` | failed | `about:blank`, `chrome://`, Web Store, error page | Navigate to an http(s) page |
 | `PERMISSION_REQUIRED` | failed | User pressed *Cancel* on Chrome's debugging bar; tab of another session | Ask the user |

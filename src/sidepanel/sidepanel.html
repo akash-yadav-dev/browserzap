@@ -54,6 +54,14 @@
             <p class="hint">Stored in this browser profile only. Never logged, never sent anywhere but the local bridge.</p>
           </div>
           <div class="flex flex-col gap-1">
+            <label for="profile-input" class="meta">Profile name</label>
+            <div class="flex gap-1.5">
+              <input type="text" id="profile-input" placeholder="e.g. Work" maxlength="40" autocomplete="off">
+              <button id="save-profile-btn" class="btn">Save</button>
+            </div>
+            <p class="hint">Using BrowserZap in more than one Chrome profile? Name each one, so an agent can choose the right account.</p>
+          </div>
+          <div class="flex flex-col gap-1">
             <label for="port-input" class="meta">Bridge port</label>
             <div class="flex gap-1.5">
               <input type="number" id="port-input" value="9334" min="1024" max="65535">

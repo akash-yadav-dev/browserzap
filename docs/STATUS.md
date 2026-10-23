@@ -11,7 +11,7 @@ gate or decision changes. Earlier detail: [PHASE_2_7_REPORT.md](PHASE_2_7_REPORT
 |---|---|---|
 | 0 Audit & baseline | Done, except the upstream benchmark (M18) | PHASE_0_REPORT.md |
 | 1 Fork, setup, health | Done | PHASE_1_REPORT.md; `npm run health` (8 checks) |
-| 2 Stable tool contract | Done | TOOL_CONTRACT.md: 24 tools, 21 error codes |
+| 2 Stable tool contract | Done | TOOL_CONTRACT.md: 26 tools, 22 error codes (protocol 4 added Chrome profiles) |
 | 3 Deterministic engine | Done | `src/engine/page-engine.ts`; 29 scenario + 13 stress + 9 duplicate-content E2E tests |
 | 4 AI fallback / Stagehand | **Not started** (decision §5.1) | ADR-004 |
 | 5 Handoff, policy, workflows | **Done** (workflows added 0.3.0) | WORKFLOWS.md, ADR-005, `workflows*.test.mjs`, `workflows.e2e.mjs` |
@@ -23,6 +23,17 @@ Milestones (plan §14): M1–M9, M12–M16 met; **M13 (workflow save/replay) met
 M18, M19, M20 open.
 
 ## 2. What changed in 0.3.0
+
+### Several Chrome profiles (2026-10-23, protocol 4)
+
+Each Chrome profile's BrowserZap can connect at once; an agent session is bound to one profile (`browser_list_profiles`,
+`browser_select_profile`, `BROWSERZAP_PROFILE`), and with several connected and none chosen, actions fail with
+`PROFILE_REQUIRED` instead of guessing. Side-panel runs act in their own profile. docs/MULTI_PROFILE.md.
+
+### Unattended batches (2026-10-23, AU-19)
+
+Batch runs (`paramSets`) no longer stop at the first failure; each set that needs attention is reported with its
+failed step, target, error, likely cause and how to rerun it (`npm run runs`). WORKFLOWS.md §5a.
 
 ### Audit 2026-10-22: security, bugs, performance, slow servers
 

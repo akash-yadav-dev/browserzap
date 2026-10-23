@@ -145,14 +145,22 @@ export interface HelloMessage {
   protocolVersion: number;
   browser?: 'chrome';
   instanceId?: string;
+  /** Extension only: the name the person gave this Chrome profile (protocol 4). */
+  label?: string;
   session?: string;
   name?: string;
+}
+
+/** Extension → bridge: the person renamed this Chrome profile (protocol 4). */
+export interface ProfileUpdateMessage {
+  type: 'profile_update';
+  label: string;
 }
 
 // ─── Union Types ─────────────────────────────────────────────────────────────
 
 export type AgentMessage = AgentAction | CancelMessage | PingMessage | SessionStartMessage | SessionEndMessage | SessionUpdateMessage;
-export type ExtensionMessage = ActionResult | ExtensionEvent | PongMessage | SessionStartMessage | SessionEndMessage | HelloMessage | PanelRequestMessage;
+export type ExtensionMessage = ActionResult | ExtensionEvent | PongMessage | SessionStartMessage | SessionEndMessage | HelloMessage | PanelRequestMessage | ProfileUpdateMessage;
 
 // ─── Side panel workflows (protocol 3, Phase 9) ──────────────────────────────
 
@@ -297,6 +305,8 @@ export interface ExtensionState {
   workflowRun?: PanelRun | null;
   /** Teach-by-demonstration recording in progress, if any. */
   recording?: RecordingState | null;
+  /** This Chrome profile's name, and how many profiles the bridge had when it accepted us (protocol 4). */
+  profile?: { label: string; connected: number } | null;
 }
 
 export interface ActionLogEntry {

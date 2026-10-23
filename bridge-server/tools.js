@@ -288,6 +288,28 @@ const MCP_TOOLS = [
     },
   },
 
+  // ─── Chrome profiles (docs/MULTI_PROFILE.md) — answered by the bridge ────
+  {
+    name: 'browser_list_profiles',
+    description:
+      'List the Chrome profiles connected to BrowserZap (each is a separate set of logins, e.g. "Work" and "Personal") ' +
+      'and which one this session acts in. When more than one is connected, page actions fail with PROFILE_REQUIRED ' +
+      'until you choose one with browser_select_profile.',
+    inputSchema: { type: 'object', additionalProperties: false, properties: {} },
+  },
+  {
+    name: 'browser_select_profile',
+    description:
+      'Choose the Chrome profile (account) this session acts in, by its name or id from browser_list_profiles. Ask the ' +
+      'user which account they mean when it is not obvious. The choice holds for the session.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['profile'],
+      properties: { profile: { type: 'string', minLength: 1, maxLength: 80, description: 'Profile name (e.g. "Work") or id.' } },
+    },
+  },
+
   // ─── Workflows (docs/WORKFLOWS.md) — handled in the MCP server ────────────
   {
     name: 'workflow_record',
@@ -444,6 +466,8 @@ const ANNOTATIONS = {
   browser_list_tabs: ['List tabs', LOCAL_READ],
   browser_switch_tab: ['Switch tab', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }],
   browser_set_session_name: ['Name session', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }],
+  browser_list_profiles: ['List Chrome profiles', LOCAL_READ],
+  browser_select_profile: ['Choose Chrome profile', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }],
   workflow_record: ['Record workflow', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }],
   workflow_save: ['Save workflow', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }],
   workflow_list: ['List workflows', LOCAL_READ],
@@ -461,7 +485,7 @@ for (const tool of MCP_TOOLS) {
 
 /** Tools handled entirely in the MCP server (no extension action). */
 const LOCAL_TOOLS = new Set([
-  'browser_set_session_name',
+  'browser_set_session_name', 'browser_list_profiles', 'browser_select_profile',
   'workflow_record', 'workflow_save', 'workflow_list', 'workflow_get', 'workflow_run',
   'workflow_delete', 'workflow_history', 'workflow_reports',
 ]);
