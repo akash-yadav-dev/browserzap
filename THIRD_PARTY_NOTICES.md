@@ -95,6 +95,8 @@ runtime only; verified from the production build log (`cacheable modules 85.7 Ki
 | Asset | Origin | Licence / status |
 |---|---|---|
 | `icons/icon16.png`, `icon48.png`, `icon128.png`, `icon.svg` | upstream project artwork | **UNRESOLVED — replace before public release.** Upstream does not state an asset licence. |
+| `brand/logo.svg` (website logo and favicon, side-panel header) | BrowserZap's own mark; the globe and pointer are the [Lucide](https://lucide.dev) icons `globe` and `mouse-pointer-2` | Lucide: ISC licence, Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT); all other copyright (c) for Lucide are held by Lucide Contributors 2022. Permission to use, copy, modify and distribute with or without fee is granted, provided the copyright notice and permission notice appear in all copies. |
+| Inter and Newsreader fonts (website; Inter also in the side panel) | `@fontsource-variable/inter`, `@fontsource-variable/newsreader` | SIL Open Font License 1.1 |
 
 **Action required:** BrowserZap should ship its own icon set and must not reuse upstream
 branding. Tracked as an open item in `docs/REPOSITORY_AUDIT.md`.

@@ -66,5 +66,7 @@ for (const file of fs.readdirSync(src).filter((f) => f.endsWith('.html'))) {
   pages++;
 }
 fs.cpSync(pub, out, { recursive: true });
+// The brand mark (brand/logo.svg) is the logo and the favicon.
+for (const name of ['logo.svg', 'favicon.svg']) fs.copyFileSync(path.join(root, 'brand', 'logo.svg'), path.join(out, name));
 
 process.stdout.write(`[site] ${pages} pages, ${Math.round(css.length / 1024)} KB CSS → ${path.relative(root, out)}\n`);

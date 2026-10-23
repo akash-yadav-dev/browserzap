@@ -35,6 +35,9 @@ module.exports = {
         { from: 'src/manifest.json', to: 'manifest.json' },
         { from: 'src/sidepanel/sidepanel.html', to: 'sidepanel.html' },
         { from: 'icons', to: 'icons', noErrorOnMissing: true },
+        // The brand mark (brand/README.md) and the side panel's font, both local: extension pages load nothing remote.
+        { from: 'brand/logo.svg', to: 'logo.svg' },
+        { from: 'node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2', to: 'fonts/inter-latin-wght-normal.woff2' },
       ],
     }),
   ],
