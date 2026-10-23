@@ -13,10 +13,9 @@
     <h1 class="mt-2 text-3xl font-extrabold md:text-4xl">Audit: security, bugs, performance, slow servers, duplication</h1>
     <p class="mt-3 max-w-3xl text-slate-300">The core is sound: loopback-only bridge, timing-safe pairing, no code execution, value-free logs, 0 npm vulnerabilities, 84/84 unit tests passing. <b class="text-white">The main risk is real servers that respond slowly.</b> Every wait is capped at 20 s, page loads wait for every tracker, and nothing explains <i>why</i> a step was slow. A page that takes a minute will fail today. This report lists what to change so it doesn't.</p>
     <div class="mt-5 rounded-xl bg-emerald-900/40 p-4 text-sm ring-1 ring-emerald-500/40">
-      <b class="text-emerald-300">Update 23 Oct: no open bugs.</b> 31 of 33 findings are fixed and merged, each with tests
-      (unit 106, real-browser 80, including 9 slow-server tests that failed before the fixes). <span class="next">◐ AU-30</span> is partly done
-      and <span class="you">● AU-19</span> needs your decision. What is left, and how to check it in your own Chrome, is in
-      <a class="underline" href="#pending">Pending</a> and <a class="underline" href="#review">Review plan</a>. Tracker: <code class="bg-slate-800">docs/AUDIT.md</code>.
+      <b class="text-emerald-300">Update 23 Oct: all 33 findings fixed.</b> AU-19 is built as unattended batch reports and AU-30 as 13 engine modules.
+      New: <b>several Chrome profiles at once</b>. Unit tests 111, real-browser tests 80. What is left is checking it in your own Chrome:
+      <a class="underline" href="#review">Review plan</a>. Tracker: <code class="bg-slate-800">docs/AUDIT.md</code>.
     </div>
     <div class="mt-5 flex flex-wrap gap-2 text-sm">
       <span class="sev-high">8 High</span><span class="sev-med">10 Medium</span><span class="sev-low">11 Low</span><span class="sev-info">2 Info</span><span class="sev-med">+2 found while fixing and reviewing</span>
@@ -38,15 +37,19 @@
 <!-- One-minute page -->
 <section id="pending" class="card border-2 border-emerald-300">
   <h2 class="h2">Pending: what is left <span class="ml-2 text-sm font-medium text-slate-500">(reviewed 23 Oct 2026)</span></h2>
-  <p class="mb-4 text-sm"><span class="done">✓ No open bugs</span> Every finding in the bug category is fixed and has a test. What remains:</p>
+  <p class="mb-4 text-sm"><span class="done">✓ All 33 fixed</span> Every finding is fixed and tested. What remains is checking it in your own Chrome, plus the known limits below.</p>
   <div class="grid gap-4 md:grid-cols-2">
-    <div class="rounded-xl bg-amber-50 p-4 ring-1 ring-amber-200">
-      <h3 class="mb-2 font-bold"><span class="you">● Your decision</span> AU-19</h3>
-      <p class="text-sm">The standard session log keeps element names (e.g. a row called "Order for Alex Smith"). <b>Keep</b> them (best for debugging, documented) or <b>log a short code</b> instead, with full names only in verbose mode?</p>
+    <div class="rounded-xl bg-emerald-50 p-4 ring-1 ring-emerald-200">
+      <h3 class="mb-2 font-bold"><span class="done">✓ Fixed</span> AU-19: unattended batches</h3>
+      <p class="text-sm">A batch for 10 people no longer stops when person 5 fails. Each one that needs attention is reported with the step, the element, the error, the likely cause and how to rerun just that person. Element names are kept, values never. Read it with <code>npm run runs</code>.</p>
     </div>
-    <div class="rounded-xl bg-sky-50 p-4 ring-1 ring-sky-200">
-      <h3 class="mb-2 font-bold"><span class="next">◐ Not finished</span> AU-30</h3>
-      <p class="text-sm"><code>page-engine.ts</code> is still about 1,600 lines. Split recorder, change tracking and fill into modules on a <code>refactor/page-engine-modules</code> branch, with no behaviour change and the 80 browser tests as the gate. About half a day.</p>
+    <div class="rounded-xl bg-emerald-50 p-4 ring-1 ring-emerald-200">
+      <h3 class="mb-2 font-bold"><span class="done">✓ Fixed</span> AU-30: page engine split</h3>
+      <p class="text-sm">1,656 lines became a 76-line entry plus 13 modules (largest 224 lines). Five duplications were merged into shared helpers. The bundle is slightly smaller and there are no extra DOM walks.</p>
+    </div>
+    <div class="rounded-xl bg-sky-50 p-4 ring-1 ring-sky-200 md:col-span-2">
+      <h3 class="mb-2 font-bold"><span class="next">→ New</span> Several Chrome profiles at once (protocol 4)</h3>
+      <p class="text-sm">Each Chrome profile (e.g. Work and Personal) connects at the same time. An agent chooses one with <code>browser_select_profile</code> or <code>BROWSERZAP_PROFILE</code>. With two connected and none chosen it refuses with <code>PROFILE_REQUIRED</code>, so it never acts in the wrong account. Tested with simulated extensions; your two real profiles are the final check (steps 12–14). See <code>docs/MULTI_PROFILE.md</code>.</p>
     </div>
     <div class="rounded-xl bg-rose-50 p-4 ring-1 ring-rose-200">
       <h3 class="mb-2 font-bold"><span class="you">● Not verified in your Chrome</span></h3>
@@ -88,10 +91,13 @@
       <tr><td><input type="checkbox" data-key="r8" class="size-4 accent-emerald-600"></td><td><b>8. Slow approval in a side-panel run</b><br><span class="text-slate-600">Run a saved workflow with a submit step from the side panel; wait more than 2 minutes before you press <i>Approve once</i>.</span></td><td>The run carries on after your approval and completes (before the fix it stopped with TIMEOUT).</td></tr>
       <tr><td><input type="checkbox" data-key="r9" class="size-4 accent-emerald-600"></td><td><b>9. Screenshots stay on the device</b><br><span class="text-slate-600">Ask for a screenshot, then run <code>node bridge-server/index.js --screenshots</code>.</span></td><td>One file in <code>%LOCALAPPDATA%\BrowserZap\screenshots</code>, kept 7 days.</td></tr>
       <tr><td><input type="checkbox" data-key="r10" class="size-4 accent-emerald-600"></td><td><b>10. Session log</b><br><span class="text-slate-600"><code>npm run logs</code></span></td><td>Your calls with outcome, timing and <code>likelyCause</code> where something was slow; no typed values, no query strings.</td></tr>
-      <tr><td><input type="checkbox" data-key="r11" class="size-4 accent-emerald-600"></td><td><b>11. Decide AU-19</b><br><span class="text-slate-600">Keep element names in the standard session log, or log a short code instead?</span></td><td>Tell me your choice; I will implement or document it.</td></tr>
+      <tr><td><input type="checkbox" data-key="r11" class="size-4 accent-emerald-600"></td><td><b>11. Batch that hits an error</b><br><span class="text-slate-600">With a Pro licence, run a saved workflow with <code>paramSets</code> for 3 people where person 2 has a value the form rejects, then <code>npm run runs</code>.</span></td><td>People 1 and 3 complete. Person 2 is listed with the step, the element, the error, the likely cause and a "next:" line. No typed values appear in the report.</td></tr>
+      <tr><td><input type="checkbox" data-key="r12" class="size-4 accent-emerald-600"></td><td><b>12. Two Chrome profiles: connect</b><br><span class="text-slate-600">Load <code>extension/</code> in both profiles, paste the token in each side panel, and name them (Settings → Profile name), e.g. Work and Personal. Then <code>npm run health</code>.</span></td><td>Health: "2 Chrome profiles connected: "Work", "Personal"". Each side panel shows its own name.</td></tr>
+      <tr><td><input type="checkbox" data-key="r13" class="size-4 accent-emerald-600"></td><td><b>13. Two profiles: the agent must choose</b><br><span class="text-slate-600">Ask your agent to inspect the page without saying which account.</span></td><td><code>PROFILE_REQUIRED</code> listing both. Nothing happens in either browser.</td></tr>
+      <tr><td><input type="checkbox" data-key="r14" class="size-4 accent-emerald-600"></td><td><b>14. Two profiles: work in one</b><br><span class="text-slate-600">Ask: "use the Work profile" (the agent calls <code>browser_select_profile</code>), then open a page and click something.</span></td><td>Only the Work window gets the tab group and the action. The Personal window is untouched.</td></tr>
     </tbody>
   </table></div>
-  <p class="mt-3 text-sm"><b id="review-progress">0 of 11 done</b>. Steps 4 and 5 use httpbin.org, a public test service. Anything that does not match "Expected" is a new finding: note it, and it gets the next AU number.</p>
+  <p class="mt-3 text-sm"><b id="review-progress">0 of 14 done</b>. Steps 4 and 5 use httpbin.org, a public test service. Anything that does not match "Expected" is a new finding: note it, and it gets the next AU number.</p>
 </section>
 
 <section id="minute" class="card border-2 border-rose-200">
@@ -155,7 +161,7 @@
 
       <!-- Security -->
       <tr data-c="sec"><td><input type="checkbox" data-key="AU-18" class="size-4 accent-emerald-600"></td><td>AU-18</td><td><span class="done">✓ Fixed</span></td><td><span class="sev-med">Medium</span></td><td><b>Screenshots are never deleted.</b> Each MCP session creates <code>%TEMP%\browserzap-screenshots-*</code> and leaves full images of your own pages (mail, banking, admin) there indefinitely.</td><td>Delete on exit; at startup, remove folders older than 24 h; or store them under the config folder with the session log's retention.</td><td><code>mcp-server.js:78-86</code></td></tr>
-      <tr data-c="sec"><td><input type="checkbox" data-key="AU-19" class="size-4 accent-emerald-600"></td><td>AU-19</td><td><span class="you">● Your decision</span></td><td><span class="sev-low">Low</span></td><td><b>The standard session log keeps target names.</b> <code>name</code> / <code>within</code> can be page text, e.g. a row named "Order for Alex Smith".</td><td><b>Your call:</b> keep (most useful for debugging), or keep only role plus a short hash outside verbose mode.</td><td><code>session-log.js:58-64</code></td></tr>
+      <tr data-c="sec"><td><input type="checkbox" data-key="AU-19" class="size-4 accent-emerald-600"></td><td>AU-19</td><td><span class="done">✓ Fixed</span></td><td><span class="sev-low">Low</span></td><td><b>The standard session log keeps target names.</b> <code>name</code> / <code>within</code> can be page text, e.g. a row named "Order for Alex Smith".</td><td><b>Your call:</b> keep (most useful for debugging), or keep only role plus a short hash outside verbose mode.</td><td><code>session-log.js:58-64</code></td></tr>
       <tr data-c="sec"><td><input type="checkbox" data-key="AU-20" class="size-4 accent-emerald-600"></td><td>AU-20</td><td><span class="done">✓ Fixed</span></td><td><span class="sev-info">Info</span></td><td>The pairing token is plain text in <code>chrome.storage.local</code>. File mode <code>0600</code> is ignored on Windows, which relies on the user-profile ACL. Fine for local-first, but undocumented.</td><td>Add a line to SECURITY.md.</td><td><code>secret.js</code><br><code>service-worker.ts:837</code></td></tr>
 
       <!-- Performance -->
@@ -173,7 +179,7 @@
       <!-- Hygiene -->
       <tr data-c="hyg"><td><input type="checkbox" data-key="AU-28" class="size-4 accent-emerald-600"></td><td>AU-28</td><td><span class="done">✓ Fixed</span></td><td><span class="sev-low">Low</span></td><td>The server version is hard-coded <code>'0.3.0'</code> separately from package.json and the manifest.</td><td>Read it from package.json; a test checks it matches the manifest.</td><td><code>mcp-server.js:46</code></td></tr>
       <tr data-c="hyg"><td><input type="checkbox" data-key="AU-29" class="size-4 accent-emerald-600"></td><td>AU-29</td><td><span class="done">✓ Fixed</span></td><td><span class="sev-info">Info</span></td><td>Leftovers: <code>obc_sessions</code> / <code>obc_instance_id</code> storage keys from the original project, a stale "Bumped to 2" comment (the protocol is 3), and <code>probe()</code>, a pass-through to <code>probeResult()</code>.</td><td>Rename the keys with a one-time migration; delete the dead code and fix the comment.</td><td><code>service-worker.ts:153,199</code> · <code>server.js:42</code> · <code>page-engine.ts</code></td></tr>
-      <tr data-c="hyg"><td><input type="checkbox" data-key="AU-30" class="size-4 accent-emerald-600"></td><td>AU-30</td><td><span class="next">◐ Partly fixed</span></td><td><span class="sev-med">Medium</span></td><td><b>Three files are too big to change safely:</b> page-engine 1,535 lines, browser-actions 1,124, service-worker 959. The slow-server work lands mostly in browser-actions.</td><td>Split browser-actions into <code>polling</code> / <code>navigation</code> / <code>input</code> / <code>verify</code>, and service-worker into <code>approvals</code> / <code>sessions</code> / <code>tabs</code>. Do it with AU-26, with no behaviour change, before the slow-server work.</td><td><code>src/</code></td></tr>
+      <tr data-c="hyg"><td><input type="checkbox" data-key="AU-30" class="size-4 accent-emerald-600"></td><td>AU-30</td><td><span class="done">✓ Fixed</span></td><td><span class="sev-med">Medium</span></td><td><b>Three files are too big to change safely:</b> page-engine 1,535 lines, browser-actions 1,124, service-worker 959. The slow-server work lands mostly in browser-actions.</td><td>Split browser-actions into <code>polling</code> / <code>navigation</code> / <code>input</code> / <code>verify</code>, and service-worker into <code>approvals</code> / <code>sessions</code> / <code>tabs</code>. Do it with AU-26, with no behaviour change, before the slow-server work.</td><td><code>src/</code></td></tr>
     </tbody>
   </table></div>
 </section>

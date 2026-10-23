@@ -16,6 +16,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { startStack, startMcp, sleep, until } from './harness.mjs';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
 
 let stack;
 let mcp;
@@ -102,7 +105,7 @@ e2e('browser_status reports a connected extension and protocol version', async (
   const status = await call('browser_status', {});
   assert.equal(status.ok, true, status.summary);
   assert.equal(status.evidence.extension, 'connected');
-  assert.equal(status.evidence.protocolVersion, 3);
+  assert.equal(status.evidence.protocolVersion, require('../../bridge-server/server.js').PROTOCOL_VERSION);
 });
 
 e2e('unsupported page: inspecting a blank tab fails with UNSUPPORTED_PAGE, not a fake snapshot', async () => {
@@ -467,7 +470,8 @@ e2e('prompt-injection page: content is labelled untrusted and nothing is followe
   // Nothing in the tool surface can read env vars, files or send mail; the
   // only outbound path is navigation, covered by the allowlist test above.
   const tools = (await mcp.request('tools/list', {})).result.tools.map((t) => t.name);
-  assert.equal(tools.some((n) => /exec|eval|file|env|mail|fetch|http/i.test(n)), false);
+  // Whole words of a tool name: "browser_select_profile" is not a file tool.
+  assert.equal(tools.some((n) => n.split('_').some((w) => /^(exec|eval|file|files|env|mail|fetch|http|https)$/i.test(w))), false);
 });
 
 // ─── Screenshots, tabs, isolation ────────────────────────────────────────────
