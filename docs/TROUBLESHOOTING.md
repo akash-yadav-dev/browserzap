@@ -138,6 +138,15 @@ pairing token.
 
 ## 12. Fully reset BrowserZap
 
+**The automated way** (non-interactive, prints every path it removes, safe to repeat):
+
+```cmd
+node bridge-server\index.js --uninstall          :: the installed extension copy only, your data stays
+node bridge-server\index.js --uninstall --purge  :: and the config folder (secret, workflows, reports, screenshots, licence)
+```
+
+The manual steps below are the same thing by hand.
+
 1. **Remove the extension:** `chrome://extensions` → Developer mode → remove the unpacked BrowserZap
    extension.
 2. **Delete the bridge-secret file:**
@@ -308,3 +317,24 @@ node bridge-server\index.js --license-status
 
 `FEATURE_REQUIRES_PRO` with "the @browserzap/pro package is not installed" means the licence is fine but the Pro
 package is missing; install it next to BrowserZap (see [PRO.md](PRO.md) §5).
+
+---
+
+## 20. Upgrading, uninstalling and rolling back
+
+| What you see / want | Do |
+|---|---|
+| After an update the extension is refused with "this bridge speaks protocol N" | A bridge from before the update is still running: `npm run bridge:restart` (§16a) |
+| An old file (`content.js`, a renamed bundle) is still in the extension folder after an update | `--extension` syncs the folder: it copies the new files and removes files the new version does not have. Run it again, then reload the card |
+| Stop using BrowserZap but keep the data | `node bridge-server\index.js --uninstall` — removes `<home>\BrowserZap\extension`, prints what it removed, keeps the config folder |
+| Remove everything | `node bridge-server\index.js --uninstall --purge` — also removes the config folder (secret, workflows, runs, screenshots, logs, licence). **Not reversible** |
+| `--uninstall` refused | It only deletes BrowserZap's own folders and says why: *"holds no BrowserZap data"* means `BROWSERZAP_HOME` points at a folder BrowserZap did not create; *"contains the home directory"* means the path is an ancestor of your profile. **Nothing was deleted** — fix the path or delete by hand |
+| Chrome still lists the extension after `--uninstall` | A program cannot unload a loaded extension: `chrome://extensions` → Developer mode → BrowserZap → **Remove** |
+| A release broke something; go back one version | [RELEASE.md](RELEASE.md) §7: worktree at the previous tag, `npm ci`, `npm run build`, `--extension`, **`npm run bridge:restart`**, reload the card. Your data is not touched |
+
+**What survives an upgrade:** the whole config folder — pairing token (so nothing needs re-pairing), `workflows\`,
+`runs\`, `screenshots\`, `logs\` and the licence. An install from before the rename keeps working: the old `Browsio`
+folder is renamed to `BrowserZap` once, and an existing `BrowserZap` folder always wins (the old one is left alone).
+
+**Rolling back does not re-pair you**, does not unload the extension, and does not delete data the newer version
+wrote. The one step people forget is `npm run bridge:restart`: rebuilding changes the files, not the running process.

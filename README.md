@@ -117,6 +117,29 @@ Serves 17 purpose-built pages on two origins (`127.0.0.1:8788` and `:8789`) cove
 stale references, cross-origin redirects, submit timeouts, sensitive fields, a verification gate,
 prompt injection, and deliberately unsupported controls.
 
+### Upgrading and uninstalling
+
+```cmd
+:: upgrade from a checkout
+git pull && npm ci && npm run build
+node bridge-server/index.js --extension   :: refresh the copy Chrome loads ("Updating extension: 0.3.0 → 0.3.1")
+npm run bridge:restart                    :: replace a bridge still running the code from before the update
+:: then reload the BrowserZap card in chrome://extensions
+```
+
+An upgrade replaces code only. The config folder — pairing token, `workflows/`, `runs/`, `screenshots/`, `logs/`,
+licence — is untouched, so nothing needs re-pairing. An install from before the rename keeps working too: the old
+`Browsio` config folder is renamed to `BrowserZap` once, on first use.
+
+```cmd
+node bridge-server/index.js --uninstall          :: remove the installed extension copy, keep your data
+node bridge-server/index.js --uninstall --purge  :: also remove the config folder (cannot be undone)
+```
+
+Both are non-interactive, print every path they removed, and refuse anything that is not one of BrowserZap's own
+folders. Chrome keeps a loaded extension until you remove it in `chrome://extensions`. Full procedure, including how
+to roll back to a previous release: [`docs/RELEASE.md`](docs/RELEASE.md).
+
 ---
 
 ## Tools the agent gets
@@ -156,7 +179,8 @@ keys and payments: [`docs/PRO.md`](docs/PRO.md). Decision record: [ADR-006](docs
 |---|---|
 | `npm run build` | webpack → sync `extension/` in place (Chrome never sees it missing) |
 | `npm run verify` | lint + typecheck + tests (run this before every commit) |
-| `npm test` | 106 tests: bridge auth/bounds, secret, MCP stdio, tool contract, limits, action client, licences, workflows (retries, run history), the free/Pro gate, session log, screenshots, stale-bridge replacement |
+| `npm run release:check` | version + protocol agreement, verify, build, package check — the release gate (`docs/RELEASE.md`) |
+| `npm test` | 123 tests: bridge auth/bounds, secret, MCP stdio, tool contract, limits, action client, licences, workflows (retries, run history), the free/Pro gate, session log, screenshots, stale-bridge replacement, install/upgrade/uninstall, release-package contents |
 | `npm run test:e2e` | 80 tests in real Chromium: 29 plan scenarios, 13 stress, 5 workflow, 9 duplicate-content, 6 slow-site, 9 slow-server, 8 side-panel, 1 real-Chrome-checker (needs `npm run build`) |
 | `npm run compare:duplicates` | look-alike targeting vs Playwright MCP + Chrome DevTools MCP; writes `artifacts/duplicates-<label>.json` |
 | `npm run test:clients` | Claude Code / Codex CLI drive BrowserZap over MCP (spends a few model calls) |
@@ -177,6 +201,8 @@ keys and payments: [`docs/PRO.md`](docs/PRO.md). Decision record: [ADR-006](docs
 | `npm run bridge` | start the standalone bridge |
 | `npm run bridge -- --print-token` | print the pairing token |
 | `npm run bridge:restart` | replace a bridge left running from before an update (fixes "version mismatch") |
+| `node bridge-server/index.js --extension` | copy the built extension under your profile and print the path for *Load unpacked* |
+| `node bridge-server/index.js --uninstall` | remove that copy (`--purge` also removes the config folder) |
 | `node bridge-server/index.js --license-status` | plan, licence status and expiry (`--license <token>` activates, `--license-remove` removes) |
 | `node pro/scripts/issue-license.mjs --id <id> --days 31` | seller side: issue a Pro licence (needs the private signing key; see docs/PRO.md §4) |
 
@@ -229,6 +255,7 @@ BrowserZap/
 | [`docs/RESPONSIBILITY.md`](docs/RESPONSIBILITY.md) | Who is responsible for what; how destructive actions are handled |
 | [`docs/design/RECORD_ONCE_REPLAY_MANY.md`](docs/design/RECORD_ONCE_REPLAY_MANY.md) | Future: record a task once, replay it across many sites with no model calls |
 | [`docs/DEVELOPMENT_WORKFLOW.md`](docs/DEVELOPMENT_WORKFLOW.md) | Branch per feature/phase, PR, verification, merge |
+| [`docs/RELEASE.md`](docs/RELEASE.md) | Release gate (`npm run release:check`), version/protocol bump, upgrade, uninstall and rollback |
 | [`docs/REAL_CHROME_TESTING.md`](docs/REAL_CHROME_TESTING.md) | **Try it in your own Chrome**: build, load, pair, automatic check, side panel and agent walkthroughs |
 | [`docs/SESSION_LOG.md`](docs/SESSION_LOG.md) | What the session log records, where, how long; how to read it |
 | [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) | Reproducible benchmarks (speed, duplicates, automation fingerprints) and how to publish them |

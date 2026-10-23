@@ -24,6 +24,7 @@
     "extension/",
     "README.md",
     "LICENSE",
+    "LICENSE-UPSTREAM",
     "THIRD_PARTY_NOTICES.md"
   ],
   "engines": {
@@ -43,6 +44,7 @@
     "audit": "npm audit --audit-level=high",
     "license:scan": "node scripts/license-scan.mjs",
     "verify": "npm run lint && npm run typecheck && npm run test",
+    "release:check": "node scripts/release-check.mjs",
     "test:e2e": "node --test --test-concurrency=1 \"tests/e2e/**/*.e2e.mjs\"",
     "config": "node scripts/mcp-config.mjs",
     "test:clients": "node tests/e2e/clients.mjs",

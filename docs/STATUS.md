@@ -1,6 +1,6 @@
 # BrowserZap — status
 
-**Living document.** Last updated **2026-10-22** · version **0.3.0** · protocol 3. Update this file whenever a phase,
+**Living document.** Last updated **2026-10-23** · version **0.3.0** · protocol 4. Update this file whenever a phase,
 gate or decision changes. Earlier detail: [PHASE_2_7_REPORT.md](PHASE_2_7_REPORT.md) (2026-10-19).
 
 ---
@@ -15,14 +15,25 @@ gate or decision changes. Earlier detail: [PHASE_2_7_REPORT.md](PHASE_2_7_REPORT
 | 3 Deterministic engine | Done | `src/engine/page-engine.ts`; 29 scenario + 13 stress + 9 duplicate-content E2E tests |
 | 4 AI fallback / Stagehand | **Not started** (decision §5.1) | ADR-004 |
 | 5 Handoff, policy, workflows | **Done** (workflows added 0.3.0) | WORKFLOWS.md, ADR-005, `workflows*.test.mjs`, `workflows.e2e.mjs` |
-| 6 Clients, packaging | Partial: two clients verified (16-tool surface); install/upgrade/uninstall not exercised | PHASE_2_7_REPORT.md §5 |
-| 7 Security & release readiness | Partial: threat model updated, no release tag, no Web Store work | SECURITY.md |
+| 6 Clients, packaging | **Done for install and packaging** (M17): clean install, upgrade from a pre-rename install, uninstall/`--purge` and the release package are tested; two clients verified (16-tool surface) | `tests/install.test.mjs`, `tests/release-package.test.mjs`, RELEASE.md |
+| 7 Security & release readiness | **Partial:** threat model updated, release + rollback procedure written; no release tag and no Web Store work | SECURITY.md, RELEASE.md |
 | 8 Pro monetisation | **Seam built** (licences, gate, Pro package with 4 features); payments and pilot not started | PRO.md, ADR-006 |
 
-Milestones (plan §14): M1–M9, M12–M16 met; **M13 (workflow save/replay) met in 0.3.0**; M17 partial; M10, M11,
-M18, M19, M20 open.
+Milestones (plan §14): M1–M9, M12–M17 met; **M13 (workflow save/replay) met in 0.3.0**; **M17 (install, reconnect,
+upgrade, uninstall tested) and M19 (release/rollback docs) met 2026-10-23**; M10, M11, M18, M20 open.
 
 ## 2. What changed in 0.3.0
+
+### Install, upgrade, uninstall and release (2026-10-23, M17/M19)
+
+| Area | Change |
+|---|---|
+| `--uninstall [--purge]` | **New.** Removes the installed extension copy; `--purge` also removes the config folder. Non-interactive, prints every path it removed, and refuses a drive root, a folder containing the home or working directory, or a folder holding no BrowserZap data — a wrong `BROWSERZAP_HOME` cannot delete anything else |
+| `--extension` | Syncs instead of copying: files an older version left in the install folder are removed, so an upgrade mirrors the build. A missing pre-built extension now exits 1 instead of looking like success |
+| `npm run release:check` | **New gate:** version + protocol agreement across `package.json`, `src/manifest.json`, the built manifests and both protocol constants, then `verify`, `build` and the package check |
+| Release package | `npm pack` ships `bridge-server/`, `extension/`, README, `LICENSE` (**added** — `files` promised it but no file existed), `LICENSE-UPSTREAM` and THIRD_PARTY_NOTICES. `tests/release-package.test.mjs` fails if Pro, tests, docs, source, secrets, keys, workflows or logs appear |
+| Tests | `tests/install.test.mjs` (9) and `tests/release-package.test.mjs` (3), all in a sandbox home and config. The legacy `Browsio` folder migration is exercised end to end with a genuinely signed licence |
+| Docs | New [`RELEASE.md`](RELEASE.md) — version bump, build, pack, tag, upgrade, uninstall, rollback including `npm run bridge:restart`; README § *Upgrading and uninstalling*; TROUBLESHOOTING §20 |
 
 ### Several Chrome profiles (2026-10-23, protocol 4)
 
@@ -130,6 +141,14 @@ shared stdout stream and made unrelated calls look hung.
 | `npm run test:clients` | Claude Code PASS, Codex CLI PASS with all 24 tools |
 | `npm run benchmark` | not re-run (no engine changes) |
 
+### Verification (this machine, 2026-10-23 — install, upgrade, uninstall, release)
+
+| Command | Result |
+|---|---|
+| `npm run verify` | lint PASS (8 invariants), typecheck PASS, **123/123** tests (9 install/upgrade/uninstall, 3 release-package) |
+| `npm run release:check` | version 0.3.0 in `package.json`, `src/manifest.json`, `dist/chrome` and `extension/`; protocol 4 on both sides; verify + build + package check PASS |
+| `npm pack --dry-run` | 32 files: `bridge-server/`, `extension/`, README, `LICENSE`, `LICENSE-UPSTREAM`, THIRD_PARTY_NOTICES, package.json — nothing from `pro/`, tests, docs or source |
+
 ## 3. Pending work, in priority order
 
 | # | Item | Why it matters | Effort |
@@ -141,9 +160,9 @@ shared stdout stream and made unrelated calls look hung.
 | 5 | Move `pro/` to a private repository before publishing the core | The core is MIT; Pro is proprietary | 1 h |
 | 6 | Pilot: 5–20 users, manual licences, measure repeat workflow use (plan M20) | Validates paid intent before billing work | weeks |
 | 7 | Payments: merchant-of-record checkout → webhook → signed token (PRO.md §4) | Self-serve Pro | 1–2 days |
-| 8 | Phase 6: install / upgrade / uninstall tests, release package, rollback (M17, M19) | Release readiness | 1–2 days |
+| 8 | ~~Phase 6: install / upgrade / uninstall tests, release package, rollback~~ **Done 2026-10-23** (M17, M19): `tests/install.test.mjs`, `tests/release-package.test.mjs`, `npm run release:check`, RELEASE.md | — | — |
 | 9 | T-09: justification written (docs/STORE_LISTING.md, 2026-10-23); narrowing `<all_urls>` to optional per-site permissions still open | Store review | 1–2 days |
-| 9a | **browserzap.com live**: the site is built (`site/`, `npm run build:site`); deploy to Cloudflare Pages, custom domain, Email Routing (hello@, security@, privacy@), DMARC, Search Console verification | Privacy-policy URL for the Web Store; early-access contact | 1 h, yours (docs/DOMAIN_AND_HOSTING.md) |
+| 9a | **browserzap.com is live** (2026-10-23): Cloudflare Pages project `browserzap`, apex + www connected with TLS. Still open: www → root redirect rule, Email Routing (hello@, security@, privacy@), DNSSEC, DMARC, Search Console verification + sitemap | Privacy-policy URL for the Web Store; early-access contact | 30 min (docs/DOMAIN_AND_HOSTING.md) |
 | 9b | Web Store images: one 1280×800 screenshot, a 440×280 promo tile | Required for the listing | 1 h |
 | 10 | ~~Side-panel workflow list~~ **Done in Phase 9** (+ teach by demonstration) | — | — |
 | 11 | Automatic licence refresh (ADR-006 *Later*) | Removes the monthly token paste | 1 day + privacy update |

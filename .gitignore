@@ -2,6 +2,7 @@ node_modules/
 dist/
 extension/
 extension-firefox/
+.install-test-*/
 .upstream/
 npm-debug.log*
 *.log

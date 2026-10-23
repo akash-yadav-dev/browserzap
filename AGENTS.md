@@ -32,6 +32,7 @@ human-facing overview is `README.md`.
 
 ```cmd
 npm run verify                          :: lint (8 invariants) + typecheck + unit tests
+npm run release:check                   :: version/protocol agreement + verify + build + package check (docs/RELEASE.md)
 npm run build                           :: webpack -> extension/
 npm run test:e2e                        :: 80 real-browser tests: scenarios, stress, workflows, duplicates, slow sites, slow servers, side panel (needs build)
 npm run compare:duplicates              :: look-alike targeting vs Playwright MCP + Chrome DevTools MCP
@@ -42,6 +43,8 @@ npm run demo                            :: headed 13-step walkthrough -> artifac
 npm run benchmark                       :: vs Playwright MCP + Chrome DevTools MCP
 node scripts/demo-report.mjs            :: -> artifacts/browserzap-demo-report.html
 node bridge-server/index.js --license-status
+node bridge-server/index.js --extension     :: plant the built extension under the user's profile
+node bridge-server/index.js --uninstall [--purge]
 ```
 
 ## Key code
