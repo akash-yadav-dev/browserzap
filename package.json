@@ -3,8 +3,10 @@
   "version": "0.3.0",
   "description": "Local-first bridge that lets an AI agent act on the browser tab you already have open.",
   "homepage": "https://browserzap.com",
-  "bugs": { "email": "hello@browserzap.com" },
-  "license": "MIT",
+  "bugs": {
+    "email": "hello@browserzap.com"
+  },
+  "license": "SEE LICENSE IN LICENSE",
   "private": true,
   "keywords": [
     "mcp",
@@ -58,6 +60,7 @@
     "check:chrome": "node scripts/real-chrome-check.mjs",
     "bench:fingerprints": "node tests/e2e/fingerprints.mjs",
     "build:reports": "node scripts/build-reports.mjs",
+    "build:brand": "node scripts/build-brand.mjs",
     "build:site": "node scripts/build-site.mjs",
     "deploy:site": "node scripts/build-site.mjs && npx --yes wrangler@4.20.0 pages deploy site/dist --project-name browserzap --branch main",
     "bridge:restart": "node scripts/bridge-restart.mjs"
@@ -65,6 +68,7 @@
   "devDependencies": {
     "@fontsource-variable/inter": "5.3.0",
     "@fontsource-variable/newsreader": "5.3.0",
+    "@resvg/resvg-js": "2.6.2",
     "@tailwindcss/cli": "4.3.0",
     "@types/chrome": "^0.1.38",
     "copy-webpack-plugin": "^14.0.0",

@@ -1,6 +1,7 @@
 # Third-Party Notices — BrowserZap
 
-BrowserZap is a derivative work. This file must be shipped with every distribution of BrowserZap
+BrowserZap is proprietary software (see `LICENSE`). Parts of it are derived from, or include, the third-party
+works below, which remain under their own licences. This file must be shipped with every distribution of BrowserZap
 (extension bundle, bridge server, and local packages).
 
 ---
@@ -94,10 +95,11 @@ runtime only; verified from the production build log (`cacheable modules 85.7 Ki
 
 | Asset | Origin | Licence / status |
 |---|---|---|
-| `icons/icon16.png`, `icon48.png`, `icon128.png`, `icon.svg` | upstream project artwork | **UNRESOLVED — replace before public release.** Upstream does not state an asset licence. |
+| `icons/icon16.png`, `icon32.png`, `icon48.png`, `icon128.png` | BrowserZap's own mark, rendered from `brand/logo-black.svg` by `npm run build:brand` | BrowserZap (proprietary). The upstream artwork they replace was removed on 2026-10-23. |
+| `brand/logo.svg` (website logo and favicon, side-panel header) | BrowserZap's own mark; the globe and pointer are the [Lucide](https://lucide.dev) icons `globe` and `mouse-pointer-2` | Lucide: ISC licence, Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT); all other copyright (c) for Lucide are held by Lucide Contributors 2022. Permission to use, copy, modify and distribute with or without fee is granted, provided the copyright notice and permission notice appear in all copies. |
+| Inter and Newsreader fonts (website; Inter also in the side panel) | `@fontsource-variable/inter`, `@fontsource-variable/newsreader` | SIL Open Font License 1.1 |
 
-**Action required:** BrowserZap should ship its own icon set and must not reuse upstream
-branding. Tracked as an open item in `docs/REPOSITORY_AUDIT.md`.
+Resolved 2026-10-23: BrowserZap ships its own icon set; no upstream branding remains.
 
 ---
 

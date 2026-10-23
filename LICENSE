@@ -1,28 +1,42 @@
-MIT License
+BrowserZap — Proprietary Software Licence
 
-Copyright (c) 2026 Akash Yadav
+Copyright (c) 2026 Akash Yadav. All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+BrowserZap (the Chrome extension, the bridge and MCP server, BrowserZap Pro,
+the website and the documentation, together "the Software") is proprietary.
+It is not open source.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+1. Use. You may install and use the Software on computers you control, for
+   your own purposes or your organisation's internal purposes:
+   - the Free plan, at no charge, within its published limits; and
+   - BrowserZap Pro, only with a valid licence and for the plan and period
+     you obtained it for.
+   The features, limits and prices of each plan may change. Changes are
+   announced at https://browserzap.com before they take effect.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+2. Restrictions. Unless the copyright holder agrees in writing, you may not:
+   copy, distribute, sell, sublicense or rent the Software or any part of it;
+   publish it, or host it as a service for others; modify it, or remove,
+   bypass or disable its licence checks; or reverse engineer it, except to
+   the extent applicable law expressly permits despite this restriction.
 
----
+3. Third-party components. Parts of the Software are derived from Open
+   Browser Control (MIT licence) and include other third-party components.
+   Those parts remain under their own licences, whose notices are in
+   LICENSE-UPSTREAM and THIRD_PARTY_NOTICES.md and must be kept with every
+   copy of the Software.
 
-BrowserZap is a derivative of Open Browser Control (MIT, Copyright (c) 2026
-smankoo). That notice is preserved in THIRD_PARTY_NOTICES.md and LICENSE-UPSTREAM,
-and both must ship with every distribution. The proprietary `pro/` package is
-licensed separately and is not part of this MIT core.
+4. No warranty. The Software is provided "as is", without warranty of any
+   kind, express or implied, including merchantability, fitness for a
+   particular purpose and non-infringement.
+
+5. Limitation of liability. To the maximum extent permitted by law, the
+   copyright holder is not liable for any claim, damages or other liability
+   arising from the Software or its use, including actions an AI agent takes
+   through it. You are responsible for what you instruct the Software to do
+   and for the sites and accounts you use it with.
+
+6. Termination. This licence ends automatically if you break its terms. You
+   must then stop using the Software and delete your copies.
+
+Terms of use: https://browserzap.com/terms · Contact: hello@browserzap.com

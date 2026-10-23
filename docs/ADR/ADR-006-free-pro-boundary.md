@@ -17,6 +17,22 @@ Two facts shape the design:
 2. The product's strongest promise is that **page data never leaves the machine through BrowserZap**, and that the
    extension makes no network request of its own.
 
+## Revision 2026-10-23: proprietary, not open source
+
+The owner decided BrowserZap is **not open source**: the whole product (core and Pro) is proprietary under `LICENSE`,
+with a Free plan and a paid Pro plan, and the repository stays private. The core features stay free on the Free plan,
+but plans, limits and prices may change with notice; nothing is promised as "free forever".
+
+- Legal basis: the upstream (Open Browser Control) is MIT, which permits a closed, proprietary derivative provided its
+  copyright and permission notice ship with every copy (`LICENSE-UPSTREAM`, `THIRD_PARTY_NOTICES.md`).
+- Unchanged: the free/Pro *boundary* below (what is free, what is Pro, never paywalling safety), offline licences, and
+  the packaging rule that `pro/` never ships in a Free build (INV-8).
+- Changed: wording of "open core" / "MIT core" everywhere; `package.json` `license` is `SEE LICENSE IN LICENSE`;
+  the website and terms describe a proprietary Free plan.
+- Accepted risk, as before: a determined user can strip a local check; the licence forbids it.
+
+The text below is the original decision; read "core" for "open core" and "Free plan" for "MIT".
+
 ## Decision
 
 ### Open core plus a separate Pro package

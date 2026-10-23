@@ -1,14 +1,14 @@
 # BrowserZap Pro — plans, licensing and operations
 
 **Since:** 0.3.0 · **Decision record:** [ADR-006](ADR/ADR-006-free-pro-boundary.md) · **Code:** `bridge-server/entitlements.js`
-(core, MIT), `pro/` (`@browserzap/pro`, proprietary) · **Tests:** `tests/entitlements.test.mjs`, `tests/workflows-mcp.test.mjs`,
+(core), `pro/` (`@browserzap/pro`); both proprietary (LICENSE) · **Tests:** `tests/entitlements.test.mjs`, `tests/workflows-mcp.test.mjs`,
 `tests/e2e/workflows.e2e.mjs`
 
 ---
 
 ## 1. Plans
 
-| | Free (open-source core) | Pro |
+| | Free plan | Pro |
 |---|---|---|
 | Every browser tool (inspect, navigate, click, fill, select, wait, keys, scroll, screenshot, tabs) | ✓ | ✓ |
 | Safety: exact matching, approvals, sensitive-field refusal, CAPTCHA/MFA handoff, origin allowlist, honest errors | ✓ | ✓ |
@@ -120,20 +120,20 @@ If a private key leaks: remove its `kid` at once in a release, and reissue affec
 
 | Package | Licence | Contents | Where |
 |---|---|---|---|
-| `browserzap` (core) | MIT | `bridge-server/`, `extension/`, docs | Public (npm / GitHub) |
-| `@browserzap/pro` | Proprietary (`UNLICENSED`) | `pro/index.js` and the issuer script | **Private** registry or download for customers |
+| `browserzap` (core) | Proprietary (`LICENSE`; Free plan) | `bridge-server/`, `extension/`, docs | Private repository; distributed as builds and the Chrome Web Store listing |
+| `@browserzap/pro` | Proprietary (`UNLICENSED`, Pro licence) | `pro/index.js` and the issuer script | **Private** registry or download for customers |
 
 - `package.json` `files` excludes `pro/`, and lint invariant **INV-8** fails the build if it is ever added.
-- **Before making the core repository public, move `pro/` into a private repository.** It is here for now so
-  everything builds and tests in one place. The core needs no change: it loads `@browserzap/pro` from `node_modules`
-  first, then `../pro`.
+- The repository stays **private** (licensing decision 2026-10-23, ADR-006). `pro/` lives here so everything builds and
+  tests in one place, and stays a separate package so Pro code is never in a Free build. The core loads
+  `@browserzap/pro` from `node_modules` first, then `../pro`.
 - Customers install `@browserzap/pro` from a private npm scope (or a tarball you send), next to the core.
 
 ## 6. How enforcement works — and its honest limits
 
 - Gating happens in the **Node MCP server**, never in the Chrome extension. Lint invariant **INV-7** keeps every
   network API and any licensing code out of `src/`, so the extension's "no network of its own" promise holds.
-- The core is MIT, and a local check can always be removed by someone determined to. The design accepts that.
+- A local check in shipped JavaScript can always be removed by someone determined to; the licence forbids it, and the design accepts the risk.
   Pro value lives in a separate closed package plus a signed licence, which stops casual sharing, and the features
   that matter most later (sync, team policy, hosted AI) will need a server and cannot be unlocked locally.
   `trustKeyForTests()` exists for the test suite; it is no weaker than editing the file.

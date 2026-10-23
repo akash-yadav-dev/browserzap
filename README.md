@@ -162,7 +162,7 @@ consequential steps in place), and can **record a task while you do it once**. S
 
 ## Free and Pro
 
-| Free (MIT core) | Pro (licence + `@browserzap/pro`) |
+| Free plan | Pro (licence + `@browserzap/pro`) |
 |---|---|
 | Every browser tool and every safety control | Everything in Free |
 | Record, save, run and delete up to 10 workflows | Unlimited workflows, version history and restore, bulk runs over up to 50 parameter sets, local run reports |
@@ -217,7 +217,7 @@ keys and payments: [`docs/PRO.md`](docs/PRO.md). Decision record: [ADR-006](docs
 | INV-5 | the pairing secret cannot reach a log statement |
 | INV-6 | the manifest permission set cannot drift silently |
 | INV-7 | the extension makes no network request of its own and contains no licence logic |
-| INV-8 | the proprietary `pro/` package is never included in the MIT core package |
+| INV-8 | the `pro/` package is never included in the core package |
 
 ---
 
@@ -272,6 +272,13 @@ BrowserZap/
 | [`docs/ADR/`](docs/ADR/) | Fork strategy, transports, target matching, AI provider, workflow persistence, free/Pro boundary, waiting and timeouts |
 | [`PRIVACY.md`](PRIVACY.md) | Privacy policy |
 | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | Upstream MIT notice + dependency attribution |
+
+## Licence
+
+BrowserZap is **proprietary** (see [`LICENSE`](LICENSE)): free to use on the Free plan, BrowserZap Pro with a
+licence. It is not open source. It is derived from Open Browser Control (MIT), whose notice is kept in
+[`LICENSE-UPSTREAM`](LICENSE-UPSTREAM) and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) as the MIT licence
+requires. Decision: [ADR-006](docs/ADR/ADR-006-free-pro-boundary.md) (revision 2026-10-23).
 
 ## Relationship to upstream
 

@@ -14,38 +14,57 @@
 @source "./sidepanel.html";
 @source "./sidepanel.ts";
 
-/* Colour tokens: dark by default, light when the system asks for it. */
-:root {
-  --bz-bg-0: #0c0c0f;
-  --bz-bg-1: #131318;
-  --bz-bg-2: #1a1a21;
-  --bz-bg-3: #22222b;
-  --bz-fg-0: #ececf0;
-  --bz-fg-1: #b0b0bc;
-  --bz-fg-2: #6e6e7a;
-  --bz-accent: #6c8aff;
-  --bz-ok: #3dd68c;
-  --bz-warn: #f0a030;
-  --bz-danger: #f05050;
-  --bz-line: rgb(255 255 255 / 0.08);
-  color-scheme: dark;
+/*
+ * Colour tokens: the same system as browserzap.com (site/src/site.css,
+ * brand/README.md). One neutral ramp for surfaces, text and lines; the brand
+ * blue only for focus, links and small live accents; primary buttons are the
+ * ink colour. Light by default, dark when the system asks for it.
+ */
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("fonts/inter-latin-wght-normal.woff2") format("woff2-variations");
 }
 
-@media (prefers-color-scheme: light) {
+:root {
+  --bz-bg-0: #fafafa;
+  --bz-bg-1: #ffffff;
+  --bz-bg-2: #f2f2f2;
+  --bz-bg-3: #e8e8e8;
+  --bz-fg-0: #0a0a0a;
+  --bz-fg-1: #404040;
+  --bz-fg-2: #6b6b6b;
+  --bz-accent: #3f5fe8;
+  --bz-ink: #171717;
+  --bz-ink-fg: #fafafa;
+  --bz-ok: #15803d;
+  --bz-warn: #b45309;
+  --bz-danger: #dc2626;
+  --bz-line: #e5e5e5;
+  --bz-ring: 0 0 0 1px #0000000f, 0 1px 2px -1px #0000000f, 0 2px 4px 0 #0000000a;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
   :root {
-    --bz-bg-0: #f5f5f7;
-    --bz-bg-1: #ffffff;
-    --bz-bg-2: #eeeef0;
-    --bz-bg-3: #e2e2e6;
-    --bz-fg-0: #1a1a1f;
-    --bz-fg-1: #55555f;
-    --bz-fg-2: #8e8e9a;
-    --bz-accent: #4a6af5;
-    --bz-ok: #1a9960;
-    --bz-warn: #c07800;
-    --bz-danger: #d03030;
-    --bz-line: rgb(0 0 0 / 0.1);
-    color-scheme: light;
+    --bz-bg-0: #0d0d0d;
+    --bz-bg-1: #171717;
+    --bz-bg-2: #1f1f1f;
+    --bz-bg-3: #2a2a2a;
+    --bz-fg-0: #fafafa;
+    --bz-fg-1: #d4d4d4;
+    --bz-fg-2: #a1a1a1;
+    --bz-accent: #8ea2ff;
+    --bz-ink: #ededed;
+    --bz-ink-fg: #171717;
+    --bz-ok: #4ade80;
+    --bz-warn: #fbbf24;
+    --bz-danger: #f87171;
+    --bz-line: #ffffff1a;
+    --bz-ring: 0 0 0 1px #ffffff14;
+    color-scheme: dark;
   }
 }
 
@@ -62,12 +81,15 @@
   --color-warn: var(--bz-warn);
   --color-danger: var(--bz-danger);
   --color-line: var(--bz-line);
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --color-ink: var(--bz-ink);
+  --color-ink-fg: var(--bz-ink-fg);
+  --font-sans: "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
 }
 
 @layer base {
-  body { @apply m-0 bg-bg-0 font-sans text-[13px] leading-snug text-fg-0; }
+  body { @apply m-0 bg-bg-0 font-sans text-[13px] leading-snug text-fg-0 antialiased; }
+  :focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
   code { @apply rounded bg-bg-3 px-1 font-mono text-[11px]; }
   input[type="text"], input[type="password"], input[type="number"], textarea {
     @apply w-full rounded-md border border-line bg-bg-2 px-2 py-1 text-[12px] text-fg-0 outline-none focus:border-accent;
@@ -76,14 +98,14 @@
 }
 
 @layer components {
-  .panel { @apply mx-2 my-2 rounded-lg border border-line bg-bg-1 p-3; }
+  .panel { @apply mx-2 my-2 rounded-xl bg-bg-1 p-3; box-shadow: var(--bz-ring); }
   .panel-title { @apply m-0 text-[11px] font-bold uppercase tracking-wider text-fg-2; }
   .hint { @apply m-0 text-[11px] text-fg-2; }
-  .btn { @apply cursor-pointer rounded-md border border-line bg-bg-2 px-2.5 py-1 text-[12px] font-semibold text-fg-0 transition-colors hover:bg-bg-3 disabled:opacity-50; }
-  .btn-primary { @apply border-accent bg-accent text-white hover:bg-accent/85; }
+  .btn { @apply cursor-pointer rounded-lg border border-line bg-bg-1 px-2.5 py-1 text-[12px] font-medium text-fg-0 transition-colors hover:bg-bg-2 disabled:opacity-50; }
+  .btn-primary { @apply border-ink bg-ink text-ink-fg hover:bg-ink/85; }
   .btn-ghost { @apply bg-transparent hover:bg-bg-2; }
   .btn-danger { @apply border-danger/40 bg-danger/10 text-danger hover:bg-danger/20; }
-  .card { @apply flex flex-col gap-1.5 rounded-md border border-line p-2.5; }
+  .card { @apply flex flex-col gap-1.5 rounded-lg border border-line bg-bg-1 p-2.5; }
   .pill { @apply rounded-full px-2 py-px text-[10px] font-bold uppercase tracking-wide; }
   .pill-ok { @apply bg-ok/15 text-ok; }
   .pill-warn { @apply bg-warn/15 text-warn; }

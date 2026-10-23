@@ -199,5 +199,5 @@ test('the repository itself has every file the package promises', () => {
   for (const file of ['README.md', 'LICENSE', 'LICENSE-UPSTREAM', 'THIRD_PARTY_NOTICES.md', 'bridge-server/index.js']) {
     assert.ok(fs.existsSync(path.join(repo, file)), `${file} is listed in "files" and must exist in the repository`);
   }
-  assert.equal(pkg.files.includes('pro/'), false, 'the proprietary pro/ package is never part of the MIT core');
+  assert.equal(pkg.files.includes('pro/'), false, 'the pro/ package is never part of the core package');
 });
