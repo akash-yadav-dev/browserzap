@@ -50,6 +50,7 @@
     "build:css": "tailwindcss -i src/sidepanel/sidepanel.css -o dist/chrome/sidepanel.css --minify",
     "dev:css": "tailwindcss -i src/sidepanel/sidepanel.css -o dist/chrome/sidepanel.css --watch",
     "logs": "node bridge-server/index.js --logs",
+    "runs": "node bridge-server/index.js --runs",
     "check:chrome": "node scripts/real-chrome-check.mjs",
     "bench:fingerprints": "node tests/e2e/fingerprints.mjs",
     "build:reports": "node scripts/build-reports.mjs",

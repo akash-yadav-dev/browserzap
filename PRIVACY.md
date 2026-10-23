@@ -83,6 +83,7 @@ elsewhere, or `$BROWSERZAP_HOME`), written with mode `0600`:
 | `runs\*.json` | One report per workflow run (Pro): which step ran, its result code and timing, and the *names* of the parameters used | Parameter values, step summaries, page text, URLs visited |
 | `license` | Your BrowserZap Pro licence token: plan, licence id, expiry | Your name, email or payment details |
 | `screenshots\screenshot-<time>-<id>.jpg` | A screenshot the agent asked for | Kept 7 days by default, at most 200 (`BROWSERZAP_SCREENSHOT_DAYS`) |
+| `runs\…json` (Pro) | One report per run and per batch: each step's tool, its target as the workflow names it, outcome and timing; for a failed step its message and likely cause; batch labels you chose | Parameter values, typed values |
 | `workflow-history\<name>.json` | How long each step of a workflow took in its last 20 successful runs: numbers only | Values, targets, page content |
 | `logs\bridge-YYYY-MM-DD.log` | The log of a bridge started in the background by an MCP client: connections, sessions, error codes. Kept 14 days | The pairing token, tool arguments, page content |
 | `logs\YYYY-MM-DD.jsonl` | The session log: each tool call and workflow step, its target as named, outcome, timing, page as origin + path. Kept 14 days. `BROWSERZAP_LOG=off` disables it; `verbose` adds result summaries (which quote page text) | Typed values, parameter values, URL query strings, approval ids, page text (unless verbose), screenshots |

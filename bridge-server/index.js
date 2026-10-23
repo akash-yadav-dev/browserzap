@@ -128,6 +128,62 @@ if (args.includes('--logs')) {
   process.exit(0);
 }
 
+// ─── Run reports (docs/WORKFLOWS.md §5a) ──────────────────────────────────────
+
+if (args.includes('--runs')) {
+  const fs = require('fs');
+  const { configDir } = require('./secret');
+  const dir = path.join(configDir(), 'runs');
+  const after = args[args.indexOf('--runs') + 1];
+  const limit = after && /^\d+$/.test(after) ? Number(after) : 10;
+  const wfIdx = args.indexOf('--workflow');
+  const only = wfIdx !== -1 ? args[wfIdx + 1] : undefined;
+  let files = [];
+  try {
+    files = fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort().reverse();
+  } catch { /* no reports yet */ }
+  const reports = [];
+  for (const file of files) {
+    if (reports.length >= limit) break;
+    try {
+      const r = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
+      if (!only || r.workflow === only) reports.push(r);
+    } catch { /* skip unreadable */ }
+  }
+  if (args.includes('--json')) {
+    for (const r of reports) process.stdout.write(`${JSON.stringify(r)}\n`);
+    process.exit(0);
+  }
+  if (reports.length === 0) process.stdout.write('No run reports yet. They are written for BrowserZap Pro runs and every batch (paramSets) run.\n');
+  const mins = (ms) => (ms >= 60_000 ? `${Math.round(ms / 60_000)} min` : `${Math.round((ms ?? 0) / 1000)} s`);
+  for (const r of reports) {
+    const when = String(r.startedAt ?? '').replace('T', ' ').slice(0, 16);
+    if (r.kind === 'batch') {
+      process.stdout.write(`\n${when}  BATCH  "${r.workflow}" v${r.version}  ${r.ok ? 'all completed' : 'NEEDS ATTENTION'}  (${mins(r.elapsedMs)})\n`);
+      process.stdout.write(`  ${r.summary}\n`);
+      for (const run of r.runs ?? []) {
+        if (run.ok) {
+          process.stdout.write(`  ✓ ${run.name}  ${run.completedSteps}/${run.totalSteps} steps\n`);
+          continue;
+        }
+        const fs_ = run.failedStep;
+        process.stdout.write(`  ✗ ${run.name}  stopped at step ${fs_ ? fs_.number : '?'} of ${run.totalSteps}${fs_ ? `: ${fs_.tool}${fs_.target ? ` ${fs_.target}` : ''}` : ''}\n`);
+        process.stdout.write(`      error: ${run.code}${fs_?.likelyCause ? ` (likely ${fs_.likelyCause})` : ''}${fs_?.message ? ` — ${fs_.message}` : ''}\n`);
+        process.stdout.write(`      next:  ${run.retry}\n`);
+      }
+    } else {
+      const failed = (r.steps ?? []).find((st) => !st.ok);
+      process.stdout.write(`\n${when}  RUN    "${r.workflow}" v${r.version}  ${r.ok ? 'completed' : 'FAILED'}  ${r.completedSteps}/${r.totalSteps} steps (${mins(r.elapsedMs)})\n`);
+      if (failed) {
+        process.stdout.write(`  ✗ step ${failed.index + 1}: ${failed.tool}${failed.target ? ` ${failed.target}` : ''}\n`);
+        process.stdout.write(`      error: ${failed.code}${failed.error?.likelyCause ? ` (likely ${failed.error.likelyCause})` : ''}${failed.error?.message ? ` — ${failed.error.message}` : ''}\n`);
+      }
+    }
+  }
+  process.stderr.write(`\n[browserzap] report folder: ${dir}\n`);
+  process.exit(0);
+}
+
 // ─── Screenshots (docs/PRIVACY.md) ───────────────────────────────────────────
 
 if (args.includes('--screenshots')) {
@@ -193,6 +249,7 @@ Usage:
   node bridge-server/index.js --license-remove Go back to the free plan
   node bridge-server/index.js --logs [N]       Show the last N session-log entries (--json, --session id)
   node bridge-server/index.js --screenshots    Show where screenshots are kept (--prune removes old ones now)
+  node bridge-server/index.js --runs [N]       Show the last N run and batch reports (--workflow name, --json)
 
 The bridge listens on 127.0.0.1 only and requires the pairing token.
 It is never reachable from the network. See docs/SECURITY.md.

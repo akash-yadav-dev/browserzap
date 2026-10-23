@@ -40,6 +40,10 @@ file in `evidence.sessionLog`.
 | `evidence` | `waitedForTargetMs`, `clickVia`, `risk`, `navigated`, `noObservableChange`, `expectationMet`, `stoppedAt`, … |
 | Why it was slow | `likelyCause` (`server_slow`, `server_error`, `still_rendering`, `downloading`, `page_busy`, `not_on_page`, `unknown`), `slowestRequest` (origin + path, type, age), `pendingRequests`, `pageBusyMs`, `readyState`; for navigation `loaded`, `httpStatus`, `retryable`, `ttfbMs`, `domContentLoadedMs`, `loadMs`, `waitingFor`; for runs `slowSteps`. The page's own loading label (`busyIndicator`) is page text and is written only with `BROWSERZAP_LOG=verbose` |
 
+**Element names are kept** (decision AU-19, 2026-10-23): the target as named (role, name, label, `within`, clipped to
+80 characters) is what makes a log or run report say *where* something went wrong. They can contain page text, such
+as a row named after a customer; the log stays on this device (`0600`, 14 days).
+
 **Never written:** typed values, parameter values, URL query strings or fragments, approval ids, page text,
 screenshots, cookies, tokens.
 

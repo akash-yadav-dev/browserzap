@@ -40,7 +40,7 @@ Status: **Fixed** (merged, with a test) · **Open** (agreed, not done yet) · **
 | AU-16 | Low | Bug / security | Two different sensitive-field word lists | **Fixed** | Phase 4: one list `src/types/sensitive.ts` (union of both), mirrored in `workflows.js`; contract test |
 | AU-17 | Low | Bug | `npm run health` critical flag is dead code | **Fixed** | Phase 4: `npm run health` exits 1 for a critical failure, 2 for non-critical only |
 | AU-18 | Medium | Privacy | Screenshots never deleted from `%TEMP%` | **Fixed** | Phase 4: kept on the device in `<config dir>/screenshots` (0700/0600), 7 days / 200 files, `BROWSERZAP_SCREENSHOT_DAYS`, `--screenshots [--prune]`, old `%TEMP%` folders cleaned; `tests/screenshots.test.mjs` |
-| AU-19 | Low | Privacy | Standard session log keeps target names (can be page text) | **Decision** | Keep for debugging, or log role + hash outside verbose mode? |
+| AU-19 | Low | Privacy | Standard session log keeps target names (can be page text) | **Fixed** | Decided 2026-10-23: keep element names (clipped), never values. Built for unattended batches: `onError: "continue"`, `labels`, per-set failed step / error / likelyCause / retry, batch report in `runs/`, `npm run runs`; tests in `workflows-mcp.test.mjs` |
 | AU-20 | Info | Security | Pairing token plain in `chrome.storage.local`; `0600` ignored on Windows | **Fixed** | Phase 4: documented in SECURITY.md §6 (where the token lives, Windows ACL, rotation) |
 | AU-21 | Low | Performance | Session log: 4 sync file calls per entry | **Fixed** | Phase 4: folder created once, day-file size tracked in memory, one append per entry |
 | AU-22 | Low | Performance | `workflows.list()` re-reads every file | **Fixed** | Phase 4: `list()` cache by path + mtime + size, cleared on save/remove; unit test |
@@ -65,7 +65,7 @@ What remains falls in four groups.
 
 | ID | Question | Options |
 |---|---|---|
-| AU-19 | The standard session log keeps element names and `within` (they can be page text, e.g. a row named after a customer) | **Keep** (most useful for debugging; document it in PRIVACY.md) · or **log role + a short hash** outside `BROWSERZAP_LOG=verbose` |
+| — | None open. AU-19 was decided on 2026-10-23: keep element names, never values; built into unattended batch reports (WORKFLOWS.md §5a) | — |
 
 ### B. Not finished
 

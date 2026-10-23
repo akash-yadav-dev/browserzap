@@ -193,8 +193,11 @@ e2e('Pro in the browser: bulk-fill three people, every run verified, reports wri
     assert.equal(bulk.evidence.completedRuns, 3);
     assert.equal(await page('form.html', `document.getElementById('nickname').value`), 'three');
     const reports = await call('workflow_reports', { name: 'nickname' });
-    assert.equal(reports.reports.length, 3);
-    assert.ok(reports.reports.every((r) => r.ok && r.completedSteps === 2));
+    const runs = reports.reports.filter((r) => r.kind !== 'batch');
+    assert.equal(runs.length, 3, 'one report per run');
+    assert.ok(runs.every((r) => r.ok && r.completedSteps === 2));
+    const batch = reports.reports.find((r) => r.kind === 'batch');
+    assert.ok(batch && batch.ok && batch.completedRuns === 3, 'plus one batch report (AU-19)');
   } finally {
     fs.rmSync(path.join(stack.home, 'license'), { force: true });
   }
