@@ -14,5 +14,7 @@ artifacts/
 .DS_Store
 Thumbs.db
 
-# browserzap.com build output (npm run build:site)
-site/dist/
+# browserzap.com is a Next.js app in web/; `npm run build:site` writes web/out.
+web/.next/
+web/out/
+.commandcode/

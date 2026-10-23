@@ -1,18 +1,23 @@
 /*
- * browserzap.com — Tailwind v4 source, compiled at build time by
- * scripts/build-site.mjs (no CDN, no runtime CSS; fonts self-hosted).
+ * browserzap.com — Tailwind v4 source.
+ *
+ * Compiled by Next (PostCSS) at build time. No CDN, no remote fonts: the two
+ * variable faces are self-hosted from /public/fonts.
  *
  * Design: calm, editorial, neutral. One neutral ramp carries canvas, cards,
  * text and borders in light and dark; the brand blue (from the logo) is used
  * only for links, focus, the logo and small "live" accents. A serif display
- * face for headlines over a quiet sans for everything else. Generous
- * whitespace: sections breathe (py-24 to py-32), text never spans the page.
- * Depth comes from a 1px ring, not shadows.
+ * face for headlines over a quiet sans for everything else. Depth comes from a
+ * 1px ring, not shadows.
  */
 
 @import "tailwindcss" source(none);
-@source "./*.html";
-@source "./partials/*.html";
+@source "../app/**/*.{ts,tsx}";
+@source "../components/**/*.{ts,tsx}";
+
+/* The theme is a class on <html> (dark / light), applied by /theme.js before
+   the first paint, so `dark:` utilities follow the visitor's choice. */
+@custom-variant dark (&:where(.dark, .dark *));
 
 @font-face {
   font-family: "Newsreader Variable";
@@ -100,6 +105,8 @@
 @utility btn { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-5 text-[15px] font-medium no-underline transition duration-150; }
 @utility btn-primary { @apply btn bg-primary text-primary-fg hover:opacity-90; }
 @utility btn-ghost { @apply btn text-fg hover:bg-soft; }
+/* The header CTA is one step smaller than a page-level button. */
+@utility btn-nav { @apply btn min-h-9 rounded-lg px-3.5 text-[14px] bg-primary text-primary-fg hover:opacity-90; }
 @utility chip { @apply inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[13px]; box-shadow: var(--bz-ring); background: var(--bz-surface); }
 @utility dot-grid {
   background-image: radial-gradient(var(--bz-line) 1px, transparent 1px);

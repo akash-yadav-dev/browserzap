@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BrowserZap — status, decisions and what's left</title>
+<!-- TAILWIND_CSS -->
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased">
+
+<header class="bg-slate-900 px-5 py-10 text-white">
+  <div class="mx-auto max-w-5xl">
+    <p class="text-xs font-extrabold uppercase tracking-widest text-indigo-300">BrowserZap · v0.3.0 · 23 October 2026</p>
+    <h1 class="mt-2 text-3xl font-extrabold md:text-4xl">Status, decisions, and what is left</h1>
+    <p class="mt-3 max-w-3xl text-slate-300">This version replaces the earlier draft, which mixed findings from three different questions and argued both sides of decisions that have since been made. Everything below is either a <b>decision already taken</b>, a <b>fact about the code</b>, or <b>work still to do</b> — and nothing is repeated in two places.</p>
+    <nav class="mt-5 flex flex-wrap gap-2 text-sm">
+      <a class="rounded-full border border-emerald-400 px-3 py-1 hover:bg-slate-800" href="#next">Do this next</a>
+      <a class="rounded-full border border-slate-600 px-3 py-1 hover:bg-slate-800" href="#decided">Decided</a>
+      <a class="rounded-full border border-slate-600 px-3 py-1 hover:bg-slate-800" href="#works">How it works</a>
+      <a class="rounded-full border border-slate-600 px-3 py-1 hover:bg-slate-800" href="#money">Free vs Pro</a>
+      <a class="rounded-full border border-slate-600 px-3 py-1 hover:bg-slate-800" href="#todo">Remaining work</a>
+      <a class="rounded-full border border-slate-600 px-3 py-1 hover:bg-slate-800" href="#closed">Closed</a>
+      <a class="rounded-full border border-slate-600 px-3 py-1 hover:bg-slate-800" href="#open">Open questions</a>
+      <a class="rounded-full border border-slate-600 px-3 py-1 hover:bg-slate-800" href="#appendix">Appendix</a>
+    </nav>
+  </div>
+</header>
+
+<main class="mx-auto max-w-5xl space-y-6 px-4 py-8">
+
+<!-- 1. NEXT -->
+<section id="next" class="card border-2 border-emerald-300">
+  <h2 class="h2">1 · Do this next, in this order</h2>
+  <div class="overflow-x-auto"><table class="w-full">
+    <thead><tr><th>#</th><th>Task</th><th>Why it is in this position</th><th>Effort</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td><b>Change the licence to proprietary</b> — EULA, keep the upstream MIT notice, update <code>package.json</code>, README, notices, new ADR</td><td>Must happen before the first publish. After that it cannot be undone for what has already shipped</td><td>~2 h</td></tr>
+      <tr><td>2</td><td><b>Run <code>npm run check:chrome</code></b> in your own Chrome</td><td>Every test so far ran in Playwright's Chromium. This is the only claim you cannot make yet</td><td>5 min</td></tr>
+      <tr><td>3</td><td><b>Add the licence UI to the side panel</b> — plan badge, "Enter licence", remove, upgrade hint</td><td>Today a paying customer must open a terminal. Without this you cannot take money even manually</td><td>½ day</td></tr>
+      <tr><td>4</td><td><b>Decide T-09</b> — narrow the host permissions, or write the justification</td><td>The highest store-rejection risk. It changes the manifest, so decide before packaging</td><td>1–3 days</td></tr>
+      <tr><td>5</td><td><b>Build an upload package</b> and test install → upgrade → uninstall → rollback</td><td>You cannot submit a folder. There is no zip step and no release tag yet</td><td>1–2 days</td></tr>
+      <tr><td>6</td><td><b>Store listing</b> — screenshots, 440×280 tile, description, category, support URL</td><td>Last because it is the cheapest and can be done in parallel</td><td>1 day</td></tr>
+      <tr><td>7</td><td><b>Ship the free tier unlisted</b>, issue Pro tokens by hand to the first users</td><td>You can sell before writing the webhook — the issuer already works</td><td>1 day</td></tr>
+      <tr><td>8</td><td><b>Then, and only then:</b> the payment webhook, and the local scheduler</td><td>Both are real work; neither unblocks anything above</td><td>1–2 + 2–4 days</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- 2. DECIDED -->
+<section id="decided" class="card">
+  <h2 class="h2">2 · What is already decided</h2>
+  <p class="mb-4 text-sm text-slate-600">These are settled. They are listed once so they stop coming back.</p>
+  <div class="overflow-x-auto"><table class="w-full">
+    <thead><tr><th>Decision</th><th>Consequence</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><b>The product is proprietary.</b> It is a closed wrapper around an MIT upstream.</td>
+        <td>Allowed by MIT, provided the upstream copyright and permission notice stay in the tree (<code>LICENSE-UPSTREAM</code>, <code>THIRD_PARTY_NOTICES.md</code>). Your own code can be closed. The live site already says "proprietary"; the repository still says MIT and must be changed. Nothing has been published, so this is free to do now</td>
+      </tr>
+      <tr>
+        <td><b>There is no hosted bridge.</b> The bridge runs on the user's machine.</td>
+        <td>Confirms what the homepage and privacy policy already promise. A VPS between the agent and the browser would break that promise, require accounts, TLS and multi-tenancy, and make store review harder</td>
+      </tr>
+      <tr>
+        <td><b>The only server is a licence issuer.</b> Checkout webhook → sign a token → email it.</td>
+        <td>Roughly one endpoint. Cloudflare + D1 is a good fit since the site is already there. Licence <i>validation</i> stays offline on the user's machine, so there is no capacity to size</td>
+      </tr>
+      <tr>
+        <td><b>Free tier needs no licence.</b> All tools and all safety controls stay free.</td>
+        <td>Safety is never paywalled. Pro sells scale and autonomy, not permission to be safe</td>
+      </tr>
+      <tr>
+        <td><b>Three tiers: monthly, yearly, lifetime.</b></td>
+        <td>All three are the same token — <code>plan: "pro"</code> with a different <code>exp</code>. No code change required (see §4)</td>
+      </tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- 3. HOW IT WORKS -->
+<section id="works" class="card">
+  <h2 class="h2">3 · How a request actually travels</h2>
+  <p class="mb-4 text-sm text-slate-600">There are two processes that call themselves servers, and both run on the user's machine. Nothing touches the internet.</p>
+  <pre class="overflow-x-auto rounded-xl bg-slate-900 p-4 text-[11px] leading-relaxed text-slate-200">your agent ──stdio──► MCP server ──ws://127.0.0.1:9334──► bridge ──ws──► extension ──chrome.debugger──► tab
+(Claude Code)         (Node, local)   ↑ the only listener    (local)                       (CDP)
+
+  • stdio          = pipes between the agent and a Node process it launched. Not a network socket.
+  • 127.0.0.1:9334 = the bridge. It fails closed if it is asked to bind anything else.
+  • "MCP server"   = the ordinary MCP term for the local Node program. Not a hosted service.</pre>
+  <div class="mt-4 grid gap-4 md:grid-cols-3">
+    <div class="rounded-xl bg-slate-50 p-3 text-sm"><b>Where the work happens</b><p class="mt-1 text-slate-600">The user's tab. The bridge only routes messages — two JSON parses, one stringify, one map lookup per call.</p></div>
+    <div class="rounded-xl bg-slate-50 p-3 text-sm"><b>What a server would add</b><p class="mt-1 text-slate-600">Latency, an outage dependency, and a copy of your users' page data. Nothing else.</p></div>
+    <div class="rounded-xl bg-slate-50 p-3 text-sm"><b>Hard limit to accept</b><p class="mt-1 text-slate-600">Any unattended run needs that machine awake with Chrome open. No server can fix that.</p></div>
+  </div>
+</section>
+
+<!-- 4. MONEY -->
+<section id="money" class="card">
+  <h2 class="h2">4 · Free vs Pro, and how a licence works</h2>
+  <div class="overflow-x-auto"><table class="w-full">
+    <thead><tr><th>Free — forever, no licence</th><th>Pro — paid, still local</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><ul class="list-disc space-y-1 pl-5">
+          <li>Every browser tool and every safety control</li>
+          <li>Record, replay and delete workflows</li>
+          <li>Run one workflow at a time, by hand</li>
+          <li>Up to 10 saved workflows</li>
+          <li>Several Chrome profiles</li>
+        </ul></td>
+        <td><ul class="list-disc space-y-1 pl-5">
+          <li><b>Bulk runs</b> — one workflow × up to 50 parameter sets, unattended</li>
+          <li><b>Version history</b> — every saved version, runnable and restorable</li>
+          <li><b>Run reports</b> — what each run did, and where it stopped</li>
+          <li><b>Unlimited saved workflows</b></li>
+        </ul></td>
+      </tr>
+    </tbody>
+  </table></div>
+
+  <h3 class="mt-5 mb-2 text-sm font-bold uppercase tracking-wide text-slate-500">The token, in one paragraph</h3>
+  <p class="text-sm text-slate-600">A licence is an Ed25519-signed token: <code>browserzap-lic-1.&lt;payload&gt;.&lt;signature&gt;</code>. The bridge verifies it <b>offline</b> against a public key compiled into the app, re-checks it on every call, and gives a 14-day grace period after expiry. Activating or checking sends nothing anywhere. The private key never leaves your machine or your secret store.</p>
+
+  <h3 class="mt-5 mb-2 text-sm font-bold uppercase tracking-wide text-slate-500">The three tiers cost you no code</h3>
+  <div class="overflow-x-auto"><table class="w-full">
+    <thead><tr><th>Tier</th><th>How it is represented</th><th>Verdict</th></tr></thead>
+    <tbody>
+      <tr><td>Monthly / yearly</td><td><code>plan: "pro"</code>, <code>exp</code> = paid-through date</td><td><span class="done">✓ Works today</span></td></tr>
+      <tr><td>Lifetime</td><td><code>plan: "pro"</code>, <code>exp</code> = year 2100</td><td><span class="done">✓ Works today, no change</span></td></tr>
+      <tr><td>A tier with fewer features</td><td>optional <code>features: [...]</code> subset</td><td><span class="done">✓ Already supported</span></td></tr>
+      <tr><td>A plan literally called <code>lifetime</code></td><td>—</td><td><span class="sev-high">✗ Rejected</span> — only <code>free</code> and <code>pro</code> are valid</td></tr>
+    </tbody>
+  </table></div>
+  <p class="mt-2 text-sm text-slate-600">Keep the plan name <code>pro</code> permanently. Adding a plan name later is a change to code the user already has, so it would force an update on every install.</p>
+
+  <h3 class="mt-5 mb-2 text-sm font-bold uppercase tracking-wide text-slate-500">One gap blocks all of this</h3>
+  <div class="rounded-xl border-2 border-rose-300 bg-rose-50 p-4">
+    <p class="text-sm text-rose-900"><b>There is no licence UI in the extension.</b> Searching <code>src/sidepanel/</code> for "licence", "plan" or "upgrade" returns nothing. A customer who pays has to open a terminal and run <code>node bridge-server/index.js --license &lt;token&gt;</code>. The bridge already returns plan data to the panel (<code>panel.js:206–208</code>), so this is mostly UI work: a badge in the header, an "Enter licence" box beside the pairing token, and an upgrade hint when a call returns <code>FEATURE_REQUIRES_PRO</code>.</p>
+  </div>
+</section>
+
+<!-- 5. REMAINING WORK -->
+<section id="todo" class="card">
+  <h2 class="h2">5 · Remaining work, grouped</h2>
+  <p class="mb-4 text-sm text-slate-600">Everything that is still open, in one place. The first group is small and unblocks the release.</p>
+
+  <h3 class="mb-2 text-sm font-bold uppercase tracking-wide text-slate-500">A · Release blockers</h3>
+  <div class="overflow-x-auto"><table class="w-full">
+    <thead><tr><th>Item</th><th>Detail</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td><b>Licence swap</b></td><td><code>LICENSE</code> → EULA; keep <code>LICENSE-UPSTREAM</code>; update <code>package.json</code>, README, notices; record in a new ADR</td><td><span class="sev-high">✗ Open</span></td></tr>
+      <tr><td><b>Real-Chrome verification</b></td><td><code>npm run check:chrome</code>, 9 checks, one approval. Never run in branded Chrome; the docs say so plainly</td><td><span class="sev-high">✗ Open</span></td></tr>
+      <tr><td><b>T-09 permissions</b></td><td><code>debugger</code> + <code>&lt;all_urls&gt;</code> are unchanged from upstream and "must be justified before any store submission"</td><td><span class="sev-high">✗ Open</span></td></tr>
+      <tr><td><b>Upload package</b></td><td><code>package-extension.mjs</code> only produces the unpacked folder. No zip, no release tag, no rollback test</td><td><span class="sev-high">✗ Open</span></td></tr>
+      <tr><td><b>Install / upgrade / uninstall</b></td><td>Never exercised. Ratified as a gap in <code>STATUS.md:18</code></td><td><span class="sev-high">✗ Open</span></td></tr>
+      <tr><td><b>Store listing</b></td><td>128 icon exists. Missing: screenshots, 440×280 tile, description, category, support URL</td><td><span class="sev-high">✗ Open</span></td></tr>
+      <tr><td><b>Manifest metadata</b></td><td>No <code>homepage_url</code>, no <code>minimum_chrome_version</code>, no author — while the support matrix asserts a Chrome floor the manifest never declares</td><td><span class="sev-med">● Open</span></td></tr>
+      <tr><td><b>Install path for non-developers</b></td><td>Install requires Node 20, <code>npm ci</code>, <code>npm run build</code>, load unpacked, paste a token. Nothing is on npm</td><td><span class="sev-med">● Open</span></td></tr>
+      <tr><td><b>Reviewer instructions</b></td><td>The extension does nothing without a local Node bridge and an MCP client. A reviewer will have to be told how to run it</td><td><span class="sev-med">● Open</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 class="mt-6 mb-2 text-sm font-bold uppercase tracking-wide text-slate-500">B · Product gaps</h3>
+  <div class="overflow-x-auto"><table class="w-full">
+    <thead><tr><th>Item</th><th>Detail</th><th>Effort</th></tr></thead>
+    <tbody>
+      <tr><td><b>Licence UI</b></td><td>Plan badge, enter/remove licence, upgrade hint (§4)</td><td>½ day</td></tr>
+      <tr><td><b>Payment webhook</b></td><td>Checkout → verify → sign token → email. Cloudflare Worker + D1</td><td>1–2 days</td></tr>
+      <tr><td><b>Local scheduler</b></td><td>Run a workflow at a time without the agent watching. The runner already exists; the timer does not</td><td>2–4 days</td></tr>
+      <tr><td><b>Batch survives the agent</b></td><td>An agent-triggered batch lives in the MCP process and dies if the client exits</td><td>part of the scheduler</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 class="mt-6 mb-2 text-sm font-bold uppercase tracking-wide text-slate-500">C · Documentation drift</h3>
+  <p class="mb-3 text-sm text-slate-600">Six contradictions between documents. Cheap to fix, and a release checklist is only as good as its source.</p>
+  <div class="overflow-x-auto"><table class="w-full">
+    <thead><tr><th>Says this</th><th>But this says otherwise</th></tr></thead>
+    <tbody>
+      <tr><td><code>AUDIT.md:61</code> — all 33 findings fixed; none open</td><td><code>STATUS.md:50</code> — "30 of 32 fixed. Open: AU-19 … and the rest of AU-30"</td></tr>
+      <tr><td><code>STATUS.md:3</code> — "protocol 3"</td><td><code>STATUS.md:27</code> and <code>server.js:51</code> — protocol 4</td></tr>
+      <tr><td><code>SUPPORT_MATRIX.md:153</code> — side-panel workflows "Not built"</td><td><code>STATUS.md:83</code> — "Done"; <code>SUPPORT_MATRIX.md:150</code> "Tested"</td></tr>
+      <tr><td><code>STATUS.md:124</code> — "84/84 tests", E2E "71/71"</td><td>Actual today: <b>113</b> unit · <b>80</b> E2E</td></tr>
+      <tr><td><code>README.md:103</code> — health output shows v0.2.0</td><td><code>src/manifest.json:4</code> — v0.3.0</td></tr>
+      <tr><td><code>STATUS.md:18</code> — "16-tool surface"</td><td><code>STATUS.md:140</code> — 24; README lists 26; <b>26</b> is correct</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- 6. CLOSED -->
+<section id="closed" class="card">
+  <h2 class="h2">6 · Closed — no longer applies</h2>
+  <p class="mb-3 text-sm text-slate-600">The earlier draft raised these. They are resolved, and should not be re-litigated.</p>
+  <div class="overflow-x-auto"><table class="w-full">
+    <thead><tr><th>Earlier concern</th><th>Resolution</th></tr></thead>
+    <tbody>
+      <tr><td>"The footer says proprietary but the repo says MIT"</td><td>The site is right. The repository is what changes</td></tr>
+      <tr><td>"A hosted privacy-policy URL is missing"</td><td>It exists: <code>browserzap.com/privacy</code>, with a contact address. That store blocker is gone</td></tr>
+      <tr><td>"Do we need a VPS for Pro?"</td><td>No. Licence checks are offline; only checkout needs an endpoint</td></tr>
+      <tr><td>"How many users can one VPS handle?"</td><td>Not applicable to the product as designed. Kept in the appendix for the day a sync feature needs it</td></tr>
+      <tr><td>"Lifetime licences need new code"</td><td>They do not. <code>plan: "pro"</code> + a far-future <code>exp</code></td></tr>
+      <tr><td>"Batches need a backend to stay alive"</td><td>They need a local runner process, not a server</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- 7. OPEN -->
+<section id="open" class="card border-2 border-amber-300">
+  <h2 class="h2">7 · Open questions for you</h2>
+  <ol class="list-decimal space-y-2 pl-5 text-sm">
+    <li><b>Permissions (T-09):</b> narrow <code>&lt;all_urls&gt;</code> to optional host permissions and keep <code>debugger</code> justified, or submit as-is with a written justification? Narrowing is the biggest single reduction in review risk, and the most work.</li>
+    <li><b>Distribution:</b> unlisted / trusted testers first, or straight to public? Unlisted removes most of the reviewer risk while you are still a private beta.</li>
+    <li><b>Price:</b> annual around $39 is my suggestion; lifetime at roughly 3–4× that as a founding-user tier. <code>STATUS.md</code> still carries the older $8–12/month hypothesis. Pick one before the pilot so the first ten people give a real signal.</li>
+  </ol>
+</section>
+
+<!-- APPENDIX -->
+<section id="appendix" class="card">
+  <h2 class="h2">Appendix · The capacity work, kept but out of the way</h2>
+  <p class="mb-3 text-sm text-slate-600">This only matters if you ever build the hosted relay, which the decisions in §2 say you are not doing. It is here so the work is not lost.</p>
+  <div class="overflow-x-auto"><table class="w-full">
+    <thead><tr><th>Scenario on 8 GB / 4 vCPU</th><th>Estimate</th><th>Binding constraint</th></tr></thead>
+    <tbody>
+      <tr><td>Licence + payment endpoint</td><td>~0.1% of the box at 10,000 users</td><td>None. 50–100× oversized</td></tr>
+      <tr><td>Relay, one shared multi-tenant process</td><td>10k–20k connected · 1k–2k simultaneously active</td><td>Screenshots: a 6 MB frame is a 20–60 ms blocking parse</td></tr>
+      <tr><td>Relay, one process per user</td><td>60–80 users</td><td>~80–120 MB resident per Node process</td></tr>
+    </tbody>
+  </table></div>
+  <p class="mt-3 text-sm text-slate-600">These are modelled from constants in the code, not measured. If you ever need real numbers, the test is a stub extension plus k6 ramping 100 → 5,000 sessions with 10% of calls carrying a 250 KB screenshot.</p>
+  <p class="mt-3 text-sm text-slate-600"><b>Database, if you get there:</b> Postgres or SQLite, not MongoDB — you need a unique constraint on the provider event id so a retried webhook cannot double-issue a licence.</p>
+</section>
+
+<footer class="pb-4 text-center text-xs text-slate-400">
+  Facts traced to files and line numbers · capacity figures are a model, not a load test · replaces the earlier draft of this report
+</footer>
+
+</main>
+</body>
+</html>
