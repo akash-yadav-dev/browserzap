@@ -18,6 +18,7 @@
  *   node bridge-server/index.js                 # MCP mode (default)
  *   node bridge-server/index.js --bridge        # standalone WebSocket bridge
  *   node bridge-server/index.js --extension     # install + print the extension path
+ *   node bridge-server/index.js --uninstall     # remove the installed extension copy
  *   node bridge-server/index.js --print-token   # print the pairing token
  */
 
@@ -25,12 +26,13 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const { getOrCreateSecret, secretPath } = require('./secret');
+const { getOrCreateSecret, secretPath, configDir } = require('./secret');
 const { DEFAULT_PORT } = require('./server');
 
 const args = process.argv.slice(2);
 
 const EXTENSION_HOME = path.join(os.homedir(), 'BrowserZap', 'extension');
+const EXTENSION_PARENT = path.dirname(EXTENSION_HOME);
 
 function log(msg) {
   process.stderr.write(msg ? `[browserzap] ${msg}\n` : '\n');
@@ -38,14 +40,46 @@ function log(msg) {
 
 // ─── Install Extension ───────────────────────────────────────────────────────
 
-function copyDir(src, dest) {
+/**
+ * Mirror `src` into `dest`, then remove files an older version left behind
+ * (a retired content.js, a renamed bundle). Same rule as
+ * scripts/package-extension.mjs: copy in place, never delete the folder, so
+ * Chrome never sees a missing manifest.
+ */
+function syncDir(src, dest) {
   fs.mkdirSync(dest, { recursive: true });
-  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
-    const from = path.join(src, entry.name);
-    const to = path.join(dest, entry.name);
-    if (entry.isDirectory()) copyDir(from, to);
-    else fs.copyFileSync(from, to);
-  }
+  const wanted = new Set();
+
+  const copy = (from, base) => {
+    for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+      const full = path.join(from, entry.name);
+      const rel = path.relative(base, full);
+      if (entry.isDirectory()) {
+        copy(full, base);
+        continue;
+      }
+      wanted.add(rel);
+      const to = path.join(dest, rel);
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.copyFileSync(full, to);
+    }
+  };
+
+  const prune = (dir, base) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      const rel = path.relative(base, full);
+      if (entry.isDirectory()) {
+        prune(full, base);
+        if (fs.readdirSync(full).length === 0) fs.rmdirSync(full);
+      } else if (!wanted.has(rel)) {
+        fs.rmSync(full, { force: true });
+      }
+    }
+  };
+
+  copy(src, src);
+  prune(dest, dest);
 }
 
 function installExtension() {
@@ -55,11 +89,11 @@ function installExtension() {
     // Dev mode — fall back to the raw webpack output.
     const devDist = path.join(__dirname, '..', 'dist', 'chrome');
     if (fs.existsSync(path.join(devDist, 'manifest.json'))) {
-      copyDir(devDist, EXTENSION_HOME);
-      return;
+      syncDir(devDist, EXTENSION_HOME);
+      return true;
     }
     log('Pre-built extension not found. Run "npm run build" first.');
-    return;
+    return false;
   }
 
   const bundledVersion = JSON.parse(fs.readFileSync(path.join(bundled, 'manifest.json'), 'utf8')).version;
@@ -67,13 +101,13 @@ function installExtension() {
 
   if (fs.existsSync(installedManifest)) {
     const installedVersion = JSON.parse(fs.readFileSync(installedManifest, 'utf8')).version;
-    if (installedVersion === bundledVersion) return;
+    if (installedVersion === bundledVersion) return true;
     log(`Updating extension: ${installedVersion} → ${bundledVersion}`);
   } else {
     log('Installing extension...');
   }
 
-  copyDir(bundled, EXTENSION_HOME);
+  syncDir(bundled, EXTENSION_HOME);
 
   log(`Extension installed to: ${EXTENSION_HOME}`);
   log('');
@@ -86,6 +120,133 @@ function installExtension() {
   log('Then pair the extension: the side panel expects the token printed by');
   log('  npm run bridge -- --print-token');
   log('');
+  return true;
+}
+
+// ─── Uninstall ───────────────────────────────────────────────────────────────
+
+/** Top-level entries BrowserZap itself creates in its config directory. */
+const CONFIG_MARKERS = ['bridge-secret', 'license', 'workflows', 'runs', 'logs', 'screenshots'];
+
+/** True when `child` is `parent` or inside it. */
+function pathInside(parent, child) {
+  const rel = path.relative(path.resolve(parent), path.resolve(child));
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+/**
+ * Why `target` must not be deleted, or null.
+ *
+ * --purge deletes a whole folder, so a wrong BROWSERZAP_HOME (or a symlinked
+ * profile) must not be able to turn it into "delete my home directory".
+ */
+function unsafeTarget(target) {
+  const resolved = path.resolve(target);
+  if (path.parse(resolved).root === resolved) return 'it is a drive or filesystem root';
+  if (pathInside(resolved, os.homedir())) return `it contains the home directory (${os.homedir()})`;
+  if (pathInside(resolved, process.cwd())) return `it contains the current directory (${process.cwd()})`;
+  if (pathInside(resolved, path.join(__dirname, '..'))) return 'it contains BrowserZap itself';
+  return null;
+}
+
+function readManifestName(dir) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')).name ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Remove a file or folder; a symlink is unlinked, never followed. */
+function removeTree(target) {
+  if (fs.lstatSync(target).isSymbolicLink()) fs.unlinkSync(target);
+  else fs.rmSync(target, { recursive: true, force: true });
+}
+
+function isEmptyDir(dir) {
+  try {
+    return fs.readdirSync(dir).length === 0;
+  } catch {
+    return false;
+  }
+}
+
+/** Remove a folder BrowserZap created when nothing else is left in it. */
+function removeIfEmpty(dir) {
+  if (!isEmptyDir(dir)) return null;
+  try {
+    fs.rmdirSync(dir);
+    return dir;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Remove what BrowserZap installed; with `purge`, also its config directory.
+ *
+ * Non-interactive, prints exactly what it removed, and refuses anything that is
+ * not one of BrowserZap's own folders. Chrome holds a loaded unpacked extension
+ * in its own profile, so that copy is the one thing it cannot remove — the
+ * message says where to do it.
+ */
+function uninstallExtension(purge) {
+  const removed = [];
+  const kept = [];
+  const refused = [];
+
+  if (fs.existsSync(EXTENSION_HOME)) {
+    const reason = unsafeTarget(EXTENSION_HOME);
+    const name = readManifestName(EXTENSION_HOME);
+    if (reason) {
+      refused.push(`${EXTENSION_HOME} — ${reason}`);
+    } else if (name !== null && !/^browserzap$/i.test(name)) {
+      refused.push(`${EXTENSION_HOME} — it holds "${name}", not BrowserZap`);
+    } else {
+      removeTree(EXTENSION_HOME);
+      removed.push(`${EXTENSION_HOME}  (installed extension copy)`);
+      const parent = removeIfEmpty(EXTENSION_PARENT);
+      if (parent) removed.push(`${parent}  (empty folder)`);
+    }
+  }
+
+  const config = configDir();
+  const configWhat = 'config, pairing token, workflows, run reports, screenshots and licence';
+  if (purge && fs.existsSync(config)) {
+    const reason = unsafeTarget(config);
+    const ours = CONFIG_MARKERS.some((name) => fs.existsSync(path.join(config, name)));
+    if (reason) {
+      refused.push(`${config} — ${reason}`);
+    } else if (!ours && !isEmptyDir(config)) {
+      refused.push(`${config} — it holds no BrowserZap data`);
+    } else {
+      removeTree(config);
+      removed.push(`${config}  (${configWhat})`);
+    }
+  } else if (fs.existsSync(config)) {
+    kept.push(`${config}  (${configWhat})`);
+  }
+
+  const out = ['[browserzap] uninstall', ''];
+  out.push(removed.length ? 'Removed:' : 'Nothing to remove — no installed extension copy or config folder was found.');
+  for (const line of removed) out.push(`  ${line}`);
+  if (kept.length) {
+    out.push('', 'Kept:');
+    for (const line of kept) out.push(`  ${line}`);
+    out.push('', '  Run again with --purge to remove it too.');
+  }
+  out.push('', "Nothing outside BrowserZap's own folders was touched.");
+  if (removed.length || kept.length) {
+    out.push('Chrome keeps the copy it already loaded: chrome://extensions → BrowserZap → Remove.');
+  }
+  process.stdout.write(`${out.join('\n')}\n`);
+
+  if (refused.length) {
+    for (const line of refused) process.stderr.write(`[browserzap] refused: ${line}\n`);
+    process.stderr.write('[browserzap] nothing was removed from that folder.\n');
+    process.exit(1);
+  }
+  process.exit(0);
 }
 
 // ─── CLI Flags ───────────────────────────────────────────────────────────────
@@ -228,8 +389,15 @@ if (args.includes('--license') || args.includes('--license-status') || args.incl
   process.exit(0);
 }
 
+if (args.includes('--uninstall')) {
+  uninstallExtension(args.includes('--purge'));
+} else if (args.includes('--purge')) {
+  process.stderr.write('Usage: node bridge-server/index.js --uninstall --purge\n');
+  process.exit(2);
+}
+
 if (args.includes('--extension') || args.includes('--extension-path')) {
-  installExtension();
+  if (!installExtension()) process.exit(1);
   console.log(EXTENSION_HOME);
   process.exit(0);
 }
@@ -242,6 +410,10 @@ Usage:
   node bridge-server/index.js                 Start the MCP server (default)
   node bridge-server/index.js --bridge        Start the standalone WebSocket bridge
   node bridge-server/index.js --extension     Install + print the extension path
+  node bridge-server/index.js --uninstall     Remove the installed extension copy (keeps your data)
+  node bridge-server/index.js --uninstall --purge
+                                              Also remove the config folder (pairing token,
+                                              workflows, run reports, screenshots, licence)
   node bridge-server/index.js --print-token    Print the pairing token
   node bridge-server/index.js --port 9000      Use a custom bridge port
   node bridge-server/index.js --license <tok>  Activate a BrowserZap Pro licence
