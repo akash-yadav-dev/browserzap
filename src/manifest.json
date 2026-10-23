@@ -3,6 +3,7 @@
   "name": "BrowserZap",
   "version": "0.3.0",
   "description": "Connect AI agents to the browser tab you already have open, with visible control and human handoff.",
+  "homepage_url": "https://browserzap.com",
   "permissions": [
     "debugger",
     "scripting",

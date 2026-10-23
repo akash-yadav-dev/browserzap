@@ -1,0 +1,78 @@
+# browserzap.com — domain, hosting and email (Cloudflare)
+
+The domain was bought on 2026-10-23 and its DNS is moving to Cloudflare. This is the checklist to finish, in order.
+Everything here is done in your Cloudflare and registrar accounts; nothing in the repository holds a credential.
+
+## 1. Move DNS to Cloudflare
+
+1. Cloudflare dashboard → **Add a domain** → `browserzap.com` → Free plan.
+2. At your registrar, replace the nameservers with the two Cloudflare shows. Wait until the domain shows **Active**
+   (minutes to a few hours).
+3. **SSL/TLS → Edge Certificates**: turn on *Always Use HTTPS*, set *Minimum TLS Version* to 1.2.
+4. **DNS → Settings → DNSSEC**: enable it, then add the DS record it shows at your registrar.
+
+## 2. The website (Cloudflare Pages)
+
+The site lives in `site/`: plain HTML pages sharing one header and footer (`site/src/partials/`), Tailwind compiled at
+build time, fonts self-hosted from `@fontsource-variable` (Newsreader for headlines, Inter for text), one 1 KB script
+(`site/public/theme.js`, the light/dark toggle, remembered on the visitor's device only), no cookies, no analytics.
+
+Design rules (inspired by the calm, editorial style of mailcheap.ai, not copied): one neutral grey ramp carries
+canvas, cards, text and borders in light and dark; the brand blue from the logo appears only on the logo, links, focus
+and small "live" accents; serif headlines, 18 px muted body copy, sections 96–128 px apart; depth from a 1 px ring
+instead of shadows. The product demo on the home page is CSS-only tabs (Inspect, Click, Approve, Slow site, Replay)
+showing real BrowserZap result shapes.
+
+```cmd
+npm run build:site                                    :: site/src → site/dist
+npx --yes wrangler@4.20.0 login                       :: once: opens Cloudflare in your browser
+npx --yes wrangler@4.20.0 pages project create browserzap --production-branch main   :: once
+npm run deploy:site                                   :: build + upload site/dist
+```
+
+Then in **Workers & Pages → browserzap → Custom domains**: add `browserzap.com` and `www.browserzap.com`. Cloudflare
+creates the DNS records and certificates by itself.
+
+Send `www` to the main address: **Rules → Redirect Rules → Create** → *When* hostname equals `www.browserzap.com`,
+*Then* dynamic redirect to `concat("https://browserzap.com", http.request.uri.path)`, status 301, preserve query string.
+
+What the site sends with every page is in `site/public/_headers`: a strict Content-Security-Policy (no scripts at
+all), HSTS, `nosniff`, no framing. Old paths are redirected in `site/public/_redirects`.
+
+Do **not** turn on Cloudflare Web Analytics or other trackers: the privacy policy says the site has none.
+
+## 3. Email addresses (Cloudflare Email Routing)
+
+The site and the product use `hello@`, `security@` and `privacy@browserzap.com`.
+
+1. **Email → Email Routing → Enable.** Cloudflare adds the MX and SPF (`v=spf1 include:_spf.mx.cloudflare.net ~all`)
+   records.
+2. **Destination addresses**: add your personal inbox and confirm the email Cloudflare sends.
+3. **Routing rules**: create `hello`, `security` and `privacy`, each forwarding to that inbox.
+4. Protect the domain from spoofing. While no mail is *sent* from @browserzap.com, add a TXT record:
+   `_dmarc` → `v=DMARC1; p=quarantine; adkim=r; aspf=r`. Revisit it before sending mail from the domain
+   (e.g. replying as hello@ through a mail provider, which needs that provider's SPF/DKIM records first).
+
+## 4. Prove ownership to Google (needed for the Chrome Web Store)
+
+The Web Store shows a "verified" site only for a domain you own in Google Search Console.
+
+1. <https://search.google.com/search-console> → **Add property** → *Domain* → `browserzap.com`.
+2. Add the `google-site-verification=…` TXT record it gives you in Cloudflare DNS, then **Verify**.
+3. Submit `https://browserzap.com/sitemap.xml` under *Sitemaps*.
+
+## 5. After the site is live
+
+- Check <https://browserzap.com>, `/privacy`, `/security`, `/docs`, `/benchmarks` and a missing page (shows the 404).
+- Check the headers: `curl -sI https://browserzap.com | findstr /i "content-security strict-transport"`.
+- Send a test email to hello@, security@ and privacy@.
+- Use `https://browserzap.com/privacy` as the privacy policy URL in the Chrome Web Store listing
+  (docs/STORE_LISTING.md).
+
+## Where the domain is used in the product
+
+| Place | Value |
+|---|---|
+| `src/manifest.json` `homepage_url` | `https://browserzap.com` (Chrome's "Visit website" link) |
+| `package.json` `homepage`, `bugs.email` | `https://browserzap.com`, `hello@browserzap.com` |
+| README, privacy policy, security page | website, `hello@`, `security@`, `privacy@` |
