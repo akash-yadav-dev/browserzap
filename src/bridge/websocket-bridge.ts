@@ -44,13 +44,23 @@ export interface BridgeIdentity {
   /** Per-install pairing token. The bridge closes any connection whose first
    *  frame is not an authenticated `hello`, so this must be present and correct. */
   token: string;
+  /** What to call this Chrome profile when several are connected ("Work", "Personal"). */
+  label?: string;
+}
+
+/** What the bridge said about this profile when it accepted the connection (protocol 4). */
+export interface ProfileInfo {
+  id: string;
+  label: string;
+  /** How many profiles were connected at that moment, this one included. */
+  connected: number;
 }
 
 // The bridge listens on loopback only. `localhost` would also resolve to ::1 on
 // some Windows configurations, so the address is pinned.
 const BRIDGE_HOST = '127.0.0.1';
 // Must equal PROTOCOL_VERSION in bridge-server/server.js.
-const PROTOCOL_VERSION = 3;
+const PROTOCOL_VERSION = 4;
 
 const DEFAULT_PORT = 9334;
 
@@ -89,6 +99,8 @@ export class WebSocketBridge {
   private callbacks: BridgeCallbacks;
   private port: number;
   private identity: BridgeIdentity;
+  /** Set when the bridge accepts the connection. */
+  profileInfo: ProfileInfo | null = null;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private keepaliveTimer: ReturnType<typeof setInterval> | null = null;
   private intentionalClose = false;
@@ -220,6 +232,7 @@ export class WebSocketBridge {
       protocolVersion: PROTOCOL_VERSION,
       browser: this.identity.browser,
       instanceId: this.identity.instanceId,
+      label: this.identity.label || undefined,
     }));
   }
 
@@ -253,6 +266,10 @@ export class WebSocketBridge {
         const parsed = JSON.parse(event.data as string);
         // Bridge accepted our handshake.
         if (parsed?.type === 'event' && parsed?.event === 'connected') {
+          const p = parsed.data?.profile;
+          this.profileInfo = p && typeof p.id === 'string'
+            ? { id: p.id, label: String(p.label ?? ''), connected: Number(parsed.data?.profiles) || 1 }
+            : null;
           this.setStatus('connected');
           return;
         }

@@ -60,14 +60,16 @@ function writeLastRuns(runs) {
 
 /**
  * @param {object} io
- * @param {(msg: object, socket: object) => boolean} io.deliver  send an action for the panel session; false if no extension
- * @param {(msg: object) => void} io.toExtension                  send a panel_event / cancel to the extension
+ * @param {(msg: object, socket: object, profile: string) => boolean} io.deliver  send an action for the panel session to that profile; false if it is not connected
+ * @param {(msg: object, profile: string) => void} io.toExtension                  send a panel_event / cancel to that profile's extension
  * @param {(event: string, fields?: object) => void} [io.log]
  */
 function createPanelRunner({ deliver, toExtension, log = () => {} }) {
   const service = createWorkflowService({ log });
   const sessionLog = createSessionLog({ session: PANEL_SESSION, client: () => 'side panel' });
   let current = null;
+  /** The Chrome profile whose side panel started the current run: its steps act there (multi-profile). */
+  let runProfile = null;
 
   /** Stands in for an agent's WebSocket: the bridge routes the panel session's results here. */
   const socket = {
@@ -82,8 +84,8 @@ function createPanelRunner({ deliver, toExtension, log = () => {} }) {
   const actions = createActionClient({
     session: PANEL_SESSION,
     send: (msg) => {
-      if (msg.type === 'action') return deliver(msg, socket);
-      toExtension(msg);
+      if (msg.type === 'action') return deliver(msg, socket, runProfile);
+      toExtension(msg, runProfile);
       return true;
     },
     deadlineMs: CALL_DEADLINE_MS,
@@ -93,18 +95,20 @@ function createPanelRunner({ deliver, toExtension, log = () => {} }) {
 
   function publicRun(run) {
     if (!run) return null;
-    const { controller: _c, ...rest } = run;
+    const { controller: _c, profile: _p, ...rest } = run;
     return rest;
   }
 
   function update(patch) {
     Object.assign(current, patch, { updatedAt: new Date().toISOString() });
-    toExtension({ type: 'panel_event', event: 'run_update', data: publicRun(current) });
+    toExtension({ type: 'panel_event', event: 'run_update', data: publicRun(current) }, current.profile);
   }
 
-  async function runWorkflow(wf, params, startAt) {
+  async function runWorkflow(wf, params, startAt, profile) {
     const controller = new AbortController();
+    runProfile = profile;
     current = {
+      profile,
       runId: `run-${Date.now().toString(36)}`,
       workflow: wf.name,
       version: wf.version,
@@ -195,19 +199,21 @@ function createPanelRunner({ deliver, toExtension, log = () => {} }) {
   }
 
   /** Handle one side-panel request. Never throws. */
-  async function handle(op, args = {}) {
+  async function handle(op, args = {}, { profile = null } = {}) {
     try {
       switch (op) {
         case 'list': {
           const plan = currentPlan();
-          return { ok: true, data: { workflows: workflows.list(), plan: { plan: plan.plan, limits: plan.limits }, lastRuns: readLastRuns(), run: publicRun(current) } };
+          const run = current && current.profile === profile ? publicRun(current) : null;
+          return { ok: true, data: { workflows: workflows.list(), plan: { plan: plan.plan, limits: plan.limits }, lastRuns: readLastRuns(), run } };
         }
         case 'get':
           return { ok: true, data: { workflow: workflows.load(String(args.name)) } };
         case 'run':
         case 'continue': {
           if (current && ['running', 'awaiting_approval'].includes(current.status)) {
-            return { ok: false, error: { code: 'TAB_BUSY', message: `"${current.workflow}" is still running. Wait or cancel it first.` } };
+            const elsewhere = current.profile !== profile ? ' in another Chrome profile' : '';
+            return { ok: false, error: { code: 'TAB_BUSY', message: `"${current.workflow}" is still running${elsewhere}. Wait or cancel it first.` } };
           }
           const wf = workflows.load(String(args.name));
           const params = args.params && typeof args.params === 'object' ? args.params : {};
@@ -216,11 +222,12 @@ function createPanelRunner({ deliver, toExtension, log = () => {} }) {
           if (!Number.isInteger(startAt) || startAt < 0 || startAt >= wf.steps.length) {
             return { ok: false, error: { code: 'INVALID_ARGUMENT', message: 'There is no step to continue from.' } };
           }
-          runWorkflow(wf, params, startAt).catch((err) => log('panel_run_error', { message: err.message }));
+          runWorkflow(wf, params, startAt, profile).catch((err) => log('panel_run_error', { message: err.message }));
           return { ok: true, data: { runId: current.runId } };
         }
         case 'cancel':
-          current?.controller.abort();
+          // A side panel cancels only a run it started.
+          if (current && current.profile === profile) current.controller.abort();
           return { ok: true, data: {} };
         case 'save': {
           const { gate, wf } = service.saveWorkflow(`${PANEL_SESSION}-save`, args.definition ?? {}, args.overwrite === true);

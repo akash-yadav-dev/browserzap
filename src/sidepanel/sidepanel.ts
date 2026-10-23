@@ -15,6 +15,8 @@ const portInput = document.getElementById('port-input') as HTMLInputElement;
 const savePortBtn = document.getElementById('save-port-btn')!;
 const tokenInput = document.getElementById('token-input') as HTMLInputElement;
 const saveTokenBtn = document.getElementById('save-token-btn')!;
+const profileInput = document.getElementById('profile-input') as HTMLInputElement;
+const saveProfileBtn = document.getElementById('save-profile-btn')!;
 const pairingNotice = document.getElementById('pairing-notice')!;
 const conflictBanner = document.getElementById('conflict-banner')!;
 const reconnectBtn = document.getElementById('reconnect-btn')!;
@@ -82,6 +84,14 @@ saveTokenBtn.addEventListener('click', async () => {
   tokenInput.value = '';
   tokenInput.placeholder = token ? 'paired — paste a new token to replace' : 'paste token';
 });
+
+saveProfileBtn.addEventListener('click', async () => {
+  await sendToBackground('set_profile_label', { label: profileInput.value });
+});
+
+chrome.storage.local.get(['bz_profile_label']).then((s) => {
+  if (typeof s.bz_profile_label === 'string') profileInput.value = s.bz_profile_label;
+}).catch(() => {});
 
 reconnectBtn.addEventListener('click', async () => {
   const port = parseInt(portInput.value, 10);
@@ -169,7 +179,11 @@ function render(): void {
     statusMessage.textContent = count > 0
       ? `${count} agent session${count > 1 ? 's' : ''} active`
       : 'Bridge connected, waiting for an agent';
-    statusHint.textContent = '';
+    // With several Chrome profiles connected, say which one this is.
+    const profile = currentState.profile;
+    statusHint.textContent = profile && profile.connected > 1
+      ? `This profile: ${profile.label}. ${profile.connected} Chrome profiles are connected; agents choose one with browser_select_profile.`
+      : profile && profile.label && !/^Profile \d+$/.test(profile.label) ? `This profile: ${profile.label}` : '';
   } else if (currentState.conflictReason) {
     statusBadge.textContent = 'conflict';
     statusBadge.className = BADGE.off;

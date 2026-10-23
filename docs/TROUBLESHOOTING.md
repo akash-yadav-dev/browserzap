@@ -47,14 +47,15 @@ pairing token.
 
 ---
 
-## 4. "Conflict — another browser is already connected"
+## 4. Several Chrome profiles (work and personal accounts)
 
-- **Symptom:** the connection drops or refuses with a conflict.
-- **Cause:** only **one browser install** may attach at a time. Another browser install is already
-  attached to the bridge.
-- **Fix:** close the other browser install (the one already holding the attachment), then reconnect.
-  This is deliberate: the bridge **fails closed** with close code **`4002`** and does **not** silently
-  evict the existing attachment.
+- **Since protocol 4**, every Chrome profile with BrowserZap installed and paired can connect at the same time
+  (docs/MULTI_PROFILE.md). Name each one in its side panel (**Settings → Profile name**).
+- **`PROFILE_REQUIRED`** in a result means more than one profile is connected and the session has not chosen. Nothing
+  was done. The agent calls `browser_list_profiles` and `browser_select_profile`, or set `BROWSERZAP_PROFILE` in the
+  MCP client's config.
+- Older bridges (protocol 3 and earlier) accepted one profile and refused the next with close code `4002`. If you
+  still see that, an old bridge is running: `npm run bridge:restart`.
 
 ---
 
@@ -158,7 +159,7 @@ Then re-pair from scratch (§2).
 | Code | Meaning | First thing to check |
 |---|---|---|
 | `4001` | replaced | Another connection took over the role. |
-| `4002` | conflict — another browser install already attached | Close the other install (§4). |
+| `4002` | conflict, from bridges before protocol 4 (one profile at a time) | `npm run bridge:restart` (§4) |
 | `4003` | unauthorized / token rejected | Re-pair (§2, §3). |
 | `4004` | protocol / rate | Rate limit exceeded (50 msg/s per connection). |
 | `4005` | version mismatch | The extension, bridge and MCP server must be the same build (§16). |

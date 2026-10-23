@@ -49,6 +49,9 @@ let sessionName = `MCP-${SESSION_ID}`;
 /** Transparent, value-free record of every call this session makes (docs/SESSION_LOG.md). */
 const sessionLog = createSessionLog({ session: SESSION_ID, client: () => sessionName });
 
+// Optional: always act in this Chrome profile (its name or id; docs/MULTI_PROFILE.md).
+const PREFERRED_PROFILE = (process.env.BROWSERZAP_PROFILE || '').trim() || null;
+
 // Optional self-restriction: only act on these origins (comma-separated).
 // Enforced by the extension for every page action and after every navigation.
 const ALLOWED_ORIGINS = parseAllowedOrigins(process.env.BROWSERZAP_ALLOWED_ORIGINS);
@@ -133,6 +136,12 @@ function connectToBridge() {
     } catch {
       return;
     }
+    if (msg.type === 'bridge_reply' && bridgeReplies.has(msg.id)) {
+      const resolve = bridgeReplies.get(msg.id);
+      bridgeReplies.delete(msg.id);
+      resolve(msg);
+      return;
+    }
     if (msg.type === 'session_started') {
       sessionStarted = true;
       bridgeVersion = typeof msg.bridgeVersion === 'string' ? msg.bridgeVersion : null;
@@ -140,6 +149,11 @@ function connectToBridge() {
       lastCloseCode = null;
       log('session_registered');
       sessionWaiters.splice(0).forEach((wake) => wake());
+      if (PREFERRED_PROFILE) {
+        bridgeRequest('profile_select', { profile: PREFERRED_PROFILE })
+          .then((r) => log(r.ok ? 'profile_selected' : 'profile_select_failed', r.ok ? {} : { code: r.error?.code }))
+          .catch(() => {});
+      }
       return;
     }
     actions.deliver(msg);
@@ -194,6 +208,21 @@ function updateSessionName(name) {
   if (sessionStarted && ws?.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify({ type: 'session_update', session: SESSION_ID, name }));
   }
+}
+
+/** Requests answered by the bridge itself (Chrome profiles), matched by id. */
+const bridgeReplies = new Map();
+let bridgeSeq = 0;
+function bridgeRequest(type, payload = {}, timeoutMs = 3000) {
+  return ensureSession().then(() => new Promise((resolve, reject) => {
+    const id = `${SESSION_ID}-b${++bridgeSeq}`;
+    const timer = setTimeout(() => {
+      bridgeReplies.delete(id);
+      reject(Object.assign(new Error('The bridge did not answer. It may be an older version: run "npm run bridge:restart".'), { code: 'BRIDGE_DISCONNECTED' }));
+    }, timeoutMs);
+    bridgeReplies.set(id, (msg) => { clearTimeout(timer); resolve(msg); });
+    ws.send(JSON.stringify({ type, id, ...payload }));
+  }));
 }
 
 /** Actions this session sends to the extension; results are matched by id (bridge-server/executor.js). */
@@ -350,6 +379,8 @@ async function callToolWith(progress, requestId, toolName, args) {
   }
 
   if (toolName === 'browser_status') return finish(await statusTool(traceId, args));
+
+  if (toolName === 'browser_list_profiles' || toolName === 'browser_select_profile') return finish(await profileTool(traceId, toolName, args));
 
   if (LOCAL_TOOLS.has(toolName)) return finish(await workflowTool(requestId, traceId, toolName, args, progress));
   progress.heartbeat(() => toolName);
@@ -573,6 +604,33 @@ async function runTool(requestId, traceId, args, progress) {
   }
 }
 
+/** browser_list_profiles / browser_select_profile: answered by the bridge (docs/MULTI_PROFILE.md). */
+async function profileTool(traceId, toolName, args) {
+  let reply;
+  try {
+    reply = toolName === 'browser_list_profiles'
+      ? await bridgeRequest('profiles_list')
+      : await bridgeRequest('profile_select', { profile: args.profile });
+  } catch (err) {
+    return errorEnvelope(traceId, err.code || 'BRIDGE_DISCONNECTED', err.message, 'Run "npm run health".');
+  }
+  const profiles = reply.data?.profiles ?? [];
+  if (!reply.ok) {
+    return { ...errorEnvelope(traceId, reply.error?.code ?? 'INVALID_ARGUMENT', reply.error?.message ?? 'Could not choose that profile.',
+      'Call browser_list_profiles and use one of the names it returns.'), profiles };
+  }
+  const chosen = profiles.find((p) => p.selected);
+  const summary = toolName === 'browser_select_profile'
+    ? `This session now acts in the Chrome profile "${chosen?.label}".`
+    : profiles.length === 0
+      ? 'No Chrome profile is connected.'
+      : `${profiles.length} Chrome profile(s) connected: ${profiles.map((p) => `"${p.label}"${p.selected ? ' (this session)' : ''}`).join(', ')}.`;
+  const next = toolName === 'browser_list_profiles' && profiles.length > 1 && !chosen
+    ? 'Ask the user which account to use if it is not obvious, then call browser_select_profile.'
+    : null;
+  return { ...okEnvelope(traceId, summary, { profiles, selected: chosen?.id ?? null }), nextAction: next };
+}
+
 /** Plan details for browser_status. No licence id: status output may be pasted into bug reports. */
 function planEvidence() {
   const { plan, licenseStatus, features, limits, expiresAt, notice } = currentPlan();
@@ -590,6 +648,7 @@ async function statusTool(traceId, args) {
     plan: planEvidence(),
     sessionLog: process.env.BROWSERZAP_LOG === 'off' ? null : sessionLog.file(),
     screenshots: { folder: screenshots.screenshotDir(), keepDays: screenshots.keepDays() },
+    profiles: null,
   };
   if (!sessionStarted) {
     try {
@@ -599,6 +658,18 @@ async function statusTool(traceId, args) {
       return { ...errorEnvelope(traceId, 'BRIDGE_DISCONNECTED', describeBridgeProblem(),
         'Ask the user to run "npm run health" in the BrowserZap folder.'), evidence };
     }
+  }
+  try {
+    const reply = await bridgeRequest('profiles_list', {}, 1500);
+    evidence.profiles = reply.data?.profiles ?? null;
+  } catch { /* an older bridge: no profile list */ }
+  if (Array.isArray(evidence.profiles) && evidence.profiles.length > 1 && !evidence.profiles.some((p) => p.selected)) {
+    return {
+      ...errorEnvelope(traceId, 'PROFILE_REQUIRED',
+        `${evidence.profiles.length} Chrome profiles are connected (${evidence.profiles.map((p) => `"${p.label}"`).join(', ')}). Choose one first.`,
+        'Call browser_select_profile with the profile the user means.'),
+      evidence: { ...evidence, extension: 'connected' },
+    };
   }
   const call = startAction('status', { includeTab: args.includeTab === true }, STATUS_DEADLINE_MS);
   try {

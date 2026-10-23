@@ -44,9 +44,11 @@ const DEFAULT_PORT = 9334;
 const BIND_HOST = '127.0.0.1';
 
 // 2: the task-level tool contract (docs/TOOL_CONTRACT.md). 3: side-panel workflow
-// requests (panel_request / panel_response / panel_event, ADR-008). The
+// requests (panel_request / panel_response / panel_event, ADR-008). 4: several
+// Chrome profiles at once (profile_update, profiles_list, profile_select;
+// docs/MULTI_PROFILE.md). The
 // extension must speak the same version; a mismatch closes with 4005.
-const PROTOCOL_VERSION = 3;
+const PROTOCOL_VERSION = 4;
 
 // BROWSERZAP: SEC-05 — bounds. Agent frames are small (tool arguments). The
 // extension's frames carry screenshots, so it gets a larger cap — but only once
@@ -78,6 +80,8 @@ const VALID_MESSAGE_TYPES = new Set([
   'result', 'event',
   // Side panel → bridge workflow requests (Phase 9). Accepted from the extension only.
   'panel_request',
+  // Multi-profile (protocol 4): an extension renames its profile; an agent lists or chooses one.
+  'profile_update', 'profiles_list', 'profile_select',
 ]);
 
 // Agent-chosen session ids end up in extension UI and in action ids.
@@ -146,61 +150,123 @@ function createBridgeServer(options = {}) {
 
   // ─── State ─────────────────────────────────────────────────────────────────
 
-  /** @type {WebSocket | null} */
-  let extensionSocket = null;
-  let extensionInstanceId = null;
-  let extensionBrowser = null;
+  /**
+   * Connected browser profiles. Every Chrome profile has its own copy of the
+   * extension (its own instance id, tabs and logins), and each may connect
+   * once (multi-profile, docs/MULTI_PROFILE.md). The same install reconnecting
+   * replaces its own socket.
+   * @type {Map<string, { ws: WebSocket, browser: string, label: string, connectedAt: number }>}
+   */
+  const profiles = new Map();
+  /** @type {Map<WebSocket, string>} */
+  const socketToProfile = new Map();
+  let anonymousProfiles = 0;
 
-  /** @type {Map<string, { ws: WebSocket, name: string }>} */
+  /**
+   * Agent sessions. `profile` is the browser profile the session acts in: set
+   * by browser_select_profile, or automatically on the first action while
+   * exactly one profile is connected. It never changes by itself, so a session
+   * cannot drift into another account.
+   * @type {Map<string, { ws: WebSocket, name: string, profile: string | null, builtIn?: boolean }>}
+   */
   const agentSessions = new Map();
   /** @type {Map<WebSocket, string>} */
   const socketToSession = new Map();
 
+  const profileSocket = (id) => {
+    const p = id ? profiles.get(id) : undefined;
+    return p && p.ws.readyState === WebSocket.OPEN ? p.ws : null;
+  };
+  const profileList = (selected) => [...profiles.entries()].map(([id, p]) => ({
+    id, label: p.label, browser: p.browser, connectedAt: new Date(p.connectedAt).toISOString(), selected: id === selected,
+  }));
+
   // The side panel's workflow runner: a built-in session that drives the
-  // extension like an agent would, so every step gets the same checks.
+  // extension like an agent would, so every step gets the same checks. A run
+  // acts in the profile whose side panel started it.
   const panel = options.panel === false ? null : createPanelRunner({
-    deliver: (msg, socket) => {
-      if (!extensionSocket || extensionSocket.readyState !== WebSocket.OPEN) return false;
-      deliverAction(msg, socket);
+    deliver: (msg, socket, profile) => {
+      const ext = profileSocket(profile);
+      if (!ext) return false;
+      deliverTo(ext, msg, socket);
       return true;
     },
-    toExtension: (msg) => sendToExtension(msg),
+    toExtension: (msg, profile) => sendTo(profileSocket(profile), msg),
     log: (event, fields) => log(`panel ${event}${fields ? ` ${JSON.stringify(fields)}` : ''}`),
   });
-  if (panel) agentSessions.set(panel.session, { ws: panel.socket, name: panel.sessionName });
+  if (panel) agentSessions.set(panel.session, { ws: panel.socket, name: panel.sessionName, profile: null, builtIn: true });
   /** @type {Array<{ msg: object, agentWs: WebSocket, deadline: number }>} */
   const pendingForExtension = [];
   /**
-   * Actions delivered to the extension and not yet answered. If that extension
+   * Actions delivered to an extension and not yet answered. If that extension
    * connection drops, they can never be answered: fail them at once instead of
-   * leaving the agent to its own 45 s deadline.
+   * leaving the agent to its own deadline.
    * @type {Map<string, { agentWs: WebSocket, session: string, extension: WebSocket }>}
    */
   const inflight = new Map();
 
-  function failAction(agentWs, id, session, message) {
-    safeSend(agentWs, {
-      type: 'result',
-      id,
-      session,
-      success: false,
-      code: 'BRIDGE_DISCONNECTED',
-      error: message,
-    });
+  function failAction(agentWs, id, session, message, code = 'BRIDGE_DISCONNECTED', data) {
+    safeSend(agentWs, { type: 'result', id, session, success: false, code, error: message, ...(data ? { data } : {}) });
   }
 
-  function deliverAction(msg, agentWs) {
-    if (!extensionSocket || extensionSocket.readyState !== WebSocket.OPEN) return;
-    inflight.set(msg.id, { agentWs, session: msg.session, extension: extensionSocket });
-    extensionSocket.send(JSON.stringify(msg));
+  function deliverTo(ext, msg, agentWs) {
+    inflight.set(msg.id, { agentWs, session: msg.session, extension: ext });
+    ext.send(JSON.stringify(msg));
   }
 
-  function flushPendingToExtension() {
-    while (pendingForExtension.length) {
-      const { msg, agentWs } = pendingForExtension.shift();
+  /**
+   * Bind a session to a profile and tell that profile's extension about it
+   * (session_start), ending it in the profile it was bound to before.
+   */
+  function bindSession(sessionId, profileId) {
+    const session = agentSessions.get(sessionId);
+    if (!session || session.profile === profileId) return;
+    if (session.profile) sendTo(profileSocket(session.profile), { type: 'session_end', session: sessionId });
+    session.profile = profileId;
+    sendTo(profileSocket(profileId), { type: 'session_start', session: sessionId, name: session.name });
+    log(`Agent "${session.name}" acts in profile "${profiles.get(profileId)?.label}" (session: ${sessionId})`);
+  }
+
+  /**
+   * Where a session's next message goes: its profile's socket; null while it
+   * (or, for an unbound session, any profile) is not connected; 'ambiguous'
+   * when several profiles are connected and the session has not chosen.
+   */
+  function routeFor(sessionId) {
+    const session = agentSessions.get(sessionId);
+    if (!session) return null;
+    if (session.profile) return profileSocket(session.profile);
+    const open = [...profiles.keys()].filter((id) => profileSocket(id));
+    if (open.length === 0) return null;
+    if (open.length > 1) return 'ambiguous';
+    bindSession(sessionId, open[0]);
+    return profileSocket(open[0]);
+  }
+
+  function failAmbiguous(agentWs, msg) {
+    const names = [...profiles.values()].map((p) => `"${p.label}"`).join(', ');
+    failAction(agentWs, msg.id, msg.session,
+      `More than one Chrome profile is connected (${names}). BrowserZap will not guess which account to act in.`,
+      'PROFILE_REQUIRED',
+      { state: 'failed', nextAction: 'Call browser_list_profiles, then browser_select_profile with the one the user means.', profiles: profileList(null) });
+  }
+
+  function flushPending() {
+    for (let i = 0; i < pendingForExtension.length;) {
+      const { msg, agentWs } = pendingForExtension[i];
       // The agent may have gone while its request was queued.
-      if (agentWs.readyState !== WebSocket.OPEN) continue;
-      deliverAction(msg, agentWs);
+      if (agentWs.readyState !== WebSocket.OPEN) {
+        pendingForExtension.splice(i, 1);
+        continue;
+      }
+      const route = routeFor(msg.session);
+      if (route === null) {
+        i++;
+        continue;
+      }
+      pendingForExtension.splice(i, 1);
+      if (route === 'ambiguous') failAmbiguous(agentWs, msg);
+      else deliverTo(route, msg, agentWs);
     }
   }
 
@@ -220,6 +286,34 @@ function createBridgeServer(options = {}) {
 
   const reaper = setInterval(reapExpiredPending, 1000);
   if (typeof reaper.unref === 'function') reaper.unref();
+
+  /** Requests an agent makes of the bridge itself (profiles). Answered with { type: 'bridge_reply', id, ok, data | error }. */
+  function handleBridgeRequest(ws, sessionId, msg) {
+    const reply = (body) => safeSend(ws, { type: 'bridge_reply', id: msg.id, ...body });
+    const session = agentSessions.get(sessionId);
+    if (msg.type === 'profiles_list') {
+      reply({ ok: true, data: { profiles: profileList(session?.profile ?? null), selected: session?.profile ?? null } });
+      return;
+    }
+    // profile_select: by id or by label (exact, case-insensitive)
+    const wanted = typeof msg.profile === 'string' ? msg.profile.trim() : '';
+    const match = [...profiles.entries()].filter(([id, p]) => id === wanted || p.label.toLowerCase() === wanted.toLowerCase());
+    if (match.length !== 1) {
+      reply({
+        ok: false,
+        error: {
+          code: match.length ? 'TARGET_AMBIGUOUS' : 'INVALID_ARGUMENT',
+          message: match.length
+            ? `More than one profile is called "${wanted}". Use its id.`
+            : `No connected profile is called "${wanted}". Connected: ${[...profiles.values()].map((p) => `"${p.label}"`).join(', ') || 'none'}.`,
+        },
+        data: { profiles: profileList(session?.profile ?? null) },
+      });
+      return;
+    }
+    bindSession(sessionId, match[0][0]);
+    reply({ ok: true, data: { profiles: profileList(match[0][0]), selected: match[0][0] } });
+  }
 
   // ─── Connections ───────────────────────────────────────────────────────────
 
@@ -309,11 +403,21 @@ function createBridgeServer(options = {}) {
         return;
       }
 
-      // ── Route ──
-      if (ws === extensionSocket) {
+      // ── Route: from an extension ──
+      const fromProfile = socketToProfile.get(ws);
+      if (fromProfile) {
         if (msg.type === 'panel_request') {
           if (!panel || typeof msg.id !== 'string') return;
-          panel.handle(msg.op, msg.args).then((reply) => safeSend(ws, { type: 'panel_response', id: msg.id, ...reply }));
+          panel.handle(msg.op, msg.args, { profile: fromProfile }).then((reply) => safeSend(ws, { type: 'panel_response', id: msg.id, ...reply }));
+          return;
+        }
+        if (msg.type === 'profile_update') {
+          const label = sanitizeSessionName(msg.label);
+          const p = profiles.get(fromProfile);
+          if (p && label) {
+            p.label = label;
+            log(`Profile renamed to "${label}"`);
+          }
           return;
         }
         if (msg.type === 'result' && typeof msg.id === 'string') inflight.delete(msg.id);
@@ -327,10 +431,15 @@ function createBridgeServer(options = {}) {
         return;
       }
 
+      // ── Route: from an agent ──
       const sessionId = socketToSession.get(ws);
       if (!sessionId) return;
-      // Only the extension may talk to the panel runner.
-      if (msg.type === 'panel_request') return;
+      // Only an extension may talk to the panel runner or rename a profile.
+      if (msg.type === 'panel_request' || msg.type === 'profile_update') return;
+      if (msg.type === 'profiles_list' || msg.type === 'profile_select') {
+        if (typeof msg.id === 'string') handleBridgeRequest(ws, sessionId, msg);
+        return;
+      }
 
       if (msg.type === 'session_update') {
         const session = agentSessions.get(sessionId);
@@ -349,26 +458,32 @@ function createBridgeServer(options = {}) {
         msg.id = `${sessionId}-${msg.id}`.slice(0, 128);
       }
 
-      if (!extensionSocket || extensionSocket.readyState !== WebSocket.OPEN) {
-        if (msg.type === 'action') {
-          if (pendingForExtension.length >= MAX_PENDING_REQUESTS) {
-            failAction(ws, msg.id, sessionId,
-              'Too many requests are already queued waiting for the browser extension.');
-            return;
-          }
-          pendingForExtension.push({ msg, agentWs: ws, deadline: Date.now() + PENDING_TIMEOUT_MS });
-          return;
-        }
+      if (msg.type !== 'action') {
+        if (msg.type === 'cancel') inflight.delete(msg.id);
+        const session = agentSessions.get(sessionId);
+        sendTo(profileSocket(session?.profile), msg);
+        return;
       }
 
-      if (msg.type === 'cancel') inflight.delete(msg.id);
-      if (msg.type === 'action') deliverAction(msg, ws);
-      else sendToExtension(msg);
+      const route = routeFor(sessionId);
+      if (route === 'ambiguous') {
+        failAmbiguous(ws, msg);
+        return;
+      }
+      if (route === null) {
+        if (pendingForExtension.length >= MAX_PENDING_REQUESTS) {
+          failAction(ws, msg.id, sessionId, 'Too many requests are already queued waiting for the browser extension.');
+          return;
+        }
+        pendingForExtension.push({ msg, agentWs: ws, deadline: Date.now() + PENDING_TIMEOUT_MS });
+        return;
+      }
+      deliverTo(route, msg, ws);
     });
 
     ws.on('close', () => {
       clearTimeout(handshakeTimer);
-      // A replaced extension connection is no longer `extensionSocket`, but
+      // A replaced extension connection is no longer its profile's socket, but
       // whatever was sent to it is lost all the same.
       for (const [id, entry] of inflight) {
         if (entry.extension === ws) {
@@ -379,20 +494,23 @@ function createBridgeServer(options = {}) {
           inflight.delete(id);
         }
       }
-      if (ws === extensionSocket) {
-        log('Browser extension disconnected');
-        extensionSocket = null;
-        extensionInstanceId = null;
-        extensionBrowser = null;
-      } else {
-        const sessionId = socketToSession.get(ws);
-        if (sessionId) {
-          const session = agentSessions.get(sessionId);
-          log(`Agent "${session?.name}" disconnected (session: ${sessionId})`);
-          agentSessions.delete(sessionId);
-          socketToSession.delete(ws);
-          sendToExtension({ type: 'session_end', session: sessionId });
+      const profileId = socketToProfile.get(ws);
+      if (profileId) {
+        socketToProfile.delete(ws);
+        // Sessions stay bound to the profile: their actions wait for it to come back.
+        if (profiles.get(profileId)?.ws === ws) {
+          log(`Browser profile "${profiles.get(profileId).label}" disconnected`);
+          profiles.delete(profileId);
         }
+        return;
+      }
+      const sessionId = socketToSession.get(ws);
+      if (sessionId) {
+        const session = agentSessions.get(sessionId);
+        log(`Agent "${session?.name}" disconnected (session: ${sessionId})`);
+        agentSessions.delete(sessionId);
+        socketToSession.delete(ws);
+        sendTo(profileSocket(session?.profile), { type: 'session_end', session: sessionId });
       }
     });
 
@@ -400,44 +518,26 @@ function createBridgeServer(options = {}) {
   });
 
   function acceptExtension(ws, hello) {
-    const incomingId = typeof hello.instanceId === 'string' ? hello.instanceId : null;
-    const incomingBrowser = typeof hello.browser === 'string' ? hello.browser : 'unknown';
-
-    if (extensionSocket && extensionSocket.readyState === WebSocket.OPEN) {
-      const bothIdentified = Boolean(incomingId && extensionInstanceId);
-      const differentInstalls = bothIdentified && incomingId !== extensionInstanceId;
-
-      if (differentInstalls) {
-        // Two different installs want the slot. Fails closed — no silent eviction.
-        const detail =
-          `${extensionBrowser === 'chrome' ? 'Chrome' : extensionBrowser === 'firefox' ? 'Firefox' : 'Another browser'} ` +
-          `is already connected to this bridge. Only one browser can attach at a time.`;
-        log(`Rejecting extension connection — bridge held by ${extensionBrowser || 'unknown'}`);
-        safeSend(ws, { type: 'event', event: 'rejected', data: { reason: detail } });
-        ws.close(CLOSE_CONFLICT, `extension-already-attached-${extensionBrowser || 'unknown'}`);
-        return false;
-      }
-
-      log('Browser extension reconnected (replacing old connection)');
-      extensionSocket.close(CLOSE_REPLACED, 'Replaced by new extension connection');
+    const id = typeof hello.instanceId === 'string' && hello.instanceId ? hello.instanceId.slice(0, 64) : `anonymous-${++anonymousProfiles}`;
+    const browser = typeof hello.browser === 'string' ? hello.browser : 'unknown';
+    const existing = profiles.get(id);
+    if (existing && existing.ws !== ws && existing.ws.readyState === WebSocket.OPEN) {
+      log('Browser profile reconnected (replacing old connection)');
+      existing.ws.close(CLOSE_REPLACED, 'Replaced by new extension connection');
     }
+    const label = sanitizeSessionName(hello.label) ?? existing?.label ?? `Profile ${profiles.size + (existing ? 0 : 1)}`;
+    profiles.set(id, { ws, browser, label, connectedAt: Date.now() });
+    socketToProfile.set(ws, id);
+    log(`Browser profile "${label}" connected (${browser}, ${id.slice(0, 8)}); ${profiles.size} connected`);
 
-    extensionSocket = ws;
-    extensionInstanceId = incomingId;
-    extensionBrowser = incomingBrowser;
-    log(`Browser extension connected (${incomingBrowser}, ${incomingId ? incomingId.slice(0, 8) : 'no-id'})`);
+    safeSend(ws, { type: 'event', event: 'connected', data: { protocolVersion: PROTOCOL_VERSION, profile: { id, label }, profiles: profiles.size } });
 
-    safeSend(ws, {
-      type: 'event',
-      event: 'connected',
-      data: { protocolVersion: PROTOCOL_VERSION },
-    });
-
+    // The built-in panel session exists in every profile; agent sessions only in the one they act in.
     for (const [sessionId, session] of agentSessions) {
-      sendToExtension({ type: 'session_start', session: sessionId, name: session.name });
+      if (session.builtIn || session.profile === id) sendTo(ws, { type: 'session_start', session: sessionId, name: session.name });
     }
 
-    flushPendingToExtension();
+    flushPending();
     return true;
   }
 
@@ -448,18 +548,17 @@ function createBridgeServer(options = {}) {
     const sessionId = requested ?? crypto.randomUUID().slice(0, 8);
     const name = sanitizeSessionName(hello.name) ?? 'Agent';
 
-    agentSessions.set(sessionId, { ws, name });
+    agentSessions.set(sessionId, { ws, name, profile: null });
     socketToSession.set(ws, sessionId);
     log(`Agent "${name}" connected (session: ${sessionId})`);
 
-    sendToExtension({ type: 'session_start', session: sessionId, name });
-    safeSend(ws, { type: 'session_started', session: sessionId, name, bridgeVersion: BRIDGE_VERSION });
+    // With exactly one profile connected, the session acts there (as before multi-profile).
+    if (profiles.size === 1) bindSession(sessionId, [...profiles.keys()][0]);
+    safeSend(ws, { type: 'session_started', session: sessionId, name, bridgeVersion: BRIDGE_VERSION, profiles: profiles.size });
   }
 
-  function sendToExtension(msg) {
-    if (extensionSocket && extensionSocket.readyState === WebSocket.OPEN) {
-      extensionSocket.send(JSON.stringify(msg));
-    }
+  function sendTo(ext, msg) {
+    if (ext && ext.readyState === WebSocket.OPEN) ext.send(JSON.stringify(msg));
   }
 
   function safeSend(ws, obj) {

@@ -58,8 +58,8 @@ Status: **Fixed** (merged, with a test) · **Open** (agreed, not done yet) · **
 
 ## Pending — start here next time
 
-Reviewed 2026-10-23. **No open bug** is left from the audit: every finding in the *Bug* category is fixed and tested.
-What remains falls in four groups.
+Reviewed 2026-10-23, updated the same day: **all 33 findings are fixed.** What remains is verification in your own
+Chrome (C), known limits (D) and release work (E).
 
 ### A. Needs your decision
 
@@ -71,11 +71,12 @@ What remains falls in four groups.
 
 | ID | What is left | Next step |
 |---|---|---|
-| AU-30 | `src/engine/page-engine.ts` is still ~1,600 lines (targeting, snapshot, fill, recorder, change tracking) | Branch `refactor/page-engine-modules`: move recorder, change tracking and fill into modules; no behaviour change; the 80 E2E tests are the gate |
+| — | None. AU-30 finished on 2026-10-23 (PR #11: 13 engine modules, no behaviour change) | — |
 
 ### C. Not verified yet (needs you, ~30 min)
 
-Every test so far ran in Playwright's Chromium with a throwaway profile. The fixes of phases 2–4 have not been tried in
+Every test so far ran in Playwright's Chromium with a throwaway profile. The fixes of phases 2–4, unattended batches
+(AU-19) and several Chrome profiles (docs/MULTI_PROFILE.md, tested with simulated extensions) have not been tried in
 your everyday Chrome. The review checklist in the HTML report (*Review plan*) lists the steps; in short:
 
 1. `npm run build`, reload the extension in `chrome://extensions`, `npm run bridge:restart`.

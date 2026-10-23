@@ -204,28 +204,112 @@ test('a valid extension handshake is acknowledged', async (t) => {
   ws.close();
 });
 
-test('a second, different extension install is rejected instead of evicting the first', async (t) => {
+// ─── Several Chrome profiles (protocol 4, docs/MULTI_PROFILE.md) ───────────
+
+/** Connect a fake extension for one Chrome profile; collects every message it receives. */
+async function profileExtension(port, instanceId, label) {
+  const ws = connect(port);
+  await new Promise((resolve) => ws.on('open', resolve));
+  const received = [];
+  ws.on('message', (d) => received.push(JSON.parse(d.toString())));
+  ws.send(JSON.stringify({ type: 'hello', role: 'extension', token: TEST_SECRET, protocolVersion: PROTOCOL_VERSION, browser: 'chrome', instanceId, label }));
+  await waitFor(() => received.some((m) => m.event === 'connected'));
+  return { ws, received, actions: () => received.filter((m) => m.type === 'action') };
+}
+
+async function agentSocket(port, session) {
+  const ws = connect(port);
+  await new Promise((resolve) => ws.on('open', resolve));
+  const received = [];
+  ws.on('message', (d) => received.push(JSON.parse(d.toString())));
+  ws.send(JSON.stringify({ type: 'hello', role: 'agent', token: TEST_SECRET, protocolVersion: PROTOCOL_VERSION, session, name: session }));
+  await waitFor(() => received.some((m) => m.type === 'session_started'));
+  return { ws, received, send: (m) => ws.send(JSON.stringify(m)) };
+}
+
+async function waitFor(fn, ms = 3000) {
+  for (const end = Date.now() + ms; Date.now() < end;) {
+    if (fn()) return true;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  throw new Error('condition not met in time');
+}
+
+test('two Chrome profiles stay connected side by side; the connected event names each', async (t) => {
   const { server, port } = await startBridge();
   t.after(() => server.close());
+  const work = await profileExtension(port, 'instance-work', 'Work');
+  const home = await profileExtension(port, 'instance-home', 'Personal');
+  assert.equal(work.ws.readyState, WebSocket.OPEN, 'the first profile keeps its connection');
+  assert.equal(home.ws.readyState, WebSocket.OPEN, 'the second profile is accepted, not refused');
+  const ack = home.received.find((m) => m.event === 'connected');
+  assert.deepEqual(ack.data.profile, { id: 'instance-home', label: 'Personal' });
+  assert.equal(ack.data.profiles, 2);
+  work.ws.close();
+  home.ws.close();
+});
 
-  const first = connect(port);
-  await new Promise((resolve) => first.on('open', resolve));
-  first.send(JSON.stringify({
-    type: 'hello', role: 'extension', token: TEST_SECRET,
-    protocolVersion: PROTOCOL_VERSION, browser: 'chrome', instanceId: 'instance-1',
-  }));
-  await firstMessage(first);
+test('with two profiles an agent must choose: PROFILE_REQUIRED, then actions go only to the chosen one', async (t) => {
+  const { server, port } = await startBridge();
+  t.after(() => server.close());
+  const work = await profileExtension(port, 'instance-work', 'Work');
+  const home = await profileExtension(port, 'instance-home', 'Personal');
+  const agent = await agentSocket(port, 'agent-a');
 
-  const second = connect(port);
-  await new Promise((resolve) => second.on('open', resolve));
-  second.send(JSON.stringify({
-    type: 'hello', role: 'extension', token: TEST_SECRET,
-    protocolVersion: PROTOCOL_VERSION, browser: 'chrome', instanceId: 'instance-2',
-  }));
+  agent.send({ type: 'action', action: 'inspect', id: 'agent-a-1', params: {} });
+  await waitFor(() => agent.received.some((m) => m.type === 'result'));
+  const refused = agent.received.find((m) => m.type === 'result');
+  assert.equal(refused.code, 'PROFILE_REQUIRED');
+  assert.deepEqual(refused.data.profiles.map((p) => p.label), ['Work', 'Personal']);
+  assert.equal(work.actions().length + home.actions().length, 0, 'nothing reached either browser');
 
-  assert.equal(await closedWith(second), 4002, 'a conflicting install must be refused');
-  assert.equal(first.readyState, WebSocket.OPEN, 'the incumbent must keep its connection');
-  first.close();
+  agent.send({ type: 'profiles_list', id: 'q1' });
+  agent.send({ type: 'profile_select', id: 'q2', profile: 'personal' });
+  await waitFor(() => agent.received.some((m) => m.type === 'bridge_reply' && m.id === 'q2'));
+  assert.equal(agent.received.find((m) => m.id === 'q1').data.profiles.length, 2);
+  const chosen = agent.received.find((m) => m.id === 'q2');
+  assert.equal(chosen.ok, true);
+  assert.equal(chosen.data.selected, 'instance-home');
+  await waitFor(() => home.received.some((m) => m.type === 'session_start' && m.session === 'agent-a'));
+  assert.equal(work.received.some((m) => m.type === 'session_start' && m.session === 'agent-a'), false, 'the other profile never sees the session');
+
+  agent.send({ type: 'action', action: 'inspect', id: 'agent-a-2', params: {} });
+  await waitFor(() => home.actions().length === 1);
+  assert.equal(work.actions().length, 0);
+
+  agent.send({ type: 'profile_select', id: 'q3', profile: 'Nope' });
+  await waitFor(() => agent.received.some((m) => m.id === 'q3'));
+  assert.equal(agent.received.find((m) => m.id === 'q3').ok, false);
+  for (const ws of [work.ws, home.ws, agent.ws]) ws.close();
+});
+
+test('with one profile a session binds to it and stays there when a second profile connects', async (t) => {
+  const { server, port } = await startBridge();
+  t.after(() => server.close());
+  const work = await profileExtension(port, 'instance-work', 'Work');
+  const agent = await agentSocket(port, 'agent-b');
+  agent.send({ type: 'action', action: 'inspect', id: 'agent-b-1', params: {} });
+  await waitFor(() => work.actions().length === 1);
+
+  const home = await profileExtension(port, 'instance-home', 'Personal');
+  agent.send({ type: 'action', action: 'inspect', id: 'agent-b-2', params: {} });
+  await waitFor(() => work.actions().length === 2);
+  assert.equal(home.actions().length, 0, 'a session never drifts into another account');
+  for (const ws of [work.ws, home.ws, agent.ws]) ws.close();
+});
+
+test('a profile renames itself with profile_update; agents cannot', async (t) => {
+  const { server, port } = await startBridge();
+  t.after(() => server.close());
+  const work = await profileExtension(port, 'instance-work', 'Profile 1');
+  work.ws.send(JSON.stringify({ type: 'profile_update', label: 'Work laptop' }));
+  const agent = await agentSocket(port, 'agent-c');
+  agent.send({ type: 'profile_update', label: 'Hijacked' });
+  agent.send({ type: 'profiles_list', id: 'q' });
+  await waitFor(() => agent.received.some((m) => m.id === 'q'));
+  assert.deepEqual(agent.received.find((m) => m.id === 'q').data.profiles.map((p) => p.label), ['Work laptop']);
+  work.ws.close();
+  agent.ws.close();
 });
 
 test('the same extension install reconnecting replaces its own socket', async (t) => {
@@ -520,4 +604,21 @@ test('the authenticated extension gets a higher message rate than an agent (AU-1
   assert.equal(await agentClosed, 4004, 'an agent over its limit is closed');
   assert.equal(await extensionClosed, null, 'the extension stays connected');
   extension.close();
+});
+
+test('a side-panel workflow run acts in the profile whose side panel started it', async (t) => {
+  const workflows = require('../bridge-server/workflows.js');
+  workflows.save({ name: 'panel-profile', steps: [{ tool: 'browser_navigate', args: { url: 'http://127.0.0.1:8788/form.html' } }] }, { overwrite: true });
+  const { server, port } = await startBridge();
+  t.after(() => server.close());
+  const work = await profileExtension(port, 'instance-work', 'Work');
+  const home = await profileExtension(port, 'instance-home', 'Personal');
+  home.ws.send(JSON.stringify({ type: 'panel_request', id: 'p1', op: 'run', args: { name: 'panel-profile' } }));
+  await waitFor(() => home.actions().length === 1);
+  assert.equal(home.actions()[0].session, 'panel');
+  assert.equal(work.actions().length, 0, 'the other profile is not touched');
+  assert.ok(home.received.some((m) => m.type === 'panel_event'), 'progress goes to the side panel that started the run');
+  assert.equal(work.received.some((m) => m.type === 'panel_event'), false);
+  work.ws.close();
+  home.ws.close();
 });

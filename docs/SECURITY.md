@@ -77,7 +77,7 @@ it has been verified end-to-end (none has).
 | T-07 | **Unsafe workflow replay** — a stale or tampered workflow acts on the wrong element, site or field | Medium | High | Workflow files are **re-validated on every load** (schema, step tools, no refs, no approval ids, no literal sensitive values, args against each tool schema). Each step runs through the live tool path (approvals, sensitive fields, CAPTCHA/MFA, ambiguity), confined to the workflow's origins ∩ `BROWSERZAP_ALLOWED_ORIGINS`; recorded postconditions must hold; the run stops at the first unverified step (docs/ADR/ADR-005-workflow-persistence.md). | Mitigated (0.3.0; `workflows.test.mjs`, `workflows.e2e.mjs`) |
 | T-08 | **Supply-chain compromise via npm dependencies** | Low–Medium | High | Exactly **one** runtime dependency: `ws`, pinned `^8.22.0`, with a lockfile and an audit gate; a licence policy forbids copyleft/non-commercial licences. Upstream shipped `ws` `8.20.0`, inside a vulnerable range (GHSA-96hv-2xvq-fx4p DoS, CVSS 7.5; GHSA-58qx-3vcg-4xpx memory disclosure, CVSS 4.4); upstream's own build carried 11 advisories, almost all in its dev toolchain. | Mitigated in Phase 1 |
 | T-09 | **Extension permission over-reach** — `debugger` + `<all_urls>` are broad | Medium | High | **Partial only.** `debugger` is one of the strongest Chrome permissions, justified solely by keeping the user's existing session; `<all_urls>` applies the extension to every site. Both are **unchanged from upstream.** Narrowing to **optional host permissions** is an **open item, not a done deal.** | **Partial / open** |
-| T-10 | **A second browser install silently seizes control** | Low | Medium | Close code `4002` conflict — fails **closed**, with no silent eviction, when another browser install is already attached. | Mitigated by design |
+| T-10 | **A second browser install silently seizes control** | Low | Medium | Since protocol 4 several profiles may connect, each with the pairing token. None evicts another (the same install reconnecting replaces only its own socket). A session is bound to one profile and never moves by itself; with several connected and none chosen, actions fail with `PROFILE_REQUIRED` instead of guessing (docs/MULTI_PROFILE.md). Only an extension may rename its profile. | Mitigated by design |
 | T-11 | **Forged or shared Pro licence** | Medium | Low (revenue, not user safety) | Ed25519 signature over the payload, key ids for rotation, expiry plus 14-day grace, verified offline; invalid tokens are never stored. Local checks in MIT code can be removed by a determined user; that is accepted (ADR-006). | Accepted residual risk |
 | T-12 | **Licence-signing private key leaks** | Low | High (anyone can mint licences) | Key kept outside the repo (`~/.browserzap-licensing/`), never logged; rotation procedure in docs/PRO.md §4. | Procedural control |
 | T-13 | **Licensing or Pro code becomes a network path from the extension** | Low | High | Lint **INV-7** forbids `fetch`, XHR, `sendBeacon`, `EventSource`, extra WebSockets and any licence logic in `src/`; **INV-8** keeps `pro/` out of the core package. | Mitigated (lint) |
@@ -127,7 +127,7 @@ The bridge leg is the only network surface in the system, and it is hardened as 
 | Code | Meaning |
 |---|---|
 | `4001` | replaced |
-| `4002` | conflict — another browser install already attached; fails closed, no silent eviction |
+| `4002` | conflict: sent by bridges before protocol 4, which accepted one browser profile at a time |
 | `4003` | unauthorized / token rejected |
 | `4004` | protocol / rate |
 
@@ -188,7 +188,7 @@ best-effort basis.
 
 Built (tests: `tests/contract.test.mjs`, `tests/e2e/scenarios.e2e.mjs`):
 
-- **Task-level tool contract** with schema validation (own-property lookups only, D-22), one envelope and a 21-code taxonomy
+- **Task-level tool contract** with schema validation (own-property lookups only, D-22), one envelope and a 22-code taxonomy
   ([TOOL_CONTRACT.md](TOOL_CONTRACT.md)).
 - **Policy layer in the extension** (the component the user trusts; an MCP client cannot skip it):
   exact target matching with ambiguity refusal; side-panel approval for submit/send/pay/delete-class
