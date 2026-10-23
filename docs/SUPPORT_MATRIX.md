@@ -123,7 +123,7 @@ Verified 2026-10-19 by `npm run test:e2e` (Chromium 1243, headless) and `npm run
 | Handoff to human | `task_pause`, `task_resume` | **Verified** |
 | Tabs | `browser_new_tab`, `browser_list_tabs`, `browser_switch_tab` | **Verified** — session isolation |
 | MCP clients | Claude Code, Codex CLI | **Verified** · Claude Desktop, Cursor, VS Code: snippets only (`npm run config`) |
-| Workflow save / replay | — | **Not built** (Phase 5) |
+| Workflow save / replay | — | **Built** (Phase 5, 0.3.0) |
 | AI fallback planner | — | **Not built** (Phase 4) |
 
 ### 6.1 Full MCP tool surface
@@ -150,7 +150,7 @@ DOM tools were removed.
 | Pro: history/restore, bulk runs, run reports, unlimited workflows | **Tested** | Through the MCP server with a test licence key; bulk + reports also in Chromium |
 | Licence activation / status / removal (CLI) | **Tested** | By hand and in `tests/entitlements.test.mjs` |
 | Automatic licence refresh | **Not built** | ADR-006 *Later* |
-| Workflow management in the side panel | **Not built** | Agent tools and JSON files only |
+| Workflow management in the side panel | **Built** | Library, values form, run, approve in place, record by demonstration (ADR-008) |
 
 ---
 

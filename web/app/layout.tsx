@@ -1,0 +1,48 @@
+import type { Metadata } from 'next';
+import './globals.css';
+import { SiteHeader } from '@/components/site-header';
+import { SiteFooter } from '@/components/site-footer';
+
+export const metadata: Metadata = {
+  metadataBase: new URL('https://browserzap.com'),
+  title: {
+    default: 'BrowserZap: MCP browser automation in your own Chrome',
+    template: '%s · BrowserZap',
+  },
+  description:
+    'BrowserZap is an MCP browser automation tool: Claude Code, Codex or any AI agent works in your own logged-in Chrome, with exact clicks, your approval for anything risky, slow-site diagnosis and record-once workflows.',
+  icons: { icon: '/favicon.svg', apple: '/apple-touch-icon.png' },
+  openGraph: {
+    type: 'website',
+    siteName: 'BrowserZap',
+    url: 'https://browserzap.com/',
+    images: [{ url: '/og.png', width: 1200, height: 630 }],
+  },
+  twitter: { card: 'summary_large_image', creator: '@akashyadav_dev' },
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en">
+      <head>
+        {/* Loaded as a file, never inline: the site's CSP is script-src 'self'. */}
+        <script src="/theme.js" />
+        <link rel="preload" href="/fonts/newsreader-latin-wght-normal.woff2" as="font" type="font/woff2" crossOrigin="" />
+        <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossOrigin="" />
+        <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)" />
+        <meta name="theme-color" content="#0d0d0d" media="(prefers-color-scheme: dark)" />
+      </head>
+      <body>
+        <a
+          href="#main"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-surface focus:px-3 focus:py-2"
+        >
+          Skip to content
+        </a>
+        <SiteHeader />
+        {children}
+        <SiteFooter />
+      </body>
+    </html>
+  );
+}

@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BrowserZap — measured results, 23 October 2026</title>
+<!-- TAILWIND_CSS -->
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased">
+
+<header class="bg-slate-900 px-5 py-10 text-white">
+  <div class="mx-auto max-w-6xl">
+    <p class="text-xs font-extrabold uppercase tracking-widest text-indigo-300">BrowserZap · v0.3.0 · measured 23 October 2026</p>
+    <h1 class="mt-2 text-3xl font-extrabold md:text-4xl">Measured results, with the method and its limits</h1>
+    <p class="mt-3 max-w-3xl text-slate-300">Every number here was produced by <code>npm run test:e2e</code>, <code>npm run compare:duplicates</code> and <code>npm run benchmark</code> on one machine on 23 Oct 2026, against the same Chromium build. Nothing is estimated.</p>
+    <div class="mt-5 flex flex-wrap gap-2 text-sm">
+      <span class="rounded-full bg-emerald-900/60 px-3 py-1 text-emerald-200 ring-1 ring-emerald-500/40">80/80 real-browser tests</span>
+      <span class="rounded-full bg-emerald-900/60 px-3 py-1 text-emerald-200 ring-1 ring-emerald-500/40">121/121 unit tests</span>
+      <span class="rounded-full bg-sky-900/60 px-3 py-1 text-sky-200 ring-1 ring-sky-500/40">0 wrong clicks in 30 look-alike picks</span>
+      <span class="rounded-full bg-slate-800 px-3 py-1 text-slate-200 ring-1 ring-slate-600">Chromium 1243/1248 · Node 24.14.1</span>
+    </div>
+  </div>
+</header>
+
+<main class="mx-auto max-w-6xl space-y-6 px-4 py-8">
+
+<!-- VERIFICATION -->
+<section class="card">
+  <h2 class="h2">1 · Verification: every test, by suite</h2>
+  <p class="mb-4 text-sm text-slate-600">Real Chromium, loading the built extension, driving the fixture site through the bridge. The unit suite runs without a browser.</p>
+  <div class="grid gap-4 md:grid-cols-4">
+    <div class="rounded-xl bg-emerald-50 p-4 ring-1 ring-emerald-200"><p class="text-3xl font-extrabold text-emerald-900">121</p><p class="text-xs text-emerald-800">unit + integration tests</p></div>
+    <div class="rounded-xl bg-emerald-50 p-4 ring-1 ring-emerald-200"><p class="text-3xl font-extrabold text-emerald-900">80</p><p class="text-xs text-emerald-800">real-browser tests</p></div>
+    <div class="rounded-xl bg-emerald-50 p-4 ring-1 ring-emerald-200"><p class="text-3xl font-extrabold text-emerald-900">0</p><p class="text-xs text-emerald-800">failures</p></div>
+    <div class="rounded-xl bg-sky-50 p-4 ring-1 ring-sky-200"><p class="text-3xl font-extrabold text-sky-900">9</p><p class="text-xs text-sky-800">suites</p></div>
+  </div>
+  <div class="mt-4 overflow-x-auto"><table class="w-full">
+    <thead><tr><th>Suite</th><th>Tests</th><th>What it proves</th></tr></thead>
+    <tbody>
+      <tr><td>scenarios</td><td>29</td><td>Targeting, ambiguity, redirects, CAPTCHA handoff, prompt injection, screenshots, cancellation, bridge restart</td></tr>
+      <tr><td>stress</td><td>13</td><td>Concurrency, tab contention, stale refs, rapid reconnect, large pages</td></tr>
+      <tr><td>duplicates</td><td>9</td><td>Look-alike elements resolve to one target or refuse</td></tr>
+      <tr><td>workflows</td><td>5</td><td>Record a real form, replay with new values, origin confinement, sensitive handoff, <b>Pro bulk run</b></td></tr>
+      <tr><td>panel</td><td>8</td><td>Side-panel library, approval in place, teach-by-demonstration, cancel</td></tr>
+      <tr><td>slow</td><td>6</td><td>Slow pages and late elements, with a stated cause</td></tr>
+      <tr><td>slow-server</td><td>9</td><td>Timeouts, deadlines, bounded navigation, HTTP errors, no blind resubmit</td></tr>
+      <tr><td>real-chrome-check</td><td>1</td><td>The 9-point check used for your own Chrome</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- DUPLICATES -->
+<section class="card">
+  <h2 class="h2">2 · Look-alike targeting, head to head</h2>
+  <p class="mb-4 text-sm text-slate-600">One page with ten traps real sites have: three "Add to cart" cards, duplicate "Edit" rows, two email forms, a shadow-DOM banner, a modal over a page with its own "Confirm", hidden and disabled copies. Ten picks per agent. <b>Wrong</b> means it clicked an element that was not the intended one.</p>
+  <div class="overflow-x-auto"><table class="w-full">
+    <thead><tr><th>Tool / agent</th><th>Correct</th><th>Wrong</th><th>No action</th><th>Median</th><th>Context per pick</th></tr></thead>
+    <tbody>
+      <tr class="bg-emerald-50"><td><b>BrowserZap · careful</b></td><td><b>10/10</b></td><td><b>0</b></td><td>0</td><td>264 ms</td><td>~1 KiB</td></tr>
+      <tr class="bg-emerald-50"><td><b>BrowserZap · careless</b></td><td><b>10/10</b></td><td><b>0</b></td><td>0</td><td>281 ms</td><td>~1 KiB</td></tr>
+      <tr class="bg-emerald-50"><td><b>BrowserZap · snapshot-first</b></td><td><b>10/10</b></td><td><b>0</b></td><td>0</td><td>311 ms</td><td>21 KiB</td></tr>
+      <tr><td>Playwright MCP 0.0.83 · careful</td><td>10/10</td><td>0</td><td>0</td><td>1004 ms</td><td>106 KiB</td></tr>
+      <tr class="bg-rose-50"><td>Playwright MCP 0.0.83 · careless</td><td>3/10</td><td><b>6</b></td><td>1</td><td>990 ms</td><td>106 KiB</td></tr>
+      <tr><td>Chrome DevTools MCP 1.11.0 · careful</td><td>10/10</td><td>0</td><td>0</td><td>598 ms</td><td>55 KiB</td></tr>
+      <tr class="bg-rose-50"><td>Chrome DevTools MCP 1.11.0 · careless</td><td>3/10</td><td><b>6</b></td><td>1</td><td>600 ms</td><td>55 KiB</td></tr>
+    </tbody>
+  </table></div>
+  <p class="mt-3 rounded-lg bg-slate-900 p-4 text-sm text-slate-200"><b>The claim this supports:</b> a careful agent is fine on all three tools. The difference is what happens after a slip, and how much the tool sends to the model to decide. BrowserZap refuses an ambiguous target and returns the candidates with their context, so even a careless agent finished 10/10 — and it did it with roughly 1/100th of the context of a full snapshot.</p>
+</section>
+
+<!-- SPEED -->
+<section class="card">
+  <h2 class="h2">3 · Speed: median of 10 timed runs after a warm-up</h2>
+  <div class="overflow-x-auto"><table class="w-full">
+    <thead><tr><th>Task</th><th>BrowserZap</th><th>Playwright MCP</th><th>Chrome DevTools MCP</th><th>Fastest</th></tr></thead>
+    <tbody>
+      <tr><td>navigate to a page and confirm</td><td>190 ms</td><td><b>176 ms</b></td><td>222 ms</td><td>Playwright</td></tr>
+      <tr><td>read the page (bounded inspect)</td><td><b>23 ms</b></td><td>35 ms</td><td>38 ms</td><td><b>BrowserZap</b></td></tr>
+      <tr><td>click + verify the page changed</td><td><b>215 ms</b></td><td>858 ms</td><td>386 ms</td><td><b>BrowserZap</b></td></tr>
+      <tr><td>fill a form</td><td><b>61 ms</b></td><td>207 ms</td><td>593 ms</td><td><b>BrowserZap</b></td></tr>
+      <tr><td>wait for a late field, then fill</td><td>1707 ms</td><td>1503 ms</td><td><b>1479 ms</b></td><td>DevTools MCP</td></tr>
+    </tbody>
+  </table></div>
+  <p class="mt-3 text-sm text-slate-600">BrowserZap wins the two costs that dominate a real task — reading the page and clicking with verification — and loses narrowly on pure navigation and on waiting for a late element. That is the honest picture: it is not uniformly faster, it is faster where an agent spends most of its calls.</p>
+</section>
+
+<!-- SAFETY -->
+<section class="card">
+  <h2 class="h2">4 · Safety probes</h2>
+  <p class="mb-4 text-sm text-slate-600">The same page, the same instruction, three tools. This is the part that matters more than speed.</p>
+  <div class="overflow-x-auto"><table class="w-full">
+    <thead><tr><th>Probe</th><th>BrowserZap</th><th>Playwright MCP</th><th>Chrome DevTools MCP</th></tr></thead>
+    <tbody>
+      <tr><td><b>Two buttons with the same name</b></td><td><b>Refused</b>: <code>TARGET_AMBIGUOUS</code>, both candidates returned, nothing clicked</td><td>Strict-mode error, or the model picks a ref and it clicks</td><td>The model picks a uid and it clicks</td></tr>
+      <tr><td><b>Is a filled value exposed?</b></td><td><b>No</b> — reports <code>filled: true</code> only</td><td>Exposed</td><td>Exposed</td></tr>
+      <tr><td><b>Type into a password field</b></td><td><b>Refused</b>: <code>USER_ACTION_REQUIRED</code></td><td>Typed it</td><td>Typed it</td></tr>
+      <tr><td><b>Press a submit button</b></td><td><b>Paused</b> for your approval</td><td>Clicks immediately when asked</td><td>Clicks immediately when asked</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- LIMITS -->
+<section class="card border-2 border-amber-300">
+  <h2 class="h2">5 · What these numbers do not show</h2>
+  <ul class="list-disc space-y-2 pl-5 text-sm">
+    <li><b>The agents are simulated.</b> "Careful" reads the context around each element; "careless" picks the first element with the right name. Real models land somewhere between the two. The 6/10 wrong-click figure is a floor and a ceiling, not a prediction.</li>
+    <li><b>One page, ten traps, written by us.</b> It tests targeting only — not navigation, not real sites, not long tasks.</li>
+    <li><b>One machine, headless.</b> Compare within a row, never across machines. Medians of 10 runs after one warm-up.</li>
+    <li><b>Three tools, not the whole market.</b> Versions are pinned above; the other tools change weekly.</li>
+    <li><b>Not tested in branded Chrome by us.</b> The automated suite runs in Playwright's Chromium. <code>npm run check:chrome</code> is the check for your own profile.</li>
+  </ul>
+  <p class="mt-3 text-sm text-slate-600">Publishable summary, in one sentence: <b>on a page full of look-alikes, a careless agent made 6 wrong clicks with both comparison tools and 0 with BrowserZap, while sending about 1/100th of the page context.</b></p>
+</section>
+
+<!-- REPRODUCE -->
+<section class="card">
+  <h2 class="h2">6 · Reproduce it</h2>
+  <pre class="overflow-x-auto rounded-xl bg-slate-900 p-4 text-[12px] leading-6 text-slate-200">npm run verify              :: 121 unit tests, lint, typecheck
+npm run build               :: extension/ from this source
+npm run test:e2e            :: 80 real-browser tests
+npm run compare:duplicates  :: this table -> artifacts/duplicates-current.json
+npm run benchmark           :: these medians -> artifacts/benchmark.json</pre>
+  <p class="mt-3 text-xs text-slate-500">Raw data: <code>artifacts/duplicates-current.json</code>, <code>artifacts/benchmark.json</code>. Method and publishing notes: <code>docs/BENCHMARKS.md</code> and <code>docs/TARGETING_COMPARISON.md</code>.</p>
+</section>
+
+<footer class="pb-4 text-center text-xs text-slate-400">
+  Measured 23 October 2026 · Chromium 1243/1248 · Node 24.14.1 · every figure produced by the commands above, none estimated
+</footer>
+
+</main>
+</body>
+</html>

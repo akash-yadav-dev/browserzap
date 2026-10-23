@@ -1,0 +1,263 @@
+import type { Metadata } from 'next';
+
+export const metadata: Metadata = {
+  title: { absolute: 'BrowserZap: MCP browser automation in your own Chrome' },
+  description:
+    'BrowserZap is an MCP browser automation tool: Claude Code, Codex or any AI agent works in your own logged-in Chrome, with exact clicks, your approval for anything risky, slow-site diagnosis and record-once workflows.',
+  alternates: { canonical: 'https://browserzap.com/' },
+};
+
+export default function HomePage() {
+  return (
+    <main id="main">
+
+      {/* Hero */}
+      <section className="relative overflow-hidden">
+        <div className="dot-grid pointer-events-none absolute inset-x-0 top-0 h-[520px]" aria-hidden="true"></div>
+        <div className="wrap relative pt-20 pb-14 text-center sm:pt-28">
+          <p className="chip mx-auto"><span className="size-1.5 rounded-full bg-ok" aria-hidden="true"></span>Private beta · Chrome · any MCP agent</p>
+          <h1 className="display mx-auto mt-7 max-w-4xl text-[44px] leading-[1.04] sm:text-[68px]">Your AI agent, in the Chrome <span className="rounded-md bg-mark px-1">you already use</span></h1>
+          <p className="lede mx-auto mt-6 max-w-2xl">Claude Code, Codex or any MCP agent works in your own logged-in tab. It clicks exactly what it means, waits for your approval before anything that submits, sends or pays, and tells you plainly when a site is slow and why.</p>
+          <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
+            <a href="#early-access" className="btn-primary">Get early access <span aria-hidden="true">→</span></a>
+            <a href="#demo" className="btn-ghost">See it work</a>
+          </div>
+          <p className="mt-6 text-[13px] text-muted">Runs on your computer. No cloud browser, no copied cookies, no telemetry.</p>
+        </div>
+      </section>
+
+      {/* Product demo (CSS-only tabs) */}
+      <section id="demo" className="wrap pb-24 sm:pb-32" aria-labelledby="demo-title">
+        <h2 id="demo-title" className="sr-only">BrowserZap in action</h2>
+        <div className="demo">
+          <input type="radio" name="demo" id="d-inspect" className="sr-only" defaultChecked />
+          <input type="radio" name="demo" id="d-click" className="sr-only" />
+          <input type="radio" name="demo" id="d-approve" className="sr-only" />
+          <input type="radio" name="demo" id="d-slow" className="sr-only" />
+          <input type="radio" name="demo" id="d-replay" className="sr-only" />
+
+          <div className="demo-tabs mx-auto mb-6 flex w-fit max-w-full flex-wrap justify-center gap-1 rounded-2xl bg-soft p-1.5" role="presentation">
+            <label htmlFor="d-inspect">Inspect</label>
+            <label htmlFor="d-click">Click</label>
+            <label htmlFor="d-approve">Approve</label>
+            <label htmlFor="d-slow">Slow site</label>
+            <label htmlFor="d-replay">Replay</label>
+          </div>
+
+          <div className="ring-card overflow-hidden">
+            {/* window chrome */}
+            <div className="flex items-center gap-3 border-b border-line px-4 py-3">
+              <div className="flex gap-1.5" aria-hidden="true"><span className="size-2.5 rounded-full bg-line"></span><span className="size-2.5 rounded-full bg-line"></span><span className="size-2.5 rounded-full bg-line"></span></div>
+              <div className="mx-auto flex items-center gap-2 rounded-lg bg-soft px-3 py-1 font-mono text-[12px] text-muted"><span aria-hidden="true">🔒</span>shop.example/running/trail-shoes</div>
+              <span className="hidden rounded-md bg-brand-soft px-2 py-0.5 text-[11px] font-medium text-brand sm:inline">BrowserZap · Claude Code</span>
+            </div>
+
+            <div className="grid lg:grid-cols-[1fr_300px]">
+              {/* the page the agent works on */}
+              <div className="p-5 sm:p-7">
+                <p className="text-[13px] text-muted">Running › Trail shoes</p>
+                <p className="mt-1 text-[20px] font-semibold tracking-[-0.01em]">Trail shoes</p>
+                <div className="loading-row mt-3 items-center gap-2 rounded-lg bg-soft px-3 py-2 text-[13px] text-muted"><span className="size-2 animate-pulse rounded-full bg-warn"></span>Loading your orders…</div>
+                <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                  <div className="rounded-xl border border-line p-3">
+                    <div className="aspect-[4/3] rounded-lg bg-soft"></div>
+                    <p className="mt-3 text-[14px] font-medium">Trail Runner 1</p><p className="text-[13px] text-muted">$79.00</p>
+                    <span className="mt-3 block rounded-lg border border-line py-1.5 text-center text-[13px]">Add to cart</span>
+                  </div>
+                  <div className="rounded-xl border border-line p-3">
+                    <div className="aspect-[4/3] rounded-lg bg-soft"></div>
+                    <p className="mt-3 text-[14px] font-medium">Trail Runner 2</p><p className="text-[13px] text-muted">$89.00</p>
+                    <span className="target-2 mt-3 block rounded-lg border border-line py-1.5 text-center text-[13px] transition-shadow">Add to cart</span>
+                  </div>
+                  <div className="rounded-xl border border-line p-3">
+                    <div className="aspect-[4/3] rounded-lg bg-soft"></div>
+                    <p className="mt-3 text-[14px] font-medium">Trail Runner 3</p><p className="text-[13px] text-muted">$99.00</p>
+                    <span className="mt-3 block rounded-lg border border-line py-1.5 text-center text-[13px]">Add to cart</span>
+                  </div>
+                </div>
+                <div className="mt-4 flex items-center justify-between rounded-xl border border-line px-4 py-3 text-[14px]">
+                  <span><span className="text-muted">Cart</span> · <span data-panel="inspect slow">empty</span><span data-panel="click approve replay">Trail Runner 2 · $89.00</span></span>
+                  <span className="target-buy rounded-lg bg-primary px-3 py-1.5 text-[13px] text-primary-fg transition-shadow">Place order</span>
+                </div>
+              </div>
+
+              {/* BrowserZap side panel */}
+              <aside className="border-t border-line bg-soft p-5 lg:border-t-0 lg:border-l" aria-label="BrowserZap side panel (illustration)">
+                <p className="flex items-center gap-2 text-[13px] font-semibold"><span className="size-2 rounded-full bg-ok" aria-hidden="true"></span>BrowserZap · 1 agent</p>
+                <div data-panel="inspect click slow" className="mt-4 space-y-2 text-[13px]">
+                  <p className="eyebrow">Activity</p>
+                  <p className="rounded-lg bg-surface px-3 py-2 ringed">page_inspect · 14 controls</p>
+                  <p data-panel="click" className="rounded-lg bg-surface px-3 py-2 ringed">element_click · verified ✓</p>
+                  <p data-panel="slow" className="rounded-lg bg-surface px-3 py-2 ringed">element_click · waiting 28 s…</p>
+                </div>
+                <div data-panel="approve" className="mt-4">
+                  <div className="rounded-xl bg-surface p-4 ringed">
+                    <p className="text-[12px] font-semibold uppercase tracking-wide text-warn">Needs your approval</p>
+                    <p className="mt-2 text-[14px] font-medium">Click "Place order"</p>
+                    <p className="mt-1 text-[12px] text-muted">financial · shop.example · this button only</p>
+                    <div className="mt-3 grid grid-cols-2 gap-2 text-[13px]">
+                      <span className="rounded-lg bg-primary py-1.5 text-center text-primary-fg">Approve once</span>
+                      <span className="rounded-lg border border-line py-1.5 text-center">Deny</span>
+                    </div>
+                  </div>
+                </div>
+                <div data-panel="replay" className="mt-4 text-[13px]">
+                  <p className="eyebrow">Workflow · Reorder shoes</p>
+                  <ol className="mt-2 space-y-1.5">
+                    <li className="flex justify-between rounded-lg bg-surface px-3 py-2 ringed"><span>1 · Open the shop</span><span className="text-ok">✓</span></li>
+                    <li className="flex justify-between rounded-lg bg-surface px-3 py-2 ringed"><span>2 · Add {'{{model}}'}</span><span className="text-ok">✓</span></li>
+                    <li className="flex justify-between rounded-lg bg-surface px-3 py-2 ringed"><span>3 · Fill {'{{size}}'}</span><span className="text-ok">✓</span></li>
+                    <li className="flex justify-between rounded-lg bg-surface px-3 py-2 ringed"><span>4 · Place order</span><span className="text-warn">approve</span></li>
+                  </ol>
+                </div>
+              </aside>
+            </div>
+
+            {/* what the agent sees */}
+            <div className="border-t border-line bg-canvas px-5 py-4 font-mono text-[12.5px] leading-6 sm:px-7">
+              <p className="eyebrow mb-2 font-sans">Your agent</p>
+              <div data-panel="inspect"><span className="text-muted">→ page_inspect</span><br />3 × button "Add to cart", each named by its card: <span className="text-brand">within "Trail Runner 1"</span>, <span className="text-brand">"Trail Runner 2"</span>, <span className="text-brand">"Trail Runner 3"</span> · ~1 KiB</div>
+              <div data-panel="click"><span className="text-muted">{'→ element_click { name: "Add to cart", within: "Trail Runner 2" }'}</span><br /><span className="text-ok">ok</span> · Clicked button "Add to cart" in "Trail Runner 2"; the page changed. No guess: without <span className="text-brand">within</span> it would have answered TARGET_AMBIGUOUS with the three candidates.</div>
+              <div data-panel="approve"><span className="text-muted">{'→ element_click { name: "Place order" }'}</span><br /><span className="text-warn">needs_user</span> · USER_CONFIRMATION_REQUIRED: "Place order" is a financial action. Nothing was clicked. Ask the user to approve it in the side panel.</div>
+              <div data-panel="slow"><span className="text-muted">{'→ element_click { name: "Open order", timeoutMs: 60000 }'}</span><br /><span className="text-ok">ok</span> · waited 28 412 ms · <span className="text-brand">likelyCause: server_slow</span> (still waiting for shop.example/api/orders) · progress sent every 5 s</div>
+              <div data-panel="replay"><span className="text-muted">{'→ workflow_run { name: "reorder-shoes", paramSets: [ …10 people ] }'}</span><br />8 completed · 2 need attention: <span className="text-brand">#5</span> stopped at step 3 field_fill "Size" (TARGET_NOT_FOUND, likely not_on_page) → rerun with startAt: 2</div>
+            </div>
+          </div>
+          <p className="mt-4 text-center text-[13px] text-muted">An illustration of real BrowserZap results. Click the tabs.</p>
+        </div>
+      </section>
+
+      {/* Stats */}
+      <section className="wrap pb-24 sm:pb-32" aria-label="Measured results">
+        <div className="ring-card mx-auto grid max-w-4xl divide-line px-4 py-8 text-center sm:grid-cols-3 sm:divide-x">
+          <div className="py-4"><p className="font-serif text-[52px] leading-none tracking-[-0.04em]">0</p><p className="mt-3 text-[14px] text-muted">wrong clicks in 20 look-alike picks</p></div>
+          <div className="py-4"><p className="font-serif text-[52px] leading-none tracking-[-0.04em]">~1 KiB</p><p className="mt-3 text-[14px] text-muted">per decision, vs 55–106 KiB snapshots</p></div>
+          <div className="py-4"><p className="font-serif text-[52px] leading-none tracking-[-0.04em]">80/80</p><p className="mt-3 text-[14px] text-muted">real-browser tests passing</p></div>
+        </div>
+        <p className="mt-5 text-center text-[13px] text-muted">From our published comparison with simulated agents. <a href="/benchmarks">Method and limits</a></p>
+      </section>
+
+      {/* Features */}
+      <section className="wrap pb-24 sm:pb-32">
+        <h2 className="display mx-auto max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Everything an agent needs to work in your browser</h2>
+        <div className="mt-14 grid gap-4 lg:grid-cols-3">
+          <div className="bento lg:col-span-2">
+            <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Exact targeting, or nothing</h3>
+            <p className="mt-1.5 max-w-lg text-muted">Three "Add to cart" buttons? Each is named by its card, row or form. An ambiguous target is refused with the candidates, never guessed.</p>
+            <div className="ring-card mt-6 max-w-md p-4 font-mono text-[12.5px] leading-6"><span className="text-warn">TARGET_AMBIGUOUS</span> · 3 matches<br />1 · button "Add to cart" in "Trail Runner 1"<br />2 · button "Add to cart" in "Trail Runner 2"<br />3 · button "Add to cart" in "Trail Runner 3"</div>
+          </div>
+          <div className="bento">
+            <h3 className="text-[19px] font-semibold tracking-[-0.01em]">You approve what matters</h3>
+            <p className="mt-1.5 text-muted">Submit, send, delete and pay wait for you, once, for that button on that site.</p>
+            <div className="ring-card mt-6 p-4 text-[13px]"><p className="font-medium">Click "Send invoice"?</p><p className="mt-3 grid grid-cols-2 gap-2"><span className="rounded-lg bg-primary py-1.5 text-center text-primary-fg">Approve once</span><span className="rounded-lg border border-line py-1.5 text-center">Deny</span></p></div>
+          </div>
+          <div className="bento">
+            <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Honest on slow sites</h3>
+            <p className="mt-1.5 text-muted">Waits up to two minutes when you allow it, and says why it waited.</p>
+            <ul className="ring-card mt-6 space-y-1 p-4 font-mono text-[12px]"><li>server_slow · api/orders · 28 s</li><li>still_rendering · "Loading…"</li><li>server_error · HTTP 503 · retryable</li><li>not_on_page · nothing loading</li></ul>
+          </div>
+          <div className="bento">
+            <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Record once, replay many</h3>
+            <p className="mt-1.5 text-muted">Do a task once yourself, or let your agent. Replay it from the side panel with new values, even with no agent connected.</p>
+            <div className="ring-card mt-6 p-4 text-[13px]"><p className="eyebrow">Recording · 4 steps</p><p className="mt-2">Open · Search · Fill {'{{email}}'} · Save</p></div>
+          </div>
+          <div className="bento">
+            <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Batches that don't stop <span className="eyebrow ml-1">Pro</span></h3>
+            <p className="mt-1.5 text-muted">Fifty people or rows in one run. A failure is reported with its step and cause, and the rest carry on.</p>
+            <div className="ring-card mt-6 p-4 font-mono text-[12px] leading-6">✓ #1 · ✓ #2 · ✓ #3 · ✓ #4<br /><span className="text-warn">✗ #5</span> step 3 "Email" · not_on_page</div>
+          </div>
+          <div className="bento lg:col-span-2">
+            <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Work and personal profiles</h3>
+            <p className="mt-1.5 max-w-lg text-muted">Connect every Chrome profile you use. An agent picks the account it acts in, and BrowserZap refuses to guess when more than one is connected.</p>
+            <div className="mt-6 flex flex-wrap gap-2"><span className="chip"><span className="size-1.5 rounded-full bg-ok"></span>Work · this session</span><span className="chip"><span className="size-1.5 rounded-full bg-line"></span>Personal</span><span className="chip font-mono text-[12px]">PROFILE_REQUIRED until chosen</span></div>
+          </div>
+          <div className="bento">
+            <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Hands CAPTCHAs to you</h3>
+            <p className="mt-1.5 text-muted">Never types passwords, card numbers or one-time codes. It pauses, you finish, it carries on.</p>
+          </div>
+        </div>
+      </section>
+
+      {/* Agents */}
+      <section className="border-y border-line bg-surface">
+        <div className="wrap grid gap-12 py-24 sm:py-28 lg:grid-cols-2 lg:items-center">
+          <div>
+            <h2 className="display text-[38px] leading-[1.08] sm:text-[48px]">Works with the agent you already use</h2>
+            <p className="lede mt-5 max-w-lg">BrowserZap speaks the Model Context Protocol. One line of configuration gives your agent 26 task-level tools: no screenshots to parse, no selectors to guess.</p>
+            <div className="mt-7 flex flex-wrap gap-2 text-[13px]"><span className="chip">Claude Code · tested</span><span className="chip">Codex CLI · tested</span><span className="chip">Cursor</span><span className="chip">Claude Desktop</span><span className="chip">Windsurf</span><span className="chip">Gemini CLI</span><span className="chip">Cline</span></div>
+          </div>
+          <ol className="space-y-3 text-[14px]">
+            <li className="ring-card flex items-baseline gap-4 p-4"><span className="font-mono text-muted">1</span><span>Look at the page <code className="ml-1 rounded bg-soft px-1.5 py-0.5 text-[12.5px]">page_inspect</code></span></li>
+            <li className="ring-card flex items-baseline gap-4 p-4"><span className="font-mono text-muted">2</span><span>Act exactly <code className="ml-1 rounded bg-soft px-1.5 py-0.5 text-[12.5px]">element_click</code> <code className="rounded bg-soft px-1.5 py-0.5 text-[12.5px]">field_fill</code></span></li>
+            <li className="ring-card flex items-baseline gap-4 p-4"><span className="font-mono text-muted">3</span><span>Wait for what matters <code className="ml-1 rounded bg-soft px-1.5 py-0.5 text-[12.5px]">wait_for_state</code></span></li>
+            <li className="ring-card flex items-baseline gap-4 p-4"><span className="font-mono text-muted">4</span><span>Save it for next time <code className="ml-1 rounded bg-soft px-1.5 py-0.5 text-[12.5px]">workflow_record</code></span></li>
+            <li className="ring-card flex items-baseline gap-4 p-4"><span className="font-mono text-muted">5</span><span>Run it for everyone <code className="ml-1 rounded bg-soft px-1.5 py-0.5 text-[12.5px]">workflow_run</code></span></li>
+          </ol>
+        </div>
+      </section>
+
+      {/* Local-first */}
+      <section className="wrap py-24 sm:py-32">
+        <h2 className="display mx-auto max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Local-first, on purpose</h2>
+        <p className="lede mx-auto mt-5 max-w-xl text-center">There is no BrowserZap server. Nothing you do passes through us, because there's nothing to pass through.</p>
+        <dl className="mx-auto mt-14 grid max-w-4xl gap-x-10 gap-y-8 sm:grid-cols-2">
+          <div><dt className="font-semibold">Loopback only</dt><dd className="mt-1 text-muted">The bridge listens on 127.0.0.1 and needs a pairing token. It refuses to start otherwise.</dd></div>
+          <div><dt className="font-semibold">No code execution tool</dt><dd className="mt-1 text-muted">Agents get task-level tools. There is no "run this JavaScript", ever.</dd></div>
+          <div><dt className="font-semibold">Nothing you type is logged</dt><dd className="mt-1 text-muted">Logs and reports record what was clicked and why it failed, never values.</dd></div>
+          <div><dt className="font-semibold">Screenshots stay home</dt><dd className="mt-1 text-muted">Kept on your computer for 7 days, then deleted. Never uploaded by BrowserZap.</dd></div>
+        </dl>
+        <p className="mt-10 text-center text-[14px]"><a href="/security">Security</a> <span className="text-muted">·</span> <a href="/privacy">Privacy</a></p>
+      </section>
+
+      {/* Pricing */}
+      <section id="pricing" className="border-y border-line bg-surface">
+        <div className="wrap py-24 sm:py-28">
+          <h2 className="display mx-auto max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Start free. Go Pro for the repeat work.</h2>
+          <div className="mx-auto mt-14 grid max-w-4xl gap-4 md:grid-cols-2">
+            <div className="rounded-3xl border border-line p-8">
+              <p className="text-[15px] font-semibold">Free</p>
+              <p className="mt-2 font-serif text-[44px] leading-none tracking-[-0.03em]">$0</p>
+              <p className="mt-2 text-[14px] text-muted">The core features, no card needed</p>
+              <ul className="mt-6 space-y-2.5 text-[14px]"><li>✓ All 26 agent tools</li><li>✓ Approvals, exact targeting, slow-site diagnosis</li><li>✓ Record and replay up to 10 workflows</li><li>✓ Several Chrome profiles</li></ul>
+            </div>
+            <div className="ring-card rounded-3xl p-8">
+              <p className="text-[15px] font-semibold">Pro <span className="eyebrow ml-1">pilot</span></p>
+              <p className="mt-2 font-serif text-[44px] leading-none tracking-[-0.03em]">Early access</p>
+              <p className="mt-2 text-[14px] text-muted">Pricing set with the first users</p>
+              <ul className="mt-6 space-y-2.5 text-[14px]"><li>✓ Unattended batches with reports</li><li>✓ Unlimited workflows and version history</li><li>✓ Run reports you can review later</li><li>✓ Licence checked offline</li></ul>
+              <a href="#early-access" className="btn-primary mt-7 w-full">Join the pilot</a>
+            </div>
+          </div>
+          <p className="mx-auto mt-6 max-w-xl text-center text-[13px] text-muted">Plans, limits and prices may change as BrowserZap grows; changes are announced here before they take effect. BrowserZap is proprietary software.</p>
+        </div>
+      </section>
+
+      {/* FAQ */}
+      <section className="wrap py-24 sm:py-32">
+        <div className="grid gap-10 lg:grid-cols-[1fr_2fr]">
+          <h2 className="display text-[38px] leading-[1.08] sm:text-[48px]">Questions</h2>
+          <div className="divide-y divide-line border-y border-line">
+            <details className="group py-5"><summary className="flex cursor-pointer list-none items-center justify-between font-medium">Which agents work with it?<span className="text-muted group-open:rotate-45 transition-transform" aria-hidden="true">+</span></summary><p className="mt-3 text-muted">Any client that speaks MCP over stdio. Claude Code and the Codex CLI are tested end to end; configuration snippets are included for Cursor, Claude Desktop, Windsurf, Gemini CLI, Cline and others.</p></details>
+            <details className="group py-5"><summary className="flex cursor-pointer list-none items-center justify-between font-medium">How is this different from the browser control in my AI app?<span className="text-muted group-open:rotate-45 transition-transform" aria-hidden="true">+</span></summary><p className="mt-3 text-muted">That works inside one vendor's app. BrowserZap works with whichever agent you choose, and adds what repeated work needs: exact targeting, approvals, workflows you replay from the side panel, and batch reports.</p></details>
+            <details className="group py-5"><summary className="flex cursor-pointer list-none items-center justify-between font-medium">Can it log in or solve CAPTCHAs for me?<span className="text-muted group-open:rotate-45 transition-transform" aria-hidden="true">+</span></summary><p className="mt-3 text-muted">No. It hands those steps to you, then carries on. It never types passwords, card numbers or one-time codes.</p></details>
+            <details className="group py-5"><summary className="flex cursor-pointer list-none items-center justify-between font-medium">Does my data go to BrowserZap?<span className="text-muted group-open:rotate-45 transition-transform" aria-hidden="true">+</span></summary><p className="mt-3 text-muted">No. Everything runs on your computer. What your agent reads goes to the agent you chose, under its own terms. <a href="/privacy">How data flows</a></p></details>
+            <details className="group py-5"><summary className="flex cursor-pointer list-none items-center justify-between font-medium">What platforms does it run on?<span className="text-muted group-open:rotate-45 transition-transform" aria-hidden="true">+</span></summary><p className="mt-3 text-muted">Google Chrome with Node.js 20 or newer. It is tested on Windows; macOS and Linux builds are on the way.</p></details>
+          </div>
+        </div>
+      </section>
+
+      {/* Closing CTA */}
+      <section id="early-access" className="wrap pb-28 sm:pb-36">
+        <div className="rounded-[32px] bg-soft px-6 py-16 text-center sm:py-20">
+          <h2 className="display mx-auto max-w-2xl text-[40px] leading-[1.06] sm:text-[56px]">Show it once. Let it run.</h2>
+          <p className="lede mx-auto mt-5 max-w-xl">BrowserZap is in a private beta. Tell us which agent you use and what you would automate, and we'll send you a build.</p>
+          <div className="mt-8 flex flex-wrap justify-center gap-3">
+            <a className="btn-primary" href="mailto:hello@browserzap.com?subject=BrowserZap%20early%20access">Email hello@browserzap.com</a>
+            <a className="btn-ghost" href="/docs">Read the docs</a>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  );
+}

@@ -171,9 +171,16 @@ if (JSON.stringify(actual) !== JSON.stringify([...expectedPermissions].sort())) 
 // the loopback bridge; licensing and everything Pro live in the Node process
 // (docs/ADR/ADR-006-free-pro-boundary.md), so page content can never share a
 // code path with an outbound call.
+//
+// Amended 2026-10-23 (ADR-009): the side panel may DISPLAY plan state and hand a
+// licence token to the local bridge over the existing panel_request channel.
+// It verifies nothing, stores nothing and reaches no network — the token goes
+// straight to the bridge, which is the only component that reads it.
+const LICENCE_UI_DIR = 'src/sidepanel/';
 for (const file of listFiles(path.join(root, 'src'), '.ts')) {
   const content = stripComments(read(file));
   const isBridgeClient = rel(file) === 'src/bridge/websocket-bridge.ts';
+  const isLicenceUi = rel(file).startsWith(LICENCE_UI_DIR);
   for (const [pattern, what] of [
     [/\bfetch\s*\(/, 'fetch()'],
     [/\bXMLHttpRequest\b/, 'XMLHttpRequest'],
@@ -183,8 +190,9 @@ for (const file of listFiles(path.join(root, 'src'), '.ts')) {
     [/\blicen[cs]e\b/i, 'licence logic'],
   ]) {
     if (isBridgeClient && what === 'a WebSocket') continue;
+    if (isLicenceUi && what === 'licence logic') continue;
     if (pattern.test(content)) {
-      problems.push(`INV-7 ${rel(file)}: uses ${what}. The extension must not reach the network or handle licensing (ADR-006).`);
+      problems.push(`INV-7 ${rel(file)}: uses ${what}. The extension must not reach the network or handle licensing (ADR-006, ADR-009).`);
     }
   }
 }

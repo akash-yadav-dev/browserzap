@@ -36,6 +36,8 @@ export interface BridgeCallbacks {
   /** Panel replies and run progress (protocol 3). */
   onPanel?: (message: PanelResponseMessage | PanelEventMessage) => void;
   onStatusChange: (status: ConnectionStatus, reason?: string) => void;
+  /** The bridge paired this profile and handed over the install token. Persist it. */
+  onPaired?: (token: string) => void;
 }
 
 export interface BridgeIdentity {
@@ -229,6 +231,9 @@ export class WebSocketBridge {
       type: 'hello',
       role: 'extension',
       token: this.identity.token,
+      // No token stored yet: ask the bridge to pair this profile. It only
+      // agrees on a fresh install, or while a `--pair` window is open.
+      pair: this.identity.token ? undefined : true,
       protocolVersion: PROTOCOL_VERSION,
       browser: this.identity.browser,
       instanceId: this.identity.instanceId,
@@ -264,6 +269,13 @@ export class WebSocketBridge {
     this.ws.onmessage = (event) => {
       try {
         const parsed = JSON.parse(event.data as string);
+        // The bridge paired this profile and handed over the install token, so
+        // the user never generates or pastes one.
+        if (parsed?.type === 'event' && parsed?.event === 'paired' && typeof parsed.data?.token === 'string') {
+          this.identity = { ...this.identity, token: parsed.data.token };
+          this.callbacks.onPaired?.(parsed.data.token);
+          return;
+        }
         // Bridge accepted our handshake.
         if (parsed?.type === 'event' && parsed?.event === 'connected') {
           const p = parsed.data?.profile;
@@ -322,7 +334,9 @@ export class WebSocketBridge {
           this.pollTimer = null;
         }
         this.pendingRejectionReason = null;
-        this.setStatus('unauthorized', 'Not paired with the BrowserZap bridge.');
+        this.setStatus('unauthorized', this.identity.token
+          ? 'The bridge rejected the stored pairing token. Clear it and reload the extension to pair again.'
+          : 'Pairing is closed on this install. Run "npm run bridge -- --pair", then reload the extension.');
         return;
       }
       if (event.code === CLOSE_CODE_CONFLICT) {
