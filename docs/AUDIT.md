@@ -53,16 +53,54 @@ Status: **Fixed** (merged, with a test) · **Open** (agreed, not done yet) · **
 | AU-29 | Info | Hygiene | `obc_*` storage keys, stale protocol comment, pass-through `probe()` | **Fixed** | Phase 4: `bz_sessions` / `bz_instance_id` with one-time migration from `obc_*` (install id kept); pass-through `probe` op removed; protocol comment fixed (phase 1) |
 | AU-30 | Medium | Hygiene | Files too large (page-engine 1,535, browser-actions 1,124, service-worker 959 lines) | **Partly fixed** | Phase 1: browser-actions split (533 lines). Phase 4: approvals moved to `src/background/approvals.ts` (service-worker 959 → 856). Open: page-engine.ts (≈1,600 lines) — see Pending |
 | AU-31 | High | Tests | No test covers a slow *server* | **Fixed** | Phase 2: fixture routes `/__slow`, `/__hang`, `/__status`; `busy.html`; `tests/e2e/slow-server.e2e.mjs` (6 tests, all failed before the fix) |
+| AU-33 | Low | Docs | Stale statements after the fixes: MCP_COMPATIBILITY said waits ≤ 20 s and a 60 s client timeout is enough; STATUS and SUPPORT_MATRIX said protocol 2; WORKFLOWS said there is no side-panel UI; README/TESTING had old test counts | **Fixed** | Found in the 2026-10-23 review; corrected on `docs/audit-pending-review` |
 | AU-32 | Medium | Slow servers | A click without `expect` uses one `timeoutMs` twice: to wait for its target, then to watch for any change. A slow target plus a click with no visible effect waits both (the 50 s API e2e took 120 s) | **Fixed** | Phase 3: a click’s `timeoutMs` is its whole budget (`watchBudget`); the 50 s API e2e went from 120 s to 70 s |
 
 ## Pending — start here next time
 
-| ID | What is left | Why it is not done | Suggested next step |
-|---|---|---|---|
-| AU-19 | **Decision needed.** The standard session log keeps element names and `within` (they can be page text, e.g. a row named after a customer) | Useful for debugging, but it is page text in a log that is otherwise value-free | Choose: keep as is (document it), or log role + a short hash outside `BROWSERZAP_LOG=verbose` |
-| AU-30 | `src/engine/page-engine.ts` is still ~1,600 lines (targeting, snapshot, fill, recorder, change tracking in one file) | It is injected into pages as one bundle and its parts share state; splitting needs care and the full E2E run | A `refactor/page-engine-modules` branch: move recorder, change tracking (`changesSince`, `busyState`) and fill into modules; no behaviour change; 80 E2E as the gate |
-| — | Real-Chrome check of phases 2–4 | All tests run in the test browser; the slow-server behaviour has not been tried in your everyday Chrome | `npm run build`, reload the extension, `npm run bridge:restart`, `npm run check:chrome`; then try a slow real site |
-| — | Known limits, by design | A ticker's first change cannot be told from an effect until the page has been watched ~1.5 s (AU-10). Network diagnosis needs the debugger attached (every navigation attaches it) (AU-12). Long waits are never cut short on idle-looking pages (ADR-007) | Nothing to do unless they cause trouble in real use |
+Reviewed 2026-10-23. **No open bug** is left from the audit: every finding in the *Bug* category is fixed and tested.
+What remains falls in four groups.
+
+### A. Needs your decision
+
+| ID | Question | Options |
+|---|---|---|
+| AU-19 | The standard session log keeps element names and `within` (they can be page text, e.g. a row named after a customer) | **Keep** (most useful for debugging; document it in PRIVACY.md) · or **log role + a short hash** outside `BROWSERZAP_LOG=verbose` |
+
+### B. Not finished
+
+| ID | What is left | Next step |
+|---|---|---|
+| AU-30 | `src/engine/page-engine.ts` is still ~1,600 lines (targeting, snapshot, fill, recorder, change tracking) | Branch `refactor/page-engine-modules`: move recorder, change tracking and fill into modules; no behaviour change; the 80 E2E tests are the gate |
+
+### C. Not verified yet (needs you, ~30 min)
+
+Every test so far ran in Playwright's Chromium with a throwaway profile. The fixes of phases 2–4 have not been tried in
+your everyday Chrome. The review checklist in the HTML report (*Review plan*) lists the steps; in short:
+
+1. `npm run build`, reload the extension in `chrome://extensions`, `npm run bridge:restart`.
+2. `npm run check:chrome` (9 checks, one approval by you).
+3. A real slow site, a site with a live ticker or carousel, and an error page; read `likelyCause` and `npm run logs`.
+4. A screenshot, then `node bridge-server/index.js --screenshots`.
+5. Start an older bridge, then an MCP client: it must be replaced (`bridge_replaced` in the MCP log).
+
+### D. Known limits and risks (by design or accepted; act only if real use shows a problem)
+
+| Limit | Where it is documented |
+|---|---|
+| A ticker's first change cannot be told from a click's effect until the page has been watched ~1.5 s | ADR-007, TOOL_CONTRACT §4a (AU-10) |
+| Network-based diagnosis (`server_slow`) needs the debugger attached; every navigation attaches it, otherwise `unknown` | TOOL_CONTRACT §4a (AU-12) |
+| Long waits are never cut short on idle-looking pages (a timer-driven page looks idle) | ADR-007 |
+| A click in a background tab is an in-page (untrusted) click; sites that check `isTrusted` need the tab in front | STATUS §4, TROUBLESHOOTING §17 |
+| Cross-origin iframes are not inspected | STATUS §4 |
+| Risk classification (what needs approval) is word-based | STATUS §4 |
+| An agent's recording lives in memory until saved | WORKFLOWS §7 |
+| `debugger` + `<all_urls>` permissions: Web Store review risk (T-09) | SECURITY.md, STATUS §3 |
+
+### E. Release work (not bugs; from STATUS §3)
+
+Back up the licence signing key · move `pro/` to a private repository · install / upgrade / uninstall tests ·
+Web Store permission justification (T-09) · payments · pilot users.
 
 ## Found later
 

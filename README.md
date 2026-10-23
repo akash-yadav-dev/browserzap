@@ -154,8 +154,8 @@ keys and payments: [`docs/PRO.md`](docs/PRO.md). Decision record: [ADR-006](docs
 |---|---|
 | `npm run build` | webpack → sync `extension/` in place (Chrome never sees it missing) |
 | `npm run verify` | lint + typecheck + tests (run this before every commit) |
-| `npm test` | 84 tests: bridge auth/bounds, secret, MCP stdio, tool contract, licences, workflows, the free/Pro gate, session log |
-| `npm run test:e2e` | 71 tests in real Chromium: 29 plan scenarios, 13 stress, 5 workflow, 9 duplicate-content, 6 slow-site, 8 side-panel, 1 real-Chrome-checker (needs `npm run build`) |
+| `npm test` | 106 tests: bridge auth/bounds, secret, MCP stdio, tool contract, limits, action client, licences, workflows (retries, run history), the free/Pro gate, session log, screenshots, stale-bridge replacement |
+| `npm run test:e2e` | 80 tests in real Chromium: 29 plan scenarios, 13 stress, 5 workflow, 9 duplicate-content, 6 slow-site, 9 slow-server, 8 side-panel, 1 real-Chrome-checker (needs `npm run build`) |
 | `npm run compare:duplicates` | look-alike targeting vs Playwright MCP + Chrome DevTools MCP; writes `artifacts/duplicates-<label>.json` |
 | `npm run test:clients` | Claude Code / Codex CLI drive BrowserZap over MCP (spends a few model calls) |
 | `npm run demo` | headed walkthrough; writes screenshots + `demo.json` to `artifacts/demo/` |

@@ -1,6 +1,6 @@
 # BrowserZap — status
 
-**Living document.** Last updated **2026-10-22** · version **0.3.0** · protocol 2. Update this file whenever a phase,
+**Living document.** Last updated **2026-10-22** · version **0.3.0** · protocol 3. Update this file whenever a phase,
 gate or decision changes. Earlier detail: [PHASE_2_7_REPORT.md](PHASE_2_7_REPORT.md) (2026-10-19).
 
 ---

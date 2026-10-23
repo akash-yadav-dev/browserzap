@@ -186,4 +186,4 @@ substitution is single-pass (a value that looks like `{{x}}` is not expanded aga
 - One recording per MCP session; recordings live in memory and are lost if the MCP server restarts.
 - Steps that need a human (sensitive fields, CAPTCHA) are not skipped — the run stops there by design.
 - Workflows do not branch or loop. Bulk runs (Pro) cover the common "same task, many rows" case.
-- No side-panel UI for workflows yet: they are managed through the agent (or the JSON files).
+- Recordings by an agent (`workflow_record`) live in memory until saved. Teach by demonstration and the side-panel library are covered in §1a.

@@ -6,8 +6,8 @@ suite after any change under `src/`.
 | Layer | Command | Needs | Time | What it proves |
 |---|---|---|---|---|
 | Static | `npm run lint` · `npm run typecheck` · `npm run audit` · `npm run license:scan` | Node | ~10 s | Syntax (core, scripts and `pro/`), 8 security invariants, types, 0 known vulnerabilities, licence policy |
-| Unit + integration | `npm test` | Node | ~15 s | 84 tests (incl. the session log, `session-log.test.mjs`): bridge auth/bind/bounds, secret lifecycle, MCP stdio, tool contract against a scripted extension (validation incl. prototype keys, envelope, log redaction, cancellation, allowlist, screenshots), licence verification (`entitlements.test.mjs`), workflow store/runner/recorder (`workflows.test.mjs`), workflows and the free/Pro gate through the real MCP server (`workflows-mcp.test.mjs`) |
-| **Browser E2E** | `npm run build && npm run test:e2e` | Playwright's Chromium (see below) | ~8 min | 71 tests in seven files (adds `panel.e2e.mjs`: 8 side-panel library and teach-by-demonstration cases, and `real-chrome-check.e2e.mjs`): `scenarios.e2e.mjs` (29 plan scenarios), `stress.e2e.mjs` (13 abuse and load cases), `workflows.e2e.mjs` (5 record/replay cases) `duplicates.e2e.mjs` (9 look-alike targeting cases) and `slow.e2e.mjs` (6 slow-site waiting cases). The 29 plan scenarios run in a real browser with the real extension, bridge and MCP server; every result is re-checked by reading the page itself. The About-link scenario also asserts that a hidden tab used the in-page click path (D-14), and the key scenarios assert that a hidden tab receives key events and an approved Enter submits (D-15) |
+| Unit + integration | `npm test` | Node | ~20 s | 106 tests (incl. the session log, screenshots, the action client and stale-bridge replacement): bridge auth/bind/bounds, secret lifecycle, MCP stdio, tool contract against a scripted extension (validation incl. prototype keys, envelope, log redaction, cancellation, allowlist, screenshots), licence verification (`entitlements.test.mjs`), workflow store/runner/recorder (`workflows.test.mjs`), workflows and the free/Pro gate through the real MCP server (`workflows-mcp.test.mjs`) |
+| **Browser E2E** | `npm run build && npm run test:e2e` | Playwright's Chromium (see below) | ~12 min | 80 tests in eight files (adds `slow-server.e2e.mjs`: 9 slow-server and diagnosis cases; adds `panel.e2e.mjs`: 8 side-panel library and teach-by-demonstration cases, and `real-chrome-check.e2e.mjs`): `scenarios.e2e.mjs` (29 plan scenarios), `stress.e2e.mjs` (13 abuse and load cases), `workflows.e2e.mjs` (5 record/replay cases) `duplicates.e2e.mjs` (9 look-alike targeting cases) and `slow.e2e.mjs` (6 slow-site waiting cases). The 29 plan scenarios run in a real browser with the real extension, bridge and MCP server; every result is re-checked by reading the page itself. The About-link scenario also asserts that a hidden tab used the in-page click path (D-14), and the key scenarios assert that a hidden tab receives key events and an approved Enter submits (D-15) |
 | **Real MCP clients** | `npm run test:clients` | Claude Code and/or Codex CLI, logged in | ~1–2 min | An actual agent drives BrowserZap over MCP; spends a few model calls on your account |
 
 ## Browser E2E
@@ -86,6 +86,15 @@ waits by polling and acts exactly once; that a slow effect is reported honestly 
 a longer `timeoutMs`; that a target which never comes fails within the bound; and that ambiguity is never waited on
 (ADR-007).
 
+## Slow-server suite (`tests/e2e/slow-server.e2e.mjs`)
+
+The delays come from the fixture server, not page timers: `/__slow/<ms>/<path>` (slow first byte), `/__hang/…` (a
+request that never finishes), `/__status/<code>`, and `busy.html` (a page that blocks its own main thread). Nine cases:
+a 3 s first byte; a server slower than `timeoutMs` (a clear `TIMEOUT`, never a hang); a hanging image (`loaded: "dom"`);
+HTTP 503 and 404 (`NAVIGATION_FAILED` with `httpStatus` and `retryable`); data from a 50 s API (waited for, explained as
+`server_slow`); a 12 s main-thread freeze; a failure that names the slow request; `not_on_page` on an idle page; and a
+live ticker that must not count as a click's effect. The first six failed before audit phase 2 (docs/AUDIT.md AU-31).
+
 ## Workflow suite (`tests/e2e/workflows.e2e.mjs`)
 
 Records a real form (including a ref-based fill and an approved submit), replays it with new values through a real
@@ -136,7 +145,8 @@ Note anything it gets wrong in `docs/SUPPORT_MATRIX.md`.
 ## Latest results (2026-10-22, this machine, 0.3.0)
 
 - `npm run verify`: lint PASS (8 invariants), typecheck PASS, **84/84** tests.
-- `npm run test:e2e`: **71/71** (29 scenarios + 13 stress + 5 workflow + 9 duplicate-content + 6 slow-site + 8 side-panel + 1 checker), Chromium 1243 headless.
+- `npm run test:e2e`: **80/80** (29 scenarios + 13 stress + 5 workflow + 9 duplicate-content + 6 slow-site + 9 slow-server + 8 side-panel + 1 checker), Chromium 1243 headless (2026-10-22, after audit phase 4).
+- Before the audit fixes: **71/71** (29 scenarios + 13 stress + 5 workflow + 9 duplicate-content + 6 slow-site + 8 side-panel + 1 checker).
 - `npm run test:clients`: **Claude Code PASS (38 s), Codex CLI PASS (19 s)** with the full 24-tool surface (2026-10-22).
 - `npm run compare:duplicates`: BrowserZap 10/10 correct and 0 wrong for every agent style; Playwright MCP and Chrome DevTools MCP 10/10 with a careful agent, 6/10 wrong clicks with a careless one (docs/TARGETING_COMPARISON.md).
 - `npm run demo`: **13/13** headed steps after the tab-tracking fixes.

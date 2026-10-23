@@ -40,6 +40,9 @@ their config formats are in `npm run config`, but they have not been driven end 
 
 - 24 tools cost about 6.5 k tokens in every request's tool list. A leaner profile is planned
   (design/RECORD_ONCE_REPLAY_MANY.md §6).
-- Every page action is bounded (≤ 45 s per call at the MCP layer; waits ≤ 20 s). A client tool timeout of 60 s is
-  enough. `workflow_run` can take up to 120 s per run (300 s for Pro bulk runs) and reports progress in its result.
+- Every page action is bounded. A call's own waits can be up to 120 s (`timeoutMs`); the MCP server waits for each
+  call as long as those waits add up to, plus 15 s, and never less than 45 s (`bridge-server/limits.js`
+  `callDeadlineMs`). `workflow_run` may use 10 minutes of active time. **Send a `progressToken`** if your client
+  times requests out (often 60 s): BrowserZap then reports progress every 5 s and per workflow step. Calls with the
+  default timeouts finish well inside 60 s.
 - `BROWSERZAP_ALLOWED_ORIGINS` (comma-separated) in the server's environment restricts every page action to those origins.

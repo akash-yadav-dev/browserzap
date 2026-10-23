@@ -8,7 +8,7 @@ human-facing overview is `README.md`.
 ## Start here
 
 - `docs/AUDIT.md` — **audit tracker**: every 2026-10-22 finding (AU-01…AU-31) and whether it is fixed, open or awaiting a decision.
-- `docs/STATUS.md` — **current status**: phases, defect log (D-20…D-22 are the latest), latest
+- `docs/STATUS.md` — **current status**: phases, defect log (D-20…D-28), the audit summary, latest
   results, pending work in priority order, decisions needed. Update it when any of those change.
 - `docs/TOOL_CONTRACT.md` — 24 tools, result envelope, 21-code error taxonomy, target matching.
 - `docs/TARGETING_COMPARISON.md` — duplicate-heavy pages vs Playwright MCP and Chrome DevTools MCP.
