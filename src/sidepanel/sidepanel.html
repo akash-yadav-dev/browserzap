@@ -15,7 +15,10 @@
           <img src="logo.svg" width="20" height="20" alt="" class="size-5">
           <span class="text-[14px] font-semibold tracking-[-0.01em]">BrowserZap</span>
         </div>
-        <span id="status-badge" class="pill pill-muted">offline</span>
+        <div class="flex items-center gap-1.5">
+          <span id="plan-badge" class="pill pill-muted">free</span>
+          <span id="status-badge" class="pill pill-muted">offline</span>
+        </div>
       </div>
     </header>
 
@@ -63,6 +66,16 @@
               <input type="number" id="port-input" value="9334" min="1024" max="65535">
               <button id="save-port-btn" class="btn">Save</button>
             </div>
+          </div>
+          <div class="flex flex-col gap-1">
+            <label for="licence-input" class="meta">Licence</label>
+            <div class="flex gap-1.5">
+              <input type="password" id="licence-input" placeholder="paste licence token" autocomplete="off" spellcheck="false">
+              <button id="licence-save-btn" class="btn">Activate</button>
+            </div>
+            <p id="licence-status" class="hint">Free plan — every browser tool and every safety control. No licence needed.</p>
+            <p class="hint">Device <code id="device-id">…</code> — this install's identity, created automatically on first run.</p>
+            <button id="licence-remove-btn" class="btn btn-ghost w-full" hidden>Remove licence</button>
           </div>
           <button id="reconnect-btn" class="btn w-full">Reconnect</button>
         </div>

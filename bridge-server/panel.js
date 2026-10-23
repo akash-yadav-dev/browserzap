@@ -24,7 +24,8 @@ const fs = require('fs');
 const path = require('path');
 
 const { configDir } = require('./secret');
-const { currentPlan } = require('./entitlements');
+const { currentPlan, activateLicense, removeLicense } = require('./entitlements');
+const { getDevice, shortId } = require('./device');
 const workflows = require('./workflows');
 const { executeStep, createActionClient } = require('./executor');
 const { CALL_DEADLINE_MS } = require('./limits');
@@ -204,9 +205,55 @@ function createPanelRunner({ deliver, toExtension, log = () => {} }) {
       switch (op) {
         case 'list': {
           const plan = currentPlan();
+          const device = getDevice();
           const run = current && current.profile === profile ? publicRun(current) : null;
-          return { ok: true, data: { workflows: workflows.list(), plan: { plan: plan.plan, limits: plan.limits }, lastRuns: readLastRuns(), run } };
+          return {
+            ok: true,
+            data: {
+              workflows: workflows.list(),
+              plan: {
+                plan: plan.plan,
+                status: plan.licenseStatus,
+                limits: plan.limits,
+                features: plan.features,
+                licenseId: plan.licenseId ?? null,
+                expiresAt: plan.expiresAt ?? null,
+                notice: plan.notice ?? null,
+                reason: plan.reason ?? null,
+              },
+              device: { short: shortId(device.id), createdAt: device.createdAt ?? null },
+              lastRuns: readLastRuns(),
+              run,
+            },
+          };
         }
+        case 'licence_activate': {
+          // The token is never logged, echoed, or written when it is invalid.
+          const token = typeof args.token === 'string' ? args.token.trim() : '';
+          if (!token) return { ok: false, error: { code: 'INVALID_ARGUMENT', message: 'Paste a licence token first.' } };
+          const result = activateLicense(token);
+          if (result.status === 'invalid') {
+            return { ok: false, error: { code: 'INVALID_LICENCE', message: result.reason || 'That licence was not accepted.' } };
+          }
+          // A token bound to another install must not stay on this one.
+          const plan = currentPlan();
+          if (plan.plan === 'free' && plan.reason === 'this licence is bound to a different device') {
+            removeLicense();
+            return {
+              ok: false,
+              error: {
+                code: 'WRONG_DEVICE',
+                message: `That licence belongs to another install (device ${shortId(getDevice().id)}). Ask for one bound to this device.`,
+              },
+            };
+          }
+          log('licence_activated', { plan: plan.plan, status: plan.licenseStatus });
+          return { ok: true, data: { plan } };
+        }
+        case 'licence_remove':
+          removeLicense();
+          log('licence_removed', {});
+          return { ok: true, data: { plan: currentPlan() } };
         case 'get':
           return { ok: true, data: { workflow: workflows.load(String(args.name)) } };
         case 'run':

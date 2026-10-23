@@ -128,13 +128,20 @@ const bridge = new WebSocketBridge(
   {
     onMessage: handleBridgeMessage,
     onPanel: (message) => workflowPanel?.onBridge(message),
+    onPaired: (token) => {
+      // The bridge handed us the install token on a fresh install, so pairing
+      // needs no manual step. Stored exactly where a pasted token would go.
+      chrome.storage.local.set({ bridgeToken: token }).catch(() => {});
+      addLog({ source: 'system', action: 'Paired with the bridge automatically', status: 'success' });
+      broadcastState();
+    },
     onStatusChange: (status, reason) => {
       const wasConnected = getState().connected;
       const isConnected = status === 'connected';
 
       conflictReason = status === 'conflict' ? (reason ?? 'Port already claimed by another extension') : null;
       authorizationError = status === 'unauthorized'
-        ? 'Not paired with the BrowserZap bridge. Open the side panel and paste the pairing token.'
+        ? (reason ?? 'Not paired with the BrowserZap bridge.')
         : null;
       versionError = status === 'mismatch' ? (reason ?? 'The bridge speaks a different protocol version.') : null;
 

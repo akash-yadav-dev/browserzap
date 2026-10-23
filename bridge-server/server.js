@@ -33,6 +33,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { getOrCreateSecret, secretMatches, secretPath, configDir } = require('./secret');
+const pairing = require('./pairing');
 const { version: BRIDGE_VERSION } = require('../package.json');
 const { createPanelRunner } = require('./panel');
 
@@ -373,8 +374,14 @@ function createBridgeServer(options = {}) {
           ws.close(CLOSE_UNAUTHORIZED, 'handshake-required');
           return;
         }
-        if (!secretMatches(msg.token, expectedSecret)) {
-          log('Closing connection: bad pairing token');
+        // Two ways in: the install token the user pasted, or — on a fresh
+        // install only — the extension asking to pair itself (pairing.js).
+        const tokenOk = secretMatches(msg.token, expectedSecret);
+        const pairInstanceId = typeof msg.instanceId === 'string' && msg.instanceId ? msg.instanceId.slice(0, 64) : null;
+        const wantsPairing = msg.pair === true && msg.role === 'extension';
+        const mayPair = !tokenOk && wantsPairing && pairInstanceId !== null && pairing.canAutoPair(pairInstanceId);
+        if (!tokenOk && !mayPair) {
+          log(wantsPairing ? 'Closing connection: pairing is closed on this install' : 'Closing connection: bad pairing token');
           ws.close(CLOSE_UNAUTHORIZED, 'unauthorized');
           return;
         }
@@ -387,6 +394,13 @@ function createBridgeServer(options = {}) {
         clearTimeout(handshakeTimer);
         identified = true;
         role = msg.role;
+
+        // Hand the install token to the extension so it never has to be pasted.
+        if (mayPair) {
+          pairing.recordPairing(pairInstanceId);
+          safeSend(ws, { type: 'event', event: 'paired', data: { token: expectedSecret } });
+          log(`Paired browser profile ${pairInstanceId.slice(0, 8)} automatically; pairing is now closed to new profiles without --pair`);
+        }
 
         if (role === 'extension') {
           acceptExtension(ws, msg);
@@ -519,6 +533,9 @@ function createBridgeServer(options = {}) {
 
   function acceptExtension(ws, hello) {
     const id = typeof hello.instanceId === 'string' && hello.instanceId ? hello.instanceId.slice(0, 64) : `anonymous-${++anonymousProfiles}`;
+    // Any successful connection closes the first-run pairing window, whether it
+    // came from auto-pairing or from a pasted token (ADR-009).
+    pairing.recordPairing(id);
     const browser = typeof hello.browser === 'string' ? hello.browser : 'unknown';
     const existing = profiles.get(id);
     if (existing && existing.ws !== ws && existing.ws.readyState === WebSocket.OPEN) {
@@ -622,6 +639,16 @@ if (require.main === module) {
     process.stdout.write(`${getOrCreateSecret()}\n`);
     process.stdout.write('Paste this into the BrowserZap extension side panel to pair it.\n');
     process.stderr.write(`[browserzap-bridge] token file: ${secretPath()}\n`);
+    process.exit(0);
+  }
+
+  if (args.includes('--pair')) {
+    // The normal path pairs the first browser profile automatically. This opens
+    // the door for an extra Chrome profile (work + personal) without pasting a
+    // token: run it, then open the side panel in that profile.
+    const until = pairing.openWindow();
+    process.stdout.write(`Pairing window open for ${Math.round(pairing.PAIR_WINDOW_MS / 60000)} minutes (until ${new Date(until).toLocaleTimeString()}).\n`);
+    process.stdout.write('Open the BrowserZap side panel in the Chrome profile you want to add.\n');
     process.exit(0);
   }
 

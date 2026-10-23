@@ -23,6 +23,12 @@ const reconnectBtn = document.getElementById('reconnect-btn')!;
 const sessionsContainer = document.getElementById('sessions-container')!;
 const actionLog = document.getElementById('action-log')!;
 const clearLogBtn = document.getElementById('clear-log-btn')!;
+const planBadge = document.getElementById('plan-badge')!;
+const licenceInput = document.getElementById('licence-input') as HTMLInputElement;
+const licenceSaveBtn = document.getElementById('licence-save-btn')!;
+const licenceRemoveBtn = document.getElementById('licence-remove-btn')!;
+const licenceStatus = document.getElementById('licence-status')!;
+const deviceIdEl = document.getElementById('device-id')!;
 
 // ─── Styles (Tailwind utilities; see sidepanel.css) ──────────────────────────
 
@@ -87,6 +93,24 @@ saveTokenBtn.addEventListener('click', async () => {
 
 saveProfileBtn.addEventListener('click', async () => {
   await sendToBackground('set_profile_label', { label: profileInput.value });
+});
+
+licenceSaveBtn.addEventListener('click', async () => {
+  const token = licenceInput.value.trim();
+  if (!token) return;
+  const reply = await panelRequest('licence_activate', { token });
+  // Never mirror the token back into the DOM once it has been handed over.
+  licenceInput.value = '';
+  if (!reply.ok) {
+    licenceStatus.textContent = reply.error?.message ?? 'That licence was not accepted.';
+    return;
+  }
+  await refreshWorkflows();
+});
+
+licenceRemoveBtn.addEventListener('click', async () => {
+  await panelRequest('licence_remove');
+  await refreshWorkflows();
 });
 
 chrome.storage.local.get(['bz_profile_label']).then((s) => {
@@ -329,6 +353,15 @@ interface WorkflowSummary { name: string; description?: string; version?: number
 interface WorkflowDetail { name: string; params: Record<string, { description?: string; default?: string }> }
 interface LastRun { at: string; ok: boolean; code: string | null; stoppedAt: number | null; completedSteps: number; totalSteps: number; summary: string }
 interface PanelReply { ok: boolean; data?: Record<string, unknown>; error?: { code: string; message: string } }
+interface PlanInfo {
+  plan: 'free' | 'pro';
+  status: string;
+  licenseId: string | null;
+  expiresAt: string | null;
+  notice: string | null;
+  reason: string | null;
+}
+interface DeviceInfo { short: string; createdAt: string | null }
 
 const wfPanel = document.getElementById('workflows-panel')!;
 const wfRecording = document.getElementById('wf-recording')!;
@@ -362,9 +395,27 @@ async function refreshWorkflows(): Promise<void> {
   } else {
     wfItems = (reply.data?.workflows as WorkflowSummary[]) ?? [];
     wfLastRuns = (reply.data?.lastRuns as Record<string, LastRun>) ?? {};
+    renderPlan(reply.data?.plan as PlanInfo | undefined, reply.data?.device as DeviceInfo | undefined);
     wfSay('');
   }
   renderWorkflowList();
+}
+
+/** Plan badge, licence line and the install identity the buyer quotes. */
+function renderPlan(plan?: PlanInfo, device?: DeviceInfo): void {
+  if (device?.short) deviceIdEl.textContent = device.short;
+  if (!plan) return;
+
+  const isPro = plan.plan === 'pro';
+  planBadge.textContent = isPro ? 'pro' : 'free';
+  planBadge.className = `pill ${isPro ? 'pill-ok' : 'pill-muted'}`;
+
+  const first = isPro
+    ? `Pro${plan.expiresAt ? ` until ${new Date(plan.expiresAt).toLocaleDateString()}` : ' — no expiry'}${plan.licenseId ? ` · ${plan.licenseId}` : ''}.`
+    : 'Free plan — every browser tool and every safety control. No licence needed.';
+  // notice covers grace/expiry; reason covers a token bound to another device.
+  licenceStatus.textContent = [first, plan.notice, plan.reason].filter(Boolean).join(' ');
+  licenceRemoveBtn.hidden = !isPro;
 }
 
 function renderWorkflowList(): void {

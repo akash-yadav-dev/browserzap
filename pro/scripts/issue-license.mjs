@@ -10,11 +10,16 @@
  *   node pro/scripts/issue-license.mjs --id lic_0002 --until 2027-01-31 --plan pro
  *   node pro/scripts/issue-license.mjs --id lic_0003 --days 31 --features workflow.history,workflow.reports
  *
+ *   node pro/scripts/issue-license.mjs --id lic_0004 --until 2100-01-01 --device a1b2c3…  (lifetime, one machine)
+ *
  * Options:
  *   --id        licence id (required; never an email — it is visible to the user)
  *   --days      paid period from now                     (or --until YYYY-MM-DD)
+ *   --until     expiry date, YYYY-MM-DD
  *   --plan      plan name (default "pro")
  *   --features  comma list; omit for every feature of the plan
+ *   --device    bind the licence to one install (the id shown in the side panel).
+ *               Optional: without it the token works on any install.
  *   --key       signing key PEM (default ~/.browserzap-licensing/signing-key-k1.pem)
  *   --kid       key id matching TRUSTED_KEYS in bridge-server/entitlements.js (default k1)
  *
@@ -30,6 +35,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const { TOKEN_PREFIX, PLAN_FEATURES, PRO_FEATURES, verifyLicense } = require('../../bridge-server/entitlements.js');
+const { ID_PATTERN } = require('../../bridge-server/device.js');
 
 const { values } = parseArgs({
   options: {
@@ -38,6 +44,7 @@ const { values } = parseArgs({
     until: { type: 'string' },
     plan: { type: 'string', default: 'pro' },
     features: { type: 'string' },
+    device: { type: 'string' },
     key: { type: 'string', default: path.join(os.homedir(), '.browserzap-licensing', 'signing-key-k1.pem') },
     kid: { type: 'string', default: 'k1' },
   },
@@ -65,6 +72,10 @@ if (values.until) {
 }
 
 const payload = { v: 1, kid: values.kid, lid: values.id, plan: values.plan, iat: nowS, exp };
+if (values.device) {
+  if (!ID_PATTERN.test(values.device)) fail('--device must be the 32-character install id shown in the side panel');
+  payload.device = values.device;
+}
 if (values.features) {
   const features = values.features.split(',').map((f) => f.trim()).filter(Boolean);
   for (const f of features) if (!Object.hasOwn(PRO_FEATURES, f)) fail(`unknown feature "${f}"`);

@@ -29,6 +29,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { configDir } = require('./secret');
+const { getDevice } = require('./device');
 
 const TOKEN_PREFIX = 'browserzap-lic-1';
 const LICENSE_FILENAME = 'license';
@@ -138,6 +139,13 @@ function removeLicense() {
   }
 }
 
+/** The install identity, read once: it never changes for the life of the process. */
+let cachedDeviceId = null;
+function localDeviceId() {
+  if (!cachedDeviceId) cachedDeviceId = getDevice().id;
+  return cachedDeviceId;
+}
+
 /**
  * The plan in force right now. Re-read on every call (cheap: one small file),
  * so activating or removing a licence takes effect without a restart.
@@ -147,6 +155,12 @@ function currentPlan(options = {}) {
   if (!token) return describe('free', 'none', null);
   const result = verifyLicense(token, options);
   if (result.status === 'valid' || result.status === 'grace') {
+    // A token may be bound to one install (`device` claim). Any other install
+    // gets the free plan, with a reason it can show the buyer.
+    const boundTo = result.payload.device;
+    if (typeof boundTo === 'string' && boundTo !== localDeviceId()) {
+      return describe('free', 'wrong_device', result.payload, [], 'this licence is bound to a different device');
+    }
     const features = Array.isArray(result.payload.features)
       ? result.payload.features.filter((f) => Object.hasOwn(PRO_FEATURES, f))
       : PLAN_FEATURES[result.payload.plan];
@@ -188,6 +202,7 @@ module.exports = {
   removeLicense,
   readLicenseToken,
   currentPlan,
+  localDeviceId,
   hasFeature,
   licensePath,
   trustKeyForTests,
