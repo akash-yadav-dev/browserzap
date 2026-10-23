@@ -13,3 +13,12 @@
 
 /fonts/*
   Cache-Control: public, max-age=31536000, immutable
+
+# The standalone marks switch black/white with the viewer's colour scheme using an inline <style>.
+/logo.svg
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'
+
+/favicon.svg
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'

@@ -58,6 +58,7 @@
     "check:chrome": "node scripts/real-chrome-check.mjs",
     "bench:fingerprints": "node tests/e2e/fingerprints.mjs",
     "build:reports": "node scripts/build-reports.mjs",
+    "build:brand": "node scripts/build-brand.mjs",
     "build:site": "node scripts/build-site.mjs",
     "deploy:site": "node scripts/build-site.mjs && npx --yes wrangler@4.20.0 pages deploy site/dist --project-name browserzap --branch main",
     "bridge:restart": "node scripts/bridge-restart.mjs"

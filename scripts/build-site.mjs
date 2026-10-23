@@ -61,7 +61,8 @@ for (const file of fs.readdirSync(src).filter((f) => f.endsWith('.html'))) {
   html = html
     .replace('<!-- @head -->', head)
     .replace('<!-- @header -->', partial('header'))
-    .replace('<!-- @footer -->', partial('footer'));
+    .replace('<!-- @footer -->', partial('footer'))
+    .replaceAll('<!-- @mark -->', partial('mark'));
   fs.writeFileSync(path.join(out, file), html);
   pages++;
 }
