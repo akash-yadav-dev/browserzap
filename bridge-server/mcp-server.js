@@ -558,7 +558,10 @@ async function runTool(requestId, traceId, args, progress) {
       result = await pro.runBulk({
         wf,
         paramSets: args.paramSets,
+        labels: args.labels ?? [],
+        onError: args.onError ?? 'continue',
         signal: controller.signal,
+        onSet: ({ index, total, label }) => progress.send(`Parameter set ${index + 1} of ${total}${label ? ` (${label})` : ''}`),
         runOnce: (params) => { const r = runOnce(params, first); first = false; return r; },
       });
     } else {

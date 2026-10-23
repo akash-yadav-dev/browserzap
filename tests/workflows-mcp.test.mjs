@@ -10,7 +10,10 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { startStdioStack } from './helpers/stdio-stack.mjs';
+
+const root = path.join(import.meta.dirname, '..');
 
 const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-workflows-mcp-test-'));
 test.after(() => fs.rmSync(sandbox, { recursive: true, force: true }));
@@ -34,6 +37,13 @@ function fakeSite(msg, reply) {
     case 'navigate':
       return reply({ success: true, data: { summary: 'Loaded', evidence: { finalUrl: p.url } }, ...page(p.url) });
     case 'fill':
+      if (p.value === 'FAIL-ME') {
+        return reply({
+          success: false, code: 'TARGET_NOT_FOUND', error: 'No textbox labelled "Full name" (waited 5000 ms).',
+          data: { state: 'failed', summary: 'No textbox labelled "Full name" (waited 5000 ms).', evidence: { likelyCause: 'not_on_page' } },
+          ...page(`${ORIGIN}/form.html`),
+        });
+      }
       return reply({
         success: true,
         data: { summary: 'Filled', evidence: { verified: true, length: String(p.value).length }, ref: 'e2', element: { role: 'textbox', name: p.target.label ?? 'Field' } },
@@ -237,7 +247,7 @@ test('Pro: every saved version is kept, can be run and can be restored', async (
   assert.equal((await s.call('workflow_history', { name: 'register' })).envelope.versions.length, 3, 'history survives deletion');
 });
 
-test('Pro: bulk runs go set by set and stop at the first set that needs the user', async (t) => {
+test('Pro: bulk runs go set by set; unattended, a set that needs the user is reported and the next one runs (AU-19)', async (t) => {
   const s = await stack({ licensed: true });
   t.after(() => s.stop());
   await s.call('workflow_save', {
@@ -254,14 +264,55 @@ test('Pro: bulk runs go set by set and stop at the first set that needs the user
   assert.deepEqual(actions(s).slice(before).filter((m) => m.action === 'fill').map((m) => m.params.value), ['A', 'B', 'C']);
 
   await recordRegister(s);
-  const stops = (await s.call('workflow_run', { name: 'register', paramSets: [{ full_name: 'A' }, { full_name: 'B' }] })).envelope;
-  assert.equal(stops.ok, false);
-  assert.equal(stops.error.code, 'USER_CONFIRMATION_REQUIRED');
-  assert.equal(stops.evidence.nextParamSetIndex, 0);
-  assert.equal(stops.evidence.runs.length, 1, 'the second set never started');
+  const both = (await s.call('workflow_run', { name: 'register', paramSets: [{ full_name: 'A' }, { full_name: 'B' }] })).envelope;
+  assert.equal(both.ok, false);
+  assert.equal(both.state, 'needs_user');
+  assert.equal(both.error.code, 'USER_CONFIRMATION_REQUIRED');
+  assert.equal(both.evidence.runs.length, 2, 'the second set ran although the first needed the user');
+  assert.equal(both.evidence.needAttention, 2);
+  assert.equal(both.evidence.runs[0].failedStep.target, '"Submit Registration"');
+  assert.match(both.evidence.runs[0].retry, /startAt: 2, approvalId: "appr-ok"/);
+
+  const stops = (await s.call('workflow_run', { name: 'register', paramSets: [{ full_name: 'A' }, { full_name: 'B' }], onError: 'stop' })).envelope;
+  assert.equal(stops.evidence.runs.length, 1, 'with onError "stop" the second set never started');
+  assert.equal(stops.evidence.nextParamSetIndex, 1);
+  assert.equal(stops.evidence.notRun, 1);
 });
 
-test('Pro: run reports are kept locally and contain no parameter values or page text', async (t) => {
+test('Pro: a batch report says which set failed, at which step, on what and why — never the values (AU-19)', async (t) => {
+  const s = await stack({ licensed: true });
+  t.after(() => s.stop());
+  await s.call('workflow_save', {
+    name: 'people',
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/form.html` } },
+      { tool: 'field_fill', args: { target: { label: 'Full name' }, value: '{{full_name}}' } },
+    ],
+  });
+  const sets = [{ full_name: 'Ann Private' }, { full_name: 'FAIL-ME' }, { full_name: 'Cy Private' }];
+  const batch = (await s.call('workflow_run', { name: 'people', paramSets: sets, labels: ['Ann', 'Bea', 'Cy'] })).envelope;
+  assert.equal(batch.ok, false);
+  assert.equal(batch.evidence.completedRuns, 2, 'sets 1 and 3 completed although set 2 failed');
+  assert.match(batch.summary, /2 completed; 1 need attention \(#2 \(Bea\)\)/);
+  const failed = batch.evidence.runs[1];
+  assert.deepEqual(failed.failedStep, {
+    number: 2, tool: 'field_fill', target: '"Full name"', code: 'TARGET_NOT_FOUND', likelyCause: 'not_on_page',
+    message: 'No textbox labelled "Full name" (waited 5000 ms).',
+  });
+  assert.match(failed.retry, /startAt: 1/);
+
+  const file = path.join(s.home, 'runs', `${batch.evidence.report}.json`);
+  const text = fs.readFileSync(file, 'utf8');
+  for (const secret of ['Ann Private', 'Cy Private', 'FAIL-ME']) assert.equal(text.includes(secret), false, `${secret} must not be stored`);
+  assert.equal(JSON.parse(text).kind, 'batch');
+
+  const cli = spawnSync(process.execPath, [path.join(root, 'bridge-server', 'index.js'), '--runs', '5'], { env: { ...process.env, BROWSERZAP_HOME: s.home }, encoding: 'utf8' });
+  assert.match(cli.stdout, /BATCH {2}"people" v1 {2}NEEDS ATTENTION/);
+  assert.match(cli.stdout, /✗ #2 \(Bea\) {2}stopped at step 2 of 2: field_fill "Full name"/);
+  assert.match(cli.stdout, /error: TARGET_NOT_FOUND \(likely not_on_page\)/);
+});
+
+test('Pro: run reports are kept locally: where each run stopped and why, never parameter values (AU-19)', async (t) => {
   const s = await stack({ licensed: true });
   t.after(() => s.stop());
   await recordRegister(s);
@@ -274,9 +325,12 @@ test('Pro: run reports are kept locally and contain no parameter values or page 
   assert.equal(earlier.code, 'USER_CONFIRMATION_REQUIRED');
   assert.deepEqual(latest.paramNames, ['full_name']);
   const onDisk = fs.readdirSync(path.join(s.home, 'runs')).map((f) => fs.readFileSync(path.join(s.home, 'runs', f), 'utf8')).join('');
-  for (const text of ['Report Secret', 'Submit Registration', 'Approve the click']) {
-    assert.equal(onDisk.includes(text), false, `reports must not contain "${text}"`);
-  }
+  assert.equal(onDisk.includes('Report Secret'), false, 'a parameter value is never stored');
+  // AU-19: the failed step is named as the workflow names it, with its error, so the user can see where it stopped.
+  const stopped = earlier.steps.find((st) => !st.ok);
+  assert.equal(stopped.target, '"Submit Registration"');
+  assert.match(stopped.error.message, /Approve the click/);
+  assert.equal(latest.steps.some((st) => st.error), false, 'successful steps carry no message');
 });
 
 test('Pro: a licence for some features grants only those', async (t) => {

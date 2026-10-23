@@ -140,12 +140,56 @@ completed run whose steps were much slower than usual adds `slowSteps`.
 
 Bulk runs (Pro) return `evidence.runs[]`, `completedRuns` and `nextParamSetIndex`.
 
+## 5a. Unattended batches and run reports (Pro)
+
+`workflow_run` with `paramSets` runs the same workflow for many people or rows, one after another, **without
+stopping** when one of them goes wrong (`onError: "continue"`, the default). A set that fails, or that needs a person
+(an approval, a password, a CAPTCHA), is recorded and the next set runs. Use `onError: "stop"` to stop at the first.
+
+```json
+{ "name": "onboard-customer",
+  "paramSets": [{ "email": "…" }, { "email": "…" }, { "email": "…" }],
+  "labels": ["row 1", "row 2", "row 3"] }
+```
+
+The result, and a batch report saved in `<config dir>\runs\`, say for each set: whether it completed and, if not,
+**which step** stopped (number, tool, and the element as the workflow names it, e.g. `field_fill "Email" in "Signup"`),
+the **error** (code, the step's message, `likelyCause`), and **how to run just that set again** (`startAt`, plus the
+`approvalId` for an approval). That is enough for you to finish it by hand, or for an AI agent to retry it.
+
+Read the reports when you come back:
+
+```cmd
+npm run runs                       :: last 10 runs and batches
+npm run runs -- 30 --workflow onboard-customer
+npm run runs -- --json             :: one JSON report per line, for an agent
+```
+
+```
+2026-10-23 14:02  BATCH  "onboard-customer" v3  NEEDS ATTENTION  (6 min)
+  Ran "onboard-customer" for 10 of 10 parameter set(s): 8 completed; 2 need attention (#5 (row 5), #9 (row 9)).
+  ✓ #1 (row 1)  4/4 steps
+  ✗ #5 (row 5)  stopped at step 3 of 4: field_fill "Email" in "Signup"
+      error: TARGET_NOT_FOUND (likely not_on_page) — No textbox labelled "Email" (waited 5000 ms).
+      next:  workflow_run with this set's params and startAt: 2
+```
+
+**What a report holds (docs/AUDIT.md AU-19).** Tool names, targets as the workflow names them (parameters stay as
+`{{placeholders}}`), URLs as origin + path, outcomes, timings, and for a failed step its message and likely cause.
+**Never** parameter values or typed values. `labels` are stored, so use a reference ("row 5"), not private data.
+
+**Limits.** Every set starts at the workflow's first step, so begin workflows with a `browser_navigate`; a set that
+failed half-way does not leave the next one on the wrong page. A step that needs an approval cannot finish
+unattended; it is reported with its `approvalId` and the batch moves on. A batch may run for up to 60 minutes (each
+run 10 minutes of active time); progress is reported per set and step when the client asks for it.
+
 ## 6. Files
 
 ```
 <config dir>\workflows\<name>.json            current version (atomic write, 0600)
 <config dir>\workflows\.history\<name>\vN.json every version            (Pro)
 <config dir>\runs\<timestamp>-<id>.json       one report per run, last 500 kept (Pro)
+<config dir>\runs\<timestamp>-batch-<id>.json one report per batch (paramSets)
 <config dir>\workflow-history\<name>.json     step durations of the last 20 successful runs (numbers only)
 ```
 

@@ -10,9 +10,11 @@
  * Every feature works on local files; nothing here makes a network request.
  *
  *   workflow.history  every saved version under workflows/.history/<name>/v<N>.json
- *   workflow.bulk     one workflow over many parameter sets
- *   workflow.reports  a local report per run under runs/, without parameter values,
- *                     step summaries or any page content
+ *   workflow.bulk     one workflow over many parameter sets, unattended: a failing
+ *                     set is reported and the next one runs (batch report)
+ *   workflow.reports  a local report per run under runs/: each step's tool, target as
+ *                     named, outcome and timing, and for a failed step its error and
+ *                     likely cause. Never parameter or typed values.
  */
 
 'use strict';
@@ -22,7 +24,8 @@ const path = require('path');
 const crypto = require('crypto');
 
 const MAX_REPORTS = 500;
-const BULK_DEADLINE_MS = 300_000;
+/** A whole batch, unattended (each run has its own 10-minute active-time limit). */
+const BULK_DEADLINE_MS = 60 * 60_000;
 
 function createPro({ configDir, workflows }) {
   const historyRoot = () => path.join(workflows.workflowsDir(), '.history');
@@ -91,54 +94,150 @@ function createPro({ configDir, workflows }) {
   // ─── workflow.bulk ───────────────────────────────────────────────────────
 
   /**
-   * Run once per parameter set, in order, stopping at the first run that does
-   * not complete. `runOnce(params)` is the core runner.
+   * Run once per parameter set, in order. `runOnce(params)` is the core runner.
+   *
+   * Unattended by default (`onError: "continue"`): a set that fails, or that
+   * needs a person (an approval, a password, a CAPTCHA), is recorded and the
+   * next set runs. The result and the saved batch report say, per set, where
+   * it stopped and why, and how to run just that set again (docs/AUDIT.md
+   * AU-19). `onError: "stop"` stops at the first set that does not complete.
+   * Labels name the sets in the report ("row 5", "Alex"); parameter values are
+   * never stored.
    */
-  async function runBulk({ wf, paramSets, runOnce, signal, now = Date.now }) {
+  async function runBulk({ wf, paramSets, runOnce, signal, now = Date.now, onError = 'continue', labels = [], onSet = () => {} }) {
     const started = now();
+    const startedAt = new Date(started).toISOString();
     const runs = [];
+    let stopCode = null;
+    let stopSummary = null;
+    let stopIndex = null;
     for (let i = 0; i < paramSets.length; i++) {
-      if (signal?.aborted) return finish(false, 'CANCELLED', `Cancelled before parameter set ${i + 1}.`, i);
+      if (signal?.aborted) {
+        [stopCode, stopSummary, stopIndex] = ['CANCELLED', `Cancelled before parameter set ${i + 1}.`, i];
+        break;
+      }
       if (now() - started > BULK_DEADLINE_MS) {
-        return finish(false, 'TIMEOUT', `Reached the ${BULK_DEADLINE_MS / 1000} s limit before parameter set ${i + 1}.`, i,
-          `Call workflow_run again with the remaining ${paramSets.length - i} parameter set(s).`);
+        [stopCode, stopSummary, stopIndex] = ['TIMEOUT', `Reached the ${BULK_DEADLINE_MS / 60_000} min limit before parameter set ${i + 1}.`, i];
+        break;
       }
-      const result = await runOnce(paramSets[i]);
-      runs.push({
-        index: i,
-        ok: result.ok,
-        code: result.error?.code ?? null,
-        completedSteps: result.evidence?.completedSteps ?? 0,
-        stoppedAt: result.evidence?.stoppedAt ?? null,
-        approvalId: result.evidence?.steps?.at(-1)?.approvalId,
-      });
-      if (!result.ok) {
-        return finish(false, result.error?.code ?? 'INTERNAL',
-          `Parameter set ${i + 1} of ${paramSets.length} stopped at step ${(result.evidence?.stoppedAt ?? 0) + 1}: ${result.summary}`, i,
-          `${result.nextAction ?? 'Inspect the page.'} Sets before ${i + 1} are done; continue with the sets from index ${i}.`,
-          result.state);
+      onSet({ index: i, total: paramSets.length, label: labels[i] ?? null });
+      // A bad set (e.g. a missing parameter) is that set's failure, not the batch's.
+      const result = await Promise.resolve().then(() => runOnce(paramSets[i])).catch((err) => ({
+        ok: false, state: 'failed', summary: err.message,
+        error: { code: err.code || 'INTERNAL', message: err.message },
+        evidence: { steps: [], stoppedAt: null, completedSteps: 0 },
+      }));
+      const run = setRecord(wf, i, labels[i], result);
+      runs.push(run);
+      if (!result.ok && onError === 'stop') {
+        [stopCode, stopSummary, stopIndex] = [run.code ?? 'INTERNAL', `Stopped at ${run.name}: ${run.problem}`, i + 1];
+        break;
       }
     }
-    return finish(true, null, `Ran "${wf.name}" ${runs.length} time(s); every run verified.`, null);
+    const done = runs.filter((r) => r.ok).length;
+    const attention = runs.filter((r) => !r.ok);
+    const notRun = paramSets.length - runs.length;
+    const ok = attention.length === 0 && notRun === 0;
+    const parts = [`Ran "${wf.name}" for ${runs.length} of ${paramSets.length} parameter set(s): ${done} completed`];
+    if (attention.length) parts.push(`${attention.length} need attention (${attention.map((r) => r.name).join(', ')})`);
+    if (notRun) parts.push(`${notRun} not run (${stopSummary})`);
+    const summary = `${parts.join('; ')}.`;
+    const nextAction = ok ? null : [
+      ...attention.map((r) => `${r.name}: ${r.problem} → ${r.retry}`),
+      notRun ? `Then run the ${notRun} remaining set(s) from index ${stopIndex}.` : null,
+    ].filter(Boolean).join(' ');
+    const result = {
+      ok,
+      state: ok ? 'completed' : attention.some((r) => r.state === 'failed') || stopCode === 'TIMEOUT' ? 'failed' : 'needs_user',
+      summary,
+      nextAction,
+      error: ok ? null : { code: attention[0]?.code ?? stopCode ?? 'INTERNAL', message: summary },
+      evidence: {
+        workflow: wf.name,
+        version: wf.version,
+        onError,
+        paramSets: paramSets.length,
+        completedRuns: done,
+        needAttention: attention.length,
+        notRun,
+        nextParamSetIndex: notRun ? stopIndex : null,
+        elapsedMs: now() - started,
+        runs,
+      },
+    };
+    result.evidence.report = recordBatch({ wf, result, startedAt });
+    return result;
+  }
 
-    function finish(ok, code, summary, nextIndex, nextAction = null, state) {
-      return {
-        ok,
-        state: ok ? 'completed' : state || 'failed',
-        summary,
-        nextAction,
-        error: ok ? null : { code, message: summary },
-        evidence: {
-          workflow: wf.name,
-          version: wf.version,
-          paramSets: paramSets.length,
-          completedRuns: runs.filter((r) => r.ok).length,
-          nextParamSetIndex: nextIndex,
-          elapsedMs: now() - started,
-          runs,
-        },
-      };
+  const clip = (text, n) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
+
+  /** One parameter set's outcome, value-free: where it stopped, why, and how to run it again. */
+  function setRecord(wf, index, label, result) {
+    const steps = result.evidence?.steps ?? [];
+    const stoppedAt = result.evidence?.stoppedAt ?? null;
+    const failed = stoppedAt === null ? null : steps.find((st) => st.index === stoppedAt) ?? null;
+    const name = `#${index + 1}${label ? ` (${String(label).slice(0, 80)})` : ''}`;
+    const record = {
+      index,
+      label: label ? String(label).slice(0, 80) : null,
+      name,
+      ok: result.ok,
+      state: result.state,
+      code: result.error?.code ?? null,
+      completedSteps: result.evidence?.completedSteps ?? 0,
+      totalSteps: wf.steps.length,
+      stoppedAt,
+      elapsedMs: result.evidence?.elapsedMs ?? null,
+    };
+    if (!result.ok) {
+      record.failedStep = failed ? {
+        number: failed.index + 1,
+        tool: failed.tool,
+        target: failed.target ?? null,
+        code: failed.code,
+        likelyCause: failed.likelyCause ?? failed.error?.likelyCause ?? null,
+        message: failed.error?.message ?? null,
+      } : null;
+      record.problem = !failed && result.summary
+        ? clip(result.summary, 160)
+        : failed
+        ? `step ${failed.index + 1} (${failed.tool}${failed.target ? ` ${failed.target}` : ''}) ${failed.code}${record.failedStep.likelyCause ? `, likely ${record.failedStep.likelyCause}` : ''}`
+        : (result.error?.code ?? 'failed');
+      const approval = failed?.approvalId ? `, approvalId: "${failed.approvalId}"` : '';
+      record.retry = stoppedAt === null
+        ? `workflow_run with this set's params`
+        : result.error?.code === 'USER_ACTION_REQUIRED'
+          ? `do step ${stoppedAt + 1} yourself, then workflow_run with this set's params and startAt: ${stoppedAt + 1}`
+          : `workflow_run with this set's params and startAt: ${stoppedAt}${approval}`;
+      if (failed?.approvalId) record.approvalId = failed.approvalId;
     }
+    return record;
+  }
+
+  /** The batch report: one file per bulk run under runs/, no parameter values. */
+  function recordBatch({ wf, result, startedAt }) {
+    const id = `${startedAt.replace(/[:.]/g, '-')}-batch-${crypto.randomUUID().slice(0, 8)}`;
+    const report = {
+      id,
+      kind: 'batch',
+      workflow: wf.name,
+      version: wf.version,
+      startedAt,
+      finishedAt: new Date().toISOString(),
+      ok: result.ok,
+      summary: result.summary,
+      paramSets: result.evidence.paramSets,
+      completedRuns: result.evidence.completedRuns,
+      needAttention: result.evidence.needAttention,
+      notRun: result.evidence.notRun,
+      elapsedMs: result.evidence.elapsedMs,
+      runs: result.evidence.runs.map(({ approvalId: _a, ...run }) => run),
+    };
+    try {
+      writeAtomic(path.join(reportsDir(), `${id}.json`), report);
+      prune();
+    } catch { /* the result still carries everything */ }
+    return id;
   }
 
   // ─── workflow.reports ────────────────────────────────────────────────────
@@ -158,7 +257,14 @@ function createPro({ configDir, workflows }) {
       totalSteps: wf.steps.length,
       elapsedMs: result.evidence?.elapsedMs ?? null,
       paramNames: Object.keys(params ?? {}),
-      steps: (result.evidence?.steps ?? []).map(({ index, tool, ok, code, ms }) => ({ index, tool, ok, code, ms })),
+      kind: 'run',
+      steps: (result.evidence?.steps ?? []).map(({ index, tool, ok, code, ms, target, retries, likelyCause, error }) => ({
+        index, tool, ok, code, ms,
+        ...(target ? { target } : {}),
+        ...(retries ? { retries } : {}),
+        ...(likelyCause ? { likelyCause } : {}),
+        ...(error ? { error } : {}),
+      })),
     };
     writeAtomic(path.join(reportsDir(), `${report.id}.json`), report);
     prune();

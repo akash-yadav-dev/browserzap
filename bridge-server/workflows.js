@@ -474,6 +474,8 @@ async function run(wf, {
       summary: env.summary,
       ms: now() - stepStarted,
     };
+    const target = describeTarget(step.tool, step.args);
+    if (target) record.target = target;
     if (retries) record.retries = retries;
     if (env.evidence?.likelyCause) record.likelyCause = env.evidence.likelyCause;
     steps.push(record);
@@ -487,6 +489,7 @@ async function run(wf, {
 
     if (!env.ok) {
       const code = env.error?.code ?? 'INTERNAL';
+      record.error = { message: clipText(env.summary ?? env.error?.message ?? code, 240), likelyCause: env.evidence?.likelyCause ?? null };
       let next = env.nextAction ?? null;
       if (code === 'USER_CONFIRMATION_REQUIRED') {
         record.approvalId = env.approvalId;
@@ -540,6 +543,37 @@ async function run(wf, {
       ...extra,
     };
   }
+}
+
+const clipText = (s, n) => (typeof s === 'string' && s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/**
+ * What a step acts on, as the workflow names it: the element's role and name
+ * (or label / text), the URL as origin + path, or the key. Taken from the saved
+ * step, so a {{parameter}} shows as its placeholder, never as the value
+ * (docs/AUDIT.md AU-19: minimal, but enough to see where a run went wrong).
+ */
+function describeTarget(tool, args = {}) {
+  if (tool === 'browser_navigate') {
+    if (typeof args.url !== 'string') return null;
+    if (args.url.includes('{{')) return clipText(args.url.split(/[?#]/)[0], 120);
+    try {
+      const u = new URL(args.url);
+      return `${u.origin}${u.pathname}`;
+    } catch {
+      return null;
+    }
+  }
+  if (tool === 'browser_press_key') return typeof args.key === 'string' ? `key ${args.key}` : null;
+  const t = args.target ?? (tool === 'wait_for_state' ? args : null);
+  if (tool === 'wait_for_state' && !args.target) {
+    if (args.text) return clipText(`text "${args.text}"`, 120);
+    if (args.urlContains) return clipText(`url containing "${args.urlContains}"`, 120);
+  }
+  if (!t || typeof t !== 'object') return null;
+  const name = t.label ?? t.name ?? t.text ?? (t.href ? `link ${String(t.href).split(/[?#]/)[0]}` : null);
+  if (!name) return null;
+  return clipText(`${t.role ? `${t.role} ` : ''}"${name}"${t.within ? ` in "${t.within}"` : ''}`, 120);
 }
 
 function shouldRetry(tool, env) {
@@ -779,5 +813,6 @@ module.exports = {
   substitute,
   run,
   runHistory,
+  describeTarget,
   Recorder,
 };

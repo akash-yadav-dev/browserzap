@@ -14,7 +14,7 @@
 | Safety: exact matching, approvals, sensitive-field refusal, CAPTCHA/MFA handoff, origin allowlist, honest errors | ✓ | ✓ |
 | Record, save, list, run, delete workflows | ✓ (up to 10 saved) | ✓ unlimited |
 | Workflow version history, run an old version, restore (`workflow.history`) | — | ✓ |
-| Bulk runs: one workflow over up to 50 parameter sets per call (`workflow.bulk`) | — | ✓ |
+| Bulk runs: one workflow over up to 50 parameter sets per call, unattended, with a batch report of what needs attention (`workflow.bulk`, WORKFLOWS.md §5a) | — | ✓ |
 | Local run reports (`workflow.reports`) | — | ✓ |
 | More than 10 saved workflows (`workflow.unlimited`) | — | ✓ |
 
