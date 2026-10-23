@@ -1,0 +1,5 @@
+# Old or alternative paths → canonical pages (Cloudflare Pages).
+/index.html      /           301
+/getting-started /docs       301
+/privacy-policy  /privacy    301
+/pricing         /#early-access 302

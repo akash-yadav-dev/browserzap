@@ -12,3 +12,6 @@ coverage/
 artifacts/
 .DS_Store
 Thumbs.db
+
+# browserzap.com build output (npm run build:site)
+site/dist/

@@ -86,7 +86,7 @@ failed step, target, error, likely cause and how to rerun it (`npm run runs`). W
 | Side panel styled with Tailwind v4, compiled at build time (`npm run build:css`); 750 lines of hand CSS removed | **Done** |
 | Real-Chrome check `npm run check:chrome` (9 checks incl. a person's approval and the page's automation signals) | **Done**: passes against the test browser; **you run it once in your Chrome** |
 | Encrypted signing-key backup `pro/scripts/backup-signing-key.mjs` | **Done**: **you choose where to store the backup** |
-| Register browserzap.com | **Yours**: a purchase |
+| Register browserzap.com | **Done 2026-10-23** (DNS moving to Cloudflare; docs/DOMAIN_AND_HOSTING.md) |
 | Automation-fingerprint benchmark `npm run bench:fingerprints`, public method in BENCHMARKS.md | **Done** |
 
 ### Slow sites, MCP compatibility, rename (2026-10-22, later)
@@ -142,7 +142,9 @@ shared stdout stream and made unrelated calls look hung.
 | 6 | Pilot: 5–20 users, manual licences, measure repeat workflow use (plan M20) | Validates paid intent before billing work | weeks |
 | 7 | Payments: merchant-of-record checkout → webhook → signed token (PRO.md §4) | Self-serve Pro | 1–2 days |
 | 8 | Phase 6: install / upgrade / uninstall tests, release package, rollback (M17, M19) | Release readiness | 1–2 days |
-| 9 | T-09: narrow `debugger` + `<all_urls>` or justify for the Web Store | Store review | 1–3 days |
+| 9 | T-09: justification written (docs/STORE_LISTING.md, 2026-10-23); narrowing `<all_urls>` to optional per-site permissions still open | Store review | 1–2 days |
+| 9a | **browserzap.com live**: the site is built (`site/`, `npm run build:site`); deploy to Cloudflare Pages, custom domain, Email Routing (hello@, security@, privacy@), DMARC, Search Console verification | Privacy-policy URL for the Web Store; early-access contact | 1 h, yours (docs/DOMAIN_AND_HOSTING.md) |
+| 9b | Web Store images: one 1280×800 screenshot, a 440×280 promo tile | Required for the listing | 1 h |
 | 10 | ~~Side-panel workflow list~~ **Done in Phase 9** (+ teach by demonstration) | — | — |
 | 11 | Automatic licence refresh (ADR-006 *Later*) | Removes the monthly token paste | 1 day + privacy update |
 | 12 | Phase 4 AI fallback | Only if real usage shows ambiguity agents cannot resolve | defer |

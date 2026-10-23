@@ -1,9 +1,9 @@
 # Privacy Policy — BrowserZap
 
-**Status:** 0.3.0, pre-release (no public release or Web Store listing yet) · last reviewed 2026-10-22.
-The paths this policy describes are exercised by the automated suites (75 unit/integration tests and
-56 real-Chromium end-to-end tests, including checks that typed values never reach logs, results or
-reports). Branded Chrome with a real profile has not yet been run by the automated suite; see
+**Status:** 0.3.0, pre-release (no public release or Web Store listing yet) · last reviewed 2026-10-23.
+The public version of this policy is <https://browserzap.com/privacy>. The paths it describes are exercised by the
+automated suites (111 unit/integration tests and 80 real-Chromium end-to-end tests, including checks that typed
+values never reach logs, results or reports). Branded Chrome with a real profile has not yet been run by the automated suite; see
 `docs/TESTING.md` → *Manual check*.
 
 **What BrowserZap is.** A local-first bridge that lets an MCP-connected AI agent act on the browser tab
@@ -80,7 +80,6 @@ elsewhere, or `$BROWSERZAP_HOME`), written with mode `0600`:
 | `bridge-secret` | The pairing token | — |
 | `workflows\<name>.json` | A workflow **you or your agent chose to save**: tool names, element names/labels, URLs, option labels, and `{{parameter}}` placeholders for typed text | Typed values (unless you asked to keep them as defaults with `keepValues`), passwords and other sensitive-field values, cookies, page content, screenshots, approval ids |
 | `workflows\.history\<name>\vN.json` | Earlier versions of a workflow (Pro) | Same as above |
-| `runs\*.json` | One report per workflow run (Pro): which step ran, its result code and timing, and the *names* of the parameters used | Parameter values, step summaries, page text, URLs visited |
 | `license` | Your BrowserZap Pro licence token: plan, licence id, expiry | Your name, email or payment details |
 | `screenshots\screenshot-<time>-<id>.jpg` | A screenshot the agent asked for | Kept 7 days by default, at most 200 (`BROWSERZAP_SCREENSHOT_DAYS`) |
 | `runs\…json` (Pro) | One report per run and per batch: each step's tool, its target as the workflow names it, outcome and timing; for a failed step its message and likely cause; batch labels you chose | Parameter values, typed values |
@@ -159,7 +158,8 @@ What the agent receives from a page: element roles and names, headings and visib
 It never receives the **contents of form fields** — only whether a field is filled — and BrowserZap
 never types into password, one-time-code, card or government-ID fields. Typed values are not logged
 anywhere (the side-panel log shows `value=<N chars>`). Screenshots are taken only when the agent asks,
-saved to a private temp folder, and returned to the agent; BrowserZap uploads nothing.
+saved in BrowserZap's screenshots folder on your computer (7-day retention), and returned to the agent; BrowserZap
+uploads nothing.
 
 Two of those deserve plain-language honesty:
 
