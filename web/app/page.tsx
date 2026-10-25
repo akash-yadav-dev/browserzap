@@ -19,7 +19,7 @@ export default function HomePage() {
           <h1 className="display mx-auto mt-7 max-w-4xl text-[44px] leading-[1.04] sm:text-[68px]">Your AI agent, in the Chrome <span className="rounded-md bg-mark px-1">you already use</span></h1>
           <p className="lede mx-auto mt-6 max-w-2xl">Claude Code, Codex or any MCP agent works in your own logged-in tab. It clicks exactly what it means, waits for your approval before anything that submits, sends or pays, and tells you plainly when a site is slow and why.</p>
           <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
-            <a href="#early-access" className="btn-primary">Get early access <span aria-hidden="true">→</span></a>
+            <a href="#early-access" className="btn-primary" data-ml-goal="signup_click">Get early access <span aria-hidden="true">→</span></a>
             <a href="#demo" className="btn-ghost">See it work</a>
           </div>
           <p className="mt-6 text-[13px] text-muted">Runs on your computer. No cloud browser, no copied cookies, no telemetry.</p>
@@ -225,7 +225,7 @@ export default function HomePage() {
               <p className="mt-2 font-serif text-[44px] leading-none tracking-[-0.03em]">Early access</p>
               <p className="mt-2 text-[14px] text-muted">Pricing set with the first users</p>
               <ul className="mt-6 space-y-2.5 text-[14px]"><li>✓ Unattended batches with reports</li><li>✓ Unlimited workflows and version history</li><li>✓ Run reports you can review later</li><li>✓ Licence checked offline</li></ul>
-              <a href="#early-access" className="btn-primary mt-7 w-full">Join the pilot</a>
+              <a href="#early-access" className="btn-primary mt-7 w-full" data-ml-goal="pricing_cta" data-ml-goal-plan="pro">Join the pilot</a>
             </div>
           </div>
           <p className="mx-auto mt-6 max-w-xl text-center text-[13px] text-muted">Plans, limits and prices may change as BrowserZap grows; changes are announced here before they take effect. BrowserZap is proprietary software.</p>
@@ -252,7 +252,7 @@ export default function HomePage() {
           <h2 className="display mx-auto max-w-2xl text-[40px] leading-[1.06] sm:text-[56px]">Show it once. Let it run.</h2>
           <p className="lede mx-auto mt-5 max-w-xl">BrowserZap is in a private beta. Tell us which agent you use and what you would automate, and we'll send you a build.</p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
-            <a className="btn-primary" href="mailto:hello@browserzap.com?subject=BrowserZap%20early%20access">Email hello@browserzap.com</a>
+            <a className="btn-primary" href="mailto:hello@browserzap.com?subject=BrowserZap%20early%20access" data-ml-goal="signup_click">Email hello@browserzap.com</a>
             <a className="btn-ghost" href="/docs">Read the docs</a>
           </div>
         </div>

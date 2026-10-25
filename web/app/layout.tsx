@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Script from 'next/script';
 import './globals.css';
 import { SiteHeader } from '@/components/site-header';
 import { SiteFooter } from '@/components/site-footer';
@@ -31,6 +32,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossOrigin="" />
         <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)" />
         <meta name="theme-color" content="#0d0d0d" media="(prefers-color-scheme: dark)" />
+        {/* Self-hosted analytics: allowed by the CSP in public/_headers. */}
+        <Script
+          defer
+          data-website-id="5b101t4z4l2b4c2l"
+          src="https://minilytics.akashdev.pro/js/script.js"
+          strategy="afterInteractive"
+        />
       </head>
       <body>
         <a

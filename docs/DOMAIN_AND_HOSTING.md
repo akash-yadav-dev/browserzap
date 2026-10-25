@@ -41,10 +41,14 @@ creates the DNS records and certificates by itself.
 Send `www` to the main address: **Rules → Redirect Rules → Create** → *When* hostname equals `www.browserzap.com`,
 *Then* dynamic redirect to `concat("https://browserzap.com", http.request.uri.path)`, status 301, preserve query string.
 
-What the site sends with every page is in `site/public/_headers`: a strict Content-Security-Policy (no scripts at
-all), HSTS, `nosniff`, no framing. Old paths are redirected in `site/public/_redirects`.
+What the site sends with every page is in `web/public/_headers`: a strict Content-Security-Policy
+(`default-src 'none'`, with only the site itself and the self-hosted Minilytics origin allowed),
+HSTS, `nosniff`, no framing. Old paths are redirected in `web/public/_redirects`.
 
-Do **not** turn on Cloudflare Web Analytics or other trackers: the privacy policy says the site has none.
+Do **not** turn on Cloudflare Web Analytics or other trackers. The only analytics is the
+self-hosted Minilytics script (`https://minilytics.akashdev.pro`, website id
+`5b101t4z4l2b4c2l`) loaded once in `web/app/layout.tsx`; the privacy policy names it and the two
+first-party cookies it sets.
 
 ## 3. Email addresses (Cloudflare Email Routing)
 

@@ -70,8 +70,12 @@ Deployments are immutable, so nothing is lost by redeploying.
 - **No inline JavaScript.** `_headers` sets `script-src 'self' 'unsafe-inline'` only
   because Next hydrates with inline `<script>` tags; new code belongs in a file under
   `public/` or in a component.
-- **Self-hosted fonts only.** No font CDN, no third-party requests. Everything is
-  `default-src 'none'` with explicit allowlists.
+- **Self-hosted fonts only.** No font CDN. The one third-party request is the self-hosted
+  Minilytics analytics script in `app/layout.tsx`; `_headers` allows exactly
+  `https://minilytics.akashdev.pro` in `script-src` and `connect-src`.
+- **Analytics.** The script loads once from the root layout on every page. Track calls to action
+  with `data-ml-goal="…"` attributes (no JavaScript); the privacy policy describes the two
+  first-party cookies it sets.
 - Design tokens live in `app/globals.css` and are shared with the extension UI
   (`src/sidepanel/sidepanel.css`). The brand blue is `#3F5FE8` on light, `#8EA2FF` on dark.
 - `site/` is the previous hand-written static build. It is kept only until this app is
