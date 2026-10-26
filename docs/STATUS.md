@@ -118,6 +118,14 @@ failed step, target, error, likely cause and how to rerun it (`npm run runs`). W
 | D-21 | When the agent's tab closed, or another tab of its group became active (user click, or Chrome's auto-activation after a close), the session moved to that tab without telling the agent | A name-based click could land on a **page the agent never chose** | The next page action fails once with `NO_ACTIVE_TAB` and does nothing; navigate, new tab and switch tab remain allowed (`tabNotice`) |
 | D-22 | The argument validator looked parameter names up through the prototype chain | `__proto__`, `constructor`, `toString`… passed `additionalProperties: false` and were forwarded to the extension (no pollution, but a contract hole) | Own-property lookup (`Object.hasOwn`) in `tools.js`; regression assertions in `contract.test.mjs` |
 
+### Fix: found in the first real-site test (2026-10-26)
+
+| # | Defect | Fix |
+|---|---|---|
+| D-30 | An account picker whose rows are plain `div`s with `cursor: pointer` and a click handler could not be targeted: the row has no role, so `element_click` by its text gave TARGET_NOT_FOUND | `clickable.ts` / `clickable-rules.ts`: visible, enabled, non-semantic elements that look clickable (pointer cursor, `onclick`, `tabindex>=0`) and hold text are listed as `role: "clickable"`, outermost region wins; text inside such a region resolves to the region. Ambiguity, modal scoping, risk and verification unchanged. `clickable.e2e.mjs` (5 tests) |
+| D-31 | `wait_for_state` on an ambiguous target polled until TIMEOUT | The wait stops on the first ambiguous observation and returns TARGET_AMBIGUOUS with the candidates |
+| D-32 | The slow-page diagnosis blamed an antivirus long-poll injected into every page (`…/longpooling`) | `request-filter.ts`: security-suite hosts, extension schemes, EventSource/WebSocket and long-poll paths are not tracked as page requests |
+
 ### Fix: extension stuck offline after a reconnect (2026-10-26)
 
 | # | Defect | Fix |
