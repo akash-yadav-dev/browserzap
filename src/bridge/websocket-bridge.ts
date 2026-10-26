@@ -89,6 +89,12 @@ const POLL_INTERVAL = 2000;
 // every 2 s poll would spawn a process every 2 s. Bounded and cheap.
 const NATIVE_RETRY_MS = 30_000;
 
+// A socket that is still CONNECTING after this long is abandoned. Chrome can
+// hold a new WebSocket in CONNECTING while the previous one to the same
+// address is still closing; without a bound, every poll saw "mid-handshake"
+// and the extension stayed offline for good after a reconnect.
+const CONNECT_TIMEOUT_MS = 5000;
+
 // MV3 backgrounds (Chrome SW, Firefox event page) idle-stop after ~30s,
 // which kills setInterval. We ride chrome.alarms as a backup.
 //
@@ -125,6 +131,8 @@ export class WebSocketBridge {
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private keepaliveTimer: ReturnType<typeof setInterval> | null = null;
   private intentionalClose = false;
+  /** When the current socket was created, to bound a stuck CONNECTING state. */
+  private socketCreatedAt = 0;
   private _status: ConnectionStatus = 'disconnected';
   private conflictReason: string | null = null;
   private pendingRejectionReason: string | null = null;
@@ -269,9 +277,12 @@ export class WebSocketBridge {
   // ─── Internal ────────────────────────────────────────────────────────────
 
   private tryConnect(): void {
-    // Already connected or mid-handshake — nothing to do
-    if (this.ws?.readyState === WebSocket.OPEN || this.ws?.readyState === WebSocket.CONNECTING) {
-      return;
+    // Already connected or mid-handshake — nothing to do, unless the handshake
+    // has been stuck for longer than CONNECT_TIMEOUT_MS.
+    if (this.ws?.readyState === WebSocket.OPEN) return;
+    if (this.ws?.readyState === WebSocket.CONNECTING) {
+      if (Date.now() - this.socketCreatedAt < CONNECT_TIMEOUT_MS) return;
+      this.dropSocket();
     }
 
     // A fresh install has no token. Ask the native host once (then at most
@@ -325,6 +336,7 @@ export class WebSocketBridge {
     }
     try {
       this.ws = new WebSocket(`ws://${BRIDGE_HOST}:${this.port}`);
+      this.socketCreatedAt = Date.now();
     } catch {
       // Constructor can throw on invalid URL — shouldn't happen but be safe
       return;
