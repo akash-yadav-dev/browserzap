@@ -1,17 +1,21 @@
 /**
  * Page engine: the person-facing overlays share their plumbing here.
  *
- * The cursor and the "agent in control" indicator are visual only. Each lives
- * in a closed shadow root inside one host element that the page sees as an
- * empty, attribute-only div: no role, no tab stop, no readable text. Both hosts
- * sit at the top z-index, are pointer-transparent (the Stop button is the one
- * element that opts back in), animate transform and opacity only, and are named
- * by an attribute so change tracking can ignore them.
+ * The cursor, the "agent in control" indicator and the hand-off prompt are
+ * visual only. Each lives in a closed shadow root inside one host element that
+ * the page sees as an empty, attribute-only div: no tab stop, no readable text.
+ * Any host sits at the top z-index, is pointer-transparent (only the Stop and
+ * Done buttons opt back in), animates transform and opacity only, and is named
+ * by an attribute so change tracking, snapshots and targeting ignore it.
+ *
+ * One host is announced to assistive technology instead of hidden from it: the
+ * hand-off prompt, which the person has to read and act on.
  */
 
 export const CURSOR_HOST_ATTR = 'data-browserzap-cursor';
 export const CONTROL_HOST_ATTR = 'data-browserzap-control';
 export const APPROVAL_HOST_ATTR = 'data-browserzap-approval';
+export const HANDOFF_HOST_ATTR = 'data-browserzap-handoff';
 export const TOP_Z = '2147483647';
 
 export type Point = { x: number; y: number };
@@ -27,7 +31,8 @@ export function isOverlayNode(node: Node | null): boolean {
   return node instanceof Element && (
     node.hasAttribute(CURSOR_HOST_ATTR) ||
     node.hasAttribute(CONTROL_HOST_ATTR) ||
-    node.hasAttribute(APPROVAL_HOST_ATTR)
+    node.hasAttribute(APPROVAL_HOST_ATTR) ||
+    node.hasAttribute(HANDOFF_HOST_ATTR)
   );
 }
 
@@ -82,15 +87,25 @@ export function element(props: Record<string, string>, text?: string): HTMLEleme
 /**
  * Build the overlay on demand, in the fullscreen element when there is one. A
  * page that removes the host, or a root that changed, gets a fresh one.
+ *
+ * `announce` is for the one overlay the person must perceive with a screen
+ * reader (the hand-off prompt): it becomes a labelled dialog instead of an
+ * aria-hidden box. Everything else stays invisible to assistive technology and
+ * to the page.
  */
-export function ensureHost(current: Host | null, attr: string): Host | null {
+export function ensureHost(current: Host | null, attr: string, announce?: { role: string; label: string }): Host | null {
   if (current?.el.isConnected) return current;
   current?.el.remove();
   const parent = document.fullscreenElement ?? document.documentElement;
   if (!parent) return null;
   const el = document.createElement('div');
   el.setAttribute(attr, '');
-  el.setAttribute('aria-hidden', 'true');
+  if (announce) {
+    el.setAttribute('role', announce.role);
+    el.setAttribute('aria-label', announce.label);
+  } else {
+    el.setAttribute('aria-hidden', 'true');
+  }
   setStyle(el, {
     position: 'fixed',
     inset: '0',

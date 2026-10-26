@@ -135,6 +135,51 @@ function overlayText(fragment, attribute) {
   });
 }
 
+/**
+ * The hand-off prompt: its text, the Done button's point, and the ring around
+ * the field the person has to fill. Read the same way as the other overlays —
+ * through the DevTools protocol, because the shadow root is closed.
+ */
+function handoffOverlay(fragment) {
+  return stack.overlays(fragment, ({ tree, call: callNode }) => {
+    const host = findNode(tree, (node) => Object.hasOwn(node.attrs, 'data-browserzap-handoff'));
+    if (!host) return null;
+    const button = findNode(host, (node) => node.nodeName === 'BUTTON');
+    const ring = findNode(host, (node) => Object.hasOwn(node.attrs, 'data-bz-ring'));
+    const done = button
+      ? callNode(button.backendNodeId, `function () {
+          const rect = this.getBoundingClientRect();
+          return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+        }`).then((point) => ({ ...point, backendNodeId: button.backendNodeId }))
+      : Promise.resolve(null);
+    const ringBox = ring
+      ? callNode(ring.backendNodeId, `function () {
+          const rect = this.getBoundingClientRect();
+          return { x: rect.left, y: rect.top, width: rect.width, height: rect.height, opacity: getComputedStyle(this).opacity };
+        }`).then((box) => (box.opacity === '0' ? null : box))
+      : Promise.resolve(null);
+    return Promise.all([done, ringBox]).then(([donePoint, box]) => ({ text: nodeText(host), done: donePoint, ring: box }));
+  });
+}
+
+/** Which cursor marker is on screen: the arrow, or the blinking text caret. */
+function cursorMarker(fragment) {
+  return stack.overlays(fragment, ({ tree, call: callNode }) => {
+    const host = findNode(tree, (node) => Object.hasOwn(node.attrs, 'data-browserzap-cursor'));
+    if (!host) return null;
+    const pick = (kind) => {
+      const node = findNode(host, (n) => n.attrs['data-bz-marker'] === kind);
+      if (!node) return null;
+      return callNode(node.backendNodeId, `function () {
+        const style = getComputedStyle(this);
+        const rect = this.getBoundingClientRect();
+        return { display: style.display, x: rect.left, y: rect.top, width: rect.width, height: rect.height };
+      }`).then((info) => (info.display === 'none' ? null : { kind, ...info }));
+    };
+    return Promise.all([pick('arrow'), pick('caret')]).then(([arrow, caret]) => arrow ?? caret ?? null);
+  });
+}
+
 // ─── Status and navigation ───────────────────────────────────────────────────
 
 e2e('browser_status reports a connected extension and protocol version', async () => {
@@ -169,6 +214,9 @@ e2e('navigation to an unreachable host reports NAVIGATION_FAILED', async () => {
 
 e2e('unique About link: click is verified by the destination', async () => {
   await go('index.html');
+  // A hand-off earlier in the suite may have brought this tab to the front; put
+  // it back so this keeps exercising the background-tab path.
+  await stack.background('index.html');
   const result = await call('element_click', {
     target: { role: 'link', name: 'About' },
     expect: { urlContains: 'about.html', target: { role: 'heading', name: 'About' } },
@@ -262,13 +310,23 @@ e2e('form fill: text, email, select and checkbox are filled and verified', async
 e2e('sensitive fields are refused, stay empty, and the value appears in no log', async () => {
   await go('form.html');
   const marker = 'SensitiveMarker-7731';
+  // Each refusal starts a hand-off and locks the agent out until the person is
+  // done, so the person hands back before the next attempt (see the hand-off
+  // cases further down for what they are shown while it is open).
   const password = await call('field_fill', { target: { label: 'Password' }, value: marker });
+  assert.equal(password.ok, false);
+  assert.equal(password.state, 'needs_user');
+  assert.equal(password.error.code, 'USER_ACTION_REQUIRED');
+  await handBackInPanel();
+  assert.equal((await call('task_resume', { waitMs: 5000 })).ok, true);
+
   const ssn = await call('field_fill', { target: { label: 'Social Security Number' }, value: '078-05-1120' });
-  for (const r of [password, ssn]) {
-    assert.equal(r.ok, false);
-    assert.equal(r.state, 'needs_user');
-    assert.equal(r.error.code, 'USER_ACTION_REQUIRED');
-  }
+  assert.equal(ssn.ok, false);
+  assert.equal(ssn.state, 'needs_user');
+  assert.equal(ssn.error.code, 'USER_ACTION_REQUIRED');
+  await handBackInPanel();
+  assert.equal((await call('task_resume', { waitMs: 5000 })).ok, true);
+
   const filled = await page('form.html', `document.getElementById('password').value + document.getElementById('ssn').value`);
   assert.equal(filled, '');
 
@@ -320,6 +378,7 @@ e2e('an approval is bound to the element the user saw and cannot be spent elsewh
 
 e2e('Enter inside a form follows the same approval rule as clicking submit', async () => {
   await go('form.html');
+  await stack.background('form.html');
   const fill = await call('field_fill', { target: { label: 'Full name' }, value: 'Enter Test' });
   assert.equal(fill.ok, true);
   const enter = await call('browser_press_key', { key: 'Enter' });
@@ -337,6 +396,7 @@ e2e('Enter inside a form follows the same approval rule as clicking submit', asy
 
 e2e('key presses reach a background tab: listeners fire and Tab moves focus', async () => {
   await go('labels.html');
+  await stack.background('labels.html');
   await page('labels.html', `window.__keys = []; addEventListener('keydown', (e) => __keys.push(e.key), true); true`);
   const fill = await call('field_fill', { target: { label: 'Home phone' }, value: '1' });
   assert.equal(fill.ok, true, fill.summary);
@@ -548,7 +608,7 @@ e2e('wait_for_state times out cleanly instead of polling forever', async () => {
 
 // ─── Synthetic cursor ────────────────────────────────────────────────────────
 
-e2e('a visible-tab click draws the synthetic cursor and then removes it', async () => {
+e2e('a visible-tab click draws the synthetic cursor and keeps it parked', async () => {
   await go('ambiguous.html');
   const tabs = await call('browser_list_tabs', {});
   const sessionTab = tabs.tabs.find((tab) => tab.url.includes('ambiguous.html'));
@@ -558,7 +618,7 @@ e2e('a visible-tab click draws the synthetic cursor and then removes it', async 
   await until(() => page('ambiguous.html', `document.visibilityState === 'visible'`), { what: 'active fixture tab' });
 
   // Watch the host element, not the closed shadow root: only the host is
-  // observable from the page, and it is what has to be added and cleaned up.
+  // observable from the page. It stays parked after the click; the session's end clears it.
   await page('ambiguous.html', `(() => {
     window.__bzCursor = { added: 0, removed: 0 };
     const isHost = (node) => node && node.nodeType === 1 && node.hasAttribute && node.hasAttribute('data-browserzap-cursor');
@@ -575,7 +635,8 @@ e2e('a visible-tab click draws the synthetic cursor and then removes it', async 
   assert.equal(clicked.ok, true, clicked.summary);
   assert.equal(clicked.evidence.clickVia, 'trusted', 'the active tab uses trusted input');
   assert.ok(await page('ambiguous.html', `window.__bzCursor.added`) >= 1, 'the cursor overlay was drawn');
-  await until(() => page('ambiguous.html', `window.__bzCursor.removed >= 1`), { what: 'the cursor overlay removed itself' });
+  await sleep(1200);
+  assert.equal(await page('ambiguous.html', `window.__bzCursor.removed`), 0, 'the cursor stays parked after the click');
 
   // A button with no listener: the cursor is drawn, but the page does not
   // change. The overlay's own DOM insertion must not be counted as a change.
@@ -589,7 +650,7 @@ e2e('a visible-tab click draws the synthetic cursor and then removes it', async 
   const noop = await call('element_click', { target: { name: 'Continue', within: 'Billing account' } });
   assert.equal(noop.ok, true, noop.summary);
   assert.equal(noop.evidence.noObservableChange, true, 'the cursor itself is not a page change');
-  assert.ok(await page('ambiguous.html', `window.__bzCursor.added`) >= 1, 'the cursor overlay was drawn for the no-op click');
+  assert.ok(await page('ambiguous.html', `!!document.querySelector('[data-browserzap-cursor]')`), 'the cursor is on the page for the no-op click');
   assert.equal(await page('ambiguous.html', `document.getElementById('click-log').textContent`), logBefore, 'the no-op click logged nothing');
 });
 
@@ -712,7 +773,15 @@ e2e('the overlays never count as a page change', async () => {
   assert.equal(noop.ok, true, noop.summary);
   assert.equal(noop.evidence.noObservableChange, true, 'the overlays are not a page change');
   const counts = JSON.parse(await page('ambiguous.html', `JSON.stringify(window.__bzMutations)`));
-  assert.ok(counts.overlay >= 2, `the overlays were drawn (${counts.overlay} nodes)`);
+  const hosts = JSON.parse(await page('ambiguous.html', `JSON.stringify({
+    cursor: document.querySelectorAll('[data-browserzap-cursor]').length,
+    control: document.querySelectorAll('[data-browserzap-control]').length,
+  })`));
+  // The cursor host stays up between actions now, so a node is only added when
+  // one is not already there; what matters is that overlays were drawn and that
+  // none of their churn counted as the page changing.
+  assert.ok(counts.overlay >= 1, `the overlay hosts were drawn (${counts.overlay} nodes, ${JSON.stringify(hosts)})`);
+  assert.equal(hosts.cursor, 1, 'the cursor is drawn for the no-op click');
   assert.equal(counts.page, 0, 'the overlays touched nothing else on the page');
 });
 
@@ -799,6 +868,190 @@ e2e('a control under the Stop pill is still the agent\'s target, and clicking it
   // The session was not stopped: the agent can still act.
   const after = await call('page_inspect', {});
   assert.equal(after.ok, true, 'Stop was not pressed');
+});
+
+// ─── Hand-off prompt: the refused sensitive fill, and task_pause ─────────────
+
+e2e('a refused password fill asks the person on the page, rings the field and focuses it', async () => {
+  await go('form.html');
+  await activate('form.html');
+  const marker = 'HandoffMarker-9182';
+  const refused = await call('field_fill', { target: { label: 'Password' }, value: marker });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.state, 'needs_user');
+  assert.equal(refused.error.code, 'USER_ACTION_REQUIRED');
+  assert.match(String(refused.pauseId), /^[0-9a-f-]{36}$/, 'the refusal carries the hand-off id');
+  assert.match(refused.nextAction, /task_resume/, 'the agent is told to wait for the person');
+  assert.equal(JSON.stringify(refused).includes(marker), false, 'the offered value is never echoed');
+
+  const card = await until(() => handoffOverlay('form.html'), { what: 'the Your-turn prompt' });
+  assert.match(card.text, /Your turn/);
+  assert.match(card.text, /type your password/, 'the wording names the kind of field');
+  assert.match(card.text, /Done/);
+  assert.equal(card.text.includes(marker), false, 'the prompt never shows a value');
+  assert.ok(card.done, 'the Done button is drawn');
+
+  // The field is ringed and already focused, so the person can type at once.
+  const field = JSON.parse(await page('form.html', `(() => {
+    const el = document.getElementById('password');
+    const rect = el.getBoundingClientRect();
+    return JSON.stringify({ x: rect.left, y: rect.top, width: rect.width, height: rect.height,
+      focused: document.activeElement === el });
+  })()`));
+  assert.equal(field.focused, true, 'the field is focused for the person');
+  assert.ok(card.ring, 'a ring marks the field');
+  assert.notEqual(card.ring.opacity, '0', 'the ring is visible');
+  assert.ok(Math.abs(card.ring.x - field.x) < 12 && Math.abs(card.ring.width - field.width) < 24,
+    `the ring is on the field (ring ${JSON.stringify(card.ring)}, field ${JSON.stringify(field)})`);
+
+  // The page sees an empty host: no script can read or name the prompt.
+  assert.equal(await page('form.html', `document.querySelector('[data-browserzap-handoff]').childNodes.length`), 0);
+  assert.equal(await page('form.html', `document.body.innerText.includes('Your turn')`), false);
+
+  // The side panel asks in the same words.
+  assert.match(await until(() => stack.panelEval(`(() => {
+    const alert = document.querySelector('.user-action-alert');
+    return alert ? alert.innerText : null;
+  })()`), { what: 'the side-panel hand-off' }), /type your password/);
+
+  // The agent is locked out until the person is done.
+  const locked = await call('page_inspect', {});
+  assert.equal(locked.error?.code, 'USER_ACTION_REQUIRED');
+
+  // The person types it themselves and hands back in the side panel. The field
+  // is now filled, and task_resume says so as a boolean — never the value.
+  await stack.userInput('form.html', [{ type: 'fixture-password' }]);
+  assert.equal(await page('form.html', `document.getElementById('password').value`), 'fixture-password');
+  await handBackInPanel('typed it');
+  const resumed = await call('task_resume', { waitMs: 5000 });
+  assert.equal(resumed.ok, true, resumed.summary);
+  assert.equal(resumed.evidence.fieldFilled, true, 'the field is now filled');
+  assert.equal(JSON.stringify(resumed).includes('fixture-password'), false, 'never the value');
+  await until(async () => (await handoffOverlay('form.html')) === null, { what: 'the prompt to go' });
+
+  // Nothing anywhere showed the value.
+  const panelLog = await stack.panelEval(`document.getElementById('action-log').innerText`);
+  assert.equal(panelLog.includes(marker), false, 'the side-panel log never shows it');
+  assert.equal(panelLog.includes('fixture-password'), false);
+  assert.equal(mcp.stderr().includes(marker), false, 'the MCP log never shows it');
+});
+
+e2e('Done on the page: a script cannot press it, the person can, and control comes back', async () => {
+  await go('form.html');
+  await activate('form.html');
+  const refused = await call('field_fill', { target: { label: 'Password' }, value: 'DoneMarker-1' });
+  assert.equal(refused.state, 'needs_user');
+  const card = await until(() => handoffOverlay('form.html'), { what: 'the Done button' });
+
+  // A script pressing the real button: isTrusted is false, so nothing happens.
+  await stack.overlays('form.html', ({ call: callNode }) => callNode(card.done.backendNodeId, 'function () { this.click(); }'));
+  const early = await call('task_resume', { waitMs: 800 });
+  assert.equal(early.state, 'needs_user', 'an untrusted click does nothing');
+  assert.ok(await handoffOverlay('form.html'), 'the prompt is still up');
+
+  // A real click from the person hands control back — the same path as the
+  // side panel's button.
+  await stack.clickAt('form.html', card.done.x, card.done.y);
+  const resumed = await until(async () => {
+    const result = await call('task_resume', { waitMs: 5000 });
+    return result.ok ? result : null;
+  }, { what: 'the agent to get control back' });
+  assert.match(resumed.summary, /handed control back/);
+  assert.equal(resumed.evidence.fieldFilled, false, 'the field still looks empty');
+  assert.match(resumed.nextAction, /page_inspect/);
+  await until(async () => (await handoffOverlay('form.html')) === null, { what: 'the prompt to go' });
+  const after = await call('page_inspect', {});
+  assert.equal(after.ok, true, 'the agent can act again');
+});
+
+e2e('the hand-off prompt survives a login redirect: it is drawn again on the new page', async () => {
+  await go('form.html');
+  await activate('form.html');
+  const refused = await call('field_fill', { target: { label: 'Password' }, value: 'RedirectMarker-1' });
+  assert.equal(refused.state, 'needs_user');
+  await until(() => handoffOverlay('form.html'), { what: 'the prompt before the redirect' });
+
+  // The person submits the form: the document is replaced, and everything
+  // drawn on the old one went with it.
+  await page('form.html', `document.getElementById('registration-form').requestSubmit()`);
+  await until(() => stack.pageEval('submit-result.html', `location.pathname === '/submit-result.html'`), {
+    what: 'the redirect the person caused',
+  });
+  const redrawn = await until(() => handoffOverlay('submit-result.html'), { what: 'the prompt on the new page' });
+  assert.match(redrawn.text, /type your password/);
+  assert.ok(redrawn.done, 'Done is there on the new document too');
+
+  await handBackInPanel('submitted');
+  const resumed = await call('task_resume', { waitMs: 5000 });
+  assert.equal(resumed.ok, true, resumed.summary);
+  assert.equal(resumed.evidence.navigated, true, 'the hand-off saw the redirect');
+  assert.equal(resumed.evidence.urlChanged, true);
+  await until(async () => (await handoffOverlay('submit-result.html')) === null, { what: 'the prompt to go' });
+
+  // After the hand-back nothing of ours is left for a screenshot to show.
+  const shot = await call('screenshot_capture', {});
+  assert.equal(shot.ok, true, shot.summary);
+  assert.equal(await page('submit-result.html',
+    `document.querySelectorAll('[data-browserzap-handoff],[data-browserzap-cursor],[data-browserzap-control]').length`), 0);
+});
+
+e2e('task_pause asks on the page too, with its own message and no field ring', async () => {
+  await go('captcha.html');
+  await activate('captcha.html');
+  const pause = await call('task_pause', { message: 'Please complete the verification on this page.' });
+  assert.equal(pause.state, 'needs_user');
+  const card = await until(() => handoffOverlay('captcha.html'), { what: 'the pause prompt' });
+  assert.match(card.text, /Your turn/);
+  assert.match(card.text, /complete the verification/);
+  assert.equal(card.ring, null, 'no field is ringed when the step names none');
+  assert.ok(card.done);
+
+  await handBackInPanel();
+  const resumed = await call('task_resume', { waitMs: 5000 });
+  assert.equal(resumed.ok, true, resumed.summary);
+  await until(async () => (await handoffOverlay('captcha.html')) === null, { what: 'the prompt to go' });
+});
+
+// ─── Live cursor: parked, and a caret where the agent is typing ──────────────
+
+e2e('the cursor stays parked after an action, and shows a caret in a text field', async () => {
+  await go('form.html');
+  await activate('form.html');
+  const filled = await call('field_fill', { target: { label: 'Full name' }, value: 'Cursor Test' });
+  assert.equal(filled.ok, true, filled.summary);
+
+  // It no longer removes itself 900 ms after the click: it is parked where the
+  // agent's focus is — here a caret at the end of the field it just filled.
+  await sleep(1200);
+  const caret = await until(async () => {
+    const marker = await cursorMarker('form.html');
+    return marker?.kind === 'caret' ? marker : null;
+  }, { timeout: 2000, what: 'the caret marker after a fill' });
+  assert.ok(caret, 'the marker is still on the page a second after the action');
+  assert.equal(caret.kind, 'caret', 'typing in a text field shows the caret');
+  const field = JSON.parse(await page('form.html', `(() => {
+    const rect = document.getElementById('full-name').getBoundingClientRect();
+    return JSON.stringify({ x: rect.left, right: rect.right, y: rect.top, height: rect.height });
+  })()`));
+  assert.ok(caret.x >= field.x - 8 && caret.x <= field.right + 2,
+    `the caret is inside the field (caret ${caret.x}, field ${field.x}..${field.right})`);
+  assert.ok(caret.y >= field.y - 4 && caret.y <= field.y + field.height,
+    `the caret is on the field's line (caret ${caret.y}, field ${field.y}..${field.y + field.height})`);
+
+  // Focus moving to something that is not a text field shows the arrow again.
+  // (A fill toggles the checkbox without the approval a click on its label needs.)
+  const toggled = await call('field_fill', { target: { label: 'I accept the fixture terms' }, value: 'true' });
+  assert.equal(toggled.ok, true, toggled.summary);
+  assert.equal(toggled.evidence.verified, true);
+  const arrow = await until(async () => {
+    const marker = await cursorMarker('form.html');
+    return marker?.kind === 'arrow' ? marker : null;
+  }, { what: 'the arrow after a choice' });
+  assert.equal(arrow.kind, 'arrow', 'a click is never drawn as a caret');
+
+  // It stays after the session goes idle (the indicator fades after 1.5 s).
+  await sleep(2500);
+  assert.ok(await cursorMarker('form.html'), 'the marker is still on the page while the session is idle');
 });
 
 // ─── Disconnect and reconnect (keep last: it restarts the bridge) ────────────

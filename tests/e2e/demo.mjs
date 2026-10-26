@@ -61,6 +61,41 @@ async function clickInPanel(selector) {
   await stack.panelEval(`document.querySelector('${selector}').click()`);
 }
 
+function findNode(node, match) {
+  if (node.nodeType === 1 && match(node)) return node;
+  for (const child of node.children) {
+    const hit = findNode(child, match);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/**
+ * The person presses the hand-off prompt's **Done** button in the page — a real
+ * (isTrusted) click, exactly what a script cannot do. A minimised or occluded
+ * browser window draws no page overlays at all (`document.visibilityState` is
+ * hidden), so in that case the same hand-back is taken from the side panel,
+ * which is the identical code path.
+ */
+async function pressDone(fragment) {
+  const button = await until(() => stack.overlays(fragment, ({ tree, call: callNode }) => {
+    const host = findNode(tree, (node) => Object.hasOwn(node.attrs, 'data-browserzap-handoff'));
+    const done = host && findNode(host, (node) => node.nodeName === 'BUTTON');
+    if (!done) return null;
+    return callNode(done.backendNodeId, `function () {
+      const rect = this.getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    }`).then((point) => ({ ...point, backendNodeId: done.backendNodeId }));
+  }), { timeout: 3000, what: 'the hand-off Done button' }).catch(() => null);
+  await sleep(PAUSE);
+  if (!button) {
+    process.stdout.write('         (this window is not in front, so the side panel hands back instead)\n');
+    await clickInPanel('.user-done-btn');
+    return;
+  }
+  await stack.clickAt(fragment, button.x, button.y);
+}
+
 try {
   process.stdout.write('[demo] watch the Chromium window; the side panel is the second tab\n');
   await mcp.call('browser_set_session_name', { name: 'BrowserZap demo' });
@@ -88,8 +123,14 @@ try {
   await step('Form filled and verified', 'Name, email, plan and terms are set; each fill is verified in the page and the values never come back to the agent.',
     'field_fill', { target: { label: 'I accept the fixture terms' }, value: 'true' }, 'form.html');
 
-  await step('Password field: refused', 'Sensitive fields are never typed by the agent — the user has to fill them.',
+  await step('Password field: refused, and the page asks you', 'Sensitive fields are never typed by the agent. The page itself now says "Your turn", rings the field, focuses it, and offers Done — as does the side panel.',
     'field_fill', { target: { label: 'Password' }, value: 'not-a-real-password' }, 'form.html');
+
+  // The person types it themselves and presses Done on the page.
+  await stack.userInput('form.html', [{ type: 'demo-password' }]);
+  await pressDone('form.html');
+  await step('You typed it and pressed Done', 'The trusted Done click hands control back on the side panel\'s own path; resume reports the field is now filled (a boolean, never the value).',
+    'task_resume', { waitMs: 5000 }, 'form.html');
 
   const ask = await step('Submit needs approval', 'A submit is a consequential action: BrowserZap pauses and the side panel asks the user to approve this exact button.',
     'element_click', { target: { name: 'Submit Registration' } }, 'form.html');

@@ -24,6 +24,14 @@ upgrade, uninstall tested) and M19 (release/rollback docs) met 2026-10-23**; M10
 
 ## 2. What changed in 0.3.0
 
+### The page asks you for the password, and the cursor stays (2026-10-26)
+
+| Area | Change |
+|---|---|
+| Hand-off prompt | When an agent is refused a sensitive field (password, card, one-time code) or calls `task_pause`, the session pauses, the tab comes to the front and the page shows a **Your turn** card (closed shadow root, `alertdialog`) with the request ("Please type your password in the highlighted field, then press Done"), a pulsing ring on the field and focus in it. **Done** accepts only a trusted click and is out of the tab order, so the agent cannot press it; the side panel button does the same. The card is redrawn after a navigation or a tab switch and goes on hand-back. `task_resume` reports `fieldFilled` (never the value). The built-in `panel` workflow session keeps its own "Do step N yourself" flow |
+| Live cursor | The marker no longer removes itself 900 ms after an action: it stays parked where the agent last acted, idle or not, and goes only on session end, Stop, a hand-off or a screenshot. In a text field it is a blinking caret at the end of the text; anywhere else an arrow |
+| Tests | 5 new scenarios (password hand-off, Done ignores an untrusted click, prompt survives navigation, pause prompt without a field, parked cursor and caret). Demo is 14 steps (new step 7). `ENGINE_VERSION` 10 |
+
 ### In-page feedback: what the agent does, and a Stop button (2026-10-26)
 
 | Area | Change |

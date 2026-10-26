@@ -84,6 +84,8 @@ export interface EngineFailure {
   message: string;
   candidates?: Candidate[];
   target?: Partial<Candidate>;
+  /** For a refused sensitive fill: what kind of field it is (never a value). */
+  sensitive?: string;
   staleFingerprint?: string;
   staleContext?: string;
 }

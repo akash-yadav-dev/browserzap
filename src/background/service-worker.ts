@@ -57,6 +57,9 @@ let nativeHostAvailable: boolean | null = null;
 
 const RESUME_MAX_WAIT_MS = 20_000;
 
+/** The bridge's built-in session that runs workflows from the side panel (ADR-008). */
+const PANEL_SESSION_ID = 'panel';
+
 const pauseWaiters = new Map<string, Array<() => void>>();
 /** Documents where the user completed a verification handoff (docId → session). */
 const clearedChallenges = new Map<string, string>();
@@ -221,6 +224,34 @@ function indicator(tabId: number, phase: 'show' | 'idle' | 'hide' | 'ringHide'):
 }
 
 /**
+ * The synthetic cursor: it stays parked at the last action point, idle or not,
+ * until the session ends or the person takes over.
+ */
+function cursor(tabId: number, phase: 'idle' | 'hide'): void {
+  runEngine(tabId, 'cursor', { phase }).catch(() => {});
+}
+
+/** The on-page hand-off prompt ("Your turn") for an open pause. */
+function drawPrompt(session: AgentSession): void {
+  const pause = session.pause;
+  const tabId = session.activeTabId;
+  if (!pause || pause.done || tabId === null) return;
+  runEngine(tabId, 'handoff', {
+    phase: 'show',
+    pauseId: pause.id,
+    message: pause.prompt,
+    target: pause.field ?? undefined,
+  }).catch(() => {});
+}
+
+/** Everything the agent drew on the page goes: the person is in charge now. */
+function clearAgentOverlays(tabId: number): void {
+  indicator(tabId, 'hide');
+  cursor(tabId, 'hide');
+  runEngine(tabId, 'handoff', { phase: 'hide' }).catch(() => {});
+}
+
+/**
  * The user takes this session's tab: whatever it is doing is cancelled, and it
  * may not act again until they hand control back. Shared by the side panel's
  * control switch and by the Stop button drawn on the page itself, so both mean
@@ -231,12 +262,36 @@ function takeControl(session: AgentSession, reason: string): void {
   for (const [actionId, controller] of inflight) {
     if (actionId.startsWith(`${session.id}-`)) controller.abort();
   }
-  if (session.activeTabId !== null) indicator(session.activeTabId, 'hide');
+  if (session.activeTabId !== null) clearAgentOverlays(session.activeTabId);
   send({
     type: 'event',
     event: 'user_handoff',
     session: session.id,
     data: { message: reason },
+  } as ExtensionMessage);
+}
+
+/**
+ * The person hands control back. One path for both routes: the side panel's
+ * "Hand back to AI" button and the **Done** button drawn on the page (whose
+ * caller sets the control mode first) end the pause identically, wake a waiting
+ * task_resume, take the prompt and the overlays down and notify the agent.
+ */
+function handBack(session: AgentSession, userMessage: string | null): void {
+  clearUserDetached();
+  if (session.pause && !session.pause.done) {
+    session.pause.done = true;
+    session.pause.userMessage = userMessage;
+    pauseWaiters.get(session.pause.id)?.splice(0).forEach((wake) => wake());
+  }
+  session.pendingUserAction = null;
+  if (session.activeTabId !== null) clearAgentOverlays(session.activeTabId);
+  chrome.notifications.clear(`user-action-${session.id}`).catch(() => {});
+  send({
+    type: 'event',
+    event: 'user_done',
+    session: session.id,
+    data: { message: userMessage ?? '' },
   } as ExtensionMessage);
 }
 
@@ -302,8 +357,9 @@ function persistSessions(): void {
 }
 
 function cleanupSession(sessionId: string, session: AgentSession): void {
-  // The session is going away: take its "agent in control" indicator with it.
-  if (session.activeTabId !== null) indicator(session.activeTabId, 'hide');
+  // The session is going away: take its "agent in control" indicator, cursor
+  // and any hand-off prompt with it.
+  if (session.activeTabId !== null) clearAgentOverlays(session.activeTabId);
   // Don't close tabs — user might want to keep them. Just ungroup them.
   if (session.tabGroupId !== null) {
     chrome.tabs.query({ groupId: session.tabGroupId }, (groupTabs) => {
@@ -422,25 +478,83 @@ async function currentDocId(tabId: number): Promise<{ docId: string | null; url:
   }
 }
 
+interface HandoffRequest {
+  kind: 'pause' | 'sensitive';
+  /** The side panel and the Chrome notification. */
+  message: string;
+  /** The card drawn on the page. */
+  prompt: string;
+  /** The field the person has to fill, when the step names one. Never a value. */
+  field?: { ref?: string; role?: string; name?: string } | null;
+}
+
+/** The wording for a hand-off, from the engine's kind of field (never its content). */
+function sensitiveNoun(token: string): string {
+  const kind = token.toLowerCase();
+  if (/password|passcode|\bpwd\b|\bpin\b/.test(kind)) return 'password';
+  if (/one[-\s]?time|\botp\b|2fa|\bmfa\b|verification code|security code/.test(kind)) return 'one-time code';
+  if (/card|\bcvv\b|\bcvc\b|\bcsc\b/.test(kind)) return 'card number';
+  return '';
+}
+
+function sensitivePrompt(token: string): string {
+  const noun = sensitiveNoun(token);
+  return noun
+    ? `Please type your ${noun} in the highlighted field, then press Done.`
+    : 'Please fill in the highlighted field, then press Done.';
+}
+
+/**
+ * Start a hand-off: the session locks the agent out (exactly as task_pause
+ * does), the tab comes to the front, and the ask appears in four places — the
+ * page itself, the side panel, a Chrome notification, and the agent's envelope.
+ * `pause` is the agent's own request; `sensitive` is a refused sensitive fill,
+ * which nobody had been telling the person about.
+ */
+async function beginHandoff(session: AgentSession, request: HandoffRequest, tabId?: number | null): Promise<string> {
+  const id = crypto.randomUUID();
+  const tab = tabId ?? await getSessionTab(session);
+  const where = tab ? await currentDocId(tab) : { docId: null, url: '' };
+  session.pause = {
+    id,
+    kind: request.kind,
+    message: request.message,
+    prompt: request.prompt,
+    docId: where.docId,
+    url: where.url,
+    done: false,
+    userMessage: null,
+    field: request.field ?? null,
+  };
+  session.pendingUserAction = request.message;
+  session.controlMode = 'user';
+  if (tab) {
+    // The agent's own layer stands down; the person's prompt takes its place.
+    indicator(tab, 'hide');
+    cursor(tab, 'hide');
+    drawPrompt(session);
+    chrome.tabs.update(tab, { active: true }).catch(() => {});
+  }
+  notify(`user-action-${session.id}`, `${session.name} needs your help`, request.message);
+  addLog({
+    source: 'ai',
+    session: session.id,
+    action: request.kind === 'sensitive' ? 'Needs the user to type it' : 'pause',
+    details: request.prompt.slice(0, 120),
+    status: 'pending',
+  });
+  broadcastState();
+  return id;
+}
+
 async function handlePause(message: AgentAction, session: AgentSession): Promise<void> {
   const text = String(message.params?.message ?? '').slice(0, 500) || 'The agent needs you to take over this tab.';
   const tabId = await getSessionTab(session);
-  const where = tabId ? await currentDocId(tabId) : { docId: null, url: '' };
-  const pauseId = crypto.randomUUID();
-  session.pause = { id: pauseId, message: text, docId: where.docId, url: where.url, done: false, userMessage: null };
-  session.pendingUserAction = text;
-  session.controlMode = 'user';
-  if (tabId) {
-    indicator(tabId, 'hide');
-    chrome.tabs.update(tabId, { active: true }).catch(() => {});
-  }
-  notify(`user-action-${session.id}`, `${session.name} needs your help`, text);
-  addLog({ source: 'ai', session: session.id, action: 'pause', details: text.slice(0, 120), status: 'pending' });
-  broadcastState();
-  reply(session.id, completed(message.id, 'Paused. The user has been asked to take over in the BrowserZap side panel.', {
+  const pauseId = await beginHandoff(session, { kind: 'pause', message: text, prompt: text }, tabId);
+  reply(session.id, completed(message.id, 'Paused. The user has been asked to take over — on the page, in the side panel and in a notification.', {
     state: 'needs_user',
     payload: { pauseId },
-    nextAction: 'Call task_resume (it waits up to 20 s per call) until the user hands control back.',
+    nextAction: 'Call task_resume (it waits up to 20 s per call) until the user presses Done, then continue.',
   }));
 }
 
@@ -476,10 +590,25 @@ async function handleResume(message: AgentAction, session: AgentSession, signal:
     // The user attested they completed the step on this document.
     clearedChallenges.set(pause.docId, session.id);
   }
+  // Was the field filled? A boolean, from the engine's own control state —
+  // never what was typed into it.
+  if (pause.kind === 'sensitive' && pause.field?.ref && tabId && pause.docId && now.docId === pause.docId) {
+    const obs = await runEngine<{ target?: { connected?: boolean; filled?: boolean } }>(
+      tabId, 'observe', { ref: pause.field.ref },
+    ).catch(() => null);
+    if (obs?.target && obs.target.connected !== false) evidence.fieldFilled = obs.target.filled === true;
+  }
   session.pause = null;
   pauseWaiters.delete(pause.id);
   const userNote = pause.userMessage ? ` The user said: "${pause.userMessage}".` : '';
-  reply(session.id, completed(message.id, `The user handed control back.${userNote} Inspect the page before continuing.`, {
+  const summary = pause.kind === 'sensitive'
+    ? evidence.fieldFilled === true
+      ? 'The user handed control back and the field is now filled. Inspect the page before continuing.'
+      : evidence.fieldFilled === false
+        ? 'The user handed control back, but the field still looks empty. Inspect the page before continuing.'
+        : 'The user handed control back. Inspect the page before continuing.'
+    : `The user handed control back.${userNote} Inspect the page before continuing.`;
+  reply(session.id, completed(message.id, summary, {
     evidence,
     nextAction: 'Call page_inspect to verify the page state before acting.',
   }, tabId ? { url: now.url, title: '', tabId } : undefined));
@@ -697,17 +826,25 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
     challengeCleared: (docId) => clearedChallenges.get(docId) === sessionId,
   };
 
-  // The person watching this tab sees that an agent is acting on it. It stays
-  // up for the whole call and lingers briefly once the session goes idle.
-  // A screenshot is the exception: it must show the page and nothing of ours,
-  // so the indicator stays down until the next action draws it again.
+  // The person watching this tab sees that an agent is acting on it, and where.
+  // Both stay up for the whole call and linger briefly once the session goes
+  // idle. A screenshot is the exception: it must show the page and nothing of
+  // ours, so they stay down until the next action draws them again.
   const drawing = message.action !== 'screenshot';
   if (drawing) indicator(tabId, 'show');
   let result: ActionResult | 'busy';
   try {
     result = await withTabLock(tabId, sessionId, () => executeAction(message, ctx));
   } finally {
-    if (drawing) indicator(tabId, session.controlMode === 'user' ? 'hide' : 'idle');
+    if (drawing) {
+      if (session.controlMode === 'user') {
+        indicator(tabId, 'hide');
+        cursor(tabId, 'hide');
+      } else {
+        indicator(tabId, 'idle');
+        cursor(tabId, 'idle');
+      }
+    }
   }
   if (result === 'busy') {
     logEntry.status = 'error';
@@ -715,9 +852,38 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
     broadcastState();
     return;
   }
+  // A refused sensitive fill is not the end of the agent's job: it is the
+  // person's turn. Start the same hand-off task_pause uses, and tell the agent
+  // exactly what to do next — never what was offered as the value.
+  if (!result.success && result.code === 'USER_ACTION_REQUIRED' && message.action === 'fill') {
+    await handOffSensitive(session, tabId, result);
+  }
   logEntry.status = result.success ? 'success' : 'error';
   reply(sessionId, result);
   broadcastState();
+}
+
+/**
+ * The person, not the agent, types into a sensitive field. Before this the
+ * refusal was silent: the agent moved on and the page showed nothing. Now the
+ * same hand-off as task_pause starts, with wording for the kind of field.
+ */
+async function handOffSensitive(session: AgentSession, tabId: number, result: ActionResult): Promise<void> {
+  const data = result.data;
+  const field = data?.target as { ref?: string; role?: string; name?: string } | undefined;
+  // No field (a verification-page refusal) or a hand-off already open: leave it.
+  if (!data || !field?.name || session.pause) return;
+  // The built-in side-panel workflow runner is not an agent: its run already
+  // stops at that step and tells the person in the panel ("Do step 2 yourself"),
+  // and its Continue has to stay usable (docs/WORKFLOWS.md, ADR-008).
+  if (session.id === PANEL_SESSION_ID) return;
+  const prompt = sensitivePrompt(typeof data.sensitive === 'string' ? data.sensitive : '');
+  const pauseId = await beginHandoff(session, { kind: 'sensitive', message: prompt, prompt, field }, tabId);
+  Object.assign(data, {
+    state: 'needs_user',
+    pauseId,
+    nextAction: 'The user has been asked to type it. Call task_resume (waits up to 20 s per call) until they press Done, then continue.',
+  });
 }
 
 // ─── Tab Tracking ────────────────────────────────────────────────────────────
@@ -735,10 +901,24 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
       }
     }
   } catch {}
+  // A prompt that was drawn into a background tab is put on screen the moment
+  // the person brings that tab forward.
+  for (const session of sessions.values()) {
+    if (session.activeTabId === activeInfo.tabId && session.pause && !session.pause.done) drawPrompt(session);
+  }
   broadcastState();
 });
 
-chrome.tabs.onUpdated.addListener((tabId, info) => workflowPanel?.onTabUpdated(tabId, info));
+chrome.tabs.onUpdated.addListener((tabId, info) => {
+  workflowPanel?.onTabUpdated(tabId, info);
+  // A login redirect is the normal end of a password hand-off: the document is
+  // replaced, and everything drawn on the old one is gone. While the hand-off
+  // is still open the prompt is drawn again on the new document.
+  if (info.status !== 'complete') return;
+  for (const session of sessions.values()) {
+    if (session.activeTabId === tabId && session.pause && !session.pause.done) drawPrompt(session);
+  }
+});
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   workflowPanel?.onTabRemoved(tabId);
@@ -798,6 +978,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === 'stop' && session) {
       takeControl(session, 'Stopped from the page');
       addLog({ source: 'user', session: session.id, action: 'Stopped from the page', status: 'success' });
+    }
+    return false;
+  }
+  // The person pressed Done on the page's hand-off prompt. Same rules as Stop:
+  // a trusted click only, from the tab of the session whose hand-off is open.
+  // It hands control back on exactly the side panel's path.
+  if (sender.id === chrome.runtime.id && message?.source === 'engine-handoff') {
+    const tabId = sender.tab?.id;
+    const session = tabId === undefined ? undefined : Array.from(sessions.values())
+      .find((candidate) => candidate.activeTabId === tabId || candidate.ownedTabIds.has(tabId));
+    if (message.type === 'done' && session?.pause && !session.pause.done && session.pause.id === message.pauseId) {
+      session.controlMode = 'collaborative';
+      handBack(session, null);
+      addLog({ source: 'user', session: session.id, action: 'Done on the page — control handed back', status: 'success' });
     }
     return false;
   }
@@ -904,21 +1098,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const oldMode = session.controlMode;
       session.controlMode = newMode;
 
-      // User handing back control
+      // User handing back control: the same path the page's Done button takes.
       if (oldMode === 'user' && newMode !== 'user') {
-        clearUserDetached();
-        if (session.pause && !session.pause.done) {
-          session.pause.done = true;
-          session.pause.userMessage = typeof message.userMessage === 'string' ? message.userMessage.slice(0, 500) : null;
-          pauseWaiters.get(session.pause.id)?.splice(0).forEach((wake) => wake());
-        }
-        session.pendingUserAction = null;
-        send({
-          type: 'event',
-          event: 'user_done',
-          session: sessionId,
-          data: { message: '' },
-        } as ExtensionMessage);
+        handBack(session, typeof message.userMessage === 'string' ? message.userMessage.slice(0, 500) : null);
       }
 
       // User taking control: stop anything this session is doing right now.

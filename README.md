@@ -8,8 +8,8 @@ A local-first bridge that lets an AI agent act on **the browser tab you are alre
 Chrome profile, same session, same logins. No cookie copying, no re-authentication, no cloud browser.
 
 > **Status: v0.3.0 — tool contract, deterministic engine, safety policy, saved workflows and the BrowserZap Pro
-> licensing seam built; verified in a real browser (94 end-to-end tests headless incl. stress, duplicate-content, clickable-target, slow-site, slow-server and side-panel passes,
-> 13/13 headed walkthrough) and earlier from two real MCP clients (Claude Code, Codex CLI).** Not yet run in a
+> licensing seam built; verified in a real browser (99 end-to-end tests headless incl. stress, duplicate-content, clickable-target, slow-site, slow-server and side-panel passes,
+> 14/14 headed walkthrough) and earlier from two real MCP clients (Claude Code, Codex CLI).** Not yet run in a
 > branded Chrome profile; nothing is released. **What is done and what is pending:**
 > [`docs/STATUS.md`](docs/STATUS.md). The visual report is
 > [`artifacts/browserzap-demo-report.html`](artifacts/browserzap-demo-report.html).
@@ -30,14 +30,23 @@ actually changed — never "success" on a click alone. Submits, payments, deleti
 you to press **Approve once** in the side panel; passwords and other sensitive fields are never
 typed by the agent; CAPTCHA and MFA pages stop the agent until you hand control back.
 
-While an agent is working you can watch it, and stop it, in the tab itself. A small cursor glides to
-the control it is about to use and labels the step with the control's name ("click · Save", "type ·
-Full name"); a field being filled is briefly outlined. A thin border and a pill — *BrowserZap · agent
-working* — show that a session is acting, and its **Stop** button hands the tab back to you at once,
-exactly like the side panel's control switch. The label never shows what was typed, a sensitive
-field is named only by its verb, and the whole layer is drawn in a closed shadow root: it never
-appears in a snapshot or a screenshot, never counts as a page change, and no agent action can reach
-it.
+When a step is yours, the page says so. The tab comes to the front, the field you need is focused and
+ringed, and a **Your turn** prompt with a **Done** button appears — with the same words in the side
+panel and in a Chrome notification. That happens when the agent tries to fill a password, a one-time
+code or a card number (the prompt names the kind of field, never anything you type), and whenever the
+agent asks for help with `task_pause`. Press **Done** — or **Hand back to AI** in the side panel — and
+the agent carries on from what it can actually see. If you submit a login form, the prompt is drawn
+again on the new page until you are done.
+
+While an agent is working you can watch it, and stop it, in the tab itself. A small cursor stays parked
+where the agent is acting — on a control, or as a blinking text caret at the end of the field it is
+typing into — so you can always see where it is. It glides to a control before using it and labels the
+step with the control's name ("click · Save", "type · Full name"); a field being filled is briefly
+outlined. A thin border and a pill — *BrowserZap · agent working* — show that a session is acting, and
+its **Stop** button hands the tab back to you at once, exactly like the side panel's control switch.
+The label never shows what was typed, a sensitive field is named only by its verb, and the whole layer
+is drawn in a closed shadow root: it never appears in a snapshot or a screenshot, never counts as a page
+change, and no agent action can reach it.
 
 The extension drives your real tab through Chrome's debugger API. Chrome shows its standard
 "started debugging this browser" infobar the whole time control is active — that visibility is the
@@ -216,7 +225,7 @@ keys and payments: [`docs/PRO.md`](docs/PRO.md). Decision record: [ADR-006](docs
 | `npm run verify` | lint + typecheck + tests (run this before every commit) |
 | `npm run release:check` | version + protocol agreement, verify, build, package check — the release gate (`docs/RELEASE.md`) |
 | `npm test` | 200 tests: bridge auth/bounds, secret, MCP stdio, tool contract, limits, action client, Chrome auto-launch (discovery, decisions, MCP-level), licences, workflows (retries, run history), the free/Pro gate, session log, screenshots, stale-bridge replacement, native messaging framing and setup, install/upgrade/uninstall, release-package contents, the clickable-region rule and the injected/streaming request filter |
-| `npm run test:e2e` | 94 tests in real Chromium: 38 plan scenarios, 13 stress, 5 workflow, 9 duplicate-content, 6 slow-site, 9 slow-server, 8 side-panel, 5 clickable-target, 1 real-Chrome-checker (needs `npm run build`) |
+| `npm run test:e2e` | 99 tests in real Chromium: 43 plan scenarios, 13 stress, 5 workflow, 9 duplicate-content, 6 slow-site, 9 slow-server, 8 side-panel, 5 clickable-target, 1 real-Chrome-checker (needs `npm run build`) |
 | `npm run compare:duplicates` | look-alike targeting vs Playwright MCP + Chrome DevTools MCP; writes `artifacts/duplicates-<label>.json` |
 | `npm run test:clients` | Claude Code / Codex CLI drive BrowserZap over MCP (spends a few model calls) |
 | `npm run demo` | headed walkthrough; writes screenshots + `demo.json` to `artifacts/demo/` |
@@ -265,10 +274,10 @@ keys and payments: [`docs/PRO.md`](docs/PRO.md). Decision record: [ADR-006](docs
 BrowserZap/
 ├── bridge-server/     bridge, MCP server, native messaging host, setup/doctor, tool schemas, workflows, entitlements (only runtime dep: ws)
 ├── src/               Chrome MV3 extension (TypeScript)
-│   ├── engine/        page engine: snapshot, matching, refs, risk — isolated world
+│   ├── engine/        page engine: snapshot, matching, refs, risk, and the person-facing overlays (cursor, indicator, hand-off) — isolated world
 │   ├── actions/       action layer: policy, verification, evidence
 │   ├── bridge/        authenticated loopback WebSocket + native messaging bootstrap
-│   └── background/    sessions, approvals, pause/resume, tab locks
+│   └── background/    sessions, approvals, pause/resume and hand-off, tab locks
 ├── pro/               @browserzap/pro (proprietary): workflow history, bulk runs, reports, licence issuer
 ├── scripts/           cross-platform build, health, lint, licence scan
 ├── tests/             unit/integration tests; tests/e2e real-browser suite

@@ -254,14 +254,21 @@ export interface PendingApproval {
   expiresAt: number;
 }
 
-/** A human handoff started by task_pause. */
+/** A human handoff: started by task_pause, or by a refused sensitive fill. */
 export interface PauseState {
   id: string;
+  /** `pause` is the agent's own request; `sensitive` is a field only the person may type into. */
+  kind: 'pause' | 'sensitive';
+  /** Shown in the side panel and in the notification. */
   message: string;
+  /** Shown on the page ("Your turn" card). */
+  prompt: string;
   docId: string | null;
   url: string;
   done: boolean;
   userMessage: string | null;
+  /** The field the person is asked to fill: a kind and a name, never a value. */
+  field: { ref?: string; role?: string; name?: string } | null;
 }
 
 /** Per-session state tracked by the extension */

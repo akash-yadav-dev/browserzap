@@ -442,6 +442,21 @@ async function launch(cleanup) {
   }
 
   /**
+   * Put a page back in the background by bringing the side panel's tab forward,
+   * the way a person switching windows would. A hand-off brings the session tab
+   * to the front on purpose, so tests of the background-tab path ask for this.
+   */
+  async function background(fragment) {
+    const { targetInfos } = await cdp.send('Target.getTargets');
+    const panelTarget = targetInfos.find((t) => t.url.startsWith(panelUrl));
+    if (!panelTarget) throw new Error('the side panel tab is gone');
+    await cdp.send('Target.activateTarget', { targetId: panelTarget.targetId });
+    await until(() => pageEval(fragment, `document.visibilityState === 'hidden'`), {
+      what: `the ${fragment} tab in the background`,
+    });
+  }
+
+  /**
    * Read and act inside BrowserZap's in-page overlays. Their shadow roots are
    * closed, so neither the page nor Runtime.evaluate can see inside them; the
    * DevTools protocol can, which is the only honest way for a test to check
@@ -535,6 +550,7 @@ async function launch(cleanup) {
     pageEval,
     screenshot,
     closePage,
+    background,
     userInput,
     overlays,
     clickAt,

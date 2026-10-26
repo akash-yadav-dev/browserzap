@@ -36,12 +36,12 @@ human-facing overview is `README.md`.
 npm run verify                          :: lint (8 invariants) + typecheck + unit tests
 npm run release:check                   :: version/protocol agreement + verify + build + package check (docs/RELEASE.md)
 npm run build                           :: webpack -> extension/
-npm run test:e2e                        :: 89 real-browser tests: scenarios, stress, workflows, duplicates, slow sites, slow servers, side panel (needs build)
+npm run test:e2e                        :: 99 real-browser tests: scenarios, stress, workflows, duplicates, slow sites, slow servers, side panel, clickable targets (needs build)
 npm run compare:duplicates              :: look-alike targeting vs Playwright MCP + Chrome DevTools MCP
 npm run bench:fingerprints              :: automation signals a page sees, per tool (docs/BENCHMARKS.md)
 npm run check:chrome                    :: guided check in the owner's real Chrome
 npm run logs                            :: session log (docs/SESSION_LOG.md)
-npm run demo                            :: headed 13-step walkthrough -> artifacts/demo/
+npm run demo                            :: headed 14-step walkthrough -> artifacts/demo/
 npm run benchmark                       :: vs Playwright MCP + Chrome DevTools MCP
 node scripts/demo-report.mjs            :: -> artifacts/browserzap-demo-report.html
 node bridge-server/index.js --license-status
@@ -56,7 +56,7 @@ node bridge-server/index.js --uninstall [--purge]
 | File | Responsibility |
 |---|---|
 | `src/engine/page-engine.ts` | Isolated-world snapshot, exact matching, container naming (rows, cards), modal scoping, refs, visibility, risk, in-page click |
-| `src/engine/{overlay,cursor,indicator}.ts` | Person-facing overlays: the synthetic cursor, its label and field outline, the "agent in control" border and Stop pill, the approval ring. Closed shadow roots; ignored by change tracking, snapshots and targeting |
+| `src/engine/{overlay,cursor,indicator,handoff}.ts` | Person-facing overlays: the synthetic cursor and its text caret, the "agent in control" border and Stop pill, the approval ring, and the hand-off prompt (**Your turn** + Done). Closed shadow roots; ignored by change tracking, snapshots and targeting |
 | `src/actions/browser-actions.ts` | The actions and their dispatcher: policy, approvals, target resolution, `element` payload |
 | `src/actions/{polling,engine-client,input,verify,navigation,results,context}.ts` | One `poll()` for every wait; engine calls and target polling; trusted vs in-page input; postcondition watch; navigation; result shapes |
 | `src/types/limits.ts` ↔ `bridge-server/limits.js` | Every time limit, mirrored and checked by a contract test |
@@ -102,6 +102,19 @@ JavaScript and test hooks: keep them.
   pointer events, so `resolve` treats our hosts as "not covering" a target and the pill turns
   pointer-transparent for the moment of an agent's own trusted click (`stepAside`). Drop either and
   a control under the pill is reported as covered — or the agent's click presses Stop.
+- **Done has the same rule as Stop, for a different reason.** The hand-off prompt's **Done** button
+  hands control back, so an agent that could press it would unlock itself. It acts only on a trusted
+  click, it is `tabIndex = -1` (a trusted Tab + Enter must not reach it), and the service worker
+  re-checks that the hand-off is still open for that tab (`session.pause.id`). The prompt is drawn by
+  `src/engine/handoff.ts`, and every way a hand-off starts (a refused sensitive fill, `task_pause`)
+  goes through `beginHandoff`/`handBack` — one lock, one hand-back path, with the side panel's button.
+- **A hand-off brings the tab to the front.** That is deliberate (the person is asked to type), and it
+  means the old "this call used the background-tab path" assumptions can break: in the E2E suite, put
+  the tab back with `stack.background(fragment)` before asserting `clickVia: "dom"` or `input: "dom"`.
+- **The cursor stays up between actions.** It is parked at the last action point and goes with the
+  indicator's idle timing (`INDICATOR_IDLE_MS`), not a per-action timer; in a text field it is a
+  blinking caret, never an arrow. `element_click` and `select_option` pass `marker: 'arrow'` because a
+  click is not typing.
 - **Test streams.** In tests, do not `close()` a second `readline` on a child's stdout; it pauses the
   shared stream. Use a `data` listener.
 

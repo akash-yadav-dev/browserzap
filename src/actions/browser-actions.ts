@@ -419,6 +419,8 @@ async function doSelect(id: string, ctx: ActionContext, params: Params): Promise
       point: result.point,
       rect: result.pageRect,
       label: cursorLabel('select', result.name, result.sensitive),
+      // A <select> is not a text field: the person sees the arrow.
+      marker: 'arrow',
     });
   }
   const evidence = {
@@ -512,17 +514,24 @@ async function doScreenshot(id: string, ctx: ActionContext, params: Params): Pro
   // never let them appear in a screenshot the agent is about to reason about.
   await engine(ctx.tabId, 'cursor', { phase: 'hide', immediate: true }, 1000).catch(() => {});
   await engine(ctx.tabId, 'indicator', { phase: 'hide', immediate: true }, 1000).catch(() => {});
-  const capture = await withTimeout(
-    cdp<{ data: string }>(ctx.tabId, 'Page.captureScreenshot', shot),
-    SCREENSHOT_TIMEOUT_MS,
-    () => new ActionFailure('TIMEOUT', 'Chrome did not produce a screenshot in time. Is the browser window minimised?'),
-  );
-  if (capture.data.length > MAX_SCREENSHOT_BASE64) {
-    throw new ActionFailure('INTERNAL', 'The screenshot was too large to transfer. Capture a smaller target.');
+  // A pending hand-off prompt is the person's, not the page's: it is hidden for
+  // the capture only, and put back afterwards so the ask never disappears.
+  await engine(ctx.tabId, 'handoff', { phase: 'suppress' }, 1000).catch(() => {});
+  try {
+    const capture = await withTimeout(
+      cdp<{ data: string }>(ctx.tabId, 'Page.captureScreenshot', shot),
+      SCREENSHOT_TIMEOUT_MS,
+      () => new ActionFailure('TIMEOUT', 'Chrome did not produce a screenshot in time. Is the browser window minimised?'),
+    );
+    if (capture.data.length > MAX_SCREENSHOT_BASE64) {
+      throw new ActionFailure('INTERNAL', 'The screenshot was too large to transfer. Capture a smaller target.');
+    }
+    return completed(id, `Captured a screenshot${tab.active ? '' : ' (the session tab was brought to the front)'}.`, {
+      payload: { screenshot: capture.data, format: 'jpeg' },
+    }, await pageState(ctx.tabId));
+  } finally {
+    await engine(ctx.tabId, 'handoff', { phase: 'restore' }, 1000).catch(() => {});
   }
-  return completed(id, `Captured a screenshot${tab.active ? '' : ' (the session tab was brought to the front)'}.`, {
-    payload: { screenshot: capture.data, format: 'jpeg' },
-  }, await pageState(ctx.tabId));
 }
 
 
