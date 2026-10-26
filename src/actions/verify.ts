@@ -2,7 +2,7 @@
  * Postcondition checks: watch the page after an action and say what changed.
  */
 
-import type { Expectation } from '../types/engine';
+import type { Candidate, Expectation } from '../types/engine';
 import type { ActionContext } from './context';
 import { Navigating, engine } from './engine-client';
 import { MAX_POLL_MS, POLL_MS, poll } from './polling';
@@ -29,7 +29,14 @@ export interface Observation {
   /** ms since the latest of those changes. */
   changeQuietMs?: number | null;
   target?: Record<string, unknown>;
-  expect?: { text?: boolean; target?: boolean; targetGone?: boolean; ambiguous?: boolean };
+  expect?: {
+    text?: boolean;
+    target?: boolean;
+    targetGone?: boolean;
+    /** The `target` matched more than one element: waiting cannot fix that. */
+    ambiguous?: boolean;
+    candidates?: Candidate[];
+  };
 }
 
 export interface FillApplied {

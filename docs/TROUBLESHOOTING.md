@@ -130,7 +130,13 @@ the extension still speaks protocol 4. Setup writes under your own profile and H
   completed, not as success.
 - **Fix:** **this is expected fail-closed behaviour, not a bug.** Make the target unambiguous (more
   specific name/label), or re-observe the page and retry. If the target genuinely does not exist, the
-  tool returns `TARGET_NOT_FOUND`; if several match, `TARGET_AMBIGUOUS`.
+  tool returns `TARGET_NOT_FOUND`; if several match, `TARGET_AMBIGUOUS`. A `wait_for_state` whose
+  `target` matches two elements (e.g. `role: "textbox"` on a login form) now answers with
+  `TARGET_AMBIGUOUS` and the candidates at once, instead of waiting for the timeout.
+- **Clickable rows and cards:** `<tr>`/`<div>` elements that only have a click handler and
+  `cursor: pointer` are listed by `page_inspect` with `role: "clickable"`. Target one by a `ref`, by its
+  whole visible text, or by a cell's text (`{ "text": "AP-10172" }` clicks the row holding it). Two rows
+  holding the same text are ambiguous; use `within` or a `ref`.
 
 ---
 
@@ -334,6 +340,16 @@ needs no extra step. If a site is slower than that:
 | `pageBusyMs` in a result, or `TIMEOUT` saying the page did not respond | The page blocked its own main thread (a heavy app starting) | Larger `timeoutMs`; if it keeps happening, the tab may be frozen |
 | Your MCP client gives up after about 60 s on a long call | The client has its own request timeout | BrowserZap sends MCP progress every 5 s when the client asks for it (a `progressToken`); clients that reset their timeout on progress keep waiting. If yours does not, keep single calls under a minute and split long waits into several `wait_for_state` calls |
 | `likelyCause` in a failed result | What the page was doing when the step gave up | `server_slow` / `downloading` / `still_rendering`: give it more time. `page_busy`: the tab is overloaded. `not_on_page`: the element is not there; inspect the page. `npm run logs` shows the same for past runs |
+
+**An antivirus long-poll made a loaded page look slow.** Kaspersky (and similar security suites) inject
+`https://gc.kes.v2.scr.kaspersky-labs.com/<guid>/<guid>/longpooling` into pages. It never finishes by design, so before
+this fix it was the `slowestRequest` and the whole step was reported as `server_slow`. Requests that are not the page's own
+are now ignored for diagnosis: known security-suite hosts (and their subdomains), `chrome-extension://` URLs,
+`EventSource`/`WebSocket` connections, and any path containing `longpoll`, `longpooling`, `eventsource` or `socket`. They
+are not counted in `pendingRequests` either, so a page with only an injected long-poll open reports `not_on_page` (the
+element really is absent) instead of `server_slow`. The list lives in one place:
+`src/actions/request-filter.ts`. If a site is still blamed for a request that is visibly not its own, add the host or
+path token there and cover it in `tests/request-filter.test.mjs`.
 
 ---
 

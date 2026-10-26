@@ -3,10 +3,11 @@
  */
 
 import type { EngineFailure, ErrorCode, Target } from '../types/engine';
+import { collectClickable, clickableLeafMatches, effectiveName, effectiveRole } from './clickable';
 import { containerChain, nearestContainer } from './context';
 import { clip, composedContains, norm, textOf, topModalDialog } from './dom';
 import { type Entry, collectByRole, collectInteractive, describe, fingerprint, visibleOf } from './entries';
-import { accessibleName, isFormField, roleOf } from './names';
+import { isFormField } from './names';
 import { state } from './state';
 import { isVisible } from './visibility';
 import { INTERACTIVE_ROLES, MAX_AMBIGUOUS_CANDIDATES, MAX_CANDIDATES } from './vocabulary';
@@ -62,8 +63,8 @@ export function resolveRef(ref: string): Entry | EngineFailure {
       staleContext: record.context,
     });
   }
-  const { name, source } = accessibleName(el);
-  const role = roleOf(el);
+  const role = effectiveRole(el);
+  const { name, source } = effectiveName(el, role);
   if (fingerprint(role, name) !== record.fingerprint) {
     return fail('STALE_SNAPSHOT', `The element behind ${ref} changed (now ${role} "${clip(name, 40)}"). Run page_inspect again.`, {
       staleFingerprint: record.fingerprint,
@@ -83,8 +84,17 @@ export function match(target: Target): Entry | EngineFailure {
   if (target.ref) return resolveRef(target.ref);
 
   const role = target.role?.toLowerCase();
-  const interactivePool = !(role && !INTERACTIVE_ROLES.has(role) && role !== 'generic');
+  // Roles outside the interactive set (heading, dialog…) are looked up among
+  // elements with that role; `generic` keeps the interactive pool. "clickable"
+  // is its own pool: non-semantic elements that look clickable.
+  const interactivePool = !(role && !INTERACTIVE_ROLES.has(role) && role !== 'generic' && role !== 'clickable');
   let pool = interactivePool ? collectInteractive() : collectByRole(role!);
+  // Clickable regions join the pool for name/text matching, and are the whole
+  // pool for role="clickable". Nothing else needs them (a ref, label, href or
+  // placeholder cannot name one), and collecting them costs a style pass.
+  const wantClickable = interactivePool && (role === 'clickable' ||
+    (!role && (Boolean(target.name) || Boolean(target.text))));
+  if (wantClickable) pool = pool.concat(collectClickable());
   if (role) pool = pool.filter((e) => e.role === role);
   // While a modal dialog is open, a person can only reach what is inside it.
   // A background "Confirm" is not a candidate for "Confirm".
@@ -115,6 +125,14 @@ export function match(target: Target): Entry | EngineFailure {
   if (target.text) {
     const text = norm(target.text);
     tiers.push({ label: 'text', pick: (e) => norm(textOf(e.el)) === text });
+    // A label inside a clickable region (the ID cell of a clickable row): a
+    // person clicks the row, so the click must land on the region itself. This
+    // tier only runs when nothing matched above, and it obeys the same
+    // uniqueness rule: two regions holding the text is TARGET_AMBIGUOUS.
+    tiers.push({
+      label: 'text in a clickable region',
+      pick: (e) => e.role === 'clickable' && clickableLeafMatches(e.el, text),
+    });
     tiers.push({ label: 'placeholder', pick: (e) => norm(e.el.getAttribute('placeholder')) === text });
   }
   if (!tiers.length && target.role) tiers.push({ label: 'role', pick: () => true });

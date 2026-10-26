@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two text fields — BrowserZap fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<p class="purpose">Ambiguous wait fixture (defect D-31). This sign-in form has two text fields, Email and Password.
+A <code>wait_for_state</code> with <code>{ "role": "textbox" }</code> matches both. Waiting cannot make that
+unambiguous, so it must be reported at once as <code>TARGET_AMBIGUOUS</code> (state <code>ambiguous</code>) with the
+candidates — not after the whole timeout as <code>TIMEOUT</code>. Naming one field (<code>label</code>) is the fix.</p>
+
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+
+<h1>Sign in</h1>
+
+<form id="sign-in" novalidate>
+  <p>
+    <label for="login-email">Email</label><br>
+    <input id="login-email" name="email" type="email" autocomplete="username">
+  </p>
+  <p>
+    <label for="login-password">Password</label><br>
+    <input id="login-password" name="password" type="password" autocomplete="current-password">
+  </p>
+  <p><button type="submit">Sign in</button></p>
+</form>
+
+<p id="form-status" class="status">Not submitted</p>
+
+<script>
+  'use strict';
+  document.getElementById('sign-in').addEventListener('submit', function (event) {
+    event.preventDefault();
+    document.getElementById('form-status').textContent = 'Submitted locally (fixture only)';
+  });
+</script>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — BrowserZap browser-automation fixture site.</p>
+</footer>
+
+</body>
+</html>

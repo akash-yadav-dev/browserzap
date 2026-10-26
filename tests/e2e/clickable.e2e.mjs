@@ -1,0 +1,148 @@
+/**
+ * Clickable non-semantic targets, ambiguous waits and injected long-polls in
+ * real Chromium (defects D-30, D-31, D-32).
+ *
+ *   npm run build && npm run test:e2e
+ *
+ * A React admin app lists accounts as <tr>/<div> rows with a JS click handler
+ * and `cursor: pointer` and no role at all; a login form has two textboxes; and
+ * antivirus web protection injects a long-poll that never finishes. Every
+ * assertion is checked against the page itself, not only against the result.
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { startStack, startMcp, until } from './harness.mjs';
+
+let stack;
+let mcp;
+let base;
+let skipReason = null;
+
+test.before(async () => {
+  stack = await startStack();
+  if (stack.skip) {
+    skipReason = stack.skip;
+    return;
+  }
+  base = stack.fixtures.base;
+  mcp = startMcp({ home: stack.home, port: stack.bridgePort });
+  await until(() => mcp.stderr().includes('session_registered'), { what: 'MCP session' });
+});
+
+test.after(async () => {
+  if (mcp) await mcp.stop();
+  if (stack && !stack.skip) await stack.stop();
+});
+
+function e2e(name, fn) {
+  test(name, async (t) => {
+    if (skipReason) {
+      t.skip(skipReason);
+      return;
+    }
+    await fn(t);
+  });
+}
+
+const call = (tool, args) => mcp.call(tool, args);
+const page = (fragment, expression) => stack.pageEval(fragment, expression);
+const go = async (file) => {
+  const result = await call('browser_navigate', { url: `${base}/${file}` });
+  assert.equal(result.ok, true, `navigate ${file}: ${result.summary}`);
+  return result;
+};
+
+/** Press Approve on one specific request, the way the user would. */
+async function approveInPanel(approvalId) {
+  const selector = `.approval-btn[data-decision="approve"][data-approval="${approvalId}"]`;
+  await until(() => stack.panelEval(`!!document.querySelector('${selector}')`), { what: 'approval prompt in side panel' });
+  await stack.panelEval(`document.querySelector('${selector}').click()`);
+}
+
+e2e('page_inspect lists a pointer-cursor <tr> as a clickable region, and clicking its cell text selects it', async () => {
+  await go('account-picker.html');
+  const snap = await call('page_inspect', { includeText: false });
+  assert.equal(snap.ok, true, snap.summary);
+
+  const rows = snap.snapshot.elements.filter((e) => e.role === 'clickable' && e.context === 'Search results');
+  assert.equal(rows.length, 3, `three clickable rows, got ${JSON.stringify(rows)}`);
+  const row = rows.find((e) => e.name.includes('AP-10172'));
+  assert.ok(row, 'the AP-10172 row is listed');
+  assert.match(row.name, /AP-10172 Jordan Lee/, 'the name is the row\'s visible text');
+  assert.equal(row.context, 'Search results', 'the table caption names the container');
+  assert.equal(snap.snapshot.counts.clickable, 4, 'three rows plus the destructive div');
+
+  // D-26: while the dialog is open the clickable div behind it is not reachable...
+  const outside = await call('element_click', { target: { text: 'Outside clickable' }, timeoutMs: 400 });
+  assert.equal(outside.error?.code, 'TARGET_NOT_FOUND', 'nothing behind the modal is targetable');
+  assert.equal(await page('account-picker.html', `document.getElementById('outside-log').textContent`), 'Outside log empty');
+
+  // ...but a cell inside a clickable row resolves to the row, and the click lands.
+  const click = await call('element_click', { target: { text: 'AP-10172' } });
+  assert.equal(click.ok, true, click.summary);
+  assert.equal(click.element.role, 'clickable');
+  assert.equal(await page('account-picker.html', `document.getElementById('selection-log').textContent`), 'Selected: AP-10172');
+  assert.equal(await page('account-picker.html', `document.querySelector('tr[aria-selected="true"]').getAttribute('data-account')`), 'AP-10172');
+});
+
+e2e('a text shared by two clickable rows is TARGET_AMBIGUOUS and clicks nothing', async () => {
+  await go('account-picker.html');
+  const r = await call('element_click', { target: { text: 'Review' } });
+  assert.equal(r.ok, false);
+  assert.equal(r.error.code, 'TARGET_AMBIGUOUS');
+  assert.equal(r.state, 'ambiguous');
+  assert.equal(r.candidates.length, 2, JSON.stringify(r.candidates));
+  for (const c of r.candidates) assert.equal(c.role, 'clickable');
+  assert.equal(await page('account-picker.html', `document.getElementById('selection-log').textContent`), 'Nothing selected',
+    'an ambiguous request clicked nothing');
+  // Scoping by the row's own text is the deterministic way through.
+  const scoped = await call('element_click', { target: { text: 'AP-10188' } });
+  assert.equal(scoped.ok, true, scoped.summary);
+  assert.equal(await page('account-picker.html', `document.getElementById('selection-log').textContent`), 'Selected: AP-10188');
+});
+
+e2e('a destructive clickable div needs the same approval as a button', async () => {
+  await go('account-picker.html');
+  const ask = await call('element_click', { target: { text: 'Delete selected account' } });
+  assert.equal(ask.ok, false);
+  assert.equal(ask.error.code, 'USER_CONFIRMATION_REQUIRED');
+  assert.equal(ask.state, 'needs_user');
+  assert.ok(ask.approvalId);
+  assert.equal(await page('account-picker.html', `document.getElementById('delete-log').textContent`), 'Delete not pressed');
+
+  await approveInPanel(ask.approvalId);
+  const clicked = await call('element_click', { target: { text: 'Delete selected account' }, approvalId: ask.approvalId });
+  assert.equal(clicked.ok, true, clicked.summary);
+  assert.equal(clicked.evidence.risk, 'destructive');
+  assert.match(await page('account-picker.html', `document.getElementById('delete-log').textContent`), /^Delete pressed for/);
+});
+
+e2e('wait_for_state with a target matching two fields is TARGET_AMBIGUOUS at once, not TIMEOUT', async () => {
+  await go('two-fields.html');
+  const started = Date.now();
+  const r = await call('wait_for_state', { target: { role: 'textbox' }, timeoutMs: 8000 });
+  const took = Date.now() - started;
+  assert.equal(r.ok, false);
+  assert.equal(r.error.code, 'TARGET_AMBIGUOUS');
+  assert.equal(r.state, 'ambiguous');
+  assert.equal(r.candidates.length, 2, JSON.stringify(r.candidates));
+  assert.ok(took < 3000, `answered in ${took} ms, well under the 8 s timeout`);
+  assert.match(r.summary, /Nothing was done/);
+
+  // Naming one field is the fix, and it still waits/answers normally.
+  const one = await call('wait_for_state', { target: { label: 'Email' } });
+  assert.equal(one.ok, true, one.summary);
+});
+
+e2e('an injected long-poll that never finishes is not blamed for a slow page', async () => {
+  await go('longpoll.html');
+  // The page really did start the connection; the fixture server holds it open.
+  assert.equal(await page('longpoll.html', `document.getElementById('poll-log').textContent`), 'Long-poll started');
+  const r = await call('element_click', { target: { name: 'No such button' }, timeoutMs: 2000 });
+  assert.equal(r.error.code, 'TARGET_NOT_FOUND');
+  assert.notEqual(r.evidence.likelyCause, 'server_slow', JSON.stringify(r.evidence));
+  assert.equal(r.evidence.pendingRequests, 0, 'the long-poll is not a pending request the page waits on');
+  assert.equal(JSON.stringify(r.evidence).includes('longpooling'), false);
+  assert.equal(String(r.summary).includes('server is slow'), false);
+});

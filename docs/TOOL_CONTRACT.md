@@ -10,7 +10,7 @@ pin this document down.
 | Tool | What it does | Safety behaviour |
 |---|---|---|
 | `browser_status` | Bridge + extension health, session tab support, whether auto-launch is on and whether this session opened Chrome | No URL unless `includeTab: true`; never starts Chrome (docs/AUTO_LAUNCH.md) |
-| `page_inspect` | Bounded semantic snapshot: interactive elements (role, accessible name, state, `context` = nearest section / form / fieldset / dialog / table row / card, `ref`), headings, visible text. `within` lists one part of the page only (its controls and headings) | Never returns field values (only `filled`); ≤ 400 elements, ≤ 96 KiB of elements, ≤ 20 000 chars of text; labelled untrusted; flags verification pages; while a modal dialog is open, lists only its controls (`snapshot.modal`) |
+| `page_inspect` | Bounded semantic snapshot: interactive elements (role, accessible name, state, `context` = nearest section / form / fieldset / dialog / table row / card, `ref`), non-semantic **clickable regions** (`role: "clickable"`), headings, visible text. `within` lists one part of the page only (its controls and headings) | Never returns field values (only `filled`); ≤ 400 elements (clickable regions share that cap, ≤ 60 of them), ≤ 96 KiB of elements, ≤ 20 000 chars of text; labelled untrusted; flags verification pages; while a modal dialog is open, lists only its controls (`snapshot.modal`) |
 | `browser_navigate` | Go to an http(s) URL and wait until it is usable | Blocks other schemes and `user:pass@`; reports redirects and cross-origin hops; re-checks the origin allowlist after redirects; an HTTP 4xx/5xx page is `NAVIGATION_FAILED` with `httpStatus` |
 | `element_click` | Click exactly one element, observe what changed | Refuses ambiguous / hidden / disabled / covered targets; consequential clicks need side-panel approval; optional `expect` postcondition |
 | `field_fill` | Replace a text field's content, or set a checkbox/radio | Refuses sensitive fields; value never logged or echoed; verified locally |
@@ -115,7 +115,7 @@ did so in this session (docs/AUTO_LAUNCH.md).
 | `UNSUPPORTED_PAGE` | failed | `about:blank`, `chrome://`, Web Store, error page | Navigate to an http(s) page |
 | `PERMISSION_REQUIRED` | failed | User pressed *Cancel* on Chrome's debugging bar; tab of another session | Ask the user |
 | `TARGET_NOT_FOUND` | failed | No exact match (near misses in `candidates`) | `page_inspect` or `wait_for_state` |
-| `TARGET_AMBIGUOUS` | ambiguous | 2+ matches; **nothing was clicked** | Use a candidate `ref` or add `role` / `within` |
+| `TARGET_AMBIGUOUS` | ambiguous | 2+ matches; **nothing was clicked**, and a `wait_for_state` target that is ambiguous answers at once instead of timing out | Use a candidate `ref` or add `role` / `within` |
 | `TARGET_NOT_INTERACTABLE` | failed | Hidden, disabled, read-only, covered by another element | Change page state or hand off |
 | `STALE_SNAPSHOT` | failed | Ref's element removed/renamed, or page reloaded | `page_inspect` again |
 | `UNSUPPORTED_CONTROL` | failed | Custom combobox in `select_option`, non-text field in `field_fill` | Use clicks, or hand off |
@@ -145,10 +145,38 @@ did so in this session (docs/AUTO_LAUNCH.md).
 ```
 
 Matching runs in tiers (ADR-003): **ref → label → href → exact accessible name → exact visible text →
-placeholder.** Comparison is exact after whitespace collapsing and case folding — never substring.
+text inside a clickable region → placeholder.** Comparison is exact after whitespace collapsing and case folding — never substring.
 Each tier stops the search: two matches in a tier are `TARGET_AMBIGUOUS` even if a weaker tier would
 be unique. `within` first tries the element's *nearest* labelled container, then any labelled ancestor.
 Open shadow roots are searched; cross-origin iframes are not (reported in `snapshot.limits`).
+
+### Clickable non-semantic regions
+
+Many apps (React admin tables, account pickers) put a click handler on a plain `<tr>` or `<div>` and show
+the intent with `cursor: pointer` — no role, no `<button>`, no tab stop. These are listed with
+**`role: "clickable"`** and named by their visible text; the role is the same whatever the element's
+implicit role would be. `clickable: true` is not a separate field — the role says it.
+
+An element is a clickable region when all of these hold:
+
+- it is not, does not sit inside, and does not contain an interactive control (buttons, links and fields
+  are always listed as themselves — no duplicates);
+- its computed `cursor` is `pointer`, or it has an inline `onclick`, or `tabindex` ≥ 0;
+- its parent's computed cursor is **not** `pointer` (cursor is inherited: the outermost element of a
+  pointer region is the region, so a clickable row is one target, not one per cell);
+- it is visible and not disabled, and it has visible text to be named by.
+
+Targeting: a `text` (or `name`) target also matches a clickable region whose whole text matches exactly,
+and — one tier lower — a leaf inside it (`"AP-10172"` in a clickable row selects the row). The match
+resolves to the region, so the click lands on it and bubbles to its handler. Uniqueness is unchanged: two
+regions holding the text are `TARGET_AMBIGUOUS` with their candidates, never a guess. Modal scoping
+applies, so while a dialog is open only its clickable regions count. Risk classification uses the region's
+text, so a clickable "Delete" or "Pay" needs side-panel approval exactly like a button, and click
+verification is the same (the summary says "no page change was observed" when nothing changed).
+
+`snapshot.counts.clickable` is how many were found in scope and `counts.clickableReturned` how many are
+listed; `limits.clickableTruncated` with `limits.note` says when the cap (60, and whatever `maxElements`
+leaves free) hid some. Use `within` to reach the rest.
 
 **How containers are named** (the `context` of every snapshot element and candidate, and what `within` matches):
 
@@ -179,10 +207,10 @@ Every wait is a poll with a bound; nothing is a fixed sleep. A ready page costs 
 
 | What | Default | Set with | Polls every | Notes |
 |---|---|---|---|---|
-| Target of `element_click` / `field_fill` / `select_option` exists and is usable (rendered, enabled, not covered, option present) | **5000 ms** | `timeoutMs` (100–120000) | 50 → 250 ms | Only `TARGET_NOT_FOUND` / `TARGET_NOT_INTERACTABLE` are waited on; ambiguity, stale refs, policy and sensitive fields answer at once. A page too busy to answer (main thread blocked) is retried within the wait. Evidence: `waitedForTargetMs`, `pageBusyMs`; failures say `(waited N ms)` |
+| Target of `element_click` / `field_fill` / `select_option` exists and is usable (rendered, enabled, not covered, option present) | **5000 ms** | `timeoutMs` (100–120000) | 50 → 250 ms | Only `TARGET_NOT_FOUND` / `TARGET_NOT_INTERACTABLE` are waited on; ambiguity, stale refs, policy and sensitive fields answer at once. A page too busy to answer (main thread blocked) is retried within the wait. Evidence: `waitedForTargetMs` (only when the target needed more than the first check — a ready target costs no wait), `pageBusyMs`; failures say `(waited N ms)` |
 | A click's effect, no `expect` | 1500 ms | `timeoutMs` | 40 ms | Ends once the page changed and was quiet for 150 ms; otherwise `noObservableChange` |
 | Click `expect` | 5000 ms | `timeoutMs` | 40 ms | `POSTCONDITION_NOT_MET` when it does not hold |
-| `wait_for_state` | as given | `timeoutMs` (≤ 120000) | 40 ms | |
+| `wait_for_state` | as given | `timeoutMs` (≤ 120000) | 40 ms | A `target` that matches 2+ elements answers at once with `TARGET_AMBIGUOUS` (state `ambiguous`) and the candidates, as `element_click` does — waiting cannot make a match unique |
 | `browser_navigate` | 15000 ms | `timeoutMs` (≤ 120000), covering both the server's answer and the load | 25 ms | `loaded: "full"` once `complete` for 60 ms; `loaded: "dom"` once the DOM has been ready for 1.5 s while something (an image, a tracker) never finishes. A server that does not answer in time: `TIMEOUT`, `waitingFor: "server response"` |
 
 **How long the caller waits.** The MCP server and the side-panel runner wait for each call as long as every wait in it
@@ -210,6 +238,13 @@ A failure's `summary` ends with one sentence saying the same, e.g. *"Likely caus
 for https://shop.example/api/orders, 28 s)."* Requests are seen through the debugger's Network domain, as origin +
 path only; BrowserZap makes no request of its own. A long wait is **never** cut short because the page looks idle: a
 page that reveals content on its own timer looks exactly like an idle one, and the caller chose the bound.
+
+**Requests that are not the page's own are ignored** (`src/actions/request-filter.ts`, one list). Antivirus web
+protection injects its own long-poll — Kaspersky's
+`gc.kes.v2.scr.kaspersky-labs.com/<guid>/<guid>/longpooling` never finishes — and extension URLs, `EventSource` /
+`WebSocket` connections and any path containing `longpoll`, `longpooling`, `eventsource` or `socket` behave the same
+way. None of them is the page waiting on its server, so they never become `slowestRequest`, never make
+`likelyCause: "server_slow"`, and are not counted in `pendingRequests`.
 
 **Live pages.** A node that keeps changing on its own (a ticker, carousel, clock or spinner: three bursts of changes
 within 3 s), or that was already changing in the 1.5 s before the action, does not count as the page reacting to a

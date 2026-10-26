@@ -133,7 +133,13 @@ export function observe(args: Record<string, unknown>) {
   // probe round-trip on every poll (the dominant cost of wait_for_state).
   if (args.expect && typeof args.expect === 'object') {
     const result = probeResult(args.expect as Record<string, unknown>);
-    out.expect = { text: result.text, target: result.target, targetGone: result.targetGone, ambiguous: result.targetAmbiguous };
+    out.expect = {
+      text: result.text,
+      target: result.target,
+      targetGone: result.targetGone,
+      ambiguous: result.targetAmbiguous,
+      candidates: result.targetCandidates,
+    };
   }
   return out;
 }
@@ -147,7 +153,10 @@ export function probeResult(args: Record<string, unknown>) {
   if (args.target) {
     const found = match(args.target as Target);
     out.target = !('ok' in found) && visibleOf(found);
+    // Ambiguity is not something waiting can clear up: report it with the
+    // candidates so the caller can fail closed at once (ADR-007).
     out.targetAmbiguous = 'ok' in found && found.code === 'TARGET_AMBIGUOUS';
+    if (out.targetAmbiguous) out.targetCandidates = ('candidates' in found ? found.candidates : undefined) ?? [];
   }
   if (args.targetGone) {
     const found = match(args.targetGone as Target);

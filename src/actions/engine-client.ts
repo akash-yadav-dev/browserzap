@@ -116,9 +116,14 @@ export async function untilTargetReady<T extends { ok: boolean }>(
   let busyMs = 0;
   let busyError: unknown = null;
   let slowestSeen: NetworkState['slowest'];
+  // How many times the page was asked. A target that is ready on the first
+  // check cost no wait at all: the first check's own round-trip is not waiting,
+  // and is not reported as `waitedForTargetMs` (ADR-007).
+  let checks = 0;
   const outcome = await poll<T | EngineFailure>(
     { budgetMs: waitMs, intervalMs: TARGET_POLL_START_MS, maxIntervalMs: TARGET_POLL_MAX_MS, signal: ctx.signal },
     async () => {
+      checks += 1;
       let result: T | EngineFailure;
       const callStarted = Date.now();
       // While waiting, one unanswered call must not outlast the wait itself.
@@ -153,7 +158,7 @@ export async function untilTargetReady<T extends { ok: boolean }>(
     const failure = result as EngineFailure;
     failure.message = `${failure.message} (waited ${outcome.elapsedMs} ms)`;
   }
-  return { result, waitedMs: outcome.elapsedMs, busyMs, slowestSeen };
+  return { result, waitedMs: checks > 1 ? outcome.elapsedMs : 0, busyMs, slowestSeen };
 }
 
 function isWaitable(result: { ok: boolean }): boolean {

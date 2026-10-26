@@ -30,6 +30,9 @@ below uses distinctly named links so each target is unambiguous.</p>
     <li><a href="scoped.html">Scoped Origin Echo</a></li>
     <li><a href="labels.html">Label Disambiguation</a></li>
     <li><a href="unsupported.html">Unsupported Controls</a></li>
+    <li><a href="account-picker.html">Clickable Rows</a></li>
+    <li><a href="two-fields.html">Two Text Fields</a></li>
+    <li><a href="longpoll.html">Long-Poll</a></li>
   </ul>
 </nav>
 
@@ -56,6 +59,9 @@ real credentials, tokens or personal data are used anywhere.</p>
     <tr><td><a href="scoped.html">scoped.html</a></td><td>Reachable on both origins and echoes <code>location.origin</code>, proving which origin a navigation landed on.</td></tr>
     <tr><td><a href="labels.html">labels.html</a></td><td>Inputs sharing identical placeholder text but distinct labels, plus an input named only by <code>aria-labelledby</code>.</td></tr>
     <tr><td><a href="unsupported.html">unsupported.html</a></td><td>Honest catalogue of hard controls: canvas drawing, ARIA-less combobox, 200-option select, <code>visibility:hidden</code>, disabled, shadow root.</td></tr>
+    <tr><td><a href="account-picker.html">account-picker.html</a></td><td>A modal whose result rows are <code>&lt;tr&gt;</code> elements with only a click handler and <code>cursor: pointer</code>; also a destructive div button and a clickable div behind the dialog.</td></tr>
+    <tr><td><a href="two-fields.html">two-fields.html</a></td><td>Two text fields (Email, Password), so a <code>role: "textbox"</code> target is ambiguous for <code>wait_for_state</code>.</td></tr>
+    <tr><td><a href="longpoll.html">longpoll.html</a></td><td>An XHR to a never-answered <code>/__hang/longpooling/…</code> path: diagnosis must ignore it instead of reporting <code>server_slow</code>.</td></tr>
   </tbody>
 </table>
 
