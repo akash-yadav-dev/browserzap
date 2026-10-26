@@ -10,7 +10,7 @@
 
 import { INTERACTIVE_DESCENDANT } from './context';
 import { isClickableRegion, type ClickableFacts } from './clickable-rules';
-import { clean, clip, elementsIn, norm, parentOf, textOf } from './dom';
+import { clean, clip, composedContains, elementsIn, norm, parentOf, textOf } from './dom';
 import type { Entry } from './entries';
 import { accessibleName, isInteractive, roleOf } from './names';
 import { isOverlayNode } from './overlay';
@@ -20,6 +20,9 @@ import { isDisabled, isVisible } from './visibility';
 export const CLICKABLE_ROLE = 'clickable';
 
 const NO_ANCESTORS: Set<Element> = new Set();
+
+/** Elements a plain-text target resolved to (D-33): their refs keep the "clickable" role. */
+const plainRegions = new WeakSet<Element>();
 
 function cursorOf(el: Element): string {
   try {
@@ -88,7 +91,7 @@ export function isClickableElement(el: Element): boolean {
 
 /** The role an element is listed and refs are fingerprinted by. */
 export function effectiveRole(el: Element): string {
-  return isClickableElement(el) ? CLICKABLE_ROLE : roleOf(el);
+  return plainRegions.has(el) || isClickableElement(el) ? CLICKABLE_ROLE : roleOf(el);
 }
 
 /** The name a ref is fingerprinted by: text for a clickable region, ARIA otherwise. */
@@ -121,4 +124,49 @@ export function clickableLeafMatches(region: Element, wanted: string): boolean {
     if (el.children.length === 0 && norm(textOf(el)) === wanted) return true;
   }
   return false;
+}
+
+/** What a person clicks when a line of text in it is all there is to name it by. */
+const ROW_SELECTOR = 'tr, [role=row], li, [role=listitem]';
+
+/** The text an element holds itself, without its children's ("AP-10172" in `<td>AP-10172<span>CHILD</span></td>`). */
+function ownText(el: Element): string {
+  let text = '';
+  for (const node of Array.from(el.childNodes)) if (node.nodeType === Node.TEXT_NODE) text += node.textContent ?? '';
+  return text;
+}
+
+function insideControl(el: Element): boolean {
+  for (let p = parentOf(el); p; p = parentOf(p)) if (isInteractive(p)) return true;
+  return false;
+}
+
+/**
+ * The last resort for a `text` target (D-33): the visible element whose own
+ * text is exactly `wanted`, with no role, no pointer cursor and no attribute to
+ * say it is clickable — a React row whose handler only the framework knows
+ * about. A person clicks the text, so the agent may too. When the text sits in
+ * a table row or list item that holds no control, the row is the target (it is
+ * what gets selected); otherwise the element itself, and the click bubbles to
+ * whatever listens. Header cells are not candidates. The caller applies the
+ * usual uniqueness rule and verifies the click's effect.
+ */
+export function plainTextMatches(wanted: string, scope: Element | null): Entry[] {
+  const seen = new Set<Element>();
+  const entries: Entry[] = [];
+  if (!wanted) return entries;
+  for (const el of elementsIn(document)) {
+    if (scope && !composedContains(scope, el)) continue;
+    const own = el.children.length === 0 ? textOf(el) : ownText(el);
+    if (norm(own) !== wanted) continue;
+    if (isOverlayNode(el) || isInteractive(el) || insideControl(el) || !isVisible(el)) continue;
+    if (el.closest('th, thead, [role=columnheader]')) continue;
+    const row = el.closest(ROW_SELECTOR);
+    const region = row && !row.querySelector(INTERACTIVE_DESCENDANT) ? row : el;
+    if (seen.has(region) || isDisabled(region)) continue;
+    seen.add(region);
+    plainRegions.add(region);
+    entries.push({ el: region, role: CLICKABLE_ROLE, name: clickableName(region), source: 'content', proxy: false });
+  }
+  return entries;
 }

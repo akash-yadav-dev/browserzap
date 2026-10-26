@@ -36,7 +36,7 @@ human-facing overview is `README.md`.
 npm run verify                          :: lint (8 invariants) + typecheck + unit tests
 npm run release:check                   :: version/protocol agreement + verify + build + package check (docs/RELEASE.md)
 npm run build                           :: webpack -> extension/
-npm run test:e2e                        :: 99 real-browser tests: scenarios, stress, workflows, duplicates, slow sites, slow servers, side panel, clickable targets (needs build)
+npm run test:e2e                        :: 101 real-browser tests: scenarios, stress, workflows, duplicates, slow sites, slow servers, side panel, clickable targets (needs build)
 npm run compare:duplicates              :: look-alike targeting vs Playwright MCP + Chrome DevTools MCP
 npm run bench:fingerprints              :: automation signals a page sees, per tool (docs/BENCHMARKS.md)
 npm run check:chrome                    :: guided check in the owner's real Chrome

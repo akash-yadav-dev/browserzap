@@ -146,3 +146,33 @@ e2e('an injected long-poll that never finishes is not blamed for a slow page', a
   assert.equal(JSON.stringify(r.evidence).includes('longpooling'), false);
   assert.equal(String(r.summary).includes('server is slow'), false);
 });
+
+e2e('exact text in a row nothing marks as clickable selects the row (D-33)', async () => {
+  await go('plain-rows.html');
+  const snap = await call('page_inspect', { includeText: false });
+  assert.equal(snap.snapshot.elements.filter((e) => e.role === 'clickable').length, 0,
+    'nothing in the DOM marks these rows, so they are not listed');
+
+  // The ID cell's own text, next to its badge: the click lands on the row.
+  const click = await call('element_click', { target: { text: 'AP-10172' } });
+  assert.equal(click.ok, true, click.summary);
+  assert.equal(click.element.role, 'clickable');
+  assert.match(click.element.name, /AP-10172/);
+  assert.equal(await page('plain-rows.html', `document.getElementById('selection-log').textContent`), 'Selected: AP-10172');
+  assert.equal(await page('plain-rows.html', `document.getElementById('change').disabled`), false);
+
+  // A whole cell's text works too.
+  const byName = await call('element_click', { target: { text: 'Akash Child Account 1' } });
+  assert.equal(byName.ok, true, byName.summary);
+});
+
+e2e('plain text shared by two rows is TARGET_AMBIGUOUS, and a header cell is never a target', async () => {
+  await go('plain-rows.html');
+  const shared = await call('element_click', { target: { text: 'Shared Name' } });
+  assert.equal(shared.error?.code, 'TARGET_AMBIGUOUS', shared.summary);
+  assert.equal(shared.candidates.length, 2);
+  assert.equal(await page('plain-rows.html', `document.getElementById('selection-log').textContent`), 'Nothing selected');
+
+  const header = await call('element_click', { target: { text: 'ID' }, timeoutMs: 400 });
+  assert.equal(header.error?.code, 'TARGET_NOT_FOUND', header.summary);
+});
