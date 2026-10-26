@@ -1,9 +1,9 @@
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: { absolute: 'BrowserZap: MCP browser automation in your own Chrome' },
+  title: { absolute: 'BrowserZap: MCP browser automation in your own Chrome (coming soon)' },
   description:
-    'BrowserZap is an MCP browser automation tool: Claude Code, Codex or any AI agent works in your own logged-in Chrome, with exact clicks, your approval for anything risky, slow-site diagnosis and record-once workflows.',
+    'BrowserZap is coming soon. An MCP browser automation tool: Claude Code, Codex or any AI agent works in your own logged-in Chrome, with exact clicks, your approval for anything risky, slow-site diagnosis and record-once workflows.',
   alternates: { canonical: 'https://browserzap.com/' },
 };
 
@@ -15,11 +15,11 @@ export default function HomePage() {
       <section className="relative overflow-hidden">
         <div className="dot-grid pointer-events-none absolute inset-x-0 top-0 h-[520px]" aria-hidden="true"></div>
         <div className="wrap relative pt-20 pb-14 text-center sm:pt-28">
-          <p className="chip mx-auto"><span className="size-1.5 rounded-full bg-ok" aria-hidden="true"></span>Private beta · Chrome · any MCP agent</p>
+          <p className="chip mx-auto"><span className="size-1.5 rounded-full bg-warn" aria-hidden="true"></span>Coming soon · Chrome · any MCP agent</p>
           <h1 className="display mx-auto mt-7 max-w-4xl text-[44px] leading-[1.04] sm:text-[68px]">Your AI agent, in the Chrome <span className="rounded-md bg-mark px-1">you already use</span></h1>
           <p className="lede mx-auto mt-6 max-w-2xl">Claude Code, Codex or any MCP agent works in your own logged-in tab. It clicks exactly what it means, waits for your approval before anything that submits, sends or pays, and tells you plainly when a site is slow and why.</p>
           <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
-            <a href="#early-access" className="btn-primary" data-ml-goal="signup_click">Get early access <span aria-hidden="true">→</span></a>
+            <a href="#early-access" className="btn-primary" data-ml-goal="signup_click">Get notified at launch <span aria-hidden="true">→</span></a>
             <a href="#demo" className="btn-ghost">See it work</a>
           </div>
           <p className="mt-6 text-[13px] text-muted">Runs on your computer. No cloud browser, no copied cookies, no telemetry.</p>
@@ -140,6 +140,7 @@ export default function HomePage() {
       {/* Features */}
       <section className="wrap pb-24 sm:pb-32">
         <h2 className="display mx-auto max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Everything an agent needs to work in your browser</h2>
+        <p className="lede mx-auto mt-5 max-w-xl text-center">BrowserZap isn&apos;t available yet. Everything below ships with the first release.</p>
         <div className="mt-14 grid gap-4 lg:grid-cols-3">
           <div className="bento lg:col-span-2">
             <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Exact targeting, or nothing</h3>
@@ -212,7 +213,7 @@ export default function HomePage() {
       {/* Pricing */}
       <section id="pricing" className="border-y border-line bg-surface">
         <div className="wrap py-24 sm:py-28">
-          <h2 className="display mx-auto max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Start free. Go Pro for the repeat work.</h2>
+          <h2 className="display mx-auto max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Planned pricing. Free at launch.</h2>
           <div className="mx-auto mt-14 grid max-w-4xl gap-4 md:grid-cols-2">
             <div className="rounded-3xl border border-line p-8">
               <p className="text-[15px] font-semibold">Free</p>
@@ -221,14 +222,14 @@ export default function HomePage() {
               <ul className="mt-6 space-y-2.5 text-[14px]"><li>✓ All 26 agent tools</li><li>✓ Approvals, exact targeting, slow-site diagnosis</li><li>✓ Record and replay up to 10 workflows</li><li>✓ Several Chrome profiles</li></ul>
             </div>
             <div className="ring-card rounded-3xl p-8">
-              <p className="text-[15px] font-semibold">Pro <span className="eyebrow ml-1">pilot</span></p>
-              <p className="mt-2 font-serif text-[44px] leading-none tracking-[-0.03em]">Early access</p>
+              <p className="text-[15px] font-semibold">Pro <span className="eyebrow ml-1">at launch</span></p>
+              <p className="mt-2 font-serif text-[44px] leading-none tracking-[-0.03em]">Coming soon</p>
               <p className="mt-2 text-[14px] text-muted">Pricing set with the first users</p>
               <ul className="mt-6 space-y-2.5 text-[14px]"><li>✓ Unattended batches with reports</li><li>✓ Unlimited workflows and version history</li><li>✓ Run reports you can review later</li><li>✓ Licence checked offline</li></ul>
-              <a href="#early-access" className="btn-primary mt-7 w-full" data-ml-goal="pricing_cta" data-ml-goal-plan="pro">Join the pilot</a>
+              <a href="#early-access" className="btn-primary mt-7 w-full" data-ml-goal="pricing_cta" data-ml-goal-plan="pro">Get notified at launch</a>
             </div>
           </div>
-          <p className="mx-auto mt-6 max-w-xl text-center text-[13px] text-muted">Plans, limits and prices may change as BrowserZap grows; changes are announced here before they take effect. BrowserZap is proprietary software.</p>
+          <p className="mx-auto mt-6 max-w-xl text-center text-[13px] text-muted">BrowserZap is not available yet. Plans, limits and prices are planned and may change before launch; changes are announced here. BrowserZap is proprietary software.</p>
         </div>
       </section>
 
@@ -250,7 +251,7 @@ export default function HomePage() {
       <section id="early-access" className="wrap pb-28 sm:pb-36">
         <div className="rounded-[32px] bg-soft px-6 py-16 text-center sm:py-20">
           <h2 className="display mx-auto max-w-2xl text-[40px] leading-[1.06] sm:text-[56px]">Show it once. Let it run.</h2>
-          <p className="lede mx-auto mt-5 max-w-xl">BrowserZap is in a private beta. Tell us which agent you use and what you would automate, and we'll send you a build.</p>
+          <p className="lede mx-auto mt-5 max-w-xl">BrowserZap is coming soon. Tell us which agent you use and what you would automate, and we&apos;ll email you the moment the first build is ready.</p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <a className="btn-primary" href="mailto:hello@browserzap.com?subject=BrowserZap%20early%20access" data-ml-goal="signup_click">Email hello@browserzap.com</a>
             <a className="btn-ghost" href="/docs">Read the docs</a>

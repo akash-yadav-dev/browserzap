@@ -70,7 +70,7 @@ export function SiteHeader() {
 
           {/* Desktop call to action. On a phone it moves into the menu below. */}
           <a href="/#early-access" className="btn-nav ml-1 hidden md:inline-flex" data-ml-goal="signup_click">
-            Get early access
+            Get notified
           </a>
 
           <button
@@ -108,7 +108,7 @@ export function SiteHeader() {
             </a>
           ))}
           <a href="/#early-access" onClick={() => setOpen(false)} className="btn-primary mt-2 w-full" data-ml-goal="signup_click">
-            Get early access
+            Get notified
           </a>
         </nav>
       </div>
