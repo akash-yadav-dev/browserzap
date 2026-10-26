@@ -99,6 +99,42 @@ async function handBackInPanel(note = '') {
   })()`);
 }
 
+/** Bring one session tab to the front: only a visible tab gets person-facing overlays. */
+async function activate(fragment) {
+  const tabs = await call('browser_list_tabs', {});
+  const tab = tabs.tabs.find((t) => t.url.includes(fragment));
+  assert.ok(tab, `the ${fragment} session tab is listed`);
+  const switched = await call('browser_switch_tab', { tabId: tab.id });
+  assert.equal(switched.ok, true, switched.summary);
+  await until(() => page(fragment, `document.visibilityState === 'visible'`), { what: `the ${fragment} tab in front` });
+  return tab;
+}
+
+function findNode(node, match) {
+  if (node.nodeType === 1 && match(node)) return node;
+  for (const child of node.children) {
+    const hit = findNode(child, match);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function nodeText(node) {
+  if (node.nodeType === 3) return node.value;
+  return node.children.map(nodeText).join(' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * What one of BrowserZap's overlays actually draws. Its shadow root is closed,
+ * so the page cannot read it — nor can pageEval. Only the DevTools protocol can.
+ */
+function overlayText(fragment, attribute) {
+  return stack.overlays(fragment, ({ tree }) => {
+    const host = findNode(tree, (node) => Object.hasOwn(node.attrs, attribute));
+    return host ? nodeText(host) : null;
+  });
+}
+
 // ─── Status and navigation ───────────────────────────────────────────────────
 
 e2e('browser_status reports a connected extension and protocol version', async () => {
@@ -555,6 +591,214 @@ e2e('a visible-tab click draws the synthetic cursor and then removes it', async 
   assert.equal(noop.evidence.noObservableChange, true, 'the cursor itself is not a page change');
   assert.ok(await page('ambiguous.html', `window.__bzCursor.added`) >= 1, 'the cursor overlay was drawn for the no-op click');
   assert.equal(await page('ambiguous.html', `document.getElementById('click-log').textContent`), logBefore, 'the no-op click logged nothing');
+});
+
+// ─── Control feedback: labels, the indicator, Stop ──────────────────────────
+
+e2e('field_fill glides the cursor, names the field and never draws the value', async () => {
+  await go('form.html');
+  await activate('form.html');
+  const marker = 'LabelMarker-4417';
+  const filled = await call('field_fill', { target: { label: 'Full name' }, value: marker });
+  assert.equal(filled.ok, true, filled.summary);
+
+  const label = await until(async () => {
+    const text = await overlayText('form.html', 'data-browserzap-cursor');
+    return text === 'type · Full name' ? text : null;
+  }, { timeout: 3000, what: 'the fill label on the page' });
+  assert.equal(label, 'type · Full name', 'the label names the field');
+  assert.equal(label.includes(marker), false, 'the typed value is never drawn');
+  assert.equal(await page('form.html', `document.getElementById('full-name').value`), marker);
+
+  const selected = await call('select_option', { target: { label: 'Plan' }, option: { label: 'Team' } });
+  assert.equal(selected.ok, true, selected.summary);
+  assert.equal(await until(async () => {
+    const text = await overlayText('form.html', 'data-browserzap-cursor');
+    return text === 'select · Plan' ? text : null;
+  }, { timeout: 3000, what: 'the select label on the page' }), 'select · Plan');
+});
+
+e2e('a sensitive target is named only by its verb', async () => {
+  await go('form.html');
+  await activate('form.html');
+  // A password field is a reversible click, so the cursor is drawn for it.
+  const pending = call('element_click', { target: { label: 'Password' } });
+  const label = await until(() => overlayText('form.html', 'data-browserzap-cursor'), {
+    timeout: 3000, what: 'the click label',
+  });
+  assert.equal(label, 'click', 'a sensitive target gets no name');
+  assert.equal(/password|pwd/i.test(label), false);
+  const clicked = await pending;
+  assert.equal(clicked.ok, true, clicked.summary);
+});
+
+e2e('a trusted key press glides the cursor to the focused control and labels it', async () => {
+  await go('form.html');
+  await activate('form.html');
+  const filled = await call('field_fill', { target: { label: 'Full name' }, value: 'Key Test' });
+  assert.equal(filled.ok, true, filled.summary);
+  // The label is up for under a second, so read it while the press is running.
+  const pressing = call('browser_press_key', { key: 'Escape' });
+  const label = await until(async () => {
+    const text = await overlayText('form.html', 'data-browserzap-cursor');
+    return text === 'press Escape' ? text : null;
+  }, { timeout: 3000, what: 'the key label on the page' });
+  assert.equal(label, 'press Escape');
+  const pressed = await pressing;
+  assert.equal(pressed.ok, true, pressed.summary);
+  assert.equal(pressed.evidence.input, 'trusted', 'a visible tab keeps trusted key input');
+});
+
+e2e('a pending approval marks its target on the page until the person decides', async () => {
+  await go('form.html');
+  await activate('form.html');
+  const ask = await call('element_click', { target: { name: 'Submit Registration' } });
+  assert.equal(ask.error?.code, 'USER_CONFIRMATION_REQUIRED');
+  assert.notEqual(await overlayText('form.html', 'data-browserzap-approval'), null,
+    'the ring is drawn while the approval is pending');
+  await approveInPanel(ask.approvalId);
+  await until(async () => (await overlayText('form.html', 'data-browserzap-approval')) === null, {
+    what: 'the ring to go once the person decided',
+  });
+});
+
+e2e('the agent-in-control indicator shows while acting and is gone before a screenshot', async () => {
+  await go('ambiguous.html');
+  await activate('ambiguous.html');
+  const clicked = await call('element_click', { target: { name: 'Continue', within: 'Billing account' } });
+  assert.equal(clicked.ok, true, clicked.summary);
+  assert.equal(await page('ambiguous.html', `!!document.querySelector('[data-browserzap-control]')`), true,
+    'the indicator is up while the session acts');
+
+  // The page sees only an empty host: the pill and its Stop button live in a
+  // closed shadow root, so nothing can name them in a snapshot or a target.
+  const pill = await overlayText('ambiguous.html', 'data-browserzap-control');
+  assert.match(pill, /BrowserZap · agent working/);
+  assert.match(pill, /Stop/);
+  const snapshot = await call('page_inspect', {});
+  assert.equal(JSON.stringify(snapshot.snapshot).includes('agent working'), false, 'the indicator is not in the snapshot');
+  assert.equal(snapshot.snapshot.elements.some((el) => /^(stop|browserzap)/i.test(el.name)), false, 'no element is named Stop');
+  const stopTarget = await call('element_click', { target: { name: 'Stop' } });
+  assert.equal(stopTarget.error?.code, 'TARGET_NOT_FOUND', 'an agent cannot click Stop');
+
+  const shot = await call('screenshot_capture', {});
+  assert.equal(shot.ok, true, shot.summary);
+  assert.equal(await page('ambiguous.html',
+    `document.querySelectorAll('[data-browserzap-control],[data-browserzap-cursor]').length`), 0,
+    'nothing is left for the screenshot to show');
+});
+
+e2e('the overlays never count as a page change', async () => {
+  await go('ambiguous.html');
+  await activate('ambiguous.html');
+  // A clone has no listener: the click itself changes nothing, so the only DOM
+  // activity left is BrowserZap drawing and removing its own overlays.
+  await page('ambiguous.html', `(() => {
+    const old = document.getElementById('billing-continue');
+    old.replaceWith(old.cloneNode(true));
+    window.__bzMutations = { overlay: 0, page: 0 };
+    const isOverlay = (node) => node && node.nodeType === 1 && node.hasAttribute &&
+      (node.hasAttribute('data-browserzap-cursor') || node.hasAttribute('data-browserzap-control'));
+    new MutationObserver((records) => {
+      for (const record of records) {
+        if (record.type !== 'childList') { window.__bzMutations.page += 1; continue; }
+        for (const node of record.addedNodes) window.__bzMutations[isOverlay(node) ? 'overlay' : 'page'] += 1;
+        for (const node of record.removedNodes) window.__bzMutations[isOverlay(node) ? 'overlay' : 'page'] += 1;
+      }
+    }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+    return true;
+  })()`);
+  const noop = await call('element_click', { target: { name: 'Continue', within: 'Billing account' } });
+  assert.equal(noop.ok, true, noop.summary);
+  assert.equal(noop.evidence.noObservableChange, true, 'the overlays are not a page change');
+  const counts = JSON.parse(await page('ambiguous.html', `JSON.stringify(window.__bzMutations)`));
+  assert.ok(counts.overlay >= 2, `the overlays were drawn (${counts.overlay} nodes)`);
+  assert.equal(counts.page, 0, 'the overlays touched nothing else on the page');
+});
+
+e2e('Stop on the page: a script cannot press it, the person can, and the agent is stopped', async () => {
+  await go('form.html');
+  await activate('form.html');
+  const waiting = call('wait_for_state', { text: 'a page that never appears', timeoutMs: 8000 });
+  try {
+    await until(() => page('form.html', `!!document.querySelector('[data-browserzap-control]')`), { what: 'the control indicator' });
+    const pill = await until(() => stack.overlays('form.html', ({ tree, call: callNode }) => {
+      const host = findNode(tree, (node) => Object.hasOwn(node.attrs, 'data-browserzap-control'));
+      if (!host) return null;
+      const button = findNode(host, (node) => node.nodeName === 'BUTTON');
+      if (!button) return null;
+      return callNode(button.backendNodeId, `function () {
+        const rect = this.getBoundingClientRect();
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      }`).then((point) => ({ ...point, backendNodeId: button.backendNodeId }));
+    }), { what: 'the Stop button' });
+
+    // The pill is the topmost thing at that point, so a real click reaches it.
+    assert.equal(await page('form.html', `(() => {
+      const hit = document.elementFromPoint(${pill.x}, ${pill.y});
+      return !!hit && hit.hasAttribute('data-browserzap-control');
+    })()`), true, 'the pill is hit-testable');
+
+    // A script pressing the real button: isTrusted is false, so nothing happens.
+    await stack.overlays('form.html', ({ call: callNode }) => callNode(pill.backendNodeId, 'function () { this.click(); }'));
+    const early = await Promise.race([waiting.then(() => 'settled'), sleep(600).then(() => 'running')]);
+    assert.equal(early, 'running', 'an untrusted click does nothing');
+
+    await stack.clickAt('form.html', pill.x, pill.y);
+    const stopped = await waiting;
+    assert.equal(stopped.ok, false);
+    assert.equal(stopped.error.code, 'CANCELLED', 'the in-flight action was cancelled');
+    const locked = await call('page_inspect', {});
+    assert.equal(locked.error?.code, 'USER_ACTION_REQUIRED');
+    assert.equal(locked.state, 'needs_user');
+    await until(() => page('form.html', `!document.querySelector('[data-browserzap-control]')`), {
+      what: 'the indicator to go when the user takes control',
+    });
+  } finally {
+    // Hand control back the way the side panel does.
+    await until(() => stack.panelEval(`!!document.querySelector('.mode-btn[data-mode="collaborative"]')`), {
+      what: 'the side panel control switch',
+    });
+    await stack.panelEval(`document.querySelector('.mode-btn[data-mode="collaborative"]').click()`);
+    await until(async () => (await call('page_inspect', {})).ok === true, {
+      timeout: 10000, what: 'the agent to get control back',
+    });
+  }
+});
+
+e2e('a control under the Stop pill is still the agent\'s target, and clicking it never presses Stop', async () => {
+  await go('ambiguous.html');
+  await activate('ambiguous.html');
+  const shown = await call('page_inspect', {});
+  assert.equal(shown.ok, true, shown.summary);
+  const pill = await until(() => stack.overlays('ambiguous.html', ({ tree, call: callNode }) => {
+    const host = findNode(tree, (node) => Object.hasOwn(node.attrs, 'data-browserzap-control'));
+    const button = host && findNode(host, (node) => node.nodeName === 'BUTTON');
+    if (!button) return null;
+    return callNode(button.backendNodeId, `function () {
+      const rect = this.getBoundingClientRect();
+      return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+    }`);
+  }), { what: 'the Stop pill' });
+
+  // Pin a real control exactly under the pill: the worst case for both the hit
+  // test (our overlay must not count as "covered") and Stop (the agent's own
+  // click lands on the pill's pixels).
+  await page('ambiguous.html', `(() => {
+    const button = document.getElementById('cancel-button');
+    button.style.cssText = 'position: fixed; left: ${pill.left}px; top: ${pill.top}px; ' +
+      'width: ${pill.width}px; height: ${pill.height}px; margin: 0; z-index: 5;';
+    return true;
+  })()`);
+  const clicked = await call('element_click', { target: { name: 'Cancel' } });
+  assert.equal(clicked.ok, true, clicked.summary);
+  assert.equal(clicked.evidence.clickVia, 'trusted');
+  assert.match(await page('ambiguous.html', `document.getElementById('click-log').textContent`), /Cancel path -> Cancel/,
+    'the click reached the page, not the pill');
+
+  // The session was not stopped: the agent can still act.
+  const after = await call('page_inspect', {});
+  assert.equal(after.ok, true, 'Stop was not pressed');
 });
 
 // ─── Disconnect and reconnect (keep last: it restarts the bridge) ────────────

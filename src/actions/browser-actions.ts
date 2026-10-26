@@ -37,7 +37,7 @@ import {
 import { ActionFailure, completed, failed, fromEngine } from './results';
 import { MAX_POLL_MS, POLL_MS, poll, sleep, withTimeout } from './polling';
 import { Navigating, TARGET_POLL_START_MS, engine, engineSettled, untilTargetReady } from './engine-client';
-import { KEYS, MODIFIER_BITS, cdp, clickResolved, ensureDebuggerAttached, inputViaPage, sendInput } from './input';
+import { KEYS, MODIFIER_BITS, cdp, clickResolved, cursorLabel, drawCursor, ensureDebuggerAttached, inputViaPage, sendInput } from './input';
 import { type FillApplied, type Observation, expectationMet, observeAfter } from './verify';
 import { doNavigate } from './navigation';
 import { waitCause, withDiagnosis } from './diagnosis';
@@ -135,8 +135,17 @@ async function requireApproval(
   ctx: ActionContext,
   request: ApprovalRequest,
   approvalId: string | undefined,
+  ringRef: string | undefined,
 ): Promise<void> {
+  // Mark the element the person is being asked about. Fire and forget: the
+  // wait itself must not be delayed. While the request stays pending the ring
+  // stays up — the service worker clears it when the person decides, and the
+  // engine clears it after two minutes on its own.
+  if (ringRef) engine(ctx.tabId, 'indicator', { phase: 'ring', ref: ringRef }, 1500).catch(() => {});
   const decision = await ctx.approve(request, approvalId);
+  if (decision.status !== 'pending' && ringRef) {
+    engine(ctx.tabId, 'indicator', { phase: 'ringHide' }, 1500).catch(() => {});
+  }
   if (decision.status === 'approved') return;
   if (decision.status === 'denied') {
     throw new ActionFailure('POLICY_BLOCKED', `The user declined: ${request.summary}.`, {
@@ -220,7 +229,7 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
       origin: page.origin,
       summary: `Click ${describeResolved(resolved)}`,
       risk: resolved.risk,
-    }, params.approvalId as string | undefined);
+    }, params.approvalId as string | undefined, resolved.ref);
     // Approval may have taken a while; re-resolve so the click lands on the
     // element that was approved, at its current position.
     const again = await engine<ResolvedTarget | EngineFailure>(ctx.tabId, 'resolve', {
@@ -230,7 +239,7 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
     resolved = again;
   }
 
-  const { via: clickVia } = await clickResolved(ctx, resolved);
+  const { via: clickVia } = await clickResolved(ctx, resolved, cursorLabel('click', resolved.name, resolved.sensitive));
 
   const evidence = await observeAfter(ctx, {
     docId: resolved.docId,
@@ -324,7 +333,7 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
         payload: { ref: prep.ref, element: elementOf(prep) },
       }, await pageState(ctx.tabId));
     }
-    const { via: clickVia, state: after } = await clickResolved(ctx, prep);
+    const { via: clickVia, state: after } = await clickResolved(ctx, prep, cursorLabel('click', prep.name, prep.sensitive));
     // The in-page path is synchronous, so its reported state is final when it
     // matches; the trusted path delivers asynchronously (acks are bounded).
     // Otherwise poll briefly so both are verified the same way.
@@ -339,6 +348,18 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
       evidence: { changed: true, verified: true, input: clickVia, reResolvedStaleRef: reResolved || undefined, waitedForTargetMs, ...slow },
       payload: { ref: prep.ref, element: elementOf(prep) },
     }, await pageState(ctx.tabId));
+  }
+
+  // The person sees where the agent typed and that it happened: the field's
+  // own box and its name, never the value. Fire and forget — the field is
+  // already written, and the action must not wait for an animation.
+  if (prep.point) {
+    drawCursor(ctx, {
+      phase: 'type',
+      point: prep.point,
+      rect: prep.pageRect,
+      label: cursorLabel('type', prep.name, prep.sensitive),
+    });
   }
 
   // The value travels to the page engine only to be written and compared
@@ -361,10 +382,28 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
 async function doSelect(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
   await checkPage(ctx);
   // Also covers options that arrive late (a list filled by a network request).
-  const { result, waitedMs, busyMs, slowestSeen } = await untilTargetReady<{ ok: true; ref: string; name: string; selected: { label: string; value: string }; changed: boolean; verified: boolean }>(
+  const { result, waitedMs, busyMs, slowestSeen } = await untilTargetReady<{
+    ok: true;
+    ref: string;
+    name: string;
+    selected: { label: string; value: string };
+    changed: boolean;
+    verified: boolean;
+    sensitive?: string | null;
+    point?: { x: number; y: number };
+    pageRect?: { x: number; y: number; width: number; height: number };
+  }>(
     ctx, 'selectOption', { target: params.target, option: params.option }, targetWait(params),
   );
   if (!result.ok) throw fromEngine(result);
+  if (result.point) {
+    drawCursor(ctx, {
+      phase: 'type',
+      point: result.point,
+      rect: result.pageRect,
+      label: cursorLabel('select', result.name, result.sensitive),
+    });
+  }
   const evidence = {
     verified: result.verified, changed: result.changed, selected: result.selected,
     waitedForTargetMs: waitedMs >= TARGET_POLL_START_MS ? waitedMs : undefined,
@@ -432,9 +471,10 @@ async function doScreenshot(id: string, ctx: ActionContext, params: Params): Pro
     await chrome.tabs.update(ctx.tabId, { active: true });
     await sleep(100, ctx.signal);
   }
-  // The synthetic cursor is a person-facing effect; never let it appear in a
-  // screenshot the agent is about to reason about.
+  // The cursor and the "agent in control" indicator are person-facing effects;
+  // never let them appear in a screenshot the agent is about to reason about.
   await engine(ctx.tabId, 'cursor', { phase: 'hide', immediate: true }, 1000).catch(() => {});
+  await engine(ctx.tabId, 'indicator', { phase: 'hide', immediate: true }, 1000).catch(() => {});
   const capture = await withTimeout(
     cdp<{ data: string }>(ctx.tabId, 'Page.captureScreenshot', shot),
     SCREENSHOT_TIMEOUT_MS,
@@ -459,9 +499,16 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
 
   // Enter inside a form submits it, so it gets the same policy as clicking
   // that form's submit button.
-  const context = await engine<{ risk: Risk; docId: string; url: string; hidden?: boolean; challenge?: ResolvedTarget['challenge']; submits?: { role: string; name: string; fingerprint: string } }>(
-    ctx.tabId, 'keyContext', { key },
-  );
+  const context = await engine<{
+    risk: Risk;
+    docId: string;
+    url: string;
+    hidden?: boolean;
+    challenge?: ResolvedTarget['challenge'];
+    point?: { x: number; y: number };
+    ref?: string;
+    submits?: { role: string; name: string; fingerprint: string };
+  }>(ctx.tabId, 'keyContext', { key });
   if (context.challenge) gateChallenge(ctx, { challenge: context.challenge, docId: context.docId });
   if (context.submits && CONFIRMATION_RISKS.has(context.risk)) {
     await requireApproval(ctx, {
@@ -469,10 +516,11 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
       origin: page.origin,
       summary: `Press Enter, which submits ${context.submits.role} "${context.submits.name}"`,
       risk: context.risk,
-    }, params.approvalId as string | undefined);
+    }, params.approvalId as string | undefined, context.ref);
   }
 
   const before = await engine<Observation>(ctx.tabId, 'observe', {});
+  const pressed = `${modifiers.length ? `${modifiers.join('+')}+` : ''}${key}`;
   // Same trap as clicks (D-14): trusted key events never reach a background
   // tab. Verified headed — the page saw no keydown, yet this reported success.
   let input: 'trusted' | 'dom' = 'trusted';
@@ -489,19 +537,26 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
     }
   } else {
     await ensureDebuggerAttached(ctx.tabId);
+    // Draw the arrow at the focused control before the key is delivered, so the
+    // person sees what is about to be pressed. Same baseline rule as a click:
+    // the glide is visual, so the change baseline moves with it.
+    if (context.point) {
+      const moved = await engine<{ mutations?: number }>(ctx.tabId, 'cursor', { phase: 'move', point: context.point }, 1500).catch(() => null);
+      if (moved && typeof moved.mutations === 'number') before.mutations = moved.mutations;
+    }
     const base = { key, code: spec.code, windowsVirtualKeyCode: spec.keyCode, nativeVirtualKeyCode: spec.keyCode, modifiers: bits };
     // Sent in order on one channel; one bound covers both acknowledgements.
     await Promise.all([
       sendInput(ctx.tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', ...base, ...(spec.text && !bits ? { text: spec.text } : {}) }),
       sendInput(ctx.tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...base }),
     ]);
+    if (context.point) drawCursor(ctx, { phase: 'press', point: context.point, label: `press ${pressed}` });
   }
   const acted = Boolean(keyResult.defaultAction && keyResult.defaultAction !== 'none');
   const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, url: before.url, acted }, undefined, LIMITS.DEFAULT_SETTLE_MS);
   evidence.input = input;
   if (keyResult.defaultAction) evidence.defaultAction = keyResult.defaultAction;
   if (keyResult.prevented) evidence.pagePreventedDefault = true;
-  const pressed = `${modifiers.length ? `${modifiers.join('+')}+` : ''}${key}`;
   if (evidence.noObservableChange && input === 'dom') {
     evidence.inputNote = 'The tab was in the background, so the key was dispatched inside the page. ' +
       'If this site ignores untrusted key events, bring the tab to the front and retry.';

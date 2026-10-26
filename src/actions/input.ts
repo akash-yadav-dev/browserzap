@@ -98,8 +98,28 @@ interface ClickOutcome {
   state?: Record<string, unknown>;
 }
 
+/** The cursor label is short by design: it is read at a glance, not studied. */
+const LABEL_MAX = 24;
+
+/**
+ * What the person watching sees beside the cursor: the verb and the resolved
+ * target's accessible name. A sensitive target is named by its verb only —
+ * "type" — so nothing about the field is spelled out on screen. Never a value.
+ */
+export function cursorLabel(verb: string, name: string | undefined, sensitive: string | null | undefined): string {
+  const clean = (name ?? '').replace(/\s+/g, ' ').trim();
+  if (sensitive || !clean) return verb;
+  const text = `${verb} · ${clean}`;
+  return text.length > LABEL_MAX ? `${text.slice(0, LABEL_MAX - 1)}…` : text;
+}
+
+/** Draw the cursor for an action that never carries trusted input. Never awaited, never fatal. */
+export function drawCursor(ctx: ActionContext, args: Record<string, unknown>): void {
+  engine(ctx.tabId, 'cursor', args, 1500).catch(() => {});
+}
+
 /** Click a resolved target, choosing a path that works for its tab state. */
-export async function clickResolved(ctx: ActionContext, resolved: ResolvedTarget): Promise<ClickOutcome> {
+export async function clickResolved(ctx: ActionContext, resolved: ResolvedTarget, label = 'click'): Promise<ClickOutcome> {
   // A background tab renders no frames, and Chrome does not route trusted CDP
   // input to it. The demo proved this: the checkbox stayed unchecked and the
   // page's click log stayed empty, while the result honestly said no change
@@ -131,7 +151,7 @@ export async function clickResolved(ctx: ActionContext, resolved: ResolvedTarget
   }
   await mouseClick(ctx.tabId, resolved.point);
   if (!resolved.hidden) {
-    engine(ctx.tabId, 'cursor', { phase: 'click', point: resolved.point, label: 'click' }, 1500).catch(() => {});
+    engine(ctx.tabId, 'cursor', { phase: 'click', point: resolved.point, label }, 1500).catch(() => {});
   }
   return { via: 'trusted' };
 }

@@ -23,6 +23,7 @@ import {
   failed,
   isPageAction,
   markDetached,
+  runEngine,
   type ActionContext,
   type ApprovalDecision,
   type ApprovalRequest,
@@ -214,6 +215,31 @@ function reply(sessionId: string, result: ActionResult): void {
   send({ ...result, session: sessionId });
 }
 
+/** The person-facing "agent in control" indicator, drawn by the page engine. */
+function indicator(tabId: number, phase: 'show' | 'idle' | 'hide' | 'ringHide'): void {
+  runEngine(tabId, 'indicator', { phase }).catch(() => {});
+}
+
+/**
+ * The user takes this session's tab: whatever it is doing is cancelled, and it
+ * may not act again until they hand control back. Shared by the side panel's
+ * control switch and by the Stop button drawn on the page itself, so both mean
+ * exactly the same thing to the agent (CANCELLED, then USER_ACTION_REQUIRED).
+ */
+function takeControl(session: AgentSession, reason: string): void {
+  session.controlMode = 'user';
+  for (const [actionId, controller] of inflight) {
+    if (actionId.startsWith(`${session.id}-`)) controller.abort();
+  }
+  if (session.activeTabId !== null) indicator(session.activeTabId, 'hide');
+  send({
+    type: 'event',
+    event: 'user_handoff',
+    session: session.id,
+    data: { message: reason },
+  } as ExtensionMessage);
+}
+
 // ─── Session Management ──────────────────────────────────────────────────────
 
 async function createSession(sessionId: string, name: string): Promise<void> {
@@ -276,6 +302,8 @@ function persistSessions(): void {
 }
 
 function cleanupSession(sessionId: string, session: AgentSession): void {
+  // The session is going away: take its "agent in control" indicator with it.
+  if (session.activeTabId !== null) indicator(session.activeTabId, 'hide');
   // Don't close tabs — user might want to keep them. Just ungroup them.
   if (session.tabGroupId !== null) {
     chrome.tabs.query({ groupId: session.tabGroupId }, (groupTabs) => {
@@ -402,7 +430,10 @@ async function handlePause(message: AgentAction, session: AgentSession): Promise
   session.pause = { id: pauseId, message: text, docId: where.docId, url: where.url, done: false, userMessage: null };
   session.pendingUserAction = text;
   session.controlMode = 'user';
-  if (tabId) chrome.tabs.update(tabId, { active: true }).catch(() => {});
+  if (tabId) {
+    indicator(tabId, 'hide');
+    chrome.tabs.update(tabId, { active: true }).catch(() => {});
+  }
   notify(`user-action-${session.id}`, `${session.name} needs your help`, text);
   addLog({ source: 'ai', session: session.id, action: 'pause', details: text.slice(0, 120), status: 'pending' });
   broadcastState();
@@ -666,7 +697,18 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
     challengeCleared: (docId) => clearedChallenges.get(docId) === sessionId,
   };
 
-  const result = await withTabLock(tabId, sessionId, () => executeAction(message, ctx));
+  // The person watching this tab sees that an agent is acting on it. It stays
+  // up for the whole call and lingers briefly once the session goes idle.
+  // A screenshot is the exception: it must show the page and nothing of ours,
+  // so the indicator stays down until the next action draws it again.
+  const drawing = message.action !== 'screenshot';
+  if (drawing) indicator(tabId, 'show');
+  let result: ActionResult | 'busy';
+  try {
+    result = await withTabLock(tabId, sessionId, () => executeAction(message, ctx));
+  } finally {
+    if (drawing) indicator(tabId, session.controlMode === 'user' ? 'hide' : 'idle');
+  }
   if (result === 'busy') {
     logEntry.status = 'error';
     reply(sessionId, failed(message.id, 'TAB_BUSY', 'Another agent session is acting on this tab.'));
@@ -744,6 +786,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // from our own extension, and only the recorded tab is listened to.
   if (sender.id === chrome.runtime.id && message?.source === 'engine-recorder') {
     workflowPanel?.onRecorderMessage(message, sender.tab?.id);
+    return false;
+  }
+  // The person pressed Stop on the page's own "agent in control" indicator.
+  // The page engine forwards only a trusted click (a script's click has
+  // isTrusted false), and only from the tab the session is acting on.
+  if (sender.id === chrome.runtime.id && message?.source === 'engine-control') {
+    const tabId = sender.tab?.id;
+    const session = tabId === undefined ? undefined : Array.from(sessions.values())
+      .find((candidate) => candidate.activeTabId === tabId || candidate.ownedTabIds.has(tabId));
+    if (message.type === 'stop' && session) {
+      takeControl(session, 'Stopped from the page');
+      addLog({ source: 'user', session: session.id, action: 'Stopped from the page', status: 'success' });
+    }
     return false;
   }
   // Only our own side panel may drive control state.
@@ -831,10 +886,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         .then(sendResponse);
       return true;
 
-    case 'decide_approval':
+    case 'decide_approval': {
       decideApproval(String(message.sessionId), String(message.approvalId), message.approve === true);
+      // The decision ends the question; the ring around that element goes too.
+      const waiting = sessions.get(String(message.sessionId));
+      if (waiting?.activeTabId != null) indicator(waiting.activeTabId, 'ringHide');
       sendResponse({ ok: true });
       break;
+    }
 
     case 'set_control_mode': {
       const sessionId = message.sessionId as string;
@@ -864,15 +923,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
       // User taking control: stop anything this session is doing right now.
       if (newMode === 'user' && oldMode !== 'user') {
-        for (const [actionId, controller] of inflight) {
-          if (actionId.startsWith(`${sessionId}-`)) controller.abort();
-        }
-        send({
-          type: 'event',
-          event: 'user_handoff',
-          session: sessionId,
-          data: { message: 'User took control' },
-        } as ExtensionMessage);
+        takeControl(session, 'User took control');
       }
 
       addLog({ source: 'user', session: sessionId, action: `Control: ${newMode}`, status: 'success' });

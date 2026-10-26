@@ -7,7 +7,7 @@ suite after any change under `src/`.
 |---|---|---|---|---|
 | Static | `npm run lint` · `npm run typecheck` · `npm run audit` · `npm run license:scan` | Node | ~10 s | Syntax (core, scripts and `pro/`), 8 security invariants, types, 0 known vulnerabilities, licence policy |
 | Unit + integration | `npm test` | Node | ~30 s | 187 tests (incl. the session log, screenshots, the action client, stale-bridge replacement, Chrome auto-launch, native messaging and setup): bridge auth/bind/bounds, secret lifecycle, MCP stdio, tool contract against a scripted extension (validation incl. prototype keys, envelope, log redaction, cancellation, allowlist, screenshots), licence verification (`entitlements.test.mjs`), workflow store/runner/recorder (`workflows.test.mjs`), workflows and the free/Pro gate through the real MCP server (`workflows-mcp.test.mjs`), native messaging framing and a real host→bridge hello (`native-host.test.mjs`), host manifest/registry/doctor/MCP-client setup against an injected runner and sandbox paths (`setup.test.mjs`) |
-| **Browser E2E** | `npm run build && npm run test:e2e` | Playwright's Chromium (see below) | ~12 min | 80 tests in eight files (adds `slow-server.e2e.mjs`: 9 slow-server and diagnosis cases; adds `panel.e2e.mjs`: 8 side-panel library and teach-by-demonstration cases, and `real-chrome-check.e2e.mjs`): `scenarios.e2e.mjs` (29 plan scenarios), `stress.e2e.mjs` (13 abuse and load cases), `workflows.e2e.mjs` (5 record/replay cases) `duplicates.e2e.mjs` (9 look-alike targeting cases) and `slow.e2e.mjs` (6 slow-site waiting cases). The 29 plan scenarios run in a real browser with the real extension, bridge and MCP server; every result is re-checked by reading the page itself. The About-link scenario also asserts that a hidden tab used the in-page click path (D-14), and the key scenarios assert that a hidden tab receives key events and an approved Enter submits (D-15) |
+| **Browser E2E** | `npm run build && npm run test:e2e` | Playwright's Chromium (see below) | ~12 min | 89 tests in eight files (adds `slow-server.e2e.mjs`: 9 slow-server and diagnosis cases; adds `panel.e2e.mjs`: 8 side-panel library and teach-by-demonstration cases, and `real-chrome-check.e2e.mjs`): `scenarios.e2e.mjs` (38 plan and in-page-feedback cases), `stress.e2e.mjs` (13 abuse and load cases), `workflows.e2e.mjs` (5 record/replay cases) `duplicates.e2e.mjs` (9 look-alike targeting cases) and `slow.e2e.mjs` (6 slow-site waiting cases). The plan scenarios run in a real browser with the real extension, bridge and MCP server; every result is re-checked by reading the page itself. The About-link scenario also asserts that a hidden tab used the in-page click path (D-14), and the key scenarios assert that a hidden tab receives key events and an approved Enter submits (D-15) |
 | **Real MCP clients** | `npm run test:clients` | Claude Code and/or Codex CLI, logged in | ~1–2 min | An actual agent drives BrowserZap over MCP; spends a few model calls on your account |
 
 ## Chrome auto-launch (`tests/chrome-launcher.test.mjs`, `tests/autolaunch.test.mjs`)
@@ -128,6 +128,27 @@ side-panel approval, and checks that a changed page, an ambiguous match, an off-
 field each stop the run with the page untouched. A Pro case bulk-fills three values and reads the run reports, then
 removes the licence and checks that the gate closes at once.
 
+## Control feedback — cursor, indicator, Stop (`scenarios.e2e.mjs`)
+
+While an agent acts, the page shows a synthetic cursor with a short label (`click · Save`, `type ·
+Full name`, `select · Plan`, `press Escape`), an outline over a field being filled, a thin border
+with a *BrowserZap · agent working* pill, and a pulsing ring around a target whose approval is
+pending. All of it is drawn in closed shadow roots, so a page script can neither read it nor reach
+it — and neither can `Runtime.evaluate`. The harness reads it through the DevTools protocol
+(`stack.overlays()`, which pierces closed shadow roots) and can press the real Stop button with a
+trusted click (`stack.clickAt()`). Eight cases:
+
+| Case | What must hold |
+|---|---|
+| `field_fill glides the cursor…` | the label reads `type · Full name` and never contains the value; a select reads `select · Plan` |
+| `a sensitive target is named only by its verb` | clicking a password field labels the step `click` — no name |
+| `a trusted key press glides the cursor…` | a visible tab keeps trusted key input and the label reads `press Escape` |
+| `a pending approval marks its target…` | the pulsing ring is on the page while the approval is pending and goes when the person decides |
+| `the agent-in-control indicator shows…` | the pill is up while the session acts, is absent from `page_inspect` (nothing can be named Stop — `TARGET_NOT_FOUND`), and both overlays are down for `screenshot_capture` |
+| `a control under the Stop pill…` | a button pinned exactly under the pill is still resolved (our overlay is never "covering" a target) and the agent's own trusted click reaches the page instead of pressing Stop |
+| `the overlays never count as a page change` | a no-op click with both overlays drawn still reports `noObservableChange`, and a page-side mutation counter saw overlay hosts only |
+| `Stop on the page…` | a script's `this.click()` (untrusted) does nothing; a CDP `isTrusted` click cancels the in-flight call (`CANCELLED`), locks the agent out (`USER_ACTION_REQUIRED`) and takes the indicator down |
+
 ## Background tabs — the bug the headless suite hid
 
 Headless Chromium still renders pages in background tabs, so trusted CDP input that is lost in a
@@ -172,6 +193,10 @@ Note anything it gets wrong in `docs/SUPPORT_MATRIX.md`.
 
 ## Latest results (2026-10-26, this machine, 0.3.0)
 
+- **2026-10-26 — in-page feedback:** `npm run verify` 131/131; `npm run test:e2e` **89/89** in one
+  clean run (an earlier full run lost the five side-panel library tests to a
+  start-up race that was on main too, since fixed as D-29); all 38 scenarios pass, including the eight in-page-feedback cases under
+  *Control feedback* above. `npm run demo` **13/13** headed. `ENGINE_VERSION` is 8.
 - **2026-10-26 — Chrome auto-launch:** `npm run verify` **155/155** (adds 17 `chrome-launcher.test.mjs` and
   7 `autolaunch.test.mjs` cases); `npm run test:e2e` **80/80**. One run in between failed 7 tests while an orphaned
   test Chromium from an interrupted run was still consuming the machine; after closing it the suite passed.

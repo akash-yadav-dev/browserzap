@@ -220,5 +220,10 @@ export function selectOption(args: Record<string, unknown>) {
     selected: { label: clip(clean(chosen.label || chosen.text), MAX_NAME), value: chosen.value },
     changed: before !== el.value,
     verified,
+    // For the person-facing cursor: where the control is, and whether its
+    // name may be shown at all.
+    sensitive: resolved.sensitive,
+    point: resolved.point,
+    pageRect: resolved.pageRect,
   };
 }

@@ -27,6 +27,7 @@
 
 import { busyState, loadInfo, observe } from './changes';
 import { cursor } from './cursor';
+import { indicator } from './indicator';
 import { click, fillApply, fillPrepare, selectOption } from './interact';
 import { keyContext, pressKey, scroll } from './keys';
 import { fail } from './match';
@@ -39,7 +40,7 @@ declare global {
   var __browserzapEngine: { version: number; run: (op: string, args: Record<string, unknown>) => unknown } | undefined;
 }
 
-const ENGINE_VERSION = 7;
+const ENGINE_VERSION = 8;
 
 const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   loadInfo,
@@ -50,6 +51,7 @@ const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   resolve,
   click,
   cursor,
+  indicator,
   fillPrepare,
   fillApply,
   selectOption,

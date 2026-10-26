@@ -24,6 +24,15 @@ upgrade, uninstall tested) and M19 (release/rollback docs) met 2026-10-23**; M10
 
 ## 2. What changed in 0.3.0
 
+### In-page feedback: what the agent does, and a Stop button (2026-10-26)
+
+| Area | Change |
+|---|---|
+| Cursor | Now also for fills (field outline, label `type`), selects (`select`) and keys (`press Enter`). Labels name the target (`click · Save`, max 24 characters); a sensitive field gets no name. Never shows a typed value. Skipped for hidden tabs and DOM-dispatch paths, respects reduced motion |
+| Agent in control | Thin animated border and a `BrowserZap · agent working` pill with **Stop** while a session acts on the tab. Stop accepts only a trusted click (`isTrusted`), only from the tab that session is acting on, and takes control exactly like the side panel (agent gets `CANCELLED`, then `USER_ACTION_REQUIRED`). A pulsing ring marks the element waiting for approval |
+| Safety of the overlays | One shared closed-shadow-root layer (`src/engine/overlay.ts`, `indicator.ts`); ignored by change tracking, by the cover hit test and by snapshots, hidden before `screenshot_capture`. Two defects found and fixed in testing: the pill made a control beneath it look covered, and the agent's own click landing on the pill pressed Stop. `ENGINE_VERSION` 8 |
+| Tests | 8 new scenarios incl. a button pinned under the pill and an untrusted `el.click()` on Stop that does nothing |
+
 ### Chrome opens itself on the first call (2026-10-26, docs/AUTO_LAUNCH.md)
 
 | Area | Change |

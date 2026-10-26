@@ -8,6 +8,7 @@ import { clean, clip, composedContains, norm, pageHidden, textOf } from './dom';
 import { collectInteractive, detectChallenge, pruneRefs, refFor, riskOf, visibleOf } from './entries';
 import { fail, match, notInteractable, openModal, quoted, withinMatches } from './match';
 import { accessibleName, labelsOf } from './names';
+import { isOverlayNode } from './overlay';
 import { type Root, state } from './state';
 import { clickProxy, controlState, firstRect, isDisabled, isVisible, sensitivity } from './visibility';
 import { DEFAULT_MAX_ELEMENTS, DEFAULT_TEXT_CHARS, HARD_MAX_ELEMENTS, HARD_TEXT_CHARS, MAX_CONTEXT, MAX_HEADINGS, MAX_NAME, SNAPSHOT_BUDGET_BYTES } from './vocabulary';
@@ -160,7 +161,10 @@ export function resolve(args: Record<string, unknown>): ResolvedTarget | EngineF
     }
     const root = proxy.getRootNode() as Root;
     const hit = root.elementFromPoint(x, y);
-    const ok = hit !== null && (composedContains(proxy, hit) || composedContains(el, hit) ||
+    // Our own overlays are never "something covering the target": the pill is
+    // the one part that takes pointer events, and it steps out of the way of a
+    // click the agent is about to make (indicator.ts stepAside).
+    const ok = hit !== null && (isOverlayNode(hit) || composedContains(proxy, hit) || composedContains(el, hit) ||
       (hit instanceof HTMLLabelElement && labelsOf(el).includes(hit)));
     if (!ok) {
       const blocker = hit ? `${hit.tagName.toLowerCase()} "${clip(accessibleName(hit).name || textOf(hit), 40)}"` : 'nothing';
