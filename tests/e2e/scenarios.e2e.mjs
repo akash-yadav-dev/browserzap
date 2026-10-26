@@ -632,6 +632,23 @@ e2e('a sensitive target is named only by its verb', async () => {
   assert.equal(clicked.ok, true, clicked.summary);
 });
 
+e2e('a trusted key press glides the cursor to the focused control and labels it', async () => {
+  await go('form.html');
+  await activate('form.html');
+  const filled = await call('field_fill', { target: { label: 'Full name' }, value: 'Key Test' });
+  assert.equal(filled.ok, true, filled.summary);
+  // The label is up for under a second, so read it while the press is running.
+  const pressing = call('browser_press_key', { key: 'Escape' });
+  const label = await until(async () => {
+    const text = await overlayText('form.html', 'data-browserzap-cursor');
+    return text === 'press Escape' ? text : null;
+  }, { timeout: 3000, what: 'the key label on the page' });
+  assert.equal(label, 'press Escape');
+  const pressed = await pressing;
+  assert.equal(pressed.ok, true, pressed.summary);
+  assert.equal(pressed.evidence.input, 'trusted', 'a visible tab keeps trusted key input');
+});
+
 e2e('a pending approval marks its target on the page until the person decides', async () => {
   await go('form.html');
   await activate('form.html');
