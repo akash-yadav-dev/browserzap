@@ -87,6 +87,11 @@ The MCP server starts the bridge if it is not running and authenticates with the
 the client config never contains a token. Optional: set `BROWSERZAP_ALLOWED_ORIGINS` in the server's
 `env` to restrict the agent to listed sites.
 
+**Chrome closed? Your first browser call opens it.** BrowserZap starts your own Chrome — default profile,
+no automation flags, no temporary profile — waits up to 20 s for the extension, then runs the call. Local
+tools (`workflow_list`, …) never open Chrome, and `browser_status` shows `evidence.autoLaunch`. Opt out with
+`BROWSERZAP_AUTO_LAUNCH=0`; details in [`docs/AUTO_LAUNCH.md`](docs/AUTO_LAUNCH.md).
+
 **6. Check everything:**
 
 ```cmd
@@ -180,7 +185,7 @@ keys and payments: [`docs/PRO.md`](docs/PRO.md). Decision record: [ADR-006](docs
 | `npm run build` | webpack → sync `extension/` in place (Chrome never sees it missing) |
 | `npm run verify` | lint + typecheck + tests (run this before every commit) |
 | `npm run release:check` | version + protocol agreement, verify, build, package check — the release gate (`docs/RELEASE.md`) |
-| `npm test` | 123 tests: bridge auth/bounds, secret, MCP stdio, tool contract, limits, action client, licences, workflows (retries, run history), the free/Pro gate, session log, screenshots, stale-bridge replacement, install/upgrade/uninstall, release-package contents |
+| `npm test` | 155 tests: bridge auth/bounds, secret, MCP stdio, tool contract, limits, action client, Chrome auto-launch (discovery, decisions, MCP-level), licences, workflows (retries, run history), the free/Pro gate, session log, screenshots, stale-bridge replacement, install/upgrade/uninstall, release-package contents |
 | `npm run test:e2e` | 80 tests in real Chromium: 29 plan scenarios, 13 stress, 5 workflow, 9 duplicate-content, 6 slow-site, 9 slow-server, 8 side-panel, 1 real-Chrome-checker (needs `npm run build`) |
 | `npm run compare:duplicates` | look-alike targeting vs Playwright MCP + Chrome DevTools MCP; writes `artifacts/duplicates-<label>.json` |
 | `npm run test:clients` | Claude Code / Codex CLI drive BrowserZap over MCP (spends a few model calls) |
@@ -252,6 +257,7 @@ BrowserZap/
 | [`docs/PRO.md`](docs/PRO.md) | Free vs Pro, licences, issuing, signing keys, payments, packaging |
 | [`docs/TARGETING_COMPARISON.md`](docs/TARGETING_COMPARISON.md) | Duplicate-heavy pages: BrowserZap vs Playwright MCP vs Chrome DevTools MCP, method and results |
 | [`docs/MCP_COMPATIBILITY.md`](docs/MCP_COMPATIBILITY.md) | Using BrowserZap from any MCP client: versions, annotations, config for 9 clients |
+| [`docs/AUTO_LAUNCH.md`](docs/AUTO_LAUNCH.md) | Your first browser call opens Chrome: behaviour, waits, errors, profile choice, opt-out |
 | [`docs/RESPONSIBILITY.md`](docs/RESPONSIBILITY.md) | Who is responsible for what; how destructive actions are handled |
 | [`docs/design/RECORD_ONCE_REPLAY_MANY.md`](docs/design/RECORD_ONCE_REPLAY_MANY.md) | Future: record a task once, replay it across many sites with no model calls |
 | [`docs/DEVELOPMENT_WORKFLOW.md`](docs/DEVELOPMENT_WORKFLOW.md) | Branch per feature/phase, PR, verification, merge |

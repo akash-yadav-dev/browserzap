@@ -6,9 +6,26 @@ suite after any change under `src/`.
 | Layer | Command | Needs | Time | What it proves |
 |---|---|---|---|---|
 | Static | `npm run lint` · `npm run typecheck` · `npm run audit` · `npm run license:scan` | Node | ~10 s | Syntax (core, scripts and `pro/`), 8 security invariants, types, 0 known vulnerabilities, licence policy |
-| Unit + integration | `npm test` | Node | ~20 s | 106 tests (incl. the session log, screenshots, the action client and stale-bridge replacement): bridge auth/bind/bounds, secret lifecycle, MCP stdio, tool contract against a scripted extension (validation incl. prototype keys, envelope, log redaction, cancellation, allowlist, screenshots), licence verification (`entitlements.test.mjs`), workflow store/runner/recorder (`workflows.test.mjs`), workflows and the free/Pro gate through the real MCP server (`workflows-mcp.test.mjs`) |
+| Unit + integration | `npm test` | Node | ~20 s | 155 tests (incl. the session log, screenshots, the action client, stale-bridge replacement and Chrome auto-launch): bridge auth/bind/bounds, secret lifecycle, MCP stdio, tool contract against a scripted extension (validation incl. prototype keys, envelope, log redaction, cancellation, allowlist, screenshots), Chrome discovery and launch decisions (`chrome-launcher.test.mjs`), auto-launch through the real MCP server (`autolaunch.test.mjs`), licence verification (`entitlements.test.mjs`), workflow store/runner/recorder (`workflows.test.mjs`), workflows and the free/Pro gate through the real MCP server (`workflows-mcp.test.mjs`) |
 | **Browser E2E** | `npm run build && npm run test:e2e` | Playwright's Chromium (see below) | ~12 min | 80 tests in eight files (adds `slow-server.e2e.mjs`: 9 slow-server and diagnosis cases; adds `panel.e2e.mjs`: 8 side-panel library and teach-by-demonstration cases, and `real-chrome-check.e2e.mjs`): `scenarios.e2e.mjs` (29 plan scenarios), `stress.e2e.mjs` (13 abuse and load cases), `workflows.e2e.mjs` (5 record/replay cases) `duplicates.e2e.mjs` (9 look-alike targeting cases) and `slow.e2e.mjs` (6 slow-site waiting cases). The 29 plan scenarios run in a real browser with the real extension, bridge and MCP server; every result is re-checked by reading the page itself. The About-link scenario also asserts that a hidden tab used the in-page click path (D-14), and the key scenarios assert that a hidden tab receives key events and an approved Enter submits (D-15) |
 | **Real MCP clients** | `npm run test:clients` | Claude Code and/or Codex CLI, logged in | ~1–2 min | An actual agent drives BrowserZap over MCP; spends a few model calls on your account |
+
+## Chrome auto-launch (`tests/chrome-launcher.test.mjs`, `tests/autolaunch.test.mjs`)
+
+`chrome-launcher.test.mjs` (17 cases, every OS call injected) pins down where Chrome is found — registry
+App Paths HKLM then HKCU, then `%ProgramFiles%`, `%ProgramFiles(x86)%`, `%LOCALAPPDATA%` — how "already
+running" is read from `tasklist`/`pgrep`, that a launch carries no automation flag, debug port or temporary
+profile, that `--profile-directory` appears only with `BROWSERZAP_PROFILE`, and that `BROWSERZAP_AUTO_LAUNCH=0`
+touches nothing at all.
+
+`autolaunch.test.mjs` (7 cases) runs the real MCP server against a bridge with no extension: the first browser
+call starts (fake) Chrome, the test attaches a scripted extension after a delay and the call then completes;
+two simultaneous calls start Chrome once; Chrome running with no extension gives `EXTENSION_NOT_CONNECTED`
+after 3 s; a launch that never connects times out and `browser_status` reports `autoLaunch.launched`; a missing
+Chrome gives `CHROME_NOT_FOUND`; the opt-out starts nothing; `workflow_list` and `browser_list_profiles` never
+launch. **No test can start the real Chrome**: the MCP-level cases preload
+`tests/helpers/fake-chrome-launcher.cjs`, and both the stdio helper and the browser harness set
+`BROWSERZAP_AUTO_LAUNCH=0` by default.
 
 ## Browser E2E
 
@@ -142,7 +159,18 @@ This is the part automation cannot do for you: your real profile, your real site
 Then try a site you use daily, read-only first ("inspect this page and list the main buttons").
 Note anything it gets wrong in `docs/SUPPORT_MATRIX.md`.
 
-## Latest results (2026-10-22, this machine, 0.3.0)
+## Latest results (2026-10-26, this machine, feature/chrome-autolaunch)
+
+- `npm run verify`: lint PASS (8 invariants), typecheck PASS, **155/155** tests (adds 17
+  `chrome-launcher.test.mjs` cases and 7 `autolaunch.test.mjs` cases).
+- `npm run build`: PASS.
+- `npm run test:e2e`: **80/80** (80 tests, ~6.4 min, Chromium 1248 headless).
+
+One e2e run in between failed 7 tests while an orphaned test Chromium from an interrupted run was
+still consuming the machine; after closing it, the suite passed 80/80. No product change was needed,
+but it is a reminder that the load-sensitive slow-site and side-panel tests want a quiet machine.
+
+## Earlier results (2026-10-22, this machine, 0.3.0)
 
 - `npm run verify`: lint PASS (8 invariants), typecheck PASS, **84/84** tests.
 - `npm run test:e2e`: **80/80** (29 scenarios + 13 stress + 5 workflow + 9 duplicate-content + 6 slow-site + 9 slow-server + 8 side-panel + 1 checker), Chromium 1243 headless (2026-10-22, after audit phase 4).

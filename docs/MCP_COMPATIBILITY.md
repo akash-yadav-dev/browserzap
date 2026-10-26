@@ -46,3 +46,14 @@ their config formats are in `npm run config`, but they have not been driven end 
   times requests out (often 60 s): BrowserZap then reports progress every 5 s and per workflow step. Calls with the
   default timeouts finish well inside 60 s.
 - `BROWSERZAP_ALLOWED_ORIGINS` (comma-separated) in the server's environment restricts every page action to those origins.
+
+## Your first call opens Chrome
+
+If Chrome is not running when the agent makes its first browser call, BrowserZap opens the user's own Chrome
+(default profile, no automation flags, no temporary profile), waits up to 20 s for the extension to connect,
+then runs the call. The wait reports `notifications/progress` when the client sent a `progressToken`; a client
+that times requests out therefore keeps waiting. Local tools (`workflow_list`, `browser_list_profiles`, …) and
+`browser_status` never open Chrome; `browser_status` reports `evidence.autoLaunch`. If Chrome is already running
+but the extension is not connected, the call stops after 3 s with `EXTENSION_NOT_CONNECTED` (and a `nextAction`
+for the user). `BROWSERZAP_AUTO_LAUNCH=0` turns launching off, `BROWSERZAP_PROFILE` chooses the Chrome profile
+directory, and `BROWSERZAP_CHROME_LAUNCH_WAIT_MS` changes the wait. Details: [AUTO_LAUNCH.md](AUTO_LAUNCH.md).
