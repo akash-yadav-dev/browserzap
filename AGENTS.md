@@ -10,7 +10,9 @@ human-facing overview is `README.md`.
 - `docs/AUDIT.md` — **audit tracker**: every 2026-10-22 finding (AU-01…AU-31) and whether it is fixed, open or awaiting a decision.
 - `docs/STATUS.md` — **current status**: phases, defect log (D-20…D-28), the audit summary, latest
   results, pending work in priority order, decisions needed. Update it when any of those change.
-- `docs/TOOL_CONTRACT.md` — 26 tools, result envelope, 22-code error taxonomy, target matching.
+- `docs/TOOL_CONTRACT.md` — 26 tools, result envelope, 24-code error taxonomy, target matching.
+- `docs/AUTO_LAUNCH.md` — the first browser call opens the user's Chrome when none is connected; opt-out,
+  limits, errors (`EXTENSION_NOT_CONNECTED`, `CHROME_NOT_FOUND`).
 - `docs/DOMAIN_AND_HOSTING.md`, `docs/STORE_LISTING.md` — browserzap.com on Cloudflare (Pages, Email Routing, DNS) and the Chrome Web Store submission draft. The website is `site/` (`npm run build:site`, `npm run deploy:site`).
 - `docs/MULTI_PROFILE.md` — several Chrome profiles at once (protocol 4): one connection per profile, sessions bound to one, `PROFILE_REQUIRED`.
 - `docs/TARGETING_COMPARISON.md` — duplicate-heavy pages vs Playwright MCP and Chrome DevTools MCP.

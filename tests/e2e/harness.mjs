@@ -148,7 +148,14 @@ async function startFixtures() {
 
 export function startMcp({ home, port, env = {}, nodeArgs = [] }) {
   const child = spawn(process.execPath, [...nodeArgs, path.join(ROOT, 'bridge-server', 'index.js')], {
-    env: { ...process.env, BROWSERZAP_HOME: home, BROWSERZAP_BRIDGE_PORT: String(port), ...env },
+    env: {
+      ...process.env,
+      // Tests use a throwaway Chromium; never let a call open the user's real Chrome (docs/AUTO_LAUNCH.md).
+      BROWSERZAP_AUTO_LAUNCH: '0',
+      BROWSERZAP_HOME: home,
+      BROWSERZAP_BRIDGE_PORT: String(port),
+      ...env,
+    },
     stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true,
   });

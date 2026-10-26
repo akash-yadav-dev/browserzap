@@ -9,7 +9,7 @@ pin this document down.
 
 | Tool | What it does | Safety behaviour |
 |---|---|---|
-| `browser_status` | Bridge + extension health, session tab support | No URL unless `includeTab: true` |
+| `browser_status` | Bridge + extension health, session tab support, whether auto-launch is on and whether this session opened Chrome | No URL unless `includeTab: true`; never starts Chrome (docs/AUTO_LAUNCH.md) |
 | `page_inspect` | Bounded semantic snapshot: interactive elements (role, accessible name, state, `context` = nearest section / form / fieldset / dialog / table row / card, `ref`), headings, visible text. `within` lists one part of the page only (its controls and headings) | Never returns field values (only `filled`); ≤ 400 elements, ≤ 96 KiB of elements, ≤ 20 000 chars of text; labelled untrusted; flags verification pages; while a modal dialog is open, lists only its controls (`snapshot.modal`) |
 | `browser_navigate` | Go to an http(s) URL and wait until it is usable | Blocks other schemes and `user:pass@`; reports redirects and cross-origin hops; re-checks the origin allowlist after redirects; an HTTP 4xx/5xx page is `NAVIGATION_FAILED` with `httpStatus` |
 | `element_click` | Click exactly one element, observe what changed | Refuses ambiguous / hidden / disabled / covered targets; consequential clicks need side-panel approval; optional `expect` postcondition |
@@ -75,7 +75,9 @@ Click, fill and select results also carry `ref` and `element: { role, name, cont
 omitted for `select_option`). Workflow recording uses it to replace a short-lived ref with a stable target.
 
 `browser_status` evidence includes `plan: { plan, licenseStatus, features, limits, expiresAt, notice, proPackage, recording }`
-(no licence id). See docs/PRO.md.
+(no licence id). See docs/PRO.md. It also includes
+`autoLaunch: { enabled, launched, launchedAt? }` — whether BrowserZap may open Chrome itself, and whether it
+did so in this session (docs/AUTO_LAUNCH.md).
 
 ## 3. Error taxonomy
 
@@ -100,6 +102,8 @@ omitted for `select_option`). Workflow recording uses it to replace a short-live
 | `CANCELLED` | failed | MCP `notifications/cancelled` | — |
 | `TAB_BUSY` | failed | Another session holds the tab lock | Retry later |
 | `BRIDGE_DISCONNECTED` | failed | Bridge or extension not reachable | `browser_status`, then `npm run health` |
+| `EXTENSION_NOT_CONNECTED` | needs_user | No Chrome profile with the BrowserZap extension is connected and BrowserZap could not get one (auto-launch off, Chrome already running with the extension disabled, or it did not connect within `CHROME_LAUNCH_WAIT_MS`). Nothing was done | Ask the user to load or enable the BrowserZap extension and pair it from its side panel, then repeat the call (docs/AUTO_LAUNCH.md) |
+| `CHROME_NOT_FOUND` | needs_user | No profile is connected and Google Chrome is not installed where BrowserZap can find it. Nothing was done | Ask the user to install Google Chrome (or open it themselves) with the extension loaded |
 | `WORKFLOW_NOT_FOUND` | failed | No saved workflow (or version) by that name | `workflow_list` / `workflow_history` |
 | `FEATURE_REQUIRES_PRO` | needs_user | A Pro feature on the free plan, an expired licence, a licence without that feature, or `@browserzap/pro` not installed. `evidence`: `feature`, `plan`, `licenseStatus`. Nothing was done | Tell the user; free features keep working |
 | `INTERNAL` | failed | Bug | Report it |
@@ -199,6 +203,17 @@ any change, so a click is noticed settling at once and a one-minute wait costs t
 Every tool has a `title` and MCP `annotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`).
 `element_click`, `browser_press_key`, `workflow_run` and `workflow_delete` are marked potentially destructive. The
 server negotiates MCP `2025-06-18`, `2025-03-26` and `2024-11-05`. See MCP_COMPATIBILITY.md.
+
+## 4c. When no extension is connected (auto-launch)
+
+A browser tool that would reach the extension first checks the bridge's connected profiles. If none is
+connected, the MCP server opens the user's own Google Chrome once (never with an automation flag, a debug port
+or a temporary profile) and polls for an extension for up to `CHROME_LAUNCH_WAIT_MS` (**20 s**, in
+`bridge-server/limits.js`). If Chrome is already running, it waits **3 s** instead. A call that is cancelled
+during the wait stops it. Local tools (`workflow_*`, `browser_list_profiles`, `browser_select_profile`,
+`browser_set_session_name`) and `browser_status` never start Chrome. The wait sends MCP progress when the
+client supplied a `progressToken`. Failures are `EXTENSION_NOT_CONNECTED` or `CHROME_NOT_FOUND`, both
+`needs_user`. `BROWSERZAP_AUTO_LAUNCH=0` turns it off. Full behaviour and opt-out: [AUTO_LAUNCH.md](AUTO_LAUNCH.md).
 
 ## 5. Policy (enforced in the extension, not the MCP server)
 

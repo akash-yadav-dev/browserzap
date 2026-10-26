@@ -14,7 +14,14 @@ test('npm run check:chrome passes every check against a paired browser', async (
   if (stack.skip) return t.skip(stack.skip);
   try {
     const child = spawn(process.execPath, [path.join(ROOT, 'scripts', 'real-chrome-check.mjs')], {
-      env: { ...process.env, BROWSERZAP_HOME: stack.home, BROWSERZAP_BRIDGE_PORT: String(stack.bridgePort), CHECK_ATTACH_TIMEOUT_MS: '20000' },
+      env: {
+        ...process.env,
+        // A test must never open the user's real Chrome (docs/AUTO_LAUNCH.md).
+        BROWSERZAP_AUTO_LAUNCH: '0',
+        BROWSERZAP_HOME: stack.home,
+        BROWSERZAP_BRIDGE_PORT: String(stack.bridgePort),
+        CHECK_ATTACH_TIMEOUT_MS: '20000',
+      },
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     });
