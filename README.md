@@ -8,7 +8,7 @@ A local-first bridge that lets an AI agent act on **the browser tab you are alre
 Chrome profile, same session, same logins. No cookie copying, no re-authentication, no cloud browser.
 
 > **Status: v0.3.0 — tool contract, deterministic engine, safety policy, saved workflows and the BrowserZap Pro
-> licensing seam built; verified in a real browser (80/80 end-to-end tests headless incl. stress, duplicate-content, slow-site, slow-server and side-panel passes,
+> licensing seam built; verified in a real browser (81 end-to-end tests headless incl. stress, duplicate-content, slow-site, slow-server and side-panel passes,
 > 13/13 headed walkthrough) and earlier from two real MCP clients (Claude Code, Codex CLI).** Not yet run in a
 > branded Chrome profile; nothing is released. **What is done and what is pending:**
 > [`docs/STATUS.md`](docs/STATUS.md). The visual report is
@@ -202,7 +202,7 @@ keys and payments: [`docs/PRO.md`](docs/PRO.md). Decision record: [ADR-006](docs
 | `npm run verify` | lint + typecheck + tests (run this before every commit) |
 | `npm run release:check` | version + protocol agreement, verify, build, package check — the release gate (`docs/RELEASE.md`) |
 | `npm test` | 163 tests: bridge auth/bounds, secret, MCP stdio, tool contract, limits, action client, licences, workflows (retries, run history), the free/Pro gate, session log, screenshots, stale-bridge replacement, native messaging framing and setup, install/upgrade/uninstall, release-package contents |
-| `npm run test:e2e` | 80 tests in real Chromium: 29 plan scenarios, 13 stress, 5 workflow, 9 duplicate-content, 6 slow-site, 9 slow-server, 8 side-panel, 1 real-Chrome-checker (needs `npm run build`) |
+| `npm run test:e2e` | 81 tests in real Chromium: 30 plan scenarios, 13 stress, 5 workflow, 9 duplicate-content, 6 slow-site, 9 slow-server, 8 side-panel, 1 real-Chrome-checker (needs `npm run build`) |
 | `npm run compare:duplicates` | look-alike targeting vs Playwright MCP + Chrome DevTools MCP; writes `artifacts/duplicates-<label>.json` |
 | `npm run test:clients` | Claude Code / Codex CLI drive BrowserZap over MCP (spends a few model calls) |
 | `npm run demo` | headed walkthrough; writes screenshots + `demo.json` to `artifacts/demo/` |

@@ -432,6 +432,9 @@ async function doScreenshot(id: string, ctx: ActionContext, params: Params): Pro
     await chrome.tabs.update(ctx.tabId, { active: true });
     await sleep(100, ctx.signal);
   }
+  // The synthetic cursor is a person-facing effect; never let it appear in a
+  // screenshot the agent is about to reason about.
+  await engine(ctx.tabId, 'cursor', { phase: 'hide', immediate: true }, 1000).catch(() => {});
   const capture = await withTimeout(
     cdp<{ data: string }>(ctx.tabId, 'Page.captureScreenshot', shot),
     SCREENSHOT_TIMEOUT_MS,

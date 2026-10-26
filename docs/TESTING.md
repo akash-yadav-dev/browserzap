@@ -161,8 +161,12 @@ Note anything it gets wrong in `docs/SUPPORT_MATRIX.md`.
   The E2E suite still pairs with a pasted token — Windows cannot register a host for a throwaway
   Chromium — so the automatic native path is a manual check in
   [REAL_CHROME_TESTING.md](REAL_CHROME_TESTING.md) §2.
+- **2026-10-25 — synthetic cursor:** `npm run verify` 131/131; `scenarios.e2e.mjs` 30/30, including
+  the visible-tab cursor draw/remove test and the no-op "cursor is not a page change" check.
+  One full-suite run was 80/81: the slow-form "no wait" timing assertion failed under load; the
+  slow-site file then passed 6/6. `npm run demo` 13/13 headed.
 - `npm run verify`: lint PASS (8 invariants), typecheck PASS, **163/163** tests.
-- `npm run test:e2e`: **80/80** (29 scenarios + 13 stress + 5 workflow + 9 duplicate-content + 6 slow-site + 9 slow-server + 8 side-panel + 1 checker), Chromium 1243 headless (2026-10-26).
+- `npm run test:e2e`: **81/81** (30 scenarios + 13 stress + 5 workflow + 9 duplicate-content + 6 slow-site + 9 slow-server + 8 side-panel + 1 checker), Chromium 1243 headless (2026-10-26, after merging the synthetic cursor).
 - Before the audit fixes: **71/71** (29 scenarios + 13 stress + 5 workflow + 9 duplicate-content + 6 slow-site + 8 side-panel + 1 checker).
 - `npm run test:clients`: **Claude Code PASS (38 s), Codex CLI PASS (19 s)** with the full 24-tool surface (2026-10-22).
 - `npm run compare:duplicates`: BrowserZap 10/10 correct and 0 wrong for every agent style; Playwright MCP and Chrome DevTools MCP 10/10 with a careful agent, 6/10 wrong clicks with a careless one (docs/TARGETING_COMPARISON.md).
