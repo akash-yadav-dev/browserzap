@@ -37,6 +37,9 @@ const { EXTENSION_ID } = require('../bridge-server/extension-id.js');
 const { createBridgeServer } = require('../bridge-server/server.js');
 
 const CLI = path.join(repo, 'bridge-server', 'index.js');
+// The doctor's id check reads the built extension when one exists; a stale
+// local build must not decide whether these tests pass.
+const SOURCE_MANIFEST = path.join(repo, 'src', 'manifest.json');
 
 function makeSandbox() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-setup-'));
@@ -377,7 +380,7 @@ test('doctor passes every setup check against a sandbox manifest and a live brid
   const beforeHome = process.env.BROWSERZAP_HOME;
   process.env.BROWSERZAP_HOME = box.config;
   try {
-    const code = await doctor({
+    const code = await doctor({ extensionManifest: SOURCE_MANIFEST,
       dir: box.config,
       platform: 'win32',
       port,
@@ -404,7 +407,7 @@ test('doctor finds a macOS/Linux manifest in Chrome\'s directory, not the config
   const beforeHome = process.env.BROWSERZAP_HOME;
   process.env.BROWSERZAP_HOME = box.config;
   try {
-    const code = await doctor({ dir: box.config, platform: 'linux', home: box.home, port, register: false });
+    const code = await doctor({ extensionManifest: SOURCE_MANIFEST, dir: box.config, platform: 'linux', home: box.home, port, register: false });
     assert.equal(code, 0);
   } finally {
     if (beforeHome === undefined) delete process.env.BROWSERZAP_HOME;
@@ -420,7 +423,7 @@ test('doctor fails clearly when the host was never set up', async () => {
   process.env.BROWSERZAP_HOME = box.config;
   try {
     const port = await freePort();
-    const code = await doctor({ dir: box.config, platform: 'linux', home: box.home, port });
+    const code = await doctor({ extensionManifest: SOURCE_MANIFEST, dir: box.config, platform: 'linux', home: box.home, port });
     assert.equal(code, 1);
   } finally {
     if (beforeHome === undefined) delete process.env.BROWSERZAP_HOME;

@@ -319,6 +319,7 @@ async function doctor({
   run = defaultRegistryRunner,
   register = true,
   port = DEFAULT_PORT,
+  extensionManifest = extensionManifestPath(),
 } = {}) {
   const results = [];
   const record = (name, ok, detail, nextAction) => results.push({ name, ok, detail, nextAction });
@@ -372,7 +373,7 @@ async function doctor({
     }
   }
 
-  const extManifestFile = extensionManifestPath();
+  const extManifestFile = extensionManifest;
   let extKey = null;
   try {
     extKey = JSON.parse(fs.readFileSync(extManifestFile, 'utf8')).key ?? null;
