@@ -22,6 +22,11 @@ const LIMITS = Object.freeze({
   APPROVAL_HOLD_MS: 20000,
   /** A click or key press without `expect` watches this long for the page to react. */
   DEFAULT_SETTLE_MS: 1500,
+  /**
+   * How long the MCP server waits for the extension after opening Chrome itself
+   * (docs/AUTO_LAUNCH.md). Polled, never a fixed sleep.
+   */
+  CHROME_LAUNCH_WAIT_MS: 20000,
 });
 
 /**
