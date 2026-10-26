@@ -4,7 +4,7 @@
  */
 
 import type { Target } from '../types/engine';
-import { isCursorNode } from './cursor';
+import { isOverlayNode } from './overlay';
 import { clean, clip, norm } from './dom';
 import { visibleOf } from './entries';
 import { match } from './match';
@@ -37,18 +37,22 @@ export function churning(node: Node, now: number): boolean {
   return Boolean(a && a.bursts.length >= CHURN_BURSTS && now - a.bursts[0] < CHURN_WINDOW_MS && now - a.last < CHURN_WINDOW_MS);
 }
 
-/** A record that only concerns the cursor overlay is not a page change. */
-function onlyCursorNodes(record: MutationRecord): boolean {
+/**
+ * A record that only concerns our own overlays (the cursor and the "agent in
+ * control" indicator) is not a page change. Both hosts are attribute-only divs
+ * with an empty light DOM, so this is all the page ever sees of them.
+ */
+function onlyOverlayNodes(record: MutationRecord): boolean {
   if (record.type !== 'childList' || (record.addedNodes.length === 0 && record.removedNodes.length === 0)) return false;
-  for (const node of record.addedNodes) if (!isCursorNode(node)) return false;
-  for (const node of record.removedNodes) if (!isCursorNode(node)) return false;
+  for (const node of record.addedNodes) if (!isOverlayNode(node)) return false;
+  for (const node of record.removedNodes) if (!isOverlayNode(node)) return false;
   return true;
 }
 
 new MutationObserver((records) => {
   const now = performance.now();
   for (const record of records) {
-    if (onlyCursorNodes(record)) continue;
+    if (onlyOverlayNodes(record)) continue;
     state.mutations += 1;
     let a = activity.get(record.target);
     if (!a) {
