@@ -18,6 +18,8 @@ const saveTokenBtn = document.getElementById('save-token-btn')!;
 const profileInput = document.getElementById('profile-input') as HTMLInputElement;
 const saveProfileBtn = document.getElementById('save-profile-btn')!;
 const pairingNotice = document.getElementById('pairing-notice')!;
+const pairingSetup = document.getElementById('pairing-setup')!;
+const pairingFallback = document.getElementById('pairing-fallback')!;
 const conflictBanner = document.getElementById('conflict-banner')!;
 const reconnectBtn = document.getElementById('reconnect-btn')!;
 const sessionsContainer = document.getElementById('sessions-container')!;
@@ -177,13 +179,23 @@ function render(): void {
 
   // Connection status
   if (needsPairing) {
+    // The native host is the normal path: one setup command, no token. The
+    // paste field stays in Settings as the fallback for installs that cannot
+    // register a host.
+    const hostMissing = currentState.nativeHost === false;
+    (pairingSetup as HTMLElement).hidden = false;
+    (pairingFallback as HTMLElement).hidden = !hostMissing && !currentState.authorizationError;
     statusBadge.textContent = currentState.paired ? 'token rejected' : 'not paired';
     statusBadge.className = BADGE.off;
     statusDot.className = DOT.off;
     statusMessage.textContent = currentState.authorizationError
       ? 'The bridge rejected the saved pairing token'
       : 'Pair this extension with the bridge to begin';
-    statusHint.textContent = 'The bridge only accepts authenticated connections.';
+    statusHint.textContent = hostMissing
+      ? 'Run: npx browserzap setup'
+      : currentState.nativeHost === null
+        ? 'Starting the bridge through the native host…'
+        : 'The bridge only accepts authenticated connections from this machine.';
   } else if (currentState.versionError) {
     statusBadge.textContent = 'update needed';
     statusBadge.className = BADGE.off;

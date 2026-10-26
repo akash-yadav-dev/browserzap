@@ -10,6 +10,7 @@
  */
 
 import { AGENT_ACTIONS, type AgentMessage, type ExtensionMessage, type PanelEventMessage, type PanelResponseMessage } from '../types/protocol';
+import type { NativeHello } from './native-messaging';
 
 const VALID_AGENT_ACTIONS: ReadonlySet<string> = new Set(AGENT_ACTIONS);
 
@@ -38,6 +39,19 @@ export interface BridgeCallbacks {
   onStatusChange: (status: ConnectionStatus, reason?: string) => void;
   /** The bridge paired this profile and handed over the install token. Persist it. */
   onPaired?: (token: string) => void;
+  /** Did the native messaging host answer? false means `npx browserzap setup` is needed. */
+  onNativeHost?: (available: boolean) => void;
+  /** The native host handed over the install token and port. Persist both. */
+  onNativeCredentials?: (token: string, port: number) => void;
+}
+
+export interface BridgeOptions {
+  /**
+   * Ask the native messaging host for credentials. Called only while no token
+   * is stored, so a paired install never starts the helper. Resolves null when
+   * native messaging is unavailable, which keeps the ADR-009 fallback intact.
+   */
+  nativeHello?: () => Promise<NativeHello | null>;
 }
 
 export interface BridgeIdentity {
@@ -69,6 +83,11 @@ const DEFAULT_PORT = 9334;
 // Retry every 2 seconds. A failed WebSocket to localhost is essentially free.
 // This means worst case the agent waits <2s after starting its server.
 const POLL_INTERVAL = 2000;
+
+// How often to re-ask the native host while still unpaired. An unregistered
+// host fails in milliseconds; a registered one starts the bridge, so asking on
+// every 2 s poll would spawn a process every 2 s. Bounded and cheap.
+const NATIVE_RETRY_MS = 30_000;
 
 // MV3 backgrounds (Chrome SW, Firefox event page) idle-stop after ~30s,
 // which kills setInterval. We ride chrome.alarms as a backup.
@@ -110,11 +129,17 @@ export class WebSocketBridge {
   private conflictReason: string | null = null;
   private pendingRejectionReason: string | null = null;
   private messageQueue: Promise<void> = Promise.resolve();
+  private nativeHello: (() => Promise<NativeHello | null>) | null;
+  private lastNativeAttempt = 0;
+  private nativeAttemptInFlight = false;
+  /** One native re-fetch of the token after the bridge rejected a stored one. */
+  private nativeRecoveryUsed = false;
 
-  constructor(callbacks: BridgeCallbacks, identity: BridgeIdentity, port?: number) {
+  constructor(callbacks: BridgeCallbacks, identity: BridgeIdentity, port?: number, options: BridgeOptions = {}) {
     this.callbacks = callbacks;
     this.identity = identity;
     this.port = port ?? DEFAULT_PORT;
+    this.nativeHello = options.nativeHello ?? null;
 
     // Register the alarm listener synchronously at construction so it survives
     // service-worker suspension. Each wake of the SW re-runs the module and
@@ -249,6 +274,55 @@ export class WebSocketBridge {
       return;
     }
 
+    // A fresh install has no token. Ask the native host once (then at most
+    // every NATIVE_RETRY_MS) before falling back to polling + auto-pair. This
+    // is the path that removes the pasted token and the first-run window.
+    if (this.nativeHello && !this.identity.token && !this.nativeAttemptInFlight
+      && Date.now() - this.lastNativeAttempt >= NATIVE_RETRY_MS) {
+      void this.tryNativeCredentials();
+      return;
+    }
+
+    this.openSocket();
+  }
+
+  /**
+   * Ask for credentials over Chrome's native messaging channel, then connect
+   * immediately — no 2 s poll wait. Any failure is silent: `openSocket()` still
+   * runs and today's fallback (auto-pair on a fresh install) takes over.
+   */
+  private async tryNativeCredentials(): Promise<void> {
+    this.nativeAttemptInFlight = true;
+    this.lastNativeAttempt = Date.now();
+    let credentials: NativeHello | null = null;
+    try {
+      credentials = await this.nativeHello?.() ?? null;
+    } catch {
+      credentials = null;
+    } finally {
+      this.nativeAttemptInFlight = false;
+    }
+
+    const repliesCorrectProtocol = credentials !== null && credentials.protocolVersion === PROTOCOL_VERSION;
+    const usable = repliesCorrectProtocol && credentials !== null && credentials.token.length > 0;
+    this.callbacks.onNativeHost?.(usable);
+
+    if (usable && credentials && !this.identity.token) {
+      this.identity = { ...this.identity, token: credentials.token };
+      if (credentials.port > 0) this.port = credentials.port;
+      this.callbacks.onNativeCredentials?.(credentials.token, this.port);
+    }
+    if (this.intentionalClose) return;
+    this.openSocket();
+  }
+
+  private openSocket(): void {
+    // The native attempt resolves asynchronously; the user may have pasted a
+    // token or changed the port while it was in flight. Never replace a live
+    // or opening socket.
+    if (this.ws?.readyState === WebSocket.OPEN || this.ws?.readyState === WebSocket.CONNECTING) {
+      return;
+    }
     try {
       this.ws = new WebSocket(`ws://${BRIDGE_HOST}:${this.port}`);
     } catch {
@@ -327,6 +401,18 @@ export class WebSocketBridge {
         return;
       }
       if (event.code === CLOSE_CODE_UNAUTHORIZED) {
+        // A stored token can be stale after the secret was rotated. The native
+        // host reads the current secret from disk, so try that exactly once
+        // before declaring the install unpaired.
+        if (this.nativeHello && this.identity.token && !this.nativeRecoveryUsed) {
+          this.nativeRecoveryUsed = true;
+          this.pendingRejectionReason = null;
+          this.identity = { ...this.identity, token: '' };
+          this.lastNativeAttempt = 0;
+          this.setStatus('connecting');
+          this.tryConnect();
+          return;
+        }
         // Wrong or missing pairing token. This is not transient — stop the fast
         // reconnect loop and tell the user how to pair.
         if (this.pollTimer) {
