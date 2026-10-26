@@ -126,6 +126,8 @@ function isChromeRunning({ platform = process.platform, exec = execFileSync } = 
 function cleanProfileDirectory(value) {
   if (typeof value !== 'string') return null;
   const cleaned = value.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 100);
+  // A profile directory is a name inside Chrome's User Data folder, never a path.
+  if (/[\\/]/.test(cleaned)) return null;
   return cleaned || null;
 }
 

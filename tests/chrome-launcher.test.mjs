@@ -150,6 +150,8 @@ test('the profile flag is passed only when a profile directory is given', () => 
   assert.deepEqual(launcher.buildLaunchArgs('  '), []);
   assert.equal(launcher.cleanProfileDirectory('Profile\t1'), 'Profile1');
   assert.equal(launcher.cleanProfileDirectory('x'.repeat(500)).length, 100);
+  assert.equal(launcher.cleanProfileDirectory('Default/../elsewhere'), null, 'a profile is a name, never a path');
+  assert.equal(launcher.cleanProfileDirectory('..\\..\\x'), null);
 });
 
 test('launching is detached, visible and never hidden', () => {
