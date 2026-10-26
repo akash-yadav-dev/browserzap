@@ -34,7 +34,7 @@ human-facing overview is `README.md`.
 npm run verify                          :: lint (8 invariants) + typecheck + unit tests
 npm run release:check                   :: version/protocol agreement + verify + build + package check (docs/RELEASE.md)
 npm run build                           :: webpack -> extension/
-npm run test:e2e                        :: 80 real-browser tests: scenarios, stress, workflows, duplicates, slow sites, slow servers, side panel (needs build)
+npm run test:e2e                        :: 88 real-browser tests: scenarios, stress, workflows, duplicates, slow sites, slow servers, side panel (needs build)
 npm run compare:duplicates              :: look-alike targeting vs Playwright MCP + Chrome DevTools MCP
 npm run bench:fingerprints              :: automation signals a page sees, per tool (docs/BENCHMARKS.md)
 npm run check:chrome                    :: guided check in the owner's real Chrome
@@ -52,6 +52,7 @@ node bridge-server/index.js --uninstall [--purge]
 | File | Responsibility |
 |---|---|
 | `src/engine/page-engine.ts` | Isolated-world snapshot, exact matching, container naming (rows, cards), modal scoping, refs, visibility, risk, in-page click |
+| `src/engine/{overlay,cursor,indicator}.ts` | Person-facing overlays: the synthetic cursor, its label and field outline, the "agent in control" border and Stop pill, the approval ring. Closed shadow roots; ignored by change tracking, snapshots and targeting |
 | `src/actions/browser-actions.ts` | The actions and their dispatcher: policy, approvals, target resolution, `element` payload |
 | `src/actions/{polling,engine-client,input,verify,navigation,results,context}.ts` | One `poll()` for every wait; engine calls and target polling; trusted vs in-page input; postcondition watch; navigation; result shapes |
 | `src/types/limits.ts` ↔ `bridge-server/limits.js` | Every time limit, mirrored and checked by a contract test |
@@ -91,6 +92,10 @@ JavaScript and test hooks: keep them.
   choose without saying so (D-21, `tabNotice`).
 - **Validator lookups** must use own properties (`Object.hasOwn`), never `schema.properties[key]`
   (D-22).
+- **The Stop pill must never be reachable by the agent.** The pill is the one overlay part that takes
+  pointer events, so `resolve` treats our hosts as "not covering" a target and the pill turns
+  pointer-transparent for the moment of an agent's own trusted click (`stepAside`). Drop either and
+  a control under the pill is reported as covered — or the agent's click presses Stop.
 - **Test streams.** In tests, do not `close()` a second `readline` on a child's stdout; it pauses the
   shared stream. Use a `data` listener.
 

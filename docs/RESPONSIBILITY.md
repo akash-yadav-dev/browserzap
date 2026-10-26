@@ -33,6 +33,7 @@ engineering that makes that position honest: every irreversible step needs a hum
 | An approval is **single-use, bound to that element and origin, and expires after 5 minutes**; a newer request supersedes it | Extension | No |
 | **Workflows never store approvals.** Every replay, and every set in a bulk run, asks again for each consequential step | `workflows.js`, extension | No |
 | **Sensitive fields** (passwords, one-time codes, card numbers, IDs) are never typed | Extension | No |
+| The **Stop** button drawn on the page is taken only from a **trusted click** (`event.isTrusted`) by the person, from the tab the session is acting on, and then hands that tab back exactly like the side panel's control switch | Page engine (`src/engine/indicator.ts`) + service worker | **No.** A script's `click()` is ignored whatever it is called on, and the button has no role and no tab stop, so no snapshot, target matcher or key press can reach it |
 | **Ambiguous targets are refused** and nothing is clicked | Engine | No |
 | A **missed postcondition** on a consequential click says *"Do NOT click again"* and is never retried automatically | Action layer | No |
 | **Origin allowlist** (`BROWSERZAP_ALLOWED_ORIGINS`, and per-workflow origins) | Extension | No |

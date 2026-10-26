@@ -30,6 +30,15 @@ actually changed — never "success" on a click alone. Submits, payments, deleti
 you to press **Approve once** in the side panel; passwords and other sensitive fields are never
 typed by the agent; CAPTCHA and MFA pages stop the agent until you hand control back.
 
+While an agent is working you can watch it, and stop it, in the tab itself. A small cursor glides to
+the control it is about to use and labels the step with the control's name ("click · Save", "type ·
+Full name"); a field being filled is briefly outlined. A thin border and a pill — *BrowserZap · agent
+working* — show that a session is acting, and its **Stop** button hands the tab back to you at once,
+exactly like the side panel's control switch. The label never shows what was typed, a sensitive
+field is named only by its verb, and the whole layer is drawn in a closed shadow root: it never
+appears in a snapshot or a screenshot, never counts as a page change, and no agent action can reach
+it.
+
 The extension drives your real tab through Chrome's debugger API. Chrome shows its standard
 "started debugging this browser" infobar the whole time control is active — that visibility is the
 point, not a side effect.
