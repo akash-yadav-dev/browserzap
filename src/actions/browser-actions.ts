@@ -17,6 +17,7 @@
 import type { ActionResult, AgentAction } from '../types/protocol';
 import {
   CONFIRMATION_RISKS,
+  type Candidate,
   type EngineFailure,
   type Expectation,
   type ResolvedTarget,
@@ -190,6 +191,18 @@ async function resolveTarget(
 
 function describeResolved(r: { role: string; name: string; context?: string }): string {
   return `${r.role} "${r.name}"${r.context ? ` in "${r.context}"` : ''}`;
+}
+
+/** The target a wait was asked for, spelled the way the caller wrote it. */
+function describeWaitTarget(target: Target): string {
+  const parts: string[] = [];
+  if (target.role) parts.push(`role=${target.role}`);
+  if (target.name) parts.push(`name="${target.name}"`);
+  if (target.label) parts.push(`label="${target.label}"`);
+  if (target.text) parts.push(`text="${target.text}"`);
+  if (target.href) parts.push(`href="${target.href}"`);
+  if (target.within) parts.push(`within="${target.within}"`);
+  return parts.join(' ') || 'the target';
 }
 
 // ─── Actions ─────────────────────────────────────────────────────────────────
@@ -436,16 +449,36 @@ async function doWaitFor(id: string, ctx: ActionContext, params: Params): Promis
   }
   const timeoutMs = boundedTimeout(params.timeoutMs, LIMITS.DEFAULT_EXPECT_TIMEOUT_MS);
   let lastUrl = '';
+  // A box: the assignment happens inside the poll callback, which flow analysis
+  // does not follow into the check below.
+  const ambiguity: { candidates: Candidate[] | null } = { candidates: null };
   const outcome = await poll<true>({ budgetMs: timeoutMs, intervalMs: POLL_MS, maxIntervalMs: MAX_POLL_MS, signal: ctx.signal }, async () => {
     try {
       const obs = await engine<Observation>(ctx.tabId, 'observe', { expect });
       lastUrl = obs.url;
+      // More than one element matches the target. Waiting cannot fix that, and
+      // "the first" would be a guess, so answer at once with the candidates —
+      // exactly what element_click does (ADR-007 §2; defect D-31).
+      if (expect.target && obs.expect?.ambiguous) {
+        ambiguity.candidates = obs.expect.candidates ?? [];
+        return { done: true, value: true };
+      }
       return { done: expectationMet(expect, obs) };
     } catch (err) {
       if (!(err instanceof Navigating)) throw err;
       return { done: false };
     }
   });
+  if (ambiguity.candidates) {
+    return failed(id, 'TARGET_AMBIGUOUS',
+      `${ambiguity.candidates.length} elements match ${describeWaitTarget(expect.target!)}. Nothing was done. ` +
+        'Use a ref from the candidates, or add role/within to narrow it.',
+      {
+        evidence: { elapsedMs: outcome.elapsedMs, url: lastUrl },
+        payload: { candidates: ambiguity.candidates },
+        nextAction: 'Call again with one of the candidate refs, or add role/within.',
+      }, await pageState(ctx.tabId));
+  }
   if (outcome.done) {
     return completed(id, 'The expected state was reached.', {
       evidence: { elapsedMs: outcome.elapsedMs, url: lastUrl },
