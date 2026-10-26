@@ -165,11 +165,11 @@ Note anything it gets wrong in `docs/SUPPORT_MATRIX.md`.
 
 ## Latest results (2026-10-22, this machine, 0.3.0)
 
-- **2026-10-26 — in-page feedback:** `npm run verify` 131/131; `npm run test:e2e` **87/88** in one full
-  run — the only failure was the slow-form "no wait" timing assertion (77 ms against its 50 ms bound,
-  under load); `slow.e2e.mjs` then passed **6/6**. All 37 scenarios pass, including the seven
-  in-page-feedback cases listed under *Control feedback* above. `npm run demo` **13/13** headed.
-  `ENGINE_VERSION` is 8.
+- **2026-10-26 — in-page feedback:** `npm run verify` 131/131; `npm run test:e2e` **89/89** in one
+  clean run (an earlier full run lost the five side-panel library tests to the pre-existing
+  "bridge not running" start-up flake — it reproduces on the previous commit, and `panel.e2e.mjs`
+  passes 8/8 on its own); all 38 scenarios pass, including the eight in-page-feedback cases under
+  *Control feedback* above. `npm run demo` **13/13** headed. `ENGINE_VERSION` is 8.
 - **2026-10-25 — synthetic cursor:** `npm run verify` 131/131; `scenarios.e2e.mjs` 30/30, including
   the visible-tab cursor draw/remove test and the no-op "cursor is not a page change" check.
   One full-suite run was 80/81: the slow-form "no wait" timing assertion failed under load; the
