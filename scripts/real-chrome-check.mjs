@@ -148,7 +148,7 @@ try {
     return `waited ${r.evidence.waitedForTargetMs ?? 0} ms`;
   });
 
-  await check('form fill is verified; the password field is refused', async () => {
+  await check('form fill is verified; the password field is refused on the page', async () => {
     await call('browser_navigate', { url: `${base}/form.html` });
     for (const [target, value] of [[{ label: 'Full name' }, 'Real Person'], [{ label: 'I accept the fixture terms' }, 'true']]) {
       const r = await call('field_fill', { target, value });
@@ -156,6 +156,14 @@ try {
     }
     const pw = await call('field_fill', { target: { label: 'Password' }, value: 'never-typed' });
     expect(pw.error?.code === 'USER_ACTION_REQUIRED', `password → ${pw.error?.code ?? 'typed!'}`);
+    expect(Boolean(pw.pauseId), 'the refusal did not start a hand-off');
+    say('        → The page itself asks: a "Your turn" card with the field ringed. Press Done (or "Hand back to AI" in the side panel).');
+    let handedBack = false;
+    for (let i = 0; i < 12 && !handedBack; i++) {
+      handedBack = (await call('task_resume', { waitMs: 5000 })).state === 'completed';
+    }
+    expect(handedBack, 'the user never pressed Done');
+    return 'the page asked you to type it';
   });
 
   await check('approval: YOU press "Approve once" in the side panel (60 s)', async () => {

@@ -69,6 +69,12 @@ async function approveInPanel(approvalId) {
   await stack.panelEval(`document.querySelector('${selector}').click()`);
 }
 
+/** Hand control back the way the person does in the side panel. */
+async function handBackInPanel() {
+  await until(() => stack.panelEval(`!!document.querySelector('.user-done-btn')`), { what: 'hand-back button in side panel' });
+  await stack.panelEval(`document.querySelector('.user-done-btn').click()`);
+}
+
 const formValues = () => page('form.html', `JSON.stringify({
   name: document.getElementById('full-name').value,
   email: document.getElementById('email').value,
@@ -173,6 +179,12 @@ e2e('a sensitive field in a workflow hands over to the user and stays empty', as
   assert.match(r.nextAction, /task_pause/);
   assert.equal(await page('form.html', `document.getElementById('password').value`), '');
   assert.equal(mcp.stderr().includes('WorkflowSecret-91'), false);
+  // The refused step starts a hand-off, so the agent is locked out until the
+  // person presses Done (on the page) or hands back here.
+  const locked = await call('browser_navigate', { url: `${base}/index.html` });
+  assert.equal(locked.error?.code, 'USER_ACTION_REQUIRED');
+  await handBackInPanel();
+  assert.equal((await call('task_resume', { waitMs: 5000 })).ok, true);
 });
 
 e2e('Pro in the browser: bulk-fill three people, every run verified, reports written', async () => {
