@@ -1,7 +1,8 @@
 /**
  * Shared stdio stack for MCP-layer tests: a real bridge, a scripted fake
  * extension and the real MCP server as a child process. Used by
- * tests/contract.test.mjs and tests/workflows-mcp.test.mjs.
+ * tests/contract.test.mjs, tests/workflows-mcp.test.mjs and
+ * tests/autolaunch.test.mjs.
  */
 
 import fs from 'node:fs';
@@ -20,33 +21,54 @@ export const TEST_SECRET = 'd'.repeat(64);
 /**
  * Start bridge + fake extension + MCP server. `onAction(msg, reply)` scripts
  * the extension; by default it answers every action with a completed result.
+ *
+ * `extension: false` starts with no extension connected and returns
+ * `connectExtension(hello)`, so a test can attach one later (auto-launch).
+ *
+ * Auto-launch is off by default here, so no test can ever open the machine's
+ * real Chrome; a test that exercises it preloads a fake launcher and sets
+ * BROWSERZAP_AUTO_LAUNCH=1 itself.
  */
-export async function startStdioStack({ sandbox, onAction, env = {}, nodeArgs = [], home } = {}) {
+export async function startStdioStack({ sandbox, onAction, env = {}, nodeArgs = [], home, extension: withExtension = true } = {}) {
   const bridge = createBridgeServer({ port: 0, secret: TEST_SECRET, log: () => {} });
   const { port } = await bridge.ready;
 
-  const extension = new WebSocket(`ws://127.0.0.1:${port}`);
-  await new Promise((resolve) => extension.on('open', resolve));
-  extension.send(JSON.stringify({
-    type: 'hello', role: 'extension', token: TEST_SECRET,
-    protocolVersion: PROTOCOL_VERSION, browser: 'chrome', instanceId: 'fake-extension',
-  }));
   const received = [];
-  extension.on('message', (data) => {
-    const msg = JSON.parse(data.toString());
-    received.push(msg);
-    if (msg.type !== 'action') return;
-    const reply = (result) => extension.send(JSON.stringify({ type: 'result', id: msg.id, session: msg.session, ...result }));
-    if (onAction) onAction(msg, reply);
-    else reply({ success: true, data: { state: 'completed', summary: 'ok', evidence: {} } });
-  });
+  let extension = null;
+
+  async function connectExtension(hello = {}) {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+    await new Promise((resolve) => ws.on('open', resolve));
+    ws.send(JSON.stringify({
+      type: 'hello', role: 'extension', token: TEST_SECRET,
+      protocolVersion: PROTOCOL_VERSION, browser: 'chrome', instanceId: 'fake-extension', ...hello,
+    }));
+    ws.on('message', (data) => {
+      const msg = JSON.parse(data.toString());
+      received.push(msg);
+      if (msg.type !== 'action') return;
+      const reply = (result) => ws.send(JSON.stringify({ type: 'result', id: msg.id, session: msg.session, ...result }));
+      if (onAction) onAction(msg, reply);
+      else reply({ success: true, data: { state: 'completed', summary: 'ok', evidence: {} } });
+    });
+    extension = ws;
+    return ws;
+  }
+
+  if (withExtension) await connectExtension();
 
   // The secret file is what the MCP server reads; write the test secret there.
   home ??= fs.mkdtempSync(path.join(sandbox, 'home-'));
   fs.writeFileSync(path.join(home, 'bridge-secret'), TEST_SECRET, { mode: 0o600 });
 
   const child = spawn(process.execPath, [...nodeArgs, path.join(root, 'bridge-server', 'index.js')], {
-    env: { ...process.env, BROWSERZAP_HOME: home, BROWSERZAP_BRIDGE_PORT: String(port), ...env },
+    env: {
+      ...process.env,
+      BROWSERZAP_AUTO_LAUNCH: '0',
+      BROWSERZAP_HOME: home,
+      BROWSERZAP_BRIDGE_PORT: String(port),
+      ...env,
+    },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   let stderr = '';
@@ -91,9 +113,9 @@ export async function startStdioStack({ sandbox, onAction, env = {}, nodeArgs = 
       child.once('exit', resolve);
       setTimeout(() => { try { child.kill(); } catch { /* gone */ } resolve(); }, 3000);
     });
-    extension.close();
+    extension?.close();
     await bridge.close();
   }
 
-  return { call, request, send, pending, received, notifications, stop, home, stderr: () => stderr };
+  return { call, request, send, pending, received, notifications, stop, home, connectExtension, stderr: () => stderr };
 }

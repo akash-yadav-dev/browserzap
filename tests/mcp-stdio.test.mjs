@@ -39,6 +39,8 @@ async function startMcpServer() {
   const child = spawn(process.execPath, [path.join(root, 'bridge-server', 'index.js')], {
     env: {
       ...process.env,
+      // This stack has no extension on purpose; never open the user's real Chrome (docs/AUTO_LAUNCH.md).
+      BROWSERZAP_AUTO_LAUNCH: '0',
       BROWSERZAP_HOME: sandbox,
       BROWSERZAP_BRIDGE_PORT: String(port),
     },

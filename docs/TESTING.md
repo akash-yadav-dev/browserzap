@@ -6,9 +6,26 @@ suite after any change under `src/`.
 | Layer | Command | Needs | Time | What it proves |
 |---|---|---|---|---|
 | Static | `npm run lint` · `npm run typecheck` · `npm run audit` · `npm run license:scan` | Node | ~10 s | Syntax (core, scripts and `pro/`), 8 security invariants, types, 0 known vulnerabilities, licence policy |
-| Unit + integration | `npm test` | Node | ~30 s | 163 tests (incl. the session log, screenshots, the action client, stale-bridge replacement, native messaging and setup): bridge auth/bind/bounds, secret lifecycle, MCP stdio, tool contract against a scripted extension (validation incl. prototype keys, envelope, log redaction, cancellation, allowlist, screenshots), licence verification (`entitlements.test.mjs`), workflow store/runner/recorder (`workflows.test.mjs`), workflows and the free/Pro gate through the real MCP server (`workflows-mcp.test.mjs`), native messaging framing and a real host→bridge hello (`native-host.test.mjs`), host manifest/registry/doctor/MCP-client setup against an injected runner and sandbox paths (`setup.test.mjs`) |
+| Unit + integration | `npm test` | Node | ~30 s | 187 tests (incl. the session log, screenshots, the action client, stale-bridge replacement, Chrome auto-launch, native messaging and setup): bridge auth/bind/bounds, secret lifecycle, MCP stdio, tool contract against a scripted extension (validation incl. prototype keys, envelope, log redaction, cancellation, allowlist, screenshots), licence verification (`entitlements.test.mjs`), workflow store/runner/recorder (`workflows.test.mjs`), workflows and the free/Pro gate through the real MCP server (`workflows-mcp.test.mjs`), native messaging framing and a real host→bridge hello (`native-host.test.mjs`), host manifest/registry/doctor/MCP-client setup against an injected runner and sandbox paths (`setup.test.mjs`) |
 | **Browser E2E** | `npm run build && npm run test:e2e` | Playwright's Chromium (see below) | ~12 min | 89 tests in eight files (adds `slow-server.e2e.mjs`: 9 slow-server and diagnosis cases; adds `panel.e2e.mjs`: 8 side-panel library and teach-by-demonstration cases, and `real-chrome-check.e2e.mjs`): `scenarios.e2e.mjs` (38 plan and in-page-feedback cases), `stress.e2e.mjs` (13 abuse and load cases), `workflows.e2e.mjs` (5 record/replay cases) `duplicates.e2e.mjs` (9 look-alike targeting cases) and `slow.e2e.mjs` (6 slow-site waiting cases). The plan scenarios run in a real browser with the real extension, bridge and MCP server; every result is re-checked by reading the page itself. The About-link scenario also asserts that a hidden tab used the in-page click path (D-14), and the key scenarios assert that a hidden tab receives key events and an approved Enter submits (D-15) |
 | **Real MCP clients** | `npm run test:clients` | Claude Code and/or Codex CLI, logged in | ~1–2 min | An actual agent drives BrowserZap over MCP; spends a few model calls on your account |
+
+## Chrome auto-launch (`tests/chrome-launcher.test.mjs`, `tests/autolaunch.test.mjs`)
+
+`chrome-launcher.test.mjs` (17 cases, every OS call injected) pins down where Chrome is found — registry
+App Paths HKLM then HKCU, then `%ProgramFiles%`, `%ProgramFiles(x86)%`, `%LOCALAPPDATA%` — how "already
+running" is read from `tasklist`/`pgrep`, that a launch carries no automation flag, debug port or temporary
+profile, that `--profile-directory` appears only with `BROWSERZAP_PROFILE`, and that `BROWSERZAP_AUTO_LAUNCH=0`
+touches nothing at all.
+
+`autolaunch.test.mjs` (7 cases) runs the real MCP server against a bridge with no extension: the first browser
+call starts (fake) Chrome, the test attaches a scripted extension after a delay and the call then completes;
+two simultaneous calls start Chrome once; Chrome running with no extension gives `EXTENSION_NOT_CONNECTED`
+after 3 s; a launch that never connects times out and `browser_status` reports `autoLaunch.launched`; a missing
+Chrome gives `CHROME_NOT_FOUND`; the opt-out starts nothing; `workflow_list` and `browser_list_profiles` never
+launch. **No test can start the real Chrome**: the MCP-level cases preload
+`tests/helpers/fake-chrome-launcher.cjs`, and both the stdio helper and the browser harness set
+`BROWSERZAP_AUTO_LAUNCH=0` by default.
 
 ## Browser E2E
 
@@ -180,6 +197,10 @@ Note anything it gets wrong in `docs/SUPPORT_MATRIX.md`.
   clean run (an earlier full run lost the five side-panel library tests to a
   start-up race that was on main too, since fixed as D-29); all 38 scenarios pass, including the eight in-page-feedback cases under
   *Control feedback* above. `npm run demo` **13/13** headed. `ENGINE_VERSION` is 8.
+- **2026-10-26 — Chrome auto-launch:** `npm run verify` **155/155** (adds 17 `chrome-launcher.test.mjs` and
+  7 `autolaunch.test.mjs` cases); `npm run test:e2e` **80/80**. One run in between failed 7 tests while an orphaned
+  test Chromium from an interrupted run was still consuming the machine; after closing it the suite passed.
+
 - **2026-10-26 — native messaging host:** `npm run verify` **163/163** (adds native framing, a real
   host→bridge hello over stdin/stdout, host manifest/registry/doctor/client config against an injected
   runner, and an uninstall that removes the host); `npm run build` PASS; `npm run test:e2e` **80/80**.
