@@ -204,10 +204,14 @@ async function doInspect(id: string, ctx: ActionContext, params: Params): Promis
   );
   if (!snap.ok) throw fromEngine(snap as unknown as EngineFailure);
   const challenge = snap.challenge && !ctx.challengeCleared(snap.docId) ? snap.challenge : null;
+  const clickable =
+    snap.counts.clickable > 0
+      ? ` and ${snap.counts.clickableReturned} of ${snap.counts.clickable} clickable region(s)`
+      : '';
   const summary =
     (params.within
       ? `${snap.counts.returned} of ${snap.counts.inScope} controls inside "${String(params.within)}" on "${page.title || page.url}".`
-      : `${snap.counts.returned} of ${snap.counts.inScope ?? snap.counts.visible} visible controls on "${page.title || page.url}".`) +
+      : `${snap.counts.returned} of ${snap.counts.inScope ?? snap.counts.visible} visible controls${clickable} on "${page.title || page.url}".`) +
     (snap.modal ? ` A modal dialog ("${snap.modal.name}") is open; only its controls are listed (${snap.modal.outside} behind it are not reachable).` : '') +
     (challenge ? ` Verification page detected (${challenge.evidence}).` : '');
   return completed(id, summary, {

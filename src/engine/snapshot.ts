@@ -3,15 +3,16 @@
  */
 
 import type { EngineFailure, ResolvedTarget, SnapshotElement, Target } from '../types/engine';
+import { collectClickable } from './clickable';
 import { containerChain, containerLabel, nearestContainer } from './context';
 import { clean, clip, composedContains, norm, pageHidden, textOf } from './dom';
-import { collectInteractive, detectChallenge, pruneRefs, refFor, riskOf, visibleOf } from './entries';
+import { type Entry, collectInteractive, detectChallenge, pruneRefs, refFor, riskOf, visibleOf } from './entries';
 import { fail, match, notInteractable, openModal, quoted, withinMatches } from './match';
 import { accessibleName, labelsOf } from './names';
 import { isOverlayNode } from './overlay';
 import { type Root, state } from './state';
 import { clickProxy, controlState, firstRect, isDisabled, isVisible, sensitivity } from './visibility';
-import { DEFAULT_MAX_ELEMENTS, DEFAULT_TEXT_CHARS, HARD_MAX_ELEMENTS, HARD_TEXT_CHARS, MAX_CONTEXT, MAX_HEADINGS, MAX_NAME, SNAPSHOT_BUDGET_BYTES } from './vocabulary';
+import { DEFAULT_MAX_ELEMENTS, DEFAULT_TEXT_CHARS, HARD_MAX_ELEMENTS, HARD_TEXT_CHARS, MAX_CLICKABLE, MAX_CONTEXT, MAX_HEADINGS, MAX_NAME, SNAPSHOT_BUDGET_BYTES } from './vocabulary';
 
 // ─── Operations ──────────────────────────────────────────────────────────────
 
@@ -35,11 +36,7 @@ export function snapshot(args: Record<string, unknown>) {
   const elements: SnapshotElement[] = [];
   let bytes = 0;
   let truncated = false;
-  for (const entry of visible) {
-    if (elements.length >= maxElements) {
-      truncated = true;
-      break;
-    }
+  const toItem = (entry: Entry): SnapshotElement => {
     const context = nearestContainer(entry.el);
     const item: SnapshotElement = {
       ref: refFor(entry.el, entry.role, entry.name, context),
@@ -54,12 +51,40 @@ export function snapshot(args: Record<string, unknown>) {
     if (sensitive) item.sensitive = true;
     const rect = entry.el.getBoundingClientRect();
     if (rect.bottom < 0 || rect.top > innerHeight) item.offscreen = true;
-    bytes += JSON.stringify(item).length;
-    if (bytes > SNAPSHOT_BUDGET_BYTES) {
+    return item;
+  };
+  /** Add one entry if the element and byte caps allow it; false means stop. */
+  const push = (entry: Entry): boolean => {
+    if (elements.length >= maxElements) return false;
+    const item = toItem(entry);
+    const size = JSON.stringify(item).length;
+    if (bytes + size > SNAPSHOT_BUDGET_BYTES) return false;
+    bytes += size;
+    elements.push(item);
+    return true;
+  };
+  for (const entry of visible) {
+    if (!push(entry)) {
       truncated = true;
       break;
     }
-    elements.push(item);
+  }
+
+  // Non-semantic clickable regions (pointer-cursor rows, cards, divs with JS
+  // handlers) come after the controls, in the room `maxElements` leaves them.
+  // They share the byte budget, so neither list can flood the snapshot.
+  const clickables = collectClickable();
+  const reachable = modal ? clickables.filter((e) => composedContains(modal, e.el)) : clickables;
+  const clickableInScope = reachable.filter(visibleOf);
+  const clickableWanted = within ? withinMatches(clickableInScope, within) : clickableInScope;
+  let clickableReturned = 0;
+  let clickableTruncated = false;
+  for (const entry of clickableWanted) {
+    if (clickableReturned >= MAX_CLICKABLE || !push(entry)) {
+      clickableTruncated = true;
+      break;
+    }
+    clickableReturned += 1;
   }
 
   const wantedScope = within ? norm(within) : null;
@@ -103,17 +128,22 @@ export function snapshot(args: Record<string, unknown>) {
       returned: elements.length,
       hidden: all.length - pageVisible.length,
       ...(modal || within ? { inScope: visible.length } : {}),
+      ...(clickableWanted.length ? { clickable: clickableWanted.length, clickableReturned } : {}),
     },
     modal: modal ? { name: clip(accessibleName(modal).name || containerLabel(modal), MAX_NAME), outside: pageVisible.length - (modal ? pageVisible.filter((e) => composedContains(modal, e.el)).length : 0) } : null,
     within,
     limits: {
       truncated,
       textTruncated,
+      clickableTruncated,
       frames: frames.length,
       crossOriginFrames,
       note: [
         modal ? 'A modal dialog is open: only its controls are listed and can be targeted. Close it to reach the page behind.' : '',
-        within && visible.length === 0 ? `No visible controls are inside "${clip(within, 80)}".` : '',
+        within && visible.length === 0 && clickableWanted.length === 0 ? `No visible controls are inside "${clip(within, 80)}".` : '',
+        clickableTruncated
+          ? `Only ${clickableReturned} of ${clickableWanted.length} clickable region(s) are listed; use within to narrow the page.`
+          : '',
         crossOriginFrames ? 'Controls inside cross-origin frames are not inspected.' : '',
       ].filter(Boolean).join(' ') || undefined,
     },
