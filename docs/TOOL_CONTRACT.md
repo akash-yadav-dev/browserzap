@@ -145,7 +145,7 @@ did so in this session (docs/AUTO_LAUNCH.md).
 ```
 
 Matching runs in tiers (ADR-003): **ref → label → href → exact accessible name → exact visible text →
-text inside a clickable region → placeholder.** Comparison is exact after whitespace collapsing and case folding — never substring.
+text inside a clickable region → placeholder → plain visible text (`text` only).** Comparison is exact after whitespace collapsing and case folding — never substring.
 Each tier stops the search: two matches in a tier are `TARGET_AMBIGUOUS` even if a weaker tier would
 be unique. `within` first tries the element's *nearest* labelled container, then any labelled ancestor.
 Open shadow roots are searched; cross-origin iframes are not (reported in `snapshot.limits`).
@@ -173,6 +173,14 @@ regions holding the text are `TARGET_AMBIGUOUS` with their candidates, never a g
 applies, so while a dialog is open only its clickable regions count. Risk classification uses the region's
 text, so a clickable "Delete" or "Pay" needs side-panel approval exactly like a button, and click
 verification is the same (the summary says "no page change was observed" when nothing changed).
+
+**Plain visible text (D-33).** Some apps give no hint at all: the handler is attached by the framework, with
+no pointer cursor, `onclick` or tab stop. When nothing above matches a `text` target, it resolves to the
+visible element whose own text is exactly that text (outside any control, never a header cell). If that
+element is in a table row or list item that holds no control, the row is the target; otherwise the element
+itself, and the click bubbles to whatever listens. These are not listed by `page_inspect` (nothing marks
+them), but the result names them `role: "clickable"`. Modal scoping, `within`, uniqueness
+(`TARGET_AMBIGUOUS`), risk and click verification are the same as above.
 
 `snapshot.counts.clickable` is how many were found in scope and `counts.clickableReturned` how many are
 listed; `limits.clickableTruncated` with `limits.note` says when the cap (60, and whatever `maxElements`

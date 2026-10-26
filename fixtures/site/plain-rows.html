@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plain rows — BrowserZap fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+<style>
+  #accounts { border-collapse: collapse; width: 100%; margin: .6rem 0; }
+  #accounts th, #accounts td { text-align: left; padding: .4rem .5rem; border-bottom: 1px solid #dfe1e6; }
+  #accounts tr[aria-selected="true"] { background: #e3edff; }
+  .badge { margin-left: .4rem; font-size: .7rem; border: 1px solid #c33; color: #c33; border-radius: 6px; padding: 0 .3rem; }
+  .picker-modal { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(10, 14, 22, .45); z-index: 10; }
+  .picker-card { width: min(46rem, 92vw); background: #fff; color: #1b1f27; border-radius: 10px; padding: 1rem 1.25rem; }
+</style>
+</head>
+<body>
+
+<p class="purpose">Plain rows fixture (defect D-33). Like a React admin app's account picker: the rows are
+<code>&lt;tr&gt;</code> elements whose click handler is attached with <code>addEventListener</code> only — no role,
+no pointer cursor, no <code>onclick</code> attribute, no tab stop — so nothing in the DOM says they are clickable.
+The ID cell holds the id as text plus a "CHILD" badge. Clicking a row selects it and enables "Change Account". Two
+rows share the name "Shared Name", which must be reported as ambiguous. The "ID" header cell must never be a target.</p>
+
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+
+<h1>Plain rows</h1>
+
+<div class="picker-modal">
+  <div class="picker-card" role="dialog" aria-modal="true">
+    <input id="search" type="search" placeholder="Search...">
+    <table id="accounts">
+      <thead><tr><th>ID</th><th>Name</th></tr></thead>
+      <tbody>
+        <tr data-account="AP-10172"><td>AP-10172<span class="badge">CHILD</span></td><td>Akash Child Account 1</td></tr>
+        <tr data-account="AP-10173"><td>AP-10173</td><td>Shared Name</td></tr>
+        <tr data-account="AP-10174"><td>AP-10174</td><td>Shared Name</td></tr>
+      </tbody>
+    </table>
+    <p id="selection-log" role="status">Nothing selected</p>
+    <button type="button" id="change" disabled>Change Account</button>
+  </div>
+</div>
+
+<script>
+  'use strict';
+  var rows = Array.prototype.slice.call(document.querySelectorAll('#accounts tbody tr'));
+  rows.forEach(function (row) {
+    row.addEventListener('click', function () {
+      rows.forEach(function (other) { other.removeAttribute('aria-selected'); });
+      row.setAttribute('aria-selected', 'true');
+      document.getElementById('selection-log').textContent = 'Selected: ' + row.getAttribute('data-account');
+      document.getElementById('change').disabled = false;
+    });
+  });
+</script>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — BrowserZap browser-automation fixture site.</p>
+</footer>
+
+</body>
+</html>

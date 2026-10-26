@@ -3,7 +3,7 @@
  */
 
 import type { EngineFailure, ErrorCode, Target } from '../types/engine';
-import { collectClickable, clickableLeafMatches, effectiveName, effectiveRole } from './clickable';
+import { collectClickable, clickableLeafMatches, effectiveName, effectiveRole, plainTextMatches } from './clickable';
 import { containerChain, nearestContainer } from './context';
 import { clip, composedContains, norm, textOf, topModalDialog } from './dom';
 import { type Entry, collectByRole, collectInteractive, describe, fingerprint, visibleOf } from './entries';
@@ -153,6 +153,23 @@ export function match(target: Target): Entry | EngineFailure {
         'Use a ref from the candidates, or add role/within (a candidate\'s context) to narrow it.',
       { candidates: chosen.slice(0, MAX_AMBIGUOUS_CANDIDATES).map(describe) },
     );
+  }
+
+  // Last resort for text (D-33): an element showing exactly this text that
+  // nothing marks as clickable (a framework-only click handler). Same rules:
+  // inside the open modal, within the named container, unique or ambiguous.
+  if (target.text && wantClickable) {
+    let plain = plainTextMatches(norm(target.text), openModal());
+    if (target.within) plain = withinMatches(plain, target.within);
+    if (plain.length === 1) return plain[0];
+    if (plain.length > 1) {
+      return fail(
+        'TARGET_AMBIGUOUS',
+        `${plain.length} elements show ${describeTarget(target)}. Nothing was done. ` +
+          'Use a ref from the candidates, or add within (a candidate\x27s context) to narrow it.',
+        { candidates: plain.slice(0, MAX_AMBIGUOUS_CANDIDATES).map(describe) },
+      );
+    }
   }
 
   // Not found: offer near misses as evidence, never act on them.
