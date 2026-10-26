@@ -8,23 +8,55 @@ Chrome**, with your profile and logins. Windows commands; run them in the projec
 ```cmd
 npm ci                 :: first time only
 npm run build          :: writes the extension to .\extension
+npx browserzap setup   :: once: register the native messaging host (no admin rights)
 ```
+
+`setup` writes the host manifest and the HKCU value and prints the extension id
+(`gienkaoaimdjmcjdejjanmbkpfakmkno`). From a checkout without a global install, use
+`node bridge-server\index.js setup`.
 
 1. Open `chrome://extensions`, switch on **Developer mode** (top right).
 2. **Load unpacked** → choose `D:\projects\Browsio\extension`.
    If an older "Browsio" or "BrowserZap" card is already there from this folder, press its **reload** icon instead.
 3. Pin the extension and click its icon to open the **side panel**.
 
-## 2. Pair (once)
+## 2. Pair (once, automatic)
 
-Your pairing token was kept through the rename, so a previously paired extension stays paired. If the side panel says
-**Not paired** or **token rejected**:
+**The normal path has no token step.** Open the side panel; within a second or two the dot turns green and the badge
+says **online**. Chrome started `com.browserzap.bridge`, the helper started the bridge, and the extension connected
+with the install token it received over Chrome's native messaging channel.
+
+This is the one step automated tests cannot prove on Windows (see TESTING.md), so check it in your own Chrome:
+
+1. Close every MCP client and any `npm run bridge` terminal, so **no agent is running**.
+2. In `chrome://extensions`, press the **reload** icon on the BrowserZap card. Open the side panel.
+3. Expect **online** without any click, and no token shown anywhere. In another terminal:
+
+   ```cmd
+   npm run health
+   npx browserzap doctor
+   ```
+
+   Health should say the bridge is listening and the extension attached; doctor should pass every check. The bridge
+   log (`%LOCALAPPDATA%\BrowserZap\logs\bridge-YYYY-MM-DD.log`) has `hello_served` lines and **no token**.
+
+4. **Prove the fallback hint works** (this writes and then restores your own HKCU key):
+
+   ```cmd
+   reg delete "HKCU\Software\Google\Chrome\NativeMessagingHosts\com.browserzap.bridge" /f
+   ```
+
+   Reload the extension. The side panel should show **Not paired yet** and **Run: npx browserzap setup**; the token
+   field stays under Settings. Run `npx browserzap setup` and reload again to restore the automatic path.
+
+If the automatic path is unavailable (unsupported Chromium, locked-down machine), use the fallback:
 
 ```cmd
-npm run bridge -- --print-token
+node bridge-server\index.js --print-token
 ```
 
-Paste the token in the side panel → **Settings** → *Pairing token* → **Save**.
+Paste the token in the side panel → **Settings** → *Pairing token* → **Save**. A previously paired extension keeps
+working after the rename and after upgrades.
 
 ## 3. Automatic check (5 minutes)
 
@@ -91,6 +123,6 @@ Workflows are in `%LOCALAPPDATA%\BrowserZap\workflows\`, logs in `%LOCALAPPDATA%
 | **Version mismatch: this bridge speaks protocol 2, the client sent 3** | A bridge started before the update is still running the old code. Run `npm run bridge:restart` (stops the outdated bridge, starts the current one; keep the terminal open) |
 | Side panel shows **update needed** for another reason | Rebuild (`npm run build`), reload the extension, then `npm run bridge:restart` |
 | Workflows says **the bridge is not running** | Run `npm run bridge` (or start your MCP client) |
-| **Not paired** / **token rejected** | Section 2 |
+| **Not paired** / **token rejected** | Section 2; `npx browserzap doctor` first, then the token fallback |
 | A click "had no visible effect" on some site | That site ignores clicks in background tabs: bring the BrowserZap tab to the front and retry (TROUBLESHOOTING.md §17) |
 | Anything else | `npm run health`, `npm run logs`, then TROUBLESHOOTING.md |

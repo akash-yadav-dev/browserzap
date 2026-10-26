@@ -64,9 +64,15 @@ npm ci
 npm run verify          :: lint + typecheck + tests
 npm run build           :: produces extension/
 
-:: 3. Print the pairing token (one-time, on first run)
-npm run bridge -- --print-token
+:: 3. One-time setup: register the native messaging host
+npx browserzap setup
 ```
+
+From a checkout without a global install, the same command is
+`node bridge-server/index.js setup`. Setup writes the host manifest under your own profile and
+registers it for the current Chrome user (**no administrator rights**). It also detects Claude
+Code, Codex CLI and Cursor and offers the BrowserZap MCP entry — it shows the exact change and
+only writes after a `y`, or with `--yes`.
 
 **4. Load the extension** — Chrome does not allow this to be scripted:
 1. Open `chrome://extensions`
@@ -74,7 +80,9 @@ npm run bridge -- --print-token
 3. Click **Load unpacked** and select this repository's `extension` folder
    (after each `npm run build`, press the reload ↻ icon on the BrowserZap card)
 4. Click the BrowserZap toolbar icon to open the side panel
-5. Under **Settings → Pairing token**, paste the token from step 3
+
+Chrome starts the helper, the helper starts the bridge, and the side panel connects by itself.
+There is no token to print or paste.
 
 **5. Connect your agent.** `npm run config` prints the exact snippet for your paths — it never
 edits client configuration itself. For Claude Code it is one command:
@@ -90,6 +98,7 @@ the client config never contains a token. Optional: set `BROWSERZAP_ALLOWED_ORIG
 **6. Check everything:**
 
 ```cmd
+npx browserzap doctor   :: host, registry, extension id, bridge
 npm run health
 ```
 
@@ -106,6 +115,17 @@ Expected output:
 ```
 
 Then follow the 10-minute manual check in [`docs/TESTING.md`](docs/TESTING.md).
+
+**If the side panel still asks for a token** (an unsupported Chromium, a machine where the host
+cannot be registered, or a store build with a different id), the fallback is unchanged:
+
+```cmd
+node bridge-server/index.js --print-token
+```
+
+Paste the printed token under **Settings → Pairing token**. The token is never logged; the bridge
+is still loopback-only and every connection is authenticated. Full diagnosis:
+[`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md).
 
 ### Fixture site (for testing without touching real websites)
 
@@ -132,13 +152,14 @@ licence — is untouched, so nothing needs re-pairing. An install from before th
 `Browsio` config folder is renamed to `BrowserZap` once, on first use.
 
 ```cmd
-node bridge-server/index.js --uninstall          :: remove the installed extension copy, keep your data
-node bridge-server/index.js --uninstall --purge  :: also remove the config folder (cannot be undone)
+npx browserzap uninstall          :: remove the host registration + installed extension copy, keep your data
+npx browserzap uninstall --purge  :: also remove the config folder (cannot be undone)
 ```
 
 Both are non-interactive, print every path they removed, and refuse anything that is not one of BrowserZap's own
-folders. Chrome keeps a loaded extension until you remove it in `chrome://extensions`. Full procedure, including how
-to roll back to a previous release: [`docs/RELEASE.md`](docs/RELEASE.md).
+folders. The `--uninstall` flags on `bridge-server/index.js` are the same command. Chrome keeps a loaded
+extension until you remove it in `chrome://extensions`. Full procedure, including how to roll back to a
+previous release: [`docs/RELEASE.md`](docs/RELEASE.md).
 
 ---
 
@@ -180,7 +201,7 @@ keys and payments: [`docs/PRO.md`](docs/PRO.md). Decision record: [ADR-006](docs
 | `npm run build` | webpack → sync `extension/` in place (Chrome never sees it missing) |
 | `npm run verify` | lint + typecheck + tests (run this before every commit) |
 | `npm run release:check` | version + protocol agreement, verify, build, package check — the release gate (`docs/RELEASE.md`) |
-| `npm test` | 131 tests: bridge auth/bounds, secret, MCP stdio, tool contract, limits, action client, licences, workflows (retries, run history), the free/Pro gate, session log, screenshots, stale-bridge replacement, install/upgrade/uninstall, release-package contents |
+| `npm test` | 163 tests: bridge auth/bounds, secret, MCP stdio, tool contract, limits, action client, licences, workflows (retries, run history), the free/Pro gate, session log, screenshots, stale-bridge replacement, native messaging framing and setup, install/upgrade/uninstall, release-package contents |
 | `npm run test:e2e` | 81 tests in real Chromium: 30 plan scenarios, 13 stress, 5 workflow, 9 duplicate-content, 6 slow-site, 9 slow-server, 8 side-panel, 1 real-Chrome-checker (needs `npm run build`) |
 | `npm run compare:duplicates` | look-alike targeting vs Playwright MCP + Chrome DevTools MCP; writes `artifacts/duplicates-<label>.json` |
 | `npm run test:clients` | Claude Code / Codex CLI drive BrowserZap over MCP (spends a few model calls) |
@@ -199,7 +220,10 @@ keys and payments: [`docs/PRO.md`](docs/PRO.md). Decision record: [ADR-006](docs
 | `npm run audit` | `npm audit --audit-level=high` |
 | `npm run license:scan` | fails on copyleft / restricted / unlicensed dependencies |
 | `npm run bridge` | start the standalone bridge |
-| `npm run bridge -- --print-token` | print the pairing token |
+| `npx browserzap setup` | one-time setup: native messaging host + registry key, and optionally the MCP entry in Claude Code / Codex CLI / Cursor (`--yes`, `--no-clients`, `--no-registry`) |
+| `npx browserzap doctor` | check host manifest, allowed origin, launcher, HKCU value, extension id and bridge reachability |
+| `npx browserzap uninstall [--purge]` | remove the host registration, the installed extension copy, and (with `--purge`) the config folder |
+| `npm run bridge -- --print-token` | fallback only: print the pairing token when native messaging is unavailable |
 | `npm run bridge:restart` | replace a bridge left running from before an update (fixes "version mismatch") |
 | `node bridge-server/index.js --extension` | copy the built extension under your profile and print the path for *Load unpacked* |
 | `node bridge-server/index.js --uninstall` | remove that copy (`--purge` also removes the config folder) |
@@ -225,10 +249,11 @@ keys and payments: [`docs/PRO.md`](docs/PRO.md). Decision record: [ADR-006](docs
 
 ```
 BrowserZap/
-├── bridge-server/     bridge, MCP server, tool schemas, workflows, entitlements (only runtime dep: ws)
+├── bridge-server/     bridge, MCP server, native messaging host, setup/doctor, tool schemas, workflows, entitlements (only runtime dep: ws)
 ├── src/               Chrome MV3 extension (TypeScript)
 │   ├── engine/        page engine: snapshot, matching, refs, risk — isolated world
 │   ├── actions/       action layer: policy, verification, evidence
+│   ├── bridge/        authenticated loopback WebSocket + native messaging bootstrap
 │   └── background/    sessions, approvals, pause/resume, tab locks
 ├── pro/               @browserzap/pro (proprietary): workflow history, bulk runs, reports, licence issuer
 ├── scripts/           cross-platform build, health, lint, licence scan
@@ -269,7 +294,7 @@ BrowserZap/
 | [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) | Symptom → cause → fix |
 | [`docs/SUPPORT_MATRIX.md`](docs/SUPPORT_MATRIX.md) | What is tested, expected, and unsupported |
 | [`docs/BASELINE_BENCHMARK.md`](docs/BASELINE_BENCHMARK.md) | Benchmark protocol (upstream baseline not yet run — see report §8) |
-| [`docs/ADR/`](docs/ADR/) | Fork strategy, transports, target matching, AI provider, workflow persistence, free/Pro boundary, waiting and timeouts |
+| [`docs/ADR/`](docs/ADR/) | Fork strategy, transports, target matching, AI provider, workflow persistence, free/Pro boundary, waiting, automatic pairing, native messaging host |
 | [`PRIVACY.md`](PRIVACY.md) | Privacy policy |
 | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | Upstream MIT notice + dependency attribution |
 

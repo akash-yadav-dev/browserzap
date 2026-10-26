@@ -43,6 +43,8 @@ npm run demo                            :: headed 13-step walkthrough -> artifac
 npm run benchmark                       :: vs Playwright MCP + Chrome DevTools MCP
 node scripts/demo-report.mjs            :: -> artifacts/browserzap-demo-report.html
 node bridge-server/index.js --license-status
+node bridge-server/index.js setup           :: register the native messaging host (npx browserzap setup)
+node bridge-server/index.js doctor          :: host manifest, registry, extension id, bridge
 node bridge-server/index.js --extension     :: plant the built extension under the user's profile
 node bridge-server/index.js --uninstall [--purge]
 ```
@@ -57,6 +59,8 @@ node bridge-server/index.js --uninstall [--purge]
 | `src/types/limits.ts` ↔ `bridge-server/limits.js` | Every time limit, mirrored and checked by a contract test |
 | `src/background/service-worker.ts` | Sessions, tab groups, approvals, pause/resume, per-tab locks, `tabNotice` |
 | `bridge-server/server.js` | Authenticated loopback-only WebSocket bridge |
+| `bridge-server/native-host.js`, `setup.js`, `extension-id.js` | Chrome native messaging framing, one-time host registration/doctor/MCP client entries, the stable extension id (see ADR-010) |
+| `bridge-server/ensure-bridge.js` | "Ensure a bridge listens" shared by the MCP server and the native host (bounded polls) |
 | `bridge-server/mcp-server.js` | MCP stdio server, envelope, `executeTool` (live calls and workflow steps), workflow tools, `proGate` |
 | `bridge-server/tools.js` | Tool schemas, validator, `LOCAL_TOOLS` (answered by the MCP server) |
 | `bridge-server/workflows.js` | Workflow store, validation, parameters, runner, recorder |
@@ -105,6 +109,10 @@ JavaScript and test hooks: keep them.
   policy. Never store refs, approval ids or sensitive values in a workflow.
 - Never gate a safety control behind Pro. Licensing and any network call stay out of `src/` (INV-7);
   `pro/` stays out of the core package (INV-8).
+- Native messaging (`setup.js`, ADR-010) is registered per user under HKCU. Tests must inject the
+  registry runner and a sandbox config dir, or use `--no-registry`; never run `setup` against the
+  real registry or edit the owner's real Claude Code / Codex / Cursor configs. The extension's private
+  key is at `%USERPROFILE%\.browserzap-extension\key.pem` — never print, copy or commit it.
 - The licence-signing private key lives in `%USERPROFILE%\.browserzap-licensing\` and must never be read
   into output, copied into the repository or logged.
 - `npm run lint` enforces eight security invariants; `npm run verify` must pass before a change is done.

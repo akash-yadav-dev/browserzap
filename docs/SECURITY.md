@@ -81,11 +81,12 @@ it has been verified end-to-end (none has).
 | T-11 | **Forged or shared Pro licence** | Medium | Low (revenue, not user safety) | Ed25519 signature over the payload, key ids for rotation, expiry plus 14-day grace, verified offline; invalid tokens are never stored. Local checks in MIT code can be removed by a determined user; that is accepted (ADR-006). | Accepted residual risk |
 | T-12 | **Licence-signing private key leaks** | Low | High (anyone can mint licences) | Key kept outside the repo (`~/.browserzap-licensing/`), never logged; rotation procedure in docs/PRO.md §4. | Procedural control |
 | T-13 | **Licensing or Pro code becomes a network path from the extension** | Low | High | Lint **INV-7** still forbids `fetch`, XHR, `sendBeacon`, `EventSource` and extra WebSockets anywhere in `src/`. Since ADR-009 the side panel may display plan state and hand a token to the local bridge over the existing `panel_request` channel; it verifies nothing and stores nothing. **INV-8** keeps `pro/` out of the core package. | Mitigated (lint) |
-| T-18 | **A local process claims the bridge during first-run pairing** (ADR-009) | Low | High | Pairing without the token is allowed only while **no** profile has ever paired, or for 5 minutes after `npm run bridge -- --pair`. After the first profile, the door is shut. A process running as the same user can already read `bridge-secret` from the same `0600` folder, so the marginal exposure is small. The short-term fix is `--pair`; the real fix is a native-messaging host, which needs an installer. | Accepted residual risk (ADR-009) |
+| T-18 | **A local process claims the bridge during first-run pairing** (ADR-009; ADR-009 calls this T-14, which in this table is tab selection) | Low | High | **The normal install no longer uses this path.** After `browserzap setup`, the extension receives the token through Chrome's native messaging channel *before* its first connection (ADR-010), so there is no window in which an unauthenticated client may claim the bridge. The ADR-009 fallback remains for installs where native messaging is unavailable: pairing without the token is allowed only while **no** profile has ever paired, or for 5 minutes after `npm run bridge -- --pair`, and is shut after the first profile. A process running as the same user can already read `bridge-secret` from the same `0600` folder, so the marginal exposure is small. | Mitigated by ADR-010 on the normal path; accepted residual risk on the fallback |
 | T-15 | **A page injects steps into a recording** (synthetic events while the person teaches a workflow) | Medium | High | The recorder counts only `isTrusted` events; recorder messages are accepted only from BrowserZap's own engine and only from the recorded tab; every saved step goes through workflow validation; replay keeps every per-step check (ADR-008) | Mitigated (`panel.e2e.mjs`) |
 | T-16 | **An agent drives the side-panel runner** to bypass agent-side limits | Low | Medium | `panel_request` is accepted only from the authenticated extension socket; the runner's steps take the same extension policy path; the side panel's session cannot be claimed by an agent | Mitigated (`server.js`) |
 | T-17 | **The session log leaks data** | Low | Medium | Value-free by design (lengths and names only, URL without query), 0600, 14-day retention, off switch (SESSION_LOG.md) | Mitigated (`session-log.test.mjs`) |
 | T-14 | **The session acts on a tab the agent did not choose** (its tab closed, or another group tab became active) | Medium | Medium | The next page action fails once with `NO_ACTIVE_TAB` and does nothing (D-21); a closed group is recreated instead of leaking blank tabs (D-20). | Mitigated (0.3.0; `stress.e2e.mjs`) |
+| T-19 | **The native messaging helper is impersonated, or another extension is allowed to start it** | Low | High | The host manifest lists exactly one `allowed_origins` — the BrowserZap extension id derived from the public key in `src/manifest.json` — so Chrome refuses every other caller before the helper starts. The helper's first answer carries the install token only to that origin; it never logs the token, writes nothing else to stdout, and refuses to start a bridge on a port held by anything that cannot complete an authenticated `hello`. The manifest, launcher and registry value live in the user's own profile / HKCU, which other non-admin accounts cannot write; a process running as the same user can already read `bridge-secret` directly, so this is not a new local trust level (ADR-010). | Mitigated by design (ADR-010) |
 
 A **prompt-injection-carrying fixture** lives at **`fixtures/site/injection.html`** for testing the
 data-vs-instruction rule above.
@@ -140,6 +141,17 @@ There is exactly **one** network listener in the whole system (the extension leg
 (`%LOCALAPPDATA%`), which other non-admin accounts cannot read. In the extension: `chrome.storage.local`, readable only
 by the BrowserZap extension itself. Neither is encrypted at rest: anything running as you can read both, which is
 the same trust level as your browser profile. Rotate it by deleting `bridge-secret` and pairing again.
+
+**Native messaging host (ADR-010).** `browserzap setup` writes a host manifest with
+`allowed_origins` set to exactly `chrome-extension://gienkaoaimdjmcjdejjanmbkpfakmkno/`, a launcher
+that runs `bridge-server/native-host.js` with the same Node, and an HKCU registry value that points
+Chrome at the manifest. No administrator rights and no machine-wide key. The helper answers one
+`hello` with `{ port, token, protocolVersion }` and exits; every byte it writes is a framed reply,
+and every log line goes to the bridge log file. The extension id comes from the public key in
+`src/manifest.json`; the private key is at `%USERPROFILE%\.browserzap-extension\key.pem`, outside
+the repository, and is never printed or committed. `browserzap doctor` checks that the manifest,
+registry value and derived id still agree. The `nativeMessaging` permission is added to the
+manifest for this one API (INV-6 updated deliberately); it grants no network access.
 
 **Outdated bridges (audit AU-13).** A bridge started in the background by an MCP client writes its log to
 `<config dir>\logs\bridge-YYYY-MM-DD.log` (no token, no arguments; kept 14 days). When an updated MCP server finds an

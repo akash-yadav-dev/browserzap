@@ -17,31 +17,60 @@ pairing token.
 
 ## 1. Quick checks first
 
+- **Run the setup check:** `npx browserzap doctor` (or `node bridge-server\index.js doctor`). It
+  checks the native messaging host manifest, `allowed_origins`, the launcher, the HKCU registry
+  value, the extension id derived from `src/manifest.json`, and whether an authenticated bridge
+  answers. Each failure prints the next action. It is read-only.
 - **Run the health check:** `npm run health`. It reports the bridge secret (presence and path),
   whether the bridge port is listening, bridge process reachability, extension build freshness, and
   the node version — with actionable next steps per failure. It does **not** open a browser.
-- **Read the bridge's stderr.** Start the bridge from a terminal and watch the log; most pairing,
-  bind and protocol problems surface there first. See §14.
+- **Read the bridge's log file.** Most pairing, bind and protocol problems surface there first.
+  See §14.
+
+### 1a. Native messaging host: the extension never connects by itself
+
+The normal install pairs through Chrome's native messaging channel (ADR-010); there is no token to
+copy. If the side panel shows **Not paired yet** and **Run: npx browserzap setup**, work through this
+list:
+
+| Symptom in Chrome's log or the panel | Cause | Fix |
+|---|---|---|
+| `Specified native messaging host not found` | The host manifest or HKCU value is missing, or Chrome has not re-read it | Run `npx browserzap setup`, then reload the extension in `chrome://extensions`. Check the key: `reg query "HKCU\Software\Google\Chrome\NativeMessagingHosts\com.browserzap.bridge" /ve` |
+| `Access to the specified native messaging host is forbidden` | The manifest's `allowed_origins` does not match the loaded extension id | `npx browserzap doctor`; if the manifest key changed, run `npx browserzap setup` again. Only Google Chrome is registered — Chrome Beta, Canary, Chromium, Edge and Brave are not |
+| `Native host has exited` | The helper could not start Node, or the bridge port is held by something else | Run `npx browserzap doctor`; check `<config dir>\logs\bridge-YYYY-MM-DD.log`; try `node bridge-server\native-host.js` by hand (it waits for one framed message, so it will time out without one) |
+| The host is registered but the panel still waits | The bridge is starting slowly, or the helper's answer failed the authenticated probe | Wait for the first bounded attempt (the extension retries at most every 30 s), then `npx browserzap doctor`; `npm run bridge:restart` replaces an outdated bridge |
+| You use a Chromium that does not read this HKCU key | BrowserZap only registers Google Chrome | Use the token fallback in §2 |
+
+The helper is a key-holder and starter only: the bridge stays loopback-only and authenticated, and
+the extension still speaks protocol 4. Setup writes under your own profile and HKCU, never HKLM.
 
 ---
 
 ## 2. Side panel says "not paired"
 
 - **Symptom:** the side panel shows the extension is not paired with the bridge.
-- **Cause:** the extension does not yet hold the current pairing token, or the token was never
-  copied across.
-- **Fix:** run `npm run bridge -- --print-token`, then paste the printed token into **Settings →
-  Pairing token** in the side panel. (The bridge-secret file lives at
-  `%LOCALAPPDATA%\BrowserZap\bridge-secret` on Windows.)
+- **Cause:** the extension does not yet hold the current pairing token. Normally that is because
+  `npx browserzap setup` has not run (or Chrome has not reloaded the extension since), so the
+  native messaging host cannot hand the token over.
+- **Fix:** run `npx browserzap setup`, then reload the extension in `chrome://extensions`. The side
+  panel should connect on its own within a second or two. `npx browserzap doctor` says which check
+  failed.
+- **Fallback (native messaging unavailable):** run `npm run bridge -- --print-token`, then paste the
+  printed token into **Settings → Pairing token** in the side panel. The bridge-secret file lives at
+  `%LOCALAPPDATA%\BrowserZap\bridge-secret` on Windows. The token is never logged and never rendered
+  back into the panel.
 
 ---
 
 ## 3. "Token rejected"
 
-- **Symptom:** pairing is refused; the token you entered is not accepted.
+- **Symptom:** the side panel says the saved pairing token was rejected.
 - **Cause:** the bridge secret changed (for example the secret file was deleted or regenerated), or
-  you are pairing against a **different install** than the one that printed the token.
-- **Fix:** re-pair. Print the token from the install you actually want to connect to
+  you are pairing against a **different install** than the one that issued the token.
+- **Fix:** the extension already asks the native host once for the current secret when it has one
+  stored, so this usually clears itself on the next connection. If it does not, run
+  `npx browserzap setup` and reload the extension (the host reads the current `bridge-secret`).
+  Falling back to the token path, print it from the install you actually want to connect to
   (`npm run bridge -- --print-token`) and paste that one in. A rejected token closes the socket with
   close code **`4003`** (unauthorized / token rejected).
 
@@ -133,6 +162,10 @@ pairing token.
   `%LOCALAPPDATA%`. Do not treat the file as confidential purely because of the POSIX mode.
 - The token is **never logged** and **never rendered back into the side panel** — retrieve it from
   the secret file or `npm run bridge -- --print-token`.
+- The normal path does not involve you at all: `browserzap setup` registers
+  `com.browserzap.bridge`, Chrome starts it when the extension asks, and it answers with
+  `{ port, token, protocolVersion }`. The helper writes only that framed reply to stdout and logs
+  nothing that contains the token (ADR-010). Printing the token is the fallback.
 
 ---
 
@@ -141,9 +174,14 @@ pairing token.
 **The automated way** (non-interactive, prints every path it removes, safe to repeat):
 
 ```cmd
-node bridge-server\index.js --uninstall          :: the installed extension copy only, your data stays
-node bridge-server\index.js --uninstall --purge  :: and the config folder (secret, workflows, reports, screenshots, licence)
+npx browserzap uninstall          :: host registration + installed extension copy; your data stays
+npx browserzap uninstall --purge  :: and the config folder (secret, workflows, reports, screenshots, licence)
 ```
+
+This also removes the native messaging host manifest, its launcher and the
+`HKCU\Software\Google\Chrome\NativeMessagingHosts\com.browserzap.bridge` value — but only if
+BrowserZap wrote them. The `--uninstall` flags on `bridge-server\index.js` are the same command;
+`--no-registry` skips the registry step.
 
 The manual steps below are the same thing by hand.
 
@@ -154,10 +192,16 @@ The manual steps below are the same thing by hand.
    - otherwise: `$XDG_CONFIG_HOME/BrowserZap/bridge-secret`
 3. **Clear `chrome.storage.local`** (removing the extension clears it; it can also be cleared from
    the extension while installed).
-4. **Optional:** delete `workflows\`, `runs\` and `license` in the same folder as the bridge secret. This removes
+4. **Remove the native messaging host** (Windows):
+   ```cmd
+   reg delete "HKCU\Software\Google\Chrome\NativeMessagingHosts\com.browserzap.bridge" /f
+   ```
+   and delete `%LOCALAPPDATA%\BrowserZap\native-host\` (the manifest and launcher). On macOS/Linux
+   delete the manifest from Chrome's `NativeMessagingHosts/` directory.
+5. **Optional:** delete `workflows\`, `runs\` and `license` in the same folder as the bridge secret. This removes
    saved workflows, Pro run reports and the licence. Keep them if you only want to re-pair.
 
-Then re-pair from scratch (§2).
+Then set up and pair from scratch: `npx browserzap setup`, reload the extension (§2).
 
 ---
 
@@ -190,12 +234,19 @@ to do is in [`TOOL_CONTRACT.md` §3](TOOL_CONTRACT.md#3-error-taxonomy). The one
 
 ---
 
-## 14. Reading the bridge's stderr
+## 14. Reading the bridge's stderr and log file
 
 Start the bridge from a **`cmd`** terminal (PowerShell is blocked by group policy — see the note at
 the top) and read its stderr as it runs. Pairing failures, bind failures and protocol problems are
 reported there. The health check (§1) is the quickest first pass; the bridge's stderr is where the
 detail is.
+
+A bridge started in the background by the MCP server or by the native host writes to
+`<config dir>\logs\bridge-YYYY-MM-DD.log` (Windows:
+`%LOCALAPPDATA%\BrowserZap\logs\bridge-YYYY-MM-DD.log`). The native host appends value-free JSON
+lines there too: `hello_served`, `bridge_found`, `bridge_starting`, `bridge_unavailable`,
+`bad_frame`, `wrong_origin`. The install token never appears in that file; `npx browserzap doctor`
+and the log together usually identify a native messaging failure without opening Chrome's own log.
 
 ---
 
@@ -326,8 +377,8 @@ package is missing; install it next to BrowserZap (see [PRO.md](PRO.md) §5).
 |---|---|
 | After an update the extension is refused with "this bridge speaks protocol N" | A bridge from before the update is still running: `npm run bridge:restart` (§16a) |
 | An old file (`content.js`, a renamed bundle) is still in the extension folder after an update | `--extension` syncs the folder: it copies the new files and removes files the new version does not have. Run it again, then reload the card |
-| Stop using BrowserZap but keep the data | `node bridge-server\index.js --uninstall` — removes `<home>\BrowserZap\extension`, prints what it removed, keeps the config folder |
-| Remove everything | `node bridge-server\index.js --uninstall --purge` — also removes the config folder (secret, workflows, runs, screenshots, logs, licence). **Not reversible** |
+| Stop using BrowserZap but keep the data | `npx browserzap uninstall` — removes the native messaging host registration and `<home>\BrowserZap\extension`, prints what it removed, keeps the config folder |
+| Remove everything | `npx browserzap uninstall --purge` — also removes the config folder (secret, workflows, runs, screenshots, logs, licence). **Not reversible** |
 | `--uninstall` refused | It only deletes BrowserZap's own folders and says why: *"holds no BrowserZap data"* means `BROWSERZAP_HOME` points at a folder BrowserZap did not create; *"contains the home directory"* means the path is an ancestor of your profile. **Nothing was deleted** — fix the path or delete by hand |
 | Chrome still lists the extension after `--uninstall` | A program cannot unload a loaded extension: `chrome://extensions` → Developer mode → BrowserZap → **Remove** |
 | A release broke something; go back one version | [RELEASE.md](RELEASE.md) §7: worktree at the previous tag, `npm ci`, `npm run build`, `--extension`, **`npm run bridge:restart`**, reload the card. Your data is not touched |
