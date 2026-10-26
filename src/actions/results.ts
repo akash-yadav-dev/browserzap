@@ -63,6 +63,9 @@ export function fromEngine(failure: EngineFailure): ActionFailure {
   const payload: Record<string, unknown> = {};
   if (failure.candidates?.length) payload.candidates = failure.candidates;
   if (failure.target) payload.target = failure.target;
+  // The kind of sensitive field — so the person can be asked in the right
+  // words — never a value.
+  if (failure.sensitive) payload.sensitive = failure.sensitive;
   const next: Partial<Record<ErrorCode, string>> = {
     TARGET_AMBIGUOUS: 'Call again with one of the candidate refs, or add role/within.',
     TARGET_NOT_FOUND: 'Run page_inspect to see what is on the page, or wait_for_state if it may still appear.',

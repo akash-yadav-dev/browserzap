@@ -78,9 +78,11 @@ export function fillPrepare(args: Record<string, unknown>) {
   if (!resolved.ok) return resolved;
   const el = resolveRef(resolved.ref) as Entry;
   if (resolved.sensitive) {
+    // `sensitive` rides along so the service worker can ask the person in the
+    // right words ("your password", "your one-time code"): a kind, never a value.
     return fail('USER_ACTION_REQUIRED',
       `"${resolved.name}" is a sensitive field (${resolved.sensitive}). BrowserZap never types into it; ask the user to fill it.`,
-      { target: { ref: resolved.ref, role: resolved.role, name: resolved.name } });
+      { target: { ref: resolved.ref, role: resolved.role, name: resolved.name }, sensitive: resolved.sensitive });
   }
   if (el.el instanceof HTMLInputElement && (el.el.type === 'checkbox' || el.el.type === 'radio')) {
     return { ...resolved, kind: 'toggle', checked: el.el.checked };
