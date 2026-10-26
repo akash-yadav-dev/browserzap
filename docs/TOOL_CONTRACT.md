@@ -19,7 +19,7 @@ pin this document down.
 | `screenshot_capture` | JPEG of the viewport or one element | On demand only; brings the session tab to the front (Chrome does not render hidden tabs) |
 | `browser_press_key` | One allowlisted key | Enter inside a form is treated as submitting it (same approval rule); Enter on a focused button or link is gated on that control. Evidence: `input` (`trusted`/`dom`), and on the in-page path `defaultAction` (`submit`, `activate`, `focus`, `scroll`, `closeDialog`, `delete`, `none`) |
 | `browser_scroll` | Bounded scroll of the page or an element | ≤ 5000 px |
-| `task_pause` / `task_resume` | Hand the tab to the user; wait (≤ 20 s per call) for them to hand back | Agent is locked out while paused; resume re-observes the page and never assumes success |
+| `task_pause` / `task_resume` | Hand the tab to the user; wait (≤ 20 s per call) for them to hand back | Agent is locked out while paused; a **Your turn** prompt with **Done** is drawn on the page as well as in the side panel; resume re-observes the page and never assumes success |
 | `browser_new_tab` / `browser_list_tabs` / `browser_switch_tab` | Tabs inside this session's tab group | A session cannot see or switch to another session's tabs |
 | `browser_set_session_name` | Label the Chrome tab group | Control characters stripped, ≤ 80 chars |
 | `workflow_record` | `start` / `status` / `stop` / `discard` recording of this session's successful page calls | Typed values become `{{parameters}}` and are kept only in memory unless `keepValues`; refs become role + name; approvals are never stored |
@@ -70,9 +70,35 @@ Every tool returns one text block containing:
 | `verified`, `length`, `method` | Fill verification (length only — never the value) |
 | `requestedUrl`, `finalUrl`, `redirected`, `crossOrigin` | Navigation outcome |
 | `reResolvedStaleRef` | A stale ref was safely re-found by role + name in the same context (non-consequential actions only) |
+| `fieldFilled` | `task_resume` after a sensitive hand-off: whether the field now has content — a boolean, never the value |
 
 Click, fill and select results also carry `ref` and `element: { role, name, context }` (the element acted on; `role` is
 omitted for `select_option`). Workflow recording uses it to replace a short-lived ref with a stable target.
+
+### The hand-off envelope
+
+`field_fill` on a sensitive field, and `task_pause`, both return `needs_user` and never a value:
+
+```json
+{
+  "ok": false,
+  "state": "needs_user",
+  "summary": "\"Password\" is a sensitive field (password field). BrowserZap never types into it; ask the user to fill it.",
+  "pauseId": "3f2c…",
+  "sensitive": "password field",
+  "target": { "ref": "e4", "role": "textbox", "name": "Password" },
+  "error": { "code": "USER_ACTION_REQUIRED", "message": "…" },
+  "nextAction": "The user has been asked to type it. Call task_resume (waits up to 20 s per call) until they press Done, then continue."
+}
+```
+
+While that hand-off is open every other action is refused with `USER_ACTION_REQUIRED` (it is the same lock as
+`task_pause`). `task_resume` returns `ok` once the person presses **Done** on the page or **Hand back to AI** in the
+side panel, with `evidence: { urlChanged, navigated, fieldFilled? }` — `fieldFilled` is present (true/false) when the
+hand-off named a field that is still on the same document. The person is asked in four places: the page (a **Your turn**
+card with **Done**, a ring around the field, and focus in it), the side panel, a Chrome notification, and this envelope.
+Only a **trusted** click on Done counts, only from the session's own tab; the button is out of the tab order so no agent
+key press can reach it.
 
 `browser_status` evidence includes `plan: { plan, licenseStatus, features, limits, expiresAt, notice, proPackage, recording }`
 (no licence id). See docs/PRO.md. It also includes
@@ -94,7 +120,7 @@ did so in this session (docs/AUTO_LAUNCH.md).
 | `STALE_SNAPSHOT` | failed | Ref's element removed/renamed, or page reloaded | `page_inspect` again |
 | `UNSUPPORTED_CONTROL` | failed | Custom combobox in `select_option`, non-text field in `field_fill` | Use clicks, or hand off |
 | `POLICY_BLOCKED` | failed | Origin outside allowlist, blocked scheme, user denied approval, approval used for a different element | Do not retry |
-| `USER_ACTION_REQUIRED` | needs_user | Sensitive field, CAPTCHA/MFA page, user has control | `task_pause` and let the user act |
+| `USER_ACTION_REQUIRED` | needs_user | Sensitive field, CAPTCHA/MFA page, user has control | A sensitive field starts a hand-off: `pauseId` is returned and the person is asked in the page itself. Call `task_resume` (waits ≤ 20 s) until they press **Done**, then continue |
 | `USER_CONFIRMATION_REQUIRED` | needs_user | Consequential action; `approvalId` returned | Ask the user to approve in the side panel, repeat the call with `approvalId` |
 | `POSTCONDITION_NOT_MET` | failed | `expect` not satisfied in time | **Do not repeat consequential actions**; check with `wait_for_state` / `page_inspect` |
 | `NAVIGATION_FAILED` | failed | DNS / connection / non-web final page | Check the URL |
@@ -221,6 +247,7 @@ client supplied a `progressToken`. Failures are `EXTENSION_NOT_CONNECTED` or `CH
 |---|---|
 | Clicks and Enter-submits classified `external_side_effect`, `destructive` or `financial` need **one-time side-panel approval**, bound to that element's role + name and origin, valid 5 minutes, single use. A newer request supersedes older pending ones. | `requireApproval`, `makeApprover` |
 | Sensitive fields (password, one-time code, card, CVV, SSN, IBAN, passport…) are never typed into | `sensitivity()` |
+| A refused sensitive fill, and `task_pause`, **start a hand-off**: control mode `user`, the page prompt with **Done**, the field focused and ringed, a notification. Done and the side panel's button share one hand-back path | `beginHandoff`/`handBack`, `src/engine/handoff.ts` |
 | CAPTCHA / MFA pages block clicks, fills and keys until the user completes a `task_pause` on that document | `detectChallenge()`, `gateChallenge()` |
 | `BROWSERZAP_ALLOWED_ORIGINS` (optional, per MCP server) restricts every page action and is re-checked after redirects | `checkPage()`, `doNavigate()` |
 | One action at a time per tab; a different session gets `TAB_BUSY` | `withTabLock()` |

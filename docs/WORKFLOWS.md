@@ -114,7 +114,7 @@ a literal value next to a target named like a password, one-time code, card numb
 | Stopped with | Do this |
 |---|---|
 | `USER_CONFIRMATION_REQUIRED` (consequential click) | Ask the user to approve in the side panel, then `workflow_run` with the same `params`, `startAt: <stoppedAt>`, `approvalId` from `evidence.steps[-1].approvalId` |
-| `USER_ACTION_REQUIRED` (sensitive field, CAPTCHA, MFA) | `task_pause`, let the user finish, check with `page_inspect`, then `startAt: <stoppedAt + 1>` |
+| `USER_ACTION_REQUIRED` (sensitive field, CAPTCHA, MFA) | The refused step starts a **hand-off** (the page shows **Your turn** with **Done**; the agent is locked out). Call `task_resume` until the person is done, check with `page_inspect`, then `startAt: <stoppedAt + 1>`. If there is no hand-off (a CAPTCHA/MFA gate), `task_pause` first |
 | `TARGET_NOT_FOUND` / `TARGET_AMBIGUOUS` / `STALE_SNAPSHOT` | The site changed. Inspect it and record the workflow again (with Pro, the old version stays in history) |
 | `POSTCONDITION_NOT_MET` | **Do not rerun from the start**; a submit may be in progress. Check the page first |
 | `TIMEOUT` (run limit) | `startAt` from `nextAction` |
@@ -228,6 +228,8 @@ substitution is single-pass (a value that looks like `{{x}}` is not expanded aga
   CMS on 20 sites) is designed in [design/RECORD_ONCE_REPLAY_MANY.md](design/RECORD_ONCE_REPLAY_MANY.md), not built.
 
 - One recording per MCP session; recordings live in memory and are lost if the MCP server restarts.
-- Steps that need a human (sensitive fields, CAPTCHA) are not skipped — the run stops there by design.
+- Steps that need a human (sensitive fields, CAPTCHA) are not skipped — the run stops there by design. A run started
+  from the **side panel** stops in the panel ("Do step 2 yourself") and `Continue` carries on; a run started by an
+  **agent** also starts the page hand-off (docs/RESPONSIBILITY.md §3a), so the person is asked in the tab itself.
 - Workflows do not branch or loop. Bulk runs (Pro) cover the common "same task, many rows" case.
 - Recordings by an agent (`workflow_record`) live in memory until saved. Teach by demonstration and the side-panel library are covered in §1a.

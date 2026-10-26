@@ -1,6 +1,6 @@
 # Who is responsible for what — destructive actions and the shared-responsibility model
 
-**Applies to:** BrowserZap core and BrowserZap Pro · **Last reviewed:** 2026-10-22
+**Applies to:** BrowserZap core and BrowserZap Pro · **Last reviewed:** 2026-10-26
 
 > This document states how BrowserZap is designed and what it does and does not take responsibility for. It is not legal
 > advice. Before BrowserZap Pro is sold, have the *Terms of Service* and this text reviewed by a lawyer for the countries
@@ -33,6 +33,9 @@ engineering that makes that position honest: every irreversible step needs a hum
 | An approval is **single-use, bound to that element and origin, and expires after 5 minutes**; a newer request supersedes it | Extension | No |
 | **Workflows never store approvals.** Every replay, and every set in a bulk run, asks again for each consequential step | `workflows.js`, extension | No |
 | **Sensitive fields** (passwords, one-time codes, card numbers, IDs) are never typed | Extension | No |
+| A refused sensitive fill **starts a hand-off**: the agent is locked out exactly as by `task_pause`, the tab comes to the front, the field is focused and ringed, and a **Your turn** card with a **Done** button is drawn on the page (plus the side panel and a Chrome notification) | Extension (`field_fill` → `beginHandoff`, `src/engine/handoff.ts`) | **No.** The instruction and the wording are the extension's; the agent only gets `needs_user`, a `pauseId` and what to do next |
+| The page **Done** button hands control back on the same code path as the side panel's button, and is taken only from a **trusted click** by the person, from the tab of the session whose hand-off is open | `src/engine/handoff.ts` + service worker | **No.** It is out of the tab order, so an agent's own Tab + Enter cannot press it; a script's `click()` is ignored |
+| A hand-off **survives navigation**: if the person submits a login form, the prompt is drawn again on the new document while the hand-off is still open | Service worker (`chrome.tabs.onUpdated`) | No |
 | The **Stop** button drawn on the page is taken only from a **trusted click** (`event.isTrusted`) by the person, from the tab the session is acting on, and then hands that tab back exactly like the side panel's control switch | Page engine (`src/engine/indicator.ts`) + service worker | **No.** A script's `click()` is ignored whatever it is called on, and the button has no role and no tab stop, so no snapshot, target matcher or key press can reach it |
 | **Ambiguous targets are refused** and nothing is clicked | Engine | No |
 | A **missed postcondition** on a consequential click says *"Do NOT click again"* and is never retried automatically | Action layer | No |
@@ -42,14 +45,33 @@ engineering that makes that position honest: every irreversible step needs a hum
 **Known limit:** risk is classified from the control's name and form method. A button named "Go" that actually pays is
 classified as reversible. Use the origin allowlist and review workflows for high-stakes sites (SECURITY.md T-04).
 
+## 3a. The hand-off: how "the user does it" actually reaches the person
+
+A refusal is only honest if the person is told. A refused sensitive fill and `task_pause` start the *same*
+hand-off:
+
+- the session's control mode becomes `user`, and every action except `task_resume` is refused with
+  `USER_ACTION_REQUIRED` until it ends;
+- the session tab is brought to the front, the field that needs the person is focused, and a pulsing ring marks it;
+- a **Your turn** card on the page carries the reason and a **Done** button, and the same words appear in
+  the side panel and in a Chrome notification;
+- the wording names the *kind* of field ("your password", "your one-time code", "your card number") and
+  never anything typed — the extension does not read the field, log it, or send it to the agent;
+- **Done** (or the side panel's **Hand back to AI**) wakes the agent's `task_resume`, which then re-observes
+  the page and reports what changed — that the field is now filled (true/false, never the content) and
+  whether the page navigated;
+- because a login redirect replaces the document, the prompt is drawn again on the new page while the
+  hand-off is still open.
+
 ## 4. What we tell users (product copy)
 
 Use this wording in the README, the extension listing and the Pro checkout:
 
 > BrowserZap lets the AI agent you choose operate your own browser. You stay in charge: BrowserZap asks you before anything
-> that submits, sends, pays or deletes, and never types passwords. The agent and its AI provider decide what to do;
-> you decide whether consequential steps happen; BrowserZap does exactly the step that was approved, or stops and tells
-> you why. Review what you approve. BrowserZap is provided as is, without warranty.
+> that submits, sends, pays or deletes, and never types passwords. When only you can do a step, the page itself tells you
+> so — the field is highlighted and a **Your turn** prompt with a **Done** button appears in the tab. The agent and its AI
+> provider decide what to do; you decide whether consequential steps happen; BrowserZap does exactly the step that was
+> approved, or stops and tells you why. Review what you approve. BrowserZap is provided as is, without warranty.
 
 ## 5. For bulk and repeated automation (see design/RECORD_ONCE_REPLAY_MANY.md)
 
