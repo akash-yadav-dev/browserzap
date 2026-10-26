@@ -392,13 +392,35 @@ test('doctor passes every setup check against a sandbox manifest and a live brid
   }
 });
 
+test('doctor finds a macOS/Linux manifest in Chrome\'s directory, not the config folder', async () => {
+  const box = makeSandbox();
+  const secret = 'f'.repeat(64);
+  writeFile(path.join(box.config, 'bridge-secret'), `${secret}\n`);
+  registerNativeHost({ dir: box.config, platform: 'linux', home: box.home, nodePath: '/usr/bin/node', register: false });
+
+  const bridge = createBridgeServer({ port: 0, secret, log: () => {} });
+  await bridge.ready;
+  const port = bridge.wss.address().port;
+  const beforeHome = process.env.BROWSERZAP_HOME;
+  process.env.BROWSERZAP_HOME = box.config;
+  try {
+    const code = await doctor({ dir: box.config, platform: 'linux', home: box.home, port, register: false });
+    assert.equal(code, 0);
+  } finally {
+    if (beforeHome === undefined) delete process.env.BROWSERZAP_HOME;
+    else process.env.BROWSERZAP_HOME = beforeHome;
+    await bridge.close();
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
+});
+
 test('doctor fails clearly when the host was never set up', async () => {
   const box = makeSandbox();
   const beforeHome = process.env.BROWSERZAP_HOME;
   process.env.BROWSERZAP_HOME = box.config;
   try {
     const port = await freePort();
-    const code = await doctor({ dir: box.config, platform: 'linux', port });
+    const code = await doctor({ dir: box.config, platform: 'linux', home: box.home, port });
     assert.equal(code, 1);
   } finally {
     if (beforeHome === undefined) delete process.env.BROWSERZAP_HOME;

@@ -323,7 +323,10 @@ async function doctor({
   const results = [];
   const record = (name, ok, detail, nextAction) => results.push({ name, ok, detail, nextAction });
 
-  const manifestFile = hostManifestPath(dir);
+  // Windows registers a manifest from the config folder; macOS and Linux
+  // register the file placed in Chrome's own user-level directory.
+  const manifestCandidates = manifestTargets({ platform, dir, home });
+  const manifestFile = manifestCandidates.find((file) => fs.existsSync(file)) ?? manifestCandidates[0];
   let manifest = null;
   try {
     manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
