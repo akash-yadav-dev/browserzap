@@ -109,6 +109,10 @@ a literal value next to a target named like a password, one-time code, card numb
 9. **Progress.** An agent run reports `notifications/progress` per step, and every 5 s while a step waits, when the
    client sends a `progressToken`. The side panel shows how long the current step has been waiting.
 
+**Known limit (D-34, open).** Steps run back to back. A single-page app that needs a moment after it looks ready (its
+API still loading) can show its own error page on replay, and that page is not yet recognised: the click reports
+"the page changed" and the next wait fails. Plan and workaround: [design/SITE_SETTLE_AND_ERROR_RECOVERY.md](design/SITE_SETTLE_AND_ERROR_RECOVERY.md).
+
 ### Continuing a stopped run
 
 | Stopped with | Do this |

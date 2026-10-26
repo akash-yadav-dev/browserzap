@@ -8,6 +8,7 @@ human-facing overview is `README.md`.
 ## Start here
 
 - `docs/AUDIT.md` — **audit tracker**: every 2026-10-22 finding (AU-01…AU-31) and whether it is fixed, open or awaiting a decision.
+- `docs/NEXT_RELEASE_SCOPE.md` — **0.4.0 scope**: per-step pacing, step-group retry, `SITE_ERROR`, never-stuck batches with reports, background runs, cursor UI (from the first real-site test).
 - `docs/STATUS.md` — **current status**: phases, defect log (D-20…D-28), the audit summary, latest
   results, pending work in priority order, decisions needed. Update it when any of those change.
 - `docs/TOOL_CONTRACT.md` — 26 tools, result envelope, 24-code error taxonomy, target matching.
@@ -28,7 +29,8 @@ human-facing overview is `README.md`.
 - `docs/NAMING.md` — the product was renamed Browsio → BrowserZap on 2026-10-22; read before any naming change.
 - `docs/DEVELOPMENT_WORKFLOW.md` — **branch per feature/phase off `main`, PR, full verification, merge.** Follow it.
 - `docs/MCP_COMPATIBILITY.md`, `docs/RESPONSIBILITY.md`, `docs/ADR/ADR-007-waiting-and-timeouts.md`,
-  `docs/design/RECORD_ONCE_REPLAY_MANY.md` (next big feature, design only).
+  `docs/design/RECORD_ONCE_REPLAY_MANY.md` (next big feature, design only),
+  `docs/design/SITE_SETTLE_AND_ERROR_RECOVERY.md` (D-34, open: replay faster than the site, site error pages).
 
 ## Verify before changing
 
