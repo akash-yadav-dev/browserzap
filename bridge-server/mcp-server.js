@@ -274,7 +274,7 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * itself did not answer. Then auto-launch is skipped and the call reports its
  * own bridge problem, which launching Chrome could not fix.
  */
-async function connectedProfileCount() {
+async function askProfileCount() {
   try {
     const reply = await bridgeRequest('profiles_list', {}, 1500);
     const profiles = reply?.data?.profiles;
@@ -284,6 +284,27 @@ async function connectedProfileCount() {
   }
 }
 
+/**
+ * The check runs before every browser call, so a burst of parallel calls shares
+ * one answer: otherwise the extra traffic alone can trip the bridge's per-agent
+ * message rate (tests/e2e/stress.e2e.mjs). A stale "connected" only means the
+ * call proceeds and reports the extension's own error; a stale "none" costs one
+ * short wait. Waits that matter ask for a fresh answer.
+ */
+const PROFILE_CHECK_CACHE_MS = 1000;
+let profileCache = { at: 0, count: 0, pending: null };
+
+function connectedProfileCount({ fresh = false } = {}) {
+  if (fresh) return askProfileCount();
+  if (profileCache.pending) return profileCache.pending;
+  if (Date.now() - profileCache.at < PROFILE_CHECK_CACHE_MS) return Promise.resolve(profileCache.count);
+  const pending = askProfileCount()
+    .then((count) => { profileCache = { at: Date.now(), count, pending: null }; return count; })
+    .catch(() => { profileCache = { at: Date.now(), count: null, pending: null }; return null; });
+  profileCache.pending = pending;
+  return pending;
+}
+
 /** Bounded poll for an extension connection. Returns as soon as one answers. */
 async function waitForExtension(budgetMs, isCancelled) {
   const started = Date.now();
@@ -291,7 +312,7 @@ async function waitForExtension(budgetMs, isCancelled) {
   while (Date.now() - started < budgetMs) {
     await delay(Math.min(interval, budgetMs - (Date.now() - started)));
     if (isCancelled()) return false;
-    if (((await connectedProfileCount()) ?? 0) > 0) return true;
+    if (((await connectedProfileCount({ fresh: true })) ?? 0) > 0) return true;
     interval = Math.min(Math.round(interval * 1.6), 1100);
   }
   return false;
