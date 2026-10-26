@@ -1,6 +1,6 @@
 # BrowserZap — status
 
-**Living document.** Last updated **2026-10-23** · version **0.3.0** · protocol 4. Update this file whenever a phase,
+**Living document.** Last updated **2026-10-25** · version **0.3.0** · protocol 4. Update this file whenever a phase,
 gate or decision changes. Earlier detail: [PHASE_2_7_REPORT.md](PHASE_2_7_REPORT.md) (2026-10-19).
 
 ---
@@ -12,7 +12,7 @@ gate or decision changes. Earlier detail: [PHASE_2_7_REPORT.md](PHASE_2_7_REPORT
 | 0 Audit & baseline | Done, except the upstream benchmark (M18) | PHASE_0_REPORT.md |
 | 1 Fork, setup, health | Done | PHASE_1_REPORT.md; `npm run health` (8 checks) |
 | 2 Stable tool contract | Done | TOOL_CONTRACT.md: 26 tools, 22 error codes (protocol 4 added Chrome profiles) |
-| 3 Deterministic engine | Done | `src/engine/page-engine.ts`; 29 scenario + 13 stress + 9 duplicate-content E2E tests |
+| 3 Deterministic engine | Done | `src/engine/page-engine.ts`; 30 scenario + 13 stress + 9 duplicate-content E2E tests |
 | 4 AI fallback / Stagehand | **Not started** (decision §5.1) | ADR-004 |
 | 5 Handoff, policy, workflows | **Done** (workflows added 0.3.0) | WORKFLOWS.md, ADR-005, `workflows*.test.mjs`, `workflows.e2e.mjs` |
 | 6 Clients, packaging | **Done for install and packaging** (M17): clean install, upgrade from a pre-rename install, uninstall/`--purge` and the release package are tested; two clients verified (16-tool surface) | `tests/install.test.mjs`, `tests/release-package.test.mjs`, RELEASE.md |
@@ -23,6 +23,15 @@ Milestones (plan §14): M1–M9, M12–M17 met; **M13 (workflow save/replay) met
 upgrade, uninstall tested) and M19 (release/rollback docs) met 2026-10-23**; M10, M11, M18, M20 open.
 
 ## 2. What changed in 0.3.0
+
+### Synthetic cursor (2026-10-25)
+
+| Area | Change |
+|---|---|
+| `src/engine/cursor.ts` | **New.** Visual-only overlay in a closed shadow root: a small arrow glides 90–240 ms to the resolved point, presses, and leaves a 420 ms ripple and a compact "click" label. It removes itself 900 ms after the last action, respects `prefers-reduced-motion`, and is skipped for hidden tabs |
+| Click path | `src/actions/input.ts` draws it only on the trusted path (visible tab), after the debugger is attached and before `Input.dispatchMouseEvent`. `screenshot_capture` hides it before capturing |
+| Change tracking | `src/engine/changes.ts` ignores the overlay host, and the click baseline is taken after the glide, so the cursor can never be mistaken for a page change. `ENGINE_VERSION` is 7 |
+| Tests | `scenarios.e2e.mjs`: a visible-tab click draws and removes the host; a button with no listener still reports `noObservableChange`. 81 E2E tests total (30 plan scenarios) |
 
 ### Install, upgrade, uninstall and release (2026-10-23, M17/M19)
 
@@ -148,6 +157,14 @@ shared stdout stream and made unrelated calls look hung.
 | `npm run verify` | lint PASS (8 invariants), typecheck PASS, **123/123** tests (9 install/upgrade/uninstall, 3 release-package) |
 | `npm run release:check` | version 0.3.0 in `package.json`, `src/manifest.json`, `dist/chrome` and `extension/`; protocol 4 on both sides; verify + build + package check PASS |
 | `npm pack --dry-run` | 32 files: `bridge-server/`, `extension/`, README, `LICENSE`, `LICENSE-UPSTREAM`, THIRD_PARTY_NOTICES, package.json — nothing from `pro/`, tests, docs or source |
+
+### Verification (this machine, 2026-10-25 — synthetic cursor)
+
+| Command | Result |
+|---|---|
+| `npm run verify` | lint PASS (8 invariants), typecheck PASS, **131/131** tests |
+| `npm run test:e2e` | **80/81** in one full run; the slow-form "no wait" timing assertion (73–149 ms resolve) failed under load, and the slow-site file then passed **6/6**. All 30 scenarios, including the cursor test, pass |
+| `npm run demo` | **13/13** headed steps; visible-tab clicks now show the arrow, press and ripple |
 
 ## 3. Pending work, in priority order
 

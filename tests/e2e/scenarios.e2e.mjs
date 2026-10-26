@@ -510,6 +510,53 @@ e2e('wait_for_state times out cleanly instead of polling forever', async () => {
   assert.ok(Date.now() - started < 4000);
 });
 
+// ─── Synthetic cursor ────────────────────────────────────────────────────────
+
+e2e('a visible-tab click draws the synthetic cursor and then removes it', async () => {
+  await go('ambiguous.html');
+  const tabs = await call('browser_list_tabs', {});
+  const sessionTab = tabs.tabs.find((tab) => tab.url.includes('ambiguous.html'));
+  assert.ok(sessionTab, 'the session tab is listed');
+  const switched = await call('browser_switch_tab', { tabId: sessionTab.id });
+  assert.equal(switched.ok, true, switched.summary);
+  await until(() => page('ambiguous.html', `document.visibilityState === 'visible'`), { what: 'active fixture tab' });
+
+  // Watch the host element, not the closed shadow root: only the host is
+  // observable from the page, and it is what has to be added and cleaned up.
+  await page('ambiguous.html', `(() => {
+    window.__bzCursor = { added: 0, removed: 0 };
+    const isHost = (node) => node && node.nodeType === 1 && node.hasAttribute && node.hasAttribute('data-browserzap-cursor');
+    new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) if (isHost(node)) window.__bzCursor.added += 1;
+        for (const node of record.removedNodes) if (isHost(node)) window.__bzCursor.removed += 1;
+      }
+    }).observe(document.documentElement, { childList: true });
+    return true;
+  })()`);
+
+  const clicked = await call('element_click', { target: { name: 'Continue', within: 'Billing account' } });
+  assert.equal(clicked.ok, true, clicked.summary);
+  assert.equal(clicked.evidence.clickVia, 'trusted', 'the active tab uses trusted input');
+  assert.ok(await page('ambiguous.html', `window.__bzCursor.added`) >= 1, 'the cursor overlay was drawn');
+  await until(() => page('ambiguous.html', `window.__bzCursor.removed >= 1`), { what: 'the cursor overlay removed itself' });
+
+  // A button with no listener: the cursor is drawn, but the page does not
+  // change. The overlay's own DOM insertion must not be counted as a change.
+  const logBefore = await page('ambiguous.html', `document.getElementById('click-log').textContent`);
+  await page('ambiguous.html', `(() => {
+    const old = document.getElementById('billing-continue');
+    old.replaceWith(old.cloneNode(true));
+    window.__bzCursor.added = 0;
+    window.__bzCursor.removed = 0;
+  })()`);
+  const noop = await call('element_click', { target: { name: 'Continue', within: 'Billing account' } });
+  assert.equal(noop.ok, true, noop.summary);
+  assert.equal(noop.evidence.noObservableChange, true, 'the cursor itself is not a page change');
+  assert.ok(await page('ambiguous.html', `window.__bzCursor.added`) >= 1, 'the cursor overlay was drawn for the no-op click');
+  assert.equal(await page('ambiguous.html', `document.getElementById('click-log').textContent`), logBefore, 'the no-op click logged nothing');
+});
+
 // ─── Disconnect and reconnect (keep last: it restarts the bridge) ────────────
 
 e2e('bridge restart: clear disconnected error, then automatic recovery', async () => {
