@@ -4,6 +4,7 @@
  */
 
 import type { Target } from '../types/engine';
+import { isCursorNode } from './cursor';
 import { clean, clip, norm } from './dom';
 import { visibleOf } from './entries';
 import { match } from './match';
@@ -36,9 +37,18 @@ export function churning(node: Node, now: number): boolean {
   return Boolean(a && a.bursts.length >= CHURN_BURSTS && now - a.bursts[0] < CHURN_WINDOW_MS && now - a.last < CHURN_WINDOW_MS);
 }
 
+/** A record that only concerns the cursor overlay is not a page change. */
+function onlyCursorNodes(record: MutationRecord): boolean {
+  if (record.type !== 'childList' || (record.addedNodes.length === 0 && record.removedNodes.length === 0)) return false;
+  for (const node of record.addedNodes) if (!isCursorNode(node)) return false;
+  for (const node of record.removedNodes) if (!isCursorNode(node)) return false;
+  return true;
+}
+
 new MutationObserver((records) => {
   const now = performance.now();
   for (const record of records) {
+    if (onlyCursorNodes(record)) continue;
     state.mutations += 1;
     let a = activity.get(record.target);
     if (!a) {

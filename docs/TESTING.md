@@ -172,6 +172,10 @@ but it is a reminder that the load-sensitive slow-site and side-panel tests want
 
 ## Earlier results (2026-10-22, this machine, 0.3.0)
 
+- **2026-10-25 — synthetic cursor:** `npm run verify` 131/131; `scenarios.e2e.mjs` 30/30, including
+  the visible-tab cursor draw/remove test and the no-op "cursor is not a page change" check.
+  One full-suite run was 80/81: the slow-form "no wait" timing assertion failed under load; the
+  slow-site file then passed 6/6. `npm run demo` 13/13 headed.
 - `npm run verify`: lint PASS (8 invariants), typecheck PASS, **84/84** tests.
 - `npm run test:e2e`: **80/80** (29 scenarios + 13 stress + 5 workflow + 9 duplicate-content + 6 slow-site + 9 slow-server + 8 side-panel + 1 checker), Chromium 1243 headless (2026-10-22, after audit phase 4).
 - Before the audit fixes: **71/71** (29 scenarios + 13 stress + 5 workflow + 9 duplicate-content + 6 slow-site + 8 side-panel + 1 checker).
