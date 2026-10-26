@@ -24,6 +24,15 @@ upgrade, uninstall tested) and M19 (release/rollback docs) met 2026-10-23**; M10
 
 ## 2. What changed in 0.3.0
 
+### Chrome opens itself on the first call (2026-10-26, docs/AUTO_LAUNCH.md)
+
+| Area | Change |
+|---|---|
+| MCP server | A browser tool with no connected Chrome profile opens the user's own Google Chrome once (normal profile, no debug port or automation flags, `--profile-directory` only when `BROWSERZAP_PROFILE` is set), sends an MCP progress message and polls (one 20 s budget, `CHROME_LAUNCH_WAIT_MS`) until the extension connects, then runs the call. Chrome running but no extension: 3 s, then `EXTENSION_NOT_CONNECTED`. No Chrome installed: `CHROME_NOT_FOUND`. Local tools and `browser_status` never launch. Opt-out `BROWSERZAP_AUTO_LAUNCH=0` |
+| `bridge-server/chrome-launcher.js` | Finds Chrome (App Paths registry, then Program Files and LocalAppData), detects a running Chrome, launches detached and visible. Every OS call injectable |
+| Status | `browser_status` reports `evidence.autoLaunch { enabled, launched, launchedAt }`. The connected-profile check is shared for 1 s across parallel calls (30 at once otherwise tripped the bridge rate limit) |
+| Tests | `chrome-launcher.test.mjs` (17), `autolaunch.test.mjs` (7, fake launcher). Every test stack opts out, so no test can open the real Chrome |
+
 ### Native messaging host and one-command setup (2026-10-26, ADR-010)
 
 | Area | Change |
@@ -201,6 +210,7 @@ shared stdout stream and made unrelated calls look hung.
 | 11 | Automatic licence refresh (ADR-006 *Later*) | Removes the monthly token paste | 1 day + privacy update |
 | 12 | Phase 4 AI fallback | Only if real usage shows ambiguity agents cannot resolve | defer |
 | 3a | **Real-Chrome check of setup**: `npx browserzap setup`, reload the extension, side panel goes green with no token (REAL_CHROME_TESTING.md §2) | Windows cannot register a host for the throwaway test Chromium | 10 min |
+| 3c | **Real-Chrome check of auto-launch**: quit Chrome, send one browser prompt from Claude Code; Chrome opens and the call completes (docs/AUTO_LAUNCH.md) | Tests use a fake launcher by design | 5 min |
 | 3b | **Back up** `%USERPROFILE%.browserzap-extensionkey.pem`; upload it with the first Web Store submission so the id stays the same | Losing it changes the extension id for every user | minutes |
 | 13 | Upstream baseline benchmark (M18) | Needs your OK (upstream binds 0.0.0.0 unauthenticated) | 1 h |
 
