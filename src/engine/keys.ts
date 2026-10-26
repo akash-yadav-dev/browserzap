@@ -3,21 +3,35 @@
  */
 
 import type { Risk, Target } from '../types/engine';
-import { containerLabel } from './context';
+import { containerLabel, nearestContainer } from './context';
 import { clip, elementsIn, pageHidden, topModalDialog } from './dom';
-import { detectChallenge, fingerprint, riskOf } from './entries';
+import { detectChallenge, fingerprint, refFor, riskOf } from './entries';
 import { deepActiveElement, editableOf } from './interact';
 import { match } from './match';
 import { accessibleName, roleOf } from './names';
 import { state } from './state';
-import { isDisabled, isVisible } from './visibility';
+import { firstRect, isDisabled, isVisible } from './visibility';
 import { MAX_NAME } from './vocabulary';
+
+/** Where the cursor goes for a key press, and what an approval ring should mark. */
+export function focusedTarget(active: Element | null): { point?: { x: number; y: number }; ref?: string } {
+  if (!active || active === document.body || active === document.documentElement) return {};
+  if (!isVisible(active)) return {};
+  const rect = firstRect(active);
+  if (rect.width <= 0 || rect.height <= 0) return {};
+  // Beside where typing starts in a field; the middle of a small control.
+  const x = Math.round(rect.left + Math.min(rect.width / 2, 18));
+  const y = Math.round(rect.top + rect.height / 2);
+  if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) return {};
+  const { name } = accessibleName(active);
+  return { point: { x, y }, ref: refFor(active, roleOf(active), name, nearestContainer(active)) };
+}
 
 /** What pressing a key would do — Enter inside a form is a submission. */
 export function keyContext(args: Record<string, unknown>) {
   const active = deepActiveElement();
   const key = String(args.key ?? '');
-  const base = { ok: true, docId: state.docId, url: location.href, hidden: pageHidden() };
+  const base = { ok: true, docId: state.docId, url: location.href, hidden: pageHidden(), ...focusedTarget(active) };
   if (key !== 'Enter' || !active) return { ...base, risk: 'reversible' as Risk };
   // Enter on a focused button or link activates that control itself.
   if (active instanceof HTMLButtonElement || (active instanceof HTMLAnchorElement && active.href) ||
