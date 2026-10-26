@@ -28,7 +28,8 @@ human-facing overview is `README.md`.
 - `docs/NAMING.md` — the product was renamed Browsio → BrowserZap on 2026-10-22; read before any naming change.
 - `docs/DEVELOPMENT_WORKFLOW.md` — **branch per feature/phase off `main`, PR, full verification, merge.** Follow it.
 - `docs/MCP_COMPATIBILITY.md`, `docs/RESPONSIBILITY.md`, `docs/ADR/ADR-007-waiting-and-timeouts.md`,
-  `docs/design/RECORD_ONCE_REPLAY_MANY.md` (next big feature, design only).
+  `docs/design/RECORD_ONCE_REPLAY_MANY.md` (next big feature, design only),
+  `docs/design/SITE_SETTLE_AND_ERROR_RECOVERY.md` (D-34, open: replay faster than the site, site error pages).
 
 ## Verify before changing
 

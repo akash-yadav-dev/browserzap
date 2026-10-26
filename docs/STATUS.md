@@ -221,6 +221,7 @@ shared stdout stream and made unrelated calls look hung.
 
 | # | Item | Why it matters | Effort |
 |---|---|---|---|
+| 0 | **D-34: replay is faster than the site (open).** A workflow on a React admin app clicked the account selector ~1–2 s before the app's API was ready; the app showed its own 500 page, the click still reported "the page changed", and the wait retries could not help. Bulk run of 5 accounts: 0/5. Plan: recognise site error pages (`SITE_ERROR`), settle on network quiet before acting, recover a workflow by replaying from the last navigation (docs/design/SITE_SETTLE_AND_ERROR_RECOVERY.md) | Bulk runs are the main Pro feature; real sites behave like this | 1–2 days |
 | 1 | ~~Commit the work~~ **Done 2026-10-22:** private repo `akash-yadav-dev/browserzap`, merged to `main` in PR #1 | — | — |
 | 2 | **Back up the licence signing key**: `node pro/scripts/backup-signing-key.mjs --out <file off this machine>` (encrypted, verified) | Losing it means rotating keys and reissuing every licence | minutes |
 | 3 | **Check in your real Chrome**: reload the extension, then `npm run check:chrome` (9 checks, one approval by you) | Automated tests use Playwright's Chromium in a throwaway profile | 5 min |
