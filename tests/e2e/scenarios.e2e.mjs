@@ -1048,10 +1048,9 @@ e2e('the cursor stays parked after an action, and shows a caret in a text field'
   }, { what: 'the arrow after a choice' });
   assert.equal(arrow.kind, 'arrow', 'a click is never drawn as a caret');
 
-  // And it goes with the session's idle timing, like the indicator.
-  await until(async () => (await cursorMarker('form.html')) === null, {
-    timeout: 5000, what: 'the cursor to go when the session goes idle',
-  });
+  // It stays after the session goes idle (the indicator fades after 1.5 s).
+  await sleep(2500);
+  assert.ok(await cursorMarker('form.html'), 'the marker is still on the page while the session is idle');
 });
 
 // ─── Disconnect and reconnect (keep last: it restarts the bridge) ────────────

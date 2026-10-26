@@ -161,7 +161,7 @@ fixture page's own field boxes. Five cases:
 | `Done on the page: a script cannot press it…` | `this.click()` on the real Done button does nothing (untrusted); a CDP `isTrusted` click hands control back on the side panel's path, `task_resume` completes with `fieldFilled: false`, and the agent can act again |
 | `the hand-off prompt survives a login redirect…` | after the person submits the form (a real navigation) the prompt is drawn again on the new document; `task_resume` then reports `navigated` and `urlChanged`; a screenshot afterwards contains nothing of ours |
 | `task_pause asks on the page too…` | `task_pause` draws the same card with its own message and no ring, and the side panel's hand-back still ends the pause |
-| `the cursor stays parked after an action…` | the marker is still on the page 1.2 s after a fill (it used to remove itself at 900 ms), it is a **caret** inside the filled field, focus moving to a non-text control shows the **arrow**, and it goes when the session goes idle |
+| `the cursor stays parked after an action…` | the marker is still on the page 1.2 s after a fill (it used to remove itself at 900 ms), it is a **caret** inside the filled field, focus moving to a non-text control shows the **arrow**, and it is still there 2.5 s after the session goes idle (it goes only when the session ends or the person takes over) |
 
 The changed `sensitive fields are refused…` case now hands back between its two refusals: each refusal starts a
 hand-off, so the agent is locked out until the person is done — which is the point.

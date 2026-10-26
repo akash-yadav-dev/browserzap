@@ -12,13 +12,13 @@
  *
  * The marker stays parked at the last action point while the session is working
  * — it used to remove itself 900 ms after the click, so the person could never
- * see where the agent was — and goes with the same idle timing as the "agent in
- * control" indicator. When the agent's focus is in a text field the marker is a
+ * see where the agent was. It stays when the session goes idle too, and goes
+ * only when the session ends, the person takes control, or a screenshot is taken. When the agent's focus is in a text field the marker is a
  * blinking I-beam caret at the end of that field's text instead of an arrow, so
  * the person can see typing is about to happen there.
  */
 
-import { INDICATOR_IDLE_MS, stepAside } from './indicator';
+import { stepAside } from './indicator';
 import { deepActiveElement, editableOf } from './interact';
 import {
   type Box, type Host, type Point, CURSOR_HOST_ATTR, accent, element, ensureHost, reducedMotion, setStyle,
@@ -53,18 +53,10 @@ let lastPoint: Point | null = null;
 let lastDraw: Draw | null = null;
 /** The session is working: keep the marker parked. */
 let live = false;
-let idleTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** Position the arrow so its tip sits exactly on the resolved point. */
 function at(point: Point): string {
   return `translate3d(${point.x - 1}px, ${point.y - 1}px, 0)`;
-}
-
-function clearIdleTimer(): void {
-  if (idleTimer !== null) {
-    clearTimeout(idleTimer);
-    idleTimer = null;
-  }
 }
 
 function cancelAnimations(el: HTMLElement): void {
@@ -356,7 +348,6 @@ async function move(point: Point, allowCaret: boolean): Promise<void> {
   if (!p) return;
   // The click the agent is about to make lands here: keep Stop out of its way.
   stepAside(point);
-  clearIdleTimer();
   const first = lastPoint === null;
   // A key press that moved focus into a field shows the caret, not an arrow.
   if (allowCaret && showCaret(p)) {
@@ -429,7 +420,6 @@ function click(point: Point, labelText: string): void {
   const p = ensureOverlay();
   if (!p) return;
   stepAside(point);
-  clearIdleTimer();
   cancelAnimations(p.ripple);
   cancelAnimations(p.outline);
   p.outline.style.opacity = '0';
@@ -475,7 +465,6 @@ function click(point: Point, labelText: string): void {
 function flash(point: Point, labelText: string, box: Box | null, allowCaret: boolean): void {
   const p = ensureOverlay();
   if (!p) return;
-  clearIdleTimer();
   cancelAnimations(p.outline);
   p.outline.style.opacity = '0';
   if (!allowCaret || !showCaret(p)) {
@@ -487,7 +476,6 @@ function flash(point: Point, labelText: string, box: Box | null, allowCaret: boo
 }
 
 function hide(immediate: boolean): void {
-  clearIdleTimer();
   live = false;
   lastDraw = null;
   lastPoint = null;
@@ -503,12 +491,6 @@ function hide(immediate: boolean): void {
   const done = () => node.el.remove();
   fade.finished.then(done).catch(done);
   setTimeout(done, 220);
-}
-
-/** The same idle timing the "agent in control" indicator uses. */
-function linger(): void {
-  clearIdleTimer();
-  idleTimer = setTimeout(() => hide(false), INDICATOR_IDLE_MS);
 }
 
 /** Draw one request. `move` waits for its glide; the others return at once. */
@@ -541,8 +523,7 @@ document.addEventListener('visibilitychange', () => {
 /**
  * Engine operation. `move` waits for the glide so the click lands after the
  * cursor arrives; `click` starts the press and ripple and returns at once;
- * `type` parks the marker at the field without blocking; `idle` lets it linger
- * and then go; `hide` clears the overlay (immediate when a screenshot is about
+ * `type` parks the marker at the field without blocking; `idle` leaves it parked; `hide` clears the overlay (immediate when a screenshot is about
  * to be taken). `marker: 'arrow'` forces an arrow — a click is never a caret.
  */
 export async function cursor(args: Record<string, unknown>): Promise<unknown> {
@@ -551,10 +532,8 @@ export async function cursor(args: Record<string, unknown>): Promise<unknown> {
     hide(args.immediate === true);
     return { ok: true };
   }
-  if (phase === 'idle') {
-    linger();
-    return { ok: true };
-  }
+  // Idle: the marker stays where the agent last acted, so the person always sees it.
+  if (phase === 'idle') return { ok: true };
 
   const point = args.point as Point | undefined;
   if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
@@ -573,7 +552,6 @@ export async function cursor(args: Record<string, unknown>): Promise<unknown> {
   lastDraw = draw;
   if (document.visibilityState !== 'visible') return { ok: true, skipped: true };
   live = true;
-  clearIdleTimer();
   await paint(draw, draw.marker !== 'arrow');
   return phase === 'move' ? { ok: true, mutations: state.mutations } : { ok: true };
 }

@@ -224,8 +224,8 @@ function indicator(tabId: number, phase: 'show' | 'idle' | 'hide' | 'ringHide'):
 }
 
 /**
- * The synthetic cursor: it stays parked at the last action point while the
- * session works, and goes with the indicator's own idle timing.
+ * The synthetic cursor: it stays parked at the last action point, idle or not,
+ * until the session ends or the person takes over.
  */
 function cursor(tabId: number, phase: 'idle' | 'hide'): void {
   runEngine(tabId, 'cursor', { phase }).catch(() => {});
