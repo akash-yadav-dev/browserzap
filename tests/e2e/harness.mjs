@@ -331,7 +331,14 @@ async function launch(cleanup) {
   await until(() => panelEval(
     `chrome.storage.local.get(['bridgeToken', 'bridgePort']).then((s) => s.bridgeToken === '${secret}' && s.bridgePort === ${bridgePort})`,
   ), { what: 'pairing token and port to be saved' });
-  await until(() => panelEval(`document.querySelector('.status-dot')?.classList.contains('connected')`), {
+  // Auto-pairing can satisfy the storage check before the pasted token's
+  // reconnect has run, so a "connected" read now could be the socket that is
+  // about to be replaced. The panel clears the token box only after the
+  // background has handled set_token (and started its reconnect).
+  await until(() => panelEval(`document.getElementById('token-input').value === ''`), {
+    what: 'pasted token to be handed to the background',
+  });
+  await until(() => panelEval(`chrome.runtime.sendMessage({ source: 'sidepanel', type: 'get_state' }).then((s) => s.connected === true)`), {
     timeout: 15000, what: 'extension connected to bridge',
   }).catch(async (err) => {
     const panel = await panelEval(`document.getElementById('status-badge').textContent + ' | ' +
