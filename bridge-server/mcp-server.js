@@ -22,14 +22,12 @@
 'use strict';
 
 const { WebSocket } = require('ws');
-const { spawn } = require('child_process');
 const readline = require('readline');
-const path = require('path');
 const crypto = require('crypto');
 
 const { getOrCreateSecret } = require('./secret');
 const { BIND_HOST, DEFAULT_PORT, PROTOCOL_VERSION, sanitizeSessionName } = require('./server');
-const { isListening, helloProbe, bridgeProtocolFrom, stopBridgeOnPort } = require('./probe');
+const { ensureBridge: ensureBridgeListening } = require('./ensure-bridge');
 const { LIMITS, CALL_DEADLINE_MS, STATUS_DEADLINE_MS } = require('./limits');
 const chromeLauncher = require('./chrome-launcher');
 const { MCP_TOOLS, LOCAL_TOOLS, validateArguments } = require('./tools');
@@ -401,50 +399,8 @@ async function ensureBrowserForCall(traceId, progress, isCancelled) {
 
 // ─── Start or Connect to Bridge ──────────────────────────────────────────────
 
-const isPortInUse = (port) => isListening(port);
-
-/**
- * A bridge left running from before an update speaks an older protocol and
- * refuses this server and the updated extension ("Version mismatch"). It is a
- * BrowserZap bridge (it answered our hello with 4005 and its protocol), older
- * than us, and a node process on the loopback port: replace it, the same way
- * `npm run bridge:restart` does (audit AU-13). A newer bridge is never touched;
- * then this server is the outdated one and says so.
- */
-async function replaceOutdatedBridge() {
-  const hello = await helloProbe({ port: BRIDGE_PORT, token: pairingToken(), session: `${SESSION_ID}-probe`, name: 'version check' });
-  if (hello.ok) {
-    hello.ws.close();
-    return;
-  }
-  if (hello.code !== 4005) return;
-  const theirs = bridgeProtocolFrom(hello.reason);
-  if (theirs === null || theirs >= PROTOCOL_VERSION) {
-    log('bridge_newer', { theirs, ours: PROTOCOL_VERSION });
-    return;
-  }
-  log('bridge_outdated', { theirs, ours: PROTOCOL_VERSION });
-  const stopped = await stopBridgeOnPort(BRIDGE_PORT);
-  log('bridge_replaced', { stopped: stopped.length });
-}
-
 async function ensureBridge() {
-  if (await isPortInUse(BRIDGE_PORT)) {
-    log('bridge_found', { port: BRIDGE_PORT });
-    await replaceOutdatedBridge().catch((err) => log('bridge_check_failed', { message: err.message }));
-  }
-  if (!(await isPortInUse(BRIDGE_PORT))) {
-    log('bridge_starting', { port: BRIDGE_PORT });
-    const child = spawn(process.execPath, [path.join(__dirname, 'server.js'), '--port', String(BRIDGE_PORT), '--log-file'], {
-      stdio: 'ignore',
-      detached: true,
-      windowsHide: true,
-    });
-    child.unref();
-    for (let i = 0; i < 20 && !(await isPortInUse(BRIDGE_PORT)); i++) {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-  }
+  await ensureBridgeListening({ port: BRIDGE_PORT, token: pairingToken(), session: SESSION_ID, log });
   connectToBridge();
 }
 

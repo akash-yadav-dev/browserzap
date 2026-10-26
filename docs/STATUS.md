@@ -1,6 +1,6 @@
 # BrowserZap — status
 
-**Living document.** Last updated **2026-10-25** · version **0.3.0** · protocol 4. Update this file whenever a phase,
+**Living document.** Last updated **2026-10-26** · version **0.3.0** · protocol 4. Update this file whenever a phase,
 gate or decision changes. Earlier detail: [PHASE_2_7_REPORT.md](PHASE_2_7_REPORT.md) (2026-10-19).
 
 ---
@@ -23,6 +23,16 @@ Milestones (plan §14): M1–M9, M12–M17 met; **M13 (workflow save/replay) met
 upgrade, uninstall tested) and M19 (release/rollback docs) met 2026-10-23**; M10, M11, M18, M20 open.
 
 ## 2. What changed in 0.3.0
+
+### Native messaging host and one-command setup (2026-10-26, ADR-010)
+
+| Area | Change |
+|---|---|
+| Pairing | Setup registers a Chrome native messaging host `com.browserzap.bridge` (HKCU, no admin). On a fresh install the extension asks it for the bridge port and token, so nothing is pasted and the ADR-009 first-run window is not needed. The host only starts the bridge and hands over the key; the authenticated loopback WebSocket stays the only data channel. Without the host, the old polling + auto-pair path still works |
+| Stable extension id | Public key in `src/manifest.json` gives id `gienkaoaimdjmcjdejjanmbkpfakmkno` for unpacked and store builds. The private key is at `%USERPROFILE%.browserzap-extensionkey.pem`, outside the repository: **back it up**; losing it changes the id |
+| CLI | `browserzap setup` (host + opt-in MCP entries for Claude Code, Codex CLI, Cursor, only after y or `--yes`), `browserzap doctor`, `browserzap uninstall` (also removes the host) |
+| Side panel | Shows `Run: npx browserzap setup` when the host is missing; token paste moved to Settings as a fallback |
+| Tests | `tests/native-host.test.mjs`, `tests/setup.test.mjs`, `tests/install.test.mjs`; all sandboxed (never the real registry or client configs). The native path in real Chrome is a manual check (REAL_CHROME_TESTING.md §2) |
 
 ### Synthetic cursor (2026-10-25)
 
@@ -89,6 +99,12 @@ failed step, target, error, likely cause and how to rerun it (`npm run runs`). W
 | D-20 | When the last tab of a session's tab group closed, Chrome deleted the group; `adoptTab` then failed to group new tabs into the dead group id, silently | **Every following call opened another blank tab** and failed with `UNSUPPORTED_PAGE`; navigation succeeded on one tab and the next call ran on another | Grouping into a dead group starts a fresh group (`service-worker.ts` `adoptTab`) |
 | D-21 | When the agent's tab closed, or another tab of its group became active (user click, or Chrome's auto-activation after a close), the session moved to that tab without telling the agent | A name-based click could land on a **page the agent never chose** | The next page action fails once with `NO_ACTIVE_TAB` and does nothing; navigate, new tab and switch tab remain allowed (`tabNotice`) |
 | D-22 | The argument validator looked parameter names up through the prototype chain | `__proto__`, `constructor`, `toString`… passed `additionalProperties: false` and were forwarded to the extension (no pollution, but a contract hole) | Own-property lookup (`Object.hasOwn`) in `tools.js`; regression assertions in `contract.test.mjs` |
+
+### Fix: extension stuck offline after a reconnect (2026-10-26)
+
+| # | Defect | Fix |
+|---|---|---|
+| D-29 | After a reconnect (pasting a token, changing the port), Chrome could hold the new WebSocket in CONNECTING while the previous one to the same address was still closing. Every 2 s poll saw "mid-handshake" and returned, so the extension stayed offline with no error. Seen as an intermittent E2E failure (5 side-panel tests, about 1 run in 5) | `websocket-bridge.ts`: a socket still CONNECTING after 5 s is dropped and the next poll opens a fresh one. The E2E harness also waits for the pasted token's reconnect before reading "connected", from the background state rather than the status dot. Side-panel suite 12/12 clean runs after the fix |
 
 ### Fix: stale bridge after an update (2026-10-22)
 
@@ -184,6 +200,8 @@ shared stdout stream and made unrelated calls look hung.
 | 10 | ~~Side-panel workflow list~~ **Done in Phase 9** (+ teach by demonstration) | — | — |
 | 11 | Automatic licence refresh (ADR-006 *Later*) | Removes the monthly token paste | 1 day + privacy update |
 | 12 | Phase 4 AI fallback | Only if real usage shows ambiguity agents cannot resolve | defer |
+| 3a | **Real-Chrome check of setup**: `npx browserzap setup`, reload the extension, side panel goes green with no token (REAL_CHROME_TESTING.md §2) | Windows cannot register a host for the throwaway test Chromium | 10 min |
+| 3b | **Back up** `%USERPROFILE%.browserzap-extensionkey.pem`; upload it with the first Web Store submission so the id stays the same | Losing it changes the extension id for every user | minutes |
 | 13 | Upstream baseline benchmark (M18) | Needs your OK (upstream binds 0.0.0.0 unauthenticated) | 1 h |
 
 ## 4. Known risks (unchanged unless noted)

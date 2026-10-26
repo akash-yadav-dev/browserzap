@@ -14,6 +14,7 @@
  */
 
 import { WebSocketBridge } from '../bridge/websocket-bridge';
+import { requestNativeHello } from '../bridge/native-messaging';
 import { LIMITS } from '../types/limits';
 import {
   clearUserDetached,
@@ -50,6 +51,8 @@ const actionLog: ActionLogEntry[] = [];
 let conflictReason: string | null = null;
 let authorizationError: string | null = null;
 let versionError: string | null = null;
+/** null until the native messaging host has answered once; false means `npx browserzap setup` is needed. */
+let nativeHostAvailable: boolean | null = null;
 
 const RESUME_MAX_WAIT_MS = 20_000;
 
@@ -77,6 +80,7 @@ function getState(): ExtensionState {
     authorizationError,
     versionError,
     paired: bridge.isPaired,
+    nativeHost: nativeHostAvailable,
     ...(workflowPanel?.state() ?? {}),
   };
 }
@@ -135,6 +139,24 @@ const bridge = new WebSocketBridge(
       addLog({ source: 'system', action: 'Paired with the bridge automatically', status: 'success' });
       broadcastState();
     },
+    onNativeHost: (available) => {
+      // false is the normal state for an install that has not run setup: the
+      // side panel turns it into one clear instruction instead of a token box.
+      if (nativeHostAvailable === available) return;
+      nativeHostAvailable = available;
+      addLog({
+        source: 'system',
+        action: available ? 'Native messaging host found' : 'Native messaging host not registered',
+        status: available ? 'success' : 'pending',
+      });
+    },
+    onNativeCredentials: (token, port) => {
+      // The token came from Chrome's native messaging channel, not a paste.
+      // Stored under the same keys so the fallback path keeps working.
+      chrome.storage.local.set({ bridgeToken: token, bridgePort: port }).catch(() => {});
+      nativeHostAvailable = true;
+      addLog({ source: 'system', action: 'Bridge credentials received from the native host', status: 'success' });
+    },
     onStatusChange: (status, reason) => {
       const wasConnected = getState().connected;
       const isConnected = status === 'connected';
@@ -171,6 +193,10 @@ const bridge = new WebSocketBridge(
   // Token and instance id are loaded asynchronously below and applied with
   // setIdentity() before connect() runs.
   { browser: 'chrome', instanceId: 'pending', token: '' },
+  undefined,
+  // One-time setup: Chrome starts the helper, which returns the port and token.
+  // If it is not registered this resolves null and the old path takes over.
+  { nativeHello: requestNativeHello },
 );
 
 workflowPanel = createWorkflowPanel({
