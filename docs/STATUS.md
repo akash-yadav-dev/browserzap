@@ -219,6 +219,8 @@ shared stdout stream and made unrelated calls look hung.
 
 ## 3. Pending work, in priority order
 
+The next release is scoped in [NEXT_RELEASE_SCOPE.md](NEXT_RELEASE_SCOPE.md) (P0: pacing, retry from an anchor step, `SITE_ERROR`, never-stuck batches, background runs, cursor UI).
+
 | # | Item | Why it matters | Effort |
 |---|---|---|---|
 | 0 | **D-34: replay is faster than the site (open).** A workflow on a React admin app clicked the account selector ~1–2 s before the app's API was ready; the app showed its own 500 page, the click still reported "the page changed", and the wait retries could not help. Bulk run of 5 accounts: 0/5. Plan: recognise site error pages (`SITE_ERROR`), settle on network quiet before acting, recover a workflow by replaying from the last navigation (docs/design/SITE_SETTLE_AND_ERROR_RECOVERY.md) | Bulk runs are the main Pro feature; real sites behave like this | 1–2 days |

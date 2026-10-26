@@ -8,6 +8,7 @@ human-facing overview is `README.md`.
 ## Start here
 
 - `docs/AUDIT.md` — **audit tracker**: every 2026-10-22 finding (AU-01…AU-31) and whether it is fixed, open or awaiting a decision.
+- `docs/NEXT_RELEASE_SCOPE.md` — **0.4.0 scope**: per-step pacing, step-group retry, `SITE_ERROR`, never-stuck batches with reports, background runs, cursor UI (from the first real-site test).
 - `docs/STATUS.md` — **current status**: phases, defect log (D-20…D-28), the audit summary, latest
   results, pending work in priority order, decisions needed. Update it when any of those change.
 - `docs/TOOL_CONTRACT.md` — 26 tools, result envelope, 24-code error taxonomy, target matching.

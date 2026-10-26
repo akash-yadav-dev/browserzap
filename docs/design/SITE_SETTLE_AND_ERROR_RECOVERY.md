@@ -1,7 +1,7 @@
 # Site not ready yet: settling and recovering from a site's own error page (D-34)
 
 **Status:** open, design only (2026-10-26). **Found by:** the first real-site bulk run (an account switcher on a
-React admin app, 5 accounts, `workflow_run` with `paramSets`). **Related:** ADR-007 (no fixed sleeps),
+React admin app, 5 accounts, `workflow_run` with `paramSets`). **Scope:** [NEXT_RELEASE_SCOPE.md](../NEXT_RELEASE_SCOPE.md) P0-1…P0-3 (owner asked for per-step `waitBefore` and step-group retry on top of this plan). **Related:** ADR-007 (no fixed sleeps),
 [WORKFLOWS.md](../WORKFLOWS.md) §4, TOOL_CONTRACT §4a (`likelyCause`).
 
 ## 1. What happened
