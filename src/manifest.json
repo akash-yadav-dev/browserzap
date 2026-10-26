@@ -12,8 +12,10 @@
     "sidePanel",
     "storage",
     "notifications",
-    "alarms"
+    "alarms",
+    "nativeMessaging"
   ],
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtCOmd/zfDzGVdWGLy4tw5nyG1AXoIyQSXWNlAxdCkyWvBQgCLInnyC3PQP/9BTmeeQbhU+7G7WaQmY1pKEnGekFO+NM8RSSi6/hg0fQzBU73eKHTi4fM7BNCrSTaq9Ax2Ij3Adjyn770F/uCrGb3uQjBHEQS1Zk4NoqXODZSLiRiiGGC4lYco3EcwdBMgn/0PT5rKdCoUI+85aVgpG85KrfvUyIc7/hILQwA9nj4OwDiOuGdIuw4voyneQUCBIl6JkiW4hmAcz9ShL/Iu20MLXPKNYyGfB5tNrxPXcBwMfmgR+/uUWsknGg+aF62JAD6yWWffJOMIZpngeme6D1+awIDAQAB",
   "host_permissions": [
     "<all_urls>"
   ],

@@ -35,9 +35,13 @@
       <!-- Pairing: shown until a token is configured -->
       <div id="pairing-notice" class="mt-2 rounded-md border border-warn/40 bg-warn/10 p-2 text-[12px]" hidden>
         <strong>Not paired yet</strong>
-        <p class="my-1">
-          Run <code>npm run bridge -- --print-token</code> in the BrowserZap folder, then paste the token below.
-          The bridge only accepts authenticated connections from this machine.
+        <p id="pairing-setup" class="my-1">
+          Run <code>npx browserzap setup</code> once, then reload this extension. It registers the helper that
+          hands this extension its pairing token; there is no token to copy.
+        </p>
+        <p id="pairing-fallback" class="my-1">
+          If setup cannot be run on this machine, run <code>npm run bridge -- --print-token</code> and paste the
+          token under Settings → Pairing token. The bridge only accepts authenticated connections from this machine.
         </p>
       </div>
 

@@ -6,7 +6,7 @@ suite after any change under `src/`.
 | Layer | Command | Needs | Time | What it proves |
 |---|---|---|---|---|
 | Static | `npm run lint` · `npm run typecheck` · `npm run audit` · `npm run license:scan` | Node | ~10 s | Syntax (core, scripts and `pro/`), 8 security invariants, types, 0 known vulnerabilities, licence policy |
-| Unit + integration | `npm test` | Node | ~20 s | 106 tests (incl. the session log, screenshots, the action client and stale-bridge replacement): bridge auth/bind/bounds, secret lifecycle, MCP stdio, tool contract against a scripted extension (validation incl. prototype keys, envelope, log redaction, cancellation, allowlist, screenshots), licence verification (`entitlements.test.mjs`), workflow store/runner/recorder (`workflows.test.mjs`), workflows and the free/Pro gate through the real MCP server (`workflows-mcp.test.mjs`) |
+| Unit + integration | `npm test` | Node | ~30 s | 163 tests (incl. the session log, screenshots, the action client, stale-bridge replacement, native messaging and setup): bridge auth/bind/bounds, secret lifecycle, MCP stdio, tool contract against a scripted extension (validation incl. prototype keys, envelope, log redaction, cancellation, allowlist, screenshots), licence verification (`entitlements.test.mjs`), workflow store/runner/recorder (`workflows.test.mjs`), workflows and the free/Pro gate through the real MCP server (`workflows-mcp.test.mjs`), native messaging framing and a real host→bridge hello (`native-host.test.mjs`), host manifest/registry/doctor/MCP-client setup against an injected runner and sandbox paths (`setup.test.mjs`) |
 | **Browser E2E** | `npm run build && npm run test:e2e` | Playwright's Chromium (see below) | ~12 min | 89 tests in eight files (adds `slow-server.e2e.mjs`: 9 slow-server and diagnosis cases; adds `panel.e2e.mjs`: 8 side-panel library and teach-by-demonstration cases, and `real-chrome-check.e2e.mjs`): `scenarios.e2e.mjs` (38 plan and in-page-feedback cases), `stress.e2e.mjs` (13 abuse and load cases), `workflows.e2e.mjs` (5 record/replay cases) `duplicates.e2e.mjs` (9 look-alike targeting cases) and `slow.e2e.mjs` (6 slow-site waiting cases). The plan scenarios run in a real browser with the real extension, bridge and MCP server; every result is re-checked by reading the page itself. The About-link scenario also asserts that a hidden tab used the in-page click path (D-14), and the key scenarios assert that a hidden tab receives key events and an approved Enter submits (D-15) |
 | **Real MCP clients** | `npm run test:clients` | Claude Code and/or Codex CLI, logged in | ~1–2 min | An actual agent drives BrowserZap over MCP; spends a few model calls on your account |
 
@@ -27,6 +27,15 @@ The harness (`tests/e2e/harness.mjs`):
 
 Options: `BROWSERZAP_E2E_HEADED=1` shows the browser; `BROWSERZAP_E2E_DEBUG=1` prints bridge logs;
 `BROWSERZAP_E2E_REPORT=out.json` writes per-call timings.
+
+**Native messaging is not in the E2E suite, by design.** Chrome on Windows discovers native hosting only
+through `HKCU`/`HKLM`; the `--user-data-dir\NativeMessagingHosts` folder is a macOS/Linux mechanism, so a
+test cannot register the host without writing to the real registry of whoever runs it. The E2E suite
+therefore exercises the fallback path (the harness pastes the token), and the native host itself is
+covered by `native-host.test.mjs` (framing, a real child-process hello against a bridge on port 0) and
+`setup.test.mjs` (registration with an injected runner, doctor, client config). The one step only a real
+Chrome can prove — `sendNativeMessage` → helper → automatic connect — is a manual check in
+[REAL_CHROME_TESTING.md](REAL_CHROME_TESTING.md) §2.
 
 Scenario coverage (plan §8 "minimum scenario matrix"):
 
@@ -141,13 +150,15 @@ check because it keeps the agent's tab behind the side panel.
 
 This is the part automation cannot do for you: your real profile, your real sites.
 
-1. `npm ci && npm run build`
+1. `npm ci && npm run build && npx browserzap setup`
 2. `chrome://extensions` → Developer mode → **Load unpacked** → this repo's `extension\` folder.
    (Already loaded? Press the reload ↻ icon on the BrowserZap card after every build.)
-3. `npm run bridge -- --print-token`, click the BrowserZap toolbar icon, paste the token under
-   **Settings → Pairing token**, Save.
+3. Click the BrowserZap toolbar icon. The side panel connects by itself — no token to paste. If it shows
+   **not paired**, run `npx browserzap doctor`, then fall back to
+   `npm run bridge -- --print-token` → **Settings → Pairing token** only if native messaging is unavailable.
 4. Add BrowserZap to your agent: `npm run config` prints the exact snippet for your paths.
-5. `npm run health` — all 7 checks should PASS once your agent has started the bridge.
+5. `npm run health` — all 8 checks should PASS once your agent or the native host has started the bridge.
+   The native messaging check itself is the manual one in [REAL_CHROME_TESTING.md](REAL_CHROME_TESTING.md) §2.
 6. In another terminal: `node fixtures/server.mjs`, then ask your agent, one at a time:
 
 | Ask the agent | You should see |
@@ -163,19 +174,24 @@ This is the part automation cannot do for you: your real profile, your real site
 Then try a site you use daily, read-only first ("inspect this page and list the main buttons").
 Note anything it gets wrong in `docs/SUPPORT_MATRIX.md`.
 
-## Latest results (2026-10-22, this machine, 0.3.0)
+## Latest results (2026-10-26, this machine, 0.3.0)
 
 - **2026-10-26 — in-page feedback:** `npm run verify` 131/131; `npm run test:e2e` **89/89** in one
-  clean run (an earlier full run lost the five side-panel library tests to the pre-existing
-  "bridge not running" start-up flake — it reproduces on the previous commit, and `panel.e2e.mjs`
-  passes 8/8 on its own); all 38 scenarios pass, including the eight in-page-feedback cases under
+  clean run (an earlier full run lost the five side-panel library tests to a
+  start-up race that was on main too, since fixed as D-29); all 38 scenarios pass, including the eight in-page-feedback cases under
   *Control feedback* above. `npm run demo` **13/13** headed. `ENGINE_VERSION` is 8.
+- **2026-10-26 — native messaging host:** `npm run verify` **163/163** (adds native framing, a real
+  host→bridge hello over stdin/stdout, host manifest/registry/doctor/client config against an injected
+  runner, and an uninstall that removes the host); `npm run build` PASS; `npm run test:e2e` **80/80**.
+  The E2E suite still pairs with a pasted token — Windows cannot register a host for a throwaway
+  Chromium — so the automatic native path is a manual check in
+  [REAL_CHROME_TESTING.md](REAL_CHROME_TESTING.md) §2.
 - **2026-10-25 — synthetic cursor:** `npm run verify` 131/131; `scenarios.e2e.mjs` 30/30, including
   the visible-tab cursor draw/remove test and the no-op "cursor is not a page change" check.
   One full-suite run was 80/81: the slow-form "no wait" timing assertion failed under load; the
   slow-site file then passed 6/6. `npm run demo` 13/13 headed.
-- `npm run verify`: lint PASS (8 invariants), typecheck PASS, **84/84** tests.
-- `npm run test:e2e`: **80/80** (29 scenarios + 13 stress + 5 workflow + 9 duplicate-content + 6 slow-site + 9 slow-server + 8 side-panel + 1 checker), Chromium 1243 headless (2026-10-22, after audit phase 4).
+- `npm run verify`: lint PASS (8 invariants), typecheck PASS, **163/163** tests.
+- `npm run test:e2e`: **81/81** (30 scenarios + 13 stress + 5 workflow + 9 duplicate-content + 6 slow-site + 9 slow-server + 8 side-panel + 1 checker), Chromium 1243 headless (2026-10-26, after merging the synthetic cursor).
 - Before the audit fixes: **71/71** (29 scenarios + 13 stress + 5 workflow + 9 duplicate-content + 6 slow-site + 8 side-panel + 1 checker).
 - `npm run test:clients`: **Claude Code PASS (38 s), Codex CLI PASS (19 s)** with the full 24-tool surface (2026-10-22).
 - `npm run compare:duplicates`: BrowserZap 10/10 correct and 0 wrong for every agent style; Playwright MCP and Chrome DevTools MCP 10/10 with a careful agent, 6/10 wrong clicks with a careless one (docs/TARGETING_COMPARISON.md).

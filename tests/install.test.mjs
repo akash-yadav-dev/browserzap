@@ -331,6 +331,27 @@ test('uninstall is non-interactive, needs no installed copy and is safe to repea
   }
 });
 
+test('--uninstall also removes a native messaging host installed by setup', () => {
+  const box = makeSandbox();
+  try {
+    assert.equal(runCli(box, ['extension']).status, 2, 'a stray bare word is a usage error');
+    const setup = runCli(box, ['setup', '--no-registry', '--no-clients']);
+    assert.equal(setup.status, 0, setup.stderr);
+    const hostManifest = path.join(box.config, 'native-host', 'com.browserzap.bridge.json');
+    const launcher = path.join(box.config, 'native-host', process.platform === 'win32' ? 'browserzap-native-host.cmd' : 'browserzap-native-host.sh');
+    assert.equal(fs.existsSync(hostManifest), true);
+    assert.equal(fs.existsSync(launcher), true);
+
+    const result = runCli(box, ['uninstall', '--no-registry']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /native messaging host/);
+    assert.equal(fs.existsSync(hostManifest), false);
+    assert.equal(fs.existsSync(launcher), false);
+  } finally {
+    cleanup(box);
+  }
+});
+
 // ─── Uninstall safety ────────────────────────────────────────────────────────
 
 test('--purge refuses a config folder that holds no BrowserZap data', () => {
