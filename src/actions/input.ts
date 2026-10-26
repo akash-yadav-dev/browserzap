@@ -143,15 +143,16 @@ export async function clickResolved(ctx: ActionContext, resolved: ResolvedTarget
   // Draw the synthetic cursor before the trusted click, so the person watching
   // sees the arrow arrive and the ripple land. It is purely visual: the click
   // still goes through CDP at the same point, and the OS pointer never moves.
+  // A click is a click, not typing: it is always the arrow, never a caret.
   if (!resolved.hidden) {
-    const before = await engine<{ mutations?: number }>(ctx.tabId, 'cursor', { phase: 'move', point: resolved.point }, 1500).catch(() => null);
+    const before = await engine<{ mutations?: number }>(ctx.tabId, 'cursor', { phase: 'move', point: resolved.point, marker: 'arrow' }, 1500).catch(() => null);
     // The glide takes up to 240 ms; take the change baseline afterwards so a
     // page that changed during it is not credited to the click.
     if (before && typeof before.mutations === 'number') resolved.mutations = before.mutations;
   }
   await mouseClick(ctx.tabId, resolved.point);
   if (!resolved.hidden) {
-    engine(ctx.tabId, 'cursor', { phase: 'click', point: resolved.point, label }, 1500).catch(() => {});
+    engine(ctx.tabId, 'cursor', { phase: 'click', point: resolved.point, label, marker: 'arrow' }, 1500).catch(() => {});
   }
   return { via: 'trusted' };
 }

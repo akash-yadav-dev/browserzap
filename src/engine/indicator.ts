@@ -20,6 +20,8 @@ import { state } from './state';
 const ACTIVE_MS = 30_000;
 /** How long the indicator lingers after the last action. */
 const IDLE_MS = 1500;
+/** The idle linger, shared with the cursor so both layers go at the same moment. */
+export const INDICATOR_IDLE_MS = IDLE_MS;
 const PULSE_MS = 1500;
 const RING_PULSE_MS = 1100;
 /** A ring never outlives the question: the approval expires long before this. */
