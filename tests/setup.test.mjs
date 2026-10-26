@@ -1,0 +1,408 @@
+/**
+ * One-time setup: host manifest, launcher, registry registration, doctor and
+ * the opt-in MCP client configuration.
+ *
+ * Every path is a sandbox and every registry command is a recorded stub, so
+ * these tests never touch the real HKCU or the real Claude Code / Codex /
+ * Cursor configuration. The CLI tests do the same through --no-registry and a
+ * sandbox USERPROFILE.
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import net from 'node:net';
+import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const repo = path.resolve(import.meta.dirname, '..');
+const {
+  REGISTRY_KEY,
+  hostManifestPath,
+  launcherPath,
+  hostManifest,
+  manifestTargets,
+  writeNativeHost,
+  registerNativeHost,
+  unregisterNativeHost,
+  readRegisteredManifest,
+  planMcpClients,
+  applyMcpPlan,
+  doctor,
+} = require('../bridge-server/setup.js');
+const { EXTENSION_ID } = require('../bridge-server/extension-id.js');
+const { createBridgeServer } = require('../bridge-server/server.js');
+
+const CLI = path.join(repo, 'bridge-server', 'index.js');
+
+function makeSandbox() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-setup-'));
+  const home = path.join(root, 'profile');
+  const local = path.join(root, 'local');
+  const config = path.join(local, 'BrowserZap');
+  fs.mkdirSync(home, { recursive: true });
+  fs.mkdirSync(local, { recursive: true });
+  return { root, home, local, config };
+}
+
+function sandboxEnv(box, extra = {}) {
+  return {
+    ...process.env,
+    HOME: box.home,
+    USERPROFILE: box.home,
+    LOCALAPPDATA: box.local,
+    XDG_CONFIG_HOME: box.local,
+    BROWSERZAP_HOME: '',
+    ...extra,
+  };
+}
+
+function runCli(box, argv, extra = {}) {
+  return spawnSync(process.execPath, [CLI, ...argv], {
+    env: sandboxEnv(box, extra),
+    encoding: 'utf8',
+    timeout: 60_000,
+    windowsHide: true,
+  });
+}
+
+function writeFile(file, content) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, content);
+}
+
+function recorder(status = 0, stdout = '') {
+  const calls = [];
+  const run = (argv) => {
+    calls.push(argv);
+    return { status, stdout, stderr: '' };
+  };
+  run.calls = calls;
+  return run;
+}
+
+async function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+    server.on('error', reject);
+  });
+}
+
+// ─── Host manifest and launcher ─────────────────────────────────────────────
+
+test('the host manifest names the launcher, allows only this extension, and uses stdio', () => {
+  const box = makeSandbox();
+  try {
+    const written = writeNativeHost({ dir: box.config, platform: 'win32', nodePath: 'C:\\Program Files\\nodejs\\node.exe' });
+    const manifest = JSON.parse(fs.readFileSync(written.manifestPaths[0], 'utf8'));
+    assert.equal(manifest.name, 'com.browserzap.bridge');
+    assert.equal(manifest.type, 'stdio');
+    assert.equal(manifest.path, launcherPath(box.config));
+    assert.deepEqual(manifest.allowed_origins, [`chrome-extension://${EXTENSION_ID}/`]);
+    assert.equal(fs.existsSync(manifest.path), true, 'the launcher the manifest names exists');
+
+    const launcher = fs.readFileSync(manifest.path, 'utf8');
+    assert.match(launcher, /^@echo off/);
+    assert.match(launcher, /"C:\\Program Files\\nodejs\\node.exe"/, 'the node path is quoted');
+    assert.match(launcher, /bridge-server[\\/]native-host\.js/);
+    assert.match(launcher, /%\*/, "Chrome's origin and --parent-window arguments are forwarded");
+  } finally {
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
+});
+
+test('macOS and Linux manifest locations are written as files in Chrome\'s directory', () => {
+  const box = makeSandbox();
+  try {
+    const macTargets = manifestTargets({ platform: 'darwin', home: box.home, dir: box.config });
+    assert.equal(macTargets[0], path.join(box.home, 'Library', 'Application Support', 'Google', 'Chrome', 'NativeMessagingHosts', 'com.browserzap.bridge.json'));
+    const linuxTargets = manifestTargets({ platform: 'linux', home: box.home, dir: box.config });
+    assert.equal(linuxTargets[0], path.join(box.home, '.config', 'google-chrome', 'NativeMessagingHosts', 'com.browserzap.bridge.json'));
+
+    const written = writeNativeHost({ dir: box.config, platform: 'linux', nodePath: '/usr/bin/node', home: box.home });
+    assert.equal(written.manifestPaths.length, 1);
+    assert.equal(written.manifestPaths[0], linuxTargets[0], 'the manifest goes into the sandbox home, never the real one');
+    assert.ok(written.manifestPaths[0].startsWith(box.home));
+    assert.equal(fs.existsSync(written.manifestPaths[0]), true);
+    assert.match(fs.readFileSync(written.launcher, 'utf8'), /^#!\/bin\/sh/);
+
+    const removed = unregisterNativeHost({ dir: box.config, platform: 'linux', home: box.home, run: () => ({ status: 0, stdout: '', stderr: '' }) });
+    assert.equal(removed.removed, true);
+    assert.equal(fs.existsSync(written.manifestPaths[0]), false);
+  } finally {
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
+});
+
+// ─── Registry ───────────────────────────────────────────────────────────────
+
+test('registerNativeHost writes the manifest and the HKCU value, idempotently', () => {
+  const box = makeSandbox();
+  const run = recorder();
+  try {
+    const first = registerNativeHost({ dir: box.config, platform: 'win32', run });
+    assert.equal(first.ok, true);
+    assert.equal(run.calls.length, 1);
+    assert.deepEqual(run.calls[0].slice(0, 2), ['add', REGISTRY_KEY]);
+    assert.ok(run.calls[0].includes('/ve'), 'the default value is written');
+    assert.ok(run.calls[0].includes(hostManifestPath(box.config)));
+    assert.ok(run.calls[0].includes('/f'), 'a re-run overwrites instead of failing');
+    assert.ok(!run.calls[0].includes('HKLM'), 'no machine-wide key and no administrator rights');
+
+    const second = registerNativeHost({ dir: box.config, platform: 'win32', run });
+    assert.equal(second.ok, true);
+    assert.equal(run.calls.length, 2);
+    assert.deepEqual(run.calls[1], run.calls[0]);
+  } finally {
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
+});
+
+test('a failed registry command is reported, not hidden', () => {
+  const box = makeSandbox();
+  const run = recorder(1, '');
+  const result = registerNativeHost({ dir: box.config, platform: 'win32', run });
+  try {
+    assert.equal(result.ok, false);
+    assert.equal(result.registry.length, 1);
+    assert.equal(result.registry[0].result.status, 1);
+  } finally {
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
+});
+
+test('readRegisteredManifest parses the default value and ignores a missing key', () => {
+  const manifest = 'C:\\Users\\me\\AppData\\Local\\BrowserZap\\native-host\\com.browserzap.bridge.json';
+  const found = readRegisteredManifest({
+    run: () => ({ status: 0, stdout: `\r\nHKEY_CURRENT_USER\\Software\\Google\\Chrome\\NativeMessagingHosts\\com.browserzap.bridge\r\n    (Default)    REG_SZ    ${manifest}\r\n\r\n`, stderr: '' }),
+  });
+  assert.equal(found, manifest);
+  assert.equal(readRegisteredManifest({ run: () => ({ status: 1, stdout: '', stderr: 'not found' }) }), null);
+});
+
+test('unregisterNativeHost removes the files and the key, and never touches a machine that never ran setup', () => {
+  const box = makeSandbox();
+  const run = recorder();
+  try {
+    // Never set up: no registry call at all.
+    const untouched = unregisterNativeHost({ dir: box.config, platform: 'win32', run });
+    assert.equal(untouched.removed, false);
+    assert.equal(run.calls.length, 0);
+
+    registerNativeHost({ dir: box.config, platform: 'win32', run });
+    assert.equal(fs.existsSync(hostManifestPath(box.config)), true);
+    const removed = unregisterNativeHost({ dir: box.config, platform: 'win32', run });
+    assert.equal(removed.removed, true);
+    assert.deepEqual(run.calls.at(-1), ['delete', REGISTRY_KEY, '/f']);
+    assert.equal(fs.existsSync(hostManifestPath(box.config)), false);
+    assert.equal(fs.existsSync(launcherPath(box.config)), false);
+    assert.equal(fs.existsSync(path.dirname(hostManifestPath(box.config))), false, 'the empty host folder is removed');
+
+    const again = unregisterNativeHost({ dir: box.config, platform: 'win32', run });
+    assert.equal(again.removed, false, 'safe to repeat');
+  } finally {
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
+});
+
+// ─── MCP clients: detected, shown, only changed after a yes ─────────────────
+
+test('no detected client means no proposed change', () => {
+  const box = makeSandbox();
+  try {
+    assert.deepEqual(planMcpClients({ home: box.home, nodePath: process.execPath, serverPath: CLI }), []);
+  } finally {
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
+});
+
+test('Claude Code and Cursor plans add only browserzap and keep existing configuration', () => {
+  const box = makeSandbox();
+  try {
+    writeFile(path.join(box.home, '.claude.json'), JSON.stringify({ theme: 'dark', mcpServers: { other: { command: 'other' } } }));
+    writeFile(path.join(box.home, '.cursor', 'mcp.json'), JSON.stringify({ mcpServers: {} }));
+    const plans = planMcpClients({ home: box.home, nodePath: process.execPath, serverPath: CLI });
+    assert.deepEqual(plans.map((p) => p.id), ['claude-code', 'cursor']);
+    assert.ok(plans.every((p) => p.action === 'update'));
+    assert.equal(plans[0].snippet.includes('browserzap'), true);
+
+    for (const plan of plans) applyMcpPlan(plan);
+
+    const claude = JSON.parse(fs.readFileSync(path.join(box.home, '.claude.json'), 'utf8'));
+    assert.equal(claude.theme, 'dark', 'unrelated settings survive');
+    assert.equal(claude.mcpServers.other.command, 'other', 'other MCP servers survive');
+    assert.deepEqual(claude.mcpServers.browserzap, { command: process.execPath, args: [CLI] });
+
+    const cursor = JSON.parse(fs.readFileSync(path.join(box.home, '.cursor', 'mcp.json'), 'utf8'));
+    assert.deepEqual(cursor.mcpServers.browserzap, { command: process.execPath, args: [CLI] });
+  } finally {
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
+});
+
+test('an already-configured client is skipped verbatim', () => {
+  const box = makeSandbox();
+  try {
+    const before = JSON.stringify({ mcpServers: { browserzap: { command: 'custom', args: ['x'] } } }, null, 2);
+    writeFile(path.join(box.home, '.claude.json'), before);
+    const [plan] = planMcpClients({ home: box.home, nodePath: process.execPath, serverPath: CLI });
+    assert.equal(plan.action, 'skip');
+    applyMcpPlan(plan);
+    assert.equal(fs.readFileSync(path.join(box.home, '.claude.json'), 'utf8'), before, 'nothing was rewritten');
+  } finally {
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
+});
+
+test('a client file that is not valid JSON is never overwritten', () => {
+  const box = makeSandbox();
+  try {
+    const file = path.join(box.home, '.claude.json');
+    writeFile(file, '{ this is not json');
+    const [plan] = planMcpClients({ home: box.home, nodePath: process.execPath, serverPath: CLI });
+    assert.equal(plan.action, 'invalid');
+    const result = applyMcpPlan(plan);
+    assert.equal(result.changed, false);
+    assert.equal(fs.readFileSync(file, 'utf8'), '{ this is not json', 'the person\'s file is untouched');
+  } finally {
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
+});
+
+test('Codex CLI gets a TOML block once, with forward-slash paths', () => {
+  const box = makeSandbox();
+  try {
+    const file = path.join(box.home, '.codex', 'config.toml');
+    writeFile(file, 'model = "gpt-5"\n');
+    let [plan] = planMcpClients({ home: box.home, nodePath: process.execPath, serverPath: CLI });
+    assert.equal(plan.id, 'codex');
+    assert.equal(plan.action, 'update');
+    applyMcpPlan(plan);
+
+    const content = fs.readFileSync(file, 'utf8');
+    assert.match(content, /model = "gpt-5"/);
+    assert.match(content, /\[mcp_servers\.browserzap\]\ncommand = "/);
+    assert.equal(content.includes('\\'), false, 'paths use forward slashes so TOML needs no escaping');
+    assert.equal(content.match(/\[mcp_servers\.browserzap\]/g).length, 1);
+
+    [plan] = planMcpClients({ home: box.home, nodePath: process.execPath, serverPath: CLI });
+    assert.equal(plan.action, 'skip');
+  } finally {
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
+});
+
+// ─── CLI ────────────────────────────────────────────────────────────────────
+
+test('setup writes the host into the sandbox, and uninstall removes it again', () => {
+  const box = makeSandbox();
+  try {
+    const setup = runCli(box, ['setup', '--no-registry', '--no-clients']);
+    assert.equal(setup.status, 0, setup.stderr);
+    assert.match(setup.stdout, new RegExp(`Extension id: ${EXTENSION_ID}`));
+    assert.match(setup.stdout, /npx browserzap doctor/);
+    assert.match(setup.stdout, /skipped \(--no-registry\)/);
+    assert.equal(fs.existsSync(hostManifestPath(box.config)), true);
+    assert.equal(fs.existsSync(launcherPath(box.config)), true);
+    assert.equal(fs.existsSync(path.join(box.home, '.claude.json')), false, 'no client file was created');
+
+    const uninstall = runCli(box, ['uninstall', '--no-registry']);
+    assert.equal(uninstall.status, 0, uninstall.stderr);
+    assert.match(uninstall.stdout, /native messaging host/);
+    assert.equal(fs.existsSync(hostManifestPath(box.config)), false);
+    assert.equal(fs.existsSync(launcherPath(box.config)), false);
+  } finally {
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
+});
+
+test('setup --yes adds the entry to a detected client, and only then', () => {
+  const box = makeSandbox();
+  try {
+    const claude = path.join(box.home, '.claude.json');
+    writeFile(claude, JSON.stringify({ numStartups: 3 }));
+    const result = runCli(box, ['setup', '--no-registry', '--yes']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Claude Code/);
+    assert.match(result.stdout, /added:/);
+    const config = JSON.parse(fs.readFileSync(claude, 'utf8'));
+    assert.equal(config.numStartups, 3);
+    assert.equal(config.mcpServers.browserzap.command, process.execPath);
+    assert.deepEqual(config.mcpServers.browserzap.args, [CLI]);
+
+    // A second run sees the entry and leaves the file alone.
+    const before = fs.readFileSync(claude, 'utf8');
+    const again = runCli(box, ['setup', '--no-registry', '--yes']);
+    assert.equal(again.status, 0, again.stderr);
+    assert.match(again.stdout, /already configured/);
+    assert.equal(fs.readFileSync(claude, 'utf8'), before);
+  } finally {
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
+});
+
+test('setup without --yes and without a terminal changes no client file', () => {
+  const box = makeSandbox();
+  try {
+    const claude = path.join(box.home, '.claude.json');
+    writeFile(claude, JSON.stringify({ numStartups: 7 }));
+    const before = fs.readFileSync(claude, 'utf8');
+    const result = runCli(box, ['setup', '--no-registry']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /run again with --yes/);
+    assert.equal(fs.readFileSync(claude, 'utf8'), before);
+  } finally {
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
+});
+
+// ─── Doctor ─────────────────────────────────────────────────────────────────
+
+test('doctor passes every setup check against a sandbox manifest and a live bridge', async () => {
+  const box = makeSandbox();
+  const secret = 'e'.repeat(64);
+  writeFile(path.join(box.config, 'bridge-secret'), `${secret}\n`);
+  registerNativeHost({ dir: box.config, platform: 'win32', run: () => ({ status: 0, stdout: '', stderr: '' }) });
+
+  const bridge = createBridgeServer({ port: 0, secret, log: () => {} });
+  await bridge.ready;
+  const port = bridge.wss.address().port;
+  const beforeHome = process.env.BROWSERZAP_HOME;
+  process.env.BROWSERZAP_HOME = box.config;
+  try {
+    const code = await doctor({
+      dir: box.config,
+      platform: 'win32',
+      port,
+      run: () => ({ status: 0, stdout: `REG_SZ    ${hostManifestPath(box.config)}`, stderr: '' }),
+    });
+    assert.equal(code, 0);
+  } finally {
+    if (beforeHome === undefined) delete process.env.BROWSERZAP_HOME;
+    else process.env.BROWSERZAP_HOME = beforeHome;
+    await bridge.close();
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
+});
+
+test('doctor fails clearly when the host was never set up', async () => {
+  const box = makeSandbox();
+  const beforeHome = process.env.BROWSERZAP_HOME;
+  process.env.BROWSERZAP_HOME = box.config;
+  try {
+    const port = await freePort();
+    const code = await doctor({ dir: box.config, platform: 'linux', port });
+    assert.equal(code, 1);
+  } finally {
+    if (beforeHome === undefined) delete process.env.BROWSERZAP_HOME;
+    else process.env.BROWSERZAP_HOME = beforeHome;
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
+});

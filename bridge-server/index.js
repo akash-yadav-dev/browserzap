@@ -117,8 +117,9 @@ function installExtension() {
   log('  3. Click "Load unpacked"');
   log(`  4. Select: ${EXTENSION_HOME}`);
   log('');
-  log('Then pair the extension: the side panel expects the token printed by');
-  log('  npm run bridge -- --print-token');
+  log('One-time setup (registers the native messaging host, so the extension');
+  log('connects automatically with no token to paste):');
+  log('  npx browserzap setup');
   log('');
   return true;
 }
@@ -190,10 +191,16 @@ function removeIfEmpty(dir) {
  * in its own profile, so that copy is the one thing it cannot remove — the
  * message says where to do it.
  */
-function uninstallExtension(purge) {
+function uninstallExtension(purge, { register = true } = {}) {
   const removed = [];
   const kept = [];
   const refused = [];
+
+  // Remove the native messaging host first: it is the integration layer, and
+  // leaving a registered host behind after uninstall would be a surprise.
+  const setup = require('./setup');
+  const host = setup.unregisterNativeHost({ configDir: configDir(), register });
+  if (host.removed) removed.push(`${setup.hostManifestPath(configDir())}  (native messaging host)`);
 
   if (fs.existsSync(EXTENSION_HOME)) {
     const reason = unsafeTarget(EXTENSION_HOME);
@@ -247,6 +254,41 @@ function uninstallExtension(purge) {
     process.exit(1);
   }
   process.exit(0);
+}
+
+// ─── Subcommands ─────────────────────────────────────────────────────────────
+
+/**
+ * Bare words (`setup`, `doctor`, `uninstall`) are subcommands, so
+ * `npx browserzap setup` works. Flags on their own keep their old meaning.
+ */
+const command = args[0] && !args[0].startsWith('-') ? args[0] : null;
+
+const SUBCOMMANDS = new Set(['setup', 'doctor', 'uninstall']);
+
+if (command === 'setup') {
+  require('./setup').setupCommand(args.slice(1))
+    .then((code) => process.exit(code))
+    .catch((err) => {
+      process.stderr.write(`[browserzap] setup failed: ${err.message}\n`);
+      process.exit(1);
+    });
+} else if (command === 'doctor') {
+  const portIdx = args.indexOf('--port');
+  const port = portIdx !== -1 && args[portIdx + 1] ? parseInt(args[portIdx + 1], 10) : undefined;
+  require('./setup').doctor({ register: !args.includes('--no-registry'), port })
+    .then((code) => process.exit(code))
+    .catch((err) => {
+      process.stderr.write(`[browserzap] doctor failed: ${err.message}\n`);
+      process.exit(1);
+    });
+} else if (command === 'uninstall') {
+  uninstallExtension(args.includes('--purge'), { register: !args.includes('--no-registry') });
+} else if (command === 'help') {
+  args.push('--help');
+} else if (command) {
+  process.stderr.write(`Unknown command "${command}". Use: setup, doctor, uninstall, or --help.\n`);
+  process.exit(2);
 }
 
 // ─── CLI Flags ───────────────────────────────────────────────────────────────
@@ -407,6 +449,10 @@ if (args.includes('--help') || args.includes('-h')) {
 browserzap — let an AI agent act on the browser tab you already have open.
 
 Usage:
+  npx browserzap setup                        One-time setup: register the native messaging host and
+                                              optionally add the MCP server to detected clients
+  npx browserzap doctor                       Check the host manifest, registry, extension id and bridge
+  npx browserzap uninstall [--purge]          Remove the host registration and installed extension copy
   node bridge-server/index.js                 Start the MCP server (default)
   node bridge-server/index.js --bridge        Start the standalone WebSocket bridge
   node bridge-server/index.js --extension     Install + print the extension path
@@ -414,7 +460,7 @@ Usage:
   node bridge-server/index.js --uninstall --purge
                                               Also remove the config folder (pairing token,
                                               workflows, run reports, screenshots, licence)
-  node bridge-server/index.js --print-token    Print the pairing token
+  node bridge-server/index.js --print-token    Print the pairing token (fallback if native messaging is unavailable)
   node bridge-server/index.js --port 9000      Use a custom bridge port
   node bridge-server/index.js --license <tok>  Activate a BrowserZap Pro licence
   node bridge-server/index.js --license-status Show the plan and licence
@@ -449,7 +495,10 @@ function resolvePort() {
   return portIdx !== -1 && args[portIdx + 1] ? parseInt(args[portIdx + 1], 10) : DEFAULT_PORT;
 }
 
-if (args.includes('--bridge')) {
+if (SUBCOMMANDS.has(command)) {
+  // setup / doctor / uninstall run above and exit. Do not fall through to the
+  // MCP server while their promise is still pending.
+} else if (args.includes('--bridge')) {
   // server.js only self-starts when it is the entry module, so start it here.
   const { createBridgeServer } = require('./server.js');
   const server = createBridgeServer({ port: resolvePort() });

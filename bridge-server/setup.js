@@ -1,0 +1,508 @@
+'use strict';
+/**
+ * One-time setup for the native messaging host.
+ *
+ * `browserzap setup` writes the host manifest and a launcher next to it, then
+ * registers that manifest with Chrome under HKCU (no administrator rights).
+ * It can also add the MCP server entry to Claude Code, Codex CLI and Cursor,
+ * but only after showing the exact change and getting an explicit yes.
+ *
+ * Everything here takes its paths and its registry runner as options, so the
+ * tests write to a sandbox and never touch the real HKCU or real client
+ * configuration. `--no-registry` is the same seam for a CLI run.
+ *
+ * The helper holds no authority: the manifest only lets the BrowserZap
+ * extension start it, and it answers with the install token over Chrome's
+ * OS-level channel instead of a copy-pasted one (ADR-010).
+ */
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const { configDir } = require('./secret');
+const { isListening, helloProbe } = require('./probe');
+const { DEFAULT_PORT } = require('./server');
+const { readSecret } = require('./secret');
+const { EXTENSION_ID, HOST_NAME, extensionOrigin, extensionIdFromKey } = require('./extension-id');
+
+const HOST_DIR_NAME = 'native-host';
+const NATIVE_HOST_SCRIPT = path.join(__dirname, 'native-host.js');
+const MCP_ENTRY = path.join(__dirname, 'index.js');
+
+/** HKCU only: no administrator rights, and the key is per-user by design. */
+const REGISTRY_KEY = `HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${HOST_NAME}`;
+
+function hostDir(dir = configDir()) {
+  return path.join(dir, HOST_DIR_NAME);
+}
+
+function launcherName(platform = process.platform) {
+  return platform === 'win32' ? 'browserzap-native-host.cmd' : 'browserzap-native-host.sh';
+}
+
+function launcherPath(dir = configDir(), platform = process.platform) {
+  return path.join(hostDir(dir), launcherName(platform));
+}
+
+function hostManifestPath(dir = configDir()) {
+  return path.join(hostDir(dir), `${HOST_NAME}.json`);
+}
+
+/**
+ * Where Chrome expects the host manifest.
+ *
+ * Windows reads the registry, so the manifest can live in BrowserZap's config
+ * folder. macOS and Linux read fixed user-level directories; those paths are
+ * written too, untested, so the same code can grow beyond Windows.
+ */
+function manifestTargets({ platform = process.platform, home = os.homedir(), dir = configDir() } = {}) {
+  if (platform === 'win32') return [hostManifestPath(dir)];
+  if (platform === 'darwin') {
+    return [path.join(home, 'Library', 'Application Support', 'Google', 'Chrome', 'NativeMessagingHosts', `${HOST_NAME}.json`)];
+  }
+  return [path.join(home, '.config', 'google-chrome', 'NativeMessagingHosts', `${HOST_NAME}.json`)];
+}
+
+function launcherContents({ platform = process.platform, nodePath = process.execPath, hostScript = NATIVE_HOST_SCRIPT } = {}) {
+  if (platform === 'win32') {
+    // %* forwards Chrome's arguments: the caller origin (argv[2]) and
+    // --parent-window. Quotes matter: Node may live under "Program Files".
+    return `@echo off\r\n"${nodePath}" "${hostScript}" %*\r\n`;
+  }
+  return `#!/bin/sh\nexec "${nodePath}" "${hostScript}" "$@"\n`;
+}
+
+/** The manifest Chrome reads. `path` is the launcher, so any Node version can run it. */
+function hostManifest({ dir = configDir(), platform = process.platform, nodePath = process.execPath } = {}) {
+  return {
+    name: HOST_NAME,
+    description: 'BrowserZap bridge helper: starts the local bridge and hands this extension its pairing token.',
+    path: launcherPath(dir, platform),
+    type: 'stdio',
+    allowed_origins: [extensionOrigin()],
+  };
+}
+
+function writeFileAtomic(file, content, mode) {
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, content, { mode });
+  fs.renameSync(tmp, file);
+}
+
+/** Write the launcher and the host manifest (all platform locations). */
+function writeNativeHost({ dir = configDir(), platform = process.platform, nodePath = process.execPath, home = os.homedir() } = {}) {
+  const launcher = launcherPath(dir, platform);
+  writeFileAtomic(launcher, launcherContents({ platform, nodePath }), 0o700);
+  const manifest = hostManifest({ dir, platform, nodePath });
+  const manifests = manifestTargets({ platform, dir, home });
+  for (const target of manifests) writeFileAtomic(target, `${JSON.stringify(manifest, null, 2)}\n`, 0o600);
+  return { launcher, manifest, manifestPaths: manifests };
+}
+
+/** Default registry runner. BROWSERZAP_REG_BIN exists so tests can point at a stub. */
+function defaultRegistryRunner(argv) {
+  const bin = process.env.BROWSERZAP_REG_BIN || 'reg';
+  const result = spawnSync(bin, argv, { encoding: 'utf8', windowsHide: true });
+  return {
+    status: result.status ?? 1,
+    stdout: result.stdout ?? '',
+    stderr: result.stderr ?? (result.error ? result.error.message : ''),
+  };
+}
+
+/** Read the default (unnamed) value of the host's HKCU key, or null. */
+function readRegisteredManifest({ run = defaultRegistryRunner } = {}) {
+  const result = run(['query', REGISTRY_KEY, '/ve']);
+  if (result.status !== 0) return null;
+  // REG_SZ    C:\path\to\manifest.json
+  const match = /REG_SZ\s+(.+?)\s*$/m.exec(result.stdout ?? '');
+  if (!match) return null;
+  return match[1].replace(/^"|"$/g, '');
+}
+
+/**
+ * Write the manifest and register it with Chrome (Windows). On macOS/Linux the
+ * manifest file in Chrome's directory is the registration, so nothing else is
+ * written. Idempotent: `reg add /f` overwrites the same value.
+ */
+function registerNativeHost({
+  dir = configDir(),
+  platform = process.platform,
+  nodePath = process.execPath,
+  home = os.homedir(),
+  run = defaultRegistryRunner,
+  register = true,
+} = {}) {
+  const written = writeNativeHost({ dir, platform, nodePath, home });
+  const registry = [];
+  if (platform === 'win32' && register) {
+    registry.push({
+      command: ['add', REGISTRY_KEY, '/ve', '/t', 'REG_SZ', '/d', written.manifestPaths[0], '/f'],
+      result: run(['add', REGISTRY_KEY, '/ve', '/t', 'REG_SZ', '/d', written.manifestPaths[0], '/f']),
+    });
+  }
+  return {
+    ...written,
+    registryKey: platform === 'win32' ? REGISTRY_KEY : null,
+    registry,
+    ok: registry.every((entry) => entry.result.status === 0),
+  };
+}
+
+function removeIfEmpty(dir) {
+  try {
+    if (fs.readdirSync(dir).length === 0) fs.rmdirSync(dir);
+  } catch {
+    // Already gone or not empty.
+  }
+}
+
+/**
+ * Remove the host manifest and registry key. Only ever called when BrowserZap
+ * wrote a manifest: a machine that never ran `setup` must not have its
+ * registry touched (that is also what keeps the tests off the real HKCU).
+ */
+function unregisterNativeHost({
+  dir = configDir(),
+  platform = process.platform,
+  home = os.homedir(),
+  run = defaultRegistryRunner,
+  register = true,
+} = {}) {
+  const manifests = manifestTargets({ platform, dir, home });
+  const existed = manifests.some((file) => fs.existsSync(file));
+  if (!existed) {
+    return { removed: false, reason: 'BrowserZap has no native messaging host registered', manifests: [] };
+  }
+
+  const registry = [];
+  if (platform === 'win32' && register) {
+    registry.push({
+      command: ['delete', REGISTRY_KEY, '/f'],
+      result: run(['delete', REGISTRY_KEY, '/f']),
+    });
+  }
+  for (const file of manifests) fs.rmSync(file, { force: true });
+  fs.rmSync(launcherPath(dir, platform), { force: true });
+  for (const file of manifests) removeIfEmpty(path.dirname(file));
+  removeIfEmpty(hostDir(dir));
+  return { removed: true, manifests, registry };
+}
+
+// ─── MCP client configuration ────────────────────────────────────────────────
+
+function readJson(file) {
+  try {
+    const raw = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+    if (!raw.trim()) return {};
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+/** A client config that exists but cannot be parsed must never be overwritten. */
+function jsonUsable(file) {
+  if (!fs.existsSync(file)) return true;
+  const config = readJson(file);
+  return Boolean(config) && typeof config === 'object';
+}
+
+function tomlPath(value) {
+  return value.split(path.sep).join('/');
+}
+
+function codexBlock({ nodePath, serverPath }) {
+  return `[mcp_servers.browserzap]\ncommand = "${tomlPath(nodePath)}"\nargs = ["${tomlPath(serverPath)}"]\n`;
+}
+
+/**
+ * What `setup` would change in each installed MCP client. `before`/`after` are
+ * the exact snippets printed for confirmation; `file` is only written when the
+ * person says yes.
+ */
+function planMcpClients({ home = os.homedir(), nodePath = process.execPath, serverPath = MCP_ENTRY } = {}) {
+  const server = { command: nodePath, args: [serverPath] };
+  const plans = [];
+
+  const claudeFile = path.join(home, '.claude.json');
+  if (fs.existsSync(claudeFile) || fs.existsSync(path.join(home, '.claude'))) {
+    const config = readJson(claudeFile);
+    const existing = config?.mcpServers?.browserzap;
+    plans.push({
+      id: 'claude-code',
+      label: 'Claude Code',
+      file: claudeFile,
+      kind: 'json',
+      action: !jsonUsable(claudeFile) ? 'invalid' : existing ? 'skip' : (config ? 'update' : 'create'),
+      snippet: JSON.stringify({ browserzap: server }, null, 2),
+      ...(existing ? { note: 'already configured' } : {}),
+    });
+  }
+
+  const codexFile = path.join(home, '.codex', 'config.toml');
+  if (fs.existsSync(codexFile) || fs.existsSync(path.join(home, '.codex'))) {
+    let content = '';
+    try { content = fs.readFileSync(codexFile, 'utf8'); } catch { /* new file */ }
+    const configured = /^\s*\[mcp_servers\.browserzap\]/m.test(content);
+    plans.push({
+      id: 'codex',
+      label: 'Codex CLI',
+      file: codexFile,
+      kind: 'toml',
+      action: configured ? 'skip' : (content ? 'update' : 'create'),
+      snippet: codexBlock({ nodePath, serverPath }).trimEnd(),
+      ...(configured ? { note: 'already configured' } : {}),
+    });
+  }
+
+  const cursorFile = path.join(home, '.cursor', 'mcp.json');
+  if (fs.existsSync(cursorFile) || fs.existsSync(path.join(home, '.cursor'))) {
+    const config = readJson(cursorFile);
+    const existing = config?.mcpServers?.browserzap;
+    plans.push({
+      id: 'cursor',
+      label: 'Cursor',
+      file: cursorFile,
+      kind: 'json',
+      action: !jsonUsable(cursorFile) ? 'invalid' : existing ? 'skip' : (config ? 'update' : 'create'),
+      snippet: JSON.stringify({ browserzap: server }, null, 2),
+      ...(existing ? { note: 'already configured' } : {}),
+    });
+  }
+
+  return plans;
+}
+
+function applyMcpPlan(plan, { nodePath = process.execPath, serverPath = MCP_ENTRY } = {}) {
+  if (plan.action === 'skip') return { changed: false, file: plan.file };
+  if (plan.action === 'invalid') return { changed: false, file: plan.file, error: 'not valid JSON; left unchanged' };
+  if (plan.kind === 'toml') {
+    fs.mkdirSync(path.dirname(plan.file), { recursive: true });
+    let content = '';
+    try { content = fs.readFileSync(plan.file, 'utf8'); } catch { /* new file */ }
+    const spacer = content && !content.endsWith('\n') ? '\n\n' : (content ? '\n' : '');
+    fs.writeFileSync(plan.file, `${content}${spacer}${codexBlock({ nodePath, serverPath })}`);
+    return { changed: true, file: plan.file };
+  }
+  const config = readJson(plan.file) ?? {};
+  config.mcpServers = config.mcpServers && typeof config.mcpServers === 'object' ? config.mcpServers : {};
+  config.mcpServers.browserzap = { command: nodePath, args: [serverPath] };
+  fs.mkdirSync(path.dirname(plan.file), { recursive: true });
+  fs.writeFileSync(plan.file, `${JSON.stringify(config, null, 2)}\n`);
+  return { changed: true, file: plan.file };
+}
+
+// ─── Commands ────────────────────────────────────────────────────────────────
+
+function write(line = '') {
+  process.stdout.write(`${line}\n`);
+}
+
+/** A file the extension may be loaded from, for the doctor's id check. */
+function extensionManifestPath(root = path.join(__dirname, '..')) {
+  const built = path.join(root, 'extension', 'manifest.json');
+  return fs.existsSync(built) ? built : path.join(root, 'src', 'manifest.json');
+}
+
+/**
+ * `browserzap doctor`: every check setup can make, with the next action for a
+ * failure. Read-only apart from creating no files at all.
+ */
+async function doctor({
+  dir = configDir(),
+  platform = process.platform,
+  home = os.homedir(),
+  run = defaultRegistryRunner,
+  register = true,
+  port = DEFAULT_PORT,
+} = {}) {
+  const results = [];
+  const record = (name, ok, detail, nextAction) => results.push({ name, ok, detail, nextAction });
+
+  const manifestFile = hostManifestPath(dir);
+  let manifest = null;
+  try {
+    manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+  } catch { /* missing or unreadable */ }
+  record(
+    'Native host manifest',
+    Boolean(manifest),
+    manifest ? manifestFile : `missing: ${manifestFile}`,
+    'Run: npx browserzap setup',
+  );
+
+  const allowed = Array.isArray(manifest?.allowed_origins) ? manifest.allowed_origins : [];
+  record(
+    'Host allows this extension id',
+    allowed.includes(extensionOrigin()),
+    allowed.length ? allowed.join(', ') : 'no allowed_origins',
+    `Run: npx browserzap setup (expected ${extensionOrigin()})`,
+  );
+
+  const launcher = manifest?.path;
+  record(
+    'Host launcher exists',
+    typeof launcher === 'string' && fs.existsSync(launcher),
+    launcher ?? 'the manifest has no path',
+    'Run: npx browserzap setup',
+  );
+
+  if (platform === 'win32' && register) {
+    const registered = readRegisteredManifest({ run });
+    record(
+      'Registered with Chrome (HKCU)',
+      registered !== null,
+      registered ?? `nothing at ${REGISTRY_KEY}`,
+      'Run: npx browserzap setup',
+    );
+    if (registered && path.resolve(registered) !== path.resolve(manifestFile)) {
+      record(
+        'Registry points at this manifest',
+        false,
+        `registry has ${registered}`,
+        'Run: npx browserzap setup to rewrite the key',
+      );
+    }
+  }
+
+  const extManifestFile = extensionManifestPath();
+  let extKey = null;
+  try {
+    extKey = JSON.parse(fs.readFileSync(extManifestFile, 'utf8')).key ?? null;
+  } catch { /* no manifest yet */ }
+  const derivedId = extensionIdFromKey(extKey);
+  record(
+    'Extension id matches its manifest key',
+    derivedId === EXTENSION_ID,
+    derivedId ? `${derivedId} (${extManifestFile})` : `no key in ${extManifestFile}`,
+    'The key in src/manifest.json changed. The native host manifest must be updated and setup re-run.',
+  );
+
+  const secret = readSecret();
+  const listening = await isListening(port);
+  let probe = { ok: false, reason: 'no pairing secret yet' };
+  if (listening && secret) {
+    probe = await helloProbe({ port, token: secret, session: 'doctor', name: 'doctor', timeoutMs: 3000 });
+    if (probe.ok) probe.ws.close();
+  }
+  record(
+    'Bridge reachable',
+    listening && probe.ok,
+    listening
+      ? (probe.ok ? `authenticated handshake accepted on 127.0.0.1:${port}` : `listening, but ${probe.reason ?? 'the handshake failed'}`)
+      : `nothing listening on 127.0.0.1:${port} (the native host starts it on demand)`,
+    'Open the BrowserZap side panel; the background service starts the bridge through the native host.',
+  );
+
+  let width = 0;
+  for (const r of results) width = Math.max(width, r.name.length);
+  write('BrowserZap doctor');
+  for (const r of results) {
+    write(`  ${r.ok ? 'PASS' : 'FAIL'}  ${r.name.padEnd(width)}  ${r.detail}`);
+    if (!r.ok && r.nextAction) write(`        ${' '.repeat(width)}  → ${r.nextAction}`);
+  }
+  const failed = results.filter((r) => !r.ok);
+  write('');
+  write(failed.length === 0 ? 'All checks passed.' : `${failed.length} check(s) failed.`);
+  return failed.length === 0 ? 0 : 1;
+}
+
+/**
+ * `browserzap setup`. `args` is everything after the command word.
+ * Returns the process exit code.
+ */
+async function setupCommand(args = []) {
+  const yes = args.includes('--yes') || args.includes('-y');
+  const skipClients = args.includes('--no-clients');
+  const register = !args.includes('--no-registry');
+
+  const result = registerNativeHost({ register });
+  write('BrowserZap setup');
+  write(`  Extension id: ${EXTENSION_ID}`);
+  write(`  Host manifest: ${result.manifestPaths[0]}`);
+  write(`  Launcher:      ${result.launcher}`);
+  if (result.registryKey && register) {
+    write(
+      result.ok
+        ? `  Registered:    ${result.registryKey}`
+        : `  NOT registered: ${result.registryKey} — ${result.registry.map((r) => r.result.stderr).filter(Boolean).join(' ')}`,
+    );
+  } else if (result.registryKey) {
+    write('  Registered:    skipped (--no-registry)');
+  }
+  write('');
+
+  if (!skipClients) {
+    const plans = planMcpClients();
+    if (plans.length === 0) {
+      write('MCP clients: none detected (Claude Code, Codex CLI or Cursor).');
+    } else {
+      write('MCP clients');
+      for (const plan of plans) {
+        if (plan.action === 'skip') {
+          write(`  ${plan.label}: already configured in ${plan.file}`);
+          continue;
+        }
+        if (plan.action === 'invalid') {
+          write(`  ${plan.label}: ${plan.file} is not valid JSON — left unchanged`);
+          continue;
+        }
+        write(`  ${plan.label} — ${plan.action === 'create' ? 'create' : 'add to'} ${plan.file}`);
+        for (const line of plan.snippet.split('\n')) write(`    ${line}`);
+        let approved = yes;
+        if (!approved && process.stdin.isTTY) {
+          approved = await confirm(`    Add this to ${plan.label}? [y/N] `);
+        }
+        if (!approved) {
+          write(`    not changed${process.stdin.isTTY ? '' : ' — run again with --yes to apply'}`);
+          continue;
+        }
+        const applied = applyMcpPlan(plan);
+        write(`    ${applied.changed ? 'added' : 'unchanged'}: ${applied.file}`);
+      }
+    }
+    write('');
+  }
+
+  write('Next:');
+  write('  1. chrome://extensions → Developer mode → Load unpacked → this repository\'s extension/ folder');
+  write('  2. Open the BrowserZap side panel. It connects automatically; no token to paste.');
+  write('  3. Open your MCP client and start work. `npx browserzap doctor` re-checks this setup.');
+  return result.ok || !result.registryKey ? 0 : 1;
+}
+
+function confirm(question) {
+  return new Promise((resolve) => {
+    const readline = require('readline');
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    rl.question(question, (answer) => {
+      rl.close();
+      resolve(/^y(es)?$/i.test(answer.trim()));
+    });
+  });
+}
+
+module.exports = {
+  REGISTRY_KEY,
+  HOST_NAME,
+  MCP_ENTRY,
+  hostDir,
+  hostManifestPath,
+  launcherPath,
+  launcherContents,
+  hostManifest,
+  manifestTargets,
+  writeNativeHost,
+  registerNativeHost,
+  unregisterNativeHost,
+  readRegisteredManifest,
+  defaultRegistryRunner,
+  planMcpClients,
+  applyMcpPlan,
+  doctor,
+  setupCommand,
+};
