@@ -427,6 +427,68 @@ async function launch(cleanup) {
     await cdp.send('Target.closeTarget', { targetId: target.targetId });
   }
 
+  /**
+   * Read and act inside BrowserZap's in-page overlays. Their shadow roots are
+   * closed, so neither the page nor Runtime.evaluate can see inside them; the
+   * DevTools protocol can, which is the only honest way for a test to check
+   * what the overlays actually draw.
+   *
+   * `run` receives the pierced tree and `call(backendNodeId, fn)`, which
+   * resolves a node and calls `fn` on it in the page — so `this.click()` is an
+   * untrusted click, exactly what a page script could do.
+   */
+  async function overlays(fragment, run) {
+    const { targetInfos } = await cdp.send('Target.getTargets');
+    const target = targetInfos.find((t) => t.type === 'page' && t.url.includes(fragment));
+    if (!target) throw new Error(`no page matching ${fragment}`);
+    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
+    try {
+      const { root } = await cdp.send('DOM.getDocument', { depth: -1, pierce: true }, sessionId);
+      const simplify = (node) => {
+        const out = {
+          nodeType: node.nodeType,
+          nodeName: node.nodeName,
+          value: node.nodeValue ?? '',
+          backendNodeId: node.backendNodeId,
+          attrs: {},
+          children: [],
+        };
+        const list = node.attributes ?? [];
+        for (let i = 0; i < list.length; i += 2) out.attrs[list[i]] = list[i + 1];
+        for (const child of node.children ?? []) out.children.push(simplify(child));
+        // With pierce: true the tree carries shadow roots, closed ones included.
+        for (const shadow of node.shadowRoots ?? []) out.children.push(simplify(shadow));
+        return out;
+      };
+      const call = async (backendNodeId, functionDeclaration) => {
+        const { object } = await cdp.send('DOM.resolveNode', { backendNodeId }, sessionId);
+        const { result, exceptionDetails } = await cdp.send('Runtime.callFunctionOn', {
+          objectId: object.objectId, functionDeclaration, returnByValue: true,
+        }, sessionId);
+        if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+        return result.value;
+      };
+      return await run({ tree: simplify(root), call });
+    } finally {
+      await cdp.send('Target.detachFromTarget', { sessionId }).catch(() => {});
+    }
+  }
+
+  /** A real (isTrusted) click at a viewport point, through Chrome's input pipeline. */
+  async function clickAt(fragment, x, y) {
+    const { targetInfos } = await cdp.send('Target.getTargets');
+    const target = targetInfos.find((t) => t.type === 'page' && t.url.includes(fragment));
+    if (!target) throw new Error(`no page matching ${fragment}`);
+    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
+    try {
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, sessionId);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 }, sessionId);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }, sessionId);
+    } finally {
+      await cdp.send('Target.detachFromTarget', { sessionId }).catch(() => {});
+    }
+  }
+
   async function restartBridge() {
     await bridge.close();
     await sleep(300);
@@ -460,6 +522,8 @@ async function launch(cleanup) {
     screenshot,
     closePage,
     userInput,
+    overlays,
+    clickAt,
     restartBridge,
     stopBridge,
     stop,
