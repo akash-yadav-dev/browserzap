@@ -77,6 +77,9 @@ Scenario names in the second column are quoted exactly as they are named in the 
 | `site/duplicates.html` | Ten look-alike traps on one ~700-control page (cards, div-only cards, a 300-row table, identical form labels, shadow DOM, a modal over a background duplicate with `?modal=1`, same-name link/button, hidden duplicate, icon buttons). Every hit is logged to `window.__clicks` by `data-tid` | "Duplicate/ambiguous buttons produce no click" — the large-scale, real-world-markup variant; also the three-tool comparison (`npm run compare:duplicates`) | Page-only |
 | `site/scoped.html` | Reachable on both origins; `<h1>Scoped Page</h1>` and `<p id="origin">` echo the landing origin | "Cross-origin redirect re-check"; also the contended tab for "Two clients contending for one tab" | Page-only for the origin check; the contention test itself needs harness |
 | `site/unsupported.html` | Honest catalogue of hard cases, each in its own card with the expected honest outcome: (a) canvas-drawn "button" that is not a DOM control, (b) div-based combobox with no ARIA roles, (c) a `select` with **200** options (oversized snapshot), (d) a control behind `visibility:hidden`, (e) a `disabled` button, (f) a button inside an open shadow root built by inline script | "Malformed MCP arguments / oversized snapshots / cancellation and timeouts" (the oversized-snapshot and unsupported-control half) | Page-only for oversized snapshot + unsupported controls; the malformed-argument and cancellation halves need harness |
+| `site/account-picker.html` | A modal account picker whose result rows are `<tr>` elements with **only** a click handler and `cursor: pointer` — no role, no button, no tab stop. Three rows, two sharing the cell text `Review`; a destructive clickable `<div>` ("Delete selected account") and a clickable div behind the dialog. `#selection-log` and `#delete-log` record what a real click did | "Clickable non-semantic rows are targetable; ambiguity still refuses; consequential clickable text still needs approval" | Page-only (listed by `tests/e2e/clickable.e2e.mjs`) |
+| `site/two-fields.html` | A sign-in form with two `textbox` roles (Email, Password), so `wait_for_state { role: "textbox" }` matches two elements and must be reported as ambiguous at once rather than as a timeout | "An ambiguous wait fails closed immediately" | Page-only |
+| `site/longpoll.html` | Starts an XHR to `/__hang/longpooling/…` that the server never answers, like an antivirus web-protection long-poll. The page is otherwise complete and idle, so diagnosis must not report `server_slow` or name the request | "Injected long-poll connections are ignored for slow-page diagnosis" | Page-only |
 | `site/index.html`, both origins, `GET /__health` | Two origins answering on 8788 and 8789 with `{"ok":true,"port":<port>}` — a real smoke check that each origin is up and distinguishable | "Clean install and smoke test with two MCP clients" (server-side half) | Needs harness for the two-MCP-client half |
 
 ### Scenarios that no static page can cover
@@ -127,6 +130,13 @@ site supplies the *tab* and the *server*, nothing more.
 - **`unsupported.html`** — the 200 options are static markup (no script needed to count them). The
   `#long-list-log` reports the live option count. The canvas, ARIA-less combobox, `visibility:hidden` input,
   disabled button and shadow-root button each log *only* if they were genuinely interacted with.
+- **`account-picker.html`** — the modal is a visible `aria-modal="true"` dialog, so only its contents are
+  reachable. Rows are clickable only through their `<tr>` handler; the cells have no handlers. Assert
+  `#selection-log` after the click, and keep `#delete-log` at `Delete not pressed` until approval. The
+  "Outside clickable" div behind the dialog proves modal scoping (it must stay unclicked).
+- **`two-fields.html`** — both inputs have role `textbox`; that is the point. Use `label: "Email"` to name one.
+- **`longpoll.html`** — the XHR is deliberately never answered; it is not a failure of the page. A pass is
+  `pendingRequests: 0` and no `server_slow` in the diagnosis.
 
 ---
 

@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Account picker — BrowserZap fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+<style>
+  /* Clickable rows: no role, no button, no tab stop — only a click handler and
+     the pointer cursor a person reads as "this row opens". */
+  #results { border-collapse: collapse; width: 100%; margin: .6rem 0; }
+  #results th, #results td { text-align: left; padding: .4rem .5rem; border-bottom: 1px solid #dfe1e6; }
+  #results tr.result-row { cursor: pointer; }
+  #results tr.result-row:hover { background: #f2f6ff; }
+  #results tr.result-row[aria-selected="true"] { background: #e3edff; }
+  .picker-modal {
+    position: fixed; inset: 0; display: grid; place-items: center;
+    background: rgba(10, 14, 22, .45); padding: 1rem; z-index: 10;
+  }
+  .picker-card {
+    width: min(46rem, 92vw); max-height: 82vh; overflow: auto;
+    background: #fff; color: #1b1f27; border-radius: 10px; padding: 1rem 1.25rem;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, .35);
+  }
+  .picker-card input[type="search"] { width: 100%; margin: .3rem 0 .6rem; }
+  /* A div that acts like a button: click handler + pointer cursor, nothing else. */
+  .plain-button { display: inline-block; cursor: pointer; padding: .4rem .7rem; border: 1px solid #b6bcc7; border-radius: 6px; }
+  .plain-button.danger { color: #a01818; border-color: #d9a3a3; margin-top: .8rem; }
+  .outside { margin-top: 2rem; }
+</style>
+</head>
+<body>
+
+<p class="purpose">Clickable non-semantic controls fixture (defect D-30). The account rows in this dialog are
+<code>&lt;tr&gt;</code> elements with a JS click handler and <code>cursor: pointer</code> — no role, no
+<code>button</code>, no tab stop. A person can click them, so the agent must be able to target them. Clicking a row
+marks it <code>aria-selected="true"</code> and writes the account id into <code>#selection-log</code>. Two rows share the
+status text "Review", so naming that text must be reported as ambiguous and click nothing. The "Delete selected
+account" div is destructive and must need the user's approval. The page behind the modal has its own clickable div
+("Outside clickable"), which must not be reachable while the dialog is open.</p>
+
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+
+<h1>Account picker</h1>
+
+<div class="picker-modal">
+  <div class="picker-card" role="dialog" aria-modal="true" aria-labelledby="picker-title">
+    <h2 id="picker-title">Select an account</h2>
+    <label for="account-search">Search accounts</label>
+    <input id="account-search" type="search" autocomplete="off" placeholder="Account id or owner">
+    <table id="results">
+      <caption>Search results</caption>
+      <thead>
+        <tr><th scope="col">Account</th><th scope="col">Owner</th><th scope="col">Status</th></tr>
+      </thead>
+      <tbody>
+        <tr class="result-row" data-account="AP-10172"><td>AP-10172</td><td>Jordan Lee</td><td>Active</td></tr>
+        <tr class="result-row" data-account="AP-10188"><td>AP-10188</td><td>Priya Nair</td><td>Review</td></tr>
+        <tr class="result-row" data-account="AP-10204"><td>AP-10204</td><td>Sam Ortiz</td><td>Review</td></tr>
+      </tbody>
+    </table>
+    <p id="selection-log" class="status" role="status">Nothing selected</p>
+    <p id="delete-log" class="status" role="status">Delete not pressed</p>
+    <div class="plain-button danger" id="delete-selected">Delete selected account</div>
+  </div>
+</div>
+
+<div class="outside">
+  <h2>Behind the dialog</h2>
+  <p class="hint">These are visible in the page but not reachable while the modal is open (D-26).</p>
+  <button type="button" id="background-action">Background action</button>
+  <div class="plain-button" id="outside-row">Outside clickable</div>
+  <p id="outside-log" class="status">Outside log empty</p>
+</div>
+
+<script>
+  'use strict';
+  var rows = Array.prototype.slice.call(document.querySelectorAll('tr.result-row'));
+  var selectionLog = document.getElementById('selection-log');
+
+  rows.forEach(function (row) {
+    row.addEventListener('click', function () {
+      rows.forEach(function (other) { other.removeAttribute('aria-selected'); });
+      row.setAttribute('aria-selected', 'true');
+      selectionLog.textContent = 'Selected: ' + row.getAttribute('data-account');
+    });
+  });
+
+  document.getElementById('delete-selected').addEventListener('click', function () {
+    var selected = document.querySelector('tr.result-row[aria-selected="true"]');
+    document.getElementById('delete-log').textContent =
+      'Delete pressed for ' + (selected ? selected.getAttribute('data-account') : 'nothing');
+  });
+
+  document.getElementById('outside-row').addEventListener('click', function () {
+    document.getElementById('outside-log').textContent = 'Outside clickable clicked';
+  });
+</script>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — BrowserZap browser-automation fixture site.</p>
+</footer>
+
+</body>
+</html>

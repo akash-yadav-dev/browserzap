@@ -10,12 +10,18 @@
  * `tracked` is false and nothing is claimed.
  */
 
+import { isInjectedOrStreaming } from './request-filter';
+
 /** Request types that hold up what a page shows. Images, media and fonts never block a step. */
 const TRACKED_TYPES = new Set(['Document', 'XHR', 'Fetch', 'Script', 'Stylesheet']);
 /** A page that stays quiet this long, with nothing loading and nothing indicating work, is not going to change. */
 export const QUIET_MS = 3000;
 
-/** Forget a request after this long: a long-poll is not "the server being slow". */
+/**
+ * Forget a request after this long. A long-poll or stream is not tracked in the
+ * first place (request-filter.ts); this is the backstop for a server that simply
+ * never answers a normal request.
+ */
 const MAX_TRACKED_AGE_MS = 5 * 60_000;
 
 interface Pending {
@@ -94,7 +100,11 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
   const p = params as { requestId?: string; type?: string; request?: { url?: string }; frameId?: string };
   if (method === 'Network.requestWillBeSent') {
     if (!p.requestId || !TRACKED_TYPES.has(p.type ?? '')) return;
-    tab.pending.set(p.requestId, { url: shortUrl(p.request?.url ?? ''), type: p.type ?? '', startedAt: Date.now() });
+    const url = p.request?.url ?? '';
+    // Injected long-polls and streams are not the page waiting on its server:
+    // counting one made a loaded page look slow and blamed the antivirus host.
+    if (isInjectedOrStreaming(url, p.type ?? '')) return;
+    tab.pending.set(p.requestId, { url: shortUrl(url), type: p.type ?? '', startedAt: Date.now() });
     tab.lastActivity = Date.now();
   } else if (method === 'Network.loadingFinished' || method === 'Network.loadingFailed') {
     if (p.requestId && tab.pending.delete(p.requestId)) tab.lastActivity = Date.now();

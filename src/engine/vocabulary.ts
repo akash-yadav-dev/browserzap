@@ -16,6 +16,12 @@ export const MAX_HEADINGS = 40;
 export const MAX_CANDIDATES = 8;
 /** On ambiguity the agent must be able to pick: 41 identical cards need more than 8. */
 export const MAX_AMBIGUOUS_CANDIDATES = 50;
+/**
+ * Clickable non-semantic regions (pointer-cursor rows/cards) listed per
+ * snapshot. They also share `maxElements` with the controls, so a page that
+ * already fills the cap lists none; `limits.clickableTruncated` says so.
+ */
+export const MAX_CLICKABLE = 60;
 export const SNAPSHOT_BUDGET_BYTES = 96 * 1024;
 
 // ─── Vocabulary ──────────────────────────────────────────────────────────────

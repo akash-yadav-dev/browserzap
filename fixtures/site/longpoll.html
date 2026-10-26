@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Long-poll — BrowserZap fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<p class="purpose">Injected long-poll fixture (defect D-32). On load this page starts an XHR to
+<code>/__hang/longpooling/…</code>: the fixture server never answers it, exactly like the antivirus web-protection
+long-poll (<code>https://gc.kes.v2.scr.kaspersky-labs.com/&lt;guid&gt;/&lt;guid&gt;/longpooling</code>) that made a loaded page
+report <code>likelyCause: "server_slow"</code>. The page itself is complete and idle, so diagnosis must <strong>not</strong>
+count this connection as the page waiting on its server — <code>pendingRequests</code> stays 0 and nothing names
+<code>longpooling</code>.</p>
+
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+
+<h1>A page with a long-poll</h1>
+<p class="hint">The only control is the deliberately missing "No such button" the test asks for.</p>
+
+<button type="button" id="ready">Ready button</button>
+<p id="poll-log" class="status">Long-poll started</p>
+
+<script>
+  'use strict';
+  var xhr = new XMLHttpRequest();
+  xhr.open('GET', '/__hang/longpooling/' + Date.now(), true);
+  xhr.onreadystatechange = function () {
+    if (xhr.readyState === 2) document.getElementById('poll-log').textContent = 'Long-poll answered (unexpected)';
+  };
+  xhr.send();
+  document.getElementById('ready').addEventListener('click', function () {
+    document.getElementById('poll-log').textContent = 'Ready button clicked';
+  });
+</script>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — BrowserZap browser-automation fixture site.</p>
+</footer>
+
+</body>
+</html>

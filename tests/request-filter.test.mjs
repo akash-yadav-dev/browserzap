@@ -1,0 +1,54 @@
+/**
+ * Which network requests diagnosis ignores (src/actions/request-filter.ts).
+ *
+ * One injected long-poll from antivirus web protection was enough to report a
+ * fully loaded page as `server_slow` and name the antivirus host as the slow
+ * request (defect D-32). This list is the fix; the e2e case is
+ * tests/e2e/clickable.e2e.mjs.
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { isInjectedOrStreaming } from '../src/actions/request-filter.ts';
+
+test('the Kaspersky long-poll that started this is ignored, subdomains included', () => {
+  const url = 'https://gc.kes.v2.scr.kaspersky-labs.com/5D4A-1B2C/9E8F-7A6B/longpooling';
+  assert.equal(isInjectedOrStreaming(url, 'XHR'), true);
+  assert.equal(isInjectedOrStreaming('https://kaspersky-labs.com/beacon', 'XHR'), true);
+  assert.equal(isInjectedOrStreaming('https://kaspersky.com/x', 'Fetch'), true);
+});
+
+test('other security-suite injectors are ignored', () => {
+  for (const host of ['avast.com', 'avg.com', 'bitdefender.net', 'eset.com', 'mcafee.com', 'norton.com', 'symantec.com']) {
+    assert.equal(isInjectedOrStreaming(`https://inject.${host}/beacon`, 'XHR'), true, host);
+  }
+});
+
+test('extension URLs are ignored', () => {
+  assert.equal(isInjectedOrStreaming('chrome-extension://abcdefghijklmnop/collect', 'XHR'), true);
+  assert.equal(isInjectedOrStreaming('moz-extension://abc/collect', 'XHR'), true);
+});
+
+test('long-poll and streaming paths are ignored whatever the host', () => {
+  for (const path of ['/longpoll', '/api/longpooling', '/eventsource', '/socket', '/api/v1/sockets']) {
+    assert.equal(isInjectedOrStreaming(`https://shop.example${path}`, 'XHR'), true, path);
+  }
+  assert.equal(isInjectedOrStreaming('https://shop.example/longpooling', 'Fetch'), true);
+});
+
+test('EventSource and WebSocket resource types are ignored', () => {
+  assert.equal(isInjectedOrStreaming('https://shop.example/updates', 'EventSource'), true);
+  assert.equal(isInjectedOrStreaming('wss://shop.example/live', 'WebSocket'), true);
+});
+
+test('ordinary page requests are not ignored', () => {
+  for (const url of [
+    'https://shop.example/api/orders',
+    'https://shop.example/products?page=2',
+    'https://shop.example/docs/long-polling',
+    'https://shop.example/assets/app.js',
+  ]) {
+    assert.equal(isInjectedOrStreaming(url, 'XHR'), false, url);
+  }
+  assert.equal(isInjectedOrStreaming('not a url', 'XHR'), false);
+});
