@@ -90,6 +90,12 @@ failed step, target, error, likely cause and how to rerun it (`npm run runs`). W
 | D-21 | When the agent's tab closed, or another tab of its group became active (user click, or Chrome's auto-activation after a close), the session moved to that tab without telling the agent | A name-based click could land on a **page the agent never chose** | The next page action fails once with `NO_ACTIVE_TAB` and does nothing; navigate, new tab and switch tab remain allowed (`tabNotice`) |
 | D-22 | The argument validator looked parameter names up through the prototype chain | `__proto__`, `constructor`, `toString`… passed `additionalProperties: false` and were forwarded to the extension (no pollution, but a contract hole) | Own-property lookup (`Object.hasOwn`) in `tools.js`; regression assertions in `contract.test.mjs` |
 
+### Fix: extension stuck offline after a reconnect (2026-10-26)
+
+| # | Defect | Fix |
+|---|---|---|
+| D-29 | After a reconnect (pasting a token, changing the port), Chrome could hold the new WebSocket in CONNECTING while the previous one to the same address was still closing. Every 2 s poll saw "mid-handshake" and returned, so the extension stayed offline with no error. Seen as an intermittent E2E failure (5 side-panel tests, about 1 run in 5) | `websocket-bridge.ts`: a socket still CONNECTING after 5 s is dropped and the next poll opens a fresh one. The E2E harness also waits for the pasted token's reconnect before reading "connected", from the background state rather than the status dot. Side-panel suite 12/12 clean runs after the fix |
+
 ### Fix: stale bridge after an update (2026-10-22)
 
 | # | Defect | Fix |
