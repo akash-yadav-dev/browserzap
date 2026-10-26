@@ -156,7 +156,7 @@ for (const file of codeFiles) {
 
 // INV-6: manifest keeps its declared permission set (drift must be deliberate).
 const manifest = JSON.parse(read(path.join(root, 'src', 'manifest.json')));
-const expectedPermissions = ['debugger', 'scripting', 'tabs', 'tabGroups', 'sidePanel', 'storage', 'notifications', 'alarms'];
+const expectedPermissions = ['debugger', 'scripting', 'tabs', 'tabGroups', 'sidePanel', 'storage', 'notifications', 'alarms', 'nativeMessaging'];
 const actual = [...manifest.permissions].sort();
 if (JSON.stringify(actual) !== JSON.stringify([...expectedPermissions].sort())) {
   problems.push(
