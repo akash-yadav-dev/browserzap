@@ -202,8 +202,9 @@ what used to be the "steps run back to back" limit. A step that still needs a lo
 A step record can also carry `retries`, `likelyCause` (why it was slow or failed, see TOOL_CONTRACT.md §4a) and
 `recovered: { from, attempt, cause }` (that result came from a step-group recovery, §4.7); the failed attempt it
 recovered from carries `recoveredBy: { from, attempt }`. A completed run whose steps were much slower than usual adds
-`slowSteps`; one that recovered adds `recoveries: [{ at, from, attempt, cause }]` and stops say
-`retrySkipped: { from, reason }` when a range was refused because it contains a consequential step.
+`slowSteps`; one that recovered adds `recoveries: [{ at, from, attempt, cause }]`, and a stop carries
+`retrySkipped: { from, reason }` at the top level of the result when a range was refused because it contains a
+consequential step.
 
 Bulk runs (Pro) return `evidence.runs[]`, `completedRuns` and `nextParamSetIndex`.
 
