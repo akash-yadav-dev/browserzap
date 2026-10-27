@@ -162,7 +162,22 @@ well under 6 KB; the set whose account did not exist was reported at step 4 with
 screenshot on disk; after the account was created, `rerunFailed` completed it. The optional "Accept cookies" step was
 skipped in all 20 sets without failing one (`tests/e2e/unattended.e2e.mjs`). The side panel ran a pasted 3-row list,
 showed the failed row with its step and screenshot, and **Re-run failed** finished it (`panel.e2e.mjs`). Unit:
-`background-runs.test.mjs` (6), `param-sets.test.mjs` (6), 5 runner cases. **Not yet run on the owner's real site.**
+`background-runs.test.mjs` (6), `param-sets.test.mjs` (6), 5 runner cases.
+
+**Live, owner's Chrome, dev.gonimo.app (2026-10-27), `browserzap run gonimo-switch-account --params` (5 accounts, no
+agent):**
+
+| Run | Workflow | Result | Notes |
+|---|---|---|---|
+| 1 | v2 as recorded | 2/5 completed, 3 need attention (~3 min) | Never stuck: every failed row was reported with step and screenshot and the next row ran. Cause seen on the screenshots: the row click landed while the search results were still redrawing, so **Change Account** switched nothing. Recovery went back to steps 8 and 7 inside the closed modal and the row was reported at step 7 |
+| 2 | v3: `waitBeforeMs: 2000` on the row click | 4/5 completed (~2.7 min) | Row 1 stopped at step 4: the modal opened, but "Records per page" did not appear within the wait (site-side, first load) |
+| 3 | v3, row 1 alone | 1/1 completed | |
+
+Found and fixed in the same pass: a failed step's message in the run report repeated the parameter value
+(`No element matches text="AA-…"`). Step messages and summaries now keep the `{{placeholder}}`.
+
+Still open from this run: when a recovery's anchor is inside a dialog that has since closed, the default recovery
+should go back to the step that opened it, and the report should name the step that first failed.
 
 ### Fix: extension stuck offline after a reconnect (2026-10-26)
 
