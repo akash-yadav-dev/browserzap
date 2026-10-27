@@ -33,6 +33,7 @@ import { click, fillApply, fillPrepare, selectOption } from './interact';
 import { keyContext, pressKey, scroll } from './keys';
 import { fail } from './match';
 import { recordStart, recordStop } from './recorder';
+import { siteError } from './site-error';
 import { resolve, snapshot } from './snapshot';
 import { resetMemos } from './state';
 
@@ -41,7 +42,7 @@ declare global {
   var __browserzapEngine: { version: number; run: (op: string, args: Record<string, unknown>) => unknown } | undefined;
 }
 
-const ENGINE_VERSION = 11;
+const ENGINE_VERSION = 12;
 
 const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   loadInfo,
@@ -49,6 +50,7 @@ const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   recordStart,
   recordStop,
   snapshot,
+  siteError,
   resolve,
   click,
   cursor,

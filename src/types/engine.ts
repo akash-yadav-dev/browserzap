@@ -22,6 +22,7 @@ export type ErrorCode =
   | 'USER_CONFIRMATION_REQUIRED'
   | 'POSTCONDITION_NOT_MET'
   | 'NAVIGATION_FAILED'
+  | 'SITE_ERROR'
   | 'TIMEOUT'
   | 'CANCELLED'
   | 'TAB_BUSY'
@@ -64,6 +65,15 @@ export interface Candidate {
 export interface ChallengeInfo {
   kind: 'captcha' | 'mfa';
   evidence: string;
+}
+
+/**
+ * The site's own error page (`snapshot.siteError`): the status it states, when
+ * it states one, and the heading or known phrase that matched.
+ */
+export interface SiteError {
+  status: number | null;
+  text: string;
 }
 
 export interface SnapshotElement {

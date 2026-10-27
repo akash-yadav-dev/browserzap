@@ -34,6 +34,9 @@ interface TabNetwork {
   pending: Map<string, Pending>;
   /** When the last tracked request started or ended. */
   lastActivity: number;
+  /** The last 5xx an XHR/fetch of this page got, and when: a signal a site error page is often behind one. */
+  lastErrorStatus: number | null;
+  lastErrorAt: number;
 }
 
 const tabs = new Map<number, TabNetwork>();
@@ -45,6 +48,8 @@ export interface NetworkState {
   /** ms since a tracked request last started or finished. */
   quietMs: number;
   slowest?: { url: string; type: string; ageMs: number };
+  /** The page's last XHR/fetch that answered 5xx (origin + path only), with its age. */
+  lastServerError?: { status: number; ageMs: number };
 }
 
 /** origin + path only: query strings and fragments often carry tokens or personal data. */
@@ -59,7 +64,7 @@ function shortUrl(raw: string): string {
 
 /** Start tracking a tab whose debugger was just attached. */
 export function trackTab(tabId: number): void {
-  if (!tabs.has(tabId)) tabs.set(tabId, { pending: new Map(), lastActivity: Date.now() });
+  if (!tabs.has(tabId)) tabs.set(tabId, { pending: new Map(), lastActivity: Date.now(), lastErrorStatus: null, lastErrorAt: 0 });
 }
 
 export function untrackTab(tabId: number): void {
@@ -79,7 +84,9 @@ export function networkState(tabId: number): NetworkState {
     }
     if (!slowest || ageMs > slowest.ageMs) slowest = { url: p.url, type: p.type, ageMs };
   }
-  return { tracked: true, pending: tab.pending.size, quietMs: now - tab.lastActivity, slowest };
+  const out: NetworkState = { tracked: true, pending: tab.pending.size, quietMs: now - tab.lastActivity, slowest };
+  if (tab.lastErrorStatus !== null) out.lastServerError = { status: tab.lastErrorStatus, ageMs: now - tab.lastErrorAt };
+  return out;
 }
 
 // A new page in the tab: requests of the page before it are no longer waited on.
@@ -92,13 +99,31 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
     if (!(p.type === 'Document' && now - p.startedAt < 2000)) tab.pending.delete(id);
   }
   tab.lastActivity = now;
+  // A new document: a 5xx from the page before it says nothing about this one.
+  tab.lastErrorStatus = null;
+  tab.lastErrorAt = 0;
 });
 
 chrome.debugger.onEvent.addListener((source, method, params) => {
   const tab = source.tabId === undefined ? undefined : tabs.get(source.tabId);
   if (!tab || !params) return;
-  const p = params as { requestId?: string; type?: string; request?: { url?: string }; frameId?: string };
-  if (method === 'Network.requestWillBeSent') {
+  const p = params as {
+    requestId?: string; type?: string; frameId?: string;
+    request?: { url?: string };
+    response?: { url?: string; status?: number };
+  };
+  if (method === 'Network.responseReceived') {
+    // A 5xx in answer to the page's own XHR/fetch is one signal that the site
+    // is failing (docs/design/SITE_SETTLE_AND_ERROR_RECOVERY.md §3a).
+    const status = Number(p.response?.status) || 0;
+    if ((p.type === 'XHR' || p.type === 'Fetch') && status >= 500 && status < 600) {
+      const url = p.response?.url ?? p.request?.url ?? '';
+      if (!isInjectedOrStreaming(url, p.type ?? '')) {
+        tab.lastErrorStatus = status;
+        tab.lastErrorAt = Date.now();
+      }
+    }
+  } else if (method === 'Network.requestWillBeSent') {
     if (!p.requestId || !TRACKED_TYPES.has(p.type ?? '')) return;
     const url = p.request?.url ?? '';
     // Injected long-polls and streams are not the page waiting on its server:

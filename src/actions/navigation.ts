@@ -10,6 +10,7 @@ import { ActionFailure, completed, failed } from './results';
 import { poll, withTimeout } from './polling';
 import { engine } from './engine-client';
 import { cdp, ensureDebuggerAttached } from './input';
+import { describeSiteError, siteErrorOn } from './site';
 
 /** A page counts as fully loaded once it has stayed "complete" this long (catches script redirects). */
 const SETTLE_WINDOW_MS = 60;
@@ -140,6 +141,16 @@ export async function doNavigate(id: string, ctx: ActionContext, params: Params)
       nextAction: retryable
         ? 'The server is busy or briefly unavailable. Wait a little and navigate again.'
         : 'The page is missing or not allowed. Check the URL; do not act on this error page.',
+    }, state);
+  }
+  // A 200 that is the app's own error page is not a place to work: the run
+  // must stop here, not act on it (D-34).
+  const site = await siteErrorOn(ctx.tabId);
+  if (site) {
+    return failed(id, 'SITE_ERROR', `Navigated to ${finalOrigin}, but ${describeSiteError(site)}.`, {
+      evidence: { ...evidence, siteError: site },
+      nextAction: 'The site is showing its own error page rather than the page that was asked for. Wait a moment and ' +
+        'navigate again; a saved workflow retries from the last page-opening step on its own.',
     }, state);
   }
   const summary = evidence.crossOrigin
