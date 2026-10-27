@@ -140,6 +140,9 @@ sensitive fields, ambiguity and origin checks all apply):
 | `pace.waitBeforeMs` | the workflow | The default for every step without its own `waitBeforeMs` |
 | `retry` | a step | `{ from, attempts (1–3), backoffMs: [ms…], before: [cleanup steps] }`: on a recoverable failure, repeat steps `from`…this step, running the cleanup steps first |
 
+The settle itself is not a setting: it is a condition with fixed bounds (500 ms quiet, 5 s at most), so
+`pace` accepts only `waitBeforeMs` — a `settleMs` would be a hidden sleep again.
+
 When nothing is configured, recovery uses the defaults: at most **2** group retries per run, after
 **2 s** and then **5 s**; the anchor for a `SITE_ERROR` is the last `browser_navigate` (or the failing
 navigation itself), and for a missing/timed-out target the last earlier click that changed the page.
