@@ -464,6 +464,18 @@ function renderParamForm(detail: WorkflowDetail): string {
     return `<label class="flex flex-col gap-0.5 meta">${escapeHtml(spec.description || key)}
       <input type="text" data-param="${k}" value="${escapeHtml(spec.default ?? '')}" autocomplete="off" spellcheck="false"></label>`;
   }).join('');
+  const names = Object.entries(detail.params ?? {}).filter(([, spec]) => !isSensitiveParam(spec)).map(([key]) => key);
+  // Pro: one run per row, unattended. The bridge parses the list and refuses it on the free plan.
+  const many = names.length ? `
+      <details class="wf-many">
+        <summary class="meta cursor-pointer">Run for many (Pro)</summary>
+        <div class="mt-1.5 flex flex-col gap-1.5">
+          <label class="flex flex-col gap-0.5 meta">One row per run. First row: ${escapeHtml(names.join(','))}${names.length === 1 ? ' (or just one value per line)' : ''}
+            <textarea class="wf-many-text h-24 font-mono" spellcheck="false" placeholder="${escapeHtml(names.join(','))}"></textarea></label>
+          <span class="meta">Runs one after the other. A row that fails is reported and the next one runs.</span>
+          <div class="flex flex-wrap gap-1.5"><button class="btn btn-primary wf-start-many" data-name="${name}">Run all</button></div>
+        </div>
+      </details>` : '';
   return `
     <div class="wf-form flex flex-col gap-1.5" data-name="${name}">
       ${fields || '<span class="meta">No values needed.</span>'}
@@ -471,6 +483,7 @@ function renderParamForm(detail: WorkflowDetail): string {
         <button class="btn btn-primary wf-start" data-name="${name}">Start</button>
         <button class="btn btn-ghost wf-close">Close</button>
       </div>
+      ${many}
     </div>`;
 }
 
@@ -519,17 +532,28 @@ function renderRun(run: ExtensionState['workflowRun']): void {
   }
   const active = run.status === 'running' || run.status === 'awaiting_approval';
   const pill = run.status === 'completed' ? 'ok' : active || run.status === 'needs_user' ? 'wait' : 'bad';
-  const steps = run.steps.map((s) => `<li>${s.ok ? '✓' : '✗'} ${escapeHtml(s.tool)}${s.ok ? '' : ` — ${escapeHtml(s.summary)}`}</li>`).join('');
+  const steps = run.batch && !active ? '' : run.steps.map((s) => `<li>${s.ok ? '✓' : '✗'} ${escapeHtml(s.tool)}${s.ok ? '' : ` — ${escapeHtml(s.summary)}`}</li>`).join('');
+  const batch = run.batch;
+  const batchHtml = batch ? `
+      <span class="meta">${active ? `Set ${batch.index + 1} of ${batch.total} · ` : ''}${batch.done} done${batch.failed ? ` · ${batch.failed} need attention` : ''}</span>
+      ${batch.attention.length ? `<ul class="m-0 flex list-none flex-col gap-1 p-0 text-[12px]">${batch.attention.map((a) => `
+        <li class="rounded-md border border-danger/30 bg-danger/5 px-2 py-1">
+          <span class="font-semibold">${escapeHtml(a.label)}</span>: ${a.step ? `step ${a.step} (${escapeHtml(a.tool ?? '')}${a.target ? ` ${escapeHtml(a.target)}` : ''})` : 'did not start'} — ${escapeHtml((a.code ?? 'failed').toLowerCase().replace(/_/g, ' '))}${a.cause ? `, ${escapeHtml(a.cause.replace(/_/g, ' '))}` : ''}
+          ${a.screenshot ? `<span class="block break-all meta" title="Saved on this computer">Screenshot: ${escapeHtml(a.screenshot)}</span>` : ''}
+        </li>`).join('')}</ul>` : ''}
+      ${batch.report ? `<span class="meta break-all">Report: ${escapeHtml(batch.report)}</span>` : ''}` : '';
   wfRun.innerHTML = `
     <div class="card border-accent/40 bg-accent/10">
       <div class="flex items-center justify-between gap-2"><span class="break-words font-semibold">${escapeHtml(run.workflow)}</span><span class="pill pill-${pill}">${escapeHtml(run.status.replace(/_/g, ' '))}</span></div>
-      <span class="meta">Step ${Math.min(run.stepIndex + 1, run.totalSteps)} of ${run.totalSteps}</span>
+      ${batch && !active ? '' : `<span class="meta">Step ${Math.min(run.stepIndex + 1, run.totalSteps)} of ${run.totalSteps}</span>`}
+      ${batchHtml}
       <span class="meta">${escapeHtml(run.summary)}</span>
       ${run.status === 'awaiting_approval' ? '<span class="text-[12px] font-semibold">Approve or deny the step below, under "BrowserZap workflows".</span>' : ''}
       ${run.nextAction ? `<span class="text-[12px] font-semibold">${escapeHtml(run.nextAction)}</span>` : ''}
       ${steps ? `<ol class="m-0 flex list-decimal flex-col gap-0.5 pl-4 text-[12px]">${steps}</ol>` : ''}
       <div class="flex flex-wrap gap-1.5">
         ${active ? '<button class="btn btn-danger wf-cancel">Cancel run</button>' : ''}
+        ${batch?.canRerun && !active ? '<button class="btn btn-primary wf-rerun-failed">Re-run failed</button>' : ''}
         ${run.canContinueFrom !== null && !active ? `<button class="btn btn-primary wf-continue" data-name="${escapeHtml(run.workflow)}" data-start="${run.canContinueFrom}">Continue</button>` : ''}
         ${!active ? '<button class="btn btn-ghost wf-dismiss">Dismiss</button>' : ''}
       </div>
@@ -608,6 +632,21 @@ wfPanel.addEventListener('click', async (event) => {
     wfRunDismissed = '';
     wfOpenForm = null;
     return renderWorkflowList();
+  }
+  if (button.classList.contains('wf-start-many')) {
+    const text = (button.closest('.wf-form')!.querySelector('.wf-many-text') as HTMLTextAreaElement).value;
+    const reply = await panelRequest('run_batch', { name: button.dataset.name, text });
+    if (!reply?.ok) return wfSay(reply?.error?.message ?? 'Could not start the runs.', true);
+    wfSay('');
+    wfRunDismissed = '';
+    wfOpenForm = null;
+    return renderWorkflowList();
+  }
+  if (button.classList.contains('wf-rerun-failed')) {
+    const reply = await panelRequest('rerun_failed');
+    wfSay(reply?.ok ? '' : reply?.error?.message ?? 'Could not run the failed sets again.', !reply?.ok);
+    if (reply?.ok) wfRunDismissed = '';
+    return;
   }
   if (button.classList.contains('wf-continue')) {
     const reply = await panelRequest('continue', { name: button.dataset.name, params: wfRunParams, startAt: Number(button.dataset.start) });

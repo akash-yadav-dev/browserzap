@@ -16,6 +16,12 @@
  * Parameter values arrive with the run request, are used for that run only and
  * are never written to disk or sent back. Progress events carry step tools,
  * codes and summaries, never values.
+ *
+ * Pro: "Run for many" takes a pasted CSV or list and runs one set after the
+ * other, unattended (a failed set is reported and the next one runs); the
+ * sets that did not complete can be run again while the bridge is up (their
+ * values stay in memory only). A step that finally fails leaves a local
+ * screenshot, taken through the same screenshot action as an agent's.
  */
 
 'use strict';
@@ -31,6 +37,8 @@ const { executeStep, createActionClient } = require('./executor');
 const { CALL_DEADLINE_MS } = require('./limits');
 const { createWorkflowService, checkStep, stepLogEntry } = require('./workflow-service');
 const { createSessionLog, describeResult } = require('./session-log');
+const { parseParamSets } = require('./param-sets');
+const screenshots = require('./screenshots');
 
 const PANEL_SESSION = 'panel';
 const PANEL_SESSION_NAME = 'BrowserZap workflows';
@@ -69,6 +77,8 @@ function createPanelRunner({ deliver, toExtension, log = () => {} }) {
   const service = createWorkflowService({ log });
   const sessionLog = createSessionLog({ session: PANEL_SESSION, client: () => 'side panel' });
   let current = null;
+  /** The last batch's sets, for "Re-run failed". In memory only, never written. */
+  let lastBatch = null;
   /** The Chrome profile whose side panel started the current run: its steps act there (multi-profile). */
   let runProfile = null;
 
@@ -77,7 +87,10 @@ function createPanelRunner({ deliver, toExtension, log = () => {} }) {
     readyState: OPEN,
     send(data) {
       try {
-        actions.deliver(JSON.parse(String(data)));
+        const msg = JSON.parse(String(data));
+        // Stop on the page (or "take control") stops the whole run, batch included.
+        if (msg.type === 'event' && msg.event === 'user_handoff' && current?.controller) current.controller.abort();
+        actions.deliver(msg);
       } catch { /* not a result for us */ }
     },
   };
@@ -100,12 +113,23 @@ function createPanelRunner({ deliver, toExtension, log = () => {} }) {
     return rest;
   }
 
+  /** A screenshot of the page a step finally failed on, kept locally; null when there is none. */
+  async function capture() {
+    const env = await executeStep(startAction, 'screenshot_capture', {}, {});
+    if (!env.ok || typeof env.screenshot !== 'string') return null;
+    try {
+      return screenshots.save(env.screenshot, env.format || 'jpeg');
+    } catch {
+      return null;
+    }
+  }
+
   function update(patch) {
     Object.assign(current, patch, { updatedAt: new Date().toISOString() });
     toExtension({ type: 'panel_event', event: 'run_update', data: publicRun(current) }, current.profile);
   }
 
-  async function runWorkflow(wf, params, startAt, profile) {
+  async function runWorkflow(wf, params, startAt, profile, batch = null) {
     const controller = new AbortController();
     runProfile = profile;
     current = {
@@ -124,6 +148,7 @@ function createPanelRunner({ deliver, toExtension, log = () => {} }) {
       canContinueFrom: null,
       startedAt: new Date().toISOString(),
       controller,
+      ...(batch ? { batch: { total: batch.paramSets.length, index: 0, done: 0, failed: 0, attention: [], report: null } } : {}),
     };
     update({});
     let inFlight = null;
@@ -161,16 +186,83 @@ function createPanelRunner({ deliver, toExtension, log = () => {} }) {
       return env;
     };
 
-    const startedAt = current.startedAt;
-    let result;
-    const history = workflows.runHistory(wf);
-    try {
-      result = await workflows.run(wf, { params, startAt, execute, signal: controller.signal, history });
-      history.save();
-    } catch (err) {
-      result = { ok: false, state: 'failed', summary: err.message, error: { code: err.code || 'INTERNAL', message: err.message }, evidence: { stoppedAt: startAt } };
+    const runOnce = async (setParams, setStartAt) => {
+      const setStarted = new Date().toISOString();
+      const history = workflows.runHistory(wf);
+      let out;
+      try {
+        out = await workflows.run(wf, { params: setParams, startAt: setStartAt, execute, signal: controller.signal, history, capture });
+        history.save();
+      } catch (err) {
+        out = { ok: false, state: 'failed', summary: err.message, error: { code: err.code || 'INTERNAL', message: err.message }, evidence: { stoppedAt: setStartAt } };
+      }
+      service.recordRun({ wf, result: out, params: setParams, startedAt: setStarted });
+      return out;
+    };
+
+    if (batch) {
+      const result = await service.pro.runBulk({
+        wf,
+        paramSets: batch.paramSets,
+        labels: batch.labels,
+        onError: 'continue',
+        signal: controller.signal,
+        onSet: ({ index }) => {
+          current.batch.index = index;
+          current.steps = [];
+          current.stepIndex = 0;
+          update({ summary: `Set ${index + 1} of ${batch.paramSets.length}` });
+        },
+        onSetDone: ({ ok }) => {
+          if (ok) current.batch.done += 1;
+          else current.batch.failed += 1;
+        },
+        runOnce: (setParams) => runOnce(setParams, 0),
+      });
+      const runs = result.evidence?.runs ?? [];
+      lastBatch = {
+        workflow: wf.name,
+        paramSets: batch.paramSets,
+        labels: batch.labels,
+        unfinished: batch.paramSets.map((_, i) => i).filter((i) => !runs.some((r) => r.index === i && r.ok)),
+      };
+      // What the person needs to find each problem: step, cause, screenshot. Never values.
+      const attention = runs.filter((r) => !r.ok).map((r) => ({
+        label: r.label ?? `#${r.index + 1}`,
+        code: r.code,
+        step: r.failedStep?.number ?? null,
+        tool: r.failedStep?.tool ?? null,
+        target: r.failedStep?.target ?? null,
+        cause: r.failedStep?.likelyCause ?? null,
+        screenshot: r.failedStep?.screenshot ?? null,
+      }));
+      update({
+        status: result.ok ? 'completed' : controller.signal.aborted ? 'cancelled' : 'failed',
+        summary: result.summary,
+        code: result.error?.code ?? null,
+        nextAction: lastBatch.unfinished.length ? `${lastBatch.unfinished.length} set(s) did not complete. "Re-run failed" runs just those, from the start.` : null,
+        canContinueFrom: null,
+        batch: { ...current.batch, attention, report: result.evidence?.report ?? null, canRerun: lastBatch.unfinished.length > 0 },
+        finishedAt: new Date().toISOString(),
+      });
+      const lastRuns = readLastRuns();
+      lastRuns[wf.name] = {
+        at: new Date().toISOString(),
+        ok: result.ok,
+        code: result.error?.code ?? null,
+        stoppedAt: null,
+        completedSteps: 0,
+        totalSteps: wf.steps.length,
+        summary: result.summary,
+      };
+      writeLastRuns(lastRuns);
+      log('panel_batch_finished',{ workflow: wf.name, done: result.evidence?.completedRuns ?? 0, sets: batch.paramSets.length });
+      sessionLog.write({ kind: 'workflow_run', workflow: wf.name, version: wf.version, params: Object.keys(wf.params), batch: batch.paramSets.length, ...describeResult(result) });
+      notifyFinished(wf.name, result);
+      return;
     }
-    service.recordRun({ wf, result, params, startedAt });
+
+    const result = await runOnce(params, startAt);
 
     const stoppedAt = result.evidence?.stoppedAt ?? null;
     const code = result.error?.code ?? null;
@@ -198,6 +290,28 @@ function createPanelRunner({ deliver, toExtension, log = () => {} }) {
     });
     log('panel_run_finished', { workflow: wf.name, ok: result.ok, code });
     sessionLog.write({ kind: 'workflow_run', workflow: wf.name, version: wf.version, params: Object.keys(params), ...describeResult(result) });
+  }
+
+  /** "5 of 5 done" / "3 of 5 done, 2 need attention": counts only. */
+  function notifyFinished(name, result) {
+    const ev = result?.evidence ?? {};
+    const attention = (ev.paramSets ?? 0) - (ev.completedRuns ?? 0);
+    const message = `${ev.completedRuns ?? 0} of ${ev.paramSets ?? 0} done${attention ? `, ${attention} need attention` : ''}.`;
+    startAction('notify', { title: `BrowserZap: "${name}" finished`, message }, 5_000).promise.catch(() => {});
+  }
+
+  function busy(profile) {
+    if (current && ['running', 'awaiting_approval'].includes(current.status)) {
+      const elsewhere = current.profile !== profile ? ' in another Chrome profile' : '';
+      return { ok: false, error: { code: 'TAB_BUSY', message: `"${current.workflow}" is still running${elsewhere}. Wait or cancel it first.` } };
+    }
+    return null;
+  }
+
+  /** Pro gate for batches, answered as a panel error. */
+  function batchGate() {
+    const gate = service.proGate(`${PANEL_SESSION}-batch`, 'workflow.bulk');
+    return gate ? { ok: false, error: gate.error, data: { summary: gate.summary } } : null;
   }
 
   /** Handle one side-panel request. Never throws. */
@@ -257,12 +371,37 @@ function createPanelRunner({ deliver, toExtension, log = () => {} }) {
           return { ok: true, data: { plan: currentPlan() } };
         case 'get':
           return { ok: true, data: { workflow: workflows.load(String(args.name)) } };
+        case 'run_batch': {
+          const blocked = busy(profile) ?? batchGate();
+          if (blocked) return blocked;
+          const wf = workflows.load(String(args.name));
+          const { paramSets, labels } = parseParamSets(args.text, wf);
+          paramSets.forEach((set, i) => {
+            try {
+              workflows.resolveParams(wf, set);
+            } catch (err) {
+              throw Object.assign(new Error(`Row ${i + 1}: ${err.message}`), { code: err.code });
+            }
+          });
+          runWorkflow(wf, {}, 0, profile, { paramSets, labels }).catch((err) => log('panel_run_error', { message: err.message }));
+          return { ok: true, data: { runId: current.runId, sets: paramSets.length } };
+        }
+        case 'rerun_failed': {
+          const blocked = busy(profile) ?? batchGate();
+          if (blocked) return blocked;
+          if (!lastBatch || lastBatch.unfinished.length === 0) {
+            return { ok: false, error: { code: 'INVALID_ARGUMENT', message: 'There are no failed sets to run again (they are kept until the bridge restarts).' } };
+          }
+          const wf = workflows.load(lastBatch.workflow);
+          const paramSets = lastBatch.unfinished.map((i) => lastBatch.paramSets[i]);
+          const labels = lastBatch.unfinished.map((i) => lastBatch.labels[i] ?? `#${i + 1}`);
+          runWorkflow(wf, {}, 0, profile, { paramSets, labels }).catch((err) => log('panel_run_error', { message: err.message }));
+          return { ok: true, data: { runId: current.runId, sets: paramSets.length } };
+        }
         case 'run':
         case 'continue': {
-          if (current && ['running', 'awaiting_approval'].includes(current.status)) {
-            const elsewhere = current.profile !== profile ? ' in another Chrome profile' : '';
-            return { ok: false, error: { code: 'TAB_BUSY', message: `"${current.workflow}" is still running${elsewhere}. Wait or cancel it first.` } };
-          }
+          const blocked = busy(profile);
+          if (blocked) return blocked;
           const wf = workflows.load(String(args.name));
           const params = args.params && typeof args.params === 'object' ? args.params : {};
           workflows.resolveParams(wf, params); // refuse bad input before anything runs
