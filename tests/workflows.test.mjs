@@ -627,6 +627,19 @@ test('a step that finally fails leaves a screenshot path and the site error stat
   assert.equal(r.evidence.steps.at(-1).screenshot, undefined);
 });
 
+test('a step record keeps the placeholder, not the value the page repeated in its error', async () => {
+  const wf = optional([
+    { tool: 'browser_navigate', args: { url: `${ORIGIN}/a.html` } },
+    { tool: 'element_click', args: { target: { text: '{{account}}' } } },
+  ]);
+  const { execute } = scripted([ok(), fail('TARGET_NOT_FOUND', { summary: 'No element matches text="AA-10003". (waited 4959 ms)' })]);
+  const result = await wfs.run(wf, { execute, params: { account: 'AA-10003' }, groupRetryDelaysMs: [] });
+  assert.equal(result.ok, false);
+  const failed = result.evidence.steps.at(-1);
+  assert.equal(failed.error.message, 'No element matches text="{{account}}". (waited 4959 ms)');
+  assert.equal(JSON.stringify(result.evidence.steps).includes('AA-10003'), false);
+});
+
 test('a dropped bridge connection is retried for safe steps only, never for a click', async () => {
   const wf = optional([
     { tool: 'browser_navigate', args: { url: `${ORIGIN}/a.html` } },

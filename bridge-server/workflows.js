@@ -559,6 +559,12 @@ async function run(wf, {
   capture = null,
 }) {
   const values = resolveParams(wf, params);
+  // The page's error message repeats the substituted target ("No element
+  // matches text=\"AA-10003\""); a step record keeps the placeholder instead.
+  const masks = Object.entries(values)
+    .filter(([, v]) => typeof v === 'string' && v !== '')
+    .sort(([, a], [, b]) => b.length - a.length);
+  const mask = (text) => masks.reduce((out, [key, v]) => out.split(v).join(`{{${key}}}`), text);
   if (!Number.isInteger(startAt) || startAt < 0 || startAt >= wf.steps.length) {
     throw new WorkflowError('INVALID_ARGUMENT', `startAt must be between 0 and ${wf.steps.length - 1}.`);
   }
@@ -640,7 +646,7 @@ async function run(wf, {
       ok: env.ok,
       state: env.state,
       code: env.error?.code ?? null,
-      summary: env.summary,
+      summary: typeof env.summary === 'string' ? mask(env.summary) : env.summary,
       ms: now() - stepStarted,
     };
     const target = describeTarget(step.tool, step.args);
@@ -666,7 +672,7 @@ async function run(wf, {
 
     if (!env.ok) {
       const code = env.error?.code ?? 'INTERNAL';
-      record.error = { message: clipText(env.summary ?? env.error?.message ?? code, 240), likelyCause: env.evidence?.likelyCause ?? null };
+      record.error = { message: clipText(mask(String(env.summary ?? env.error?.message ?? code)), 240), likelyCause: env.evidence?.likelyCause ?? null };
       if (canSkip(step, code, env)) {
         record.skipped = true;
         skipped.push({ index: i, tool: step.tool, code });
