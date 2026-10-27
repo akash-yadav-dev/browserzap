@@ -117,5 +117,8 @@ export async function startStdioStack({ sandbox, onAction, env = {}, nodeArgs = 
     await bridge.close();
   }
 
-  return { call, request, send, pending, received, notifications, stop, home, connectExtension, stderr: () => stderr };
+  /** Send a message as the extension would (an event such as Stop on the page). */
+  const fromExtension = (msg) => extension.send(JSON.stringify(msg));
+
+  return { call, request, send, pending, received, notifications, stop, home, port, connectExtension, fromExtension, stderr: () => stderr };
 }

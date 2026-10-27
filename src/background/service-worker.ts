@@ -729,6 +729,15 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
     return;
   }
 
+  // A batch finished: one desktop notification with counts only (the bridge
+  // composes it; no values or page content). Allowed while the person has control.
+  if (message.action === 'notify') {
+    const clipped = (value: unknown, max: number) => (typeof value === 'string' ? value.slice(0, max) : '');
+    notify(`run-${sessionId}-${Date.now()}`, clipped(params.title, 80) || 'BrowserZap', clipped(params.message, 160));
+    reply(sessionId, completed(message.id, 'Notified.', {}));
+    return;
+  }
+
   if (session.controlMode === 'user' && message.action !== 'pause') {
     reply(sessionId, failed(message.id, 'USER_ACTION_REQUIRED',
       'The user currently has control of this session.', {

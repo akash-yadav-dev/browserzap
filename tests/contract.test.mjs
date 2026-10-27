@@ -29,7 +29,7 @@ const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-contract-test-
 process.env.BROWSERZAP_HOME = sandbox;
 
 const { VALID_AGENT_ACTIONS, PROTOCOL_VERSION } = require('../bridge-server/server.js');
-const { MCP_TOOLS, TOOL_TO_ACTION, PAGE_TOOLS, LOCAL_TOOLS, validateArguments } = require('../bridge-server/tools.js');
+const { MCP_TOOLS, TOOL_TO_ACTION, INTERNAL_ACTIONS, PAGE_TOOLS, LOCAL_TOOLS, validateArguments } = require('../bridge-server/tools.js');
 
 
 test.after(() => {
@@ -44,7 +44,7 @@ test('MCP tools, the bridge allowlist and the extension allowlist agree', () => 
   assert.ok(block, 'AGENT_ACTIONS must be declared in src/types/protocol.ts');
   const extensionActions = new Set([...block[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]));
 
-  const mcpActions = new Set(Object.values(TOOL_TO_ACTION));
+  const mcpActions = new Set([...Object.values(TOOL_TO_ACTION), ...INTERNAL_ACTIONS]);
   assert.deepEqual([...mcpActions].sort(), [...VALID_AGENT_ACTIONS].sort(), 'MCP actions = bridge allowlist');
   assert.deepEqual([...extensionActions].sort(), [...VALID_AGENT_ACTIONS].sort(), 'extension allowlist = bridge allowlist');
 

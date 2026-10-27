@@ -402,6 +402,12 @@ const MCP_TOOLS = [
               note: { type: 'string', maxLength: 200 },
               waitBeforeMs: PACING,
               retry: RETRY,
+              onFail: {
+                type: 'string',
+                enum: ['stop', 'skip'],
+                description: '"skip" marks an optional click, key, scroll or wait (a banner to dismiss): if its element is ' +
+                  'missing or late the run goes on. Approvals, steps only the user can do, policy refusals and ambiguity always stop it.',
+              },
             },
           },
         },
@@ -429,7 +435,9 @@ const MCP_TOOLS = [
     description:
       'Replay a saved workflow on the session tab. Every step goes through the normal tool checks (approvals, sensitive ' +
       'fields, ambiguity, origin) and the run stops at the first step that is not verified, saying which one and how to ' +
-      'continue (startAt, approvalId). Pro: `version` runs an older version, `paramSets` runs once per set.',
+      'continue (startAt, approvalId). Pro: `version` runs an older version, `paramSets` runs once per set, ' +
+      '`background: true` returns a runId at once (check it with workflow_status), `rerunFailed` repeats the sets ' +
+      'of an earlier background run that did not complete.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -443,6 +451,22 @@ const MCP_TOOLS = [
         paramSets: { type: 'array', maxItems: 50, items: { type: 'object' }, description: 'BrowserZap Pro: run once per parameter set, in order. Unattended: a set that fails or needs the user is reported and the next set runs (see onError).' },
         onError: { type: 'string', enum: ['continue', 'stop'], description: 'With paramSets: "continue" (default) runs every set and reports the ones that need attention; "stop" stops at the first.' },
         labels: { type: 'array', maxItems: 50, items: { type: 'string', maxLength: 80 }, description: 'With paramSets: a short name per set for the report ("row 5", "Alex"). Stored in the report, so do not use private data.' },
+        background: { type: 'boolean', description: 'BrowserZap Pro: start the run and return { runId } at once; it keeps going while this MCP session is open. Poll it with workflow_status — rarely: it is unattended.' },
+        rerunFailed: { type: 'string', maxLength: 64, description: 'BrowserZap Pro: a runId from this session. Runs again, from the start and in the background, only the parameter sets that did not complete.' },
+      },
+    },
+  },
+  {
+    name: 'workflow_status',
+    description:
+      'BrowserZap Pro: one line on a background workflow run ("3/5 done, running set 4, step 6/9"); when it has finished, ' +
+      'the compact result and the report id. `cancel: true` stops it. Without runId: the runs of this session.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        runId: { type: 'string', maxLength: 64 },
+        cancel: { type: 'boolean' },
       },
     },
   },
@@ -480,6 +504,7 @@ const MCP_TOOLS = [
       properties: {
         name: { type: 'string', maxLength: 64, description: 'Only this workflow.' },
         limit: { type: 'integer', minimum: 1, maximum: 100, description: 'Default 20.' },
+        id: { type: 'string', maxLength: 120, description: 'One report by id (the report id a batch returns).' },
       },
     },
   },
@@ -520,6 +545,7 @@ const ANNOTATIONS = {
   workflow_delete: ['Delete workflow', { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }],
   workflow_history: ['Workflow history', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }],
   workflow_reports: ['Workflow reports', LOCAL_READ],
+  workflow_status: ['Workflow run status', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }],
 };
 for (const tool of MCP_TOOLS) {
   const [title, hints] = ANNOTATIONS[tool.name];
@@ -531,7 +557,7 @@ for (const tool of MCP_TOOLS) {
 const LOCAL_TOOLS = new Set([
   'browser_set_session_name', 'browser_list_profiles', 'browser_select_profile',
   'workflow_record', 'workflow_save', 'workflow_list', 'workflow_get', 'workflow_run',
-  'workflow_delete', 'workflow_history', 'workflow_reports',
+  'workflow_delete', 'workflow_history', 'workflow_reports', 'workflow_status',
 ]);
 
 /** Tool → extension action. browser_status and browser_set_session_name are handled locally or specially. */
@@ -552,6 +578,12 @@ const TOOL_TO_ACTION = {
   browser_list_tabs: 'list_tabs',
   browser_switch_tab: 'switch_tab',
 };
+
+/**
+ * Actions the MCP server and the panel runner send that no tool maps to:
+ * `notify` shows "5 of 5 done" when an unattended batch finishes.
+ */
+const INTERNAL_ACTIONS = new Set(['notify']);
 
 /** Tools that act on page content and therefore carry the origin allowlist. */
 const PAGE_TOOLS = new Set([
@@ -619,4 +651,4 @@ function validateArguments(tool, args) {
   return check(tool.inputSchema, args ?? {}, 'arguments');
 }
 
-module.exports = { MCP_TOOLS, TOOL_TO_ACTION, PAGE_TOOLS, LOCAL_TOOLS, validateArguments, check };
+module.exports = { MCP_TOOLS, TOOL_TO_ACTION, INTERNAL_ACTIONS, PAGE_TOOLS, LOCAL_TOOLS, validateArguments, check };

@@ -72,7 +72,7 @@ const MAX_EXTENSION_MESSAGES_PER_SECOND = 500;
 const VALID_AGENT_ACTIONS = new Set([
   'status', 'inspect', 'navigate', 'click', 'fill', 'select_option', 'wait_for',
   'screenshot', 'press_key', 'scroll', 'pause', 'resume',
-  'new_tab', 'list_tabs', 'switch_tab',
+  'new_tab', 'list_tabs', 'switch_tab', 'notify',
 ]);
 
 const VALID_MESSAGE_TYPES = new Set([

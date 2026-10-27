@@ -19,7 +19,7 @@
 export const AGENT_ACTIONS = [
   'status', 'inspect', 'navigate', 'click', 'fill', 'select_option', 'wait_for',
   'screenshot', 'press_key', 'scroll', 'pause', 'resume',
-  'new_tab', 'list_tabs', 'switch_tab',
+  'new_tab', 'list_tabs', 'switch_tab', 'notify',
 ] as const;
 
 export type AgentActionName = typeof AGENT_ACTIONS[number];
@@ -197,6 +197,16 @@ export interface PanelRun {
   canContinueFrom: number | null;
   startedAt: string;
   finishedAt?: string;
+  /** Pro "Run for many": progress, and per set that did not complete where and why (never values). */
+  batch?: {
+    total: number;
+    index: number;
+    done: number;
+    failed: number;
+    attention: Array<{ label: string; code: string | null; step: number | null; tool: string | null; target: string | null; cause: string | null; screenshot: string | null }>;
+    report: string | null;
+    canRerun?: boolean;
+  };
 }
 
 /** Bridge → extension: progress of the panel's workflow run. */
