@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 export const metadata: Metadata = {
   title: { absolute: 'Getting started: connect your AI agent to Chrome — BrowserZap' },
   description:
-    'Install BrowserZap, pair the Chrome extension with the local bridge, connect your MCP agent, use several Chrome profiles, and run workflows.',
+    'BrowserZap is coming soon. The setup steps the first release will use: install the Chrome extension, pair the local bridge, connect your MCP agent, use several Chrome profiles, and run workflows.',
   alternates: { canonical: 'https://browserzap.com/docs' },
 };
 
@@ -11,12 +11,12 @@ export default function DocsPage() {
   return (
     <main id="main" className="wrap py-16 sm:py-20">
       <article className="prose-doc max-w-3xl">
-        <p className="eyebrow">Docs · beta 0.3</p>
+        <p className="eyebrow">Docs · preview</p>
         <h1>Getting started</h1>
         <p className="text-muted">
           About ten minutes. You need Chrome, Node.js 20 or newer, and an MCP client such as Claude
-          Code or the Codex CLI. Early-access builds come with these steps;{' '}
-          <a href="/#early-access">ask for one</a>.
+          Code or the Codex CLI. BrowserZap is coming soon; these are the setup steps the first
+          release will use. <a href="/#early-access">Get notified when a build is ready</a>.
         </p>
 
         <h2>1. Install and build</h2>

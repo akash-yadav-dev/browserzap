@@ -1,6 +1,6 @@
 # BrowserZap
 
-> BrowserZap lets an AI agent (Claude Code, Codex CLI or any MCP client) work in the user's own logged-in Chrome: exact element targeting, the user's approval before anything that submits, sends, deletes or pays, honest diagnosis of slow sites, and workflows recorded once and replayed. It runs locally (a Chrome extension plus a loopback bridge); there is no BrowserZap server. Proprietary, with a Free plan and a Pro plan; in private beta.
+> BrowserZap lets an AI agent (Claude Code, Codex CLI or any MCP client) work in the user's own logged-in Chrome: exact element targeting, the user's approval before anything that submits, sends, deletes or pays, honest diagnosis of slow sites, and workflows recorded once and replayed. It runs locally (a Chrome extension plus a loopback bridge); there is no BrowserZap server. Proprietary, with a Free plan and a Pro plan; coming soon (not yet publicly available).
 
 ## Pages
 
@@ -12,6 +12,7 @@
 
 ## Facts
 
+- Status: coming soon — there is no public build yet; join the launch list at https://browserzap.com/#early-access.
 - Works with MCP clients over stdio; Claude Code and Codex CLI are tested end to end.
 - 26 task-level tools, e.g. page_inspect, element_click, field_fill, wait_for_state, workflow_record, workflow_run.
 - Never types into password, card or one-time-code fields; CAPTCHAs and sign-ins are handed to the user.

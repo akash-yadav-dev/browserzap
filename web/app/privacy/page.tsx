@@ -15,8 +15,8 @@ export default function PrivacyPolicyPage() {
       <article className="prose-doc max-w-3xl">
         <h1>Privacy policy</h1>
         <p className="text-muted">
-          Effective 23 October 2026 · applies to the BrowserZap Chrome extension, the BrowserZap
-          bridge and MCP server, and BrowserZap Pro.
+          Effective 25 October 2026 · applies to the BrowserZap Chrome extension, the BrowserZap
+          bridge and MCP server, BrowserZap Pro, and browserzap.com.
         </p>
 
         <h2>The short version</h2>
@@ -27,9 +27,10 @@ export default function PrivacyPolicyPage() {
             data, because nothing is sent to us.
           </li>
           <li>
-            <strong>No telemetry, no analytics, no advertising, no tracking.</strong> The extension
-            makes no network requests of its own, and its pages load no remote scripts, styles or
-            fonts.
+            <strong>The extension and bridge collect no telemetry, advertising or tracking.</strong>{' '}
+            They make no network requests of their own, and their pages load no remote scripts,
+            styles or fonts. This website uses first-party analytics; see{' '}
+            <a href="#this-website">This website</a> below.
           </li>
           <li>
             <strong>We do not sell or share data</strong>, and we do not use it for anything other
@@ -157,18 +158,26 @@ export default function PrivacyPolicyPage() {
           support your licence.
         </p>
 
-        <h2>This website</h2>
+        <h2 id="this-website">This website</h2>
         <p>
-          browserzap.com sets no cookies and runs no analytics or advertising scripts. It is served
-          through Cloudflare, which processes standard request data (such as IP addresses) to deliver
-          and protect the site, under Cloudflare's privacy policy. If you email us, we use your email
-          only to reply.
+          browserzap.com uses Minilytics, our own self-hosted analytics at{' '}
+          <code>minilytics.akashdev.pro</code>. It sets two first-party cookies: <code>ml_vid</code>{' '}
+          (a visitor id) and <code>ml_sid</code> (a session id). It records the page path, the
+          referrer, approximate location and device type, and which call-to-action you click, so we
+          can count visits and see which pages lead to early-access requests and Pro purchases. That
+          data stays in our Minilytics instance; it is not shared with advertising networks or used
+          for cross-site tracking, and the script never records what you type. Blocking it changes
+          nothing about how the site works. The site is served through Cloudflare, which processes
+          standard request data (such as IP addresses) to deliver and protect it, under Cloudflare's
+          privacy policy. If you email us, we use your email only to reply.
         </p>
 
         <h2>Deleting your data</h2>
         <p>
-          There is nothing to delete on our side. To remove everything locally: remove the extension
-          in <code>chrome://extensions</code>, then delete BrowserZap's folder named above.
+          The site&apos;s analytics cookies are not tied to an account: clear <code>ml_vid</code> and{' '}
+          <code>ml_sid</code> in your browser at any time and the visitor id is gone. To remove
+          everything locally: remove the extension in <code>chrome://extensions</code>, then delete
+          BrowserZap&apos;s folder named above.
         </p>
 
         <h2>Children</h2>
