@@ -135,6 +135,16 @@ failed step, target, error, likely cause and how to rerun it (`npm run runs`). W
 | D-32 | The slow-page diagnosis blamed an antivirus long-poll injected into every page (`…/longpooling`) | `request-filter.ts`: security-suite hosts, extension schemes, EventSource/WebSocket and long-poll paths are not tracked as page requests |
 | D-33 | On the real site the account rows give no hint at all (no pointer cursor, no `onclick`, no tab stop: the handler is React-only), so D-30 did not see them and the click by text was TARGET_NOT_FOUND | Last-resort `text` tier (`plainTextMatches`): the visible element whose own text is exactly the target, outside any control and header cell; a table row or list item holding no control is the target, otherwise the element itself and the click bubbles. Inside the open modal and `within`, unique or TARGET_AMBIGUOUS, effect verified. `ENGINE_VERSION` 11. `plain-rows.html` + 2 E2E cases; verified live: AP-10172 row 231 ms, Change Account switched the account |
 
+### Fix: replay faster than the site — D-34 (2026-10-27, 0.4.0 P0-1…P0-3)
+
+| # | Defect | Fix |
+|---|---|---|
+| D-34 | A saved workflow on a React admin app clicked "Select an Account" ~1–2 s before the app's API was ready; the app rendered **its own 500 page**, the click reported "the page changed" (it had), and no retry could help because the error page is terminal. Bulk run of 5 accounts: **0/5**. The same steps by hand, or with a 3 s pause, worked (selector opened in 9 ms) | **`SITE_ERROR`**: the engine flags a site error page conservatively (`site-error-rules.ts`: h1 status 404/500/502/503/504, a known phrase in an h1/h2, or a body phrase plus a 5xx from the page's own XHR/fetch). A click, key press or navigation that lands on one returns `ok: false, code: SITE_ERROR` (+ `likelyCause: site_error`, `evidence.siteError`) instead of a success; `page_inspect` reports `snapshot.siteError`; a failed wait on one says `likelyCause: site_error`. `ENGINE_VERSION` 12. **Settle** before every acting call: no tracked request in flight for 500 ms, at most 5 s, a bounded poll — a quiet page pays one in-memory check (`settle.ts`). **Step-group recovery** in the workflow runner: on `SITE_ERROR`, or a missing/timed-out target right after a page-changing click, repeat from an anchor (the last navigation for a site error) after 2 s then 5 s, at most twice per run; never a range holding an approval-gated, non-reversible or sensitive step (`retrySkipped` + "Not retried: …"). Explicit per-step `waitBeforeMs` (0–30 s) / `pace` / `retry { from, attempts, backoffMs, before }`, validated and bounded; ADR-007 amended for that one deliberate exception. Fixture `slow-api.html`; `tests/e2e/reliability.e2e.mjs` (4 cases, incl. 5/5 bulk with recorded recoveries) + `tests/site-error-rules.test.mjs` (6) + runner/validation tests |
+
+Evidence: the fixture reproduces the shape (dashboard first, in-app 500 inside the window) and the 5-set run
+completes 5/5 with the first set's recovery recorded (`cause: "site_error"`, `from: 0`). Live calls pay nothing on a
+quiet page (asserted). **Not yet re-run against the owner's real site** — that is the next real-Chrome check.
+
 ### Fix: extension stuck offline after a reconnect (2026-10-26)
 
 | # | Defect | Fix |
@@ -165,7 +175,7 @@ failed step, target, error, likely cause and how to rerun it (`npm run runs`). W
 | # | Item | Change |
 |---|---|---|
 | D-27 | Click, fill and select resolved their target **once**: a form rendered after a slow request, a button still disabled or under a spinner, or late `<select>` options failed at once with `TARGET_NOT_FOUND` / `TARGET_NOT_INTERACTABLE` | They now **poll** for the target (50 → 250 ms backoff, default 5 s, `timeoutMs` up to 20 s) and return as soon as it is ready. Only failures that can clear up are waited on. A click with no `expect` can watch longer for its effect (`timeoutMs`). Recordings store a longer `timeoutMs` for steps that were slow. ADR-007 |
-| — | MCP compatibility | Protocol negotiation (2025-06-18 / 2025-03-26 / 2024-11-05), `title` + annotations on all 24 tools, empty answers for `resources/*`, `prompts/list`, `logging/setLevel`, config snippets for 9 clients. Checked with the official MCP Inspector CLI. MCP_COMPATIBILITY.md |
+| — | MCP compatibility | Protocol negotiation (2025-06-18 / 2025-03-26 / 2024-11-05), `title` + annotations on all 24 tools, empty answers for `resources/*`, `prompts/list`, `logging/setLevel`, config snippets for 9 clients. Checked with the official MCP Inspector CLI. MCP_COMPATIBILITY.md. *(26 tools since 0.3.0, 25 error codes since the `SITE_ERROR` addition.)* |
 | — | Rename **Browsio → BrowserZap** | Name conflict; candidates checked against `.com`, npm, GitHub and web. Existing installs keep their pairing (one-time folder move). NAMING.md |
 | — | Docs | RESPONSIBILITY.md (who is responsible for what; destructive actions), design/RECORD_ONCE_REPLAY_MANY.md (repeat tasks across many sites, token budget), DEVELOPMENT_WORKFLOW.md (branch per feature/phase) |
 
@@ -223,7 +233,7 @@ The next release is scoped in [NEXT_RELEASE_SCOPE.md](NEXT_RELEASE_SCOPE.md) (P0
 
 | # | Item | Why it matters | Effort |
 |---|---|---|---|
-| 0 | **D-34: replay is faster than the site (open).** A workflow on a React admin app clicked the account selector ~1–2 s before the app's API was ready; the app showed its own 500 page, the click still reported "the page changed", and the wait retries could not help. Bulk run of 5 accounts: 0/5. Plan: recognise site error pages (`SITE_ERROR`), settle on network quiet before acting, recover a workflow by replaying from the last navigation (docs/design/SITE_SETTLE_AND_ERROR_RECOVERY.md) | Bulk runs are the main Pro feature; real sites behave like this | 1–2 days |
+| 0 | ~~**D-34: replay is faster than the site**~~ **Fixed 2026-10-27** (0.4.0 P0-1…P0-3): `SITE_ERROR` detection, settle before acting, per-step `waitBeforeMs`/`pace` and step-group recovery; fixture + E2E 5/5. See the D-34 section above and design/SITE_SETTLE_AND_ERROR_RECOVERY.md §6. Remaining from 0.4.0: P0-4 (never-stuck batches, screenshots on failure), P0-5 (background runs, CLI), P0-6 (cursor UI) | Bulk runs are the main Pro feature; real sites behave like this | — |
 | 1 | ~~Commit the work~~ **Done 2026-10-22:** private repo `akash-yadav-dev/browserzap`, merged to `main` in PR #1 | — | — |
 | 2 | **Back up the licence signing key**: `node pro/scripts/backup-signing-key.mjs --out <file off this machine>` (encrypted, verified) | Losing it means rotating keys and reissuing every licence | minutes |
 | 3 | **Check in your real Chrome**: reload the extension, then `npm run check:chrome` (9 checks, one approval by you) | Automated tests use Playwright's Chromium in a throwaway profile | 5 min |

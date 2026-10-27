@@ -11,11 +11,11 @@ pin this document down.
 |---|---|---|
 | `browser_status` | Bridge + extension health, session tab support, whether auto-launch is on and whether this session opened Chrome | No URL unless `includeTab: true`; never starts Chrome (docs/AUTO_LAUNCH.md) |
 | `page_inspect` | Bounded semantic snapshot: interactive elements (role, accessible name, state, `context` = nearest section / form / fieldset / dialog / table row / card, `ref`), non-semantic **clickable regions** (`role: "clickable"`), headings, visible text. `within` lists one part of the page only (its controls and headings) | Never returns field values (only `filled`); ≤ 400 elements (clickable regions share that cap, ≤ 60 of them), ≤ 96 KiB of elements, ≤ 20 000 chars of text; labelled untrusted; flags verification pages; while a modal dialog is open, lists only its controls (`snapshot.modal`) |
-| `browser_navigate` | Go to an http(s) URL and wait until it is usable | Blocks other schemes and `user:pass@`; reports redirects and cross-origin hops; re-checks the origin allowlist after redirects; an HTTP 4xx/5xx page is `NAVIGATION_FAILED` with `httpStatus` |
-| `element_click` | Click exactly one element, observe what changed | Refuses ambiguous / hidden / disabled / covered targets; consequential clicks need side-panel approval; optional `expect` postcondition |
+| `browser_navigate` | Go to an http(s) URL and wait until it is usable | Blocks other schemes and `user:pass@`; reports redirects and cross-origin hops; re-checks the origin allowlist after redirects; an HTTP 4xx/5xx page is `NAVIGATION_FAILED` with `httpStatus`; a 200 that is the site's own error page is `SITE_ERROR` (§4d) |
+| `element_click` | Click exactly one element, observe what changed | Refuses ambiguous / hidden / disabled / covered targets; consequential clicks need side-panel approval; optional `expect` postcondition; a click that lands on the site's own error page is `SITE_ERROR`, never "the page changed" (§4d); before acting, waits for the app to settle (§4a) |
 | `field_fill` | Replace a text field's content, or set a checkbox/radio | Refuses sensitive fields; value never logged or echoed; verified locally |
 | `select_option` | Pick a `<select>` option by exact label or value | Ambiguous option labels are refused; selection verified |
-| `wait_for_state` | Wait for URL / text / element appear / disappear | Bounded (≤ 120 s), cancellable, no fixed sleeps |
+| `wait_for_state` | Wait for URL / text / element appear / disappear | Bounded (≤ 120 s), cancellable, no fixed sleeps; a failed wait on the site's own error page says `likelyCause: "site_error"` |
 | `screenshot_capture` | JPEG of the viewport or one element | On demand only; brings the session tab to the front (Chrome does not render hidden tabs) |
 | `browser_press_key` | One allowlisted key | Enter inside a form is treated as submitting it (same approval rule); Enter on a focused button or link is gated on that control. Evidence: `input` (`trusted`/`dom`), and on the in-page path `defaultAction` (`submit`, `activate`, `focus`, `scroll`, `closeDialog`, `delete`, `none`) |
 | `browser_scroll` | Bounded scroll of the page or an element | ≤ 5000 px |
@@ -23,7 +23,7 @@ pin this document down.
 | `browser_new_tab` / `browser_list_tabs` / `browser_switch_tab` | Tabs inside this session's tab group | A session cannot see or switch to another session's tabs |
 | `browser_set_session_name` | Label the Chrome tab group | Control characters stripped, ≤ 80 chars |
 | `workflow_record` | `start` / `status` / `stop` / `discard` recording of this session's successful page calls | Typed values become `{{parameters}}` and are kept only in memory unless `keepValues`; refs become role + name; approvals are never stored |
-| `workflow_save` | Save a workflow from explicit steps | Seven page tools only; no refs, no `approvalId`; no literal value for a sensitive-looking field; args validated against each tool's schema |
+| `workflow_save` | Save a workflow from explicit steps | Seven page tools only; no refs, no `approvalId`; no literal value for a sensitive-looking field; args validated against each tool's schema; a step may carry `waitBeforeMs` (0–30 000) and `retry { from, attempts, backoffMs, before }`, and `pace.waitBeforeMs` is the workflow default (docs/WORKFLOWS.md §4.7 — a pace the person set, never added automatically) |
 | `workflow_list` / `workflow_get` / `workflow_delete` | Manage saved workflows | Local files only (docs/WORKFLOWS.md §6) |
 | `workflow_run` | Replay a workflow (`params`, `startAt`, `approvalId`; Pro: `version`, `paramSets`) | Every step runs through the live tool path; confined to the workflow's origins; stops at the first unverified step with `stoppedAt` |
 | `workflow_history` / `workflow_reports` | **Pro:** versions and restore; local run reports | `FEATURE_REQUIRES_PRO` without a licence; reports hold no values or page text |
@@ -70,6 +70,8 @@ Every tool returns one text block containing:
 | `verified`, `length`, `method` | Fill verification (length only — never the value) |
 | `requestedUrl`, `finalUrl`, `redirected`, `crossOrigin` | Navigation outcome |
 | `reResolvedStaleRef` | A stale ref was safely re-found by role + name in the same context (non-consequential actions only) |
+| `waitedForSettleMs` | How long the action waited for the page to settle before acting (only when it waited; a quiet page pays nothing) |
+| `siteError` | `{ status, text }` — the site's own error page, when the page is showing one (§4d) |
 | `fieldFilled` | `task_resume` after a sensitive hand-off: whether the field now has content — a boolean, never the value |
 
 Click, fill and select results also carry `ref` and `element: { role, name, context }` (the element acted on; `role` is
@@ -124,6 +126,7 @@ did so in this session (docs/AUTO_LAUNCH.md).
 | `USER_CONFIRMATION_REQUIRED` | needs_user | Consequential action; `approvalId` returned | Ask the user to approve in the side panel, repeat the call with `approvalId` |
 | `POSTCONDITION_NOT_MET` | failed | `expect` not satisfied in time | **Do not repeat consequential actions**; check with `wait_for_state` / `page_inspect` |
 | `NAVIGATION_FAILED` | failed | DNS / connection / non-web final page | Check the URL |
+| `SITE_ERROR` | failed | The page is the site's **own** error page (an in-app 500, "something went wrong"), usually because the app was not ready when the action ran (§4d). `evidence.siteError: { status, text }`. Waitable in the sense that a replay can clear it by going back | Wait a moment, then `browser_navigate` back and retry; a saved workflow retries from the last page-opening step on its own (docs/WORKFLOWS.md §4.7) |
 | `TIMEOUT` | failed | Bounded wait expired; page unresponsive | Inspect before repeating anything |
 | `CANCELLED` | failed | MCP `notifications/cancelled` | — |
 | `TAB_BUSY` | failed | Another session holds the tab lock | Retry later |
@@ -215,6 +218,7 @@ Every wait is a poll with a bound; nothing is a fixed sleep. A ready page costs 
 
 | What | Default | Set with | Polls every | Notes |
 |---|---|---|---|---|
+| **Settle before a click / fill / select / key press / scroll** | quiet for **500 ms**, at most **5000 ms** | fixed (`LIMITS.SETTLE_QUIET_MS`, `SETTLE_MAX_MS`) | 100 → 250 ms | Nothing of the page's own may still be coming from the network (long-polls and streams ignored, below). The condition a person satisfies by looking, before acting on a single-page app: a person who clicks within 1–2 s of a dashboard appearing is normally fine; a replay that acts at once is not (D-34). **A quiet page costs one look at an in-memory request table — no wait, no evidence field.** Only `waitedForSettleMs` is reported, and only when it waited. The settle is part of the action's `timeoutMs` budget, not extra on top of it |
 | Target of `element_click` / `field_fill` / `select_option` exists and is usable (rendered, enabled, not covered, option present) | **5000 ms** | `timeoutMs` (100–120000) | 50 → 250 ms | Only `TARGET_NOT_FOUND` / `TARGET_NOT_INTERACTABLE` are waited on; ambiguity, stale refs, policy and sensitive fields answer at once. A page too busy to answer (main thread blocked) is retried within the wait. Evidence: `waitedForTargetMs` (only when the target needed more than the first check — a ready target costs no wait), `pageBusyMs`; failures say `(waited N ms)` |
 | A click's effect, no `expect` | 1500 ms | `timeoutMs` | 40 ms | Ends once the page changed and was quiet for 150 ms; otherwise `noObservableChange` |
 | Click `expect` | 5000 ms | `timeoutMs` | 40 ms | `POSTCONDITION_NOT_MET` when it does not hold |
@@ -240,6 +244,7 @@ failed click, fill, select, wait or navigation, carries `evidence.likelyCause`:
 | `downloading` | The page is still loading (`readyState`, or requests pending) | `readyState`, `pendingRequests` |
 | `page_busy` | The page's main thread did not answer | `pageBusyMs` |
 | `not_on_page` | Nothing loading, nothing in progress: the element is not on this page | `pendingRequests: 0` |
+| `site_error` | The app replaced the page with its own error page (an in-app 500, "something went wrong") | `siteError: { status, text }` |
 | `unknown` | Not enough to tell (the network is visible only while the debugger is attached, which every navigation does) | |
 
 A failure's `summary` ends with one sentence saying the same, e.g. *"Likely cause: the server is slow (still waiting
@@ -283,6 +288,38 @@ during the wait stops it. Local tools (`workflow_*`, `browser_list_profiles`, `b
 `browser_set_session_name`) and `browser_status` never start Chrome. The wait sends MCP progress when the
 client supplied a `progressToken`. Failures are `EXTENSION_NOT_CONNECTED` or `CHROME_NOT_FOUND`, both
 `needs_user`. `BROWSERZAP_AUTO_LAUNCH=0` turns it off. Full behaviour and opt-out: [AUTO_LAUNCH.md](AUTO_LAUNCH.md).
+
+## 4d. A site's own error page (`SITE_ERROR`)
+
+Sites draw fast and load their data slowly. A replay that acts the moment a control exists can be
+faster than the app's API; the app then renders **its own** error page (the first real-site run hit
+an h1 "500", "Error", "Looks like we have encounted an error.", a "Go Home" link), and that page
+never recovers by itself. An error page is a page change, so before 0.4.0 the click was reported as
+"the page changed" and the next wait failed with no useful reason.
+
+The page engine decides, conservatively (`src/engine/site-error-rules.ts`, pure and unit-tested):
+
+- an **h1** whose text is `404`, `500`, `502`, `503` or `504` (also "500 Internal Server Error",
+  "Error 502", "HTTP 503"); an **h2** only when it spells the status out — a bare "500" in a section
+  heading could be a price tier;
+- or a known phrase in an h1/h2 ("something went wrong", "we have encountered an error", "internal
+  server error", "service unavailable", "an unexpected error occurred", "this page isn't working",
+  "page not found");
+- or a known phrase anywhere in the main content **plus** a 5xx response to the page's own last
+  XHR/fetch (origin + path only, from the debugger's Network domain).
+
+A bare "500" in a price, a table cell or the body is never a signal on its own.
+
+Results:
+
+- `element_click`, `browser_press_key` and `browser_navigate` whose result is a site error page
+  return `ok: false`, code **`SITE_ERROR`**, `likelyCause: "site_error"`, `evidence.siteError:
+  { status, text }` and a `nextAction` — never a success, never "the page changed".
+- A `wait_for_state` that times out on such a page returns `TIMEOUT` with `likelyCause: "site_error"`
+  and the same `evidence.siteError`.
+- `page_inspect` reports `snapshot.siteError` (null on an ordinary page) and says so in its summary.
+- A workflow step that meets `SITE_ERROR` is recovered by repeating a group of steps
+  (docs/WORKFLOWS.md §4.7); none of this is a Pro feature.
 
 ## 5. Policy (enforced in the extension, not the MCP server)
 

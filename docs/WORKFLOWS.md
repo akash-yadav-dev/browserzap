@@ -78,6 +78,10 @@ While recording, every **successful** call to `browser_navigate`, `element_click
 | A click that navigated (no `expect` given) | `expect.urlContains` = the destination path, so replay verifies it arrived |
 | A step that had to wait ≥ 1 s (slow site) | `timeoutMs` = 3× what it took (at least 5 s, at most 20 s), so a replay on the same slow site does not stop early (ADR-007) |
 
+Pacing and recovery are **not** recorded automatically: `waitBeforeMs` and `retry` are set by the person (or the agent
+on their behalf) on a saved step, and `pace.waitBeforeMs` at the workflow level — see §4.7. BrowserZap never adds a
+pause by itself.
+
 **Never stored:** refs, approval ids, page content, screenshots, values for sensitive fields. `workflow_save` refuses
 a literal value next to a target named like a password, one-time code, card number, CVV, IBAN, SSN or passport
 (a `{{parameter}}` is allowed, and the extension still refuses to type into the field at run time).
@@ -98,9 +102,64 @@ a literal value next to a target named like a password, one-time code, card numb
 6. **Bounded.** ≤ 100 steps; ≤ 10 minutes of active time per run (then `TIMEOUT` with a `startAt` to continue). Time
    spent waiting for a person's approval does not count. Cancellable through MCP `notifications/cancelled`, which also
    cancels the step in flight.
-7. **Safe retries.** `browser_navigate`, `wait_for_state`, `field_fill` and `select_option` are retried up to twice
-   (after 2 s, then 5 s) when they time out or the server answers 408/425/429/502/503/504. Clicks and key presses are
-   **never** retried: they may already have submitted something. A step's `retries` count is in its record.
+7. **Safe retries, and a step-group recovery.** `browser_navigate`, `wait_for_state`, `field_fill` and
+   `select_option` are retried up to twice (after 2 s, then 5 s) when they time out or the server answers
+   408/425/429/502/503/504. Clicks and key presses are **never** retried on their own: they may already have
+   submitted something. A step's `retries` count is in its record. This is unchanged. What is new in 0.4.0 is
+   recovery by repeating a **group** of steps — see §4.7.
+
+### 4.7 Pacing, a site's own error page, and step-group recovery (D-34)
+
+Real sites draw before they are ready. The first real bulk run (an account switcher on a React admin app)
+replayed faster than the app's API: the click on "Select an Account" landed 1–2 s before the app could
+answer, the app rendered its **own** 500 page, and the click truthfully reported "the page changed" because
+it had. Three things fix that, and none of them is a Pro feature.
+
+**Settle (free, automatic, every acting step).** Before a click, fill, select, key press or scroll acts,
+BrowserZap waits — as a bounded poll — until nothing of the page's own is still coming from the network
+and it has been quiet for 500 ms, for at most 5 s (`SETTLE_QUIET_MS`, `SETTLE_MAX_MS`). Long-polls and
+streams are ignored, exactly as in diagnosis. A quiet page costs one look at an in-memory request table,
+so a fast page pays nothing; a page that is busy costs at most 5 s, reported as `waitedForSettleMs`.
+
+**`SITE_ERROR` (free).** The page engine flags the site's own error page conservatively: an h1 that is
+`404/500/502/503/504`, a known error phrase in an h1/h2, or a phrase in the main content together with a
+5xx from the page's own last XHR/fetch. A bare "500" in a price or a table cell is not a signal. A click,
+key press or navigation whose result is such a page returns `ok: false` with code **`SITE_ERROR`**
+(+ `likelyCause: "site_error"`, `evidence.siteError`), never a success; `page_inspect` reports
+`snapshot.siteError`; and a `wait_for_state` that times out on one says `likelyCause: "site_error"`
+(docs/TOOL_CONTRACT.md §4d).
+
+**Step-group recovery (free).** When a step meets `SITE_ERROR` — or a `TARGET_NOT_FOUND` / `TIMEOUT`
+right after a click that changed the page — the run does not stop. It repeats a group of steps from an
+**anchor**, after a backoff, and every repeated step goes through the live tool path again (approvals,
+sensitive fields, ambiguity and origin checks all apply):
+
+| Setting | Where | Meaning |
+|---|---|---|
+| `waitBeforeMs` | a step, 0–30 000 | Give the site this long before this step runs. The one deliberate fixed pause, and only because a person set it (ADR-007, "Pacing set by the person") |
+| `pace.waitBeforeMs` | the workflow | The default for every step without its own `waitBeforeMs` |
+| `retry` | a step | `{ from, attempts (1–3), backoffMs: [ms…], before: [cleanup steps] }`: on a recoverable failure, repeat steps `from`…this step, running the cleanup steps first |
+
+When nothing is configured, recovery uses the defaults: at most **2** group retries per run, after
+**2 s** and then **5 s**; the anchor for a `SITE_ERROR` is the last `browser_navigate` (or the failing
+navigation itself), and for a missing/timed-out target the last earlier click that changed the page.
+
+**Never repeated.** If the range to repeat contains a step that needed the user's approval, a step whose
+risk is not `reversible`, or a fill into a sensitive field, nothing is repeated: the run stops with the
+original failure and `retrySkipped: { from, reason }` plus a "Not retried: …" sentence. A range also
+never reaches back before a resumed run's `startAt`. Time spent in `waitBeforeMs` and in a backoff counts
+toward the run's 10 minutes of active time (time waiting for a person still does not).
+
+A step record carries `recovered: { from, attempt, cause }` when that step's result came from a recovery;
+the failed attempt says `recoveredBy: { from, attempt }`; and the run evidence lists every recovery in
+`recoveries: [{ at, from, attempt, cause }]`. `completedSteps` counts each step once however often it was
+replayed, and the run summary says "Recovered N time(s)".
+
+```json
+{ "tool": "wait_for_state", "args": { "text": "Records per page", "timeoutMs": 1200 },
+  "retry": { "from": 2, "attempts": 2, "backoffMs": [2000, 5000],
+             "before": [{ "tool": "browser_press_key", "args": { "key": "Escape" } }] } }
+```
 8. **Learns the site's speed.** A step that was slow while recording is saved with `timeoutMs` of 3× what it took
    (navigation, waits, clicks, fills, selects). Every successful run also records each step's duration (numbers
    only) in `<config dir>/workflow-history/<name>.json`; once a step has run three times it gets 3× its 95th
@@ -109,9 +168,10 @@ a literal value next to a target named like a password, one-time code, card numb
 9. **Progress.** An agent run reports `notifications/progress` per step, and every 5 s while a step waits, when the
    client sends a `progressToken`. The side panel shows how long the current step has been waiting.
 
-**Known limit (D-34, open).** Steps run back to back. A single-page app that needs a moment after it looks ready (its
-API still loading) can show its own error page on replay, and that page is not yet recognised: the click reports
-"the page changed" and the next wait fails. Plan and workaround: [design/SITE_SETTLE_AND_ERROR_RECOVERY.md](design/SITE_SETTLE_AND_ERROR_RECOVERY.md).
+**A site that needs a moment (D-34, fixed in 0.4.0).** The settle, `SITE_ERROR` and step-group recovery in §4.7 are
+what used to be the "steps run back to back" limit. A step that still needs a longer pause on a specific site gets
+`waitBeforeMs`, set on that step by the person. Design and evidence:
+[design/SITE_SETTLE_AND_ERROR_RECOVERY.md](design/SITE_SETTLE_AND_ERROR_RECOVERY.md).
 
 ### Continuing a stopped run
 
@@ -139,8 +199,11 @@ API still loading) can show its own error page on replay, and that page is not y
 }
 ```
 
-A step record can also carry `retries` and `likelyCause` (why it was slow or failed, see TOOL_CONTRACT.md §4a). A
-completed run whose steps were much slower than usual adds `slowSteps`.
+A step record can also carry `retries`, `likelyCause` (why it was slow or failed, see TOOL_CONTRACT.md §4a) and
+`recovered: { from, attempt, cause }` (that result came from a step-group recovery, §4.7); the failed attempt it
+recovered from carries `recoveredBy: { from, attempt }`. A completed run whose steps were much slower than usual adds
+`slowSteps`; one that recovered adds `recoveries: [{ at, from, attempt, cause }]` and stops say
+`retrySkipped: { from, reason }` when a range was refused because it contains a consequential step.
 
 Bulk runs (Pro) return `evidence.runs[]`, `completedRuns` and `nextParamSetIndex`.
 
@@ -211,11 +274,13 @@ check a new one gets, and a broken file shows as `broken` in `workflow_list` ins
   "version": 1,
   "origins": ["http://127.0.0.1:8788"],
   "params": { "full_name": { "description": "Value for \"Full name\"" } },
+  "pace": { "waitBeforeMs": 1500 },
   "steps": [
     { "tool": "browser_navigate", "args": { "url": "http://127.0.0.1:8788/form.html" } },
-    { "tool": "field_fill", "args": { "target": { "label": "Full name" }, "value": "{{full_name}}" } },
+    { "tool": "field_fill", "args": { "target": { "label": "Full name" }, "value": "{{full_name}}" }, "waitBeforeMs": 3000 },
     { "tool": "element_click", "args": { "target": { "name": "Submit Registration" },
-      "expect": { "urlContains": "/submit-result.html" } }, "expectChange": true }
+      "expect": { "urlContains": "/submit-result.html" } }, "expectChange": true,
+      "retry": { "from": 0, "attempts": 2, "backoffMs": [2000, 5000] } }
   ],
   "createdAt": "2026-10-22T05:30:00.000Z",
   "updatedAt": "2026-10-22T05:30:00.000Z"
@@ -224,7 +289,9 @@ check a new one gets, and a broken file shows as `broken` in `workflow_list` ins
 
 Rules: names `[a-z0-9][a-z0-9_-]{0,63}`; parameters `[a-z][a-z0-9_]{0,39}` used as `{{name}}` inside strings;
 substitution is single-pass (a value that looks like `{{x}}` is not expanded again); ≤ 100 steps, ≤ 40 parameters,
-≤ 10 origins, ≤ 512 KiB per file; `args` are validated against the tool's own schema.
+≤ 10 origins, ≤ 512 KiB per file; `args` are validated against the tool's own schema. `waitBeforeMs` is 0–30 000;
+`retry.from` is a step index at or before that step, `attempts` 1–3, `backoffMs` 1–3 waits of 0–30 000 ms, and
+`before` at most 5 cleanup steps (same shape, no nested `retry`). A hand-edited file gets exactly the same checks.
 
 ## 7. Limits and known gaps
 

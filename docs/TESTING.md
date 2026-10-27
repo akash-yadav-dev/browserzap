@@ -6,8 +6,8 @@ suite after any change under `src/`.
 | Layer | Command | Needs | Time | What it proves |
 |---|---|---|---|---|
 | Static | `npm run lint` · `npm run typecheck` · `npm run audit` · `npm run license:scan` | Node | ~10 s | Syntax (core, scripts and `pro/`), 8 security invariants, types, 0 known vulnerabilities, licence policy |
-| Unit + integration | `npm test` | Node | ~30 s | 200 tests (incl. the session log, screenshots, the action client, stale-bridge replacement, Chrome auto-launch, native messaging and setup): bridge auth/bind/bounds, secret lifecycle, MCP stdio, tool contract against a scripted extension (validation incl. prototype keys, envelope, log redaction, cancellation, allowlist, screenshots), licence verification (`entitlements.test.mjs`), workflow store/runner/recorder (`workflows.test.mjs`), workflows and the free/Pro gate through the real MCP server (`workflows-mcp.test.mjs`), native messaging framing and a real host→bridge hello (`native-host.test.mjs`), host manifest/registry/doctor/MCP-client setup against an injected runner and sandbox paths (`setup.test.mjs`), and two pure-logic files: the clickable-region rule (`clickable-rules.test.mjs`) and which injected/streaming requests diagnosis ignores (`request-filter.test.mjs`) |
-| **Browser E2E** | `npm run build && npm run test:e2e` | Playwright's Chromium (see below) | ~13 min | 101 tests in nine files (adds `slow-server.e2e.mjs`: 9 slow-server and diagnosis cases; adds `panel.e2e.mjs`: 8 side-panel library and teach-by-demonstration cases; and `real-chrome-check.e2e.mjs`): `scenarios.e2e.mjs` (43 plan, in-page-feedback, hand-off and cursor cases), `stress.e2e.mjs` (13 abuse and load cases), `workflows.e2e.mjs` (5 record/replay cases) `duplicates.e2e.mjs` (9 look-alike targeting cases), `slow.e2e.mjs` (6 slow-site waiting cases) and `clickable.e2e.mjs` (7 clickable-row, plain-text row, ambiguous-wait and injected-long-poll cases). The plan scenarios run in a real browser with the real extension, bridge and MCP server; every result is re-checked by reading the page itself. The About-link scenario also asserts that a hidden tab used the in-page click path (D-14), and the key scenarios assert that a hidden tab receives key events and an approved Enter submits (D-15) |
+| Unit + integration | `npm test` | Node | ~30 s | 213 tests (incl. the session log, screenshots, the action client, stale-bridge replacement, Chrome auto-launch, native messaging and setup): bridge auth/bind/bounds, secret lifecycle, MCP stdio, tool contract against a scripted extension (validation incl. prototype keys, envelope, log redaction, cancellation, allowlist, screenshots), licence verification (`entitlements.test.mjs`), workflow store/runner/recorder (`workflows.test.mjs`, incl. pacing bounds and step-group recovery), workflows and the free/Pro gate through the real MCP server (`workflows-mcp.test.mjs`), native messaging framing and a real host→bridge hello (`native-host.test.mjs`), host manifest/registry/doctor/MCP-client setup against an injected runner and sandbox paths (`setup.test.mjs`), and three pure-logic files: the clickable-region rule (`clickable-rules.test.mjs`), which injected/streaming requests diagnosis ignores (`request-filter.test.mjs`), and the site-error rule (`site-error-rules.test.mjs`) |
+| **Browser E2E** | `npm run build && npm run test:e2e` | Playwright's Chromium (see below) | ~13 min | 105 tests in ten files (adds `slow-server.e2e.mjs`: 9 slow-server and diagnosis cases; `panel.e2e.mjs`: 8 side-panel library and teach-by-demonstration cases; `reliability.e2e.mjs`: 4 replay-reliability cases; and `real-chrome-check.e2e.mjs`): `scenarios.e2e.mjs` (43 plan, in-page-feedback, hand-off and cursor cases), `stress.e2e.mjs` (13 abuse and load cases), `workflows.e2e.mjs` (5 record/replay cases) `duplicates.e2e.mjs` (9 look-alike targeting cases), `slow.e2e.mjs` (6 slow-site waiting cases) and `clickable.e2e.mjs` (7 clickable-row, plain-text row, ambiguous-wait and injected-long-poll cases). The plan scenarios run in a real browser with the real extension, bridge and MCP server; every result is re-checked by reading the page itself. The About-link scenario also asserts that a hidden tab used the in-page click path (D-14), and the key scenarios assert that a hidden tab receives key events and an approved Enter submits (D-15) |
 | **Real MCP clients** | `npm run test:clients` | Claude Code and/or Codex CLI, logged in | ~1–2 min | An actual agent drives BrowserZap over MCP; spends a few model calls on your account |
 
 ## Chrome auto-launch (`tests/chrome-launcher.test.mjs`, `tests/autolaunch.test.mjs`)
@@ -133,6 +133,23 @@ Three defects found on a real React admin app, each with its own fixture:
 | An ambiguous wait | `two-fields.html` | `wait_for_state { role: "textbox" }` with `timeoutMs: 8000` answers `TARGET_AMBIGUOUS` (state `ambiguous`, two candidates) in well under 3 s, not `TIMEOUT`; `{ label: "Email" }` still succeeds |
 | An injected long-poll | `longpoll.html` | an XHR to a never-answered `/__hang/longpooling/…` is not counted: `pendingRequests: 0`, `likelyCause` is not `server_slow`, and nothing names `longpooling` |
 
+## Replay reliability suite (`tests/e2e/reliability.e2e.mjs`)
+
+`fixtures/site/slow-api.html` reproduces the first real-site bulk run (D-34): a dashboard drawn before its
+backend is ready, so "Select an Account" inside the cold window renders the app's **own** 500 page (h1 "500",
+"Error", "Looks like we have encountered an error.", "Go Home"). The rows are plain `<tr>` elements with an
+`addEventListener` handler; "Change Account" sets the URL hash. Four cases:
+
+| Case | What must hold |
+|---|---|
+| A click inside the window | `SITE_ERROR` (not `ok`), `evidence.siteError: { status: 500, text: "500" }`, a summary that says so and never "the page changed"; the page itself holds the 500 h1 and the picker is still closed; `page_inspect` reports `snapshot.siteError`; a `wait_for_state` that cannot come reports `likelyCause: "site_error"` |
+| The gonimo-shaped workflow, 5 accounts | Saved with `workflow_save`, run with `paramSets` (Pro licence from the test-only preload): **5/5**, `needAttention: 0`, at least one set records `recoveries: [{ at, from: 0, cause: "site_error" }]`, and the page ends on the last account |
+| An approval-gated range | After the approved submit, a missing target stops the run with `retrySkipped: { from: 1, … }` and "Not retried: …", nothing is repeated, and the submit happened once |
+| Pacing and settle cost | `waitBeforeMs: 2000` makes the run take ≥ 1.9 s; a click on a page quiet for 700 ms reports no `waitedForSettleMs` at all |
+
+`tests/site-error-rules.test.mjs` pins the conservative rule: heading statuses, known phrases, a body phrase only
+with a 5xx, and no false positive for a "500" in a price, a table cell or a section heading.
+
 ## Workflow suite (`tests/e2e/workflows.e2e.mjs`)
 
 Records a real form (including a ref-based fill and an approved submit), replays it with new values through a real
@@ -250,6 +267,11 @@ Note anything it gets wrong in `docs/SUPPORT_MATRIX.md`.
   the visible-tab cursor draw/remove test and the no-op "cursor is not a page change" check.
   One full-suite run was 80/81: the slow-form "no wait" timing assertion failed under load; the
   slow-site file then passed 6/6. `npm run demo` 13/13 headed.
+- **2026-10-27 — replay reliability (0.4.0 P0-1…P0-3):** `npm run verify` lint PASS (8 invariants), typecheck
+  PASS, **213/213** tests (adds `site-error-rules.test.mjs` 6 and 7 runner/validation cases in
+  `workflows.test.mjs`); `npm run build` PASS; `npm run test:e2e` **105/105** in one clean run (adds
+  `reliability.e2e.mjs` 4); `npm run demo` **14/14** headed.
+
 - `npm run verify`: lint PASS (8 invariants), typecheck PASS, **163/163** tests.
 - `npm run test:e2e`: **81/81** (30 scenarios + 13 stress + 5 workflow + 9 duplicate-content + 6 slow-site + 9 slow-server + 8 side-panel + 1 checker), Chromium 1243 headless (2026-10-26, after merging the synthetic cursor).
 - Before the audit fixes: **71/71** (29 scenarios + 13 stress + 5 workflow + 9 duplicate-content + 6 slow-site + 8 side-panel + 1 checker).
