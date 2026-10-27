@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slow API — BrowserZap fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+<style>
+  #accounts { border-collapse: collapse; width: 100%; margin: .6rem 0; }
+  #accounts th, #accounts td { text-align: left; padding: .4rem .5rem; border-bottom: 1px solid #dfe1e6; }
+  #accounts tr[aria-selected="true"] { background: #e3edff; }
+  .picker-modal { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(10, 14, 22, .45); z-index: 10; }
+  .picker-card { width: min(46rem, 92vw); background: #fff; color: #1b1f27; border-radius: 10px; padding: 1rem 1.25rem; }
+  .error-page { max-width: 34rem; margin: 3rem auto; text-align: center; }
+  .error-page h1 { font-size: 4rem; margin: 0; }
+</style>
+</head>
+<body>
+
+<p class="purpose">Slow-API fixture (defect D-34). A React-admin-style dashboard whose backend is not ready for the
+first <code>1500&nbsp;ms</code> after this tab first opens it: clicking <strong>Select an Account</strong> in that
+window makes the app render <em>its own</em> 500 page (an <code>&lt;h1&gt;500&lt;/h1&gt;</code>, "Error", "Looks like
+we have encountered an error." and a <strong>Go Home</strong> link). After the window the same click opens the account
+selector. The failed call "initialises" the backend, so a retry from a reload works. The rows are
+<code>&lt;tr&gt;</code> elements with a handler attached by <code>addEventListener</code> only (no role, no pointer
+cursor, no tab stop), like <code>plain-rows.html</code>. Two URL flags exist for tests: <code>?cold=1</code> forgets
+the warm marker for this load and <code>?coldMs=8000</code> makes the cold window longer.</p>
+
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+
+<main>
+  <h1>Welcome Back</h1>
+  <p id="current">Current account: none</p>
+  <button type="button" id="select-account">Select an Account</button>
+  <p class="hint">The dashboard is drawn immediately; the account service behind it takes a moment.</p>
+</main>
+
+<div class="picker-modal" id="picker" hidden>
+  <div class="picker-card" role="dialog" aria-modal="true" aria-label="Select an Account">
+    <h2>Select an Account</h2>
+    <input id="search" type="search" placeholder="Search...">
+    <table id="accounts">
+      <thead><tr><th>ID</th><th>Name</th></tr></thead>
+      <tbody>
+        <tr data-account="AA-10003"><td>AA-10003</td><td>Akash Child Account 1</td></tr>
+        <tr data-account="AA-10050"><td>AA-10050</td><td>Akash Child Account 2</td></tr>
+        <tr data-account="AA-10053"><td>AA-10053</td><td>Akash Child Account 3</td></tr>
+        <tr data-account="AK-10060"><td>AK-10060</td><td>Akash Child Account 4</td></tr>
+        <tr data-account="AP-10172"><td>AP-10172</td><td>Akash Child Account 5</td></tr>
+      </tbody>
+    </table>
+    <p id="page-size">Records per page 10</p>
+    <p id="selection-log" role="status">Nothing selected</p>
+    <button type="button" id="change" disabled>Change Account</button>
+  </div>
+</div>
+
+<script>
+  'use strict';
+
+  // The backend needs a moment the first time this tab asks it. The marker
+  // lives in sessionStorage so a reload does not restart the window; the failed
+  // click warms it (the first call initialises the service).
+  var COLD_MS = 1500;
+  var params = new URLSearchParams(location.search);
+  if (params.get('cold') === '1') sessionStorage.removeItem('slowApiWarmAt');
+  if (params.get('coldMs')) COLD_MS = Math.max(0, Number(params.get('coldMs')) || 0);
+  var stored = sessionStorage.getItem('slowApiWarmAt');
+  var warmAt = stored === null ? Date.now() + COLD_MS : Number(stored);
+  if (stored === null) sessionStorage.setItem('slowApiWarmAt', String(warmAt));
+
+  function apiReady() {
+    // 0 means warm; a stored timestamp in the future means still starting.
+    return warmAt === 0 || Date.now() >= warmAt;
+  }
+  function markWarm() {
+    warmAt = 0;
+    sessionStorage.setItem('slowApiWarmAt', '0');
+  }
+
+  var picker = document.getElementById('picker');
+  var search = document.getElementById('search');
+  var change = document.getElementById('change');
+  var selectionLog = document.getElementById('selection-log');
+  var rows = Array.prototype.slice.call(document.querySelectorAll('#accounts tbody tr'));
+  var selected = null;
+
+  var dashboard = document.querySelector('main');
+
+  function showErrorPage() {
+    dashboard.innerHTML =
+      '<div class="error-page">' +
+      '<h1>500</h1>' +
+      '<p>Error</p>' +
+      '<p>Looks like we have encountered an error.</p>' +
+      '<p><a href="index.html">Go Home</a></p>' +
+      '</div>';
+    document.title = '500 — Error';
+  }
+
+  function openPicker() {
+    markWarm();
+    picker.hidden = false;
+    search.focus();
+  }
+
+  function bind() {
+    document.getElementById('select-account').addEventListener('click', function () {
+      // The window a person never notices and a fast replay hits.
+      if (!apiReady()) {
+        markWarm();
+        showErrorPage();
+        return;
+      }
+      openPicker();
+    });
+  }
+
+  rows.forEach(function (row) {
+    row.addEventListener('click', function () {
+      rows.forEach(function (other) { other.removeAttribute('aria-selected'); });
+      row.setAttribute('aria-selected', 'true');
+      selected = row.getAttribute('data-account');
+      selectionLog.textContent = 'Selected: ' + selected;
+      change.disabled = false;
+    });
+  });
+
+  search.addEventListener('input', function () {
+    var wanted = search.value.trim().toLowerCase();
+    rows.forEach(function (row) {
+      var text = row.textContent.toLowerCase();
+      var hit = wanted === '' || text.indexOf(wanted) !== -1;
+      row.hidden = !hit;
+    });
+  });
+
+  change.addEventListener('click', function () {
+    if (!selected) return;
+    document.getElementById('current').textContent = 'Current account: ' + selected;
+    picker.hidden = true;
+    // A real app navigates; the hash keeps the fixture on one document while
+    // still giving the workflow a URL to verify.
+    location.hash = '#/' + selected;
+  });
+
+  bind();
+</script>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — BrowserZap browser-automation fixture site.</p>
+</footer>
+
+</body>
+</html>
