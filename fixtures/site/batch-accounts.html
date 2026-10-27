@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Batch accounts — BrowserZap fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+<style>
+  #accounts { border-collapse: collapse; width: 100%; margin: .6rem 0; }
+  #accounts td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid #dfe1e6; }
+  #accounts tr[aria-selected="true"] { background: #e3edff; }
+</style>
+</head>
+<body>
+
+<p class="purpose">Batch accounts fixture (unattended runs, NEXT_RELEASE_SCOPE P0-4/P0-5). Twenty-four accounts,
+numbered 01 to 24, in plain rows (click handlers attached with <code>addEventListener</code> only) behind a search box.
+The "late" account does not exist until <b>Create AC-LATE</b> is pressed, which stores it in <code>localStorage</code>
+for this origin: a batch row that fails, is fixed, and is run again. Clicking a row shows "Selected: &lt;id&gt;".
+No account id appears on its own anywhere else on the page, so exact-text targets find only the row.</p>
+
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+
+<h1>Batch accounts</h1>
+
+<label>Search accounts <input id="search" type="search"></label>
+<table id="accounts"><tbody></tbody></table>
+<p id="selection-log" role="status">Nothing selected</p>
+<button type="button" id="create-late">Create AC-LATE</button>
+<button type="button" id="reset-late">Forget AC-LATE</button>
+
+<script>
+  'use strict';
+  var ids = [];
+  for (var i = 1; i <= 24; i++) ids.push('AC-' + (i < 10 ? '0' : '') + i);
+  if (localStorage.getItem('batchLate') === '1') ids.push('AC-LATE');
+  var body = document.querySelector('#accounts tbody');
+  ids.forEach(function (id) {
+    var row = document.createElement('tr');
+    row.setAttribute('data-account', id);
+    row.innerHTML = '<td></td><td>Account ' + id.slice(3) + '</td>';
+    row.firstChild.textContent = id;
+    row.addEventListener('click', function () {
+      body.querySelectorAll('tr').forEach(function (other) { other.removeAttribute('aria-selected'); });
+      row.setAttribute('aria-selected', 'true');
+      document.getElementById('selection-log').textContent = 'Selected: ' + id;
+    });
+    body.appendChild(row);
+  });
+  document.getElementById('search').addEventListener('input', function (event) {
+    var q = event.target.value.trim().toUpperCase();
+    body.querySelectorAll('tr').forEach(function (row) {
+      row.hidden = q !== '' && row.getAttribute('data-account') !== q;
+    });
+  });
+  document.getElementById('create-late').addEventListener('click', function () {
+    localStorage.setItem('batchLate', '1');
+    location.reload();
+  });
+  document.getElementById('reset-late').addEventListener('click', function () {
+    localStorage.removeItem('batchLate');
+    location.reload();
+  });
+</script>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — BrowserZap browser-automation fixture site.</p>
+</footer>
+</body>
+</html>

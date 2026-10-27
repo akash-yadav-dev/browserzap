@@ -8,9 +8,13 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { startStack, until, sleep, ROOT } from './harness.mjs';
+
+const require = createRequire(import.meta.url);
 
 let stack;
 let base;
@@ -207,6 +211,72 @@ e2e('recording refuses pages BrowserZap cannot act on, and the panel says why', 
   const reply = await bg('record_start', { tabId });
   assert.equal(reply.ok, false);
   assert.match(reply.error, /web page/);
+});
+
+e2e('Run for many (Pro): a pasted list runs unattended, the failed row shows its step and screenshot, and Re-run failed finishes it', async () => {
+  await save({
+    name: 'panel-pick',
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${base}/batch-accounts.html` } },
+      { tool: 'field_fill', args: { target: { label: 'Search accounts' }, value: '{{account}}' } },
+      { tool: 'element_click', args: { target: { text: '{{account}}' }, timeoutMs: 800 } },
+      { tool: 'wait_for_state', args: { text: 'Selected: {{account}}' } },
+    ],
+  });
+  const openMany = async () => {
+    await panel(`document.querySelector('.wf-close')?.click()`);
+    await panel(`document.getElementById('wf-refresh-btn').click()`);
+    await until(() => panel(`!!document.querySelector('.wf-open[data-name="panel-pick"]')`), { what: 'panel-pick in the library' });
+    await panel(`document.querySelector('.wf-open[data-name="panel-pick"]').click()`);
+    await until(() => panel(`!!document.querySelector('.wf-many-text')`), { what: 'Run for many box' });
+    await panel(`document.querySelector('.wf-many').open = true`);
+    await panel(`document.querySelector('.wf-many-text').value = ${JSON.stringify(['account', 'AC-03', 'AC-LATE', 'AC-05'].join('\n'))}`);
+    await panel(`document.querySelector('.wf-start-many').click()`);
+  };
+
+  // Free plan: refused in the panel, nothing runs.
+  await openMany();
+  await until(() => panel(`/BrowserZap Pro/.test(document.getElementById('wf-message').textContent)`), { what: 'Pro message' });
+
+  // Pro (a throwaway key the bridge in this process trusts).
+  const keys = crypto.generateKeyPairSync('ed25519');
+  require('../../bridge-server/entitlements.js').trustKeyForTests('test', keys.publicKey.export({ type: 'spki', format: 'pem' }));
+  const now = Math.floor(Date.now() / 1000);
+  const body = `browserzap-lic-1.${Buffer.from(JSON.stringify({ v: 1, kid: 'test', lid: 'lic_panel', plan: 'pro', iat: now, exp: now + 3600 })).toString('base64url')}`;
+  fs.writeFileSync(path.join(stack.home, 'license'), `${body}.${crypto.sign(null, Buffer.from(body), keys.privateKey).toString('base64url')}
+`);
+  try {
+    await openMany();
+    const run = await until(async () => {
+      const r = (await state()).workflowRun;
+      return r?.batch && r.status !== 'running' ? r : null;
+    }, { timeout: 60000, what: 'batch to finish' });
+    assert.equal(run.status, 'failed', run.summary);
+    assert.equal(run.batch.done, 2);
+    assert.equal(run.batch.attention.length, 1);
+    assert.equal(run.batch.attention[0].label, 'row 2');
+    assert.equal(run.batch.attention[0].step, 3);
+    assert.equal(run.batch.attention[0].code, 'TARGET_NOT_FOUND');
+    assert.ok(fs.existsSync(run.batch.attention[0].screenshot), 'the failure screenshot is on disk');
+    assert.equal(JSON.stringify(run).includes('AC-LATE'), false, 'no parameter value is sent to the panel');
+    await until(() => panel(`!!document.querySelector('.wf-rerun-failed')`), { what: 'Re-run failed button' });
+    const out = path.join(ROOT, 'artifacts', 'panel');
+    fs.mkdirSync(out, { recursive: true });
+    fs.writeFileSync(path.join(out, 'batch-report.png'), await stack.screenshot('sidepanel', { width: 420, height: 900 }));
+
+    // The person fixes the cause in the page, then runs just that row again.
+    await page('batch-accounts.html', `document.getElementById('create-late').click()`);
+    await panel(`document.querySelector('.wf-rerun-failed').click()`);
+    const again = await until(async () => {
+      const r = (await state()).workflowRun;
+      return r?.batch && r.batch.total === 1 && r.status !== 'running' ? r : null;
+    }, { timeout: 30000, what: 're-run to finish' });
+    assert.equal(again.status, 'completed', again.summary);
+    assert.equal(await page('batch-accounts.html', `document.getElementById('selection-log').textContent`), 'Selected: AC-LATE');
+  } finally {
+    fs.rmSync(path.join(stack.home, 'license'), { force: true });
+    await page('batch-accounts.html', `localStorage.removeItem('batchLate')`).catch(() => {});
+  }
 });
 
 e2e('the side panel renders the library (screenshot for review)', async () => {
