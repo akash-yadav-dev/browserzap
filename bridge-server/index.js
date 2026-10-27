@@ -264,7 +264,7 @@ function uninstallExtension(purge, { register = true } = {}) {
  */
 const command = args[0] && !args[0].startsWith('-') ? args[0] : null;
 
-const SUBCOMMANDS = new Set(['setup', 'doctor', 'uninstall']);
+const SUBCOMMANDS = new Set(['setup', 'doctor', 'uninstall', 'run']);
 
 if (command === 'setup') {
   require('./setup').setupCommand(args.slice(1))
@@ -282,12 +282,20 @@ if (command === 'setup') {
       process.stderr.write(`[browserzap] doctor failed: ${err.message}\n`);
       process.exit(1);
     });
+} else if (command === 'run') {
+  require('./cli-run').runCommand(args.slice(1))
+    .then((code) => process.exit(code))
+    .catch((err) => {
+      process.stderr.write(`[browserzap] run failed: ${err.message}
+`);
+      process.exit(1);
+    });
 } else if (command === 'uninstall') {
   uninstallExtension(args.includes('--purge'), { register: !args.includes('--no-registry') });
 } else if (command === 'help') {
   args.push('--help');
 } else if (command) {
-  process.stderr.write(`Unknown command "${command}". Use: setup, doctor, uninstall, or --help.\n`);
+  process.stderr.write(`Unknown command "${command}". Use: setup, doctor, run, uninstall, or --help.\n`);
   process.exit(2);
 }
 
@@ -453,6 +461,9 @@ Usage:
                                               optionally add the MCP server to detected clients
   npx browserzap doctor                       Check the host manifest, registry, extension id and bridge
   npx browserzap uninstall [--purge]          Remove the host registration and installed extension copy
+  npx browserzap run <workflow> [--params <file.csv|file.json>] [--stop-on-error]
+                                              Run a saved workflow with no agent; one run per row (Pro for
+                                              more than one). Exit code 0 when every run completed
   node bridge-server/index.js                 Start the MCP server (default)
   node bridge-server/index.js --bridge        Start the standalone WebSocket bridge
   node bridge-server/index.js --extension     Install + print the extension path
@@ -496,7 +507,7 @@ function resolvePort() {
 }
 
 if (SUBCOMMANDS.has(command)) {
-  // setup / doctor / uninstall run above and exit. Do not fall through to the
+  // setup / doctor / run / uninstall run above and exit. Do not fall through to the
   // MCP server while their promise is still pending.
 } else if (args.includes('--bridge')) {
   // server.js only self-starts when it is the entry module, so start it here.

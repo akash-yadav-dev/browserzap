@@ -537,3 +537,106 @@ test('the workflow list is cached per file, re-read when a file is edited, and f
   wfs.remove('cache-demo');
   assert.equal(wfs.list().some((w) => w.name === 'cache-demo'), false);
 });
+
+// ─── Optional steps and failure evidence (NEXT_RELEASE_SCOPE P0-4) ───────────
+
+const optional = (steps) => wfs.normalise({ name: 'optional', origins: [ORIGIN], steps }, { name: 'optional' });
+
+test('onFail "skip" is only for clicks, keys, scrolls and waits, and never with a retry', () => {
+  const nav = { tool: 'browser_navigate', args: { url: `${ORIGIN}/a.html` } };
+  const wf = optional([nav, { tool: 'element_click', args: { target: { name: 'Dismiss' } }, onFail: 'skip' }]);
+  assert.equal(wf.steps[1].onFail, 'skip');
+  assert.equal(optional([nav, { tool: 'wait_for_state', args: { text: 'Saved' }, onFail: 'stop' }]).steps[1].onFail, undefined,
+    '"stop" is the default and is not stored');
+  for (const [step, reason] of [
+    [{ tool: 'field_fill', args: { target: { label: 'Name' }, value: 'x' }, onFail: 'skip' }, /cannot be skipped/],
+    [{ tool: 'select_option', args: { target: { label: 'Plan' }, option: { label: 'Team' } }, onFail: 'skip' }, /cannot be skipped/],
+    [{ tool: 'browser_navigate', args: { url: `${ORIGIN}/b.html` }, onFail: 'skip' }, /cannot be skipped/],
+    [{ tool: 'element_click', args: { target: { name: 'Dismiss' } }, onFail: 'later' }, /must be "stop" or "skip"/],
+    [{ tool: 'element_click', args: { target: { name: 'Dismiss' } }, onFail: 'skip', retry: { from: 0, attempts: 1 } }, /cannot also retry/],
+  ]) {
+    assert.throws(() => optional([nav, step]), reason);
+  }
+});
+
+test('an optional step that is missing or late is skipped and the run goes on; the result says which', async () => {
+  const wf = optional([
+    { tool: 'browser_navigate', args: { url: `${ORIGIN}/a.html` } },
+    { tool: 'element_click', args: { target: { name: 'Accept cookies' } }, onFail: 'skip' },
+    { tool: 'wait_for_state', args: { text: 'Welcome' }, onFail: 'skip' },
+    { tool: 'element_click', args: { target: { name: 'Open' } } },
+  ]);
+  const { calls, execute } = scripted([ok(), fail('TARGET_NOT_FOUND'), fail('TIMEOUT'), ok()]);
+  const result = await wfs.run(wf, { execute, retryDelaysMs: [0, 0] });
+  assert.equal(result.ok, true, result.summary);
+  assert.equal(calls.length, 4, 'an optional wait is not retried before it is skipped');
+  assert.deepEqual(result.evidence.skipped, [
+    { index: 1, tool: 'element_click', code: 'TARGET_NOT_FOUND' },
+    { index: 2, tool: 'wait_for_state', code: 'TIMEOUT' },
+  ]);
+  assert.match(result.summary, /2 optional step\(s\) skipped \(step 2, step 3\)/);
+  assert.equal(result.evidence.completedSteps, 2);
+});
+
+test('an optional step still stops the run for an approval, a person\'s step, a policy refusal, ambiguity or a site error', async () => {
+  for (const code of ['USER_CONFIRMATION_REQUIRED', 'USER_ACTION_REQUIRED', 'POLICY_BLOCKED', 'TARGET_AMBIGUOUS', 'SITE_ERROR']) {
+    const wf = optional([
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/a.html` } },
+      { tool: 'element_click', args: { target: { name: 'Maybe' } }, onFail: 'skip' },
+      { tool: 'element_click', args: { target: { name: 'Next' } } },
+    ]);
+    const { execute } = scripted([ok(), fail(code), ok(), ok(), ok(), ok()]);
+    const result = await wfs.run(wf, { execute, groupRetryDelaysMs: [] });
+    assert.equal(result.ok, false, code);
+    assert.equal(result.error.code, code);
+    assert.equal(result.evidence.stoppedAt, 1, code);
+  }
+  // A click that turned out to be consequential is never skipped past, whatever the code.
+  const wf = optional([
+    { tool: 'browser_navigate', args: { url: `${ORIGIN}/a.html` } },
+    { tool: 'element_click', args: { target: { name: 'Maybe' } }, onFail: 'skip' },
+  ]);
+  const { execute } = scripted([ok(), fail('TARGET_NOT_INTERACTABLE', { evidence: { risk: 'destructive' } })]);
+  assert.equal((await wfs.run(wf, { execute })).ok, false);
+});
+
+test('a step that finally fails leaves a screenshot path and the site error status in its record', async () => {
+  const wf = optional([
+    { tool: 'browser_navigate', args: { url: `${ORIGIN}/a.html` } },
+    { tool: 'element_click', args: { target: { name: 'Open' } } },
+  ]);
+  const captured = [];
+  const capture = async (index) => { captured.push(index); return `/shots/${index}.jpeg`; };
+  const { execute } = scripted([ok(), fail('SITE_ERROR', { evidence: { likelyCause: 'site_error', siteError: { status: 500, text: 'Error 500' } } })]);
+  const result = await wfs.run(wf, { execute, capture, groupRetryDelaysMs: [] });
+  assert.equal(result.ok, false);
+  const failed = result.evidence.steps.at(-1);
+  assert.equal(failed.screenshot, '/shots/1.jpeg');
+  assert.equal(failed.siteErrorStatus, 500);
+  assert.equal(JSON.stringify(result).includes('Error 500'), false, 'the error page\'s own text is not kept');
+  assert.deepEqual(captured, [1]);
+
+  // No screenshot for a person's step or an approval, and a failing capture never fails the run differently.
+  captured.length = 0;
+  const approval = scripted([ok(), fail('USER_CONFIRMATION_REQUIRED', { approvalId: 'a1' })]);
+  await wfs.run(wf, { execute: approval.execute, capture });
+  assert.deepEqual(captured, []);
+  const broken = scripted([ok(), fail('TARGET_NOT_FOUND')]);
+  const r = await wfs.run(wf, { execute: broken.execute, capture: async () => { throw new Error('no tab'); }, groupRetryDelaysMs: [] });
+  assert.equal(r.error.code, 'TARGET_NOT_FOUND');
+  assert.equal(r.evidence.steps.at(-1).screenshot, undefined);
+});
+
+test('a dropped bridge connection is retried for safe steps only, never for a click', async () => {
+  const wf = optional([
+    { tool: 'browser_navigate', args: { url: `${ORIGIN}/a.html` } },
+    { tool: 'element_click', args: { target: { name: 'Open' } } },
+  ]);
+  const safe = scripted([fail('BRIDGE_DISCONNECTED'), ok(), ok()]);
+  assert.equal((await wfs.run(wf, { execute: safe.execute, retryDelaysMs: [0, 0] })).ok, true);
+  assert.equal(safe.calls.length, 3, 'the navigation was sent again');
+  const click = scripted([ok(), fail('BRIDGE_DISCONNECTED'), ok()]);
+  const result = await wfs.run(wf, { execute: click.execute, retryDelaysMs: [0, 0], groupRetryDelaysMs: [] });
+  assert.equal(result.error.code, 'BRIDGE_DISCONNECTED');
+  assert.equal(click.calls.length, 2, 'a click that may have reached the page is not sent twice');
+});

@@ -145,6 +145,25 @@ Evidence: the fixture reproduces the shape (dashboard first, in-app 500 inside t
 completes 5/5 with the first set's recovery recorded (`cause: "site_error"`, `from: 0`). Live calls pay nothing on a
 quiet page (asserted). **Not yet re-run against the owner's real site** — that is the next real-Chrome check.
 
+### Unattended runs: never stuck, a report, almost no agent (2026-10-27, 0.4.0 P0-4/P0-5)
+
+| What | How |
+|---|---|
+| Optional steps | `onFail: "skip"` on a click, key, scroll or wait: missing / unusable / late → recorded as skipped, the run goes on. Never for a fill, select or navigation; an approval, a person's step, a policy refusal, ambiguity or a site error still stops it (WORKFLOWS.md §4.8) |
+| Failure evidence | A step that finally fails leaves a screenshot (the normal `screenshot_capture` action, kept locally), its code, likely cause and site-error status. A safe step is retried after a dropped bridge connection, as after a timeout (§4.9) |
+| Report | Each set in the batch report lists skipped steps, and for a failed step the screenshot path and site-error status. `workflow_reports { id }` returns one report |
+| Background runs | `workflow_run { background: true }` → `runId` at once; `workflow_status` → one line, then a compact result (≤ 700 B per set); `cancel: true` or Stop on the page ends it; acting tools answer `TAB_BUSY` meanwhile. 27 tools (§5b) |
+| Re-run failed | `workflow_run { rerunFailed: runId }`, side panel **Re-run failed**: only the sets that did not complete, from the start; values kept in memory only |
+| No agent | Side panel **Run for many** (paste a CSV or a list) and `npx browserzap run <workflow> --params <csv/json>` |
+| Notification | "19 of 20 done, 1 need attention" when a batch ends (internal `notify` action; counts only) |
+
+Evidence: in real Chromium, 20 sets in the background took ~34 s and **3 agent calls** (start, one look, the result),
+well under 6 KB; the set whose account did not exist was reported at step 4 with `TARGET_NOT_FOUND` and a real
+screenshot on disk; after the account was created, `rerunFailed` completed it. The optional "Accept cookies" step was
+skipped in all 20 sets without failing one (`tests/e2e/unattended.e2e.mjs`). The side panel ran a pasted 3-row list,
+showed the failed row with its step and screenshot, and **Re-run failed** finished it (`panel.e2e.mjs`). Unit:
+`background-runs.test.mjs` (6), `param-sets.test.mjs` (6), 5 runner cases. **Not yet run on the owner's real site.**
+
 ### Fix: extension stuck offline after a reconnect (2026-10-26)
 
 | # | Defect | Fix |
@@ -233,7 +252,7 @@ The next release is scoped in [NEXT_RELEASE_SCOPE.md](NEXT_RELEASE_SCOPE.md) (P0
 
 | # | Item | Why it matters | Effort |
 |---|---|---|---|
-| 0 | ~~**D-34: replay is faster than the site**~~ **Fixed 2026-10-27** (0.4.0 P0-1…P0-3): `SITE_ERROR` detection, settle before acting, per-step `waitBeforeMs`/`pace` and step-group recovery; fixture + E2E 5/5. See the D-34 section above and design/SITE_SETTLE_AND_ERROR_RECOVERY.md §6. Remaining from 0.4.0: P0-4 (never-stuck batches, screenshots on failure), P0-5 (background runs, CLI), P0-6 (cursor UI) | Bulk runs are the main Pro feature; real sites behave like this | — |
+| 0 | ~~**D-34: replay is faster than the site**~~ **Fixed 2026-10-27** (0.4.0 P0-1…P0-3): `SITE_ERROR` detection, settle before acting, per-step `waitBeforeMs`/`pace` and step-group recovery; fixture + E2E 5/5. See the D-34 section above and design/SITE_SETTLE_AND_ERROR_RECOVERY.md §6. P0-4 and P0-5 done the same day (see "Unattended runs" above). Remaining from 0.4.0: P0-6 (cursor UI, waiting for the owner's list), P1-1 (recording keeps failed calls and click-on-typed-value parameters), P1-2 (session survives an extension reload), and a live re-run of the 5-account gonimo batch | Bulk runs are the main Pro feature; real sites behave like this | — |
 | 1 | ~~Commit the work~~ **Done 2026-10-22:** private repo `akash-yadav-dev/browserzap`, merged to `main` in PR #1 | — | — |
 | 2 | **Back up the licence signing key**: `node pro/scripts/backup-signing-key.mjs --out <file off this machine>` (encrypted, verified) | Losing it means rotating keys and reissuing every licence | minutes |
 | 3 | **Check in your real Chrome**: reload the extension, then `npm run check:chrome` (9 checks, one approval by you) | Automated tests use Playwright's Chromium in a throwaway profile | 5 min |

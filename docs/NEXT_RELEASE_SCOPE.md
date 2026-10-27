@@ -8,6 +8,11 @@ its safety rules stay as they are.
 Everything below is a bug or gap we actually hit, with the evidence. Priority: **P0** must ship, **P1** should ship,
 **P2** if time allows.
 
+**Progress (2026-10-27):** P0-1, P0-2, P0-3 and P1-3 done (PR #28); P0-4 and P0-5 done (unattended runs, see
+STATUS.md). Still open: P0-6 cursor UI (needs the owner's list), P1-1, P1-2, P2, and the live gonimo re-run. Deferred
+from P0-1: the learned per-step settle; from P0-4: resuming a re-run at the failed step (re-run failed starts each set
+from step 1).
+
 ---
 
 ## 1. What the real-site test showed
@@ -61,7 +66,11 @@ When a step fails in a way that can clear up, retry **from an anchor step**, not
 - A click or navigation that lands on one returns `ok: false`, **`SITE_ERROR`** (waitable, triggers P0-2), never
   "the page changed". `page_inspect` reports `snapshot.siteError`. `likelyCause: "site_error"`.
 
-### P0-4 · Never get stuck: log, skip, continue, report
+### P0-4 · Never get stuck: log, skip, continue, report — **done 2026-10-27**
+
+As built: one field, `onFail: "skip"`, marks a step optional (no separate `optional` flag); re-run failed always
+starts from step 1.
+
 
 Unattended means one bad input or one flaky step must not stop the batch, and the person must find out later.
 
@@ -76,7 +85,11 @@ Unattended means one bad input or one flaky step must not stop the batch, and th
   or from the start).
 - **Notification** when an unattended batch finishes: "5 of 5 done" or "3 of 5 done, 2 need attention".
 
-### P0-5 · Almost no agent involvement while a workflow runs
+### P0-5 · Almost no agent involvement while a workflow runs — **done 2026-10-27**
+
+As built: the E2E asserts 3 calls and < 6 KB for 20 sets; the CLI runs one batch (≤ 50 rows) per call and has no
+`--background` (the terminal is already unattended).
+
 
 Measured: the 5-set result was ~1,050 tokens (~600 bytes per set, no step detail). Tokens are fine; **time** is the
 problem: one call blocked the agent for 201 s, and 50 sets would take ~30 min — longer than many MCP clients allow

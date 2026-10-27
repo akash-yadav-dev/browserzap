@@ -104,7 +104,7 @@ function createPro({ configDir, workflows }) {
    * Labels name the sets in the report ("row 5", "Alex"); parameter values are
    * never stored.
    */
-  async function runBulk({ wf, paramSets, runOnce, signal, now = Date.now, onError = 'continue', labels = [], onSet = () => {} }) {
+  async function runBulk({ wf, paramSets, runOnce, signal, now = Date.now, onError = 'continue', labels = [], onSet = () => {}, onSetDone = () => {} }) {
     const started = now();
     const startedAt = new Date(started).toISOString();
     const runs = [];
@@ -129,6 +129,7 @@ function createPro({ configDir, workflows }) {
       }));
       const run = setRecord(wf, i, labels[i], result);
       runs.push(run);
+      onSetDone({ index: i, ok: run.ok });
       if (!result.ok && onError === 'stop') {
         [stopCode, stopSummary, stopIndex] = [run.code ?? 'INTERNAL', `Stopped at ${run.name}: ${run.problem}`, i + 1];
         break;
@@ -196,6 +197,9 @@ function createPro({ configDir, workflows }) {
       // How the run recovered by repeating steps: numbers only, never values.
       record.recoveries = recoveries.map(({ at, from, attempt, cause }) => ({ at, from, attempt, cause }));
     }
+    const skipped = result.evidence?.skipped ?? [];
+    // Optional steps the set went past: step numbers and codes.
+    if (skipped.length) record.skipped = skipped.map(({ index: at, code }) => ({ step: at + 1, code }));
     if (!result.ok) {
       record.failedStep = failed ? {
         number: failed.index + 1,
@@ -204,6 +208,8 @@ function createPro({ configDir, workflows }) {
         code: failed.code,
         likelyCause: failed.likelyCause ?? failed.error?.likelyCause ?? null,
         message: failed.error?.message ?? null,
+        ...(failed.siteErrorStatus ? { siteErrorStatus: failed.siteErrorStatus } : {}),
+        ...(failed.screenshot ? { screenshot: failed.screenshot } : {}),
       } : null;
       record.problem = !failed && result.summary
         ? clip(result.summary, 160)
@@ -265,12 +271,15 @@ function createPro({ configDir, workflows }) {
       elapsedMs: result.evidence?.elapsedMs ?? null,
       paramNames: Object.keys(params ?? {}),
       kind: 'run',
-      steps: (result.evidence?.steps ?? []).map(({ index, tool, ok, code, ms, target, retries, likelyCause, error }) => ({
+      steps: (result.evidence?.steps ?? []).map(({ index, tool, ok, code, ms, target, retries, likelyCause, error, skipped, screenshot, siteErrorStatus }) => ({
         index, tool, ok, code, ms,
         ...(target ? { target } : {}),
         ...(retries ? { retries } : {}),
         ...(likelyCause ? { likelyCause } : {}),
         ...(error ? { error } : {}),
+        ...(skipped ? { skipped } : {}),
+        ...(siteErrorStatus ? { siteErrorStatus } : {}),
+        ...(screenshot ? { screenshot } : {}),
       })),
     };
     writeAtomic(path.join(reportsDir(), `${report.id}.json`), report);
@@ -309,7 +318,17 @@ function createPro({ configDir, workflows }) {
     return out;
   }
 
-  return { recordVersion, versions, readVersion, restore, runBulk, recordRun, reports };
+  /** One report by id (a batch's `evidence.report`), or null. */
+  function report(id) {
+    if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,120}$/.test(id)) return null;
+    try {
+      return JSON.parse(fs.readFileSync(path.join(reportsDir(), `${id}.json`), 'utf8'));
+    } catch {
+      return null;
+    }
+  }
+
+  return { recordVersion, versions, readVersion, restore, runBulk, recordRun, reports, report, reportPath: (id) => path.join(reportsDir(), `${id}.json`) };
 }
 
 module.exports = { name: '@browserzap/pro', version: '0.1.0', createPro };

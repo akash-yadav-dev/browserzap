@@ -1,0 +1,204 @@
+/**
+ * BrowserZap — workflow runs that carry on while the agent does something else
+ * (docs/WORKFLOWS.md §4.9, NEXT_RELEASE_SCOPE P0-5).
+ *
+ * An agent starts a batch, gets a runId at once and ends its turn; the batch
+ * keeps running in this process. `workflow_status` reads one line about it.
+ * One run per session at a time: two runs would drive the same tab.
+ *
+ * Parameter values stay in memory, for "re-run failed", and are never written
+ * or returned. What comes back is counts, step numbers, codes and the report id.
+ */
+
+'use strict';
+
+const crypto = require('crypto');
+
+/** Finished runs kept for workflow_status and rerunFailed. */
+const MAX_KEPT = 10;
+
+class RunError extends Error {
+  constructor(code, message, nextAction = null) {
+    super(message);
+    this.code = code;
+    this.nextAction = nextAction;
+  }
+}
+
+/**
+ * @param {object} deps
+ * @param {(job: object) => Promise<object>} deps.execute   runs the batch for a job; resolves with the bulk result
+ * @param {(job: object) => void} [deps.onFinish]           called once with the finished job (notification, log)
+ */
+function createRunRegistry({ execute, onFinish = () => {}, now = Date.now }) {
+  /** @type {Map<string, object>} */
+  const jobs = new Map();
+
+  function active() {
+    for (const job of jobs.values()) if (job.state === 'running') return job;
+    return null;
+  }
+
+  /**
+   * Start a batch. `paramSets` and `labels` are kept in memory only.
+   * Throws RunError(TAB_BUSY) while another run is going.
+   */
+  function start({ wf, paramSets, labels = [], onError = 'continue' }) {
+    const running = active();
+    if (running) {
+      throw new RunError('TAB_BUSY', `"${running.workflow}" is still running in the background (${running.runId}).`,
+        `Call workflow_status with runId "${running.runId}" (cancel: true stops it).`);
+    }
+    const job = {
+      runId: `run_${crypto.randomUUID().slice(0, 8)}`,
+      workflow: wf.name,
+      version: wf.version,
+      totalSteps: wf.steps.length,
+      total: paramSets.length,
+      paramSets,
+      labels,
+      wf,
+      onError,
+      state: 'running',
+      setIndex: 0,
+      stepIndex: null,
+      done: 0,
+      failed: 0,
+      startedAt: now(),
+      finishedAt: null,
+      result: null,
+      controller: new AbortController(),
+    };
+    jobs.set(job.runId, job);
+    prune();
+    job.promise = Promise.resolve()
+      .then(() => execute(job))
+      .catch((err) => ({
+        ok: false, state: 'failed', summary: `The run failed: ${err.message}`,
+        error: { code: err.code || 'INTERNAL', message: err.message }, evidence: { runs: [] },
+      }))
+      .then((result) => {
+        job.result = result;
+        job.finishedAt = now();
+        job.state = job.controller.signal.aborted ? 'cancelled' : result.ok ? 'completed' : 'finished_with_failures';
+        const runs = result.evidence?.runs ?? [];
+        job.done = runs.filter((r) => r.ok).length;
+        job.failed = runs.length - job.done;
+        try { onFinish(job); } catch { /* a notification never fails a run */ }
+        return job;
+      });
+    return job;
+  }
+
+  /** Progress from the runner: which set, which step. */
+  function progress(job, { setIndex, stepIndex, setOk }) {
+    if (Number.isInteger(setIndex)) {
+      job.setIndex = setIndex;
+      job.stepIndex = null;
+    }
+    if (Number.isInteger(stepIndex)) job.stepIndex = stepIndex;
+    if (setOk === true) job.done += 1;
+    if (setOk === false) job.failed += 1;
+  }
+
+  function get(runId) {
+    const job = jobs.get(runId);
+    if (!job) {
+      throw new RunError('INVALID_ARGUMENT', `No run "${runId}" in this session.`,
+        'Call workflow_status without runId to list this session\'s runs. Runs live as long as the MCP session.');
+    }
+    return job;
+  }
+
+  function cancel(runId) {
+    const job = get(runId);
+    if (job.state === 'running') job.controller.abort();
+    return job;
+  }
+
+  /** Stop whatever is running (the person pressed Stop on the page). */
+  function cancelActive() {
+    const job = active();
+    if (job) job.controller.abort();
+    return job;
+  }
+
+  /** The sets of a finished run that did not complete, as a new batch's input. */
+  function failedSets(runId) {
+    const job = get(runId);
+    if (job.state === 'running') {
+      throw new RunError('TAB_BUSY', `"${job.workflow}" (${runId}) is still running.`, 'Wait for it to finish, or cancel it.');
+    }
+    const runs = job.result?.evidence?.runs ?? [];
+    const finished = new Map(runs.map((r) => [r.index, r.ok]));
+    const indexes = [];
+    for (let i = 0; i < job.total; i++) if (finished.get(i) !== true) indexes.push(i);
+    return {
+      job,
+      indexes,
+      paramSets: indexes.map((i) => job.paramSets[i]),
+      // A set keeps its name from the first run ("#3" stays "#3").
+      labels: indexes.map((i) => job.labels[i] ?? `#${i + 1}`),
+    };
+  }
+
+  /** One line about a run. */
+  function line(job) {
+    const elapsed = Math.round(((job.finishedAt ?? now()) - job.startedAt) / 1000);
+    if (job.state === 'running') {
+      const finished = job.done + job.failed;
+      const step = job.stepIndex === null ? '' : `, step ${job.stepIndex + 1}/${job.totalSteps}`;
+      return `"${job.workflow}" ${job.runId}: ${finished}/${job.total} finished (${job.done} done, ${job.failed} need attention), ` +
+        `running set ${job.setIndex + 1}${step}; ${elapsed} s so far.`;
+    }
+    const verb = job.state === 'cancelled' ? 'cancelled' : 'finished';
+    return `"${job.workflow}" ${job.runId} ${verb}: ${job.done} of ${job.total} done` +
+      `${job.failed ? `, ${job.failed} need attention` : ''}${job.total - job.done - job.failed > 0 ? `, ${job.total - job.done - job.failed} not run` : ''}; ${elapsed} s.`;
+  }
+
+  function list() {
+    return [...jobs.values()];
+  }
+
+  function prune() {
+    const finished = [...jobs.values()].filter((j) => j.state !== 'running');
+    for (const job of finished.slice(0, Math.max(0, finished.length - MAX_KEPT))) jobs.delete(job.runId);
+  }
+
+  return { start, progress, get, cancel, cancelActive, active, failedSets, line, list };
+}
+
+/**
+ * The part of a finished batch an agent needs: counts and, per set that did not
+ * complete, where and why. Everything else is in the report. Kept well under
+ * 700 bytes per set (docs/NEXT_RELEASE_SCOPE.md P0-5).
+ */
+function compactBatch(result) {
+  const ev = result?.evidence ?? {};
+  const attention = (ev.runs ?? []).filter((r) => !r.ok).map((r) => {
+    const out = { set: r.index + 1 };
+    if (r.label) out.label = r.label;
+    out.code = r.code ?? null;
+    if (r.failedStep) {
+      out.step = r.failedStep.number;
+      out.tool = r.failedStep.tool;
+      if (r.failedStep.target) out.target = r.failedStep.target;
+      if (r.failedStep.likelyCause) out.cause = r.failedStep.likelyCause;
+      if (r.failedStep.screenshot) out.screenshot = r.failedStep.screenshot;
+    }
+    return out;
+  });
+  return {
+    paramSets: ev.paramSets ?? null,
+    completed: ev.completedRuns ?? 0,
+    needAttention: ev.needAttention ?? attention.length,
+    notRun: ev.notRun ?? 0,
+    skippedSteps: (ev.runs ?? []).reduce((n, r) => n + (r.skipped?.length ?? 0), 0),
+    recovered: (ev.runs ?? []).filter((r) => r.recoveries?.length).length,
+    elapsedMs: ev.elapsedMs ?? null,
+    report: ev.report ?? null,
+    attention,
+  };
+}
+
+module.exports = { createRunRegistry, compactBatch, RunError };

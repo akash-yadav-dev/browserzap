@@ -58,10 +58,23 @@ const DEFAULT_GROUP_RETRY_DELAYS_MS = [2000, 5000];
 const GROUP_RETRY_CODES = new Set(['SITE_ERROR', 'TARGET_NOT_FOUND', 'TIMEOUT']);
 /** Steps whose success can change the page, so a later failure may be replayed from them. */
 const PAGE_CHANGE_TOOLS = new Set(['element_click', 'browser_press_key']);
+/**
+ * Steps a workflow may mark `onFail: "skip"`: a "dismiss the banner" click, an
+ * Escape, a scroll, a wait for a toast. Never a fill or a select (they change
+ * data) and never a navigation (the rest of the run depends on it).
+ */
+const SKIPPABLE_TOOLS = new Set(['element_click', 'browser_press_key', 'browser_scroll', 'wait_for_state']);
+/**
+ * The only failures a skippable step may be skipped for: the element was not
+ * there, could not be used, or the page did not get there in time. Anything
+ * that asks for a person (approval, password, CAPTCHA), a policy refusal, an
+ * ambiguous target or a site error page always stops the set.
+ */
+const SKIPPABLE_CODES = new Set(['TARGET_NOT_FOUND', 'TARGET_NOT_INTERACTABLE', 'TIMEOUT']);
 
 /**
- * Steps that are safe to repeat when they time out or the server is briefly
- * unavailable: going to a page, waiting, and writing a value that is simply
+ * Steps that are safe to repeat when they time out, the server is briefly
+ * unavailable or the bridge connection drops for a moment: going to a page, waiting, and writing a value that is simply
  * written again. Never a click or a key press, which may already have
  * submitted something (audit AU-08).
  */
@@ -277,7 +290,7 @@ function originOf(url) {
 }
 
 /** Fields a saved step may carry. `retry` is not allowed inside a cleanup step: no retries within retries. */
-const STEP_FIELDS = ['tool', 'args', 'expectChange', 'note', 'waitBeforeMs', 'retry'];
+const STEP_FIELDS = ['tool', 'args', 'expectChange', 'note', 'waitBeforeMs', 'retry', 'onFail'];
 const CLEANUP_STEP_FIELDS = ['tool', 'args', 'expectChange', 'note'];
 
 /**
@@ -392,6 +405,19 @@ function normalise(data, { name }) {
     }
     placeholdersIn(out.args, used);
     if (step.waitBeforeMs !== undefined) out.waitBeforeMs = checkPacing(step.waitBeforeMs, `${at}.waitBeforeMs`);
+    if (step.onFail !== undefined) {
+      if (step.onFail !== 'stop' && step.onFail !== 'skip') {
+        throw new WorkflowError('INVALID_ARGUMENT', `${at}.onFail must be "stop" or "skip".`);
+      }
+      if (step.onFail === 'skip') {
+        if (!SKIPPABLE_TOOLS.has(out.tool)) {
+          throw new WorkflowError('INVALID_ARGUMENT',
+            `${at}: a ${out.tool} step cannot be skipped (only ${[...SKIPPABLE_TOOLS].join(', ')} can be optional).`);
+        }
+        if (step.retry !== undefined) throw new WorkflowError('INVALID_ARGUMENT', `${at}: an optional step (onFail "skip") cannot also retry.`);
+        out.onFail = 'skip';
+      }
+    }
     if (step.retry !== undefined) {
       out.retry = canonicalRetry(step.retry, i, at);
       // A parameter used only by a cleanup step is still a parameter.
@@ -493,6 +519,11 @@ function substitute(value, values) {
 
 /** Risks a click must have had the user's approval for: never repeated by a recovery. */
 const CONFIRMATION_RISKS = new Set(['external_side_effect', 'destructive', 'financial']);
+/** Failures worth a screenshot of the page: the page was not what the step expected. */
+const CAPTURE_CODES = new Set([
+  'TARGET_NOT_FOUND', 'TARGET_AMBIGUOUS', 'TARGET_NOT_INTERACTABLE', 'STALE_SNAPSHOT', 'TIMEOUT',
+  'SITE_ERROR', 'POSTCONDITION_NOT_MET', 'NAVIGATION_FAILED',
+]);
 
 /**
  * Run one workflow once.
@@ -510,6 +541,14 @@ const CONFIRMATION_RISKS = new Set(['external_side_effect', 'destructive', 'fina
  * checks apply exactly as on the first pass; a range containing a step that
  * needed approval or is not reversible is never repeated.
  *
+ * A step saved with `onFail: "skip"` that fails only because its element is
+ * missing, unusable or late is recorded as skipped and the run goes on; any
+ * other failure (an approval, a person's step, a policy refusal, ambiguity, a
+ * site error) still stops it.
+ *
+ * `capture(index)` (optional) takes a screenshot through the live tool path
+ * when a step finally fails, and returns its local path or null.
+ *
  * Returns { ok, state, summary, nextAction, error, evidence: { steps, ... } }.
  * Never throws for a failed step; throws WorkflowError only for bad input
  * before anything ran.
@@ -517,6 +556,7 @@ const CONFIRMATION_RISKS = new Set(['external_side_effect', 'destructive', 'fina
 async function run(wf, {
   params = {}, startAt = 0, approvalId, execute, allowedOrigins = null, signal, deadlineMs = RUN_DEADLINE_MS, now = Date.now,
   history = null, retryDelaysMs = RETRY_DELAYS_MS, groupRetryDelaysMs = DEFAULT_GROUP_RETRY_DELAYS_MS, onStep = () => {},
+  capture = null,
 }) {
   const values = resolveParams(wf, params);
   if (!Number.isInteger(startAt) || startAt < 0 || startAt >= wf.steps.length) {
@@ -535,6 +575,7 @@ async function run(wf, {
   const steps = [];
   const slowSteps = [];
   const recoveries = [];
+  const skipped = [];
   const completed = new Set();
   /** Steps whose success changed the page: a later failure may be replayed from one. */
   const pageChanged = new Set();
@@ -583,7 +624,8 @@ async function run(wf, {
     personMs += Number(env.evidence?.waitedForPersonMs) || 0;
     if (CONFIRMATION_RISKS.has(env.evidence?.risk)) unsafe.set(i, `step ${i + 1} (${step.tool}) needed the user's approval`);
     let retries = 0;
-    while (shouldRetry(step.tool, env) && retries < retryDelaysMs.length && !signal?.aborted
+    // An optional step is not worth waiting twice for: it is skipped instead.
+    while (step.onFail !== 'skip' && shouldRetry(step.tool, env) && retries < retryDelaysMs.length && !signal?.aborted
       && activeMs() + retryDelaysMs[retries] < deadlineMs) {
       await pause(retryDelaysMs[retries], signal);
       retries += 1;
@@ -605,6 +647,8 @@ async function run(wf, {
     if (target) record.target = target;
     if (retries) record.retries = retries;
     if (env.evidence?.likelyCause) record.likelyCause = env.evidence.likelyCause;
+    // The status only: the error page's own text is page content.
+    if (env.evidence?.siteError?.status) record.siteErrorStatus = env.evidence.siteError.status;
     if (pendingRecovery && i === pendingRecovery.from) {
       record.recovered = pendingRecovery;
       pendingRecovery = null;
@@ -623,6 +667,12 @@ async function run(wf, {
     if (!env.ok) {
       const code = env.error?.code ?? 'INTERNAL';
       record.error = { message: clipText(env.summary ?? env.error?.message ?? code, 240), likelyCause: env.evidence?.likelyCause ?? null };
+      if (canSkip(step, code, env)) {
+        record.skipped = true;
+        skipped.push({ index: i, tool: step.tool, code });
+        onStep({ index: i, tool: step.tool, skipped: true });
+        continue;
+      }
       let next = env.nextAction ?? null;
       if (code === 'USER_CONFIRMATION_REQUIRED') {
         record.approvalId = env.approvalId;
@@ -639,6 +689,7 @@ async function run(wf, {
       const recovery = planRecovery(i, code);
       if (recovery?.default) groupAttempts += 1;
       if (recovery?.reason) {
+        await captureFailure(record, code);
         return stopped(code, `Step ${i + 1} of ${wf.steps.length} (${step.tool}) did not complete: ${env.summary} ` +
           `Not retried: ${recovery.reason}.`, i, next, env.state, {
           ...(env.candidates ? { candidates: env.candidates } : {}),
@@ -665,12 +716,20 @@ async function run(wf, {
         i = recovery.from - 1;
         continue;
       }
+      await captureFailure(record, code);
       return stopped(code, `Step ${i + 1} of ${wf.steps.length} (${step.tool}) did not complete: ${env.summary}`, i, next,
         env.state, env.candidates ? { candidates: env.candidates } : {});
     }
     if (step.expectChange && env.evidence?.noObservableChange) {
+      if (step.onFail === 'skip') {
+        // An optional click that found its element but changed nothing (the banner was already gone).
+        record.skipped = true;
+        skipped.push({ index: i, tool: step.tool, code: 'POSTCONDITION_NOT_MET' });
+        continue;
+      }
       record.ok = false;
       record.code = 'POSTCONDITION_NOT_MET';
+      await captureFailure(record, 'POSTCONDITION_NOT_MET');
       return stopped('POSTCONDITION_NOT_MET',
         `Step ${i + 1} (${step.tool}) changed the page when it was recorded, but nothing changed now. Stopped.`, i,
         'Inspect the page with page_inspect. Do NOT rerun from the start if earlier steps submitted anything.');
@@ -681,10 +740,13 @@ async function run(wf, {
     ? ` Slower than usual: ${slowSteps.map((s) => `step ${s.index + 1} took ${Math.round(s.ms / 1000)} s (usually ${Math.round(s.usualMs / 1000)} s)`).join('; ')}.`
     : '';
   const recoveryNote = recoveries.length ? ` Recovered ${recoveries.length} time(s).` : '';
+  const skipNote = skipped.length
+    ? ` Done with ${skipped.length} optional step(s) skipped (${skipped.map((s) => `step ${s.index + 1}`).join(', ')}).`
+    : '';
   return {
     ok: true,
     state: 'completed',
-    summary: `Ran "${wf.name}" v${wf.version}: ${completed.size} step(s), all verified.${recoveryNote}${slowNote}`,
+    summary: `Ran "${wf.name}" v${wf.version}: ${completed.size} step(s)${skipped.length ? ' verified' : ', all verified'}.${skipNote}${recoveryNote}${slowNote}`,
     nextAction: null,
     error: null,
     evidence: {
@@ -694,9 +756,26 @@ async function run(wf, {
       elapsedMs: now() - started,
       steps,
       ...(recoveries.length ? { recoveries } : {}),
+      ...(skipped.length ? { skipped } : {}),
       ...(slowSteps.length ? { slowSteps } : {}),
     },
   };
+
+  /** An optional step that failed in a way that only means "it was not there". */
+  function canSkip(step, code, env) {
+    if (step.onFail !== 'skip' || !SKIPPABLE_CODES.has(code)) return false;
+    // A step that turned out to be consequential is never skipped past.
+    return !CONFIRMATION_RISKS.has(env.evidence?.risk);
+  }
+
+  /** A screenshot of the page the step failed on, kept locally; never fails the run. */
+  async function captureFailure(record, code) {
+    if (!capture || !CAPTURE_CODES.has(code) || signal?.aborted) return;
+    try {
+      const file = await capture(record.index);
+      if (typeof file === 'string' && file) record.screenshot = file;
+    } catch { /* evidence only */ }
+  }
 
   /**
    * Which group of steps to repeat, if any: the step's own `retry`, or the
@@ -774,6 +853,7 @@ async function run(wf, {
         elapsedMs: now() - started,
         steps,
         ...(recoveries.length ? { recoveries } : {}),
+        ...(skipped.length ? { skipped } : {}),
       },
       ...extra,
     };
@@ -814,7 +894,8 @@ function describeTarget(tool, args = {}) {
 function shouldRetry(tool, env) {
   if (env.ok || !RETRY_TOOLS.has(tool)) return false;
   const code = env.error?.code;
-  return code === 'TIMEOUT' || (code === 'NAVIGATION_FAILED' && env.evidence?.retryable === true);
+  // A lost bridge connection reconnects within seconds; these steps are safe to send again.
+  return code === 'TIMEOUT' || code === 'BRIDGE_DISCONNECTED' || (code === 'NAVIGATION_FAILED' && env.evidence?.retryable === true);
 }
 
 /** A cancellable pause between retries. */
@@ -1030,6 +1111,7 @@ class Recorder {
 
 module.exports = {
   SCHEMA_VERSION,
+  SKIPPABLE_TOOLS,
   SENSITIVE_SOURCE,
   STEP_TOOLS,
   MAX_STEPS,

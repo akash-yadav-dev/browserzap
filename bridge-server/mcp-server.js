@@ -37,6 +37,7 @@ const { createWorkflowService, checkStep, stepLogEntry } = require('./workflow-s
 const { createSessionLog, describeArgs, describeResult } = require('./session-log');
 const workflows = require('./workflows');
 const screenshots = require('./screenshots');
+const { createRunRegistry, compactBatch, RunError } = require('./background-runs');
 
 const { WorkflowError, Recorder } = workflows;
 
@@ -154,6 +155,15 @@ function connectToBridge() {
           .catch(() => {});
       }
       return;
+    }
+    // The person pressed Stop on the page (or took control in the side panel):
+    // a background batch stops with the step in flight.
+    if (msg.type === 'event' && msg.event === 'user_handoff') {
+      const job = backgroundRuns.cancelActive();
+      if (job) {
+        job.call?.cancel?.();
+        log('background_run_stopped_by_user', { runId: job.runId });
+      }
     }
     actions.deliver(msg);
   });
@@ -499,6 +509,13 @@ async function callToolWith(progress, requestId, toolName, args) {
   if (toolName === 'browser_list_profiles' || toolName === 'browser_select_profile') return finish(await profileTool(traceId, toolName, args));
 
   if (LOCAL_TOOLS.has(toolName)) return finish(await workflowTool(requestId, traceId, toolName, args, progress));
+  // A background run is driving this session's tab: reading is fine, acting would interleave with its steps.
+  const running = backgroundRuns.active();
+  if (running && !READ_WHILE_RUNNING.has(toolName)) {
+    return finish(errorEnvelope(traceId, 'TAB_BUSY',
+      `A background run of "${running.workflow}" (${running.runId}) is driving this session's tab.`,
+      `Call workflow_status with runId "${running.runId}" to follow it, or with cancel: true to stop it first.`));
+  }
   progress.heartbeat(() => toolName);
 
   // A call may now wait for Chrome to start; a cancel that arrives meanwhile
@@ -597,13 +614,20 @@ async function workflowTool(requestId, traceId, toolName, args, progress) {
       case 'workflow_reports': {
         const gate = proGate(traceId, 'workflow.reports');
         if (gate) return gate;
+        if (args.id !== undefined) {
+          const report = pro.report(args.id);
+          if (!report) return errorEnvelope(traceId, 'INVALID_ARGUMENT', `No report "${args.id}".`, 'Call workflow_reports without id to list them.');
+          return okEnvelope(traceId, report.summary ?? `Report ${args.id}.`, { report, path: pro.reportPath(args.id) });
+        }
         const reports = pro.reports({ name: args.name, limit: args.limit ?? 20 });
         return okEnvelope(traceId, `${reports.length} run report(s).`, { reports });
       }
       case 'workflow_run': return await runTool(requestId, traceId, args, progress);
+      case 'workflow_status': return statusOfRuns(traceId, args);
       default: return errorEnvelope(traceId, 'INVALID_ARGUMENT', `Unknown tool ${toolName}`);
     }
   } catch (err) {
+    if (err instanceof RunError) return errorEnvelope(traceId, err.code, err.message, err.nextAction);
     return fromWorkflowError(traceId, err);
   }
 }
@@ -655,74 +679,199 @@ async function runTool(requestId, traceId, args, progress) {
     const gate = proGate(traceId, 'workflow.history');
     if (gate) return gate;
   }
-  if (args.paramSets !== undefined) {
+  if (args.paramSets !== undefined || args.background === true || args.rerunFailed !== undefined) {
     const gate = proGate(traceId, 'workflow.bulk');
     if (gate) return gate;
-    if (args.params !== undefined) {
+    if (args.paramSets !== undefined && args.params !== undefined) {
       return errorEnvelope(traceId, 'INVALID_ARGUMENT', 'Give either params or paramSets, not both.');
     }
   }
+  const running = backgroundRuns.active();
+  if (running) {
+    return errorEnvelope(traceId, 'TAB_BUSY', `A background run of "${running.workflow}" (${running.runId}) is still going.`,
+      `Call workflow_status with runId "${running.runId}" (cancel: true stops it).`);
+  }
+  if (args.rerunFailed !== undefined) return rerunFailedTool(traceId, args);
   const wf = args.version !== undefined ? pro.readVersion(args.name, args.version) : workflows.load(args.name);
+
+  if (args.background === true) {
+    if (args.startAt !== undefined || args.approvalId !== undefined) {
+      return errorEnvelope(traceId, 'INVALID_ARGUMENT', 'A background run starts at step 1; continue a stopped set in the foreground.');
+    }
+    const paramSets = args.paramSets ?? [args.params ?? {}];
+    // Refuse a bad set now, while the agent is still listening.
+    paramSets.forEach((set, i) => {
+      try {
+        workflows.resolveParams(wf, set);
+      } catch (err) {
+        throw new WorkflowError(err.code, `Parameter set ${i + 1}: ${err.message}`, err.nextAction);
+      }
+    });
+    const job = backgroundRuns.start({ wf, paramSets, labels: args.labels ?? [], onError: args.onError ?? 'continue' });
+    return okEnvelope(traceId,
+      `Started "${wf.name}" for ${paramSets.length} parameter set(s) in the background (${job.runId}). ` +
+      'It runs unattended; you can end your turn.',
+      { runId: job.runId },
+      { paramSets: paramSets.length });
+  }
 
   // One controller for the whole run; cancelling also cancels the step in flight.
   const controller = new AbortController();
   let current = null;
   inflightByRequest.set(requestId, { cancel: () => { controller.abort(); current?.cancel(); } });
-
-  const execute = async (tool, stepArgs, { allowedOrigins }) => {
-    const invalid = checkStep(traceId, tool, stepArgs);
-    if (invalid) return invalid;
-    const stepStarted = Date.now();
-    const { env } = await executeTool(tool, stepArgs, { allowedOrigins, onStart: (c) => { current = c; } });
-    current = null;
-    log('workflow_step', { workflow: wf.name, tool, ok: env.ok, code: env.error?.code, ms: Date.now() - stepStarted });
-    sessionLog.write(stepLogEntry(wf, tool, stepArgs, env, Date.now() - stepStarted));
-    return env;
-  };
-
   let currentStep = '';
   progress.heartbeat(() => `workflow_run "${wf.name}"${currentStep}`);
-  const runOnce = async (params, first = true) => {
-    const startedAt = new Date().toISOString();
-    const history = workflows.runHistory(wf);
-    const result = await workflows.run(wf, {
-      history,
+  try {
+    const result = await runBatchOrOnce({
+      wf,
+      params: args.params ?? {},
+      paramSets: args.paramSets,
+      labels: args.labels ?? [],
+      onError: args.onError ?? 'continue',
+      startAt: args.startAt ?? 0,
+      approvalId: args.approvalId,
+      signal: controller.signal,
+      onCall: (c) => { current = c; },
       onStep: ({ index, tool, retry }) => {
         currentStep = `, step ${index + 1} of ${wf.steps.length} (${tool}${retry ? `, retry ${retry}` : ''})`;
         progress.send(`Step ${index + 1} of ${wf.steps.length}: ${tool}${retry ? ` (retry ${retry})` : ''}`);
       },
-      params,
-      startAt: first ? args.startAt ?? 0 : 0,
-      approvalId: first ? args.approvalId : undefined,
-      execute,
-      allowedOrigins: ALLOWED_ORIGINS,
-      signal: controller.signal,
+      onSet: ({ index, total, label }) => progress.send(`Parameter set ${index + 1} of ${total}${label ? ` (${label})` : ''}`),
     });
-    history.save();
-    service.recordRun({ wf, result, params, startedAt });
-    return result;
-  };
-
-  try {
-    let result;
-    if (args.paramSets !== undefined) {
-      let first = true;
-      result = await pro.runBulk({
-        wf,
-        paramSets: args.paramSets,
-        labels: args.labels ?? [],
-        onError: args.onError ?? 'continue',
-        signal: controller.signal,
-        onSet: ({ index, total, label }) => progress.send(`Parameter set ${index + 1} of ${total}${label ? ` (${label})` : ''}`),
-        runOnce: (params) => { const r = runOnce(params, first); first = false; return r; },
-      });
-    } else {
-      result = await runOnce(args.params ?? {});
-    }
+    if (args.paramSets !== undefined) notifyFinished(wf.name, result);
     return { traceId, ...result };
   } finally {
     inflightByRequest.delete(requestId);
   }
+}
+
+/**
+ * One workflow run, or one per parameter set (Pro). Shared by foreground and
+ * background runs: every step goes through executeTool, and a step that
+ * finally fails leaves a screenshot of the page behind (local, the same
+ * redaction as screenshot_capture).
+ */
+async function runBatchOrOnce({
+  wf, params, paramSets, labels, onError, startAt = 0, approvalId, signal,
+  onCall = () => {}, onStep = () => {}, onSet = () => {}, onSetDone = () => {},
+}) {
+  const execute = async (tool, stepArgs, { allowedOrigins }) => {
+    const invalid = checkStep(SESSION_ID, tool, stepArgs);
+    if (invalid) return invalid;
+    const stepStarted = Date.now();
+    const { env } = await executeTool(tool, stepArgs, { allowedOrigins, onStart: onCall });
+    onCall(null);
+    log('workflow_step', { workflow: wf.name, tool, ok: env.ok, code: env.error?.code, ms: Date.now() - stepStarted });
+    sessionLog.write(stepLogEntry(wf, tool, stepArgs, env, Date.now() - stepStarted));
+    return env;
+  };
+  const capture = async () => {
+    const { env } = await executeTool('screenshot_capture', {}, { allowedOrigins: ALLOWED_ORIGINS });
+    return env.ok ? env.screenshotPath ?? null : null;
+  };
+  const runOnce = async (setParams, first) => {
+    const startedAt = new Date().toISOString();
+    const history = workflows.runHistory(wf);
+    const result = await workflows.run(wf, {
+      history,
+      onStep,
+      params: setParams,
+      startAt: first ? startAt : 0,
+      approvalId: first ? approvalId : undefined,
+      execute,
+      capture,
+      allowedOrigins: ALLOWED_ORIGINS,
+      signal,
+    });
+    history.save();
+    service.recordRun({ wf, result, params: setParams, startedAt });
+    return result;
+  };
+  if (paramSets === undefined) return runOnce(params, true);
+  let first = true;
+  return pro.runBulk({
+    wf,
+    paramSets,
+    labels,
+    onError,
+    signal,
+    onSet,
+    onSetDone,
+    runOnce: (setParams) => { const r = runOnce(setParams, first); first = false; return r; },
+  });
+}
+
+/** Runs started with background: true. Their parameter values stay in memory only. */
+const backgroundRuns = createRunRegistry({
+  execute: (job) => runBatchOrOnce({
+    wf: job.wf,
+    paramSets: job.paramSets,
+    labels: job.labels,
+    onError: job.onError,
+    signal: job.controller.signal,
+    onCall: (c) => { job.call = c; },
+    onStep: ({ index }) => backgroundRuns.progress(job, { stepIndex: index }),
+    onSet: ({ index }) => backgroundRuns.progress(job, { setIndex: index }),
+    onSetDone: ({ ok }) => backgroundRuns.progress(job, { setOk: ok }),
+  }),
+  onFinish: (job) => {
+    log('background_run_finished', { runId: job.runId, workflow: job.workflow, done: job.done, failed: job.failed, state: job.state });
+    sessionLog.write({ kind: 'workflow_run', workflow: job.workflow, version: job.version, background: true, ...describeResult(job.result) });
+    notifyFinished(job.workflow, job.result);
+    if (stdinClosed && !backgroundRuns.active()) shutdown();
+  },
+});
+
+/** Tools that only read, allowed while a background run drives the tab. */
+const READ_WHILE_RUNNING = new Set(['browser_status', 'page_inspect', 'screenshot_capture', 'browser_list_tabs', 'browser_list_profiles']);
+
+/**
+ * "5 of 5 done" / "3 of 5 done, 2 need attention" as a Chrome notification
+ * when a batch finishes: counts only, never values or labels.
+ */
+function notifyFinished(workflow, result) {
+  const ev = result?.evidence ?? {};
+  if (!Number.isInteger(ev.paramSets)) return;
+  const attention = ev.paramSets - (ev.completedRuns ?? 0);
+  const message = `${ev.completedRuns ?? 0} of ${ev.paramSets} done${attention ? `, ${attention} need attention` : ''}.`;
+  startAction('notify', { title: `BrowserZap: "${workflow}" finished`, message }, STATUS_DEADLINE_MS).promise.catch(() => {});
+}
+
+function statusOfRuns(traceId, args) {
+  const gate = proGate(traceId, 'workflow.bulk');
+  if (gate) return gate;
+  if (args.runId === undefined) {
+    const runs = backgroundRuns.list();
+    return okEnvelope(traceId, runs.length ? runs.map((job) => backgroundRuns.line(job)).join(' ') : 'No background runs in this session.',
+      { runs: runs.map((job) => ({ runId: job.runId, workflow: job.workflow, state: job.state })) });
+  }
+  const job = args.cancel === true ? backgroundRuns.cancel(args.runId) : backgroundRuns.get(args.runId);
+  if (args.cancel === true && job.state === 'running') job.call?.cancel?.();
+  const payload = { runId: job.runId, runState: job.state };
+  if (job.result) {
+    const compact = compactBatch(job.result);
+    payload.result = compact;
+    if (compact.report) payload.reportPath = pro.reportPath(compact.report);
+  }
+  const unfinished = job.total - job.done;
+  const next = job.state === 'running'
+    ? (args.cancel === true ? 'Cancelling: the step in flight stops. Call workflow_status again to see where it stopped.' : 'Still running; check again later.')
+    : unfinished > 0
+      ? `workflow_run with name "${job.workflow}" and rerunFailed: "${job.runId}" repeats the ${unfinished} set(s) that did not complete.`
+      : null;
+  return { ...okEnvelope(traceId, backgroundRuns.line(job), payload), nextAction: next };
+}
+
+function rerunFailedTool(traceId, args) {
+  const { job: previous, paramSets, labels } = backgroundRuns.failedSets(args.rerunFailed);
+  if (previous.workflow !== args.name) {
+    return errorEnvelope(traceId, 'INVALID_ARGUMENT', `${previous.runId} ran "${previous.workflow}", not "${args.name}".`);
+  }
+  if (paramSets.length === 0) return okEnvelope(traceId, `Every set of ${previous.runId} completed; nothing to run again.`);
+  const job = backgroundRuns.start({ wf: workflows.load(previous.workflow), paramSets, labels, onError: 'continue' });
+  return okEnvelope(traceId,
+    `Running the ${paramSets.length} set(s) of ${previous.runId} that did not complete, from the start, in the background (${job.runId}).`,
+    { runId: job.runId }, { paramSets: paramSets.length, rerunOf: previous.runId });
 }
 
 /** browser_list_profiles / browser_select_profile: answered by the bridge (docs/MULTI_PROFILE.md). */
@@ -950,11 +1099,25 @@ rl.on('line', (line) => {
   });
 });
 
-rl.on('close', () => {
-  log('stdin_closed');
+let stdinClosed = false;
+
+function shutdown() {
   screenshots.pruneOnExit();
   if (ws) ws.close();
   process.exit(0);
+}
+
+rl.on('close', () => {
+  log('stdin_closed');
+  stdinClosed = true;
+  // A background batch was started to run unattended: let it finish (it is
+  // bounded by the batch limit), then exit.
+  const running = backgroundRuns.active();
+  if (running) {
+    log('waiting_for_background_run', { runId: running.runId });
+    return;
+  }
+  shutdown();
 });
 
 // ─── Cleanup ─────────────────────────────────────────────────────────────────

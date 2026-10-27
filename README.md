@@ -9,7 +9,7 @@ Chrome profile, same session, same logins. No cookie copying, no re-authenticati
 
 > **Status: v0.3.0 + 0.4.0 replay reliability — tool contract, deterministic engine, safety policy, saved workflows,
 > site-error detection with settle/pacing/step-group recovery and the BrowserZap Pro licensing seam built; verified in
-> a real browser (105 end-to-end tests headless incl. stress, duplicate-content, clickable-target, reliability, slow-site, slow-server and side-panel passes,
+> a real browser (108 end-to-end tests headless incl. stress, duplicate-content, clickable-target, reliability, unattended-batch, slow-site, slow-server and side-panel passes,
 > 14/14 headed walkthrough) and earlier from two real MCP clients (Claude Code, Codex CLI).** Not yet run in a
 > branded Chrome profile; nothing is released. **What is done and what is pending:**
 > [`docs/STATUS.md`](docs/STATUS.md). The visual report is
@@ -225,8 +225,8 @@ keys and payments: [`docs/PRO.md`](docs/PRO.md). Decision record: [ADR-006](docs
 | `npm run build` | webpack → sync `extension/` in place (Chrome never sees it missing) |
 | `npm run verify` | lint + typecheck + tests (run this before every commit) |
 | `npm run release:check` | version + protocol agreement, verify, build, package check — the release gate (`docs/RELEASE.md`) |
-| `npm test` | 213 tests: bridge auth/bounds, secret, MCP stdio, tool contract, limits, action client, Chrome auto-launch (discovery, decisions, MCP-level), licences, workflows (retries, run history, pacing and step-group recovery), the free/Pro gate, session log, screenshots, stale-bridge replacement, native messaging framing and setup, install/upgrade/uninstall, release-package contents, the clickable-region and site-error rules and the injected/streaming request filter |
-| `npm run test:e2e` | 105 tests in real Chromium: 43 plan scenarios, 13 stress, 5 workflow, 9 duplicate-content, 6 slow-site, 9 slow-server, 8 side-panel, 7 clickable-target, 4 reliability (site error, settle, pacing, step-group recovery), 1 real-Chrome-checker (needs `npm run build`) |
+| `npm test` | 230 tests: bridge auth/bounds, secret, MCP stdio, tool contract, limits, action client, Chrome auto-launch (discovery, decisions, MCP-level), licences, workflows (retries, run history, pacing, step-group recovery, optional steps, failure screenshots), background runs and CSV parameter sets, the free/Pro gate, session log, screenshots, stale-bridge replacement, native messaging framing and setup, install/upgrade/uninstall, release-package contents, the clickable-region and site-error rules and the injected/streaming request filter |
+| `npm run test:e2e` | 108 tests in real Chromium: 43 plan scenarios, 13 stress, 5 workflow, 9 duplicate-content, 6 slow-site, 9 slow-server, 9 side-panel, 7 clickable-target, 4 reliability (site error, settle, pacing, step-group recovery), 2 unattended (background batch, re-run failed), 1 real-Chrome-checker (needs `npm run build`) |
 | `npm run compare:duplicates` | look-alike targeting vs Playwright MCP + Chrome DevTools MCP; writes `artifacts/duplicates-<label>.json` |
 | `npm run test:clients` | Claude Code / Codex CLI drive BrowserZap over MCP (spends a few model calls) |
 | `npm run demo` | headed walkthrough; writes screenshots + `demo.json` to `artifacts/demo/` |

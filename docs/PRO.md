@@ -15,11 +15,13 @@
 | Record, save, list, run, delete workflows | ✓ (up to 10 saved) | ✓ unlimited |
 | Workflow version history, run an old version, restore (`workflow.history`) | — | ✓ |
 | Bulk runs: one workflow over up to 50 parameter sets per call, unattended, with a batch report of what needs attention (`workflow.bulk`, WORKFLOWS.md §5a) | — | ✓ |
+| Background runs (`background: true`, `workflow_status`), re-run failed, "Run for many" in the side panel and `browserzap run --params` with more than one row (all `workflow.bulk`, WORKFLOWS.md §5b) | — | ✓ |
 | Local run reports (`workflow.reports`) | — | ✓ |
 | More than 10 saved workflows (`workflow.unlimited`) | — | ✓ |
 
 **Never paywalled:** any safety check, basic local control, honest failure reporting, or access to data the user
-already saved. When a licence lapses, nothing is deleted. Saved workflows (all of them, even beyond 10) still list,
+already saved. Optional steps (`onFail: "skip"`), the failure screenshot and the retry after a dropped connection
+apply to every run, free or Pro: they are reliability and diagnosis, not features. When a licence lapses, nothing is deleted. Saved workflows (all of them, even beyond 10) still list,
 show, run and delete; only Pro-only actions stop, and history and reports stay on disk.
 
 **Pricing hypothesis (from the plan, still to be validated):** $8–12 / month for Pro. Test it with a paid pilot

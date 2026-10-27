@@ -1,0 +1,269 @@
+/**
+ * Unattended batches through the real MCP server (NEXT_RELEASE_SCOPE P0-4,
+ * P0-5): background runs, workflow_status, rerunFailed, the finish
+ * notification, failure screenshots and the result size budget. A scripted
+ * extension stands in for Chrome; tests/e2e/unattended.e2e.mjs repeats the
+ * main path in real Chromium.
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { startStdioStack } from './helpers/stdio-stack.mjs';
+
+const root = path.join(import.meta.dirname, '..');
+const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-background-test-'));
+test.after(() => fs.rmSync(sandbox, { recursive: true, force: true }));
+
+const ORIGIN = 'http://127.0.0.1:8788';
+const PRELOAD = path.join(import.meta.dirname, 'helpers', 'trust-test-key.cjs');
+const keys = crypto.generateKeyPairSync('ed25519');
+const tinyJpeg = Buffer.from('ffd8ffd9', 'hex').toString('base64');
+
+function license(home) {
+  const now = Math.floor(Date.now() / 1000);
+  const payload = { v: 1, kid: 'test', lid: 'lic_test', plan: 'pro', iat: now, exp: now + 86400 };
+  const body = `browserzap-lic-1.${Buffer.from(JSON.stringify(payload)).toString('base64url')}`;
+  fs.writeFileSync(path.join(home, 'license'), `${body}.${crypto.sign(null, Buffer.from(body), keys.privateKey).toString('base64url')}\n`);
+}
+
+/**
+ * An account switcher: search, click the row, done. "MISSING" has no row.
+ * `gate.hold` keeps clicks waiting until released, to look at a run mid-way.
+ */
+function fakeSwitcher(gate = {}) {
+  return (msg, send) => {
+    // A browser takes a moment per action; an instant fake would trip the bridge's message-rate cap.
+    const reply = (result) => setTimeout(() => send(result), 25);
+    const p = msg.params || {};
+    const page = { pageState: { url: `${ORIGIN}/accounts.html`, title: 'Accounts' } };
+    switch (msg.action) {
+      case 'navigate':
+        return reply({ success: true, data: { summary: 'Loaded', evidence: { finalUrl: p.url } }, ...page });
+      case 'fill':
+        return reply({ success: true, data: { summary: 'Filled', evidence: { verified: true, length: String(p.value).length } }, ...page });
+      case 'click': {
+        const answer = () => (p.target?.text === 'MISSING'
+          ? reply({
+            success: false, code: 'TARGET_NOT_FOUND', error: 'No element matches text="MISSING".',
+            data: { state: 'failed', summary: 'No element matches text="MISSING".', evidence: { likelyCause: 'not_on_page' } }, ...page,
+          })
+          : reply({ success: true, data: { summary: 'Clicked', evidence: { domChanged: true } }, ...page }));
+        if (gate.hold) gate.waiting.push(answer);
+        else answer();
+        return undefined;
+      }
+      case 'screenshot':
+        return reply({ success: true, data: { state: 'completed', summary: 'shot', screenshot: tinyJpeg, format: 'jpeg' } });
+      default:
+        return reply({ success: true, data: { state: 'completed', summary: 'ok', evidence: {} } });
+    }
+  };
+}
+
+async function stack({ licensed = true, gate } = {}) {
+  const home = fs.mkdtempSync(path.join(sandbox, 'home-'));
+  if (licensed) license(home);
+  const s = await startStdioStack({
+    sandbox,
+    home,
+    onAction: fakeSwitcher(gate),
+    nodeArgs: ['-r', PRELOAD],
+    env: { BROWSERZAP_TEST_LICENSE_PUBLIC_KEY: keys.publicKey.export({ type: 'spki', format: 'pem' }) },
+  });
+  const saved = (await s.call('workflow_save', {
+    name: 'switch-account',
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/accounts.html` } },
+      { tool: 'field_fill', args: { target: { label: 'Search' }, value: '{{account}}' } },
+      { tool: 'element_click', args: { target: { text: '{{account}}' } } },
+    ],
+  })).envelope;
+  assert.equal(saved.ok, true, saved.summary);
+  return s;
+}
+
+/** Bytes the agent receives for one call: what an MCP client puts in front of the model. */
+const bytesOf = (call) => Buffer.byteLength(JSON.stringify(call.result));
+
+async function until(fn, ms = 10000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const value = await fn();
+    if (value) return value;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error('condition not met in time');
+}
+
+const accounts = (n, missing = []) => Array.from({ length: n }, (_, i) => ({ account: missing.includes(i) ? 'MISSING' : `AA-${10000 + i}` }));
+
+test('20 sets in the background: the agent makes 3 calls and gets under 6 KB; a missing row is reported with its step, cause and screenshot', async (t) => {
+  const s = await stack();
+  t.after(() => s.stop());
+
+  const calls = [];
+  const start = await s.call('workflow_run', { name: 'switch-account', paramSets: accounts(20, [6]), background: true });
+  calls.push(start);
+  assert.equal(start.envelope.ok, true, start.envelope.summary);
+  const { runId } = start.envelope;
+  assert.match(runId, /^run_[0-9a-f]{8}$/);
+
+  const mid = await s.call('workflow_status', { runId });
+  calls.push(mid);
+  assert.match(mid.envelope.summary, /"switch-account" run_[0-9a-f]{8}: /);
+
+  const done = await until(async () => {
+    const st = await s.call('workflow_status', { runId });
+    return st.envelope.runState !== 'running' ? st : null;
+  });
+  calls.push(done);
+  const env = done.envelope;
+  assert.equal(env.runState, 'finished_with_failures');
+  assert.match(env.summary, /19 of 20 done, 1 need attention/, JSON.stringify(env.result));
+  assert.equal(env.result.completed, 19);
+  assert.equal(env.result.attention.length, 1);
+  const [problem] = env.result.attention;
+  assert.equal(problem.set, 7);
+  assert.equal(problem.step, 3);
+  assert.equal(problem.tool, 'element_click');
+  assert.equal(problem.code, 'TARGET_NOT_FOUND');
+  assert.equal(problem.cause, 'not_on_page');
+  assert.ok(fs.existsSync(problem.screenshot), 'the failure screenshot is on disk');
+  assert.ok(fs.existsSync(env.reportPath), 'the batch report is on disk');
+  const report = JSON.parse(fs.readFileSync(env.reportPath, 'utf8'));
+  assert.equal(report.runs[6].failedStep.screenshot, problem.screenshot);
+  assert.match(env.nextAction, /rerunFailed: "run_/);
+
+  // Budget: one start, one look, one result (the polls in between are this test's, not an agent's).
+  const total = calls.reduce((n, c) => n + bytesOf(c), 0);
+  assert.ok(total < 6 * 1024, `the agent received ${total} bytes`);
+  assert.ok(bytesOf(done) < 700 * 20, 'under 700 bytes per set');
+  for (const value of accounts(20).map((a) => a.account)) {
+    assert.equal(JSON.stringify(calls.map((c) => c.result)).includes(value), false, `${value} is never sent back`);
+    assert.equal(fs.readFileSync(env.reportPath, 'utf8').includes(value), false, `${value} is not in the report`);
+  }
+
+  // The person hears about it once, with counts only.
+  const note = await until(() => s.received.find((m) => m.type === 'action' && m.action === 'notify'));
+  assert.equal(note.params.message, '19 of 20 done, 1 need attention.');
+});
+
+test('rerunFailed repeats only the sets that did not complete, with the values kept in memory', async (t) => {
+  const s = await stack();
+  t.after(() => s.stop());
+  const first = (await s.call('workflow_run', { name: 'switch-account', paramSets: accounts(4, [1, 3]), background: true })).envelope;
+  await until(async () => (await s.call('workflow_status', { runId: first.runId })).envelope.runState !== 'running');
+
+  const fills = () => s.received.filter((m) => m.action === 'fill').map((m) => m.params.value);
+  const before = fills().length;
+  const again = (await s.call('workflow_run', { name: 'switch-account', rerunFailed: first.runId })).envelope;
+  assert.equal(again.ok, true, again.summary);
+  assert.match(again.summary, /2 set\(s\) of run_[0-9a-f]{8} that did not complete/);
+  const st = await until(async () => {
+    const e = (await s.call('workflow_status', { runId: again.runId })).envelope;
+    return e.runState !== 'running' ? e : null;
+  });
+  assert.deepEqual(fills().slice(before), ['MISSING', 'MISSING'], 'only the failed sets ran, with their own values');
+  assert.deepEqual(st.result.attention.map((a) => a.label), ['#2', '#4'], 'a set keeps its name from the first run');
+
+  assert.equal((await s.call('workflow_run', { name: 'other', rerunFailed: first.runId })).envelope.error.code, 'INVALID_ARGUMENT');
+  assert.equal((await s.call('workflow_run', { name: 'switch-account', rerunFailed: 'run_nope0000' })).envelope.error.code, 'INVALID_ARGUMENT');
+});
+
+test('while a background run drives the tab: reads are fine, acting and a second run are TAB_BUSY; cancel stops it', async (t) => {
+  const gate = { hold: true, waiting: [] };
+  const s = await stack({ gate });
+  t.after(() => s.stop());
+  const { runId } = (await s.call('workflow_run', { name: 'switch-account', paramSets: accounts(3), background: true })).envelope;
+  await until(() => gate.waiting.length > 0);
+
+  const status = (await s.call('workflow_status', { runId })).envelope;
+  assert.equal(status.runState, 'running');
+  assert.match(status.summary, /0\/3 finished .* running set 1, step 3\/3/);
+  assert.equal((await s.call('element_click', { target: { name: 'x' } })).envelope.error.code, 'TAB_BUSY');
+  assert.equal((await s.call('workflow_run', { name: 'switch-account', params: { account: 'A' } })).envelope.error.code, 'TAB_BUSY');
+  assert.equal((await s.call('page_inspect', {})).envelope.ok, true, 'reading the page is allowed');
+
+  const cancelled = (await s.call('workflow_status', { runId, cancel: true })).envelope;
+  assert.equal(cancelled.ok, true);
+  gate.hold = false;
+  gate.waiting.splice(0).forEach((answer) => answer());
+  const end = await until(async () => {
+    const e = (await s.call('workflow_status', { runId })).envelope;
+    return e.runState !== 'running' ? e : null;
+  });
+  assert.equal(end.runState, 'cancelled');
+  assert.ok(end.result.completed < 3);
+  assert.equal((await s.call('element_click', { target: { name: 'x' } })).envelope.ok, true, 'the tab is free again');
+});
+
+test('the person pressing Stop on the page stops a background run', async (t) => {
+  const gate = { hold: true, waiting: [] };
+  const s = await stack({ gate });
+  t.after(() => s.stop());
+  const { runId } = (await s.call('workflow_run', { name: 'switch-account', paramSets: accounts(3), background: true })).envelope;
+  await until(() => gate.waiting.length > 0);
+  const session = s.received.find((m) => m.type === 'action').session;
+  // What the extension sends when Stop is pressed (service-worker.ts takeControl).
+  s.fromExtension({ type: 'event', event: 'user_handoff', session, data: { message: 'Stopped from the page' } });
+  const end = await until(async () => {
+    const e = (await s.call('workflow_status', { runId })).envelope;
+    return e.runState !== 'running' ? e : null;
+  });
+  assert.equal(end.runState, 'cancelled');
+  assert.equal(end.result.completed, 0);
+});
+
+test('free plan: background, rerunFailed and workflow_status answer FEATURE_REQUIRES_PRO', async (t) => {
+  const s = await stack({ licensed: false });
+  t.after(() => s.stop());
+  for (const [tool, args] of [
+    ['workflow_run', { name: 'switch-account', params: { account: 'A' }, background: true }],
+    ['workflow_run', { name: 'switch-account', rerunFailed: 'run_00000000' }],
+    ['workflow_status', {}],
+  ]) {
+    assert.equal((await s.call(tool, args)).envelope.error.code, 'FEATURE_REQUIRES_PRO', `${tool} ${JSON.stringify(args)}`);
+  }
+  // A bad set is refused before anything runs.
+  const licensed = await stack();
+  t.after(() => licensed.stop());
+  const bad = (await licensed.call('workflow_run', { name: 'switch-account', paramSets: [{ account: 'A' }, { acct: 'B' }], background: true })).envelope;
+  assert.equal(bad.error.code, 'INVALID_ARGUMENT');
+  assert.match(bad.summary, /Parameter set 2/);
+});
+
+test('browserzap run --params: a CSV from a terminal, through the same MCP path', async (t) => {
+  const s = await stack();
+  t.after(() => s.stop());
+  const csv = path.join(s.home, 'accounts.csv');
+  fs.writeFileSync(csv, '﻿account\r\nAA-1\r\nMISSING\r\nAA-3\r\n');
+  const child = spawn(process.execPath, ['-r', PRELOAD, path.join(root, 'bridge-server', 'index.js'), 'run', 'switch-account', '--params', csv], {
+    env: {
+      ...process.env,
+      BROWSERZAP_HOME: s.home,
+      BROWSERZAP_AUTO_LAUNCH: '0',
+      BROWSERZAP_BRIDGE_PORT: String(s.port),
+      BROWSERZAP_TEST_LICENSE_PUBLIC_KEY: keys.publicKey.export({ type: 'spki', format: 'pem' }),
+      NODE_OPTIONS: `-r ${PRELOAD}`,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let out = '';
+  let err = '';
+  child.stdout.on('data', (c) => { out += c; });
+  child.stderr.on('data', (c) => { err += c; });
+  const code = await new Promise((resolve) => child.on('exit', resolve));
+  assert.equal(code, 1, `${out}\n${err}`);
+  assert.match(out, /2 completed; 1 need attention/);
+  assert.match(out, /#2 \(row 2\): step 3 \(element_click "\{\{account\}\}"\) — TARGET_NOT_FOUND, not_on_page/);
+  assert.match(out, /screenshot: /);
+  assert.equal(out.includes('MISSING') || err.includes('MISSING'), false, 'values are not printed');
+
+  const bad = spawn(process.execPath, [path.join(root, 'bridge-server', 'index.js'), 'run'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  assert.equal(await new Promise((resolve) => bad.on('exit', resolve)), 2);
+});
