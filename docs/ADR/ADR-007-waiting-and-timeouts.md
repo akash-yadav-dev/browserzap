@@ -102,8 +102,36 @@ content after its own timer (no request, no spinner, no DOM change) is indisting
 early stop would fail a step the caller explicitly gave a long bound. The diagnosis says `not_on_page` instead, and
 the agent decides.
 
+## Revision: settling, and pacing set by the person (0.4.0, D-34)
+
+The first real-site bulk run showed a gap this ADR could not cover: the app's API was ready 1–2 s *after* its
+dashboard was drawn, and replay acted as soon as the control existed. Part of the answer stays a condition:
+
+- **Settle (automatic, condition-based).** Before a click, fill, select, key press or scroll acts, the page must
+  have had no tracked request in flight for **500 ms**, for at most **5 s** (`SETTLE_QUIET_MS`, `SETTLE_MAX_MS`).
+  It is a bounded poll over the request table the debugger already gives us, so a quiet page — the usual case —
+  pays a single in-memory check and no wait at all; only a busy page pays, and at most 5 s. Long-polls and
+  streams are ignored exactly as in diagnosis (§Revision: slow servers).
+
+The other part cannot be a condition: a site whose readiness depends on something BrowserZap cannot see (a
+server-side warm-up, a cache fill) looks idle. So this ADR now has **one deliberate exception**:
+
+- **A pace the person set on a saved workflow step is allowed.** `waitBeforeMs` (0–30 000) on a saved step, or
+  `pace.waitBeforeMs` as the workflow default, is a fixed pause before that step runs. It is a user setting for a
+  site they know is slow, not a hidden sleep in BrowserZap: it is never added automatically, never recorded, never
+  accepted by a live tool call, bounded to 30 s, counted toward the run's active-time limit, and it is not behind
+  Pro. The same exception covers the backoff between step-group recovery attempts (2 s then 5 s by default), which
+  is a configured pause between two deliberate retries, not a wait for luck.
+
+Rejected: **a hidden automatic pause.** A "wait 2 s after navigation" in the engine would slow every site for one
+slow site, hide a number the person cannot see or tune, and turn a diagnosis ("the app was not ready") into luck.
+The settled request table is honest for the network; an explicit `waitBeforeMs` is honest for everything else.
+
+The rest of the ADR is unchanged: every wait is still a bounded poll, and a failing call is never re-run blindly.
+
 ## Tests
 
 `tests/e2e/slow-server.e2e.mjs` (3 s first byte, a server slower than `timeoutMs`, a request that never finishes,
 HTTP 503 and 404, data from a 50 s API, a main thread blocked for 12 s), `tests/e2e/slow.e2e.mjs` (late form, disabled button, overlay, late options, slow effect, a target that never comes,
-ambiguity not waited on), `tests/workflows.test.mjs` (recorded timeouts).
+ambiguity not waited on), `tests/workflows.test.mjs` (recorded timeouts), `tests/e2e/reliability.e2e.mjs` (a page
+that is not ready, `SITE_ERROR`, the settle, pacing and step-group recovery).

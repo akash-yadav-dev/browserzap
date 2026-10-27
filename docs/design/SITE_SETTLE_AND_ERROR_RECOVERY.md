@@ -1,8 +1,10 @@
 # Site not ready yet: settling and recovering from a site's own error page (D-34)
 
-**Status:** open, design only (2026-10-26). **Found by:** the first real-site bulk run (an account switcher on a
-React admin app, 5 accounts, `workflow_run` with `paramSets`). **Scope:** [NEXT_RELEASE_SCOPE.md](../NEXT_RELEASE_SCOPE.md) P0-1…P0-3 (owner asked for per-step `waitBefore` and step-group retry on top of this plan). **Related:** ADR-007 (no fixed sleeps),
-[WORKFLOWS.md](../WORKFLOWS.md) §4, TOOL_CONTRACT §4a (`likelyCause`).
+**Status:** **implemented in 0.4.0** (2026-10-27) — see §6 for what shipped and what was deferred. **Found by:** the
+first real-site bulk run (an account switcher on a React admin app, 5 accounts, `workflow_run` with `paramSets`).
+**Scope:** [NEXT_RELEASE_SCOPE.md](../NEXT_RELEASE_SCOPE.md) P0-1…P0-3 (owner asked for per-step `waitBefore` and
+step-group retry on top of this plan). **Related:** ADR-007 (no fixed sleeps; amended with the pacing exception),
+[WORKFLOWS.md](../WORKFLOWS.md) §4.7, TOOL_CONTRACT §4a (`likelyCause`) and §4d (`SITE_ERROR`).
 
 ## 1. What happened
 
@@ -84,8 +86,22 @@ durations; the settle time joins them.
   hit the window; a click that needed approval is never repeated.
 - Unit: the site-error rules (heading status, phrase, 5xx XHR, no false positive for a "500" in a price or a table).
 
-## 5. Until then
+## 5. Until then (historical — both now implemented)
 
 - An agent driving the site live is usually fine: it reads the page between steps.
 - A saved workflow can wait for content that only appears once the API has answered, rather than for the dashboard
   title. If nothing like that exists, run single accounts and expect to retry.
+
+## 6. What shipped (0.4.0)
+
+| Plan item | Where it landed |
+|---|---|
+| 3a. Recognise a site error page | `src/engine/site-error-rules.ts` (pure rules, `tests/site-error-rules.test.mjs`) and `src/engine/site-error.ts` (DOM adapter, `siteError` engine op). `snapshot.siteError`; `SITE_ERROR` for click / key press / navigation; `likelyCause: "site_error"` on a failed wait; a 5xx from the page's own recent XHR/fetch is the second signal (from `src/actions/network.ts`) |
+| 3b. Settle before acting | `src/actions/settle.ts`, called by click, fill, select, key press and scroll. Bounded poll, 500 ms quiet / 5 s max; a quiet page costs one in-memory check. Applies to live calls too — measured cost on a quiet fixture: none (`tests/e2e/reliability.e2e.mjs`) |
+| 3c. Recovery from a site error | `bridge-server/workflows.js`: step-group retry with an anchor (navigation for `SITE_ERROR`; the last page-changing click for a missing target), 2 s then 5 s by default, at most twice per run; never a range holding an approval-gated, non-reversible or sensitive step (`retrySkipped`). Explicit `retry` / `waitBeforeMs` / `pace` per step and per workflow, bounded and validated |
+| 3d. Learn the pace from the recording | **Deferred.** The recorder still learns timeouts (3×) and the run history still flags slow steps, but it does not store a per-step settle time. The settle is a fixed 500 ms/5 s condition and `waitBeforeMs` is explicit, so a learned settle would only be an optimisation. `pace.settleMs` (in §2 of the scope) is deliberately not accepted either: a configurable settle would be a hidden sleep again |
+| 4. Tests | `fixtures/site/slow-api.html`; `tests/e2e/reliability.e2e.mjs` (live `SITE_ERROR`, a 5-set gonimo-shaped bulk run 5/5 with recorded recoveries, an approval-gated range that is not repeated, `waitBeforeMs` honoured, no settle cost on a quiet page); unit tests for the rules, bounds and the runner |
+
+Verified: `npm run verify`, `npm run build`, `npm run test:e2e` and `npm run demo` (headed) — counts in
+[TESTING.md](../TESTING.md). The gonimo workflow has not been re-run on the owner's real site yet: the fixture
+reproduces its shape (dashboard first, in-app 500 inside the window), not the owner's app.

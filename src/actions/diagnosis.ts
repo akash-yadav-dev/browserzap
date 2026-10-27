@@ -9,6 +9,7 @@
  *   downloading      the page is still loading (readyState, or requests still pending)
  *   page_busy        the page's main thread did not answer (a heavy app, a frozen tab)
  *   not_on_page      nothing is loading and nothing indicates work: the element really is not there
+ *   site_error       the app replaced the page with its own error page (500, "something went wrong")
  *   unknown          not enough to tell (the debugger is not attached, so the network is not visible)
  */
 
@@ -20,7 +21,7 @@ import { networkState, type NetworkState } from './network';
 export { QUIET_MS } from './network';
 
 export type LikelyCause =
-  'server_slow' | 'server_error' | 'still_rendering' | 'downloading' | 'page_busy' | 'not_on_page' | 'unknown';
+  'server_slow' | 'server_error' | 'still_rendering' | 'downloading' | 'page_busy' | 'not_on_page' | 'site_error' | 'unknown';
 
 export interface Diagnosis {
   likelyCause: LikelyCause;
@@ -85,6 +86,8 @@ export function describeCause(d: Diagnosis): string {
       return 'Likely cause: the page is busy and did not respond (a heavy script, or a frozen tab).';
     case 'not_on_page':
       return 'Likely cause: nothing is loading and the page is idle, so the element is not on this page.';
+    case 'site_error':
+      return 'Likely cause: the site is showing its own error page instead of the content it was asked for.';
     default:
       return '';
   }
@@ -98,6 +101,9 @@ export async function withDiagnosis(action: string, ctx: ActionContext, result: 
   if (result.success || !DIAGNOSED_ACTIONS.has(action) || !DIAGNOSED_CODES.has(result.code ?? '')) return result;
   const data = (result.data ?? {}) as { evidence?: Record<string, unknown>; summary?: string };
   const evidence = data.evidence ?? {};
+  // The action already looked at the page and found the site's own error page:
+  // that is the reason, and the summary already says so (D-34).
+  if (evidence.likelyCause === 'site_error') return result;
   let d: Diagnosis;
   if (evidence.httpStatus && Number(evidence.httpStatus) >= 400) d = { likelyCause: 'server_error' };
   else if (evidence.waitingFor === 'server response') d = { likelyCause: 'server_slow', ...slowestOf(ctx) };

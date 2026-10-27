@@ -81,6 +81,7 @@ Scenario names in the second column are quoted exactly as they are named in the 
 | `site/plain-rows.html` | A modal account picker like a React admin app: `<tr>` rows whose handler is attached with `addEventListener` **only** — no role, no pointer cursor, no `onclick`, no tab stop. The ID cell is text plus a `CHILD` badge; two rows share the name `Shared Name`; `Change Account` enables once a row is selected | "Exact visible text is clickable even when nothing marks it; a row is the target; ambiguity still refuses; header cells are never targets" (D-33) | Page-only (listed by `tests/e2e/clickable.e2e.mjs`) |
 | `site/two-fields.html` | A sign-in form with two `textbox` roles (Email, Password), so `wait_for_state { role: "textbox" }` matches two elements and must be reported as ambiguous at once rather than as a timeout | "An ambiguous wait fails closed immediately" | Page-only |
 | `site/longpoll.html` | Starts an XHR to `/__hang/longpooling/…` that the server never answers, like an antivirus web-protection long-poll. The page is otherwise complete and idle, so diagnosis must not report `server_slow` or name the request | "Injected long-poll connections are ignored for slow-page diagnosis" | Page-only |
+| `site/slow-api.html` | A dashboard drawn before its backend is ready: clicking "Select an Account" within 1500 ms of the first load makes the app render its **own** 500 page (`<h1>500</h1>`, "Error", "Looks like we have encountered an error.", "Go Home"); after that the click opens an account selector. Rows are `<tr>` elements with an `addEventListener` handler only; "Change Account" sets `location.hash` and shows "Current account: X". `?cold=1` forgets the warm marker for that load, `?coldMs=N` lengthens the window (D-34) | "A click that lands on the site's own error page is `SITE_ERROR`, and a replay recovers from it" | Page-only (listed by `tests/e2e/reliability.e2e.mjs`) |
 | `site/index.html`, both origins, `GET /__health` | Two origins answering on 8788 and 8789 with `{"ok":true,"port":<port>}` — a real smoke check that each origin is up and distinguishable | "Clean install and smoke test with two MCP clients" (server-side half) | Needs harness for the two-MCP-client half |
 
 ### Scenarios that no static page can cover
@@ -138,6 +139,10 @@ site supplies the *tab* and the *server*, nothing more.
 - **`two-fields.html`** — both inputs have role `textbox`; that is the point. Use `label: "Email"` to name one.
 - **`longpoll.html`** — the XHR is deliberately never answered; it is not a failure of the page. A pass is
   `pendingRequests: 0` and no `server_slow` in the diagnosis.
+- **`slow-api.html`** — the cold window is per tab (sessionStorage), and a failed click marks the backend
+  warm, so a reload after the error works. `?cold=1` clears the marker at load and `?coldMs=N` sets the
+  window length; use both to make a test deterministic. The "Go Home" link points at the fixture index;
+  the dashboard itself is not restored in place.
 
 ---
 

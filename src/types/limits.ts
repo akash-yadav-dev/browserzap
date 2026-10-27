@@ -18,6 +18,12 @@ export const LIMITS = {
   APPROVAL_HOLD_MS: 20000,
   /** A click or key press without `expect` watches this long for the page to react. */
   DEFAULT_SETTLE_MS: 1500,
+  /** Before acting, the page must have had no tracked request in flight for this long. */
+  SETTLE_QUIET_MS: 500,
+  /** How long that settle waits for a busy page (it costs nothing on a quiet one). */
+  SETTLE_MAX_MS: 5000,
+  /** Longest per-step pacing a person may set on a saved workflow step. */
+  MAX_STEP_PACING_MS: 30000,
   /**
    * How long the MCP server waits for the extension after opening Chrome itself
    * (docs/AUTO_LAUNCH.md). Polled, never a fixed sleep.

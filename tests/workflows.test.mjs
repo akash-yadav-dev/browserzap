@@ -322,6 +322,208 @@ test('the recorder learns slow navigations and waits too (AU-09)', () => {
   assert.equal(wf.steps[2].args.timeoutMs, undefined);
 });
 
+// ─── Pacing and step-group recovery (D-34) ───────────────────────────────────
+
+const paced = (over = {}) => ({
+  name: 'paced',
+  origins: [ORIGIN],
+  pace: { waitBeforeMs: 1500 },
+  steps: [
+    { tool: 'browser_navigate', args: { url: `${ORIGIN}/slow-api.html` }, waitBeforeMs: 0 },
+    { tool: 'element_click', args: { target: { name: 'Select an Account' } }, waitBeforeMs: 3000 },
+    {
+      tool: 'wait_for_state',
+      args: { text: 'Records per page' },
+      retry: { from: 1, attempts: 2, backoffMs: [1000, 2500], before: [{ tool: 'browser_press_key', args: { key: 'Escape' } }] },
+    },
+  ],
+  ...over,
+});
+
+test('per-step pacing and retry are validated, stored as given, and shown by the workflow', () => {
+  const wf = wfs.normalise(paced(), { name: 'paced' });
+  assert.deepEqual(wf.pace, { waitBeforeMs: 1500 });
+  assert.equal(wf.steps[0].waitBeforeMs, 0, 'an explicit 0 overrides the workflow default');
+  assert.equal(wf.steps[1].waitBeforeMs, 3000);
+  assert.deepEqual(wf.steps[2].retry, {
+    from: 1, attempts: 2, backoffMs: [1000, 2500], before: [{ tool: 'browser_press_key', args: { key: 'Escape' } }],
+  });
+  assert.deepEqual(wfs.summaryOf(wf).pace, { waitBeforeMs: 1500 }, 'workflow_list shows the pace');
+});
+
+test('pacing and retry are bounded and refuse unknown keys', () => {
+  const at = (step, extra = {}) => () => wfs.normalise({
+    name: 'bad', origins: [ORIGIN], ...extra, steps: [{ tool: 'browser_navigate', args: { url: `${ORIGIN}/form.html` } }, step],
+  }, { name: 'bad' });
+  const cases = [
+    [at({ tool: 'element_click', args: { target: { name: 'x' } }, waitBeforeMs: 30001 }), /step 2\.waitBeforeMs must be an integer from 0 to 30000/],
+    [at({ tool: 'element_click', args: { target: { name: 'x' } }, waitBeforeMs: -1 }), /must be an integer from 0 to 30000/],
+    [at({ tool: 'element_click', args: { target: { name: 'x' } }, waitBeforeMs: 1.5 }), /must be an integer/],
+    [() => wfs.normalise({ ...paced(), name: 'bad', pace: { waitBeforeMs: 30001 } }, { name: 'bad' }), /pace\.waitBeforeMs/],
+    [() => wfs.normalise({ ...paced(), name: 'bad', pace: { settleMs: 10 } }, { name: 'bad' }), /pace\.settleMs is not a known pace field/],
+    [at({ tool: 'element_click', args: { target: { name: 'x' } }, retry: { from: 2, attempts: 2 } }), /retry\.from must be a step index from 0 to 1/],
+    [at({ tool: 'element_click', args: { target: { name: 'x' } }, retry: { from: 0, attempts: 0 } }), /retry\.attempts/],
+    [at({ tool: 'element_click', args: { target: { name: 'x' } }, retry: { from: 0, attempts: 4 } }), /retry\.attempts/],
+    [at({ tool: 'element_click', args: { target: { name: 'x' } }, retry: { from: 0, attempts: 1, backoffMs: [] } }), /backoffMs/],
+    [at({ tool: 'element_click', args: { target: { name: 'x' } }, retry: { from: 0, attempts: 1, backoffMs: [1, 2, 3, 4] } }), /backoffMs/],
+    [at({ tool: 'element_click', args: { target: { name: 'x' } }, retry: { from: 0, attempts: 1, backoffMs: ['time'] } }), /backoffMs entries/],
+    [at({ tool: 'element_click', args: { target: { name: 'x' } }, retry: { from: 0, attempts: 1, before: [{ tool: 'element_click', args: { target: { ref: 'e1' } } }] } }), /refs only live/],
+    [at({ tool: 'element_click', args: { target: { name: 'x' } }, retry: { from: 0, attempts: 1, before: [{ tool: 'page_inspect', args: {} }] } }), /cannot be a workflow step/],
+    [at({ tool: 'element_click', args: { target: { name: 'x' } }, retry: { from: 0, attempts: 1, sneaky: true } }), /retry\.sneaky is not a known retry field/],
+  ];
+  for (const [fn, pattern] of cases) assert.throws(fn, (err) => err instanceof wfs.WorkflowError && pattern.test(err.message), String(pattern));
+
+  // Prototype keys never pass as a known step or retry field.
+  for (const raw of ['{"tool":"browser_scroll","args":{"direction":"down"},"__proto__":{"polluted":true}}']) {
+    assert.throws(at(JSON.parse(raw)), /not a known step field/, raw);
+  }
+  assert.throws(() => wfs.normalise(JSON.parse(
+    '{"name":"bad","origins":["http://127.0.0.1:8788"],"steps":[{"tool":"browser_scroll","args":{"direction":"down"},"retry":{"from":0,"attempts":1,"__proto__":{"x":1}}}]}',
+  ), { name: 'bad' }), /not a known retry field/);
+});
+
+test('a configured waitBefore runs before the step, and counts toward the run limit', async () => {
+  const wf = wfs.normalise({
+    name: 'wait', origins: [ORIGIN],
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/index.html` } },
+      { tool: 'wait_for_state', args: { text: 'Ready' }, waitBeforeMs: 120 },
+    ],
+  }, { name: 'wait' });
+  const seen = [];
+  const started = Date.now();
+  const result = await wfs.run(wf, {
+    execute: async (tool, args) => { seen.push({ tool, at: Date.now() - started }); return ok({ evidence: { elapsedMs: 1 } }); },
+    onStep: ({ waitBeforeMs }) => seen.push({ pace: waitBeforeMs }),
+  });
+  assert.equal(result.ok, true, result.summary);
+  assert.ok(seen.find((s) => s.pace === 120), 'the pacing was announced');
+  const waitCall = seen.find((s) => s.tool === 'wait_for_state');
+  assert.ok(waitCall.at >= 110, `the step ran after the configured pause (${waitCall.at} ms)`);
+
+  const limited = await wfs.run(wf, { execute: async () => ok(), deadlineMs: 20 });
+  assert.equal(limited.error.code, 'TIMEOUT');
+  assert.match(limited.summary, /before step 2/);
+});
+
+test('a site error page is recovered by going back to the last navigation, and the record says so', async () => {
+  const wf = wfs.normalise(paced({
+    pace: undefined,
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/slow-api.html` } },
+      { tool: 'element_click', args: { target: { name: 'Select an Account' } } },
+      { tool: 'wait_for_state', args: { text: 'Records per page' } },
+    ],
+  }), { name: 'paced' });
+  const { calls, execute } = scripted([
+    ok(), ok({ evidence: { domChanged: true } }), fail('SITE_ERROR'),
+    ok(), ok({ evidence: { domChanged: true } }), ok(),
+  ]);
+  const result = await wfs.run(wf, { execute, groupRetryDelaysMs: [0, 0] });
+  assert.equal(result.ok, true, result.summary);
+  assert.match(result.summary, /Recovered 1 time/);
+  assert.deepEqual(result.evidence.recoveries, [{ at: 2, from: 0, attempt: 1, cause: 'site_error' }]);
+  const restarted = result.evidence.steps.find((s) => s.index === 0 && s.recovered);
+  assert.deepEqual(restarted.recovered, { from: 0, attempt: 1, cause: 'site_error' });
+  assert.equal(calls.length, 6, 'the navigation, the click and the wait ran again');
+  assert.equal(result.evidence.completedSteps, 3, 'steps count once however often they were replayed');
+});
+
+test('a missing target after a click that changed the page is replayed from that click', async () => {
+  const wf = wfs.normalise({
+    name: 'group', origins: [ORIGIN],
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/account-picker.html` } },
+      { tool: 'element_click', args: { target: { name: 'Open' } } },
+      { tool: 'element_click', args: { target: { name: 'Load more' } } },
+    ],
+  }, { name: 'group' });
+  const { calls, execute } = scripted([
+    ok(), ok({ evidence: { domChanged: true } }), fail('TARGET_NOT_FOUND'),
+    ok({ evidence: { domChanged: true } }), ok(),
+  ]);
+  const result = await wfs.run(wf, { execute, groupRetryDelaysMs: [0, 0] });
+  assert.equal(result.ok, true, result.summary);
+  assert.deepEqual(result.evidence.recoveries, [{ at: 2, from: 1, attempt: 1, cause: 'page_changed' }]);
+  assert.equal(calls[3].tool, 'element_click', 'the click that changed the page ran again');
+  assert.equal(calls.length, 5);
+});
+
+test('a recovery never repeats a step that needed approval, a sensitive fill, or a click that may have submitted', async () => {
+  const approved = wfs.normalise({
+    name: 'approved', origins: [ORIGIN],
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/form.html` } },
+      { tool: 'element_click', args: { target: { name: 'Submit Registration' } } },
+      { tool: 'wait_for_state', args: { text: 'Never appears' } },
+    ],
+  }, { name: 'approved' });
+  const first = scripted([ok(), ok({ evidence: { navigated: true, risk: 'external_side_effect' } }), fail('TARGET_NOT_FOUND')]);
+  const stopped = await wfs.run(approved, { execute: first.execute, groupRetryDelaysMs: [0, 0] });
+  assert.equal(stopped.ok, false);
+  assert.equal(stopped.error.code, 'TARGET_NOT_FOUND');
+  assert.deepEqual(stopped.retrySkipped, { from: 1, reason: "step 2 (element_click) needed the user's approval" });
+  assert.match(stopped.summary, /Not retried:/);
+  assert.equal(first.calls.length, 3, 'nothing was repeated');
+  assert.equal(stopped.evidence.recoveries, undefined);
+
+  const sensitive = wfs.normalise({
+    name: 'sensitive', origins: [ORIGIN],
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/form.html` } },
+      { tool: 'element_click', args: { target: { name: 'Open' } } },
+      { tool: 'field_fill', args: { target: { label: 'Password' }, value: '{{pw}}' } },
+      { tool: 'wait_for_state', args: { text: 'Never appears' } },
+    ],
+    params: { pw: { description: 'Password' } },
+  }, { name: 'sensitive' });
+  const second = scripted([
+    ok(), ok({ evidence: { domChanged: true } }), ok(), fail('TARGET_NOT_FOUND'),
+  ]);
+  const refused = await wfs.run(sensitive, { params: { pw: 'x' }, execute: second.execute, groupRetryDelaysMs: [0, 0] });
+  assert.equal(refused.ok, false);
+  assert.match(refused.retrySkipped.reason, /sensitive field/);
+  assert.equal(second.calls.length, 4);
+});
+
+test('a configured retry repeats exactly its range, after its cleanup steps, at most its attempts', async () => {
+  const wf = wfs.normalise({
+    name: 'configured', origins: [ORIGIN],
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/index.html` } },
+      { tool: 'element_click', args: { target: { name: 'Open' } } },
+      {
+        tool: 'wait_for_state',
+        args: { text: 'Ready' },
+        retry: {
+          from: 1, attempts: 2, backoffMs: [0],
+          before: [{ tool: 'browser_press_key', args: { key: 'Escape' } }],
+        },
+      },
+    ],
+  }, { name: 'configured' });
+  const { calls, execute } = scripted([
+    ok(), ok({ evidence: { domChanged: true } }), fail('TARGET_NOT_FOUND'),
+    ok(), ok({ evidence: { domChanged: true } }), ok(),
+  ]);
+  const result = await wfs.run(wf, { execute });
+  assert.equal(result.ok, true, result.summary);
+  assert.equal(calls[3].tool, 'browser_press_key', 'cleanup runs before the retry');
+  assert.equal(calls[3].opts.index, 1, 'cleanup acts at the step it is preparing');
+  assert.deepEqual(result.evidence.recoveries, [{ at: 2, from: 1, attempt: 1, cause: 'page_changed' }]);
+
+  const always = scripted([
+    ok(), ok({ evidence: { domChanged: true } }), fail('TARGET_NOT_FOUND'),
+    ok(), ok({ evidence: { domChanged: true } }), fail('TARGET_NOT_FOUND'),
+    ok(), ok({ evidence: { domChanged: true } }), fail('TARGET_NOT_FOUND'),
+  ]);
+  const exhausted = await wfs.run(wf, { execute: always.execute });
+  assert.equal(exhausted.ok, false);
+  assert.equal(exhausted.error.code, 'TARGET_NOT_FOUND');
+  assert.equal(exhausted.evidence.recoveries.length, 2, 'attempts: 2 means two retries');
+  assert.equal(always.calls.length, 9);
+});
+
 test('the workflow list is cached per file, re-read when a file is edited, and forgets a deleted one (AU-22)', () => {
   const wf = wfs.save(form({ name: 'cache-demo' }), { overwrite: true });
   const file = path.join(wfs.workflowsDir(), 'cache-demo.json');

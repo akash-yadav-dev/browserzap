@@ -10,6 +10,7 @@ import { type Entry, collectInteractive, detectChallenge, pruneRefs, refFor, ris
 import { fail, match, notInteractable, openModal, quoted, withinMatches } from './match';
 import { accessibleName, labelsOf } from './names';
 import { isOverlayNode } from './overlay';
+import { siteErrorOf } from './site-error';
 import { type Root, state } from './state';
 import { clickProxy, controlState, firstRect, isDisabled, isVisible, sensitivity } from './visibility';
 import { DEFAULT_MAX_ELEMENTS, DEFAULT_TEXT_CHARS, HARD_MAX_ELEMENTS, HARD_TEXT_CHARS, MAX_CLICKABLE, MAX_CONTEXT, MAX_HEADINGS, MAX_NAME, SNAPSHOT_BUDGET_BYTES } from './vocabulary';
@@ -122,6 +123,10 @@ export function snapshot(args: Record<string, unknown>) {
     headings,
     text,
     challenge: detectChallenge(),
+    // The site's own error page, e.g. an in-app 500 after replay acted too
+    // early. `network5xx` comes from the service worker, which alone can see
+    // the page's requests (docs/design/SITE_SETTLE_AND_ERROR_RECOVERY.md).
+    siteError: siteErrorOf(args.network5xx === true),
     counts: {
       interactive: all.length,
       visible: pageVisible.length,

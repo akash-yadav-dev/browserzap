@@ -46,6 +46,18 @@ const MAX_ORIGINS = 10;
 const SLOW_STEP_MS = 1000;
 const DEFAULT_STEP_TIMEOUT_MS = LIMITS.DEFAULT_TARGET_WAIT_MS;
 const MAX_STEP_TIMEOUT_MS = LIMITS.MAX_WAIT_MS;
+/** A step's own pacing: the person's setting, bounded (ADR-007, "pacing set by the person"). */
+const MAX_PACING_MS = LIMITS.MAX_STEP_PACING_MS;
+/** Step-group recovery bounds (docs/WORKFLOWS.md §4.7). */
+const MAX_RETRY_ATTEMPTS = 3;
+const MAX_RETRY_BACKOFFS = 3;
+const MAX_CLEANUP_STEPS = 5;
+/** When nothing is configured: two group retries per run, after 2 s and then 5 s (a configured pace, not a wait for luck). */
+const DEFAULT_GROUP_RETRY_DELAYS_MS = [2000, 5000];
+/** Failures a group retry may recover from. */
+const GROUP_RETRY_CODES = new Set(['SITE_ERROR', 'TARGET_NOT_FOUND', 'TIMEOUT']);
+/** Steps whose success can change the page, so a later failure may be replayed from them. */
+const PAGE_CHANGE_TOOLS = new Set(['element_click', 'browser_press_key']);
 
 /**
  * Steps that are safe to repeat when they time out or the server is briefly
@@ -194,6 +206,7 @@ function summaryOf(wf) {
     steps: wf.steps.length,
     params: Object.keys(wf.params),
     origins: wf.origins,
+    ...(wf.pace ? { pace: wf.pace } : {}),
     updatedAt: wf.updatedAt,
   };
 }
@@ -263,6 +276,94 @@ function originOf(url) {
   }
 }
 
+/** Fields a saved step may carry. `retry` is not allowed inside a cleanup step: no retries within retries. */
+const STEP_FIELDS = ['tool', 'args', 'expectChange', 'note', 'waitBeforeMs', 'retry'];
+const CLEANUP_STEP_FIELDS = ['tool', 'args', 'expectChange', 'note'];
+
+/**
+ * Check one step and return its canonical form, or throw a step-numbered
+ * reason. Used for saved steps and for the cleanup steps of a group retry.
+ */
+function canonicalStep(step, at, allowed = STEP_FIELDS) {
+  if (!step || typeof step !== 'object' || Array.isArray(step)) throw new WorkflowError('INVALID_ARGUMENT', `${at} must be an object.`);
+  for (const key of Object.keys(step)) {
+    if (!allowed.includes(key)) throw new WorkflowError('INVALID_ARGUMENT', `${at}.${key} is not a known step field.`);
+  }
+  if (!STEP_TOOLS.has(step.tool)) {
+    throw new WorkflowError('INVALID_ARGUMENT', `${at}: "${step.tool}" cannot be a workflow step (allowed: ${[...STEP_TOOLS].join(', ')}).`);
+  }
+  const args = step.args ?? {};
+  if (!args || typeof args !== 'object' || Array.isArray(args)) throw new WorkflowError('INVALID_ARGUMENT', `${at}.args must be an object.`);
+  if (Object.hasOwn(args, 'approvalId')) {
+    throw new WorkflowError('INVALID_ARGUMENT', `${at}: approvals are given per run, never stored in a workflow.`);
+  }
+  if (hasRef(args)) {
+    throw new WorkflowError('INVALID_ARGUMENT', `${at}: refs only live as long as one page; use role + name, label, href or text.`);
+  }
+  const tool = MCP_TOOLS.find((t) => t.name === step.tool);
+  const problem = validateArguments(tool, args);
+  if (problem) throw new WorkflowError('INVALID_ARGUMENT', `${at} (${step.tool}): ${problem.replace(/^arguments/, 'args')}`);
+
+  if (step.tool === 'field_fill' && placeholdersIn(args.value).size === 0 && SENSITIVE_TARGET.test(targetWords(args.target))) {
+    throw new WorkflowError('INVALID_ARGUMENT',
+      `${at}: "${targetWords(args.target)}" looks like a sensitive field; a workflow never stores a value for it.`,
+      'Remove the step, or hand the field to the user with task_pause when the workflow stops before it.');
+  }
+  const out = { tool: step.tool, args };
+  if (step.expectChange === true) out.expectChange = true;
+  if (typeof step.note === 'string' && step.note) out.note = step.note.slice(0, 200);
+  return out;
+}
+
+/** A step's own pacing, bounded. */
+function checkPacing(value, at) {
+  if (!Number.isInteger(value) || value < 0 || value > MAX_PACING_MS) {
+    throw new WorkflowError('INVALID_ARGUMENT', `${at} must be an integer from 0 to ${MAX_PACING_MS}.`);
+  }
+  return value;
+}
+
+/**
+ * `retry` on a step: which earlier step to repeat, how often, after what
+ * backoff, and optional cleanup steps. `from` can never point past the step it
+ * is on (that would repeat nothing or the future).
+ */
+function canonicalRetry(retry, index, at) {
+  if (!retry || typeof retry !== 'object' || Array.isArray(retry)) {
+    throw new WorkflowError('INVALID_ARGUMENT', `${at}.retry must be an object.`);
+  }
+  for (const key of Object.keys(retry)) {
+    if (!['from', 'attempts', 'backoffMs', 'before'].includes(key)) {
+      throw new WorkflowError('INVALID_ARGUMENT', `${at}.retry.${key} is not a known retry field.`);
+    }
+  }
+  if (!Number.isInteger(retry.from) || retry.from < 0 || retry.from > index) {
+    throw new WorkflowError('INVALID_ARGUMENT', `${at}: retry.from must be a step index from 0 to ${index} (this step), not ${retry.from}.`);
+  }
+  if (!Number.isInteger(retry.attempts) || retry.attempts < 1 || retry.attempts > MAX_RETRY_ATTEMPTS) {
+    throw new WorkflowError('INVALID_ARGUMENT', `${at}: retry.attempts must be an integer from 1 to ${MAX_RETRY_ATTEMPTS}.`);
+  }
+  const out = { from: retry.from, attempts: retry.attempts };
+  if (retry.backoffMs !== undefined) {
+    if (!Array.isArray(retry.backoffMs) || retry.backoffMs.length === 0 || retry.backoffMs.length > MAX_RETRY_BACKOFFS) {
+      throw new WorkflowError('INVALID_ARGUMENT', `${at}: retry.backoffMs must list 1 to ${MAX_RETRY_BACKOFFS} waits in ms.`);
+    }
+    out.backoffMs = retry.backoffMs.map((ms) => {
+      if (!Number.isInteger(ms) || ms < 0 || ms > MAX_PACING_MS) {
+        throw new WorkflowError('INVALID_ARGUMENT', `${at}: retry.backoffMs entries must be integers from 0 to ${MAX_PACING_MS}.`);
+      }
+      return ms;
+    });
+  }
+  if (retry.before !== undefined) {
+    if (!Array.isArray(retry.before) || retry.before.length > MAX_CLEANUP_STEPS) {
+      throw new WorkflowError('INVALID_ARGUMENT', `${at}: retry.before must be a list of at most ${MAX_CLEANUP_STEPS} cleanup steps.`);
+    }
+    out.before = retry.before.map((step, j) => canonicalStep(step, `${at}.retry.before[${j}]`, CLEANUP_STEP_FIELDS));
+  }
+  return out;
+}
+
 /**
  * Check a workflow definition and return its canonical form. Throws
  * WorkflowError(INVALID_ARGUMENT) with a precise, step-numbered message.
@@ -284,38 +385,18 @@ function normalise(data, { name }) {
   const origins = new Set();
   const outSteps = steps.map((step, i) => {
     const at = `step ${i + 1}`;
-    if (!step || typeof step !== 'object' || Array.isArray(step)) throw new WorkflowError('INVALID_ARGUMENT', `${at} must be an object.`);
-    for (const key of Object.keys(step)) {
-      if (!['tool', 'args', 'expectChange', 'note'].includes(key)) throw new WorkflowError('INVALID_ARGUMENT', `${at}.${key} is not a known step field.`);
-    }
-    if (!STEP_TOOLS.has(step.tool)) {
-      throw new WorkflowError('INVALID_ARGUMENT', `${at}: "${step.tool}" cannot be a workflow step (allowed: ${[...STEP_TOOLS].join(', ')}).`);
-    }
-    const args = step.args ?? {};
-    if (!args || typeof args !== 'object' || Array.isArray(args)) throw new WorkflowError('INVALID_ARGUMENT', `${at}.args must be an object.`);
-    if (Object.hasOwn(args, 'approvalId')) {
-      throw new WorkflowError('INVALID_ARGUMENT', `${at}: approvals are given per run, never stored in a workflow.`);
-    }
-    if (hasRef(args)) {
-      throw new WorkflowError('INVALID_ARGUMENT', `${at}: refs only live as long as one page; use role + name, label, href or text.`);
-    }
-    const tool = MCP_TOOLS.find((t) => t.name === step.tool);
-    const problem = validateArguments(tool, args);
-    if (problem) throw new WorkflowError('INVALID_ARGUMENT', `${at} (${step.tool}): ${problem.replace(/^arguments/, 'args')}`);
-
-    if (step.tool === 'field_fill' && placeholdersIn(args.value).size === 0 && SENSITIVE_TARGET.test(targetWords(args.target))) {
-      throw new WorkflowError('INVALID_ARGUMENT',
-        `${at}: "${targetWords(args.target)}" looks like a sensitive field; a workflow never stores a value for it.`,
-        'Remove the step, or hand the field to the user with task_pause when the workflow stops before it.');
-    }
+    const out = canonicalStep(step, at);
     if (step.tool === 'browser_navigate') {
-      const origin = originOf(args.url);
+      const origin = originOf(out.args.url);
       if (origin) origins.add(origin);
     }
-    placeholdersIn(args, used);
-    const out = { tool: step.tool, args };
-    if (step.expectChange === true) out.expectChange = true;
-    if (typeof step.note === 'string' && step.note) out.note = step.note.slice(0, 200);
+    placeholdersIn(out.args, used);
+    if (step.waitBeforeMs !== undefined) out.waitBeforeMs = checkPacing(step.waitBeforeMs, `${at}.waitBeforeMs`);
+    if (step.retry !== undefined) {
+      out.retry = canonicalRetry(step.retry, i, at);
+      // A parameter used only by a cleanup step is still a parameter.
+      for (const cleanup of out.retry.before ?? []) placeholdersIn(cleanup.args, used);
+    }
     return out;
   });
 
@@ -355,6 +436,14 @@ function normalise(data, { name }) {
     params,
     steps: outSteps,
   };
+  if (data.pace !== undefined) {
+    const pace = data.pace;
+    if (!pace || typeof pace !== 'object' || Array.isArray(pace)) throw new WorkflowError('INVALID_ARGUMENT', 'pace must be an object.');
+    for (const key of Object.keys(pace)) {
+      if (key !== 'waitBeforeMs') throw new WorkflowError('INVALID_ARGUMENT', `pace.${key} is not a known pace field.`);
+    }
+    if (pace.waitBeforeMs !== undefined) out.pace = { waitBeforeMs: checkPacing(pace.waitBeforeMs, 'pace.waitBeforeMs') };
+  }
   if (typeof data.createdAt === 'string') out.createdAt = data.createdAt;
   if (typeof data.updatedAt === 'string') out.updatedAt = data.updatedAt;
   return out;
@@ -402,20 +491,32 @@ function substitute(value, values) {
 
 // ─── Runner ──────────────────────────────────────────────────────────────────
 
+/** Risks a click must have had the user's approval for: never repeated by a recovery. */
+const CONFIRMATION_RISKS = new Set(['external_side_effect', 'destructive', 'financial']);
+
 /**
  * Run one workflow once.
  *
- *   execute(tool, args, { allowedOrigins }) → envelope   (the live tool path)
+ *   execute(tool, args, { allowedOrigins, index }) → envelope   (the live tool path)
  *
  * The deadline counts active time: a step that waited for a person reports it
  * as evidence.waitedForPersonMs, and that time is not counted (audit AU-05).
+ * A step's configured `waitBeforeMs` does count.
+ *
+ * A failing step may recover by repeating a group of steps from an earlier
+ * anchor (docs/WORKFLOWS.md §4.7): a SITE_ERROR, or a TARGET_NOT_FOUND /
+ * TIMEOUT right after a click that changed the page. Every repeated step goes
+ * through `execute` again, so approvals, sensitive fields, ambiguity and origin
+ * checks apply exactly as on the first pass; a range containing a step that
+ * needed approval or is not reversible is never repeated.
+ *
  * Returns { ok, state, summary, nextAction, error, evidence: { steps, ... } }.
  * Never throws for a failed step; throws WorkflowError only for bad input
  * before anything ran.
  */
 async function run(wf, {
   params = {}, startAt = 0, approvalId, execute, allowedOrigins = null, signal, deadlineMs = RUN_DEADLINE_MS, now = Date.now,
-  history = null, retryDelaysMs = RETRY_DELAYS_MS, onStep = () => {},
+  history = null, retryDelaysMs = RETRY_DELAYS_MS, groupRetryDelaysMs = DEFAULT_GROUP_RETRY_DELAYS_MS, onStep = () => {},
 }) {
   const values = resolveParams(wf, params);
   if (!Number.isInteger(startAt) || startAt < 0 || startAt >= wf.steps.length) {
@@ -433,6 +534,20 @@ async function run(wf, {
   const activeMs = () => now() - started - personMs;
   const steps = [];
   const slowSteps = [];
+  const recoveries = [];
+  const completed = new Set();
+  /** Steps whose success changed the page: a later failure may be replayed from one. */
+  const pageChanged = new Set();
+  /** Steps a recovery must never repeat, and why. */
+  const unsafe = new Map();
+  for (const [index, step] of wf.steps.entries()) {
+    if (step.tool === 'field_fill' && SENSITIVE_TARGET.test(targetWords(step.args?.target))) {
+      unsafe.set(index, `step ${index + 1} fills a sensitive field`);
+    }
+  }
+  const paceDefault = wf.pace?.waitBeforeMs ?? 0;
+  let groupAttempts = 0;
+  let pendingRecovery = null;
   const base = { workflow: wf.name, version: wf.version, startAt, totalSteps: wf.steps.length, origins };
 
   for (let i = startAt; i < wf.steps.length; i++) {
@@ -442,6 +557,16 @@ async function run(wf, {
         `Call workflow_run again with startAt: ${i} (and the same params) to continue.`);
     }
     const step = wf.steps[i];
+    // Pacing the person set on this step (or the workflow's default) is a
+    // deliberate pause, the one exception to ADR-007's no-fixed-sleep rule.
+    const waitBefore = step.waitBeforeMs ?? paceDefault;
+    if (waitBefore > 0) {
+      if (activeMs() + waitBefore > deadlineMs) {
+        return stopped('TIMEOUT', `The run reached its ${Math.round(deadlineMs / 1000)} s limit before step ${i + 1}.`, i,
+          `Call workflow_run again with startAt: ${i} (and the same params) to continue.`);
+      }
+      await pause(waitBefore, signal);
+    }
     const args = substitute(step.args, values);
     if ((step.tool === 'element_click' || step.tool === 'browser_press_key') && i === startAt && approvalId) {
       args.approvalId = approvalId;
@@ -452,18 +577,20 @@ async function run(wf, {
       const learned = Math.min(LIMITS.MAX_WAIT_MS, Math.round(usualMs * 3));
       if (learned > (args.timeoutMs ?? 0) && learned > DEFAULT_STEP_TIMEOUT_MS) args.timeoutMs = learned;
     }
-    onStep({ index: i, tool: step.tool });
+    onStep({ index: i, tool: step.tool, waitBeforeMs: waitBefore });
     const stepStarted = now();
-    let env = await execute(step.tool, args, { allowedOrigins: origins, signal });
+    let env = await execute(step.tool, args, { allowedOrigins: origins, signal, index: i });
     personMs += Number(env.evidence?.waitedForPersonMs) || 0;
+    if (CONFIRMATION_RISKS.has(env.evidence?.risk)) unsafe.set(i, `step ${i + 1} (${step.tool}) needed the user's approval`);
     let retries = 0;
     while (shouldRetry(step.tool, env) && retries < retryDelaysMs.length && !signal?.aborted
       && activeMs() + retryDelaysMs[retries] < deadlineMs) {
       await pause(retryDelaysMs[retries], signal);
       retries += 1;
       onStep({ index: i, tool: step.tool, retry: retries });
-      env = await execute(step.tool, args, { allowedOrigins: origins, signal });
+      env = await execute(step.tool, args, { allowedOrigins: origins, signal, index: i });
       personMs += Number(env.evidence?.waitedForPersonMs) || 0;
+      if (CONFIRMATION_RISKS.has(env.evidence?.risk)) unsafe.set(i, `step ${i + 1} (${step.tool}) needed the user's approval`);
     }
     const record = {
       index: i,
@@ -478,8 +605,14 @@ async function run(wf, {
     if (target) record.target = target;
     if (retries) record.retries = retries;
     if (env.evidence?.likelyCause) record.likelyCause = env.evidence.likelyCause;
+    if (pendingRecovery && i === pendingRecovery.from) {
+      record.recovered = pendingRecovery;
+      pendingRecovery = null;
+    }
     steps.push(record);
     if (env.ok) {
+      completed.add(i);
+      if (env.evidence?.navigated || env.evidence?.domChanged) pageChanged.add(i);
       const activeStepMs = record.ms - (Number(env.evidence?.waitedForPersonMs) || 0);
       history?.record(i, activeStepMs);
       if (usualMs && usualMs >= 500 && activeStepMs > usualMs * 3) {
@@ -502,6 +635,36 @@ async function run(wf, {
       } else if (code === 'POSTCONDITION_NOT_MET') {
         next = 'Do NOT run the workflow again from the start — the step may still be in progress. Check with page_inspect first.';
       }
+
+      const recovery = planRecovery(i, code);
+      if (recovery?.default) groupAttempts += 1;
+      if (recovery?.reason) {
+        return stopped(code, `Step ${i + 1} of ${wf.steps.length} (${step.tool}) did not complete: ${env.summary} ` +
+          `Not retried: ${recovery.reason}.`, i, next, env.state, {
+          ...(env.candidates ? { candidates: env.candidates } : {}),
+          retrySkipped: { from: recovery.from, reason: recovery.reason },
+        });
+      }
+      if (recovery) {
+        record.recoveredBy = { from: recovery.from, attempt: recovery.attempt };
+        if (activeMs() + recovery.backoffMs >= deadlineMs) {
+          return stopped('TIMEOUT', `The run reached its ${Math.round(deadlineMs / 1000)} s limit before it could recover at step ${i + 1}.`, i,
+            `Call workflow_run again with startAt: ${recovery.from} (and the same params) to continue.`, env.state);
+        }
+        onStep({ index: i, tool: step.tool, retry: recovery.attempt, recovered: true });
+        if (recovery.backoffMs > 0) await pause(recovery.backoffMs, signal);
+        if (signal?.aborted) return stopped('CANCELLED', `Cancelled while recovering from step ${i + 1}.`, i, null);
+        // Cleanup (e.g. press Escape, close the dialog) is best effort: the retry itself decides.
+        for (const cleanup of recovery.before) {
+          try {
+            await execute(cleanup.tool, substitute(cleanup.args, values), { allowedOrigins: origins, signal, index: recovery.from });
+          } catch { /* cleanup must never fail the recovery */ }
+        }
+        recoveries.push({ at: i, from: recovery.from, attempt: recovery.attempt, cause: recovery.cause });
+        pendingRecovery = { from: recovery.from, attempt: recovery.attempt, cause: recovery.cause };
+        i = recovery.from - 1;
+        continue;
+      }
       return stopped(code, `Step ${i + 1} of ${wf.steps.length} (${step.tool}) did not complete: ${env.summary}`, i, next,
         env.state, env.candidates ? { candidates: env.candidates } : {});
     }
@@ -517,14 +680,85 @@ async function run(wf, {
   const slowNote = slowSteps.length
     ? ` Slower than usual: ${slowSteps.map((s) => `step ${s.index + 1} took ${Math.round(s.ms / 1000)} s (usually ${Math.round(s.usualMs / 1000)} s)`).join('; ')}.`
     : '';
+  const recoveryNote = recoveries.length ? ` Recovered ${recoveries.length} time(s).` : '';
   return {
     ok: true,
     state: 'completed',
-    summary: `Ran "${wf.name}" v${wf.version}: ${steps.length} step(s), all verified.${slowNote}`,
+    summary: `Ran "${wf.name}" v${wf.version}: ${completed.size} step(s), all verified.${recoveryNote}${slowNote}`,
     nextAction: null,
     error: null,
-    evidence: { ...base, completedSteps: steps.length, stoppedAt: null, elapsedMs: now() - started, steps, ...(slowSteps.length ? { slowSteps } : {}) },
+    evidence: {
+      ...base,
+      completedSteps: completed.size,
+      stoppedAt: null,
+      elapsedMs: now() - started,
+      steps,
+      ...(recoveries.length ? { recoveries } : {}),
+      ...(slowSteps.length ? { slowSteps } : {}),
+    },
   };
+
+  /**
+   * Which group of steps to repeat, if any: the step's own `retry`, or the
+   * default (a SITE_ERROR, or a missing/timed-out target right after a click
+   * that changed the page), at most twice per run.
+   */
+  function planRecovery(index, code) {
+    if (!GROUP_RETRY_CODES.has(code)) return null;
+    const configured = wf.steps[index].retry;
+    let from;
+    let attempt;
+    let backoffMs;
+    let before = [];
+    if (configured) {
+      attempt = recoveries.filter((r) => r.at === index).length;
+      if (attempt >= configured.attempts) return null;
+      from = Math.max(startAt, configured.from);
+      const backoffs = configured.backoffMs ?? groupRetryDelaysMs;
+      backoffMs = backoffs[Math.min(attempt, backoffs.length - 1)];
+      before = configured.before ?? [];
+      attempt += 1;
+    } else {
+      if (groupAttempts >= groupRetryDelaysMs.length) return null;
+      from = defaultAnchor(index, code);
+      if (from === null) return null;
+      backoffMs = groupRetryDelaysMs[groupAttempts];
+      attempt = groupAttempts + 1;
+    }
+    const reason = unsafeReason(from, index);
+    const out = { from, attempt, backoffMs, cause: code === 'SITE_ERROR' ? 'site_error' : 'page_changed', before };
+    if (!configured) out.default = true;
+    if (reason) return { ...out, reason };
+    return out;
+  }
+
+  /**
+   * The step a default recovery goes back to. For a site error page the last
+   * navigation (or the failing navigation itself) is the way back; for a
+   * missing target, only a click that changed the page is a reason to replay.
+   */
+  function defaultAnchor(index, code) {
+    if (code === 'SITE_ERROR') {
+      // The error page is terminal: only going back to a page can help, and
+      // the failing navigation itself is the first candidate.
+      for (let j = index; j >= startAt; j--) {
+        if (wf.steps[j].tool === 'browser_navigate') return j;
+      }
+    }
+    for (let j = index - 1; j >= startAt; j--) {
+      const step = wf.steps[j];
+      if (PAGE_CHANGE_TOOLS.has(step.tool) && (pageChanged.has(j) || step.expectChange === true)) return j;
+    }
+    return null;
+  }
+
+  /** Why a range must not be repeated, or null when every step in it is safe. */
+  function unsafeReason(from, to) {
+    for (let j = from; j <= to; j++) {
+      if (unsafe.has(j)) return unsafe.get(j);
+    }
+    return null;
+  }
 
   function stopped(code, summary, index, nextAction, state, extra = {}) {
     return {
@@ -535,10 +769,11 @@ async function run(wf, {
       error: { code, message: summary },
       evidence: {
         ...base,
-        completedSteps: steps.filter((s) => s.ok).length,
+        completedSteps: completed.size,
         stoppedAt: index,
         elapsedMs: now() - started,
         steps,
+        ...(recoveries.length ? { recoveries } : {}),
       },
       ...extra,
     };

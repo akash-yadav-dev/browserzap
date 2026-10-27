@@ -8,10 +8,10 @@ human-facing overview is `README.md`.
 ## Start here
 
 - `docs/AUDIT.md` — **audit tracker**: every 2026-10-22 finding (AU-01…AU-31) and whether it is fixed, open or awaiting a decision.
-- `docs/NEXT_RELEASE_SCOPE.md` — **0.4.0 scope**: per-step pacing, step-group retry, `SITE_ERROR`, never-stuck batches with reports, background runs, cursor UI (from the first real-site test).
-- `docs/STATUS.md` — **current status**: phases, defect log (D-20…D-28), the audit summary, latest
+- `docs/NEXT_RELEASE_SCOPE.md` — **0.4.0 scope**: per-step pacing, step-group retry, `SITE_ERROR` (P0-1…P0-3 shipped), never-stuck batches with reports, background runs, cursor UI (from the first real-site test).
+- `docs/STATUS.md` — **current status**: phases, defect log (D-20…D-34), the audit summary, latest
   results, pending work in priority order, decisions needed. Update it when any of those change.
-- `docs/TOOL_CONTRACT.md` — 26 tools, result envelope, 24-code error taxonomy, target matching.
+- `docs/TOOL_CONTRACT.md` — 26 tools, result envelope, 25-code error taxonomy, target matching.
 - `docs/AUTO_LAUNCH.md` — the first browser call opens the user's Chrome when none is connected; opt-out,
   limits, errors (`EXTENSION_NOT_CONNECTED`, `CHROME_NOT_FOUND`).
 - `docs/DOMAIN_AND_HOSTING.md`, `docs/STORE_LISTING.md` — browserzap.com on Cloudflare (Pages, Email Routing, DNS) and the Chrome Web Store submission draft. The website is `site/` (`npm run build:site`, `npm run deploy:site`).
@@ -30,7 +30,7 @@ human-facing overview is `README.md`.
 - `docs/DEVELOPMENT_WORKFLOW.md` — **branch per feature/phase off `main`, PR, full verification, merge.** Follow it.
 - `docs/MCP_COMPATIBILITY.md`, `docs/RESPONSIBILITY.md`, `docs/ADR/ADR-007-waiting-and-timeouts.md`,
   `docs/design/RECORD_ONCE_REPLAY_MANY.md` (next big feature, design only),
-  `docs/design/SITE_SETTLE_AND_ERROR_RECOVERY.md` (D-34, open: replay faster than the site, site error pages).
+  `docs/design/SITE_SETTLE_AND_ERROR_RECOVERY.md` (D-34 fixed in 0.4.0: settle, `SITE_ERROR`, pacing, step-group recovery).
 
 ## Verify before changing
 
@@ -38,7 +38,7 @@ human-facing overview is `README.md`.
 npm run verify                          :: lint (8 invariants) + typecheck + unit tests
 npm run release:check                   :: version/protocol agreement + verify + build + package check (docs/RELEASE.md)
 npm run build                           :: webpack -> extension/
-npm run test:e2e                        :: 101 real-browser tests: scenarios, stress, workflows, duplicates, slow sites, slow servers, side panel, clickable targets (needs build)
+npm run test:e2e                        :: 105 real-browser tests: scenarios, stress, workflows, duplicates, slow sites, slow servers, side panel, clickable targets, replay reliability (needs build)
 npm run compare:duplicates              :: look-alike targeting vs Playwright MCP + Chrome DevTools MCP
 npm run bench:fingerprints              :: automation signals a page sees, per tool (docs/BENCHMARKS.md)
 npm run check:chrome                    :: guided check in the owner's real Chrome
@@ -61,6 +61,7 @@ node bridge-server/index.js --uninstall [--purge]
 | `src/engine/{overlay,cursor,indicator,handoff}.ts` | Person-facing overlays: the synthetic cursor and its text caret, the "agent in control" border and Stop pill, the approval ring, and the hand-off prompt (**Your turn** + Done). Closed shadow roots; ignored by change tracking, snapshots and targeting |
 | `src/actions/browser-actions.ts` | The actions and their dispatcher: policy, approvals, target resolution, `element` payload |
 | `src/actions/{polling,engine-client,input,verify,navigation,results,context}.ts` | One `poll()` for every wait; engine calls and target polling; trusted vs in-page input; postcondition watch; navigation; result shapes |
+| `src/actions/{settle,site}.ts` ↔ `src/engine/site-error*.ts` | Settle before acting (network quiet, bounded); the site's own error page: pure rules, DOM adapter, and the `SITE_ERROR` results |
 | `src/types/limits.ts` ↔ `bridge-server/limits.js` | Every time limit, mirrored and checked by a contract test |
 | `src/background/service-worker.ts` | Sessions, tab groups, approvals, pause/resume, per-tab locks, `tabNotice` |
 | `bridge-server/server.js` | Authenticated loopback-only WebSocket bridge |

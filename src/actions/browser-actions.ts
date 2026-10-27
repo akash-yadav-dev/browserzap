@@ -22,6 +22,7 @@ import {
   type Expectation,
   type ResolvedTarget,
   type Risk,
+  type SiteError,
   type Target,
 } from '../types/engine';
 import { LIMITS } from '../types/limits';
@@ -43,6 +44,8 @@ import { type FillApplied, type Observation, expectationMet, observeAfter } from
 import { doNavigate } from './navigation';
 import { waitCause, withDiagnosis } from './diagnosis';
 import type { NetworkState } from './network';
+import { settleBeforeAction } from './settle';
+import { describeSiteError, recentServerError, siteErrorOn } from './site';
 
 export type { ActionContext, ApprovalDecision, ApprovalRequest } from './context';
 export { completed, failed } from './results';
@@ -92,6 +95,11 @@ function watchBudget(params: Params, expect: Expectation | undefined, waitedMs: 
 function targetWait(params: Params): number {
   return params.timeoutMs === undefined ? LIMITS.DEFAULT_TARGET_WAIT_MS : boundedTimeout(params.timeoutMs, LIMITS.DEFAULT_TARGET_WAIT_MS);
 }
+
+/** What an agent can do on a page that is showing the site's own error page. */
+const SITE_ERROR_NEXT =
+  'The site showed its own error page and will not recover by itself. Wait a moment, then go back (browser_navigate) ' +
+  'and try again; a saved workflow retries from the last page-opening step on its own.';
 
 // ─── Page and policy checks ──────────────────────────────────────────────────
 
@@ -210,9 +218,15 @@ function describeWaitTarget(target: Target): string {
 
 async function doInspect(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
   const page = await checkPage(ctx);
-  const snap = await engineSettled<Record<string, unknown> & { ok: boolean; docId: string; challenge: ResolvedTarget['challenge']; counts: Record<string, number>; modal: { name: string; outside: number } | null }>(
+  const snap = await engineSettled<Record<string, unknown> & {
+    ok: boolean; docId: string; challenge: ResolvedTarget['challenge']; siteError: SiteError | null;
+    counts: Record<string, number>; modal: { name: string; outside: number } | null;
+  }>(
     ctx, 'snapshot',
-    { maxElements: params.maxElements, includeText: params.includeText, maxTextChars: params.maxTextChars, within: params.within },
+    {
+      maxElements: params.maxElements, includeText: params.includeText, maxTextChars: params.maxTextChars,
+      within: params.within, network5xx: recentServerError(ctx.tabId),
+    },
     Date.now() + 5000,
   );
   if (!snap.ok) throw fromEngine(snap as unknown as EngineFailure);
@@ -226,9 +240,12 @@ async function doInspect(id: string, ctx: ActionContext, params: Params): Promis
       ? `${snap.counts.returned} of ${snap.counts.inScope} controls inside "${String(params.within)}" on "${page.title || page.url}".`
       : `${snap.counts.returned} of ${snap.counts.inScope ?? snap.counts.visible} visible controls${clickable} on "${page.title || page.url}".`) +
     (snap.modal ? ` A modal dialog ("${snap.modal.name}") is open; only its controls are listed (${snap.modal.outside} behind it are not reachable).` : '') +
-    (challenge ? ` Verification page detected (${challenge.evidence}).` : '');
+    (challenge ? ` Verification page detected (${challenge.evidence}).` : '') +
+    (snap.siteError ? ` ${describeSiteError(snap.siteError)}, so this page cannot be worked on.` : '');
   return completed(id, summary, {
-    nextAction: challenge ? 'Call task_pause so the user can complete verification.' : null,
+    nextAction: challenge
+      ? 'Call task_pause so the user can complete verification.'
+      : snap.siteError ? SITE_ERROR_NEXT : null,
     payload: { snapshot: { ...snap, challenge, contentTrust: UNTRUSTED_NOTE } },
   }, await pageState(ctx.tabId));
 }
@@ -237,7 +254,11 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
   const page = await checkPage(ctx);
   const target = params.target as Target;
   const expect = params.expect as Expectation | undefined;
-  let { resolved, reResolved, waitedMs, busyMs, slowestSeen } = await resolveTarget(ctx, target, 'click', targetWait(params));
+  // Give the app the moment a person gives it before acting (D-34). The settle
+  // is part of the click's budget, not extra on top of it (audit AU-32).
+  const settledMs = await settleBeforeAction(ctx);
+  let { resolved, reResolved, waitedMs, busyMs, slowestSeen } =
+    await resolveTarget(ctx, target, 'click', Math.max(0, targetWait(params) - settledMs));
   gateChallenge(ctx, resolved);
 
   if (CONFIRMATION_RISKS.has(resolved.risk)) {
@@ -264,9 +285,10 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
     url: resolved.url,
     ref: resolved.ref,
     state: resolved.state,
-  }, expect, watchBudget(params, expect, waitedMs));
+  }, expect, watchBudget(params, expect, waitedMs + settledMs));
   if (reResolved) evidence.reResolvedStaleRef = true;
   if (waitedMs >= TARGET_POLL_START_MS) evidence.waitedForTargetMs = waitedMs;
+  if (settledMs > 0) evidence.waitedForSettleMs = settledMs;
   Object.assign(evidence, waitEvidence(waitedMs, busyMs, slowestSeen));
   evidence.risk = resolved.risk;
   evidence.clickVia = clickVia;
@@ -276,6 +298,16 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
   }
   const what = describeResolved(resolved);
   const state = await pageState(ctx.tabId);
+
+  // An in-app error page is a change, but not a useful one: the click must not
+  // be reported as "the page changed" (D-34).
+  const site = await siteErrorOn(ctx.tabId);
+  if (site) {
+    return failed(id, 'SITE_ERROR', `Clicked ${what}, but ${describeSiteError(site)}.`, {
+      evidence: { ...evidence, clickDispatched: true, siteError: site },
+      nextAction: SITE_ERROR_NEXT,
+    }, state);
+  }
 
   if (expect && evidence.expectationMet === false) {
     const consequential = CONFIRMATION_RISKS.has(resolved.risk);
@@ -313,11 +345,12 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
     throw new ActionFailure('INVALID_ARGUMENT', `value is longer than ${MAX_FILL_CHARS} characters.`);
   }
 
+  const settledMs = await settleBeforeAction(ctx);
   // The engine writes a text value in the same call when there is no
   // verification page to gate on (`applied`); toggles ignore the value there.
   // A failed prepare writes nothing, so polling for a late or not-yet-enabled field is safe.
   const waited = await untilTargetReady<ResolvedTarget & { kind: 'text' | 'toggle'; checked?: boolean; focused?: boolean; applied?: FillApplied | EngineFailure }>(
-    ctx, 'fillPrepare', { target: params.target, value }, targetWait(params),
+    ctx, 'fillPrepare', { target: params.target, value }, Math.max(0, targetWait(params) - settledMs),
   );
   let prep = waited.result;
   const waitedForTargetMs = waited.waitedMs >= TARGET_POLL_START_MS ? waited.waitedMs : undefined;
@@ -346,7 +379,7 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
     const want = TRUE_WORDS.has(word);
     if (prep.checked === want) {
       return completed(id, `${what} was already ${want ? 'checked' : 'unchecked'}.`, {
-        evidence: { changed: false, verified: true, waitedForTargetMs, ...slow },
+        evidence: { changed: false, verified: true, waitedForTargetMs, waitedForSettleMs: settledMs || undefined, ...slow },
         payload: { ref: prep.ref, element: elementOf(prep) },
       }, await pageState(ctx.tabId));
     }
@@ -362,7 +395,10 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
       return failed(id, 'POSTCONDITION_NOT_MET', `Clicked ${what}, but it is not ${want ? 'checked' : 'unchecked'}.`, {}, await pageState(ctx.tabId));
     }
     return completed(id, `${want ? 'Checked' : 'Unchecked'} ${what} and verified it.`, {
-      evidence: { changed: true, verified: true, input: clickVia, reResolvedStaleRef: reResolved || undefined, waitedForTargetMs, ...slow },
+      evidence: {
+        changed: true, verified: true, input: clickVia, reResolvedStaleRef: reResolved || undefined,
+        waitedForTargetMs, waitedForSettleMs: settledMs || undefined, ...slow,
+      },
       payload: { ref: prep.ref, element: elementOf(prep) },
     }, await pageState(ctx.tabId));
   }
@@ -386,7 +422,10 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
   );
   if (!verify.ok) throw fromEngine(verify);
   const v = verify;
-  const evidence = { verified: v.verified, method: v.method, length: v.length, reResolvedStaleRef: reResolved || undefined, waitedForTargetMs, ...slow };
+  const evidence = {
+    verified: v.verified, method: v.method, length: v.length, reResolvedStaleRef: reResolved || undefined,
+    waitedForTargetMs, waitedForSettleMs: settledMs || undefined, ...slow,
+  };
   if (!v.verified) {
     return failed(id, 'POSTCONDITION_NOT_MET', `${what} did not accept the value (it may reformat or restrict input).`, { evidence }, await pageState(ctx.tabId));
   }
@@ -398,6 +437,7 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
 
 async function doSelect(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
   await checkPage(ctx);
+  const settledMs = await settleBeforeAction(ctx);
   // Also covers options that arrive late (a list filled by a network request).
   const { result, waitedMs, busyMs, slowestSeen } = await untilTargetReady<{
     ok: true;
@@ -410,7 +450,7 @@ async function doSelect(id: string, ctx: ActionContext, params: Params): Promise
     point?: { x: number; y: number };
     pageRect?: { x: number; y: number; width: number; height: number };
   }>(
-    ctx, 'selectOption', { target: params.target, option: params.option }, targetWait(params),
+    ctx, 'selectOption', { target: params.target, option: params.option }, Math.max(0, targetWait(params) - settledMs),
   );
   if (!result.ok) throw fromEngine(result);
   if (result.point) {
@@ -426,6 +466,7 @@ async function doSelect(id: string, ctx: ActionContext, params: Params): Promise
   const evidence = {
     verified: result.verified, changed: result.changed, selected: result.selected,
     waitedForTargetMs: waitedMs >= TARGET_POLL_START_MS ? waitedMs : undefined,
+    waitedForSettleMs: settledMs || undefined,
     ...waitEvidence(waitedMs, busyMs, slowestSeen),
   };
   if (!result.verified) {
@@ -486,8 +527,13 @@ async function doWaitFor(id: string, ctx: ActionContext, params: Params): Promis
       evidence: { elapsedMs: outcome.elapsedMs, url: lastUrl },
     }, await pageState(ctx.tabId));
   }
-  return failed(id, 'TIMEOUT', `The expected state did not appear within ${timeoutMs} ms.`, {
-    evidence: { elapsedMs: outcome.elapsedMs, url: lastUrl },
+  // The state will never come: the app replaced the page with its own error
+  // page. Say so, so the reason a replay stopped is visible (D-34).
+  const site = await siteErrorOn(ctx.tabId);
+  return failed(id, 'TIMEOUT', `The expected state did not appear within ${timeoutMs} ms.` +
+    (site ? ` ${describeSiteError(site)} instead.` : ''), {
+    evidence: { elapsedMs: outcome.elapsedMs, url: lastUrl, ...(site ? { likelyCause: 'site_error', siteError: site } : {}) },
+    nextAction: site ? SITE_ERROR_NEXT : undefined,
   }, await pageState(ctx.tabId));
 }
 
@@ -540,6 +586,7 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
   const key = String(params.key ?? '');
   const spec = KEYS[key];
   if (!spec) throw new ActionFailure('INVALID_ARGUMENT', `Unsupported key "${key}". Allowed: ${Object.keys(KEYS).join(', ')}.`);
+  const settledMs = await settleBeforeAction(ctx);
   const modifiers = Array.isArray(params.modifiers) ? (params.modifiers as string[]) : [];
   const bits = modifiers.reduce((acc, m) => acc | (MODIFIER_BITS[m] ?? 0), 0);
 
@@ -603,6 +650,14 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
   evidence.input = input;
   if (keyResult.defaultAction) evidence.defaultAction = keyResult.defaultAction;
   if (keyResult.prevented) evidence.pagePreventedDefault = true;
+  if (settledMs > 0) evidence.waitedForSettleMs = settledMs;
+  const site = await siteErrorOn(ctx.tabId);
+  if (site) {
+    return failed(id, 'SITE_ERROR', `Pressed ${pressed}, but ${describeSiteError(site)}.`, {
+      evidence: { ...evidence, siteError: site },
+      nextAction: SITE_ERROR_NEXT,
+    }, await pageState(ctx.tabId));
+  }
   if (evidence.noObservableChange && input === 'dom') {
     evidence.inputNote = 'The tab was in the background, so the key was dispatched inside the page. ' +
       'If this site ignores untrusted key events, bring the tab to the front and retry.';
@@ -616,6 +671,7 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
 
 async function doScroll(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
   await checkPage(ctx);
+  await settleBeforeAction(ctx);
   const result = await engine<{ ok: true; moved: boolean; position: { x: number; y: number }; atEnd: boolean } | EngineFailure>(
     ctx.tabId, 'scroll', { direction: params.direction, amount: params.amount, target: params.target },
   );
