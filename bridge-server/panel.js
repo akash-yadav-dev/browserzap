@@ -129,8 +129,9 @@ function createPanelRunner({ deliver, toExtension, log = () => {} }) {
     let inFlight = null;
     controller.signal.addEventListener('abort', () => inFlight?.cancel());
 
-    const execute = async (tool, stepArgs, { allowedOrigins }) => {
-      const index = current.stepIndex;
+    const execute = async (tool, stepArgs, { allowedOrigins, index: stepIndex }) => {
+      // A step-group retry replays earlier steps, so the runner says which one.
+      const index = Number.isInteger(stepIndex) ? stepIndex : current.stepIndex;
       const stepStarted = Date.now();
       const label = `Step ${index + 1} of ${wf.steps.length}: ${tool}`;
       update({ status: 'running', summary: label });

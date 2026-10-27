@@ -48,6 +48,40 @@ const EXPECT = {
 
 const TIMEOUT = { type: 'integer', minimum: 100, maximum: LIMITS.MAX_WAIT_MS, description: `Milliseconds (max ${LIMITS.MAX_WAIT_MS}).` };
 
+/** A saved step's own pacing: a deliberate pause the person set, never added by BrowserZap. */
+const PACING = {
+  type: 'integer', minimum: 0, maximum: LIMITS.MAX_STEP_PACING_MS,
+  description: `Milliseconds to give the site before this step runs (0–${LIMITS.MAX_STEP_PACING_MS}). Only a saved workflow step may have it.`,
+};
+
+/** Cleanup steps run before a step-group retry; the same shape as a step, without nested retry. */
+const RETRY_STEP = {
+  type: 'object',
+  description: 'A cleanup step (e.g. press Escape) run before repeating a group of steps. Same shape as a step.',
+  required: ['tool'],
+  properties: {
+    tool: { type: 'string', maxLength: 32 },
+    args: { type: 'object' },
+    expectChange: { type: 'boolean' },
+    note: { type: 'string', maxLength: 200 },
+  },
+};
+
+const RETRY = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['from', 'attempts'],
+  description:
+    'Step-group recovery: when this step fails in a way that can clear up, repeat from step `from` (this step or earlier) ' +
+    'after a backoff. Never repeats a step that needed approval, one whose risk is not reversible, or a sensitive field.',
+  properties: {
+    from: { type: 'integer', minimum: 0, maximum: 99, description: 'Zero-based step to repeat from, at or before this step.' },
+    attempts: { type: 'integer', minimum: 1, maximum: 3 },
+    backoffMs: { type: 'array', maxItems: 3, items: { type: 'integer', minimum: 0, maximum: LIMITS.MAX_STEP_PACING_MS } },
+    before: { type: 'array', maxItems: 5, items: RETRY_STEP },
+  },
+};
+
 /** For click / fill / select: the target is polled for until it exists and is usable (default 5000 ms). */
 const ACTION_TIMEOUT = {
   ...TIMEOUT,
@@ -336,7 +370,9 @@ const MCP_TOOLS = [
     description:
       'Save a workflow from explicit steps. Each step is { tool, args } with tool one of browser_navigate, element_click, ' +
       'field_fill, select_option, wait_for_state, browser_press_key, browser_scroll and args exactly as that tool takes them ' +
-      '(no refs, no approvalId). Use "{{param}}" inside strings for values given at run time.',
+      '(no refs, no approvalId). Use "{{param}}" inside strings for values given at run time. A step may also carry ' +
+      'waitBeforeMs (give a slow site that long before this step) and retry (repeat a group of steps on failure); ' +
+      'pace.waitBeforeMs is the workflow-wide default. Pacing is only ever what the person set — never added automatically.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -346,6 +382,12 @@ const MCP_TOOLS = [
         description: { type: 'string', maxLength: 500 },
         origins: { type: 'array', maxItems: 10, items: { type: 'string', maxLength: 2048 }, description: 'Origins the workflow may act on; derived from navigate steps when omitted.' },
         params: { type: 'object', description: 'Optional { name: { description, default } } for each {{param}}.' },
+        pace: {
+          type: 'object',
+          additionalProperties: false,
+          description: 'Pacing for the whole workflow, overridable per step (a deliberate pause, never added automatically).',
+          properties: { waitBeforeMs: PACING },
+        },
         steps: {
           type: 'array',
           maxItems: 100,
@@ -358,6 +400,8 @@ const MCP_TOOLS = [
               args: { type: 'object' },
               expectChange: { type: 'boolean', description: 'Stop the run if this click/key changes nothing.' },
               note: { type: 'string', maxLength: 200 },
+              waitBeforeMs: PACING,
+              retry: RETRY,
             },
           },
         },

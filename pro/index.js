@@ -175,7 +175,9 @@ function createPro({ configDir, workflows }) {
   function setRecord(wf, index, label, result) {
     const steps = result.evidence?.steps ?? [];
     const stoppedAt = result.evidence?.stoppedAt ?? null;
-    const failed = stoppedAt === null ? null : steps.find((st) => st.index === stoppedAt) ?? null;
+    // A recovery may have repeated steps, so the last record for that index is
+    // the attempt that stopped the run.
+    const failed = stoppedAt === null ? null : [...steps].reverse().find((st) => st.index === stoppedAt) ?? null;
     const name = `#${index + 1}${label ? ` (${String(label).slice(0, 80)})` : ''}`;
     const record = {
       index,
@@ -189,6 +191,11 @@ function createPro({ configDir, workflows }) {
       stoppedAt,
       elapsedMs: result.evidence?.elapsedMs ?? null,
     };
+    const recoveries = result.evidence?.recoveries ?? [];
+    if (recoveries.length) {
+      // How the run recovered by repeating steps: numbers only, never values.
+      record.recoveries = recoveries.map(({ at, from, attempt, cause }) => ({ at, from, attempt, cause }));
+    }
     if (!result.ok) {
       record.failedStep = failed ? {
         number: failed.index + 1,
