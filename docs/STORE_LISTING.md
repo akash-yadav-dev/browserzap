@@ -52,7 +52,7 @@ under the user's supervision (approvals, take-over, visible tab group).
 | `tabGroups` | Put the agent's tabs in a labelled group so the user can see what it is doing. |
 | `sidePanel` | The control surface: status, approvals, take-over, workflows and the activity log. |
 | `storage` | Local settings: the pairing token, the bridge port, the profile name, recording state. Never synced. |
-| `notifications` | Tell the user when an agent waits for their approval or their help. |
+| `notifications` | Tell the user when an agent waits for their approval or their help, and when an unattended batch finishes ("3 of 5 done, 2 need attention"; counts only). |
 | `alarms` | Keep the connection to the local companion program alive when the service worker is suspended. |
 | Host permission `<all_urls>` | The user decides which sites their agent works on. These are usually sites where they are already logged in, and they cannot be listed in advance. The user can restrict an agent to specific sites (`BROWSERZAP_ALLOWED_ORIGINS`). |
 

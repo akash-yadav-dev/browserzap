@@ -43,6 +43,12 @@ workflow*.
 - Passwords and other sensitive fields are never recorded. They become "you type this during the run".
 - Navigations are followed: a click that opened another page verifies it arrived there.
 
+**Run for many (Pro):** under *Start*, open *Run for many*, paste a CSV whose first row names the parameters (or, for
+a one-parameter workflow, one value per line) and press *Run all*. Rows run one after the other; a row that fails is
+listed with its step, cause and the path of a screenshot of the page, and the next row runs. **Re-run failed** runs
+just those rows again, from the start, once you have fixed the cause. The values stay in the bridge's memory for that
+and are never written to disk. A desktop notification says "3 of 5 done, 2 need attention" when the batch ends.
+
 Design: ADR-008.
 
 ## 2. Tools
@@ -56,7 +62,10 @@ Design: ADR-008.
 | `workflow_run` | Free | Replay once with `params`; continue a stopped run with `startAt` (+ `approvalId`) |
 | `workflow_delete` | Free | Delete (with Pro, its history stays and can be restored) |
 | `workflow_run` + `version` | **Pro** | Run an older saved version |
-| `workflow_run` + `paramSets` | **Pro** | Run once per parameter set (≤ 50), stopping at the first that does not complete |
+| `workflow_run` + `paramSets` | **Pro** | Run once per parameter set (≤ 50), unattended (`onError: "continue"`, the default) |
+| `workflow_run` + `background: true` | **Pro** | Return a `runId` at once; the run goes on while the agent does other things (§5b) |
+| `workflow_run` + `rerunFailed` | **Pro** | Run again, in the background, only the sets of an earlier background run that did not complete |
+| `workflow_status` | **Pro** | One line on a background run; its compact result when finished; `cancel: true` stops it |
 | `workflow_history` | **Pro** | List all versions; `restoreVersion` makes an old one the newest |
 | `workflow_reports` | **Pro** | Local reports of past runs (no values, no page text) |
 
@@ -176,6 +185,32 @@ what used to be the "steps run back to back" limit. A step that still needs a lo
 `waitBeforeMs`, set on that step by the person. Design and evidence:
 [design/SITE_SETTLE_AND_ERROR_RECOVERY.md](design/SITE_SETTLE_AND_ERROR_RECOVERY.md).
 
+### 4.8 Optional steps (`onFail: "skip"`)
+
+A step that is there "if it shows up" — dismiss a cookie banner, close a tip, wait for a toast — can be marked
+`"onFail": "skip"`. When its element is missing, unusable or late (`TARGET_NOT_FOUND`, `TARGET_NOT_INTERACTABLE`,
+`TIMEOUT`), or a click on it changes nothing, the step is recorded as skipped and the run goes on. It is not retried
+first (it is optional).
+
+- Only `element_click`, `browser_press_key`, `browser_scroll` and `wait_for_state` can be optional. A fill, a select
+  or a navigation changes data or the page the rest depends on, and is refused at save time.
+- An optional step still stops the run for an approval, a step only the person can do, a policy refusal, an
+  ambiguous target or a site error page, and a click that turned out to be consequential is never skipped past.
+- An optional step cannot also carry `retry`.
+- The result says `Done with 2 optional step(s) skipped (step 2, step 3)` and lists them in `evidence.skipped`.
+
+### 4.9 When a step finally fails: the evidence
+
+After retries and recovery, a step that still fails (target missing, ambiguous or unusable, a timeout, a site error
+page, a postcondition not met, a failed navigation) leaves a **screenshot** of the page: taken with the same
+`screenshot_capture` action as a live call (same redaction, kept locally in the screenshots folder, pruned like the
+others) and recorded as `screenshot` on the step. The step also carries `code`, `likelyCause` and, on a site error
+page, `siteErrorStatus` (the status only; the page's own text is not kept). No screenshot is taken for an approval or
+a step the person must do.
+
+A step that is safe to send again (navigate, wait, fill, select) is also retried when the bridge connection drops for
+a moment (`BRIDGE_DISCONNECTED`), as for a timeout. A click or key press is not: it may already have reached the page.
+
 ### Continuing a stopped run
 
 | Stopped with | Do this |
@@ -249,10 +284,61 @@ npm run runs -- --json             :: one JSON report per line, for an agent
 `{{placeholders}}`), URLs as origin + path, outcomes, timings, and for a failed step its message and likely cause.
 **Never** parameter values or typed values. `labels` are stored, so use a reference ("row 5"), not private data.
 
+Each set in the report also lists its skipped optional steps (`skipped: [{ step, code }]`) and, for a failed step,
+the `screenshot` path and `siteErrorStatus` (§4.9).
+
 **Limits.** Every set starts at the workflow's first step, so begin workflows with a `browser_navigate`; a set that
 failed half-way does not leave the next one on the wrong page. A step that needs an approval cannot finish
 unattended; it is reported with its `approvalId` and the batch moves on. A batch may run for up to 60 minutes (each
 run 10 minutes of active time); progress is reported per set and step when the client asks for it.
+
+## 5b. Background runs: start, walk away, read one line (Pro)
+
+A batch of 20 accounts takes minutes. With `background: true` the agent does not wait for it:
+
+```json
+→ workflow_run { "name": "switch-account", "paramSets": [ …20 sets… ], "background": true }
+← { "ok": true, "runId": "run_3f2a91c0", "summary": "Started … in the background (run_3f2a91c0). It runs unattended; you can end your turn." }
+
+→ workflow_status { "runId": "run_3f2a91c0" }
+← "summary": "\"switch-account\" run_3f2a91c0: 7/20 finished (7 done, 0 need attention), running set 8, step 4/9; 52 s so far."
+
+→ workflow_status { "runId": "run_3f2a91c0" }        (later)
+← "runState": "finished_with_failures",
+  "result": { "completed": 19, "needAttention": 1, "skippedSteps": 20, "report": "…-batch-…",
+              "attention": [{ "set": 14, "step": 4, "tool": "element_click", "target": "\"{{account}}\"",
+                              "code": "TARGET_NOT_FOUND", "cause": "not_on_page", "screenshot": "C:\\…\\screenshot-….jpg" }] },
+  "nextAction": "workflow_run with name \"switch-account\" and rerunFailed: \"run_3f2a91c0\" repeats the 1 set(s) that did not complete."
+```
+
+Three calls for the whole batch; the real-browser test asserts ≤ 3 calls and ≤ 6 KB for 20 sets
+(`tests/e2e/unattended.e2e.mjs`), and the compact result stays under 700 bytes per set. Everything else is in the
+batch report (`workflow_reports { id }`, `npm run runs`).
+
+- **One run at a time per session.** While it drives the tab, a second run and every acting tool answer `TAB_BUSY`;
+  `page_inspect`, `screenshot_capture`, `browser_status` and the tab and profile lists still work.
+- **Stopping it.** `workflow_status { runId, cancel: true }`, or the person presses **Stop** on the page (or takes
+  control in the side panel): the step in flight is cancelled and the run ends as `cancelled`.
+- **Re-run failed.** `workflow_run { name, rerunFailed: runId }` runs just the sets that did not complete, from the
+  start, in the background; each keeps its name from the first run ("#14"). The values are kept in the MCP server's
+  memory for this and never written; runs are remembered for the life of the MCP session (the last 10).
+- **Lifetime.** A background run lives in the MCP server process of the session that started it. If the client
+  closes the session (its stdin ends), the server finishes the run first and then exits; a batch is bounded to 60
+  minutes. If the process is killed, the run stops where it was and the per-set run reports already written stay.
+- **The person hears about it** once, with a desktop notification: "19 of 20 done, 1 need attention." Counts only.
+
+### From a terminal, with no agent
+
+```cmd
+npx browserzap run switch-account --params accounts.csv
+node bridge-server/index.js run switch-account --params accounts.json --stop-on-error
+```
+
+The CSV's first row names the parameters (quotes, a BOM, CRLF and blank lines are fine); JSON is an array of
+`{ "param": "value" }` objects; at most 50 rows per run (Pro for more than one). The command starts the MCP server and
+calls `workflow_run`, so it is exactly an agent's run: same bridge, same checks. Progress goes to stderr; the summary
+(counts, failed steps, screenshot paths, the report id — never values) to stdout. Exit code 0 when every row
+completed, 1 when any did not, 2 for bad input.
 
 ## 6. Files
 
@@ -306,5 +392,9 @@ substitution is single-pass (a value that looks like `{{x}}` is not expanded aga
 - Steps that need a human (sensitive fields, CAPTCHA) are not skipped — the run stops there by design. A run started
   from the **side panel** stops in the panel ("Do step 2 yourself") and `Continue` carries on; a run started by an
   **agent** also starts the page hand-off (docs/RESPONSIBILITY.md §3a), so the person is asked in the tab itself.
-- Workflows do not branch or loop. Bulk runs (Pro) cover the common "same task, many rows" case.
+- Workflows do not branch or loop. Bulk runs (Pro) cover the common "same task, many rows" case; optional steps
+  (§4.8) cover "dismiss it if it is there".
+- "Re-run failed" starts each failed set from step 1. Resuming a set at its failed step is not offered: the steps
+  before it may have changed the page in ways a fresh start avoids.
+- One batch is at most 50 sets; the CLI runs one batch per call.
 - Recordings by an agent (`workflow_record`) live in memory until saved. Teach by demonstration and the side-panel library are covered in §1a.

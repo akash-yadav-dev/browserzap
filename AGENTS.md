@@ -11,7 +11,7 @@ human-facing overview is `README.md`.
 - `docs/NEXT_RELEASE_SCOPE.md` — **0.4.0 scope**: per-step pacing, step-group retry, `SITE_ERROR` (P0-1…P0-3 shipped), never-stuck batches with reports, background runs, cursor UI (from the first real-site test).
 - `docs/STATUS.md` — **current status**: phases, defect log (D-20…D-34), the audit summary, latest
   results, pending work in priority order, decisions needed. Update it when any of those change.
-- `docs/TOOL_CONTRACT.md` — 26 tools, result envelope, 25-code error taxonomy, target matching.
+- `docs/TOOL_CONTRACT.md` — 27 tools, result envelope, 25-code error taxonomy, target matching.
 - `docs/AUTO_LAUNCH.md` — the first browser call opens the user's Chrome when none is connected; opt-out,
   limits, errors (`EXTENSION_NOT_CONNECTED`, `CHROME_NOT_FOUND`).
 - `docs/DOMAIN_AND_HOSTING.md`, `docs/STORE_LISTING.md` — browserzap.com on Cloudflare (Pages, Email Routing, DNS) and the Chrome Web Store submission draft. The website is `site/` (`npm run build:site`, `npm run deploy:site`).
@@ -38,7 +38,7 @@ human-facing overview is `README.md`.
 npm run verify                          :: lint (8 invariants) + typecheck + unit tests
 npm run release:check                   :: version/protocol agreement + verify + build + package check (docs/RELEASE.md)
 npm run build                           :: webpack -> extension/
-npm run test:e2e                        :: 105 real-browser tests: scenarios, stress, workflows, duplicates, slow sites, slow servers, side panel, clickable targets, replay reliability (needs build)
+npm run test:e2e                        :: 108 real-browser tests: scenarios, stress, workflows, duplicates, slow sites, slow servers, side panel, clickable targets, replay reliability, unattended batches (needs build)
 npm run compare:duplicates              :: look-alike targeting vs Playwright MCP + Chrome DevTools MCP
 npm run bench:fingerprints              :: automation signals a page sees, per tool (docs/BENCHMARKS.md)
 npm run check:chrome                    :: guided check in the owner's real Chrome
@@ -48,6 +48,7 @@ npm run benchmark                       :: vs Playwright MCP + Chrome DevTools M
 node scripts/demo-report.mjs            :: -> artifacts/browserzap-demo-report.html
 node bridge-server/index.js --license-status
 node bridge-server/index.js setup           :: register the native messaging host (npx browserzap setup)
+node bridge-server/index.js run <wf> --params <file.csv>  :: run a saved workflow per row, no agent (Pro for >1 row)
 node bridge-server/index.js doctor          :: host manifest, registry, extension id, bridge
 node bridge-server/index.js --extension     :: plant the built extension under the user's profile
 node bridge-server/index.js --uninstall [--purge]
@@ -72,6 +73,8 @@ node bridge-server/index.js --uninstall [--purge]
 | `bridge-server/workflows.js` | Workflow store, validation, parameters, runner, recorder |
 | `bridge-server/panel.js` | Side-panel workflow runner: built-in `panel` session (ADR-008) |
 | `bridge-server/executor.js`, `workflow-service.js` | Shared action client, step execution and workflow rules (agent and panel) |
+| `bridge-server/background-runs.js` | Background batches for one MCP session: runId, one-line status, cancel, re-run failed (values in memory only), the compact result |
+| `bridge-server/param-sets.js`, `cli-run.js` | CSV/JSON parameter sets (side panel "Run for many", CLI); `browserzap run`, which drives the MCP server over stdio |
 | `bridge-server/probe.js` | "Is a bridge listening, and which protocol?" (MCP server, health, bridge:restart) |
 | `bridge-server/session-log.js` | Value-free session log |
 | `src/background/workflow-panel.ts` | Panel relay and teach-by-demonstration orchestration |
