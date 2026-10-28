@@ -176,8 +176,9 @@ agent):**
 Found and fixed in the same pass: a failed step's message in the run report repeated the parameter value
 (`No element matches text="AA-…"`). Step messages and summaries now keep the `{{placeholder}}`.
 
-Still open from this run: when a recovery's anchor is inside a dialog that has since closed, the default recovery
-should go back to the step that opened it, and the report should name the step that first failed.
+Both follow-ups from this run were fixed on 2026-10-28: when a recovery's anchor is inside a dialog that has since
+closed, the next retry starts from the first click that changed the page; and a retry that stops earlier than the
+first failure reports that first failure (`failedStep`) with `replayStoppedAt` (WORKFLOWS.md §4.7).
 
 ### Fix: extension stuck offline after a reconnect (2026-10-26)
 
