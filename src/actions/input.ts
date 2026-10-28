@@ -10,6 +10,7 @@ import { sleep } from './polling';
 import { Navigating, engine } from './engine-client';
 import { trackTab, untrackTab } from './network';
 import type { EngineFailure } from '../types/engine';
+import { LIMITS } from '../types/limits';
 
 const attachedTabs = new Set<number>();
 /** Tabs where the user pressed "Cancel" on Chrome's debugging bar. Never re-attach silently. */
@@ -38,12 +39,65 @@ export async function ensureDebuggerAttached(tabId: number): Promise<void> {
   // (network.ts). Best effort: without it, diagnosis just says less.
   trackTab(tabId);
   await cdp(tabId, 'Network.enable', { maxTotalBufferSize: 0, maxResourceBufferSize: 0 }).catch(() => untrackTab(tabId));
+  // A tab attached outside a held action (one it switched to mid-call) still gets let go of.
+  scheduleIdleDetach(tabId);
 }
 
 export function markDetached(tabId: number): void {
   attachedTabs.delete(tabId);
   untrackTab(tabId);
   userDetachedTabs.delete(tabId);
+  clearTimeout(idleTimers.get(tabId));
+  idleTimers.delete(tabId);
+  inUse.delete(tabId);
+}
+
+// ─── Detaching (D-35) ────────────────────────────────────────────────────────
+//
+// While the debugger is attached Chrome shows "BrowserZap started debugging
+// this browser". It is let go when the session ends, when the person takes the
+// tab, and once the tab has had no agent action for DEBUGGER_IDLE_MS; the next
+// action attaches again (about 50 ms).
+
+/** Agent actions running on a tab: an idle detach never lands in the middle of one. */
+const inUse = new Map<number, number>();
+const idleTimers = new Map<number, ReturnType<typeof setTimeout>>();
+
+/** Detach now. Safe on a tab that is not attached; keeps a "Cancel" the person pressed. */
+export async function detachDebugger(tabId: number): Promise<void> {
+  clearTimeout(idleTimers.get(tabId));
+  idleTimers.delete(tabId);
+  attachedTabs.delete(tabId);
+  untrackTab(tabId);
+  await new Promise<void>((resolve) => {
+    // Not attached, or the tab is gone: nothing to let go of.
+    chrome.debugger.detach({ tabId }, () => { void chrome.runtime.lastError; resolve(); });
+  });
+}
+
+/** An agent action starts on this tab. */
+export function holdDebugger(tabId: number): void {
+  inUse.set(tabId, (inUse.get(tabId) ?? 0) + 1);
+  clearTimeout(idleTimers.get(tabId));
+  idleTimers.delete(tabId);
+}
+
+/** An agent action on this tab ended: start its idle countdown. */
+export function releaseDebugger(tabId: number): void {
+  const left = (inUse.get(tabId) ?? 1) - 1;
+  if (left > 0) inUse.set(tabId, left);
+  else inUse.delete(tabId);
+  scheduleIdleDetach(tabId);
+}
+
+function scheduleIdleDetach(tabId: number): void {
+  clearTimeout(idleTimers.get(tabId));
+  idleTimers.delete(tabId);
+  if (!attachedTabs.has(tabId) || inUse.has(tabId)) return;
+  idleTimers.set(tabId, setTimeout(() => {
+    idleTimers.delete(tabId);
+    if (!inUse.has(tabId)) void detachDebugger(tabId);
+  }, LIMITS.DEBUGGER_IDLE_MS));
 }
 
 /** The user handed control back; they may now be re-attached. */
