@@ -692,7 +692,9 @@ async function run(wf, {
         next = 'Do NOT run the workflow again from the start — the step may still be in progress. Check with page_inspect first.';
       }
 
-      const recovery = planRecovery(i, code);
+      // The step a replay started from is itself gone: its dialog or panel has closed.
+      const anchorGone = Boolean(record.recovered) && code === 'TARGET_NOT_FOUND';
+      const recovery = planRecovery(i, code, anchorGone);
       if (recovery?.default) groupAttempts += 1;
       if (recovery?.reason) {
         await captureFailure(record, code);
@@ -717,13 +719,16 @@ async function run(wf, {
             await execute(cleanup.tool, substitute(cleanup.args, values), { allowedOrigins: origins, signal, index: recovery.from });
           } catch { /* cleanup must never fail the recovery */ }
         }
-        recoveries.push({ at: i, from: recovery.from, attempt: recovery.attempt, cause: recovery.cause });
+        recoveries.push({ at: i, code, from: recovery.from, attempt: recovery.attempt, cause: recovery.cause });
         pendingRecovery = { from: recovery.from, attempt: recovery.attempt, cause: recovery.cause };
         i = recovery.from - 1;
         continue;
       }
       await captureFailure(record, code);
-      return stopped(code, `Step ${i + 1} of ${wf.steps.length} (${step.tool}) did not complete: ${env.summary}`, i, next,
+      // Stopped inside a replay, before the step that first failed: name that step too.
+      const first = recoveries[0];
+      const context = first && i < first.at ? ` (while retrying after step ${first.at + 1} failed with ${first.code})` : '';
+      return stopped(code, `Step ${i + 1} of ${wf.steps.length} (${step.tool}) did not complete${context}: ${env.summary}`, i, next,
         env.state, env.candidates ? { candidates: env.candidates } : {});
     }
     if (step.expectChange && env.evidence?.noObservableChange) {
@@ -788,7 +793,7 @@ async function run(wf, {
    * default (a SITE_ERROR, or a missing/timed-out target right after a click
    * that changed the page), at most twice per run.
    */
-  function planRecovery(index, code) {
+  function planRecovery(index, code, anchorGone = false) {
     if (!GROUP_RETRY_CODES.has(code)) return null;
     const configured = wf.steps[index].retry;
     let from;
@@ -805,7 +810,7 @@ async function run(wf, {
       attempt += 1;
     } else {
       if (groupAttempts >= groupRetryDelaysMs.length) return null;
-      from = defaultAnchor(index, code);
+      from = anchorGone ? earliestAnchor(index) : defaultAnchor(index, code);
       if (from === null) return null;
       backoffMs = groupRetryDelaysMs[groupAttempts];
       attempt = groupAttempts + 1;
@@ -822,6 +827,19 @@ async function run(wf, {
    * navigation (or the failing navigation itself) is the way back; for a
    * missing target, only a click that changed the page is a reason to replay.
    */
+  /**
+   * When the step a replay started from cannot be found, the page it lived on
+   * (a dialog, a panel) is gone, and so is every later step's. Go back to the
+   * first step of the run that changed the page: the one that opened it.
+   */
+  function earliestAnchor(index) {
+    for (let j = startAt; j < index; j++) {
+      const step = wf.steps[j];
+      if (PAGE_CHANGE_TOOLS.has(step.tool) && (pageChanged.has(j) || step.expectChange === true)) return j;
+    }
+    return null;
+  }
+
   function defaultAnchor(index, code) {
     if (code === 'SITE_ERROR') {
       // The error page is terminal: only going back to a page can help, and

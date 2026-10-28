@@ -18,6 +18,8 @@ The first version published on npm (`npm install -g browserzap`, then `browserza
 - `browserzap run <workflow> --params row.csv` runs a saved workflow from a terminal without an agent.
 - Tested on real sites (Wikipedia, GitHub, DuckDuckGo, httpbin): names keep a counter badge as its own word
   ("Issues 94"), and a chart drawn as progress bars is no longer mistaken for a page that is still loading.
+- When a replay has to retry from inside a dialog that has since closed, it reopens the dialog instead, and a failed
+  run reports the step that first failed.
 
 **Pro (coming soon)**: one workflow over many rows, unattended, with a report of what needs attention; background
 runs; re-run failed; workflow history and run reports. Safety controls are never part of Pro.

@@ -154,7 +154,10 @@ The settle itself is not a setting: it is a condition with fixed bounds (500 ms 
 
 When nothing is configured, recovery uses the defaults: at most **2** group retries per run, after
 **2 s** and then **5 s**; the anchor for a `SITE_ERROR` is the last `browser_navigate` (or the failing
-navigation itself), and for a missing/timed-out target the last earlier click that changed the page.
+navigation itself), and for a missing/timed-out target the last earlier click that changed the page. If that
+click cannot be found when it is replayed, the dialog or panel it lived in has closed, so the next retry starts
+from the run's **first** click that changed the page, the one that opened it (found live on gonimo: the switch did
+nothing, the dialog closed, and re-clicking *Change Account* could never work).
 
 **Never repeated.** If the range to repeat contains a step that needed the user's approval, a step whose
 risk is not `reversible`, or a fill into a sensitive field, nothing is repeated: the run stops with the
@@ -164,8 +167,11 @@ toward the run's 10 minutes of active time (time waiting for a person still does
 
 A step record carries `recovered: { from, attempt, cause }` when that step's result came from a recovery;
 the failed attempt says `recoveredBy: { from, attempt }`; and the run evidence lists every recovery in
-`recoveries: [{ at, from, attempt, cause }]`. `completedSteps` counts each step once however often it was
-replayed, and the run summary says "Recovered N time(s)".
+`recoveries: [{ at, code, from, attempt, cause }]` (`code` is the failure that started it). `completedSteps`
+counts each step once however often it was replayed, and the run summary says "Recovered N time(s)". When a
+retry stops at an earlier step than the one that first failed, the summary says so ("...did not complete (while
+retrying after step 9 failed with TIMEOUT)"), and the batch report names the first failure as `failedStep`, with
+`replayStoppedAt: { number, tool, code }` for where the retry stopped.
 
 ```json
 { "tool": "wait_for_state", "args": { "text": "Records per page", "timeoutMs": 1200 },

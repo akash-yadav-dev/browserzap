@@ -422,7 +422,7 @@ test('a site error page is recovered by going back to the last navigation, and t
   const result = await wfs.run(wf, { execute, groupRetryDelaysMs: [0, 0] });
   assert.equal(result.ok, true, result.summary);
   assert.match(result.summary, /Recovered 1 time/);
-  assert.deepEqual(result.evidence.recoveries, [{ at: 2, from: 0, attempt: 1, cause: 'site_error' }]);
+  assert.deepEqual(result.evidence.recoveries, [{ at: 2, code: 'SITE_ERROR', from: 0, attempt: 1, cause: 'site_error' }]);
   const restarted = result.evidence.steps.find((s) => s.index === 0 && s.recovered);
   assert.deepEqual(restarted.recovered, { from: 0, attempt: 1, cause: 'site_error' });
   assert.equal(calls.length, 6, 'the navigation, the click and the wait ran again');
@@ -444,7 +444,7 @@ test('a missing target after a click that changed the page is replayed from that
   ]);
   const result = await wfs.run(wf, { execute, groupRetryDelaysMs: [0, 0] });
   assert.equal(result.ok, true, result.summary);
-  assert.deepEqual(result.evidence.recoveries, [{ at: 2, from: 1, attempt: 1, cause: 'page_changed' }]);
+  assert.deepEqual(result.evidence.recoveries, [{ at: 2, code: 'TARGET_NOT_FOUND', from: 1, attempt: 1, cause: 'page_changed' }]);
   assert.equal(calls[3].tool, 'element_click', 'the click that changed the page ran again');
   assert.equal(calls.length, 5);
 });
@@ -510,7 +510,7 @@ test('a configured retry repeats exactly its range, after its cleanup steps, at 
   assert.equal(result.ok, true, result.summary);
   assert.equal(calls[3].tool, 'browser_press_key', 'cleanup runs before the retry');
   assert.equal(calls[3].opts.index, 1, 'cleanup acts at the step it is preparing');
-  assert.deepEqual(result.evidence.recoveries, [{ at: 2, from: 1, attempt: 1, cause: 'page_changed' }]);
+  assert.deepEqual(result.evidence.recoveries, [{ at: 2, code: 'TARGET_NOT_FOUND', from: 1, attempt: 1, cause: 'page_changed' }]);
 
   const always = scripted([
     ok(), ok({ evidence: { domChanged: true } }), fail('TARGET_NOT_FOUND'),
@@ -625,6 +625,56 @@ test('a step that finally fails leaves a screenshot path and the site error stat
   const r = await wfs.run(wf, { execute: broken.execute, capture: async () => { throw new Error('no tab'); }, groupRetryDelaysMs: [] });
   assert.equal(r.error.code, 'TARGET_NOT_FOUND');
   assert.equal(r.evidence.steps.at(-1).screenshot, undefined);
+});
+
+test('a replay whose start step has gone (its dialog closed) goes back to the step that opened it', async () => {
+  // The gonimo shape: open a dialog, search, pick a row, switch; the switch did nothing, so the URL never changed.
+  const wf = optional([
+    { tool: 'browser_navigate', args: { url: `${ORIGIN}/a.html` } },
+    { tool: 'element_click', args: { target: { name: 'Select an Account' } } },
+    { tool: 'wait_for_state', args: { text: 'Records per page' } },
+    { tool: 'field_fill', args: { target: { name: 'Search...' }, value: '{{account}}' } },
+    { tool: 'element_click', args: { target: { text: '{{account}}' } } },
+    { tool: 'element_click', args: { target: { name: 'Change Account' } } },
+    { tool: 'wait_for_state', args: { urlContains: '/{{account}}' } },
+  ]);
+  const changed = () => ok({ evidence: { domChanged: true } });
+  const { calls, execute } = scripted([
+    ok(), changed(), ok(), ok(), changed(), changed(), fail('TIMEOUT'),
+    fail('TARGET_NOT_FOUND'),                                   // replay from "Change Account": the dialog is gone
+    changed(), ok(), ok(), changed(), changed(), ok(),          // replay from "Select an Account": all good
+  ]);
+  const result = await wfs.run(wf, { execute, params: { account: 'AA-1' }, retryDelaysMs: [], groupRetryDelaysMs: [0, 0] });
+  assert.equal(result.ok, true, result.summary);
+  assert.deepEqual(result.evidence.recoveries.map(({ at, from }) => [at, from]), [[6, 5], [5, 1]]);
+  assert.equal(calls.length, 14);
+});
+
+test('a replay that stops before the step that first failed names that step in the run and the batch report', async () => {
+  const wf = optional([
+    { tool: 'browser_navigate', args: { url: `${ORIGIN}/a.html` } },
+    { tool: 'element_click', args: { target: { name: 'Open' } } },
+    { tool: 'element_click', args: { target: { name: 'Change' } } },
+    { tool: 'wait_for_state', args: { urlContains: '/done' } },
+  ]);
+  const changed = () => ok({ evidence: { domChanged: true } });
+  const { execute } = scripted([ok(), changed(), changed(), fail('TIMEOUT'), fail('TARGET_NOT_FOUND'), fail('TARGET_NOT_FOUND')]);
+  const result = await wfs.run(wf, { execute, retryDelaysMs: [], groupRetryDelaysMs: [0, 0] });
+  assert.equal(result.ok, false);
+  assert.match(result.summary, /while retrying after step 4 failed with TIMEOUT/);
+
+  const configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-replay-report-'));
+  try {
+    const pro = require('../pro/index.js').createPro({ configDir, workflows: wfs });
+    const batch = await pro.runBulk({ wf, paramSets: [{}], runOnce: async () => result });
+    const [set] = batch.evidence.runs;
+    assert.equal(set.failedStep.number, 4, 'the step that first failed');
+    assert.equal(set.failedStep.code, 'TIMEOUT');
+    assert.deepEqual(set.failedStep.replayStoppedAt, { number: 2, tool: 'element_click', code: 'TARGET_NOT_FOUND' });
+    assert.match(set.problem, /^step 4 \(wait_for_state .*\) TIMEOUT.*; the retry stopped at step 2 \(TARGET_NOT_FOUND\)$/);
+  } finally {
+    fs.rmSync(configDir, { recursive: true, force: true });
+  }
 });
 
 test('a step record keeps the placeholder, not the value the page repeated in its error', async () => {

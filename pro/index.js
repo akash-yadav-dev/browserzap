@@ -195,26 +195,35 @@ function createPro({ configDir, workflows }) {
     const recoveries = result.evidence?.recoveries ?? [];
     if (recoveries.length) {
       // How the run recovered by repeating steps: numbers only, never values.
-      record.recoveries = recoveries.map(({ at, from, attempt, cause }) => ({ at, from, attempt, cause }));
+      record.recoveries = recoveries.map(({ at, code, from, attempt, cause }) => ({ at, ...(code ? { code } : {}), from, attempt, cause }));
     }
     const skipped = result.evidence?.skipped ?? [];
     // Optional steps the set went past: step numbers and codes.
     if (skipped.length) record.skipped = skipped.map(({ index: at, code }) => ({ step: at + 1, code }));
     if (!result.ok) {
-      record.failedStep = failed ? {
-        number: failed.index + 1,
-        tool: failed.tool,
-        target: failed.target ?? null,
-        code: failed.code,
-        likelyCause: failed.likelyCause ?? failed.error?.likelyCause ?? null,
-        message: failed.error?.message ?? null,
-        ...(failed.siteErrorStatus ? { siteErrorStatus: failed.siteErrorStatus } : {}),
+      // A replay that stopped earlier than the step that first failed: report
+      // that step (what went wrong), and where the replay stopped as context.
+      const firstAt = recoveries[0]?.at ?? null;
+      const origin = failed && firstAt !== null && failed.index < firstAt
+        ? [...steps].reverse().find((st) => st.index === firstAt && !st.ok) ?? null
+        : null;
+      const shown = origin ?? failed;
+      record.failedStep = shown ? {
+        number: shown.index + 1,
+        tool: shown.tool,
+        target: shown.target ?? null,
+        code: shown.code,
+        likelyCause: shown.likelyCause ?? shown.error?.likelyCause ?? null,
+        message: shown.error?.message ?? null,
+        ...(shown.siteErrorStatus ? { siteErrorStatus: shown.siteErrorStatus } : {}),
         ...(failed.screenshot ? { screenshot: failed.screenshot } : {}),
+        ...(origin ? { replayStoppedAt: { number: failed.index + 1, tool: failed.tool, code: failed.code } } : {}),
       } : null;
       record.problem = !failed && result.summary
         ? clip(result.summary, 160)
-        : failed
-        ? `step ${failed.index + 1} (${failed.tool}${failed.target ? ` ${failed.target}` : ''}) ${failed.code}${record.failedStep.likelyCause ? `, likely ${record.failedStep.likelyCause}` : ''}`
+        : shown
+        ? `step ${shown.index + 1} (${shown.tool}${shown.target ? ` ${shown.target}` : ''}) ${shown.code}${record.failedStep.likelyCause ? `, likely ${record.failedStep.likelyCause}` : ''}` +
+          `${origin ? `; the retry stopped at step ${failed.index + 1} (${failed.code})` : ''}`
         : (result.error?.code ?? 'failed');
       const approval = failed?.approvalId ? `, approvalId: "${failed.approvalId}"` : '';
       record.retry = stoppedAt === null
