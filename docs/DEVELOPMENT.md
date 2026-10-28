@@ -61,7 +61,7 @@ happen; BrowserZap does exactly the approved step or stops and says why. Details
 
 ## Quick start (Windows)
 
-**Prerequisites:** Windows 10/11 · Node.js ≥ 20 (tested on 24.14.1) · Chrome (tested on 155) ·
+**Prerequisites:** Windows 10/11 · Node.js ≥ 22 (tested on 24.14.1) · Chrome (tested on 155) ·
 an MCP client (Claude Code, Codex CLI, Cursor, …)
 
 ```cmd
@@ -118,7 +118,7 @@ npm run health
 Expected output:
 
 ```
-  PASS  Node.js >= 20                          found v24.14.1
+  PASS  Node.js >= 22                          found v24.14.1
   PASS  Pairing secret exists                  C:\Users\...\BrowserZap\bridge-secret (contents never printed)
   PASS  Extension built                        BrowserZap v0.2.0
   PASS  Bridge listening on loopback           127.0.0.1:9334 accepts connections

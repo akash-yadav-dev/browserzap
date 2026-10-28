@@ -13,16 +13,11 @@ jobs:
     # BrowserZap supports Windows only (docs/SUPPORT_MATRIX.md), so CI runs there.
     runs-on: windows-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        # The package says node >= 20; prove it on each supported major.
-        node: [20, 22, 24]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run release:check

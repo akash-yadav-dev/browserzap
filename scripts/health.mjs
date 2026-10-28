@@ -102,12 +102,12 @@ async function main() {
   // 1. Node version
   const major = parseInt(process.versions.node.split('.')[0], 10);
   record(
-    'Node.js >= 20',
-    major >= 20,
+    'Node.js >= 22',
+    major >= 22,
     `found ${process.version}`,
-    'Install Node.js 20 LTS or newer.',
+    'Install Node.js 24 LTS (or 22 or newer).',
   );
-  if (major < 20) criticalFailure = true;
+  if (major < 22) criticalFailure = true;
 
   // 2. Pairing secret
   const secretPath = path.join(configDir(), 'bridge-secret');

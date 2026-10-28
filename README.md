@@ -19,7 +19,7 @@ browser, no copied cookies and no new login: the agent works in your real tab, a
 
 - Windows 10 or 11 (macOS and Linux are not supported yet)
 - Google Chrome
-- Node.js 20 or newer (<https://nodejs.org>)
+- Node.js 22 or newer; 24 recommended (<https://nodejs.org>)
 - An MCP client: Claude Code, Codex CLI, Cursor or another
 
 ## Install

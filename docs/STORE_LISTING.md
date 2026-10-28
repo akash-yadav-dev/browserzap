@@ -45,7 +45,7 @@ PRIVATE BY DESIGN
 • What the agent reads on a page goes to the AI app you connected, under that app's terms.
 
 SETUP (about two minutes)
-BrowserZap needs its free companion program, installed with Node.js 20 or newer:
+BrowserZap needs its free companion program, installed with Node.js 22 or newer:
   npm install -g browserzap
   browserzap setup
 Setup registers the companion with Chrome for your Windows user (no administrator rights) and, if you agree, adds BrowserZap to Claude Code, Codex or Cursor. Open the BrowserZap side panel: it turns green when it is connected. Step-by-step guide: https://browserzap.com/docs

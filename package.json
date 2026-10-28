@@ -40,7 +40,7 @@
     "!extension/**/*.map"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "build": "node scripts/clean.mjs --dist-only && webpack --mode production && npm run build:css && npm run package:extension",

@@ -27,7 +27,7 @@ runs; re-run failed; workflow history and run reports. Safety controls are never
 - Windows 10/11 only; Google Chrome only. macOS and Linux are not supported yet.
 - The extension is loaded with *Load unpacked* from the folder `browserzap setup` prints, until the Chrome Web Store
   listing is approved.
-- Node.js 20 or newer is required.
+- Node.js 22 or newer is required (24 recommended).
 - `chrome://` pages and the Web Store cannot be automated. Canvas apps, some custom widgets and cross-origin frames may
   need you to do the step.
 - In a background tab, clicks are made inside the page; a site that requires a real user click needs the tab in front.

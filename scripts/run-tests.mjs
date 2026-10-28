@@ -1,12 +1,10 @@
 /**
- * Run a test suite on every supported Node version.
+ * Run one test suite: every file under <dir> whose name ends with <suffix>.
  *
  *   node scripts/run-tests.mjs <dir> <suffix> [node --test flags…]
  *
- * Node 20's test runner does not expand glob patterns ("tests/**\/*.test.mjs"
- * is taken as a file name), so this lists the files itself and hands them to
- * `node --test` explicitly. The package supports node >= 20 (CI checks 20, 22
- * and 24).
+ * Lists the files itself and hands them to `node --test` explicitly, so the
+ * suite does not depend on a Node version's glob support.
  */
 
 import { spawnSync } from 'node:child_process';
