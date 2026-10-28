@@ -1,7 +1,7 @@
 {
   "name": "browserzap",
   "version": "0.4.0",
-  "description": "Local-first bridge that lets an AI agent act on the browser tab you already have open.",
+  "description": "Let your AI agent (Claude Code, Codex, Cursor or any MCP client) work in your own Chrome, with your logins, your approval and a Stop button.",
   "homepage": "https://browserzap.com",
   "bugs": {
     "email": "hello@browserzap.com"
