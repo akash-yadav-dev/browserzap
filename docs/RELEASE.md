@@ -126,6 +126,13 @@ npm publish
 Check it: `npm view browserzap version`, then in an empty folder `npm install -g browserzap` and `browserzap --help`.
 The notes for each version are in `CHANGELOG.md`; paste them into the GitHub release.
 
+**Pushing the tag publishes by itself** only once npm Trusted Publishing is set up: npmjs.com → package `browserzap`
+→ Settings → Trusted Publisher → GitHub Actions, repository `akash-yadav-dev/browserzap`, workflow `release.yml`.
+Without it the workflow's publish step fails with `E404 Not Found - PUT https://registry.npmjs.org/browserzap` (an
+unauthenticated publish, not a package problem) and the GitHub release is not created. Publish by hand as above, then
+re-run the failed workflow (`gh run rerun <id>`): it skips the already-published version and creates the release with
+the extension zip. This is what happened for 0.4.0.
+
 ## 4. Release notes: state the limitations
 
 Every release note repeats the current limitations rather than implying universal support. The full list is
