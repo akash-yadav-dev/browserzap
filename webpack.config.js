@@ -9,7 +9,7 @@ const CopyPlugin = require('copy-webpack-plugin');
  * change only has to be reasoned about once.
  */
 
-module.exports = {
+module.exports = (_env, argv) => ({
   name: 'chrome',
   entry: {
     background: './src/background/service-worker.ts',
@@ -41,5 +41,7 @@ module.exports = {
       ],
     }),
   ],
-  devtool: 'cheap-module-source-map',
-};
+  // Source maps only for development builds: a release ships the minified
+  // bundle, not the readable source (docs/RELEASE.md §2).
+  devtool: argv.mode === 'production' ? false : 'cheap-module-source-map',
+});

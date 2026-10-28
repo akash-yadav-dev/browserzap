@@ -36,7 +36,7 @@
       <div id="pairing-notice" class="mt-2 rounded-md border border-warn/40 bg-warn/10 p-2 text-[12px]" hidden>
         <strong>Not paired yet</strong>
         <p id="pairing-setup" class="my-1">
-          Run <code>npx browserzap setup</code> once, then reload this extension. It registers the helper that
+          Run <code>npm install -g browserzap</code> and <code>browserzap setup</code> once, then reload this extension. Setup registers the helper that
           hands this extension its pairing token; there is no token to copy.
         </p>
         <p id="pairing-fallback" class="my-1">
@@ -77,7 +77,7 @@
               <input type="password" id="licence-input" placeholder="paste licence token" autocomplete="off" spellcheck="false">
               <button id="licence-save-btn" class="btn">Activate</button>
             </div>
-            <p id="licence-status" class="hint">Free plan — every browser tool and every safety control. No licence needed.</p>
+            <p id="licence-status" class="hint">Free plan — every browser tool and every safety control. No licence needed. Pro (bulk runs, history, reports) is coming soon.</p>
             <p class="hint">Device <code id="device-id">…</code> — this install's identity, created automatically on first run.</p>
             <button id="licence-remove-btn" class="btn btn-ghost w-full" hidden>Remove licence</button>
           </div>

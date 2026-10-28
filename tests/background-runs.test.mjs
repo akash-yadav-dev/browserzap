@@ -267,3 +267,21 @@ test('browserzap run --params: a CSV from a terminal, through the same MCP path'
   const bad = spawn(process.execPath, [path.join(root, 'bridge-server', 'index.js'), 'run'], { stdio: ['ignore', 'ignore', 'pipe'] });
   assert.equal(await new Promise((resolve) => bad.on('exit', resolve)), 2);
 });
+
+test('browserzap run --params with one row is an ordinary run, so the free plan can use it', async (t) => {
+  const s = await stack({ licensed: false });
+  t.after(() => s.stop());
+  const csv = path.join(s.home, 'one.csv');
+  fs.writeFileSync(csv, 'account\nAA-1\n');
+  const child = spawn(process.execPath, [path.join(root, 'bridge-server', 'index.js'), 'run', 'switch-account', '--params', csv], {
+    env: { ...process.env, BROWSERZAP_HOME: s.home, BROWSERZAP_AUTO_LAUNCH: '0', BROWSERZAP_BRIDGE_PORT: String(s.port) },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let out = '';
+  let err = '';
+  child.stdout.on('data', (c) => { out += c; });
+  child.stderr.on('data', (c) => { err += c; });
+  const code = await new Promise((resolve) => child.on('exit', resolve));
+  assert.equal(code, 0, `${out}\n${err}`);
+  assert.equal(out.includes('FEATURE_REQUIRES_PRO'), false);
+});

@@ -1,0 +1,32 @@
+# Changelog
+
+## 0.4.0 — first public release (2026-10-28)
+
+The first version published on npm (`npm install -g browserzap`, then `browserzap setup`).
+
+**What you get (free)**
+
+- Your AI agent (Claude Code, Codex CLI, Cursor or another MCP client) works in your own Chrome tab, with your logins.
+  Every click and fill targets exactly one element; ambiguity stops the step and says why.
+- Approvals for submits, payments, deletions and posts; the agent never types passwords, one-time codes or card
+  numbers. You take over at any time with **Stop**.
+- One-command setup: the helper is registered for your Windows user, the extension connects with no token, and your
+  MCP clients are configured after you say yes. If Chrome is closed, the first browser request opens it.
+- Saved workflows (up to 10 on the free plan): record a task once, replay it with new values, every step re-checked.
+  Replay waits for slow sites, recognises a site's own error page, can pause before a step, and retries a group of
+  steps once the page has settled.
+- `browserzap run <workflow> --params row.csv` runs a saved workflow from a terminal without an agent.
+
+**Pro (coming soon)**: one workflow over many rows, unattended, with a report of what needs attention; background
+runs; re-run failed; workflow history and run reports. Safety controls are never part of Pro.
+
+**Limitations**
+
+- Windows 10/11 only; Google Chrome only. macOS and Linux are not supported yet.
+- The extension is loaded with *Load unpacked* from the folder `browserzap setup` prints, until the Chrome Web Store
+  listing is approved.
+- Node.js 20 or newer is required.
+- `chrome://` pages and the Web Store cannot be automated. Canvas apps, some custom widgets and cross-origin frames may
+  need you to do the step.
+- In a background tab, clicks are made inside the page; a site that requires a real user click needs the tab in front.
+- Risk detection is heuristic; approvals exist for that reason.

@@ -336,7 +336,7 @@ async function doctor({
     'Native host manifest',
     Boolean(manifest),
     manifest ? manifestFile : `missing: ${manifestFile}`,
-    'Run: npx browserzap setup',
+    'Run: browserzap setup',
   );
 
   const allowed = Array.isArray(manifest?.allowed_origins) ? manifest.allowed_origins : [];
@@ -344,7 +344,7 @@ async function doctor({
     'Host allows this extension id',
     allowed.includes(extensionOrigin()),
     allowed.length ? allowed.join(', ') : 'no allowed_origins',
-    `Run: npx browserzap setup (expected ${extensionOrigin()})`,
+    `Run: browserzap setup (expected ${extensionOrigin()})`,
   );
 
   const launcher = manifest?.path;
@@ -352,7 +352,7 @@ async function doctor({
     'Host launcher exists',
     typeof launcher === 'string' && fs.existsSync(launcher),
     launcher ?? 'the manifest has no path',
-    'Run: npx browserzap setup',
+    'Run: browserzap setup',
   );
 
   if (platform === 'win32' && register) {
@@ -361,14 +361,14 @@ async function doctor({
       'Registered with Chrome (HKCU)',
       registered !== null,
       registered ?? `nothing at ${REGISTRY_KEY}`,
-      'Run: npx browserzap setup',
+      'Run: browserzap setup',
     );
     if (registered && path.resolve(registered) !== path.resolve(manifestFile)) {
       record(
         'Registry points at this manifest',
         false,
         `registry has ${registered}`,
-        'Run: npx browserzap setup to rewrite the key',
+        'Run: browserzap setup to rewrite the key',
       );
     }
   }
@@ -419,13 +419,17 @@ async function doctor({
  * `browserzap setup`. `args` is everything after the command word.
  * Returns the process exit code.
  */
-async function setupCommand(args = []) {
+async function setupCommand(args = [], { extensionPath = null } = {}) {
   const yes = args.includes('--yes') || args.includes('-y');
   const skipClients = args.includes('--no-clients');
   const register = !args.includes('--no-registry');
 
   const result = registerNativeHost({ register });
   write('BrowserZap setup');
+  if (fromNpxCache()) {
+    write('  Warning: this copy runs from the npx cache, which npm may clear; Chrome and your agent would then');
+    write('  lose BrowserZap. Install it once with `npm install -g browserzap`, then run `browserzap setup`.');
+  }
   write(`  Extension id: ${EXTENSION_ID}`);
   write(`  Host manifest: ${result.manifestPaths[0]}`);
   write(`  Launcher:      ${result.launcher}`);
@@ -473,10 +477,15 @@ async function setupCommand(args = []) {
   }
 
   write('Next:');
-  write('  1. chrome://extensions → Developer mode → Load unpacked → this repository\'s extension/ folder');
+  write(`  1. chrome://extensions → Developer mode → Load unpacked → ${extensionPath ?? 'the extension/ folder of this package'}`);
   write('  2. Open the BrowserZap side panel. It connects automatically; no token to paste.');
-  write('  3. Open your MCP client and start work. `npx browserzap doctor` re-checks this setup.');
+  write('  3. Open your MCP client and start work. `browserzap doctor` re-checks this setup.');
   return result.ok || !result.registryKey ? 0 : 1;
+}
+
+/** True when this file runs from npm's npx cache (`…/_npx/<hash>/node_modules/browserzap`). */
+function fromNpxCache(dir = __dirname) {
+  return dir.split(/[\\/]/).includes('_npx');
 }
 
 function confirm(question) {
@@ -491,6 +500,7 @@ function confirm(question) {
 }
 
 module.exports = {
+  fromNpxCache,
   REGISTRY_KEY,
   HOST_NAME,
   MCP_ENTRY,

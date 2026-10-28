@@ -32,6 +32,7 @@ const {
   planMcpClients,
   applyMcpPlan,
   doctor,
+  fromNpxCache,
 } = require('../bridge-server/setup.js');
 const { EXTENSION_ID } = require('../bridge-server/extension-id.js');
 const { createBridgeServer } = require('../bridge-server/server.js');
@@ -310,7 +311,7 @@ test('setup writes the host into the sandbox, and uninstall removes it again', (
     const setup = runCli(box, ['setup', '--no-registry', '--no-clients']);
     assert.equal(setup.status, 0, setup.stderr);
     assert.match(setup.stdout, new RegExp(`Extension id: ${EXTENSION_ID}`));
-    assert.match(setup.stdout, /npx browserzap doctor/);
+    assert.match(setup.stdout, /browserzap doctor/);
     assert.match(setup.stdout, /skipped \(--no-registry\)/);
     assert.equal(fs.existsSync(hostManifestPath(box.config)), true);
     assert.equal(fs.existsSync(launcherPath(box.config)), true);
@@ -430,4 +431,11 @@ test('doctor fails clearly when the host was never set up', async () => {
     else process.env.BROWSERZAP_HOME = beforeHome;
     fs.rmSync(box.root, { recursive: true, force: true });
   }
+});
+
+test('setup warns when it runs from the npx cache, whose paths npm may clear', () => {
+  assert.equal(fromNpxCache('C:\\Users\\u\\AppData\\Local\\npm-cache\\_npx\\1a2b\\node_modules\\browserzap\\bridge-server'), true);
+  assert.equal(fromNpxCache('/home/u/.npm/_npx/1a2b/node_modules/browserzap/bridge-server'), true);
+  assert.equal(fromNpxCache('C:\\Users\\u\\AppData\\Roaming\\npm\\node_modules\\browserzap\\bridge-server'), false);
+  assert.equal(fromNpxCache(path.join(repo, 'bridge-server')), false);
 });

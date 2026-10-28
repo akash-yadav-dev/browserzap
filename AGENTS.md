@@ -3,12 +3,13 @@
 BrowserZap is a local-first Chrome extension plus a loopback bridge that lets an MCP agent drive a tab
 in the user's own browser (same profile, same logins). Since 0.3.0 it also saves and replays
 workflows, and has a free/Pro split. This file is the entry point for coding agents; the
-human-facing overview is `README.md`.
+user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 
 ## Start here
 
 - `docs/AUDIT.md` — **audit tracker**: every 2026-10-22 finding (AU-01…AU-31) and whether it is fixed, open or awaiting a decision.
 - `docs/NEXT_RELEASE_SCOPE.md` — **0.4.0 scope**: per-step pacing, step-group retry, `SITE_ERROR` (P0-1…P0-3 shipped), never-stuck batches with reports, background runs, cursor UI (from the first real-site test).
+- `README.md` is the user guide and the npm package page; `docs/DEVELOPMENT.md` is the developer guide (build, scripts, layout); `CHANGELOG.md` holds the release notes.
 - `docs/STATUS.md` — **current status**: phases, defect log (D-20…D-34), the audit summary, latest
   results, pending work in priority order, decisions needed. Update it when any of those change.
 - `docs/TOOL_CONTRACT.md` — 27 tools, result envelope, 25-code error taxonomy, target matching.

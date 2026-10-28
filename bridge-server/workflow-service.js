@@ -41,7 +41,7 @@ function createWorkflowService({ log = () => {} } = {}) {
     const message = plan.features.includes(feature)
       ? 'BrowserZap Pro is licensed, but the @browserzap/pro package is not installed, so this feature is unavailable.'
       : `This needs BrowserZap Pro, which ${what}. This install is on the ${plan.plan} plan` +
-        `${plan.licenseStatus === 'expired' ? ' (the licence has expired)' : ''}.`;
+        `${plan.licenseStatus === 'expired' ? ' (the licence has expired)' : ''}. Pro is coming soon: https://browserzap.com.`;
     return {
       ...errorEnvelope(traceId, 'FEATURE_REQUIRES_PRO', message,
         plan.features.includes(feature)

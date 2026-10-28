@@ -74,7 +74,7 @@ function describe(env) {
     lines.push(`  ${run.name}: ${f ? `step ${f.number} (${f.tool}${f.target ? ` ${f.target}` : ''})` : 'did not start'} — ${run.code ?? 'failed'}` +
       `${f?.likelyCause ? `, ${f.likelyCause}` : ''}${f?.screenshot ? `\n    screenshot: ${f.screenshot}` : ''}`);
   }
-  if (env.evidence?.report) lines.push(`Report: ${env.evidence.report} (node bridge-server/index.js --runs)`);
+  if (env.evidence?.report) lines.push(`Report: ${env.evidence.report} (browserzap --runs)`);
   if (!runs.length && !env.ok && env.nextAction) lines.push(env.nextAction);
   return lines.join('\n');
 }
@@ -110,9 +110,14 @@ async function runCommand(argv, { env = process.env, out = process.stdout, err =
         err.write(`${file}: ${e.message}\n`);
         return 2;
       }
-      args.paramSets = sets.paramSets;
-      args.labels = sets.labels;
-      args.onError = argv.includes('--stop-on-error') ? 'stop' : 'continue';
+      if (sets.paramSets.length === 1) {
+        // One row is an ordinary run, so the free plan can use a parameter file too.
+        args.params = sets.paramSets[0];
+      } else {
+        args.paramSets = sets.paramSets;
+        args.labels = sets.labels;
+        args.onError = argv.includes('--stop-on-error') ? 'stop' : 'continue';
+      }
       err.write(`Running "${name}" for ${sets.paramSets.length} row(s) from ${path.basename(file)}…\n`);
     } else {
       err.write(`Running "${name}"…\n`);

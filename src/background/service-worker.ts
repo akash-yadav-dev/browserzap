@@ -52,7 +52,7 @@ const actionLog: ActionLogEntry[] = [];
 let conflictReason: string | null = null;
 let authorizationError: string | null = null;
 let versionError: string | null = null;
-/** null until the native messaging host has answered once; false means `npx browserzap setup` is needed. */
+/** null until the native messaging host has answered once; false means `browserzap setup` is needed. */
 let nativeHostAvailable: boolean | null = null;
 
 const RESUME_MAX_WAIT_MS = 20_000;

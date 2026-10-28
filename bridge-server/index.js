@@ -82,7 +82,8 @@ function syncDir(src, dest) {
   prune(dest, dest);
 }
 
-function installExtension() {
+function installExtension({ quiet = false } = {}) {
+  const say = quiet ? () => {} : log;
   const bundled = path.join(__dirname, '..', 'extension');
 
   if (!fs.existsSync(path.join(bundled, 'manifest.json'))) {
@@ -92,7 +93,7 @@ function installExtension() {
       syncDir(devDist, EXTENSION_HOME);
       return true;
     }
-    log('Pre-built extension not found. Run "npm run build" first.');
+    say('Pre-built extension not found. Run "npm run build" first.');
     return false;
   }
 
@@ -102,25 +103,25 @@ function installExtension() {
   if (fs.existsSync(installedManifest)) {
     const installedVersion = JSON.parse(fs.readFileSync(installedManifest, 'utf8')).version;
     if (installedVersion === bundledVersion) return true;
-    log(`Updating extension: ${installedVersion} → ${bundledVersion}`);
+    say(`Updating extension: ${installedVersion} → ${bundledVersion}`);
   } else {
-    log('Installing extension...');
+    say('Installing extension...');
   }
 
   syncDir(bundled, EXTENSION_HOME);
 
-  log(`Extension installed to: ${EXTENSION_HOME}`);
-  log('');
-  log('To load it in Chrome:');
-  log('  1. Open chrome://extensions');
-  log('  2. Enable "Developer mode"');
-  log('  3. Click "Load unpacked"');
-  log(`  4. Select: ${EXTENSION_HOME}`);
-  log('');
-  log('One-time setup (registers the native messaging host, so the extension');
-  log('connects automatically with no token to paste):');
-  log('  npx browserzap setup');
-  log('');
+  say(`Extension installed to: ${EXTENSION_HOME}`);
+  say('');
+  say('To load it in Chrome:');
+  say('  1. Open chrome://extensions');
+  say('  2. Enable "Developer mode"');
+  say('  3. Click "Load unpacked"');
+  say(`  4. Select: ${EXTENSION_HOME}`);
+  say('');
+  say('One-time setup (registers the native messaging host, so the extension');
+  say('connects automatically with no token to paste):');
+  say('  browserzap setup');
+  say('');
   return true;
 }
 
@@ -260,14 +261,21 @@ function uninstallExtension(purge, { register = true } = {}) {
 
 /**
  * Bare words (`setup`, `doctor`, `uninstall`) are subcommands, so
- * `npx browserzap setup` works. Flags on their own keep their old meaning.
+ * `browserzap setup` works. Flags on their own keep their old meaning.
  */
 const command = args[0] && !args[0].startsWith('-') ? args[0] : null;
 
 const SUBCOMMANDS = new Set(['setup', 'doctor', 'uninstall', 'run']);
 
 if (command === 'setup') {
-  require('./setup').setupCommand(args.slice(1))
+  // From an installed package, copy the extension to a folder that outlives an
+  // upgrade or an npm cache clean, so "Load unpacked" names a path that stays
+  // valid. A source checkout loads its own extension/ folder.
+  const checkout = fs.existsSync(path.join(__dirname, '..', 'src', 'manifest.json'));
+  const extensionPath = checkout
+    ? path.join(__dirname, '..', 'extension')
+    : installExtension({ quiet: true }) ? EXTENSION_HOME : null;
+  require('./setup').setupCommand(args.slice(1), { extensionPath })
     .then((code) => process.exit(code))
     .catch((err) => {
       process.stderr.write(`[browserzap] setup failed: ${err.message}\n`);
@@ -457,38 +465,38 @@ if (args.includes('--help') || args.includes('-h')) {
 browserzap — let an AI agent act on the browser tab you already have open.
 
 Usage:
-  npx browserzap setup                        One-time setup: register the native messaging host and
-                                              optionally add the MCP server to detected clients
-  npx browserzap doctor                       Check the host manifest, registry, extension id and bridge
-  npx browserzap uninstall [--purge]          Remove the host registration and installed extension copy
-  npx browserzap run <workflow> [--params <file.csv|file.json>] [--stop-on-error]
-                                              Run a saved workflow with no agent; one run per row (Pro for
-                                              more than one). Exit code 0 when every run completed
-  node bridge-server/index.js                 Start the MCP server (default)
-  node bridge-server/index.js --bridge        Start the standalone WebSocket bridge
-  node bridge-server/index.js --extension     Install + print the extension path
-  node bridge-server/index.js --uninstall     Remove the installed extension copy (keeps your data)
-  node bridge-server/index.js --uninstall --purge
-                                              Also remove the config folder (pairing token,
-                                              workflows, run reports, screenshots, licence)
-  node bridge-server/index.js --print-token    Print the pairing token (fallback if native messaging is unavailable)
-  node bridge-server/index.js --port 9000      Use a custom bridge port
-  node bridge-server/index.js --license <tok>  Activate a BrowserZap Pro licence
-  node bridge-server/index.js --license-status Show the plan and licence
-  node bridge-server/index.js --license-remove Go back to the free plan
-  node bridge-server/index.js --logs [N]       Show the last N session-log entries (--json, --session id)
-  node bridge-server/index.js --screenshots    Show where screenshots are kept (--prune removes old ones now)
-  node bridge-server/index.js --runs [N]       Show the last N run and batch reports (--workflow name, --json)
+  browserzap setup                      One-time setup: register the native messaging host and
+                                        optionally add the MCP server to detected clients
+  browserzap doctor                     Check the host manifest, registry, extension id and bridge
+  browserzap uninstall [--purge]        Remove the host registration and installed extension copy
+  browserzap run <workflow> [--params <file.csv|file.json>] [--stop-on-error]
+                                        Run a saved workflow with no agent; one run per row (Pro for
+                                        more than one). Exit code 0 when every run completed
+  browserzap                            Start the MCP server (default)
+  browserzap --bridge                   Start the standalone WebSocket bridge
+  browserzap --extension                Install + print the extension path
+  browserzap --uninstall                Remove the installed extension copy (keeps your data)
+  browserzap --uninstall --purge
+                                        Also remove the config folder (pairing token,
+                                        workflows, run reports, screenshots, licence)
+  browserzap --print-token              Print the pairing token (fallback if native messaging is unavailable)
+  browserzap --port 9000                Use a custom bridge port
+  browserzap --license <tok>            Activate a BrowserZap Pro licence
+  browserzap --license-status           Show the plan and licence
+  browserzap --license-remove           Go back to the free plan
+  browserzap --logs [N]                 Show the last N session-log entries (--json, --session id)
+  browserzap --screenshots              Show where screenshots are kept (--prune removes old ones now)
+  browserzap --runs [N]                 Show the last N run and batch reports (--workflow name, --json)
 
 The bridge listens on 127.0.0.1 only and requires the pairing token.
-It is never reachable from the network. See docs/SECURITY.md.
+It is never reachable from the network.
 
 MCP config (stdio):
   {
     "mcpServers": {
       "browserzap": {
         "command": "node",
-        "args": ["${path.join(__dirname, 'index.js')}"]
+        "args": [${JSON.stringify(path.join(__dirname, 'index.js'))}]
       }
     }
   }

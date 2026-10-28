@@ -1,0 +1,54 @@
+name: Release
+
+# Push a tag such as v0.4.0 from the commit that passed `npm run release:check`.
+# Publishes to npm through npm Trusted Publishing (no token is stored here),
+# unless that version is already on npm, and attaches the extension zip for the
+# Chrome Web Store to a GitHub release.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write   # create the GitHub release
+  id-token: write   # npm Trusted Publishing
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - run: npm ci
+      - run: npm run release:check
+
+      - name: Check the tag matches package.json
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME does not match package.json $version"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Publish to npm (skipped when this version is already published)
+        shell: bash
+        run: |
+          if npm view "browserzap@$VERSION" version >/dev/null 2>&1; then
+            echo "browserzap@$VERSION is already on npm; not publishing again."
+          else
+            npm publish
+          fi
+
+      - name: Zip the extension for the Chrome Web Store
+        shell: pwsh
+        run: Compress-Archive -Path extension\* -DestinationPath "browserzap-extension-$env:VERSION.zip"
+
+      - name: Create the GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk "/^## $VERSION /{f=1;next} /^## /{f=0} f" CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" "browserzap-extension-$VERSION.zip" --title "BrowserZap $VERSION" --notes-file notes.md
