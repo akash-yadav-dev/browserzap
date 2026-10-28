@@ -1,6 +1,6 @@
 # BrowserZap — status
 
-**Living document.** Last updated **2026-10-28** · version **0.4.0** (release branch) · protocol 4. Update this file whenever a phase,
+**Living document.** Last updated **2026-10-28** · version **0.4.0** (released on npm 2026-10-28, tag `v0.4.0`) · protocol 4. Update this file whenever a phase,
 gate or decision changes. Earlier detail: [PHASE_2_7_REPORT.md](PHASE_2_7_REPORT.md) (2026-10-19).
 
 ---
@@ -16,7 +16,7 @@ gate or decision changes. Earlier detail: [PHASE_2_7_REPORT.md](PHASE_2_7_REPORT
 | 4 AI fallback / Stagehand | **Not started** (decision §5.1) | ADR-004 |
 | 5 Handoff, policy, workflows | **Done** (workflows added 0.3.0) | WORKFLOWS.md, ADR-005, `workflows*.test.mjs`, `workflows.e2e.mjs` |
 | 6 Clients, packaging | **Done for install and packaging** (M17): clean install, upgrade from a pre-rename install, uninstall/`--purge` and the release package are tested; two clients verified (16-tool surface) | `tests/install.test.mjs`, `tests/release-package.test.mjs`, RELEASE.md |
-| 7 Security & release readiness | **Partial:** threat model updated, release + rollback procedure written; no release tag and no Web Store work | SECURITY.md, RELEASE.md |
+| 7 Security & release readiness | **Partial:** threat model updated, release + rollback procedure written; **0.4.0 published to npm and tagged** (2026-10-28); no Web Store work yet | SECURITY.md, RELEASE.md |
 | 8 Pro monetisation | **Seam built** (licences, gate, Pro package with 4 features); payments and pilot not started | PRO.md, ADR-006 |
 
 Milestones (plan §14): M1–M9, M12–M17 met; **M13 (workflow save/replay) met in 0.3.0**; **M17 (install, reconnect,

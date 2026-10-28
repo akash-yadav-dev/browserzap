@@ -277,6 +277,11 @@ Note anything it gets wrong in `docs/SUPPORT_MATRIX.md`.
   opens Issues; a wrong name returns candidates), httpbin.org/forms/post (two fills, a radio, and "Submit order" held
   for approval) and DuckDuckGo (results + screenshot) all behaved as documented. Before the fix the tab was named
   `Issues94 (94)` and timeouts on GitHub blamed its language bar ("TypeScript: 44.3%") as a loading indicator.
+- **2026-10-28 — 0.4.0 release (`v0.4.0`, `c972e76`):** `npm run release:check` PASS; `npm run test:e2e` **109/109**
+  on the tagged commit (after PR #34). `release.yml` passed `release:check` on `windows-latest`, but its publish step
+  failed with `E404` because npm Trusted Publishing is not configured for the package yet; the owner published with
+  `npm publish` (2FA) and the re-run skipped the publish and created the GitHub release with the extension zip.
+  `npm i browserzap@0.4.0` from the registry runs `--help`.
 - **2026-10-28 — 0.4.0 release branch:** `npm run release:check` PASS (0.4.0, protocol 4); `npm test` **233/233**;
   `npm run test:e2e` **108/108**. The packed tarball (42 files, 214 kB, no source maps, no `pro/`) installed with
   `npm install -g` into a sandbox prefix and profile: `--help`, `setup --no-registry --no-clients` (helper launcher
