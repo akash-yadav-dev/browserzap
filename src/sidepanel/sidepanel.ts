@@ -192,7 +192,7 @@ function render(): void {
       ? 'The bridge rejected the saved pairing token'
       : 'Pair this extension with the bridge to begin';
     statusHint.textContent = hostMissing
-      ? 'Run: npx browserzap setup'
+      ? 'Run: npm install -g browserzap, then browserzap setup'
       : currentState.nativeHost === null
         ? 'Starting the bridge through the native host…'
         : 'The bridge only accepts authenticated connections from this machine.';
@@ -424,7 +424,7 @@ function renderPlan(plan?: PlanInfo, device?: DeviceInfo): void {
 
   const first = isPro
     ? `Pro${plan.expiresAt ? ` until ${new Date(plan.expiresAt).toLocaleDateString()}` : ' — no expiry'}${plan.licenseId ? ` · ${plan.licenseId}` : ''}.`
-    : 'Free plan — every browser tool and every safety control. No licence needed.';
+    : 'Free plan — every browser tool and every safety control. No licence needed. Pro (bulk runs, history, reports) is coming soon.';
   // notice covers grace/expiry; reason covers a token bound to another device.
   licenceStatus.textContent = [first, plan.notice, plan.reason].filter(Boolean).join(' ');
   licenceRemoveBtn.hidden = !isPro;

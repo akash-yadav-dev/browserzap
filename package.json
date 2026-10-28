@@ -1,13 +1,12 @@
 {
   "name": "browserzap",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Local-first bridge that lets an AI agent act on the browser tab you already have open.",
   "homepage": "https://browserzap.com",
   "bugs": {
     "email": "hello@browserzap.com"
   },
   "license": "SEE LICENSE IN LICENSE",
-  "private": true,
   "keywords": [
     "mcp",
     "browser",
@@ -25,9 +24,11 @@
     "bridge-server/",
     "extension/",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE",
     "LICENSE-UPSTREAM",
-    "THIRD_PARTY_NOTICES.md"
+    "THIRD_PARTY_NOTICES.md",
+    "!extension/**/*.map"
   ],
   "engines": {
     "node": ">=20"
@@ -82,5 +83,9 @@
   },
   "dependencies": {
     "ws": "^8.22.0"
+  },
+  "author": "Akash Yadav",
+  "publishConfig": {
+    "access": "public"
   }
 }

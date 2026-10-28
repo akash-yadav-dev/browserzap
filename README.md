@@ -1,350 +1,106 @@
 # BrowserZap
 
-**Website: <https://browserzap.com>** · contact <hello@browserzap.com> · security <security@browserzap.com>
+**Let the AI agent on your computer use your own Chrome — your tab, your logins — while you watch and stay in control.**
 
-*Formerly Browsio, renamed on 2026-10-22 to avoid a name conflict. See [`docs/NAMING.md`](docs/NAMING.md).*
+Website: <https://browserzap.com> · Contact: <hello@browserzap.com> · Security: <security@browserzap.com>
 
-A local-first bridge that lets an AI agent act on **the browser tab you are already using** — same
-Chrome profile, same session, same logins. No cookie copying, no re-authentication, no cloud browser.
+BrowserZap connects an MCP agent (Claude Code, Codex CLI, Cursor, …) to the Chrome you already use. There is no cloud
+browser, no copied cookies and no new login: the agent works in your real tab, and you can see every step.
 
-> **Status: v0.3.0 + 0.4.0 replay reliability — tool contract, deterministic engine, safety policy, saved workflows,
-> site-error detection with settle/pacing/step-group recovery and the BrowserZap Pro licensing seam built; verified in
-> a real browser (108 end-to-end tests headless incl. stress, duplicate-content, clickable-target, reliability, unattended-batch, slow-site, slow-server and side-panel passes,
-> 14/14 headed walkthrough) and earlier from two real MCP clients (Claude Code, Codex CLI).** Not yet run in a
-> branded Chrome profile; nothing is released. **What is done and what is pending:**
-> [`docs/STATUS.md`](docs/STATUS.md). The visual report is
-> [`artifacts/browserzap-demo-report.html`](artifacts/browserzap-demo-report.html).
+- **Exact, not approximate.** Every click and fill is resolved to exactly one element by its role and name. If two
+  elements match, nothing happens and the agent is told which ones.
+- **You approve what matters.** Submits, payments, deletions and posts wait for **Approve once** in the side panel.
+- **Your passwords stay yours.** The agent never types a password, one-time code or card number. The page asks you
+  to (**Your turn** → **Done**), and what you type is never logged.
+- **Stop at any time.** A pill on the page and a switch in the side panel take the tab back at once.
+- **Record once, replay many.** Save a task as a workflow and run it again with new values, step by step and checked.
 
----
+## Requirements
 
-## What it is
+- Windows 10 or 11 (macOS and Linux are not supported yet)
+- Google Chrome
+- Node.js 20 or newer (<https://nodejs.org>)
+- An MCP client: Claude Code, Codex CLI, Cursor or another
 
-| Path | Behaviour | Cost |
-|---|---|---|
-| **Deterministic fast path** (default) | Clear actions — navigate, click a uniquely-named control, fill a labelled field — with no model call | free |
-| **Saved workflows** (0.3.0) | Record a task once, replay it with new values; every step re-checked, confined to its site, stops at the first unverified step | free (Pro: history, bulk runs, reports) |
-| **AI planner** (optional, not built — Phase 4) | Only for genuine ambiguity, unfamiliar flows, or safe recovery. It proposes; local policy authorises | metered |
-
-Every action is resolved to **exactly one** element by role and accessible name. If two elements
-match, nothing happens and the agent gets both candidates. After acting, BrowserZap reports what
-actually changed — never "success" on a click alone. Submits, payments, deletions and posts wait for
-you to press **Approve once** in the side panel; passwords and other sensitive fields are never
-typed by the agent; CAPTCHA and MFA pages stop the agent until you hand control back.
-
-When a step is yours, the page says so. The tab comes to the front, the field you need is focused and
-ringed, and a **Your turn** prompt with a **Done** button appears — with the same words in the side
-panel and in a Chrome notification. That happens when the agent tries to fill a password, a one-time
-code or a card number (the prompt names the kind of field, never anything you type), and whenever the
-agent asks for help with `task_pause`. Press **Done** — or **Hand back to AI** in the side panel — and
-the agent carries on from what it can actually see. If you submit a login form, the prompt is drawn
-again on the new page until you are done.
-
-While an agent is working you can watch it, and stop it, in the tab itself. A small cursor stays parked
-where the agent is acting — on a control, or as a blinking text caret at the end of the field it is
-typing into — so you can always see where it is. It glides to a control before using it and labels the
-step with the control's name ("click · Save", "type · Full name"); a field being filled is briefly
-outlined. A thin border and a pill — *BrowserZap · agent working* — show that a session is acting, and
-its **Stop** button hands the tab back to you at once, exactly like the side panel's control switch.
-The label never shows what was typed, a sensitive field is named only by its verb, and the whole layer
-is drawn in a closed shadow root: it never appears in a snapshot or a screenshot, never counts as a page
-change, and no agent action can reach it.
-
-The extension drives your real tab through Chrome's debugger API. Chrome shows its standard
-"started debugging this browser" infobar the whole time control is active — that visibility is the
-point, not a side effect.
-
-## Who is responsible
-
-BrowserZap does what the AI agent you chose asks, on your logged-in browser, and asks **you** before anything that
-submits, sends, pays or deletes. The agent and its provider decide what to do; you decide whether consequential steps
-happen; BrowserZap does exactly the approved step or stops and says why. Details:
-[`docs/RESPONSIBILITY.md`](docs/RESPONSIBILITY.md).
-
-## What it will never do
-
-- No CAPTCHA/MFA bypass, no stealth, no bot-detection evasion
-- No arbitrary code execution tool (`execute_js` is removed from the upstream surface)
-- No network-reachable or unauthenticated control endpoint — the bridge is loopback-only, authenticated, and verified unreachable from the LAN
-- No logging of cookies, credentials, form values, auth headers or full page snapshots
-- No promise of universal site support — canvas, shadow DOM and role-less widgets are documented limitations with human handoff
-
----
-
-## Quick start (Windows)
-
-**Prerequisites:** Windows 10/11 · Node.js ≥ 20 (tested on 24.14.1) · Chrome (tested on 155) ·
-an MCP client (Claude Code, Codex CLI, Cursor, …)
+## Install
 
 ```cmd
-:: 1. Install
-npm ci
-
-:: 2. Verify your environment — this is the command to trust
-npm run verify          :: lint + typecheck + tests
-npm run build           :: produces extension/
-
-:: 3. One-time setup: register the native messaging host
-npx browserzap setup
+npm install -g browserzap
+browserzap setup
 ```
 
-From a checkout without a global install, the same command is
-`node bridge-server/index.js setup`. Setup writes the host manifest under your own profile and
-registers it for the current Chrome user (**no administrator rights**). It also detects Claude
-Code, Codex CLI and Cursor and offers the BrowserZap MCP entry — it shows the exact change and
-only writes after a `y`, or with `--yes`.
+`browserzap setup` does three things:
 
-**4. Load the extension** — Chrome does not allow this to be scripted:
-1. Open `chrome://extensions`
-2. Enable **Developer mode**
-3. Click **Load unpacked** and select this repository's `extension` folder
-   (after each `npm run build`, press the reload ↻ icon on the BrowserZap card)
-4. Click the BrowserZap toolbar icon to open the side panel
+1. Registers a small helper with Chrome for your Windows user only (no administrator rights), so the extension
+   connects by itself. There is no token to copy.
+2. Copies the BrowserZap extension to `%USERPROFILE%\BrowserZap\extension` and prints that path.
+3. Finds Claude Code, Codex CLI and Cursor, shows the exact entry it would add for BrowserZap, and adds it only after
+   you answer `y`.
 
-Chrome starts the helper, the helper starts the bridge, and the side panel connects by itself.
-There is no token to print or paste.
+Then load the extension (Chrome does not allow this step to be automated):
 
-**5. Connect your agent.** `npm run config` prints the exact snippet for your paths — it never
-edits client configuration itself. For Claude Code it is one command:
+1. Open `chrome://extensions` and turn on **Developer mode**.
+2. Click **Load unpacked** and choose the folder `setup` printed.
+3. Click the BrowserZap icon to open the side panel. It turns green when it is connected.
+
+A Chrome Web Store listing is on its way; until then the extension is loaded from the package as above.
+
+Check everything with:
 
 ```cmd
-claude mcp add browserzap --scope user -- node "<repo>\bridge-server\index.js"
+browserzap doctor
 ```
 
-The MCP server starts the bridge if it is not running and authenticates with the on-disk secret, so
-the client config never contains a token. Optional: set `BROWSERZAP_ALLOWED_ORIGINS` in the server's
-`env` to restrict the agent to listed sites.
+## Use it
 
-**Chrome closed? Your first browser call opens it.** BrowserZap starts your own Chrome — default profile,
-no automation flags, no temporary profile — waits up to 20 s for the extension, then runs the call. Local
-tools (`workflow_list`, …) never open Chrome, and `browser_status` shows `evidence.autoLaunch`. Opt out with
-`BROWSERZAP_AUTO_LAUNCH=0`; details in [`docs/AUTO_LAUNCH.md`](docs/AUTO_LAUNCH.md).
+Restart your MCP client and ask for something in the browser, for example: *"Open example.com and tell me what the
+main heading says."* If Chrome is closed, the first browser request opens it.
 
-**6. Check everything:**
+While the agent works, a small cursor shows where it is acting, and a pill at the top of the page says the agent is
+working. Press **Stop** on the pill, or switch control in the side panel, to take over.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `browserzap setup` | One-time setup (above). Safe to run again |
+| `browserzap doctor` | Checks the helper registration, the extension id and the connection |
+| `browserzap run <workflow> --params rows.csv` | Runs a saved workflow without an agent (one row on the free plan) |
+| `browserzap uninstall` | Removes the helper registration and the extension copy; keeps your data |
+| `browserzap uninstall --purge` | Also removes your BrowserZap data folder (cannot be undone) |
+
+## Update
 
 ```cmd
-npx browserzap doctor   :: host, registry, extension id, bridge
-npm run health
+npm install -g browserzap@latest
+browserzap setup
 ```
 
-Expected output:
-
-```
-  PASS  Node.js >= 20                          found v24.14.1
-  PASS  Pairing secret exists                  C:\Users\...\BrowserZap\bridge-secret (contents never printed)
-  PASS  Extension built                        BrowserZap v0.2.0
-  PASS  Bridge listening on loopback           127.0.0.1:9334 accepts connections
-  PASS  Authenticated handshake accepted       authenticated session accepted
-  PASS  Browser extension attached             BrowserZap extension v0.2.0 answered through the bridge
-  PASS  Bridge NOT reachable from the network  refused on 10.0.0.5 — loopback-only confirmed
-```
-
-Then follow the 10-minute manual check in [`docs/TESTING.md`](docs/TESTING.md).
-
-**If the side panel still asks for a token** (an unsupported Chromium, a machine where the host
-cannot be registered, or a store build with a different id), the fallback is unchanged:
-
-```cmd
-node bridge-server/index.js --print-token
-```
-
-Paste the printed token under **Settings → Pairing token**. The token is never logged; the bridge
-is still loopback-only and every connection is authenticated. Full diagnosis:
-[`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md).
-
-### Fixture site (for testing without touching real websites)
-
-```cmd
-cd fixtures && node server.mjs
-```
-
-Serves 17 purpose-built pages on two origins (`127.0.0.1:8788` and `:8789`) covering ambiguity,
-stale references, cross-origin redirects, submit timeouts, sensitive fields, a verification gate,
-prompt injection, and deliberately unsupported controls.
-
-### Upgrading and uninstalling
-
-```cmd
-:: upgrade from a checkout
-git pull && npm ci && npm run build
-node bridge-server/index.js --extension   :: refresh the copy Chrome loads ("Updating extension: 0.3.0 → 0.3.1")
-npm run bridge:restart                    :: replace a bridge still running the code from before the update
-:: then reload the BrowserZap card in chrome://extensions
-```
-
-An upgrade replaces code only. The config folder — pairing token, `workflows/`, `runs/`, `screenshots/`, `logs/`,
-licence — is untouched, so nothing needs re-pairing. An install from before the rename keeps working too: the old
-`Browsio` config folder is renamed to `BrowserZap` once, on first use.
-
-```cmd
-npx browserzap uninstall          :: remove the host registration + installed extension copy, keep your data
-npx browserzap uninstall --purge  :: also remove the config folder (cannot be undone)
-```
-
-Both are non-interactive, print every path they removed, and refuse anything that is not one of BrowserZap's own
-folders. The `--uninstall` flags on `bridge-server/index.js` are the same command. Chrome keeps a loaded
-extension until you remove it in `chrome://extensions`. Full procedure, including how to roll back to a
-previous release: [`docs/RELEASE.md`](docs/RELEASE.md).
-
----
-
-## Tools the agent gets
-
-`browser_status` · `page_inspect` · `browser_navigate` · `element_click` · `field_fill` ·
-`select_option` · `wait_for_state` · `screenshot_capture` · `browser_press_key` · `browser_scroll` ·
-`task_pause` / `task_resume` · `browser_new_tab` / `browser_list_tabs` / `browser_switch_tab` ·
-`browser_set_session_name`. Every result uses one envelope (`ok`, `state`, `summary`, `evidence`,
-`nextAction`, `error.code`). Full reference: [`docs/TOOL_CONTRACT.md`](docs/TOOL_CONTRACT.md).
-
-**Without an agent (Phase 9):** the side panel lists your workflows, runs them with new values (approving
-consequential steps in place), and can **record a task while you do it once**. See
-[`docs/WORKFLOWS.md`](docs/WORKFLOWS.md) §1a. Every call and step is in a value-free **session log**: `npm run logs`.
-
-**Workflows:** `workflow_record` · `workflow_save` · `workflow_list` · `workflow_get` · `workflow_run` ·
-`workflow_delete`, plus the Pro tools `workflow_history` and `workflow_reports`. Guide:
-[`docs/WORKFLOWS.md`](docs/WORKFLOWS.md).
-
----
+Then press the reload icon on the BrowserZap card in `chrome://extensions`. Your workflows, run reports and settings
+are kept.
 
 ## Free and Pro
 
-| Free plan | Pro (licence + `@browserzap/pro`) |
-|---|---|
-| Every browser tool and every safety control | Everything in Free |
-| Record, save, run and delete up to 10 workflows | Unlimited workflows, version history and restore, bulk runs over up to 50 parameter sets, local run reports |
+The free plan includes every browser tool and every safety control, plus up to 10 saved workflows. BrowserZap Pro
+(running a workflow over many rows, workflow history, run reports) is coming soon. Safety controls are never paid
+features.
 
-Safety is never paywalled, and a lapsed licence deletes nothing. Licences are signed tokens checked offline:
-`node bridge-server/index.js --license <token>` · `--license-status` · `--license-remove`. Details, issuing,
-keys and payments: [`docs/PRO.md`](docs/PRO.md). Decision record: [ADR-006](docs/ADR/ADR-006-free-pro-boundary.md).
+## Privacy
 
----
-
-## Scripts
-
-| Script | Purpose |
-|---|---|
-| `npm run build` | webpack → sync `extension/` in place (Chrome never sees it missing) |
-| `npm run verify` | lint + typecheck + tests (run this before every commit) |
-| `npm run release:check` | version + protocol agreement, verify, build, package check — the release gate (`docs/RELEASE.md`) |
-| `npm test` | 230 tests: bridge auth/bounds, secret, MCP stdio, tool contract, limits, action client, Chrome auto-launch (discovery, decisions, MCP-level), licences, workflows (retries, run history, pacing, step-group recovery, optional steps, failure screenshots), background runs and CSV parameter sets, the free/Pro gate, session log, screenshots, stale-bridge replacement, native messaging framing and setup, install/upgrade/uninstall, release-package contents, the clickable-region and site-error rules and the injected/streaming request filter |
-| `npm run test:e2e` | 108 tests in real Chromium: 43 plan scenarios, 13 stress, 5 workflow, 9 duplicate-content, 6 slow-site, 9 slow-server, 9 side-panel, 7 clickable-target, 4 reliability (site error, settle, pacing, step-group recovery), 2 unattended (background batch, re-run failed), 1 real-Chrome-checker (needs `npm run build`) |
-| `npm run compare:duplicates` | look-alike targeting vs Playwright MCP + Chrome DevTools MCP; writes `artifacts/duplicates-<label>.json` |
-| `npm run test:clients` | Claude Code / Codex CLI drive BrowserZap over MCP (spends a few model calls) |
-| `npm run demo` | headed walkthrough; writes screenshots + `demo.json` to `artifacts/demo/` |
-| `npm run benchmark` | head-to-head speed/safety comparison; writes `artifacts/benchmark.json` |
-| `node scripts/demo-report.mjs` | builds the self-contained visual report + GIF in `artifacts/` |
-| `npm run config` | print MCP client config snippets for this checkout (writes nothing) |
-| `npm run lint` | syntax check + 8 enforced security invariants |
-| `npm run typecheck` | `tsc --noEmit` |
-| `npm run build:css` / `dev:css` | compile the side panel's Tailwind (v4) to `dist/chrome/sidepanel.css` (part of `npm run build`) |
-| `npm run build:reports` | compile Tailwind for `docs/reports/src/*.html` and write self-contained reports to `docs/reports/` |
-| `npm run logs` | the session log: what each session did, call by call (`-- 200`, `-- --json`, `-- --session <id>`) |
-| `npm run check:chrome` | guided 9-point check in **your own Chrome** (reload the extension first) |
-| `npm run bench:fingerprints` | which automation signals a page sees per tool (`BENCH_HEADED=1` for visible windows) |
-| `npm run health` | 8-point check incl. "extension attached", a loopback-exposure guard and the plan/licence |
-| `npm run audit` | `npm audit --audit-level=high` |
-| `npm run license:scan` | fails on copyleft / restricted / unlicensed dependencies |
-| `npm run bridge` | start the standalone bridge |
-| `npx browserzap setup` | one-time setup: native messaging host + registry key, and optionally the MCP entry in Claude Code / Codex CLI / Cursor (`--yes`, `--no-clients`, `--no-registry`) |
-| `npx browserzap doctor` | check host manifest, allowed origin, launcher, HKCU value, extension id and bridge reachability |
-| `npx browserzap uninstall [--purge]` | remove the host registration, the installed extension copy, and (with `--purge`) the config folder |
-| `npm run bridge -- --print-token` | fallback only: print the pairing token when native messaging is unavailable |
-| `npm run bridge:restart` | replace a bridge left running from before an update (fixes "version mismatch") |
-| `node bridge-server/index.js --extension` | copy the built extension under your profile and print the path for *Load unpacked* |
-| `node bridge-server/index.js --uninstall` | remove that copy (`--purge` also removes the config folder) |
-| `node bridge-server/index.js --license-status` | plan, licence status and expiry (`--license <token>` activates, `--license-remove` removes) |
-| `node pro/scripts/issue-license.mjs --id <id> --days 31` | seller side: issue a Pro licence (needs the private signing key; see docs/PRO.md §4) |
-
-## Security invariants enforced by `npm run lint`
-
-| Rule | Enforces |
-|---|---|
-| INV-1 | `execute_js` does not exist anywhere outside a comment |
-| INV-2 | the bridge never binds a wildcard address |
-| INV-3 | extension pages load no remote fonts, icons or styles |
-| INV-4 | the extension reaches the bridge over `127.0.0.1`, not `localhost` |
-| INV-5 | the pairing secret cannot reach a log statement |
-| INV-6 | the manifest permission set cannot drift silently |
-| INV-7 | the extension makes no network request of its own and contains no licence logic |
-| INV-8 | the `pro/` package is never included in the core package |
-
----
-
-## Repository layout
-
-```
-BrowserZap/
-├── bridge-server/     bridge, MCP server, native messaging host, setup/doctor, tool schemas, workflows, entitlements (only runtime dep: ws)
-├── src/               Chrome MV3 extension (TypeScript)
-│   ├── engine/        page engine: snapshot, matching, refs, risk, and the person-facing overlays (cursor, indicator, hand-off) — isolated world
-│   ├── actions/       action layer: policy, verification, evidence
-│   ├── bridge/        authenticated loopback WebSocket + native messaging bootstrap
-│   └── background/    sessions, approvals, pause/resume and hand-off, tab locks
-├── pro/               @browserzap/pro (proprietary): workflow history, bulk runs, reports, licence issuer
-├── scripts/           cross-platform build, health, lint, licence scan
-├── tests/             unit/integration tests; tests/e2e real-browser suite
-├── fixtures/          local fixture site for testing
-├── docs/              audits, architecture, ADRs, threat model, phase reports
-└── .upstream/         pinned upstream clone for audit + rebase reference (gitignored)
-```
-
-## Documents
-
-| Document | Purpose |
-|---|---|
-| [`docs/IMPLEMENTATION_PLAN.html`](docs/IMPLEMENTATION_PLAN.html) | Source-of-truth implementation plan |
-| [`docs/REPOSITORY_AUDIT.md`](docs/REPOSITORY_AUDIT.md) | What upstream actually is — 9 findings, verified from files |
-| [`docs/PHASE_0_REPORT.md`](docs/PHASE_0_REPORT.md) | Audit phase, raw command output |
-| [`docs/PHASE_1_REPORT.md`](docs/PHASE_1_REPORT.md) | Fork hardening, reproducible build |
-| [`docs/STATUS.md`](docs/STATUS.md) | **Current status**: what is done, what is pending, decisions needed (living document) |
-| [`docs/PHASE_2_7_REPORT.md`](docs/PHASE_2_7_REPORT.md) | Phases 2–7: contract, engine, policy, browser verification (historical) |
-| [`docs/WORKFLOWS.md`](docs/WORKFLOWS.md) | Record and replay workflows: tools, safety rules, file format |
-| [`docs/PRO.md`](docs/PRO.md) | Free vs Pro, licences, issuing, signing keys, payments, packaging |
-| [`docs/TARGETING_COMPARISON.md`](docs/TARGETING_COMPARISON.md) | Duplicate-heavy pages: BrowserZap vs Playwright MCP vs Chrome DevTools MCP, method and results |
-| [`docs/MCP_COMPATIBILITY.md`](docs/MCP_COMPATIBILITY.md) | Using BrowserZap from any MCP client: versions, annotations, config for 9 clients |
-| [`docs/AUTO_LAUNCH.md`](docs/AUTO_LAUNCH.md) | Your first browser call opens Chrome: behaviour, waits, errors, profile choice, opt-out |
-| [`docs/RESPONSIBILITY.md`](docs/RESPONSIBILITY.md) | Who is responsible for what; how destructive actions are handled |
-| [`docs/design/RECORD_ONCE_REPLAY_MANY.md`](docs/design/RECORD_ONCE_REPLAY_MANY.md) | Future: record a task once, replay it across many sites with no model calls |
-| [`docs/DEVELOPMENT_WORKFLOW.md`](docs/DEVELOPMENT_WORKFLOW.md) | Branch per feature/phase, PR, verification, merge |
-| [`docs/RELEASE.md`](docs/RELEASE.md) | Release gate (`npm run release:check`), version/protocol bump, upgrade, uninstall and rollback |
-| [`docs/REAL_CHROME_TESTING.md`](docs/REAL_CHROME_TESTING.md) | **Try it in your own Chrome**: build, load, pair, automatic check, side panel and agent walkthroughs |
-| [`docs/SESSION_LOG.md`](docs/SESSION_LOG.md) | What the session log records, where, how long; how to read it |
-| [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) | Reproducible benchmarks (speed, duplicates, automation fingerprints) and how to publish them |
-| [`docs/NAMING.md`](docs/NAMING.md) | Why the product is called BrowserZap (formerly Browsio), the checks behind it, launch to-dos |
-| [`docs/TOOL_CONTRACT.md`](docs/TOOL_CONTRACT.md) | Tools, envelope, error taxonomy, targets, policy |
-| [`docs/TESTING.md`](docs/TESTING.md) | How to test — automated layers and a manual checklist |
-| [`artifacts/browserzap-demo-report.html`](artifacts/browserzap-demo-report.html) | **Visual report**: headed walkthrough screenshots/GIF, benchmark charts, safety comparison |
-| [`artifacts/README.md`](artifacts/README.md) | Index of the machine-readable test artifacts — start here if you are an agent |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Topology, trust boundaries, target resolution, error taxonomy |
-| [`docs/SECURITY.md`](docs/SECURITY.md) | Threat model |
-| [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) | Symptom → cause → fix |
-| [`docs/SUPPORT_MATRIX.md`](docs/SUPPORT_MATRIX.md) | What is tested, expected, and unsupported |
-| [`docs/BASELINE_BENCHMARK.md`](docs/BASELINE_BENCHMARK.md) | Benchmark protocol (upstream baseline not yet run — see report §8) |
-| [`docs/ADR/`](docs/ADR/) | Fork strategy, transports, target matching, AI provider, workflow persistence, free/Pro boundary, waiting, automatic pairing, native messaging host |
-| [`PRIVACY.md`](PRIVACY.md) | Privacy policy |
-| [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | Upstream MIT notice + dependency attribution |
-
-## Licence
-
-BrowserZap is **proprietary** (see [`LICENSE`](LICENSE)): free to use on the Free plan, BrowserZap Pro with a
-licence. It is not open source. It is derived from Open Browser Control (MIT), whose notice is kept in
-[`LICENSE-UPSTREAM`](LICENSE-UPSTREAM) and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) as the MIT licence
-requires. Decision: [ADR-006](docs/ADR/ADR-006-free-pro-boundary.md) (revision 2026-10-23).
-
-## Relationship to upstream
-
-BrowserZap is a derivative of [Open Browser Control](https://github.com/smankoo/open-browser-control) by
-Sumeet Singh Mankoo, pinned at commit `4e6c262` (tag `v0.2.0`), MIT licensed. The upstream copyright
-notice is preserved in [`LICENSE-UPSTREAM`](LICENSE-UPSTREAM) and
-[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md), and must ship with every distribution.
-
-BrowserZap is an independent project and is not an official upstream release.
+BrowserZap runs on your machine. It has no cloud service, no account, no telemetry and no analytics. The bridge
+listens only on `127.0.0.1` and accepts only authenticated connections. Form values, passwords and cookies are never
+logged. What the agent reads on a page goes to the AI client you connected, under that client's terms. Full policy:
+<https://browserzap.com/privacy>.
 
 ## Known limitations
 
-See [`docs/SUPPORT_MATRIX.md`](docs/SUPPORT_MATRIX.md) for the full list. The short version:
-Windows only so far; Chrome only (Firefox support was removed); `chrome://` pages unsupported; canvas,
-role-less custom widgets and cross-origin iframes need human handoff (open shadow roots work); one
-browser install per bridge; one session per tab; risk classification is heuristic; verified in
-Playwright's Chromium, **not yet in a branded Chrome profile**. Background-tab clicks are dispatched
-inside the page at the resolved element (`clickVia: "dom"`) because Chrome does not deliver trusted
-CDP input to a hidden tab; visible tabs use trusted input.
+- Windows only so far; Chrome only.
+- `chrome://` pages and the Chrome Web Store cannot be automated.
+- Canvas apps, some custom widgets and cross-origin frames may need you to do the step.
+- In a background tab, clicks are made inside the page; a site that requires a real user click needs the tab in front.
+- Risk detection is heuristic. Approvals are there for that reason.
+
+## Licence
+
+BrowserZap is proprietary software, free to use on the free plan. See `LICENSE`. It includes code from
+Open Browser Control (MIT); see `LICENSE-UPSTREAM` and `THIRD_PARTY_NOTICES.md`.

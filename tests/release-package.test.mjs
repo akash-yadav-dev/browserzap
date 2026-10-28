@@ -23,6 +23,7 @@ const pkg = JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf8'))
 const REQUIRED = [
   'package.json',
   'README.md',
+  'CHANGELOG.md',
   'LICENSE',
   'LICENSE-UPSTREAM',
   'THIRD_PARTY_NOTICES.md',
@@ -48,6 +49,7 @@ const FORBIDDEN_FILES = [
   /(^|\/)secrets?\.(json|txt|ya?ml|env)$/i,
   /(^|\/)credentials?\.(json|txt|ya?ml)$/i,
   /(^|\/)package-lock\.json$/i,
+  /\.map$/i,
 ];
 
 function writeFile(file, content) {
@@ -64,7 +66,7 @@ function makeReleaseRoot() {
 
   fs.copyFileSync(path.join(repo, 'package.json'), path.join(root, 'package.json'));
   fs.cpSync(path.join(repo, 'bridge-server'), path.join(root, 'bridge-server'), { recursive: true });
-  for (const file of ['README.md', 'LICENSE', 'LICENSE-UPSTREAM', 'THIRD_PARTY_NOTICES.md']) {
+  for (const file of ['README.md', 'CHANGELOG.md', 'LICENSE', 'LICENSE-UPSTREAM', 'THIRD_PARTY_NOTICES.md']) {
     const from = path.join(repo, file);
     if (fs.existsSync(from)) fs.copyFileSync(from, path.join(root, file));
   }
@@ -119,6 +121,8 @@ function makeReleaseRoot() {
     'bridge-2026-10-01.log': 'log\n',
     'node_modules/ws/index.js': '// dependency, installed by npm\n',
     'package-lock.json': '{"lockfileVersion":3}',
+    // A source map left by a development build: the readable source must not ship.
+    'extension/background.js.map': '{"version":3}',
   };
   for (const [rel, content] of Object.entries(decoys)) writeFile(path.join(root, rel), content);
 
@@ -196,7 +200,7 @@ test('the packed extension is the extension, not a stray folder', () => {
 });
 
 test('the repository itself has every file the package promises', () => {
-  for (const file of ['README.md', 'LICENSE', 'LICENSE-UPSTREAM', 'THIRD_PARTY_NOTICES.md', 'bridge-server/index.js']) {
+  for (const file of ['README.md', 'CHANGELOG.md', 'LICENSE', 'LICENSE-UPSTREAM', 'THIRD_PARTY_NOTICES.md', 'bridge-server/index.js']) {
     assert.ok(fs.existsSync(path.join(repo, file)), `${file} is listed in "files" and must exist in the repository`);
   }
   assert.equal(pkg.files.includes('pro/'), false, 'the pro/ package is never part of the core package');

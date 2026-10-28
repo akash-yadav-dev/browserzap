@@ -271,6 +271,14 @@ Note anything it gets wrong in `docs/SUPPORT_MATRIX.md`.
   PASS, **213/213** tests (adds `site-error-rules.test.mjs` 6 and 7 runner/validation cases in
   `workflows.test.mjs`); `npm run build` PASS; `npm run test:e2e` **105/105** in one clean run (adds
   `reliability.e2e.mjs` 4); `npm run demo` **14/14** headed.
+- **2026-10-28 — 0.4.0 release branch:** `npm run release:check` PASS (0.4.0, protocol 4); `npm test` **233/233**;
+  `npm run test:e2e` **108/108**. The packed tarball (42 files, 214 kB, no source maps, no `pro/`) installed with
+  `npm install -g` into a sandbox prefix and profile: `--help`, `setup --no-registry --no-clients` (helper launcher
+  points into the installed package; extension copied to `<profile>\BrowserZap\extension`), the MCP server answered
+  `initialize` (0.4.0) and `tools/list` (27 tools), and `uninstall` removed both. In the owner's Chrome on the free
+  plan: `browser_status`, `browser_navigate`, `page_inspect`, `element_click` (navigated), `wait_for_state`,
+  `screenshot_capture` and a missing-field `TARGET_NOT_FOUND` all behaved as documented, and a bulk run answered
+  `FEATURE_REQUIRES_PRO` with "Pro is coming soon".
 - **2026-10-27 — unattended runs (0.4.0 P0-4/P0-5):** `npm run verify` lint PASS, typecheck PASS, **230/230** tests
   (adds `background-runs.test.mjs` 6, `param-sets.test.mjs` 6, 5 runner cases in `workflows.test.mjs`);
   `npm run build` PASS; `npm run test:e2e` **108/108** (adds `unattended.e2e.mjs` 2 and the side-panel

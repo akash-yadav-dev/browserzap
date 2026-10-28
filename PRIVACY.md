@@ -1,6 +1,6 @@
 # Privacy Policy — BrowserZap
 
-**Status:** 0.3.0, pre-release (no public release or Web Store listing yet) · last reviewed 2026-10-23.
+**Status:** 0.4.0, first public release on npm (no Chrome Web Store listing yet) · last reviewed 2026-10-28.
 The public version of this policy is <https://browserzap.com/privacy>. The paths it describes are exercised by the
 automated suites (111 unit/integration tests and 80 real-Chromium end-to-end tests, including checks that typed
 values never reach logs, results or reports). Branded Chrome with a real profile has not yet been run by the automated suite; see
@@ -233,3 +233,4 @@ hosted Pro feature (docs/ADR/ADR-006-free-pro-boundary.md → *Later*).
 | Date | Change |
 |---|---|
 | 2026-10-22 | 0.3.0: workflows, run reports and the offline licence file (§1, §3a, §9); status updated; contact set |
+| 2026-10-28 | 0.4.0: no new data or destination. A workflow step that fails keeps a screenshot in the existing screenshots folder; a finished batch shows a desktop notification with counts only; run reports keep `{{placeholders}}`, never parameter values |

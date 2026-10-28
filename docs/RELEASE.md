@@ -3,9 +3,10 @@
 **Status:** applies from 0.3.0. Plan M19: known limitations and the release/rollback procedure.
 **Gate:** a release is ready when `npm run release:check` passes on the exact commit that will be tagged.
 
-BrowserZap is released as a **local npm-style package** (`browserzap-<version>.tgz`) plus a git tag. There is no
-registry publication yet (the package is `private`), and the extension is loaded unpacked from `extension/` or from
-the copy `--extension` plants.
+BrowserZap is released as the public npm package **`browserzap`** (from 0.4.0) plus a git tag. Users install it with
+`npm install -g browserzap` and run `browserzap setup`, which copies the bundled extension to
+`%USERPROFILE%\BrowserZap\extension` for *Load unpacked* until the Chrome Web Store listing exists. The package
+ships the minified extension without source maps. Publishing needs the owner's npm two-factor approval (§3a).
 
 | You want to… | Read |
 |---|---|
@@ -109,6 +110,21 @@ git push origin v0.3.0
 Tag the commit that passed `release:check`. Tags carry no attribution line — the tag message is the product and version.
 
 ---
+
+## 3a. Publish to npm
+
+From the tagged commit, in the owner's own terminal (npm asks for the two-factor code there; Claude Code's shell
+cannot answer it):
+
+```cmd
+cd /d D:\projects\Browsio
+npm run release:check
+npm publish --dry-run          :: read the file list: no .map, no pro/, no docs/
+npm publish
+```
+
+Check it: `npm view browserzap version`, then in an empty folder `npm install -g browserzap` and `browserzap --help`.
+The notes for each version are in `CHANGELOG.md`; paste them into the GitHub release.
 
 ## 4. Release notes: state the limitations
 
