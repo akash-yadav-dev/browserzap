@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Repository page — BrowserZap fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+<style>
+  .tabs a { margin-right: 1rem; }
+  .Counter { display: inline-block; min-width: 1.2rem; padding: 0 .3rem; margin-left: .3rem; border-radius: 1rem; background: #dfe1e6; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .bar { display: flex; height: 8px; width: 240px; margin: .5rem 0; }
+  .bar span { display: block; height: 8px; }
+</style>
+</head>
+<body>
+
+<p class="purpose">Repository page fixture (real-site polish, 0.4.0). Modelled on a code-hosting site: navigation
+tabs whose counter badge is an inline-block element, so an accessible name must keep "Issues" and "94" apart, and a
+language bar drawn as determinate progress bars, which is a chart, not a loading indicator.</p>
+
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+
+<h1>example / servers</h1>
+
+<nav class="tabs" aria-label="Repository">
+  <a href="#code" id="tab-code">Code</a>
+  <a href="#issues" id="tab-issues"><span>Issues</span><span class="Counter">94</span><span class="sr-only">(94)</span></a>
+  <a href="#pulls" id="tab-pulls"><span>Pull requests</span><span class="Counter">22</span></a>
+</nav>
+
+<h2>Languages</h2>
+<div class="bar">
+  <span role="progressbar" aria-valuenow="44.3" aria-valuemin="0" aria-valuemax="100" aria-label="TypeScript 44.3" style="width:44.3%;background:#3178c6"></span>
+  <span role="progressbar" aria-valuenow="55.7" aria-valuemin="0" aria-valuemax="100" aria-label="Python 55.7" style="width:55.7%;background:#3572a5"></span>
+</div>
+<p>TypeScript 44.3% · Python 55.7%</p>
+
+<p id="where" role="status">Viewing: code</p>
+
+<script>
+  'use strict';
+  window.addEventListener('hashchange', function () {
+    document.getElementById('where').textContent = 'Viewing: ' + location.hash.slice(1);
+  });
+</script>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — BrowserZap browser-automation fixture site.</p>
+</footer>
+</body>
+</html>

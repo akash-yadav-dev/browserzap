@@ -59,6 +59,24 @@ main heading says."* If Chrome is closed, the first browser request opens it.
 While the agent works, a small cursor shows where it is acting, and a pill at the top of the page says the agent is
 working. Press **Stop** on the pill, or switch control in the side panel, to take over.
 
+Things to try:
+
+- *"Search Wikipedia for 'Model Context Protocol' and summarise the first paragraph."*
+- *"In my GitHub notifications, list the unread ones from this week."* (uses your existing login)
+- *"Fill in the contact form on this page with my details, but let me approve before sending."*
+- *"Record a workflow called `export-report` while I show you how to download last month's report."*
+
+## Troubleshooting
+
+| You see | Do this |
+|---|---|
+| The side panel stays grey or says *Not paired yet* | Run `browserzap setup`, then press the reload icon on the BrowserZap card in `chrome://extensions`. `browserzap doctor` says which part is missing |
+| Chrome says *Disable developer mode extensions* on start-up | Expected while the extension is loaded unpacked. Choose **Keep**; the Chrome Web Store version will not show it |
+| A bar says *"BrowserZap" started debugging this browser* | Expected: Chrome shows it whenever an agent can act. Press **Stop** in the page to end control |
+| Your agent does not list BrowserZap's tools | Restart the agent app after `browserzap setup`. To add it by hand, `browserzap --help` prints the exact MCP configuration |
+| A step stops with *"needs you"* | The page asked for a password, a code or an approval. Do it in the page, press **Done**, and the agent continues |
+| Anything else | Run `browserzap doctor` and email <hello@browserzap.com> with its output (it contains no passwords or page content) |
+
 ## Commands
 
 | Command | What it does |

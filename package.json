@@ -4,17 +4,26 @@
   "description": "Let your AI agent (Claude Code, Codex, Cursor or any MCP client) work in your own Chrome, with your logins, your approval and a Stop button.",
   "homepage": "https://browserzap.com",
   "bugs": {
+    "url": "https://browserzap.com/docs",
     "email": "hello@browserzap.com"
   },
   "license": "SEE LICENSE IN LICENSE",
   "keywords": [
     "mcp",
-    "browser",
+    "mcp-server",
+    "model-context-protocol",
+    "browser-automation",
     "chrome",
-    "ai",
-    "agent",
-    "automation",
     "chrome-extension",
+    "ai-agent",
+    "claude",
+    "claude-code",
+    "codex",
+    "cursor",
+    "web-automation",
+    "automation",
+    "browser",
+    "agent",
     "browserzap"
   ],
   "bin": {
@@ -87,5 +96,8 @@
   "author": "Akash Yadav",
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "os": [
+    "win32"
+  ]
 }

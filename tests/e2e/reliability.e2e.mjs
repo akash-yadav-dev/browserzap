@@ -201,3 +201,21 @@ e2e('a saved waitBefore is honoured, and a quiet page pays no settle at all', as
   assert.equal(click.evidence.waitedForSettleMs, undefined, 'a quiet page paid no settle');
   assert.equal(await page('plain-rows.html', `document.getElementById('selection-log').textContent`), 'Selected: AP-10172');
 });
+
+e2e('a counter badge stays a separate word, and a fixed-value bar is not a loading indicator', async () => {
+  await call('browser_navigate', { url: `${base}/repo-page.html` });
+  const inspected = await call('page_inspect', {});
+  const names = JSON.stringify(inspected.snapshot ?? inspected);
+  assert.match(names, /"Issues 94 \(94\)"/, 'the badge is its own word, as in Chrome\'s accessible name');
+  assert.equal(names.includes('"name":"Issues94'), false, 'no control is named with the words run together');
+
+  const clicked = await call('element_click', { target: { role: 'link', name: 'Issues 94 (94)' } });
+  assert.equal(clicked.ok, true, clicked.summary);
+  await until(async () => (await page('repo-page.html', 'document.getElementById("where").textContent')) === 'Viewing: issues', { what: 'the Issues tab' });
+
+  // Nothing is loading: a wait that cannot succeed must not blame the language bar.
+  const waited = await call('wait_for_state', { text: 'This text never appears', timeoutMs: 1500 });
+  assert.equal(waited.error.code, 'TIMEOUT');
+  assert.equal(waited.evidence.busyIndicator, undefined, `blamed: ${waited.evidence.busyIndicator}`);
+  assert.doesNotMatch(waited.summary, /TypeScript|still working/);
+});
