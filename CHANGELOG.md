@@ -16,6 +16,8 @@ The first version published on npm (`npm install -g browserzap`, then `browserza
   Replay waits for slow sites, recognises a site's own error page, can pause before a step, and retries a group of
   steps once the page has settled.
 - `browserzap run <workflow> --params row.csv` runs a saved workflow from a terminal without an agent.
+- Tested on real sites (Wikipedia, GitHub, DuckDuckGo, httpbin): names keep a counter badge as its own word
+  ("Issues 94"), and a chart drawn as progress bars is no longer mistaken for a page that is still loading.
 
 **Pro (coming soon)**: one workflow over many rows, unattended, with a report of what needs attention; background
 runs; re-run failed; workflow history and run reports. Safety controls are never part of Pro.
@@ -25,7 +27,7 @@ runs; re-run failed; workflow history and run reports. Safety controls are never
 - Windows 10/11 only; Google Chrome only. macOS and Linux are not supported yet.
 - The extension is loaded with *Load unpacked* from the folder `browserzap setup` prints, until the Chrome Web Store
   listing is approved.
-- Node.js 20 or newer is required.
+- Node.js 22 or newer is required (24 recommended).
 - `chrome://` pages and the Web Store cannot be automated. Canvas apps, some custom widgets and cross-origin frames may
   need you to do the step.
 - In a background tab, clicks are made inside the page; a site that requires a real user click needs the tab in front.

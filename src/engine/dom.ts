@@ -35,10 +35,20 @@ export function textOf(node: Node, skipControls = false): string {
       parts.push(` ${el.getAttribute('alt') ?? ''} `);
       return;
     }
+    // A child laid out as its own box (a counter badge, a block, a flex item)
+    // is a separate word, as in Chrome's accessible name: "Issues 94", not "Issues94".
+    const boxed = el !== node && separateBox(el);
+    if (boxed) parts.push(' ');
     for (const child of Array.from(el.childNodes)) walk(child);
+    if (boxed) parts.push(' ');
   };
   walk(node);
   return clean(parts.join(''));
+}
+
+function separateBox(el: Element): boolean {
+  const display = el.ownerDocument.defaultView?.getComputedStyle(el).display ?? 'inline';
+  return display !== 'inline' && display !== 'contents' && display !== 'none';
 }
 
 // ─── DOM traversal (open shadow roots included) ──────────────────────────────

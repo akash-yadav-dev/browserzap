@@ -59,9 +59,11 @@ completeness (§3).
 
 | Item | Status | Notes |
 |---|---|---|
-| Declared engine: `node >= 20` | **Tested** | The declared supported range. |
+| Declared engine: `node >= 22` | **Tested** | The declared supported range (raised from 20 in 0.4.0). |
 | Node.js **v24.14.1** | **Tested** | Installed on the reference machine; used for every run in the phase report. |
-| Node 20 | **Expected to work, untested** | Used by CI. |
+| Node 24 | **Tested** | CI (`.github/workflows/ci.yml`) runs `release:check` on it for every PR and push to `main`. |
+| Node 22 | **Tested once** | Passed the full CI check on 2026-10-28; not run continuously. |
+| Node 20 | **Not supported** | The test suites load TypeScript sources directly, which Node 20 cannot; the runtime itself was not checked. |
 | npm **11.11.0** | **Expected to work, untested** | Installed on the reference machine. |
 
 ---
@@ -160,7 +162,7 @@ DOM tools were removed.
 |---|---|
 | OS | Windows 11 (build 26200), x64 |
 | Browser | Chrome 155.0.8059.80, extension loaded unpacked |
-| Runtime | Node.js v24.14.1 (engine `node >= 20`), npm 11.11.0 |
+| Runtime | Node.js v24.14.1 (engine `node >= 22`), npm 11.11.0 |
 | Bridge listener | WebSocket on `127.0.0.1:9334`, pairing-token authenticated |
 
 > **Honesty note.** The suite and demo run in Playwright's Chromium 1243, not in the branded Chrome

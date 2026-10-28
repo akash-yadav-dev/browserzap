@@ -61,7 +61,7 @@ happen; BrowserZap does exactly the approved step or stops and says why. Details
 
 ## Quick start (Windows)
 
-**Prerequisites:** Windows 10/11 · Node.js ≥ 20 (tested on 24.14.1) · Chrome (tested on 155) ·
+**Prerequisites:** Windows 10/11 · Node.js ≥ 22 (tested on 24.14.1) · Chrome (tested on 155) ·
 an MCP client (Claude Code, Codex CLI, Cursor, …)
 
 ```cmd
@@ -118,7 +118,7 @@ npm run health
 Expected output:
 
 ```
-  PASS  Node.js >= 20                          found v24.14.1
+  PASS  Node.js >= 22                          found v24.14.1
   PASS  Pairing secret exists                  C:\Users\...\BrowserZap\bridge-secret (contents never printed)
   PASS  Extension built                        BrowserZap v0.2.0
   PASS  Bridge listening on loopback           127.0.0.1:9334 accepts connections
@@ -215,7 +215,7 @@ keys and payments: [`docs/PRO.md`](PRO.md). Decision record: [ADR-006](ADR/ADR-0
 | `npm run verify` | lint + typecheck + tests (run this before every commit) |
 | `npm run release:check` | version + protocol agreement, verify, build, package check — the release gate (`docs/RELEASE.md`) |
 | `npm test` | 230 tests: bridge auth/bounds, secret, MCP stdio, tool contract, limits, action client, Chrome auto-launch (discovery, decisions, MCP-level), licences, workflows (retries, run history, pacing, step-group recovery, optional steps, failure screenshots), background runs and CSV parameter sets, the free/Pro gate, session log, screenshots, stale-bridge replacement, native messaging framing and setup, install/upgrade/uninstall, release-package contents, the clickable-region and site-error rules and the injected/streaming request filter |
-| `npm run test:e2e` | 108 tests in real Chromium: 43 plan scenarios, 13 stress, 5 workflow, 9 duplicate-content, 6 slow-site, 9 slow-server, 9 side-panel, 7 clickable-target, 4 reliability (site error, settle, pacing, step-group recovery), 2 unattended (background batch, re-run failed), 1 real-Chrome-checker (needs `npm run build`) |
+| `npm run test:e2e` | 109 tests in real Chromium: 43 plan scenarios, 13 stress, 5 workflow, 9 duplicate-content, 6 slow-site, 9 slow-server, 9 side-panel, 7 clickable-target, 5 reliability (site error, settle, pacing, step-group recovery, real-site names and busy bars), 2 unattended (background batch, re-run failed), 1 real-Chrome-checker (needs `npm run build`) |
 | `npm run compare:duplicates` | look-alike targeting vs Playwright MCP + Chrome DevTools MCP; writes `artifacts/duplicates-<label>.json` |
 | `npm run test:clients` | Claude Code / Codex CLI drive BrowserZap over MCP (spends a few model calls) |
 | `npm run demo` | headed walkthrough; writes screenshots + `demo.json` to `artifacts/demo/` |

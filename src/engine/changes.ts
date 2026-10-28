@@ -202,6 +202,13 @@ export function busyState() {
     const role = el.getAttribute('role');
     const text = clean((el as HTMLElement).innerText ?? el.textContent);
     if ((role === 'status' || role === 'alert') && !BUSY_WORDS.test(text)) continue;
+    // A bar with a fixed value is a chart or a meter (a repository's language
+    // split, a password-strength bar), not work in progress, unless its label
+    // says so. An indeterminate bar (no value) always counts.
+    if (role === 'progressbar' || el.tagName === 'PROGRESS') {
+      const determinate = el.tagName === 'PROGRESS' ? el.hasAttribute('value') : el.hasAttribute('aria-valuenow');
+      if (determinate && !BUSY_WORDS.test(`${text} ${el.getAttribute('aria-label') ?? ''}`)) continue;
+    }
     indicator = clip(text || el.getAttribute('aria-label') || role || el.tagName.toLowerCase(), 60);
     break;
   }

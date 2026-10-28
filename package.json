@@ -1,20 +1,29 @@
 {
   "name": "browserzap",
   "version": "0.4.0",
-  "description": "Local-first bridge that lets an AI agent act on the browser tab you already have open.",
+  "description": "Let your AI agent (Claude Code, Codex, Cursor or any MCP client) work in your own Chrome, with your logins, your approval and a Stop button.",
   "homepage": "https://browserzap.com",
   "bugs": {
+    "url": "https://browserzap.com/docs",
     "email": "hello@browserzap.com"
   },
   "license": "SEE LICENSE IN LICENSE",
   "keywords": [
     "mcp",
-    "browser",
+    "mcp-server",
+    "model-context-protocol",
+    "browser-automation",
     "chrome",
-    "ai",
-    "agent",
-    "automation",
     "chrome-extension",
+    "ai-agent",
+    "claude",
+    "claude-code",
+    "codex",
+    "cursor",
+    "web-automation",
+    "automation",
+    "browser",
+    "agent",
     "browserzap"
   ],
   "bin": {
@@ -31,7 +40,7 @@
     "!extension/**/*.map"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "build": "node scripts/clean.mjs --dist-only && webpack --mode production && npm run build:css && npm run package:extension",
@@ -43,12 +52,12 @@
     "health": "node scripts/health.mjs",
     "lint": "node scripts/lint.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node --test \"tests/**/*.test.mjs\"",
+    "test": "node scripts/run-tests.mjs tests .test.mjs",
     "audit": "npm audit --audit-level=high",
     "license:scan": "node scripts/license-scan.mjs",
     "verify": "npm run lint && npm run typecheck && npm run test",
     "release:check": "node scripts/release-check.mjs",
-    "test:e2e": "node --test --test-concurrency=1 \"tests/e2e/**/*.e2e.mjs\"",
+    "test:e2e": "node scripts/run-tests.mjs tests/e2e .e2e.mjs --test-concurrency=1",
     "config": "node scripts/mcp-config.mjs",
     "test:clients": "node tests/e2e/clients.mjs",
     "benchmark": "node tests/e2e/benchmark.mjs",
@@ -87,5 +96,8 @@
   "author": "Akash Yadav",
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "os": [
+    "win32"
+  ]
 }
