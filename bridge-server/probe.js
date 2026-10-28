@@ -64,7 +64,16 @@ function helloProbe({ port, token, session, name, timeoutMs = 3000 }) {
     ws.on('message', (data) => {
       try {
         const msg = JSON.parse(String(data));
-        if (msg.type === 'session_started') finish({ ok: true, ws, session: msg.session });
+        if (msg.type === 'session_started') {
+          // A probe's session ends with its socket: say goodbye on close, so the
+          // bridge does not keep it for the reconnect grace period (D-38).
+          const close = ws.close.bind(ws);
+          ws.close = (...args) => {
+            try { ws.send(JSON.stringify({ type: 'session_end', session: msg.session })); } catch { /* closing anyway */ }
+            close(...args);
+          };
+          finish({ ok: true, ws, session: msg.session });
+        }
         else if (msg.type === 'event' && msg.event === 'rejected') finish({ ok: false, code: 4002, reason: 'bridge rejected the client' });
       } catch { /* ignore unparseable frames; the timer covers a stuck handshake */ }
     });

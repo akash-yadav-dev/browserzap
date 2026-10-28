@@ -20,7 +20,7 @@ pin this document down.
 | `browser_press_key` | One allowlisted key | Enter inside a form is treated as submitting it (same approval rule); Enter on a focused button or link is gated on that control. Evidence: `input` (`trusted`/`dom`), and on the in-page path `defaultAction` (`submit`, `activate`, `focus`, `scroll`, `closeDialog`, `delete`, `none`) |
 | `browser_scroll` | Bounded scroll of the page or an element | ≤ 5000 px |
 | `task_pause` / `task_resume` | Hand the tab to the user; wait (≤ 20 s per call) for them to hand back | Agent is locked out while paused; a **Your turn** prompt with **Done** is drawn on the page as well as in the side panel; resume re-observes the page and never assumes success |
-| `browser_new_tab` / `browser_list_tabs` / `browser_switch_tab` | Tabs inside this session's tab group | A session cannot see or switch to another session's tabs |
+| `browser_new_tab` / `browser_list_tabs` / `browser_switch_tab` / `browser_close_tab` | Tabs inside this session's tab group. The first tab is the **main** tab; others are **helpers** (`role` in `browser_list_tabs` and `browser_new_tab`). `browser_close_tab { tabId? }` closes a helper (the current tab by default) and returns to the main tab; the main tab is refused (`INVALID_ARGUMENT`). At 5 tabs a new helper closes the least recently used one; after 2 min idle at most 3 remain; the session's tabs close when it ends (D-36, D-38) | A session cannot see, switch to or close another session's tabs, or a tab moved out of its group |
 | `browser_set_session_name` | Label the Chrome tab group | Control characters stripped, ≤ 80 chars |
 | `workflow_record` | `start` / `status` / `stop` / `discard` recording of this session's successful page calls | Typed values become `{{parameters}}` and are kept only in memory unless `keepValues`; refs become role + name; approvals are never stored |
 | `workflow_save` | Save a workflow from explicit steps | Seven page tools only; no refs, no `approvalId`; no literal value for a sensitive-looking field; args validated against each tool's schema; a step may carry `waitBeforeMs` (0–30 000) and `retry { from, attempts, backoffMs, before }`, and `pace.waitBeforeMs` is the workflow default (docs/WORKFLOWS.md §4.7 — a pace the person set, never added automatically); `onFail: "skip"` marks an optional click, key, scroll or wait (§4.8) — never a fill, select or navigation |
@@ -31,7 +31,7 @@ pin this document down.
 
 Browser tools are executed by the extension. `browser_status`, `browser_set_session_name` and the `workflow_*` tools are
 answered by the MCP server (`LOCAL_TOOLS` in `tools.js`); workflow steps are then sent as ordinary browser tool calls.
-27 tools in all. One extension action has no tool: `notify` (`INTERNAL_ACTIONS`), the "5 of 5 done" desktop
+28 tools in all. One extension action has no tool: `notify` (`INTERNAL_ACTIONS`), the "5 of 5 done" desktop
 notification a finished batch sends — counts only.
 
 Removed from upstream because they bypassed the safe path: coordinate/selector/first-text-match

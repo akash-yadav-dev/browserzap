@@ -30,6 +30,14 @@ const LIMITS = Object.freeze({
   MAX_STEP_PACING_MS: 30000,
   /** A tab with no agent action for this long is detached, so Chrome's "debugging" bar goes away (D-35). */
   DEBUGGER_IDLE_MS: 60000,
+  /** Tabs a session may have while it works (main + helpers); one more closes the least recently used helper (D-38). */
+  MAX_SESSION_TABS: 5,
+  /** Tabs a session keeps once it has been idle for TAB_TRIM_IDLE_MS. */
+  MAX_IDLE_TABS: 3,
+  /** No agent action for this long counts as "the task is done": helpers are trimmed to MAX_IDLE_TABS. */
+  TAB_TRIM_IDLE_MS: 120000,
+  /** A session whose connection dropped keeps its tabs this long, in case the same session reconnects. */
+  SESSION_GRACE_MS: 30000,
   /**
    * How long the MCP server waits for the extension after opening Chrome itself
    * (docs/AUTO_LAUNCH.md). Polled, never a fixed sleep.

@@ -289,7 +289,9 @@ const MCP_TOOLS = [
   },
   {
     name: 'browser_new_tab',
-    description: 'Open a new tab in this session\'s tab group and make it the session tab.',
+    description: 'Open a helper tab in this session\'s tab group and make it the session tab. Only for a side trip ' +
+      '(research, a comparison): for a new task, navigate the main tab instead. Close the helper with browser_close_tab ' +
+      'when done. At 5 tabs, the least recently used helper is closed to make room.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -308,6 +310,16 @@ const MCP_TOOLS = [
       type: 'object',
       additionalProperties: false,
       required: ['tabId'],
+      properties: { tabId: { type: 'integer', minimum: 0 } },
+    },
+  },
+  {
+    name: 'browser_close_tab',
+    description: 'Close a helper tab of this session (the current tab when tabId is omitted) and go back to the main ' +
+      'tab. The main tab cannot be closed: navigate it for the next task.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
       properties: { tabId: { type: 'integer', minimum: 0 } },
     },
   },
@@ -534,6 +546,7 @@ const ANNOTATIONS = {
   browser_new_tab: ['New tab', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }],
   browser_list_tabs: ['List tabs', LOCAL_READ],
   browser_switch_tab: ['Switch tab', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }],
+  browser_close_tab: ['Close helper tab', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }],
   browser_set_session_name: ['Name session', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }],
   browser_list_profiles: ['List Chrome profiles', LOCAL_READ],
   browser_select_profile: ['Choose Chrome profile', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }],
@@ -577,6 +590,7 @@ const TOOL_TO_ACTION = {
   browser_new_tab: 'new_tab',
   browser_list_tabs: 'list_tabs',
   browser_switch_tab: 'switch_tab',
+  browser_close_tab: 'close_tab',
 };
 
 /**

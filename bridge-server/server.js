@@ -36,6 +36,7 @@ const { getOrCreateSecret, secretMatches, secretPath, configDir } = require('./s
 const pairing = require('./pairing');
 const { version: BRIDGE_VERSION } = require('../package.json');
 const { createPanelRunner } = require('./panel');
+const { LIMITS } = require('./limits');
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
@@ -72,7 +73,7 @@ const MAX_EXTENSION_MESSAGES_PER_SECOND = 500;
 const VALID_AGENT_ACTIONS = new Set([
   'status', 'inspect', 'navigate', 'click', 'fill', 'select_option', 'wait_for',
   'screenshot', 'press_key', 'scroll', 'pause', 'resume',
-  'new_tab', 'list_tabs', 'switch_tab', 'notify',
+  'new_tab', 'list_tabs', 'switch_tab', 'close_tab', 'notify',
 ]);
 
 const VALID_MESSAGE_TYPES = new Set([
@@ -168,7 +169,8 @@ function createBridgeServer(options = {}) {
    * by browser_select_profile, or automatically on the first action while
    * exactly one profile is connected. It never changes by itself, so a session
    * cannot drift into another account.
-   * @type {Map<string, { ws: WebSocket, name: string, profile: string | null, builtIn?: boolean }>}
+   * `ws` is null while a dropped session waits out its grace period (`graceTimer`).
+   * @type {Map<string, { ws: WebSocket | null, name: string, profile: string | null, builtIn?: boolean, graceTimer?: NodeJS.Timeout }>}
    */
   const agentSessions = new Map();
   /** @type {Map<WebSocket, string>} */
@@ -438,7 +440,7 @@ function createBridgeServer(options = {}) {
         const targetSession = msg.session;
         if (targetSession && agentSessions.has(targetSession)) {
           const agent = agentSessions.get(targetSession);
-          if (agent.ws.readyState === WebSocket.OPEN) {
+          if (agent.ws && agent.ws.readyState === WebSocket.OPEN) {
             agent.ws.send(data.toString());
           }
         }
@@ -452,6 +454,12 @@ function createBridgeServer(options = {}) {
       if (msg.type === 'panel_request' || msg.type === 'profile_update') return;
       if (msg.type === 'profiles_list' || msg.type === 'profile_select') {
         if (typeof msg.id === 'string') handleBridgeRequest(ws, sessionId, msg);
+        return;
+      }
+
+      // A clean exit: end the session now rather than after the grace period.
+      if (msg.type === 'session_end') {
+        endAgentSession(sessionId);
         return;
       }
 
@@ -520,11 +528,17 @@ function createBridgeServer(options = {}) {
       }
       const sessionId = socketToSession.get(ws);
       if (sessionId) {
-        const session = agentSessions.get(sessionId);
-        log(`Agent "${session?.name}" disconnected (session: ${sessionId})`);
-        agentSessions.delete(sessionId);
         socketToSession.delete(ws);
-        sendTo(profileSocket(session?.profile), { type: 'session_end', session: sessionId });
+        const session = agentSessions.get(sessionId);
+        if (!session) return;
+        // The connection dropped without a goodbye: the agent may come back with
+        // the same session id (a restart, a blip), so its tabs wait
+        // SESSION_GRACE_MS before the session ends (D-38).
+        log(`Agent "${session.name}" disconnected (session: ${sessionId}); ending it in ${LIMITS.SESSION_GRACE_MS / 1000} s unless it reconnects`);
+        session.ws = null;
+        session.graceTimer = setTimeout(() => {
+          if (agentSessions.get(sessionId) === session && !session.ws) endAgentSession(sessionId);
+        }, LIMITS.SESSION_GRACE_MS);
       }
     });
 
@@ -558,7 +572,29 @@ function createBridgeServer(options = {}) {
     return true;
   }
 
+  /** The agent said goodbye, or its grace period ran out: end the session, and with it its tabs. */
+  function endAgentSession(sessionId) {
+    const session = agentSessions.get(sessionId);
+    if (!session) return;
+    clearTimeout(session.graceTimer);
+    agentSessions.delete(sessionId);
+    if (session.ws) socketToSession.delete(session.ws);
+    log(`Agent "${session.name}" ended (session: ${sessionId})`);
+    sendTo(profileSocket(session.profile), { type: 'session_end', session: sessionId });
+  }
+
   function acceptAgent(ws, hello) {
+    // The same session reconnecting within its grace period keeps its profile and tabs.
+    const orphan = typeof hello.session === 'string' ? agentSessions.get(hello.session) : undefined;
+    if (orphan && !orphan.builtIn && orphan.ws === null) {
+      clearTimeout(orphan.graceTimer);
+      orphan.ws = ws;
+      socketToSession.set(ws, hello.session);
+      log(`Agent "${orphan.name}" reconnected (session: ${hello.session})`);
+      if (!orphan.profile && profiles.size === 1) bindSession(hello.session, [...profiles.keys()][0]);
+      safeSend(ws, { type: 'session_started', session: hello.session, name: orphan.name, bridgeVersion: BRIDGE_VERSION, profiles: profiles.size });
+      return;
+    }
     const requested = typeof hello.session === 'string' && SESSION_ID_RE.test(hello.session) && !agentSessions.has(hello.session)
       ? hello.session
       : null;
@@ -618,6 +654,7 @@ function createBridgeServer(options = {}) {
 
   async function close() {
     clearInterval(reaper);
+    for (const session of agentSessions.values()) clearTimeout(session.graceTimer);
     panel?.close();
     for (const client of wss.clients) {
       try { client.close(1001, 'server-shutdown'); } catch { /* best effort */ }
