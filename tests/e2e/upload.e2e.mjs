@@ -96,6 +96,17 @@ e2e('file_upload: refuses a missing file, a relative path, and a target that is 
   assert.match(missing.summary, /No file at/);
   const relative = await call('file_upload', { target: { label: 'Resume' }, path: 'resume.txt' });
   assert.equal(relative.error.code, 'INVALID_ARGUMENT');
+  // Prompt injection: a page asking for keys or credentials gets nothing, approval or not.
+  for (const name of ['id_rsa', '.env', 'server.pem', 'vault.kdbx']) {
+    const secret = path.join(dir, name);
+    fs.writeFileSync(secret, 'x');
+    const refused = await call('file_upload', { target: { label: 'Resume' }, path: secret });
+    assert.equal(refused.error.code, 'POLICY_BLOCKED', `${name}: ${refused.summary}`);
+  }
+  const sshDir = path.join(dir, '.ssh');
+  fs.mkdirSync(sshDir);
+  fs.writeFileSync(path.join(sshDir, 'notes.txt'), 'x');
+  assert.equal((await call('file_upload', { target: { label: 'Resume' }, path: path.join(sshDir, 'notes.txt') })).error.code, 'POLICY_BLOCKED');
   const text = await call('file_upload', { target: { label: 'Your name' }, path: resume });
   assert.equal(text.error.code, 'TARGET_NOT_INTERACTABLE');
   assert.match(text.summary, /not a file input/);
