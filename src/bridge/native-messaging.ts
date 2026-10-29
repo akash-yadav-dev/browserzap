@@ -32,6 +32,13 @@ export interface NativeHello {
  *
  * The token is returned to the caller for storage; it is never logged here.
  */
+let lastError: string | null = null;
+
+/** The helper's last error reply ("bridge_foreign", "bridge_unavailable"), or null after a good hello. */
+export function lastNativeError(): string | null {
+  return lastError;
+}
+
 export function requestNativeHello(): Promise<NativeHello | null> {
   if (typeof chrome === 'undefined' || !chrome.runtime?.sendNativeMessage) {
     return Promise.resolve(null);
@@ -57,10 +64,16 @@ export function requestNativeHello(): Promise<NativeHello | null> {
           return;
         }
         const reply = response as Record<string, unknown>;
+        if (reply.type === 'error' && typeof reply.error === 'string') {
+          lastError = reply.error.slice(0, 40);
+          finish(null);
+          return;
+        }
         if (typeof reply.token !== 'string' || reply.token.length === 0) {
           finish(null);
           return;
         }
+        lastError = null;
         finish({
           token: reply.token,
           port: Number(reply.port) || 0,

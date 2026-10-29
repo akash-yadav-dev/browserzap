@@ -130,7 +130,9 @@ async function handleRequest(request, options = {}) {
   });
   if (!verified.ok) {
     logLine('bridge_not_verified', { port, code: verified.code });
-    return { type: 'error', error: 'bridge_unavailable' };
+    // 4003: a BrowserZap bridge is listening but holds another install's secret
+    // (D-39). The extension shows the fix instead of staying grey.
+    return { type: 'error', error: verified.code === 4003 ? 'bridge_foreign' : 'bridge_unavailable' };
   }
   verified.ws.close();
   logLine('hello_served', { port });

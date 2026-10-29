@@ -63,7 +63,7 @@ async function executeStep(startAction, toolName, args, { allowedOrigins = null,
   } catch (err) {
     const code = err.code || 'INTERNAL';
     const next = code === 'BRIDGE_DISCONNECTED'
-      ? 'Check that the BrowserZap extension is loaded and paired ("npm run health").'
+      ? 'Check that the BrowserZap extension is loaded and paired ("browserzap doctor").'
       : code === 'TIMEOUT'
         ? 'Check the page with page_inspect before repeating anything.'
         : null;

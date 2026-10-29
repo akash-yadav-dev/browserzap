@@ -326,6 +326,8 @@ export interface ExtensionState {
   paired: boolean;
   /** Whether Chrome could start the native messaging host. null until first tried; false means setup is needed. */
   nativeHost?: boolean | null;
+  /** The helper's last error: "bridge_foreign" when another install's bridge holds the port. */
+  nativeError?: string | null;
   /** Populated when the bridge speaks a different protocol version. */
   versionError?: string | null;
   /** The side panel's current or last workflow run. */
