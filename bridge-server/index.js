@@ -265,7 +265,7 @@ function uninstallExtension(purge, { register = true } = {}) {
  */
 const command = args[0] && !args[0].startsWith('-') ? args[0] : null;
 
-const SUBCOMMANDS = new Set(['setup', 'doctor', 'uninstall', 'run']);
+const SUBCOMMANDS = new Set(['setup', 'doctor', 'uninstall', 'run', 'restart-bridge']);
 
 if (command === 'setup') {
   // From an installed package, copy the extension to a folder that outlives an
@@ -298,12 +298,29 @@ if (command === 'setup') {
 `);
       process.exit(1);
     });
+} else if (command === 'restart-bridge') {
+  // A bridge that will not pair (another secret, an old version) holds the
+  // port. Stop the node process holding it (never anything that is not node);
+  // the extension's native host starts the current one with this install's secret.
+  const { stopBridgeOnPort, isListening } = require('./probe');
+  const portIdx = args.indexOf('--port');
+  const port = portIdx !== -1 && args[portIdx + 1] ? parseInt(args[portIdx + 1], 10) : DEFAULT_PORT;
+  stopBridgeOnPort(port).then(async (pids) => {
+    const still = await isListening(port);
+    process.stdout.write(pids.length
+      ? `Stopped the bridge on 127.0.0.1:${port} (pid ${pids.join(', ')}). Open the BrowserZap side panel (or press Reconnect) to start the current one.\n`
+      : `No BrowserZap bridge was holding 127.0.0.1:${port}.${still ? ' Something else listens there; it was left alone.' : ''}\n`);
+    process.exit(still ? 1 : 0);
+  }).catch((err) => {
+    process.stderr.write(`[browserzap] restart-bridge failed: ${err.message}\n`);
+    process.exit(1);
+  });
 } else if (command === 'uninstall') {
   uninstallExtension(args.includes('--purge'), { register: !args.includes('--no-registry') });
 } else if (command === 'help') {
   args.push('--help');
 } else if (command) {
-  process.stderr.write(`Unknown command "${command}". Use: setup, doctor, run, uninstall, or --help.\n`);
+  process.stderr.write(`Unknown command "${command}". Use: setup, doctor, restart-bridge, run, uninstall, or --help.\n`);
   process.exit(2);
 }
 
@@ -468,6 +485,7 @@ Usage:
   browserzap setup                      One-time setup: register the native messaging host and
                                         optionally add the MCP server to detected clients
   browserzap doctor                     Check the host manifest, registry, extension id and bridge
+  browserzap restart-bridge             Replace a bridge that will not pair (another secret or version)
   browserzap uninstall [--purge]        Remove the host registration and installed extension copy
   browserzap run <workflow> [--params <file.csv|file.json>] [--stop-on-error]
                                         Run a saved workflow with no agent; one run per row (Pro for
