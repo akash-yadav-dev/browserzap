@@ -264,7 +264,16 @@ async function launch(cleanup) {
     '--window-size=1280,900',
     ...headless,
     'about:blank',
-  ], { stdio: 'ignore', windowsHide: true });
+  ], {
+    stdio: 'ignore',
+    windowsHide: true,
+    // The test extension has the real extension id, so this Chromium finds the
+    // native helper registered on the developer's machine and starts it with
+    // this environment. Without the port, that helper (on the sandbox secret)
+    // started a bridge on the real default port 9334 and left it running, and
+    // the owner's own Chrome could no longer pair (D-45).
+    env: { ...process.env, BROWSERZAP_HOME: home, BROWSERZAP_BRIDGE_PORT: String(bridgePort) },
+  });
   cleanup.push(() => browser.kill());
 
   const portFile = path.join(profile, 'DevToolsActivePort');
