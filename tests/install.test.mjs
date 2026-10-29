@@ -337,7 +337,13 @@ test('--uninstall also removes a native messaging host installed by setup', () =
     assert.equal(runCli(box, ['extension']).status, 2, 'a stray bare word is a usage error');
     const setup = runCli(box, ['setup', '--no-registry', '--no-clients']);
     assert.equal(setup.status, 0, setup.stderr);
-    const hostManifest = path.join(box.config, 'native-host', 'com.browserzap.bridge.json');
+    // Windows keeps the manifest in the config folder (the registry points at it); macOS and
+    // Linux put it in the browser's own folder under the (sandbox) home.
+    const hostManifest = process.platform === 'win32'
+      ? path.join(box.config, 'native-host', 'com.browserzap.bridge.json')
+      : process.platform === 'darwin'
+        ? path.join(box.home, 'Library', 'Application Support', 'Google', 'Chrome', 'NativeMessagingHosts', 'com.browserzap.bridge.json')
+        : path.join(box.home, '.config', 'google-chrome', 'NativeMessagingHosts', 'com.browserzap.bridge.json');
     const launcher = path.join(box.config, 'native-host', process.platform === 'win32' ? 'browserzap-native-host.cmd' : 'browserzap-native-host.sh');
     assert.equal(fs.existsSync(hostManifest), true);
     assert.equal(fs.existsSync(launcher), true);
