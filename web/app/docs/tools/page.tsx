@@ -1,0 +1,147 @@
+import type { Metadata } from 'next';
+import { DocsPage, NextBadge } from '@/components/docs-nav';
+
+export const metadata: Metadata = {
+  title: 'Tools',
+  description:
+    'Every MCP tool BrowserZap gives your agent: page reading, exact clicks and fills, waits, tabs, hand-offs, workflows, Comment mode, console, network and file uploads, plus the result envelope and error codes.',
+  alternates: { canonical: 'https://browserzap.com/docs/tools' },
+};
+
+const GROUPS: Array<{ title: string; tools: Array<[string, string, boolean?]> }> = [
+  {
+    title: 'Read the page',
+    tools: [
+      ['browser_status', 'Is the bridge up, is Chrome connected, which tab is the session on. Never starts Chrome.'],
+      ['page_inspect', 'A compact snapshot: controls with role, name, state and context (row, card, form, dialog), headings and visible text. Never field values. Page text is labelled untrusted.'],
+      ['screenshot_capture', 'A JPEG of the viewport or one element, on request only; saved on your computer.'],
+      ['page_console', 'Console messages, uncaught exceptions and the browser’s own messages, filtered by level or text.', true],
+      ['page_network', 'The page’s requests with status, timing, size and failures. No headers, cookies or bodies.', true],
+    ],
+  },
+  {
+    title: 'Act exactly',
+    tools: [
+      ['browser_navigate', 'Go to an http(s) URL and wait until it is usable; reports redirects and HTTP errors.'],
+      ['element_click', 'Click exactly one element and report what changed. Ambiguous, hidden, disabled or covered targets are refused; risky clicks wait for your approval.'],
+      ['field_fill', 'Replace a text field’s content or set a checkbox or radio. Sensitive fields are refused and handed to you.'],
+      ['select_option', 'Pick a dropdown option by its exact label or value.'],
+      ['browser_press_key', 'One allowed key (Enter, Tab, Escape, arrows…). Enter that submits a form needs the same approval as its button.'],
+      ['browser_scroll', 'Scroll the page or one element, bounded.'],
+      ['file_upload', 'Attach one local file to a file input, after you approve that exact file. Secret-looking files are refused.', true],
+    ],
+  },
+  {
+    title: 'Wait and hand over',
+    tools: [
+      ['wait_for_state', 'Wait for a URL, text or element to appear or disappear (up to 2 minutes, no fixed sleeps).'],
+      ['task_pause', 'Hand the tab to you with a message; the page shows “Your turn”.'],
+      ['task_resume', 'Wait for you to press Done, then look at the page again.'],
+    ],
+  },
+  {
+    title: 'Tabs and profiles',
+    tools: [
+      ['browser_new_tab', 'Open a helper tab in the session’s group.'],
+      ['browser_list_tabs', 'The session’s tabs, with which is the main tab.'],
+      ['browser_switch_tab', 'Move to another tab of this session.'],
+      ['browser_close_tab', 'Close a helper tab and return to the main tab.'],
+      ['browser_set_session_name', 'Label the session’s tab group.'],
+      ['browser_list_profiles', 'The Chrome profiles that are connected.'],
+      ['browser_select_profile', 'Choose which profile (account) the session acts in.'],
+    ],
+  },
+  {
+    title: 'Comment mode',
+    tools: [
+      ['feedback_list', 'Comment batches you sent from the side panel.', true],
+      ['feedback_get', 'One batch: your notes, the elements, components and source files, and screenshots.', true],
+    ],
+  },
+  {
+    title: 'Workflows',
+    tools: [
+      ['workflow_record', 'Start, check, stop or discard recording this session’s steps.'],
+      ['workflow_save', 'Save a workflow from explicit steps.'],
+      ['workflow_list', 'Saved workflows with their parameters.'],
+      ['workflow_get', 'One workflow’s steps.'],
+      ['workflow_run', 'Replay a workflow with new values; every step gets the normal checks. Pro: many rows, background runs.'],
+      ['workflow_status', 'Pro: progress and the compact result of a background run.'],
+      ['workflow_delete', 'Delete a workflow.'],
+      ['workflow_history', 'Pro: versions and restore.'],
+      ['workflow_reports', 'Pro: local run reports.'],
+    ],
+  },
+];
+
+export default function Tools() {
+  return (
+    <DocsPage current="/docs/tools">
+      <p className="eyebrow">Docs</p>
+      <h1>Tools</h1>
+      <p className="text-muted">
+        Version 0.5.0 gives your agent 28 task-level tools; the next release adds 5 (marked). There is no
+        &quot;run this JavaScript&quot; tool and there never will be.
+      </p>
+
+      {GROUPS.map((group) => (
+        <section key={group.title}>
+          <h2>{group.title}</h2>
+          <table>
+            <tbody>
+              {group.tools.map(([name, text, next]) => (
+                <tr key={name}>
+                  <td className="whitespace-nowrap"><code>{name}</code>{next ? <NextBadge /> : null}</td>
+                  <td>{text}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      ))}
+
+      <h2>Targets</h2>
+      <p>Most tools take a <code>target</code>. Use what the page shows a person:</p>
+      <pre>
+        <code>{`{ "role": "button", "name": "Add to cart", "within": "Trail Runner 2" }
+{ "label": "Email address" }
+{ "text": "Show more" }
+{ "ref": "e14" }   // from page_inspect, short-lived`}</code>
+      </pre>
+      <p>
+        Matching is exact and never guesses: zero matches is <code>TARGET_NOT_FOUND</code>, more than one is{' '}
+        <code>TARGET_AMBIGUOUS</code> with the candidates and the <code>within</code> that would tell them apart.
+      </p>
+
+      <h2>What every result looks like</h2>
+      <pre>
+        <code>{`{
+  "ok": true,
+  "state": "completed",          // or "needs_user", "failed"
+  "summary": "Clicked button \\"Add to cart\\" in \\"Trail Runner 2\\"; the page changed.",
+  "evidence": { "verified": true, "urlChanged": false, "dialogOpened": false },
+  "nextAction": null,
+  "error": null
+}`}</code>
+      </pre>
+      <p>Read <code>state</code>, <code>summary</code> and <code>nextAction</code> every time; they say what to do next.</p>
+
+      <h2>Error codes you will see most</h2>
+      <table>
+        <thead>
+          <tr><th>Code</th><th>Meaning</th><th>What to do</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>TARGET_AMBIGUOUS</code></td><td>More than one element matches</td><td>Add <code>within</code> from the candidates</td></tr>
+          <tr><td><code>TARGET_NOT_FOUND</code></td><td>Nothing matches (after waiting)</td><td>Read <code>likelyCause</code>; inspect the page</td></tr>
+          <tr><td><code>USER_CONFIRMATION_REQUIRED</code></td><td>Needs your approval</td><td>Approve in the side panel, then repeat with <code>approvalId</code></td></tr>
+          <tr><td><code>USER_ACTION_REQUIRED</code></td><td>A password, code or CAPTCHA</td><td>Do it on the page, press Done</td></tr>
+          <tr><td><code>SITE_ERROR</code></td><td>The site showed its own error page</td><td>Retry later; nothing was assumed</td></tr>
+          <tr><td><code>POLICY_BLOCKED</code></td><td>Not allowed (site list, declined approval, secret file)</td><td>Choose another way</td></tr>
+          <tr><td><code>PROFILE_REQUIRED</code></td><td>Several Chrome profiles are connected</td><td><code>browser_select_profile</code></td></tr>
+          <tr><td><code>TIMEOUT</code></td><td>Waited as long as allowed</td><td>Allow more time (<code>timeoutMs</code>)</td></tr>
+        </tbody>
+      </table>
+    </DocsPage>
+  );
+}

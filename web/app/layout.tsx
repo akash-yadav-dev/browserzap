@@ -7,11 +7,11 @@ import { SiteFooter } from '@/components/site-footer';
 export const metadata: Metadata = {
   metadataBase: new URL('https://browserzap.com'),
   title: {
-    default: 'BrowserZap: MCP browser automation in your own Chrome (coming soon)',
+    default: 'BrowserZap: MCP browser automation in your own Chrome',
     template: '%s · BrowserZap',
   },
   description:
-    'BrowserZap is coming soon. An MCP browser automation tool: Claude Code, Codex or any AI agent works in your own logged-in Chrome, with exact clicks, your approval for anything risky, slow-site diagnosis and record-once workflows.',
+    'BrowserZap is MCP browser automation for Claude Code, Codex, Cursor or any AI agent, in your own logged-in Chrome: exact clicks, your approval for anything risky, slow-site diagnosis and record-once workflows. Free on npm.',
   icons: { icon: '/favicon.svg', apple: '/apple-touch-icon.png' },
   openGraph: {
     type: 'website',
@@ -49,8 +49,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </a>
         <div className="border-b border-line bg-soft px-4 py-2 text-center text-[13px]">
           <p className="text-muted">
-            <span className="font-medium text-fg">Coming soon.</span> BrowserZap is not available yet —{' '}
-            <a href="/#early-access">get notified at launch</a>.
+            <span className="font-medium text-fg">BrowserZap 0.5 is out</span> on npm for Windows ·{' '}
+            Chrome Web Store listing in review · <a href="/docs">Get started</a>
           </p>
         </div>
         <SiteHeader />

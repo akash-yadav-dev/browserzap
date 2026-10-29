@@ -1,9 +1,9 @@
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: { absolute: 'BrowserZap: MCP browser automation in your own Chrome (coming soon)' },
+  title: { absolute: 'BrowserZap: MCP browser automation in your own Chrome' },
   description:
-    'BrowserZap is coming soon. An MCP browser automation tool: Claude Code, Codex or any AI agent works in your own logged-in Chrome, with exact clicks, your approval for anything risky, slow-site diagnosis and record-once workflows.',
+    'MCP browser automation for Claude Code, Codex, Cursor or any AI agent, in your own logged-in Chrome: exact clicks, your approval for anything risky, slow-site diagnosis, record-once workflows and Comment mode. Free on npm.',
   alternates: { canonical: 'https://browserzap.com/' },
 };
 
@@ -15,14 +15,15 @@ export default function HomePage() {
       <section className="relative overflow-hidden">
         <div className="dot-grid pointer-events-none absolute inset-x-0 top-0 h-[520px]" aria-hidden="true"></div>
         <div className="wrap relative pt-20 pb-14 text-center sm:pt-28">
-          <p className="chip mx-auto"><span className="size-1.5 rounded-full bg-warn" aria-hidden="true"></span>Coming soon · Chrome · any MCP agent</p>
+          <p className="chip mx-auto"><span className="size-1.5 rounded-full bg-ok" aria-hidden="true"></span>Version 0.5 · Windows · Chrome · any MCP agent</p>
           <h1 className="display mx-auto mt-7 max-w-4xl text-[44px] leading-[1.04] sm:text-[68px]">Your AI agent, in the Chrome <span className="rounded-md bg-mark px-1">you already use</span></h1>
           <p className="lede mx-auto mt-6 max-w-2xl">Claude Code, Codex or any MCP agent works in your own logged-in tab. It clicks exactly what it means, waits for your approval before anything that submits, sends or pays, and tells you plainly when a site is slow and why.</p>
           <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
-            <a href="#early-access" className="btn-primary" data-ml-goal="signup_click">Get notified at launch <span aria-hidden="true">→</span></a>
+            <a href="/docs" className="btn-primary" data-ml-goal="signup_click">Get started <span aria-hidden="true">→</span></a>
             <a href="#demo" className="btn-ghost">See it work</a>
           </div>
-          <p className="mt-6 text-[13px] text-muted">Runs on your computer. No cloud browser, no copied cookies, no telemetry.</p>
+          <p className="mt-6 font-mono text-[13px] text-muted">npm install -g browserzap &amp;&amp; browserzap setup</p>
+          <p className="mt-2 text-[13px] text-muted">Runs on your computer. No cloud browser, no copied cookies, no telemetry.</p>
         </div>
       </section>
 
@@ -132,7 +133,7 @@ export default function HomePage() {
         <div className="ring-card mx-auto grid max-w-4xl divide-line px-4 py-8 text-center sm:grid-cols-3 sm:divide-x">
           <div className="py-4"><p className="font-serif text-[52px] leading-none tracking-[-0.04em]">0</p><p className="mt-3 text-[14px] text-muted">wrong clicks in 20 look-alike picks</p></div>
           <div className="py-4"><p className="font-serif text-[52px] leading-none tracking-[-0.04em]">~1 KiB</p><p className="mt-3 text-[14px] text-muted">per decision, vs 55–106 KiB snapshots</p></div>
-          <div className="py-4"><p className="font-serif text-[52px] leading-none tracking-[-0.04em]">80/80</p><p className="mt-3 text-[14px] text-muted">real-browser tests passing</p></div>
+          <div className="py-4"><p className="font-serif text-[52px] leading-none tracking-[-0.04em]">120+</p><p className="mt-3 text-[14px] text-muted">real-browser tests on every change</p></div>
         </div>
         <p className="mt-5 text-center text-[13px] text-muted">From our published comparison with simulated agents. <a href="/benchmarks">Method and limits</a></p>
       </section>
@@ -140,7 +141,7 @@ export default function HomePage() {
       {/* Features */}
       <section className="wrap pb-24 sm:pb-32">
         <h2 className="display mx-auto max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Everything an agent needs to work in your browser</h2>
-        <p className="lede mx-auto mt-5 max-w-xl text-center">BrowserZap isn&apos;t available yet. Everything below ships with the first release.</p>
+        <p className="lede mx-auto mt-5 max-w-xl text-center">In version 0.5 today, with the newest pieces marked <span className="eyebrow">next release</span>.</p>
         <div className="mt-14 grid gap-4 lg:grid-cols-3">
           <div className="bento lg:col-span-2">
             <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Exact targeting, or nothing</h3>
@@ -176,6 +177,25 @@ export default function HomePage() {
             <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Hands CAPTCHAs to you</h3>
             <p className="mt-1.5 text-muted">Never types passwords, card numbers or one-time codes. It pauses, you finish, it carries on.</p>
           </div>
+          <div className="bento lg:col-span-2">
+            <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Comment mode <span className="eyebrow ml-1">next release</span></h3>
+            <p className="mt-1.5 max-w-lg text-muted">Click what is wrong on any page, write a note, and send every note to your coding agent at once, with the component, source file and a screenshot of each element. Nothing to install in your app.</p>
+            <div className="ring-card mt-6 max-w-md p-4 font-mono text-[12.5px] leading-6"><span className="text-brand">1</span> · Header is too tall on mobile<br /><span className="text-muted">&lt;SiteHeader&gt; · src/components/SiteHeader.tsx:14</span></div>
+            <p className="mt-4 text-[14px]"><a href="/docs/comment-mode">How Comment mode works</a></p>
+          </div>
+          <div className="bento">
+            <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Console and network <span className="eyebrow ml-1">next release</span></h3>
+            <p className="mt-1.5 text-muted">Debugging your app? Your agent reads the console errors and failed requests itself. No headers, cookies or bodies.</p>
+            <ul className="ring-card mt-6 space-y-1 p-4 font-mono text-[12px]"><li>error · TypeError … app.js:118</li><li>POST /api/save · 500 · 412 ms</li></ul>
+          </div>
+          <div className="bento">
+            <h3 className="text-[19px] font-semibold tracking-[-0.01em]">File uploads you approve <span className="eyebrow ml-1">next release</span></h3>
+            <p className="mt-1.5 text-muted">Attach a CV or an invoice to a form, only after you approve that exact file. Keys and credentials are refused.</p>
+          </div>
+          <div className="bento lg:col-span-2">
+            <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Tabs that clean up after themselves</h3>
+            <p className="mt-1.5 max-w-lg text-muted">One main tab per conversation, side trips closed when done, everything gone when the agent ends. A tab you are looking at, or drag out of the group, is never touched. Coming next: Microsoft Edge, and agents inside WSL.</p>
+          </div>
         </div>
       </section>
 
@@ -184,7 +204,7 @@ export default function HomePage() {
         <div className="wrap grid gap-12 py-24 sm:py-28 lg:grid-cols-2 lg:items-center">
           <div>
             <h2 className="display text-[38px] leading-[1.08] sm:text-[48px]">Works with the agent you already use</h2>
-            <p className="lede mt-5 max-w-lg">BrowserZap speaks the Model Context Protocol. One line of configuration gives your agent 26 task-level tools: no screenshots to parse, no selectors to guess.</p>
+            <p className="lede mt-5 max-w-lg">BrowserZap speaks the Model Context Protocol. One setup command gives your agent 28 task-level tools (33 in the next release): no screenshots to parse, no selectors to guess. <a href="/docs/tools">All tools</a></p>
             <div className="mt-7 flex flex-wrap gap-2 text-[13px]"><span className="chip">Claude Code · tested</span><span className="chip">Codex CLI · tested</span><span className="chip">Cursor</span><span className="chip">Claude Desktop</span><span className="chip">Windsurf</span><span className="chip">Gemini CLI</span><span className="chip">Cline</span></div>
           </div>
           <ol className="space-y-3 text-[14px]">
@@ -202,7 +222,7 @@ export default function HomePage() {
         <h2 className="display mx-auto max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Local-first, on purpose</h2>
         <p className="lede mx-auto mt-5 max-w-xl text-center">There is no BrowserZap server. Nothing you do passes through us, because there's nothing to pass through.</p>
         <dl className="mx-auto mt-14 grid max-w-4xl gap-x-10 gap-y-8 sm:grid-cols-2">
-          <div><dt className="font-semibold">Loopback only</dt><dd className="mt-1 text-muted">The bridge listens on 127.0.0.1 and needs a pairing token. It refuses to start otherwise.</dd></div>
+          <div><dt className="font-semibold">Loopback only</dt><dd className="mt-1 text-muted">The bridge listens on 127.0.0.1 and accepts only connections that present this install&apos;s secret, which the extension gets from a local helper. Nothing to copy.</dd></div>
           <div><dt className="font-semibold">No code execution tool</dt><dd className="mt-1 text-muted">Agents get task-level tools. There is no "run this JavaScript", ever.</dd></div>
           <div><dt className="font-semibold">Nothing you type is logged</dt><dd className="mt-1 text-muted">Logs and reports record what was clicked and why it failed, never values.</dd></div>
           <div><dt className="font-semibold">Screenshots stay home</dt><dd className="mt-1 text-muted">Kept on your computer for 7 days, then deleted. Never uploaded by BrowserZap.</dd></div>
@@ -213,23 +233,24 @@ export default function HomePage() {
       {/* Pricing */}
       <section id="pricing" className="border-y border-line bg-surface">
         <div className="wrap py-24 sm:py-28">
-          <h2 className="display mx-auto max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Planned pricing. Free at launch.</h2>
+          <h2 className="display mx-auto max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Free to start. Pro for automation.</h2>
           <div className="mx-auto mt-14 grid max-w-4xl gap-4 md:grid-cols-2">
             <div className="rounded-3xl border border-line p-8">
               <p className="text-[15px] font-semibold">Free</p>
               <p className="mt-2 font-serif text-[44px] leading-none tracking-[-0.03em]">$0</p>
-              <p className="mt-2 text-[14px] text-muted">The core features, no card needed</p>
-              <ul className="mt-6 space-y-2.5 text-[14px]"><li>✓ All 26 agent tools</li><li>✓ Approvals, exact targeting, slow-site diagnosis</li><li>✓ Record and replay up to 10 workflows</li><li>✓ Several Chrome profiles</li></ul>
+              <p className="mt-2 text-[14px] text-muted">Your agent in your browser, no card needed</p>
+              <ul className="mt-6 space-y-2.5 text-[14px]"><li>✓ Every live browser tool for your agent</li><li>✓ Approvals, hand-offs and Stop, always free</li><li>✓ Exact targeting and slow-site diagnosis</li><li>✓ Comment mode, console and network (next release)</li><li>✓ Several Chrome profiles</li></ul>
+              <a href="/docs" className="btn-ghost mt-7 w-full ring-card" data-ml-goal="pricing_cta" data-ml-goal-plan="free">Get started</a>
             </div>
             <div className="ring-card rounded-3xl p-8">
-              <p className="text-[15px] font-semibold">Pro <span className="eyebrow ml-1">at launch</span></p>
-              <p className="mt-2 font-serif text-[44px] leading-none tracking-[-0.03em]">Coming soon</p>
-              <p className="mt-2 text-[14px] text-muted">Pricing set with the first users</p>
-              <ul className="mt-6 space-y-2.5 text-[14px]"><li>✓ Unattended batches with reports</li><li>✓ Unlimited workflows and version history</li><li>✓ Run reports you can review later</li><li>✓ Licence checked offline</li></ul>
-              <a href="#early-access" className="btn-primary mt-7 w-full" data-ml-goal="pricing_cta" data-ml-goal-plan="pro">Get notified at launch</a>
+              <p className="text-[15px] font-semibold">Pro <span className="eyebrow ml-1">coming</span></p>
+              <p className="mt-2 font-serif text-[44px] leading-none tracking-[-0.03em]">Monthly, yearly or lifetime</p>
+              <p className="mt-2 text-[14px] text-muted">Prices are being set with the first users</p>
+              <ul className="mt-6 space-y-2.5 text-[14px]"><li>✓ Record and replay workflows</li><li>✓ Many rows, unattended, with a report of what needs attention</li><li>✓ Background runs, history and run reports</li><li>✓ Licence checked offline, on your computer</li></ul>
+              <a href="mailto:hello@browserzap.com?subject=BrowserZap%20Pro" className="btn-primary mt-7 w-full" data-ml-goal="pricing_cta" data-ml-goal-plan="pro">Tell me when Pro is ready</a>
             </div>
           </div>
-          <p className="mx-auto mt-6 max-w-xl text-center text-[13px] text-muted">BrowserZap is not available yet. Plans, limits and prices are planned and may change before launch; changes are announced here. BrowserZap is proprietary software.</p>
+          <p className="mx-auto mt-6 max-w-xl text-center text-[13px] text-muted">Pro is not on sale yet. What version 0.5 does for you today keeps working until Pro launches, and any change to plans is announced here first. Safety controls are never paid features. BrowserZap is proprietary software.</p>
         </div>
       </section>
 
@@ -242,7 +263,9 @@ export default function HomePage() {
             <details className="group py-5"><summary className="flex cursor-pointer list-none items-center justify-between font-medium">How is this different from the browser control in my AI app?<span className="text-muted group-open:rotate-45 transition-transform" aria-hidden="true">+</span></summary><p className="mt-3 text-muted">That works inside one vendor's app. BrowserZap works with whichever agent you choose, and adds what repeated work needs: exact targeting, approvals, workflows you replay from the side panel, and batch reports.</p></details>
             <details className="group py-5"><summary className="flex cursor-pointer list-none items-center justify-between font-medium">Can it log in or solve CAPTCHAs for me?<span className="text-muted group-open:rotate-45 transition-transform" aria-hidden="true">+</span></summary><p className="mt-3 text-muted">No. It hands those steps to you, then carries on. It never types passwords, card numbers or one-time codes.</p></details>
             <details className="group py-5"><summary className="flex cursor-pointer list-none items-center justify-between font-medium">Does my data go to BrowserZap?<span className="text-muted group-open:rotate-45 transition-transform" aria-hidden="true">+</span></summary><p className="mt-3 text-muted">No. Everything runs on your computer. What your agent reads goes to the agent you chose, under its own terms. <a href="/privacy">How data flows</a></p></details>
-            <details className="group py-5"><summary className="flex cursor-pointer list-none items-center justify-between font-medium">What platforms does it run on?<span className="text-muted group-open:rotate-45 transition-transform" aria-hidden="true">+</span></summary><p className="mt-3 text-muted">Google Chrome with Node.js 20 or newer. It is tested on Windows; macOS and Linux builds are on the way.</p></details>
+            <details className="group py-5"><summary className="flex cursor-pointer list-none items-center justify-between font-medium">What platforms does it run on?<span className="text-muted group-open:rotate-45 transition-transform" aria-hidden="true">+</span></summary><p className="mt-3 text-muted">Windows 10 or 11 with Google Chrome and Node.js 22 or newer. Microsoft Edge and agents running inside WSL come in the next release; macOS and Linux are tested in CI and come once they have been checked on real machines. <a href="/docs/platforms">Platforms</a></p></details>
+            <details className="group py-5"><summary className="flex cursor-pointer list-none items-center justify-between font-medium">What is Comment mode?<span className="text-muted group-open:rotate-45 transition-transform" aria-hidden="true">+</span></summary><p className="mt-3 text-muted">A way to review a page and hand the fixes to your coding agent: click elements, write what should change, and send every note at once. Your agent gets each element with its component, source file and a screenshot. It ships in the next release. <a href="/docs/comment-mode">Comment mode</a></p></details>
+            <details className="group py-5"><summary className="flex cursor-pointer list-none items-center justify-between font-medium">Is it in the Chrome Web Store?<span className="text-muted group-open:rotate-45 transition-transform" aria-hidden="true">+</span></summary><p className="mt-3 text-muted">The listing is in review. Until then, <code>browserzap setup</code> copies the extension to a folder you load with Load unpacked; once the listing is live, Chrome keeps it updated for you.</p></details>
           </div>
         </div>
       </section>
@@ -251,10 +274,11 @@ export default function HomePage() {
       <section id="early-access" className="wrap pb-28 sm:pb-36">
         <div className="rounded-[32px] bg-soft px-6 py-16 text-center sm:py-20">
           <h2 className="display mx-auto max-w-2xl text-[40px] leading-[1.06] sm:text-[56px]">Show it once. Let it run.</h2>
-          <p className="lede mx-auto mt-5 max-w-xl">BrowserZap is coming soon. Tell us which agent you use and what you would automate, and we&apos;ll email you the moment the first build is ready.</p>
+          <p className="lede mx-auto mt-5 max-w-xl">Five minutes on Windows. Install it, run setup, load the extension, and ask your agent to open a page.</p>
+          <pre className="ring-card mx-auto mt-7 w-fit max-w-full overflow-x-auto px-5 py-3 text-left font-mono text-[14px]"><code>npm install -g browserzap{'\n'}browserzap setup</code></pre>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
-            <a className="btn-primary" href="mailto:hello@browserzap.com?subject=BrowserZap%20early%20access" data-ml-goal="signup_click">Email hello@browserzap.com</a>
-            <a className="btn-ghost" href="/docs">Read the docs</a>
+            <a className="btn-primary" href="/docs" data-ml-goal="signup_click">Read the getting-started guide</a>
+            <a className="btn-ghost" href="mailto:hello@browserzap.com?subject=BrowserZap">Email hello@browserzap.com</a>
           </div>
         </div>
       </section>
