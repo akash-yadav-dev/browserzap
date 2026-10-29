@@ -33,6 +33,13 @@ const MCP_ENTRY = path.join(__dirname, 'index.js');
 
 /** HKCU only: no administrator rights, and the key is per-user by design. */
 const REGISTRY_KEY = `HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${HOST_NAME}`;
+/**
+ * Microsoft Edge reads its own key (ROADMAP 0.5.3). Edge installs Chrome Web Store
+ * extensions and loads the same unpacked folder, with the same extension id, so the
+ * one host manifest serves both browsers.
+ */
+const EDGE_REGISTRY_KEY = `HKCU\\Software\\Microsoft\\Edge\\NativeMessagingHosts\\${HOST_NAME}`;
+const REGISTRY_KEYS = [REGISTRY_KEY, EDGE_REGISTRY_KEY];
 
 function hostDir(dir = configDir()) {
   return path.join(dir, HOST_DIR_NAME);
@@ -60,9 +67,16 @@ function hostManifestPath(dir = configDir()) {
 function manifestTargets({ platform = process.platform, home = os.homedir(), dir = configDir() } = {}) {
   if (platform === 'win32') return [hostManifestPath(dir)];
   if (platform === 'darwin') {
-    return [path.join(home, 'Library', 'Application Support', 'Google', 'Chrome', 'NativeMessagingHosts', `${HOST_NAME}.json`)];
+    const support = path.join(home, 'Library', 'Application Support');
+    return [
+      path.join(support, 'Google', 'Chrome', 'NativeMessagingHosts', `${HOST_NAME}.json`),
+      path.join(support, 'Microsoft Edge', 'NativeMessagingHosts', `${HOST_NAME}.json`),
+    ];
   }
-  return [path.join(home, '.config', 'google-chrome', 'NativeMessagingHosts', `${HOST_NAME}.json`)];
+  return [
+    path.join(home, '.config', 'google-chrome', 'NativeMessagingHosts', `${HOST_NAME}.json`),
+    path.join(home, '.config', 'microsoft-edge', 'NativeMessagingHosts', `${HOST_NAME}.json`),
+  ];
 }
 
 function launcherContents({ platform = process.platform, nodePath = process.execPath, hostScript = NATIVE_HOST_SCRIPT } = {}) {
@@ -153,9 +167,9 @@ function blockingPolicy(run, { hostName = HOST_NAME, extensionId = EXTENSION_ID 
   return null;
 }
 
-/** Read the default (unnamed) value of the host's HKCU key, or null. */
-function readRegisteredManifest({ run = defaultRegistryRunner } = {}) {
-  const result = run(['query', REGISTRY_KEY, '/ve']);
+/** Read the default (unnamed) value of the host's HKCU key (Chrome's unless `key` is given), or null. */
+function readRegisteredManifest({ run = defaultRegistryRunner, key = REGISTRY_KEY } = {}) {
+  const result = run(['query', key, '/ve']);
   if (result.status !== 0) return null;
   // REG_SZ    C:\path\to\manifest.json
   const match = /REG_SZ\s+(.+?)\s*$/m.exec(result.stdout ?? '');
@@ -179,10 +193,10 @@ function registerNativeHost({
   const written = writeNativeHost({ dir, platform, nodePath, home });
   const registry = [];
   if (platform === 'win32' && register) {
-    registry.push({
-      command: ['add', REGISTRY_KEY, '/ve', '/t', 'REG_SZ', '/d', written.manifestPaths[0], '/f'],
-      result: run(['add', REGISTRY_KEY, '/ve', '/t', 'REG_SZ', '/d', written.manifestPaths[0], '/f']),
-    });
+    for (const key of REGISTRY_KEYS) {
+      const command = ['add', key, '/ve', '/t', 'REG_SZ', '/d', written.manifestPaths[0], '/f'];
+      registry.push({ command, result: run(command) });
+    }
   }
   return {
     ...written,
@@ -220,10 +234,8 @@ function unregisterNativeHost({
 
   const registry = [];
   if (platform === 'win32' && register) {
-    registry.push({
-      command: ['delete', REGISTRY_KEY, '/f'],
-      result: run(['delete', REGISTRY_KEY, '/f']),
-    });
+    // An install from before Edge support has no Edge key: that delete fails harmlessly.
+    for (const key of REGISTRY_KEYS) registry.push({ command: ['delete', key, '/f'], result: run(['delete', key, '/f']) });
   }
   for (const file of manifests) fs.rmSync(file, { force: true });
   fs.rmSync(launcherPath(dir, platform), { force: true });
@@ -428,6 +440,13 @@ async function doctor({
       registered ?? `nothing at ${REGISTRY_KEY}`,
       'Run: browserzap setup',
     );
+    const edge = readRegisteredManifest({ run, key: EDGE_REGISTRY_KEY });
+    record(
+      'Registered with Edge (HKCU)',
+      edge !== null,
+      edge ?? `nothing at ${EDGE_REGISTRY_KEY}`,
+      'Run: browserzap setup (adds Microsoft Edge next to Chrome)',
+    );
     if (registered && path.resolve(registered) !== path.resolve(manifestFile)) {
       record(
         'Registry points at this manifest',
@@ -579,6 +598,7 @@ module.exports = {
   blockingPolicy,
   fromNpxCache,
   REGISTRY_KEY,
+  EDGE_REGISTRY_KEY,
   HOST_NAME,
   MCP_ENTRY,
   hostDir,

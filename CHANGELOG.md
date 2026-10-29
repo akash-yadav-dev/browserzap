@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Microsoft Edge**: `browserzap setup` registers the helper for Edge as well as Chrome (Windows registry; the Edge folders on macOS and Linux), and `browserzap doctor` checks it. Edge installs Chrome Web Store extensions and loads the same unpacked folder with the same id. Not yet tested in a real Edge; auto-launch still opens Chrome.
 - **Comment mode** (free): in the side panel press **Comment on this page**, click elements, write what should change, add images, and send every note to your agent at once. The agent reads them with the new `feedback_get` tool: the element, its component and source file on development builds (React, Vue, Svelte, Angular) and a screenshot with password and card fields covered. Saved only on your computer (docs/COMMENT_MODE.md).
 - `browserzap doctor` now explains three silent ways the side panel stays grey: the helper launcher points at a Node that is gone (after switching Node with fnm, Volta or nvm), a Chrome enterprise policy blocks the helper or the extension, or a bridge with a different pairing secret holds the port. New `browserzap restart-bridge` replaces that bridge.
 - **`page_console` and `page_network`** (free): your agent can read the page's console messages (logs, warnings, errors, uncaught exceptions, failed loads) and its requests (status, timing, size, failures) while it debugs your app. Headers, cookies and bodies are never read; other sites' URLs lose their query string.
