@@ -12,6 +12,9 @@ DevTools MCP, Browser MCP and mcp-chrome, or weekly npm downloads (all queried 2
 
 ## Progress
 
+**Release lock (owner, 2026-10-29):** items below marked Done are merged and E2E-green but not tested by the owner and
+not released. Keep building; tag nothing until the owner has tested (docs/STATUS.md §2a).
+
 | Release item | Status (2026-10-29) |
 |---|---|
 | 0.5.1 B1, B3, B9, B10 (doctor checks, `restart-bridge`, test log isolation) | **Done** — PR #43 |

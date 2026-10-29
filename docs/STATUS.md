@@ -24,6 +24,17 @@ upgrade, uninstall tested) and M19 (release/rollback docs) met 2026-10-23**; M10
 
 ## 2a. Built 2026-10-29 for the next release (ROADMAP_1.0.md)
 
+> **Locked: built, not tested by the owner. Not released.** Owner decision 2026-10-29: the Chrome Web Store account is
+> still being verified, so there is no store extension id and no end-to-end test in production yet. Everything in
+> this section is merged to `main` with CI and the real-Chromium E2E suite green (122/122), but has **not** been
+> checked in the owner's Chrome or from the store. **No `v*` tag and no version bump until the owner has tested it**
+> — a tag push publishes to npm (`release.yml`, Trusted Publishing). npm `latest` stays 0.5.0.
+>
+> To test later (owner): reload the extension; Comment mode end to end with a real agent (`feedback_get`);
+> `page_console` / `page_network` on a real app; `browserzap doctor` and `restart-bridge`; the store build once the
+> item id is known (set `STORE_EXTENSION_ID`, docs/RELEASE.md §3b; the id is shown on a draft item, in the dashboard
+> URL `…/devconsole/<publisher>/<item-id>/edit`).
+
 | Area | Change |
 |---|---|
 | Comment mode | Side panel → **Comment on this page**: click elements, write notes, add images, send the batch; the agent reads it with `feedback_get` (element, component + source file on dev builds, screenshot with sensitive fields covered). docs/COMMENT_MODE.md, PR #42 |
