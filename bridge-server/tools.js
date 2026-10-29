@@ -428,6 +428,22 @@ const MCP_TOOLS = [
     },
   },
   {
+    name: 'browser_downloads',
+    description:
+      'Files the browser downloaded during this session (or since \'since\'): name, size, full path and state ' +
+      '(in_progress or complete), from the Downloads folder (BROWSERZAP_DOWNLOAD_DIR overrides it). waitForMs waits ' +
+      'until a download has arrived and none is still in progress. element_click and browser_press_key already say ' +
+      'when they started a download. File contents are never read.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        waitForMs: { type: 'integer', minimum: 0, maximum: 120000 },
+        since: { type: 'string', maxLength: 40 },
+      },
+    },
+  },
+  {
     name: 'file_upload',
     description:
       'Attach one local file to a file input on the session tab ("Choose file"). path is an absolute path on this ' +
@@ -636,6 +652,7 @@ const ANNOTATIONS = {
   browser_select_profile: ['Choose Chrome profile', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }],
   workflow_record: ['Record workflow', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }],
   workflow_save: ['Save workflow', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }],
+  browser_downloads: ['List downloads', LOCAL_READ],
   file_upload: ['Attach a file', { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }],
   feedback_list: ['List page comments', LOCAL_READ],
   feedback_get: ['Read page comments', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }],
@@ -658,7 +675,7 @@ for (const tool of MCP_TOOLS) {
 /** Tools handled entirely in the MCP server (no extension action). */
 const LOCAL_TOOLS = new Set([
   'browser_set_session_name', 'browser_list_profiles', 'browser_select_profile',
-  'feedback_list', 'feedback_get',
+  'feedback_list', 'feedback_get', 'browser_downloads',
   'workflow_record', 'workflow_save', 'workflow_list', 'workflow_get', 'workflow_run',
   'workflow_delete', 'workflow_history', 'workflow_reports', 'workflow_status',
 ]);

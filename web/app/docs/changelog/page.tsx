@@ -19,6 +19,7 @@ export default function Changelog() {
         <li><strong><a href="/docs/comment-mode">Comment mode</a></strong>: click elements, write what should change, send every note to your agent with components, source files and screenshots.</li>
         <li><strong><a href="/docs/debugging">page_console and page_network</a></strong>: your agent reads console errors and failed requests while it debugs your app.</li>
         <li><strong><a href="/docs/files">file_upload</a></strong>: attach a file to a &quot;Choose file&quot; input, approved per file; key and credential files are refused.</li>
+        <li><strong><a href="/docs/files">Downloads</a></strong>: a click that starts a download says so; <code>browser_downloads</code> lists and waits for files.</li>
         <li><strong><a href="/docs/platforms">Microsoft Edge and WSL</a></strong>: setup registers the helper for Edge; agents inside WSL start BrowserZap through Windows.</li>
         <li><strong>Doctor</strong> explains a moved Node, a blocking Chrome policy and a bridge with another secret; new <code>browserzap restart-bridge</code>.</li>
         <li>The release zip is ready for the Chrome Web Store.</li>

@@ -12,7 +12,7 @@ export const DOCS = [
   { href: '/docs/comment-mode', label: 'Comment mode', next: true },
   { href: '/docs/workflows', label: 'Workflows' },
   { href: '/docs/debugging', label: 'Console & network', next: true },
-  { href: '/docs/files', label: 'File uploads', next: true },
+  { href: '/docs/files', label: 'Uploads & downloads', next: true },
   { href: '/docs/profiles', label: 'Chrome profiles' },
   { href: '/docs/platforms', label: 'Edge, WSL, macOS' },
   { href: '/docs/configuration', label: 'Configuration' },

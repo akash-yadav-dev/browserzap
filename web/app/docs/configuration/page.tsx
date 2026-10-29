@@ -13,6 +13,7 @@ const VARS: Array<[string, string, boolean?]> = [
   ['BROWSERZAP_PROFILE', 'Pin this agent to one Chrome profile, by the name you gave it in the side panel (e.g. Work).'],
   ['BROWSERZAP_AUTO_LAUNCH', '0 stops BrowserZap opening Chrome when it is closed.'],
   ['BROWSERZAP_UPLOAD_DIR', 'Limit file_upload to files inside this folder.', true],
+  ['BROWSERZAP_DOWNLOAD_DIR', 'Where Chrome saves downloads, if you changed it (default: your Downloads folder).', true],
   ['BROWSERZAP_SCREENSHOT_DAYS', 'Days to keep screenshots (default 7; 0 deletes them when the MCP server exits).'],
   ['BROWSERZAP_FEEDBACK_DAYS', 'Days to keep Comment mode batches (default 7).', true],
   ['BROWSERZAP_LOG', 'Session log: standard (default), verbose (adds summaries) or off. Never contains what you type.'],

@@ -40,6 +40,7 @@ const { createSessionLog, describeArgs, describeResult } = require('./session-lo
 const workflows = require('./workflows');
 const screenshots = require('./screenshots');
 const feedback = require('./feedback');
+const downloads = require('./downloads');
 const { createRunRegistry, compactBatch, RunError } = require('./background-runs');
 
 const { WorkflowError, Recorder } = workflows;
@@ -511,6 +512,8 @@ async function callToolWith(progress, requestId, toolName, args) {
 
   if (toolName === 'browser_list_profiles' || toolName === 'browser_select_profile') return finish(await profileTool(traceId, toolName, args));
 
+  if (toolName === 'browser_downloads') return finish(await downloadsTool(traceId, args));
+
   if (toolName === 'feedback_list' || toolName === 'feedback_get') {
     const { env, extra } = feedbackTool(traceId, toolName, args);
     return finish(env, extra);
@@ -540,7 +543,11 @@ async function callToolWith(progress, requestId, toolName, args) {
       if (checked.error) return finish(checked.error);
       toolArgs = checked.args;
     }
+    // A click or Enter may start a download: note the folder's names first (one directory read).
+    const watchDownloads = toolName === 'element_click' || toolName === 'browser_press_key';
+    const downloadsBefore = watchDownloads ? downloads.names(downloadFolder()) : null;
     const { env, extra } = await executeTool(toolName, toolArgs, { onStart: (c) => { call.cancel = c.cancel; } });
+    if (downloadsBefore && env.ok) noteDownloads(env, downloadsBefore);
     if (recorder) recorder.observe(toolName, args, env);
     return finish(env, extra);
   } finally {
@@ -564,6 +571,45 @@ async function executeTool(toolName, args, { allowedOrigins = ALLOWED_ORIGINS, o
     delete env.screenshot;
   }
   return { env, extra };
+}
+
+// ─── Downloads (ROADMAP 0.5.4) ───────────────────────────────────────────────
+
+/** When this MCP server started: browser_downloads lists what arrived since then by default. */
+const SESSION_STARTED_AT = Date.now();
+let downloadDirCache = null;
+const downloadFolder = () => (downloadDirCache ??= downloads.downloadDir());
+
+/** A file that appeared in the Downloads folder during a click is said in its result. */
+function noteDownloads(env, before) {
+  const started = downloads.arrived(before, downloadFolder());
+  if (started.length === 0) return;
+  env.evidence = { ...(env.evidence ?? {}), downloads: started };
+  if (typeof env.summary === 'string') {
+    env.summary = `${env.summary} It started a download: ${started.map(downloads.describe).join(', ')}.`;
+  }
+  if (started.some((d) => d.state === 'in_progress') && !env.nextAction) {
+    env.nextAction = 'Call browser_downloads with waitForMs to wait until the download finishes.';
+  }
+}
+
+async function downloadsTool(traceId, args) {
+  const dir = downloadFolder();
+  let sinceMs = SESSION_STARTED_AT;
+  if (typeof args.since === 'string') {
+    const parsed = Date.parse(args.since);
+    if (Number.isNaN(parsed)) return errorEnvelope(traceId, 'INVALID_ARGUMENT', 'since must be an ISO date and time, e.g. 2026-10-29T10:00:00Z.');
+    sinceMs = parsed;
+  }
+  const waitMs = Number.isInteger(args.waitForMs) ? args.waitForMs : 0;
+  const { entries, timedOut } = waitMs > 0
+    ? await downloads.waitFor(dir, sinceMs, waitMs)
+    : { entries: downloads.since(dir, sinceMs), timedOut: false };
+  const running = entries.filter((e) => e.state === 'in_progress').length;
+  const summary = entries.length === 0
+    ? `No downloads in ${dir} since ${new Date(sinceMs).toISOString()}${timedOut ? ` (waited ${waitMs} ms)` : ''}.`
+    : `${entries.length} download(s)${running ? `, ${running} still in progress` : ', all complete'}: ${entries.slice(-5).map(downloads.describe).join(', ')}.`;
+  return okEnvelope(traceId, summary, { downloads: entries, folder: dir }, { timedOut });
 }
 
 // ─── File upload (ROADMAP 0.5.4) ─────────────────────────────────────────────

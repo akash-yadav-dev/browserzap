@@ -29,6 +29,7 @@ const GROUPS: Array<{ title: string; tools: Array<[string, string, boolean?]> }>
       ['browser_press_key', 'One allowed key (Enter, Tab, Escape, arrows…). Enter that submits a form needs the same approval as its button.'],
       ['browser_scroll', 'Scroll the page or one element, bounded.'],
       ['file_upload', 'Attach one local file to a file input, after you approve that exact file. Secret-looking files are refused.', true],
+      ['browser_downloads', 'What the browser downloaded during the session: name, size, path, still downloading or complete; can wait for one to finish.', true],
     ],
   },
   {
@@ -80,7 +81,7 @@ export default function Tools() {
       <p className="eyebrow">Docs</p>
       <h1>Tools</h1>
       <p className="text-muted">
-        Version 0.5.0 gives your agent 28 task-level tools; the next release adds 5 (marked). There is no
+        Version 0.5.0 gives your agent 28 task-level tools; the next release adds 6 (marked). There is no
         &quot;run this JavaScript&quot; tool and there never will be.
       </p>
 
