@@ -12,7 +12,7 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 - `README.md` is the user guide and the npm package page; `docs/DEVELOPMENT.md` is the developer guide (build, scripts, layout); `CHANGELOG.md` holds the release notes.
 - `docs/STATUS.md` — **current status**: phases, defect log (D-20…D-34), the audit summary, latest
   results, pending work in priority order, decisions needed. Update it when any of those change.
-- `docs/TOOL_CONTRACT.md` — 27 tools, result envelope, 25-code error taxonomy, target matching.
+- `docs/TOOL_CONTRACT.md` — 28 tools, result envelope, 25-code error taxonomy, target matching.
 - `docs/AUTO_LAUNCH.md` — the first browser call opens the user's Chrome when none is connected; opt-out,
   limits, errors (`EXTENSION_NOT_CONNECTED`, `CHROME_NOT_FOUND`).
 - `docs/DOMAIN_AND_HOSTING.md`, `docs/STORE_LISTING.md` — browserzap.com on Cloudflare (Pages, Email Routing, DNS) and the Chrome Web Store submission draft. The website is `site/` (`npm run build:site`, `npm run deploy:site`).
@@ -39,7 +39,7 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 npm run verify                          :: lint (8 invariants) + typecheck + unit tests
 npm run release:check                   :: version/protocol agreement + verify + build + package check (docs/RELEASE.md)
 npm run build                           :: webpack -> extension/
-npm run test:e2e                        :: 112 real-browser tests: scenarios, stress, workflows, duplicates, slow sites, slow servers, side panel, clickable targets, replay reliability, unattended batches (needs build)
+npm run test:e2e                        :: 118 real-browser tests: scenarios, stress, workflows, duplicates, slow sites, slow servers, side panel, clickable targets, replay reliability, unattended batches (needs build)
 npm run compare:duplicates              :: look-alike targeting vs Playwright MCP + Chrome DevTools MCP
 npm run bench:fingerprints              :: automation signals a page sees, per tool (docs/BENCHMARKS.md)
 npm run check:chrome                    :: guided check in the owner's real Chrome
@@ -123,6 +123,7 @@ JavaScript and test hooks: keep them.
   blinking caret, never an arrow. `element_click` and `select_option` pass `marker: 'arrow'` because a
   click is not typing.
 - **The debugger is let go of (D-35).** `chrome.debugger` is detached at session end, when the person takes the tab, and after `DEBUGGER_IDLE_MS` without an action. Every action that needs CDP must call `ensureDebuggerAttached` first (it does today: click, key, navigate); never assume a tab is still attached from an earlier call. Network diagnosis is `unknown` until the next attach.
+- **Session tabs (D-36, D-38).** A session has one **main** tab (its first) and **helpers** (`browser_new_tab`, and tabs the site opens from a session tab). `close_tab` closes only helpers; at `MAX_SESSION_TABS` a new helper closes the least recently used one; after `TAB_TRIM_IDLE_MS` idle a session keeps `MAX_IDLE_TABS`; when the session ends its tabs **close** (not ungroup), except a tab the person is looking at or typing in (ungrouped instead). A clean MCP exit sends `session_end` (immediate); a dropped connection gets `SESSION_GRACE_MS` in the bridge and the extension to come back with the same session id. A tab moved out of the group is the person's. Any agent-side probe socket must end with `session_end` (probe.js does) or it lingers for the grace period.
 - **Test streams.** In tests, do not `close()` a second `readline` on a child's stdout; it pauses the
   shared stream. Use a `data` listener.
 

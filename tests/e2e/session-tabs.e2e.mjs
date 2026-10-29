@@ -1,0 +1,189 @@
+/**
+ * Session tabs: one main tab, short-lived helpers, nothing left behind (D-36, D-38).
+ *
+ *   npm run build && npm run test:e2e
+ *
+ * Before 0.5.0 every tab an agent opened stayed open after it ended, a side
+ * trip's tab was never closed (there was no tool to close one), and tabs the
+ * site opened were not tracked. The person found a pile of tabs after every
+ * conversation.
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { startStack, startMcp, until, sleep } from './harness.mjs';
+
+const require = (await import('node:module')).createRequire(import.meta.url);
+const { LIMITS } = require('../../bridge-server/limits.js');
+
+let stack;
+let base;
+let skipReason = null;
+
+test.before(async () => {
+  stack = await startStack();
+  if (stack.skip) {
+    skipReason = stack.skip;
+    return;
+  }
+  base = stack.fixtures.base;
+});
+
+test.after(async () => {
+  if (stack && !stack.skip) await stack.stop();
+});
+
+function e2e(name, fn) {
+  test(name, async (t) => {
+    if (skipReason) {
+      t.skip(skipReason);
+      return;
+    }
+    await fn(t);
+  });
+}
+
+async function connect() {
+  const mcp = startMcp({ home: stack.home, port: stack.bridgePort });
+  await until(() => mcp.stderr().includes('session_registered'), { what: 'MCP session' });
+  return mcp;
+}
+
+/** How many open tabs have `marker` in their URL. */
+const tabsWith = (marker) => stack.panelEval(
+  `chrome.tabs.query({}).then((ts) => ts.filter((t) => (t.url || t.pendingUrl || '').includes(${JSON.stringify(marker)})).length)`,
+);
+
+e2e('a helper tab: opened for a side trip, closed with browser_close_tab, and the agent is back on the main tab', async () => {
+  const mcp = await connect();
+  try {
+    const nav = await mcp.call('browser_navigate', { url: `${base}/index.html?st=main1` });
+    assert.equal(nav.ok, true, nav.summary);
+
+    const helper = await mcp.call('browser_new_tab', { url: `${base}/about.html?st=helper1` });
+    assert.equal(helper.ok, true, helper.summary);
+    assert.equal(helper.role, 'helper');
+
+    const list = await mcp.call('browser_list_tabs', {});
+    const roles = Object.fromEntries(list.tabs.map((t) => [t.url.includes('main1') ? 'main' : 'other', t.role]));
+    assert.deepEqual(roles, { main: 'main', other: 'helper' });
+    const mainId = list.tabs.find((t) => t.role === 'main').id;
+
+    const refused = await mcp.call('browser_close_tab', { tabId: mainId });
+    assert.equal(refused.ok, false);
+    assert.equal(refused.error.code, 'INVALID_ARGUMENT');
+    assert.match(refused.summary, /main tab/);
+
+    const closed = await mcp.call('browser_close_tab', {});
+    assert.equal(closed.ok, true, closed.summary);
+    assert.match(closed.summary, /Back on the main tab/);
+    await until(async () => (await tabsWith('st=helper1')) === 0, { what: 'the helper tab to close' });
+
+    // The next call works on the main tab: no "the session tab changed" refusal.
+    const inspect = await mcp.call('page_inspect', {});
+    assert.equal(inspect.ok, true, inspect.summary);
+    assert.match(inspect.page.url, /st=main1/);
+  } finally {
+    await mcp.stop();
+  }
+  await until(async () => (await tabsWith('st=main1')) === 0, { what: 'the main tab to close when the agent ended' });
+});
+
+e2e('at 5 tabs a new helper closes the least recently used one; the main tab always stays', async () => {
+  const mcp = await connect();
+  try {
+    assert.equal((await mcp.call('browser_navigate', { url: `${base}/index.html?st=main2` })).ok, true);
+    for (let i = 1; i <= LIMITS.MAX_SESSION_TABS - 1; i++) {
+      const r = await mcp.call('browser_new_tab', { url: `${base}/about.html?st=h2-${i}` });
+      assert.equal(r.ok, true, r.summary);
+    }
+    const sixth = await mcp.call('browser_new_tab', { url: `${base}/about.html?st=h2-new` });
+    assert.equal(sixth.ok, true, sixth.summary);
+    assert.match(sixth.summary, /Closed 1 unused helper tab/);
+    await until(async () => (await tabsWith('st=h2-1')) === 0, { what: 'the oldest helper to close' });
+    assert.equal(await tabsWith('st=main2'), 1, 'the main tab stays');
+    const list = await mcp.call('browser_list_tabs', {});
+    assert.equal(list.tabs.length, LIMITS.MAX_SESSION_TABS);
+  } finally {
+    await mcp.stop();
+  }
+  await until(async () => (await tabsWith('st=h2-') + await tabsWith('st=main2')) === 0, {
+    what: 'every tab of the session to close when the agent ended',
+  });
+});
+
+e2e('a tab the site opens from the session\'s tab is a helper the agent can close', async () => {
+  const mcp = await connect();
+  try {
+    const nav = await mcp.call('browser_navigate', { url: `${base}/opens-tab.html?st=main3` });
+    assert.equal(nav.ok, true, nav.summary);
+    // A trusted click needs the tab on screen (a background tab gets an in-page click, which Chrome's popup rule blocks).
+    const list0 = await mcp.call('browser_list_tabs', {});
+    await mcp.call('browser_switch_tab', { tabId: list0.tabs[0].id });
+    const click = await mcp.call('element_click', { target: { role: 'link', name: 'Open the about page in a new tab' } });
+    assert.equal(click.ok, true, click.summary);
+    await until(async () => (await tabsWith('from=opens-tab')) === 1, { what: 'the site to open its tab' });
+
+    const list = await mcp.call('browser_list_tabs', {});
+    const popup = list.tabs.find((t) => t.url.includes('from=opens-tab'));
+    assert.ok(popup, 'the tab the site opened is listed in the session');
+    assert.equal(popup.role, 'helper');
+    const closed = await mcp.call('browser_close_tab', { tabId: popup.id });
+    assert.equal(closed.ok, true, closed.summary);
+    await until(async () => (await tabsWith('from=opens-tab')) === 0, { what: 'the site\'s tab to close' });
+  } finally {
+    await mcp.stop();
+  }
+});
+
+e2e('a dropped connection: the tabs wait SESSION_GRACE_MS for the agent, then close', async () => {
+  const mcp = await connect();
+  assert.equal((await mcp.call('browser_navigate', { url: `${base}/index.html?st=drop` })).ok, true);
+  // No goodbye: the process is killed, as when a client crashes or a remote session is lost.
+  mcp.child.kill();
+  await sleep(5000);
+  assert.equal(await tabsWith('st=drop'), 1, 'kept during the grace period');
+  await until(async () => (await tabsWith('st=drop')) === 0, {
+    timeout: LIMITS.SESSION_GRACE_MS + 15000, interval: 1000, what: 'the tabs to close after the grace period',
+  });
+});
+
+e2e('a bridge restart within the grace period: the same session keeps its tab', async () => {
+  const mcp = await connect();
+  try {
+    assert.equal((await mcp.call('browser_navigate', { url: `${base}/index.html?st=restart` })).ok, true);
+    await stack.restartBridge();
+    await until(() => mcp.stderr().split('session_registered').length > 2, { timeout: 20000, what: 'the MCP server to reconnect' });
+    await sleep(LIMITS.SESSION_GRACE_MS + 5000);
+    assert.equal(await tabsWith('st=restart'), 1, 'the tab outlived the grace period because the session came back');
+    const inspect = await until(async () => {
+      const r = await mcp.call('page_inspect', {});
+      return r.ok ? r : null;
+    }, { timeout: 20000, what: 'the session to act again' });
+    assert.match(inspect.page.url, /st=restart/);
+  } finally {
+    await mcp.stop();
+  }
+  await until(async () => (await tabsWith('st=restart')) === 0, { what: 'the tab to close when the agent ended' });
+});
+
+e2e('after a task (no action for TAB_TRIM_IDLE_MS) a session keeps at most 3 tabs, and says so once', async () => {
+  const mcp = await connect();
+  try {
+    assert.equal((await mcp.call('browser_navigate', { url: `${base}/index.html?st=main6` })).ok, true);
+    for (let i = 1; i <= 4; i++) {
+      assert.equal((await mcp.call('browser_new_tab', { url: `${base}/about.html?st=h6-${i}` })).ok, true);
+    }
+    await mcp.call('browser_close_tab', {}); // back on main; 4 tabs: main + h6-1..h6-3
+    // Counted from the side panel: an agent call would count as activity and restart the idle countdown.
+    await until(async () => (await tabsWith('st=main6')) + (await tabsWith('st=h6-')) === LIMITS.MAX_IDLE_TABS, {
+      timeout: LIMITS.TAB_TRIM_IDLE_MS + 30000, interval: 5000, what: 'the idle trim',
+    });
+    assert.equal(await tabsWith('st=main6'), 1, 'the main tab stays');
+    assert.equal(await tabsWith('st=h6-1'), 0, 'the least recently used helper went first');
+    const next = await mcp.call('page_inspect', {});
+    assert.match(next.summary, /Closed 1 helper tab\(s\) you had not used/);
+  } finally {
+    await mcp.stop();
+  }
+});

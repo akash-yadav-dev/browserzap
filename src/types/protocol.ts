@@ -19,7 +19,7 @@
 export const AGENT_ACTIONS = [
   'status', 'inspect', 'navigate', 'click', 'fill', 'select_option', 'wait_for',
   'screenshot', 'press_key', 'scroll', 'pause', 'resume',
-  'new_tab', 'list_tabs', 'switch_tab', 'notify',
+  'new_tab', 'list_tabs', 'switch_tab', 'close_tab', 'notify',
 ] as const;
 
 export type AgentActionName = typeof AGENT_ACTIONS[number];
@@ -294,6 +294,13 @@ export interface AgentSession {
   approvals: PendingApproval[];
   /** Tab IDs owned by this session — fallback isolation when tab groups are unavailable */
   ownedTabIds: Set<number>;
+  /**
+   * The session's main tab: the first one it got. Every later tab is a helper,
+   * closed by the agent (close_tab), by a trim, or when the session ends (D-38).
+   */
+  mainTabId: number | null;
+  /** When the agent last acted in each of its tabs: trims close the least recently used helpers first. */
+  tabLastUsed: Record<number, number>;
   /**
    * Set when the tab the agent was acting on closed, or another tab of the
    * group became the session tab without the agent asking. The next page

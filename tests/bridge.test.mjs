@@ -391,9 +391,16 @@ test('the known-good action set still works', () => {
 test('upstream actions that bypassed the safe path are gone', () => {
   // Coordinate/first-text-match clicks, raw typing and raw DOM dumps (which
   // returned password values) were replaced by the task-level contract.
-  for (const action of ['type', 'get_dom', 'hover', 'request_user', 'close_tab', 'execute_js']) {
+  for (const action of ['type', 'get_dom', 'hover', 'request_user', 'execute_js']) {
     assert.equal(VALID_AGENT_ACTIONS.has(action), false, `${action} must not be allowed`);
   }
+});
+
+test('close_tab is back, scoped to the session\'s own helper tabs (D-38)', () => {
+  // Upstream's close_tab closed whatever tab was active, the person's included.
+  // Ours closes only a helper in the session's group, never the main tab
+  // (enforced in the extension; tests/e2e/session-tabs.e2e.mjs).
+  assert.equal(VALID_AGENT_ACTIONS.has('close_tab'), true);
 });
 
 // ─── SEC-05: bounds ──────────────────────────────────────────────────────────

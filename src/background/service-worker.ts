@@ -177,12 +177,22 @@ const bridge = new WebSocketBridge(
       if (isConnected && !wasConnected) {
         addLog({ source: 'system', action: 'Connected to bridge', status: 'success' });
       } else if (!isConnected && wasConnected) {
-        // Bridge went down — clear all sessions
-        for (const [sessionId, session] of sessions) {
-          cleanupSession(sessionId, session);
+        // Bridge went down. Nothing in flight can be answered any more; each
+        // session keeps its tabs for SESSION_GRACE_MS in case it comes back
+        // (a bridge restart re-announces it), then ends like any other (D-38).
+        for (const controller of inflight.values()) controller.abort();
+        for (const sessionId of sessions.keys()) {
+          if (orphanTimers.has(sessionId)) continue;
+          orphanTimers.set(sessionId, setTimeout(() => {
+            orphanTimers.delete(sessionId);
+            const session = sessions.get(sessionId);
+            if (!session) return;
+            cleanupSession(sessionId, session);
+            sessions.delete(sessionId);
+            persistSessions();
+            broadcastState();
+          }, LIMITS.SESSION_GRACE_MS));
         }
-        sessions.clear();
-        chrome.storage.local.remove([SESSIONS_KEY, LEGACY_SESSIONS_KEY]).catch(() => {});
         addLog({ source: 'system', action: 'Disconnected from bridge', status: 'pending' });
       }
       if (status === 'conflict') {
@@ -218,6 +228,12 @@ function send(message: ExtensionMessage): void {
 }
 
 function reply(sessionId: string, result: ActionResult): void {
+  // Tab housekeeping the agent did not ask for is said once, in its next result (D-38).
+  const notes = tabNotes.get(sessionId);
+  if (notes?.length && result.data && typeof result.data.summary === 'string') {
+    tabNotes.delete(sessionId);
+    result = { ...result, data: { ...result.data, summary: `${result.data.summary} ${notes.join(' ')}` } };
+  }
   send({ ...result, session: sessionId });
 }
 
@@ -305,25 +321,35 @@ function handBack(session: AgentSession, userMessage: string | null): void {
 // ─── Session Management ──────────────────────────────────────────────────────
 
 async function createSession(sessionId: string, name: string): Promise<void> {
+  // The same session came back within its grace period (bridge or MCP server
+  // restart): it keeps its tabs.
+  const orphaned = orphanTimers.get(sessionId);
+  if (orphaned !== undefined) {
+    clearTimeout(orphaned);
+    orphanTimers.delete(sessionId);
+    addLog({ source: 'system', session: sessionId, action: 'Agent reconnected', status: 'success' });
+  }
   if (sessions.has(sessionId)) return;
 
   // Try to reclaim an existing tab group from a previous service worker lifecycle
   let tabGroupId: number | null = null;
   let activeTabId: number | null = null;
+  let mainTabId: number | null = null;
   const ownedTabIds = new Set<number>();
 
   try {
     const stored = await chrome.storage.local.get([SESSIONS_KEY, LEGACY_SESSIONS_KEY]);
-    const sessionMap = (stored[SESSIONS_KEY] ?? stored[LEGACY_SESSIONS_KEY]) as Record<string, { tabGroupId: number | null }> | undefined;
-    const savedGroupId = sessionMap?.[sessionId]?.tabGroupId;
-    if (savedGroupId != null) {
-      const groupTabs = await chrome.tabs.query({ groupId: savedGroupId });
+    const sessionMap = (stored[SESSIONS_KEY] ?? stored[LEGACY_SESSIONS_KEY]) as Record<string, StoredSession> | undefined;
+    const saved = sessionMap?.[sessionId];
+    if (saved?.tabGroupId != null) {
+      const groupTabs = await chrome.tabs.query({ groupId: saved.tabGroupId });
       if (groupTabs.length > 0) {
-        tabGroupId = savedGroupId;
-        activeTabId = groupTabs[0].id ?? null;
+        tabGroupId = saved.tabGroupId;
         for (const t of groupTabs) {
           if (t.id) ownedTabIds.add(t.id);
         }
+        mainTabId = saved.mainTabId != null && ownedTabIds.has(saved.mainTabId) ? saved.mainTabId : groupTabs[0].id ?? null;
+        activeTabId = mainTabId;
       }
     }
   } catch {
@@ -341,6 +367,8 @@ async function createSession(sessionId: string, name: string): Promise<void> {
     pause: null,
     approvals: [],
     ownedTabIds,
+    mainTabId,
+    tabLastUsed: {},
   };
 
   sessions.set(sessionId, session);
@@ -352,11 +380,13 @@ async function createSession(sessionId: string, name: string): Promise<void> {
 const SESSIONS_KEY = 'bz_sessions';
 const LEGACY_SESSIONS_KEY = 'obc_sessions';
 
+interface StoredSession { tabGroupId: number | null; mainTabId?: number | null }
+
 /** Persist session→tabGroup mapping so we can reclaim groups after service worker restart */
 function persistSessions(): void {
-  const data: Record<string, { tabGroupId: number | null }> = {};
+  const data: Record<string, StoredSession> = {};
   for (const [id, session] of sessions) {
-    data[id] = { tabGroupId: session.tabGroupId };
+    data[id] = { tabGroupId: session.tabGroupId, mainTabId: session.mainTabId };
   }
   chrome.storage.local.set({ [SESSIONS_KEY]: data })
     .then(() => chrome.storage.local.remove(LEGACY_SESSIONS_KEY))
@@ -372,14 +402,26 @@ function cleanupSession(sessionId: string, session: AgentSession): void {
   const owned = new Set(session.ownedTabIds);
   if (session.activeTabId !== null) owned.add(session.activeTabId);
   for (const tabId of owned) void detachDebugger(tabId);
-  // Don't close tabs — user might want to keep them. Just ungroup them.
-  if (session.tabGroupId !== null) {
-    chrome.tabs.query({ groupId: session.tabGroupId }, (groupTabs) => {
-      const ids = groupTabs.map((t) => t.id).filter((id): id is number => typeof id === 'number');
-      for (const id of ids) if (!owned.has(id)) void detachDebugger(id);
-      if (ids.length > 0) chrome.tabs.ungroup(ids as [number, ...number[]]).catch(() => {});
-    });
-  }
+  clearTimeout(trimTimers.get(sessionId));
+  trimTimers.delete(sessionId);
+  tabNotes.delete(sessionId);
+  // The agent is gone, and so is any use for its tabs (D-38). The ones the
+  // person is using (on screen, or a hand-off they are typing in) are left
+  // open and ungrouped: they are the person's now. A tab the person dragged
+  // out of the group was never ours to close.
+  const handoffTab = session.pause && !session.pause.done ? session.activeTabId : null;
+  void sessionTabs(session).then(async (tabs) => {
+    for (const tab of tabs) if (tab.id !== undefined && !owned.has(tab.id)) void detachDebugger(tab.id);
+    const keep: number[] = [];
+    const close: number[] = [];
+    for (const tab of tabs) {
+      if (tab.id === undefined) continue;
+      if (tab.id === handoffTab || await personIsLooking(tab)) keep.push(tab.id);
+      else close.push(tab.id);
+    }
+    if (keep.length > 0) await chrome.tabs.ungroup(keep as [number, ...number[]]).catch(() => {});
+    if (close.length > 0) await chrome.tabs.remove(close).catch(() => {});
+  });
   for (const [id, approval] of approvals) {
     if (approval.sessionId === sessionId) {
       approvals.delete(id);
@@ -444,8 +486,114 @@ async function getSessionTab(session: AgentSession): Promise<number | null> {
   return tab.id;
 }
 
+// ─── Main and helper tabs (D-38) ─────────────────────────────────────────────
+//
+// One task, one tab: the session's first tab is its main tab. A side trip
+// opens a helper, which the agent closes with close_tab and so returns to the
+// main tab. While it works a session has at most MAX_SESSION_TABS; once it
+// has been idle for TAB_TRIM_IDLE_MS it keeps at most MAX_IDLE_TABS; when it
+// ends, its tabs close. Trims never take the main tab, the tab the agent is
+// on, or a tab the person is looking at.
+
+/** Per-session idle trim timers (kept off the session: the session is broadcast to the side panel). */
+const trimTimers = new Map<string, ReturnType<typeof setTimeout>>();
+/** One-line notes for the agent's next result: a trim it did not ask for, a helper left open. */
+const tabNotes = new Map<string, string[]>();
+/** Helpers the agent has already been reminded to close. */
+const remindedTabs = new Set<number>();
+/** Sessions whose connection dropped, waiting SESSION_GRACE_MS for the same session to come back. */
+const orphanTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+/** The tabs of this session that still exist and still belong to it. */
+async function sessionTabs(session: AgentSession): Promise<chrome.tabs.Tab[]> {
+  const tabs = session.tabGroupId !== null
+    ? await chrome.tabs.query({ groupId: session.tabGroupId }).catch(() => [])
+    : (await Promise.all([...session.ownedTabIds].map((id) => chrome.tabs.get(id).catch(() => null))))
+      .filter((t): t is chrome.tabs.Tab => t !== null);
+  return tabs.filter((t) => t.id !== undefined);
+}
+
+/** The tab is on screen: the active tab of the focused window. */
+async function personIsLooking(tab: chrome.tabs.Tab): Promise<boolean> {
+  if (!tab.active) return false;
+  const win = await chrome.windows.get(tab.windowId).catch(() => null);
+  return Boolean(win?.focused);
+}
+
+function noteForAgent(sessionId: string, note: string): void {
+  const notes = tabNotes.get(sessionId) ?? [];
+  notes.push(note);
+  tabNotes.set(sessionId, notes);
+}
+
+/**
+ * Close least-recently-used helpers until the session has at most `keep`
+ * tabs. Returns how many were closed. Never closes the main tab, the tab the
+ * agent is on, or a tab that is active in its window (the person may be
+ * looking at it, and closing it would move the window to another tab).
+ */
+async function trimSessionTabs(session: AgentSession, keep: number): Promise<number> {
+  const tabs = await sessionTabs(session);
+  if (tabs.length <= keep) return 0;
+  const candidates = tabs
+    .filter((t) => t.id !== session.mainTabId && t.id !== session.activeTabId && !t.active)
+    .sort((a, b) => (session.tabLastUsed[a.id!] ?? 0) - (session.tabLastUsed[b.id!] ?? 0));
+  const close = candidates.slice(0, tabs.length - keep).map((t) => t.id!);
+  if (close.length === 0) return 0;
+  for (const id of close) {
+    session.ownedTabIds.delete(id);
+    delete session.tabLastUsed[id];
+    void detachDebugger(id);
+  }
+  await chrome.tabs.remove(close).catch(() => {});
+  addLog({ source: 'system', session: session.id, action: `Closed ${close.length} unused helper tab(s)`, status: 'success' });
+  return close.length;
+}
+
+/** Start (or restart) the countdown after which an idle session keeps at most MAX_IDLE_TABS. */
+function scheduleIdleTrim(session: AgentSession): void {
+  clearTimeout(trimTimers.get(session.id));
+  trimTimers.set(session.id, setTimeout(() => {
+    trimTimers.delete(session.id);
+    if (sessions.get(session.id) !== session) return;
+    void trimSessionTabs(session, LIMITS.MAX_IDLE_TABS).then((closed) => {
+      if (closed > 0) {
+        noteForAgent(session.id, `Closed ${closed} helper tab(s) you had not used for a while (a session keeps at most ` +
+          `${LIMITS.MAX_IDLE_TABS} tabs between tasks).`);
+      }
+    });
+  }, LIMITS.TAB_TRIM_IDLE_MS));
+}
+
+/** The session's main tab, or the most recently used of its tabs when the main one is gone. */
+function promoteMainTab(session: AgentSession): void {
+  if (session.mainTabId !== null && session.ownedTabIds.has(session.mainTabId)) return;
+  let best: number | null = null;
+  for (const id of session.ownedTabIds) {
+    if (best === null || (session.tabLastUsed[id] ?? 0) > (session.tabLastUsed[best] ?? 0)) best = id;
+  }
+  session.mainTabId = best;
+  persistSessions();
+}
+
+/** Reminders about helpers the agent left open, once each. */
+async function helperReminder(session: AgentSession): Promise<void> {
+  const now = Date.now();
+  for (const id of session.ownedTabIds) {
+    if (id === session.mainTabId || id === session.activeTabId || remindedTabs.has(id)) continue;
+    if (now - (session.tabLastUsed[id] ?? now) < LIMITS.TAB_TRIM_IDLE_MS) continue;
+    remindedTabs.add(id);
+    noteForAgent(session.id, `Helper tab ${id} is still open; close it with browser_close_tab if you are done with it.`);
+  }
+}
+
 async function adoptTab(session: AgentSession, tabId: number): Promise<void> {
   session.ownedTabIds.add(tabId);
+  session.tabLastUsed[tabId] = Date.now();
+  if (session.mainTabId === null) {
+    session.mainTabId = tabId;
+    persistSessions();
+  }
   if (session.tabGroupId !== null) {
     try {
       await chrome.tabs.group({ tabIds: [tabId], groupId: session.tabGroupId });
@@ -662,9 +810,12 @@ async function handleBridgeMessage(message: AgentMessage): Promise<void> {
 
   if (message.type === 'session_end') {
     const session = sessions.get(message.session);
+    clearTimeout(orphanTimers.get(message.session));
+    orphanTimers.delete(message.session);
     if (session) {
       cleanupSession(message.session, session);
       sessions.delete(message.session);
+      persistSessions();
       broadcastState();
     }
     return;
@@ -703,6 +854,10 @@ async function handleBridgeMessage(message: AgentMessage): Promise<void> {
   // No idle detach while this call runs on the tab; its countdown starts when the call ends (D-35).
   const heldTab = session.activeTabId;
   if (heldTab !== null) holdDebugger(heldTab);
+  // An action means the task is not over: no idle trim while it runs (D-38).
+  clearTimeout(trimTimers.get(sessionId));
+  if (heldTab !== null) session.tabLastUsed[heldTab] = Date.now();
+  await helperReminder(session);
   try {
     await routeAction(message, session, controller.signal);
   } catch (err) {
@@ -710,6 +865,8 @@ async function handleBridgeMessage(message: AgentMessage): Promise<void> {
   } finally {
     inflight.delete(message.id);
     if (heldTab !== null) releaseDebugger(heldTab);
+    if (session.activeTabId !== null) session.tabLastUsed[session.activeTabId] = Date.now();
+    if (sessions.get(sessionId) === session) scheduleIdleTrim(session);
   }
 }
 
@@ -775,24 +932,70 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
       reply(sessionId, failed(message.id, 'POLICY_BLOCKED', 'Only http and https URLs are allowed.'));
       return;
     }
+    // Make room first: at the limit, the least recently used helper goes (D-38).
+    const closed = await trimSessionTabs(session, LIMITS.MAX_SESSION_TABS - 1);
     const tab = await chrome.tabs.create({ url: requestedUrl, active: false });
     if (tab.id) await adoptTab(session, tab.id);
     session.activeTabId = tab.id ?? null;
     session.tabNotice = null;
+    const role = tab.id === session.mainTabId ? 'main' : 'helper';
     addLog({ source: 'ai', session: sessionId, action: 'new_tab', status: 'success' });
-    reply(sessionId, completed(message.id, 'Opened a new tab in this session.', { payload: { tabId: tab.id } }));
+    reply(sessionId, completed(message.id,
+      (role === 'main' ? 'Opened the main tab of this session.' : 'Opened a helper tab. Close it with browser_close_tab when you are done; that takes you back to the main tab.') +
+      (closed ? ` Closed ${closed} unused helper tab(s) to stay within ${LIMITS.MAX_SESSION_TABS} tabs.` : ''),
+      { payload: { tabId: tab.id, role } }));
     broadcastState();
     return;
   }
 
   if (message.action === 'list_tabs') {
-    const allTabs = await chrome.tabs.query({});
-    const sessionTabs = allTabs.filter((t) => tabBelongs(session, t));
-    reply(sessionId, completed(message.id, `${sessionTabs.length} tab(s) in this session.`, {
+    const tabs = await sessionTabs(session);
+    reply(sessionId, completed(message.id, `${tabs.length} tab(s) in this session.`, {
       payload: {
-        tabs: sessionTabs.map((t) => ({ id: t.id, url: t.url, title: t.title, active: t.id === session.activeTabId })),
+        tabs: tabs.map((t) => ({
+          id: t.id, url: t.url, title: t.title, active: t.id === session.activeTabId,
+          role: t.id === session.mainTabId ? 'main' : 'helper',
+        })),
       },
     }));
+    return;
+  }
+
+  if (message.action === 'close_tab') {
+    const tabId = params.tabId === undefined ? session.activeTabId : Number(params.tabId);
+    const tab = tabId === null ? null : await chrome.tabs.get(tabId).catch(() => null);
+    if (!tab || tab.id === undefined || !tabBelongs(session, tab)) {
+      reply(sessionId, failed(message.id, 'PERMISSION_REQUIRED', 'That tab does not belong to this session (or is no longer in its tab group).'));
+      return;
+    }
+    if (tab.id === session.mainTabId) {
+      reply(sessionId, failed(message.id, 'INVALID_ARGUMENT',
+        'This is the session\'s main tab; it stays open. For a new task, navigate it with browser_navigate.'));
+      return;
+    }
+    const main = session.mainTabId !== null ? await chrome.tabs.get(session.mainTabId).catch(() => null) : null;
+    // Back on the main tab before the helper goes, so its closing is not taken
+    // for a tab change the agent did not choose (D-21).
+    session.activeTabId = main?.id ?? null;
+    session.tabNotice = null;
+    if (tab.active && main?.id !== undefined && main.windowId === tab.windowId) {
+      await chrome.tabs.update(main.id, { active: true }).catch(() => {});
+    }
+    session.ownedTabIds.delete(tab.id);
+    delete session.tabLastUsed[tab.id];
+    remindedTabs.delete(tab.id);
+    void detachDebugger(tab.id);
+    await chrome.tabs.remove(tab.id).catch(() => {});
+    addLog({ source: 'ai', session: sessionId, action: 'close_tab', status: 'success' });
+    if (main?.id !== undefined) {
+      const origin = (() => { try { return new URL(main.url ?? '').origin; } catch { return main.url ?? ''; } })();
+      reply(sessionId, completed(message.id, `Closed the helper tab. Back on the main tab (${origin || 'blank'}).`,
+        { payload: { closedTabId: tab.id, tabId: main.id } }, { url: main.url ?? '', title: main.title ?? '', tabId: main.id }));
+    } else {
+      reply(sessionId, completed(message.id, 'Closed the helper tab. The main tab is gone; the next action opens a new one.',
+        { payload: { closedTabId: tab.id } }));
+    }
+    broadcastState();
     return;
   }
 
@@ -950,12 +1153,37 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
 chrome.tabs.onRemoved.addListener((tabId) => {
   workflowPanel?.onTabRemoved(tabId);
   markDetached(tabId);
+  remindedTabs.delete(tabId);
   for (const session of sessions.values()) {
-    session.ownedTabIds.delete(tabId);
+    const owned = session.ownedTabIds.delete(tabId);
+    delete session.tabLastUsed[tabId];
     if (session.activeTabId === tabId) {
       session.activeTabId = null;
       session.tabNotice = 'The tab this session was acting on was closed.';
     }
+    if (owned && session.mainTabId === tabId) {
+      session.mainTabId = null;
+      promoteMainTab(session);
+    }
+  }
+});
+
+// A tab the site opens from one of the session's tabs (target="_blank",
+// window.open) is a helper of that session: Chrome puts it in the same group,
+// and it closes with the session like any other helper (D-38).
+chrome.tabs.onCreated.addListener((tab) => {
+  if (tab.id === undefined || tab.openerTabId === undefined) return;
+  for (const session of sessions.values()) {
+    if (!session.ownedTabIds.has(tab.openerTabId) || session.ownedTabIds.has(tab.id)) continue;
+    session.ownedTabIds.add(tab.id);
+    session.tabLastUsed[tab.id] = Date.now();
+    if (session.tabGroupId !== null && tab.groupId !== session.tabGroupId) {
+      chrome.tabs.group({ tabIds: [tab.id], groupId: session.tabGroupId }).catch(() => {});
+    }
+    // The site opened it, so it is allowed past the limit for a moment; the
+    // least recently used helper makes room.
+    void trimSessionTabs(session, LIMITS.MAX_SESSION_TABS);
+    return;
   }
 });
 
