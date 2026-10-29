@@ -9,6 +9,7 @@ import { ActionFailure, fromEngine } from './results';
 import { sleep } from './polling';
 import { Navigating, engine } from './engine-client';
 import { trackTab, untrackTab } from './network';
+import { devlogDetached, startDevlog } from './devlog';
 import type { EngineFailure } from '../types/engine';
 import { LIMITS } from '../types/limits';
 
@@ -39,6 +40,8 @@ export async function ensureDebuggerAttached(tabId: number): Promise<void> {
   // (network.ts). Best effort: without it, diagnosis just says less.
   trackTab(tabId);
   await cdp(tabId, 'Network.enable', { maxTotalBufferSize: 0, maxResourceBufferSize: 0 }).catch(() => untrackTab(tabId));
+  // page_console / page_network (devlog.ts): the browser's own messages are collected from now on.
+  await startDevlog(tabId, (method) => cdp(tabId, method));
   // A tab attached outside a held action (one it switched to mid-call) still gets let go of.
   scheduleIdleDetach(tabId);
 }
@@ -46,6 +49,7 @@ export async function ensureDebuggerAttached(tabId: number): Promise<void> {
 export function markDetached(tabId: number): void {
   attachedTabs.delete(tabId);
   untrackTab(tabId);
+  devlogDetached(tabId);
   userDetachedTabs.delete(tabId);
   clearTimeout(idleTimers.get(tabId));
   idleTimers.delete(tabId);
@@ -109,6 +113,7 @@ chrome.debugger.onDetach.addListener((source, reason) => {
   if (!source.tabId) return;
   attachedTabs.delete(source.tabId);
   untrackTab(source.tabId);
+  devlogDetached(source.tabId);
   if (reason === 'canceled_by_user') userDetachedTabs.add(source.tabId);
 });
 

@@ -20,6 +20,7 @@ export const AGENT_ACTIONS = [
   'status', 'inspect', 'navigate', 'click', 'fill', 'select_option', 'wait_for',
   'screenshot', 'press_key', 'scroll', 'pause', 'resume',
   'new_tab', 'list_tabs', 'switch_tab', 'close_tab', 'notify',
+  'console', 'network',
 ] as const;
 
 export type AgentActionName = typeof AGENT_ACTIONS[number];

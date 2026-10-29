@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Console and network fixture</title>
+</head>
+<body>
+  <!--
+    page_console / page_network (tests/e2e/devlog.e2e.mjs). On load the page
+    logs, warns, errors and throws, and fetches one good, one 404 and one 500
+    URL. The Reload data button repeats the fetches.
+  -->
+  <h1>Console and network</h1>
+  <button id="reload-data" type="button">Reload data</button>
+  <p id="status">loading</p>
+  <script>
+    console.log('fixture loaded', 42);
+    console.warn('deprecated widget used');
+    console.error('could not render chart: data is undefined');
+    async function load() {
+      const results = await Promise.all([
+        fetch('/__health').then((r) => r.status),
+        fetch('/__status/404?reason=missing').then((r) => r.status),
+        fetch('/__status/500').then((r) => r.status),
+      ]);
+      document.getElementById('status').textContent = `loaded ${results.join(',')}`;
+    }
+    load();
+    document.getElementById('reload-data').addEventListener('click', load);
+    setTimeout(() => { throw new Error('boom from a timer'); }, 0);
+  </script>
+</body>
+</html>
