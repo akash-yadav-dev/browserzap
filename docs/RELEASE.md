@@ -131,7 +131,31 @@ The notes for each version are in `CHANGELOG.md`; paste them into the GitHub rel
 Without it the workflow's publish step fails with `E404 Not Found - PUT https://registry.npmjs.org/browserzap` (an
 unauthenticated publish, not a package problem) and the GitHub release is not created. Publish by hand as above, then
 re-run the failed workflow (`gh run rerun <id>`): it skips the already-published version and creates the release with
-the extension zip. This is what happened for 0.4.0.
+the extension zip. This is what happened for 0.4.0. **Since 0.5.0 Trusted Publishing is set up and validated**: the
+tag push publishes (`_npmUser` is GitHub Actions); the by-hand path above is only the fallback.
+
+The registry has a new version within a minute; the npmjs.com package page and a local `npm view` can show the old
+one for a few minutes longer (caches). Check with `npm view browserzap version --prefer-online`.
+
+## 3b. Chrome Web Store package
+
+`release.yml` attaches `browserzap-extension-<version>.zip` to the GitHub release; build the same file locally with
+`npm run build && npm run package:store`. It is `extension/` **without the manifest `key`**: the store signs the
+extension itself and refuses an upload whose manifest has one. The unpacked build keeps the key, which is what gives
+Load-unpacked users the stable id `gienkaoaimdjmcjdejjanmbkpfakmkno`.
+
+The store build therefore may get **its own id**. The native host only starts for ids in
+`bridge-server/extension-id.js` → `ALLOWED_EXTENSION_IDS`, so after the first upload:
+
+1. Developer dashboard → the item → copy its id (32 letters a–p).
+2. Set `STORE_EXTENSION_ID` in `bridge-server/extension-id.js` to it (a `fix/…` branch, a patch release).
+3. Users run `browserzap setup` once more; `browserzap doctor` checks that both ids are allowed.
+
+Until that release, a store-installed extension cannot start the helper (`doctor`: "Host allows this extension id").
+Upload the first store build as **Unlisted** so nobody installs it before step 3 has shipped.
+
+Each later release: upload the zip from the GitHub release in the dashboard (Package → Upload new package) and submit
+for review. Store review applies to every update; npm users have the release at once.
 
 ## 4. Release notes: state the limitations
 
