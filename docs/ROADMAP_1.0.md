@@ -10,6 +10,16 @@ values in logs, approvals and hand-offs stay free, the bridge stays loopback-onl
 Evidence is in brackets: GitHub 👍 on the top competitor issue, issue-title counts across Playwright MCP, Chrome
 DevTools MCP, Browser MCP and mcp-chrome, or weekly npm downloads (all queried 2026-10-29).
 
+## Progress
+
+| Release item | Status (2026-10-29) |
+|---|---|
+| 0.5.1 B1, B3, B9, B10 (doctor checks, `restart-bridge`, test log isolation) | **Done** — PR #43 |
+| 0.5.1 B2 store extension id | Code ready (`STORE_EXTENSION_ID`, PR #40); waiting for the id from the dashboard |
+| 0.5.2 `page_console`, `page_network` | **Done** — feature/console-network |
+| 0.5.5 Comment mode, `feedback_list`, `feedback_get` | **Done** — PR #42 (built ahead of 0.5.3/0.5.4 at the owner's request) |
+| 0.5.3 Edge, WSL, macOS/Linux CI · 0.5.4 files · 0.6.0 resolver engine · later | Not started |
+
 ## Status of things already promised
 
 | Item | Status |
@@ -96,11 +106,14 @@ agent in one go.
 - Cross-origin iframes (out-of-process frame targets) [15 issue titles].
 - Read-only structured extraction (tables, lists to JSON) — the safe answer to `evaluate` [25 👍].
 
-### 0.8.0 — Pro you can buy (no subscription)
-- One-time licence purchase through a merchant of record that issues licence keys; offline verification stays; see
-  the monetisation plan (`artifacts/browserzap-1.0-plan.html`). Pilot with 5–20 users first.
-- Pro = automation at scale: unlimited workflows, many-row and background runs, run history and reports, scheduled
-  runs, workflow export. Free = every browser tool, every safety control, Comment mode, console/network, 10 workflows.
+### 0.8.0 — Pro you can buy (owner decision 2026-10-29)
+- **Free = basic:** an agent connects and uses the live browser tools, Comment mode, console/network, and every safety
+  control (approvals, hand-off, Stop — never gated).
+- **Pro = advanced automation:** recording, saved workflows and replays, automatic form filling through BrowserZap
+  (many-row runs), background runs, history, reports, export, scheduled runs.
+- **Pro is sold monthly, yearly and lifetime**, through a merchant of record that issues licence keys; offline
+  verification stays. Pilot with 5–20 users first. Parked until this release: nothing new is gated before it. (This
+  replaces the one-time-only proposal in `artifacts/browserzap-1.0-plan.html` §4.)
 
 ### 0.9.x — release candidates
 - Store listing public, website docs per client, troubleshooting page, security review of new tools, performance

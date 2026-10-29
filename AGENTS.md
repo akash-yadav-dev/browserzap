@@ -13,7 +13,7 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 - `README.md` is the user guide and the npm package page; `docs/DEVELOPMENT.md` is the developer guide (build, scripts, layout); `CHANGELOG.md` holds the release notes.
 - `docs/STATUS.md` — **current status**: phases, defect log (D-20…D-34), the audit summary, latest
   results, pending work in priority order, decisions needed. Update it when any of those change.
-- `docs/TOOL_CONTRACT.md` — 30 tools, result envelope, 25-code error taxonomy, target matching.
+- `docs/TOOL_CONTRACT.md` — 32 tools, result envelope, 25-code error taxonomy, target matching.
 - `docs/AUTO_LAUNCH.md` — the first browser call opens the user's Chrome when none is connected; opt-out,
   limits, errors (`EXTENSION_NOT_CONNECTED`, `CHROME_NOT_FOUND`).
 - `docs/DOMAIN_AND_HOSTING.md`, `docs/STORE_LISTING.md` — browserzap.com on Cloudflare (Pages, Email Routing, DNS) and the Chrome Web Store submission draft. The website is `site/` (`npm run build:site`, `npm run deploy:site`).
@@ -40,7 +40,7 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 npm run verify                          :: lint (8 invariants) + typecheck + unit tests
 npm run release:check                   :: version/protocol agreement + verify + build + package check (docs/RELEASE.md)
 npm run build                           :: webpack -> extension/
-npm run test:e2e                        :: 120 real-browser tests: Comment mode, scenarios, stress, workflows, duplicates, slow sites, slow servers, side panel, clickable targets, replay reliability, unattended batches (needs build)
+npm run test:e2e                        :: 122 real-browser tests: Comment mode, console/network, scenarios, stress, workflows, duplicates, slow sites, slow servers, side panel, clickable targets, replay reliability, unattended batches (needs build)
 npm run compare:duplicates              :: look-alike targeting vs Playwright MCP + Chrome DevTools MCP
 npm run bench:fingerprints              :: automation signals a page sees, per tool (docs/BENCHMARKS.md)
 npm run check:chrome                    :: guided check in the owner's real Chrome
@@ -64,6 +64,7 @@ node bridge-server/index.js --uninstall [--purge]
 | `src/engine/{overlay,cursor,indicator,handoff}.ts` | Person-facing overlays: the synthetic cursor and its text caret, the "agent in control" border and Stop pill, the approval ring, and the hand-off prompt (**Your turn** + Done). Closed shadow roots; ignored by change tracking, snapshots and targeting |
 | `src/actions/browser-actions.ts` | The actions and their dispatcher: policy, approvals, target resolution, `element` payload |
 | `src/actions/{polling,engine-client,input,verify,navigation,results,context}.ts` | One `poll()` for every wait; engine calls and target polling; trusted vs in-page input; postcondition watch; navigation; result shapes |
+| `src/actions/devlog.ts` | `page_console` / `page_network`: per-tab console and request buffers from the debugger connection, bounded, never logged |
 | `src/actions/{settle,site}.ts` ↔ `src/engine/site-error*.ts` | Settle before acting (network quiet, bounded); the site's own error page: pure rules, DOM adapter, and the `SITE_ERROR` results |
 | `src/types/limits.ts` ↔ `bridge-server/limits.js` | Every time limit, mirrored and checked by a contract test |
 | `src/background/service-worker.ts` | Sessions, tab groups, approvals, pause/resume, per-tab locks, `tabNotice` |

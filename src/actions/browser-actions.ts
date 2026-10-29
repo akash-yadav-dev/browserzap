@@ -46,6 +46,7 @@ import { waitCause, withDiagnosis } from './diagnosis';
 import type { NetworkState } from './network';
 import { settleBeforeAction } from './settle';
 import { describeSiteError, recentServerError, siteErrorOn } from './site';
+import { enableConsole, readConsole, readNetwork } from './devlog';
 
 export type { ActionContext, ApprovalDecision, ApprovalRequest } from './context';
 export { completed, failed } from './results';
@@ -581,6 +582,45 @@ async function doScreenshot(id: string, ctx: ActionContext, params: Params): Pro
 }
 
 
+async function doConsole(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
+  await checkPage(ctx);
+  await ensureDebuggerAttached(ctx.tabId);
+  const started = await enableConsole(ctx.tabId, (method) => cdp(ctx.tabId, method));
+  const level = params.level === 'error' || params.level === 'warning' ? params.level : 'all';
+  const read = readConsole(ctx.tabId, {
+    level, contains: typeof params.contains === 'string' ? params.contains : undefined,
+    limit: typeof params.limit === 'number' ? params.limit : undefined, clear: params.clear === true,
+  });
+  const errors = read.entries.filter((e) => e.level === 'error').length;
+  const summary = read.total === 0
+    ? `No ${level === 'all' ? '' : `${level} `}console messages on this page${started ? ' (console capture started; earlier messages were replayed)' : ''}.`
+    : `${read.total} console message(s)${read.total > read.entries.length ? `, newest ${read.entries.length} shown` : ''}; ${errors} error(s) among them.`;
+  return completed(id, summary, {
+    evidence: { captureStarted: started, dropped: read.dropped },
+    payload: { entries: read.entries, total: read.total, untrusted: true },
+  }, await pageState(ctx.tabId));
+}
+
+async function doNetwork(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
+  await checkPage(ctx);
+  await ensureDebuggerAttached(ctx.tabId);
+  const read = readNetwork(ctx.tabId, {
+    failedOnly: params.failedOnly === true,
+    types: Array.isArray(params.types) ? (params.types as string[]) : undefined,
+    urlContains: typeof params.urlContains === 'string' ? params.urlContains : undefined,
+    limit: typeof params.limit === 'number' ? params.limit : undefined,
+    clear: params.clear === true,
+  });
+  const failed = read.requests.filter((r) => r.failed || (r.status !== null && r.status >= 400)).length;
+  const summary = read.total === 0
+    ? `No matching requests recorded on this tab${read.inflight ? ` (${read.inflight} still loading)` : ''}. Requests are recorded while BrowserZap is attached: navigate or reload, then ask again.`
+    : `${read.total} request(s)${read.total > read.requests.length ? `, newest ${read.requests.length} shown` : ''}; ${failed} failed or 4xx/5xx${read.inflight ? `; ${read.inflight} still loading` : ''}.`;
+  return completed(id, summary, {
+    evidence: { inflight: read.inflight, dropped: read.dropped },
+    payload: { requests: read.requests, total: read.total },
+  }, await pageState(ctx.tabId));
+}
+
 async function doPressKey(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
   const page = await checkPage(ctx);
   const key = String(params.key ?? '');
@@ -691,6 +731,8 @@ const HANDLERS: Record<string, (id: string, ctx: ActionContext, params: Params) 
   wait_for: doWaitFor,
   navigate: doNavigate,
   screenshot: doScreenshot,
+  console: doConsole,
+  network: doNetwork,
   press_key: doPressKey,
   scroll: doScroll,
 };
