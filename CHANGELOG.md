@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`file_upload`**: your agent can attach a file from your computer to a site's "Choose file" input, including the common kind hidden behind a styled button. You approve that exact file (name and size) in the side panel every time; `BROWSERZAP_UPLOAD_DIR` can limit uploads to one folder.
+- A screenshot of an element with no visible box now says so instead of failing with an internal error.
 - **WSL**: use BrowserZap from Claude Code running inside WSL. The agent starts the Windows helper through interop (claude mcp add browserzap -- cmd.exe /c browserzap); setup prints the line when the machine has WSL, and starting BrowserZap inside WSL explains what to do instead (docs/WSL.md).
 - **Microsoft Edge**: `browserzap setup` registers the helper for Edge as well as Chrome (Windows registry; the Edge folders on macOS and Linux), and `browserzap doctor` checks it. Edge installs Chrome Web Store extensions and loads the same unpacked folder with the same id. Not yet tested in a real Edge; auto-launch still opens Chrome.
 - **Comment mode** (free): in the side panel press **Comment on this page**, click elements, write what should change, add images, and send every note to your agent at once. The agent reads them with the new `feedback_get` tool: the element, its component and source file on development builds (React, Vue, Svelte, Angular) and a screenshot with password and card fields covered. Saved only on your computer (docs/COMMENT_MODE.md).

@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Upload fixture</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 24px; }
+    .photo-input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+    .photo-button { display: inline-block; padding: 6px 12px; border: 1px solid #888; border-radius: 6px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <!-- file_upload (tests/e2e/upload.e2e.mjs): a plain labelled file input, an
+       input styled away behind its label (the common pattern), and a text field
+       that is not a file input. Each change is shown by name and size. -->
+  <h1>Apply</h1>
+  <form id="apply" onsubmit="return false">
+    <p><label for="resume">Resume</label> <input id="resume" type="file" accept=".txt,.pdf"></p>
+    <p><label for="photo" class="photo-button">Upload photo</label><input id="photo" class="photo-input" type="file" accept="image/*"></p>
+    <p><label for="name">Your name</label> <input id="name" type="text"></p>
+  </form>
+  <p id="chosen">nothing chosen</p>
+  <script>
+    for (const id of ['resume', 'photo']) {
+      document.getElementById(id).addEventListener('change', (event) => {
+        const f = event.target.files[0];
+        document.getElementById('chosen').textContent = f ? `${id}: ${f.name} (${f.size} bytes)` : `${id}: none`;
+      });
+    }
+  </script>
+</body>
+</html>

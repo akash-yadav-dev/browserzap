@@ -428,6 +428,25 @@ const MCP_TOOLS = [
     },
   },
   {
+    name: 'file_upload',
+    description:
+      'Attach one local file to a file input on the session tab ("Choose file"). path is an absolute path on this ' +
+      'computer (≤ 50 MB). The person approves this exact file for this exact input in the BrowserZap side panel every ' +
+      'time: the first call returns USER_CONFIRMATION_REQUIRED with an approvalId; repeat the call with it once they ' +
+      'approve. BROWSERZAP_UPLOAD_DIR, when set, limits uploads to that folder.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['target', 'path'],
+      properties: {
+        target: TARGET,
+        path: { type: 'string', minLength: 1, maxLength: 1024 },
+        approvalId: { type: 'string', maxLength: 64 },
+        timeoutMs: { type: 'integer', minimum: 0, maximum: 120000 },
+      },
+    },
+  },
+  {
     name: 'feedback_list',
     description:
       'List comment batches the person sent from BrowserZap\'s Comment mode (they clicked elements on a page and wrote ' +
@@ -617,6 +636,7 @@ const ANNOTATIONS = {
   browser_select_profile: ['Choose Chrome profile', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }],
   workflow_record: ['Record workflow', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }],
   workflow_save: ['Save workflow', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }],
+  file_upload: ['Attach a file', { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }],
   feedback_list: ['List page comments', LOCAL_READ],
   feedback_get: ['Read page comments', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }],
   page_console: ['Read console', READ],
@@ -653,6 +673,7 @@ const TOOL_TO_ACTION = {
   select_option: 'select_option',
   wait_for_state: 'wait_for',
   screenshot_capture: 'screenshot',
+  file_upload: 'upload',
   page_console: 'console',
   page_network: 'network',
   browser_press_key: 'press_key',

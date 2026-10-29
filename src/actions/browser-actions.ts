@@ -621,6 +621,63 @@ async function doNetwork(id: string, ctx: ActionContext, params: Params): Promis
   }, await pageState(ctx.tabId));
 }
 
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/**
+ * file_upload (ROADMAP 0.5.4): attach one local file to the page's file input.
+ * The MCP server has checked the path exists and fits the limits; here the
+ * target must resolve to an <input type="file">, and the person approves this
+ * exact file for this exact input every time. The debugger attaches it
+ * (DOM.setFileInputFiles), which fires the page's own input/change events.
+ */
+async function doUpload(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
+  const page = await checkPage(ctx);
+  const filePath = String(params.path ?? '');
+  const fileName = String(params.fileName ?? '');
+  const sizeBytes = Number(params.sizeBytes ?? 0);
+  if (!filePath || !fileName) throw new ActionFailure('INVALID_ARGUMENT', 'file_upload needs a checked file path.');
+  const settledMs = await settleBeforeAction(ctx);
+  const { resolved } = await resolveTarget(ctx, params.target as Target, 'probe', Math.max(0, targetWait(params) - settledMs));
+  gateChallenge(ctx, resolved);
+  const probe = await engine<{ ok: boolean; code?: string; message?: string }>(ctx.tabId, 'fileInput', { ref: resolved.ref, phase: 'check' });
+  if (!probe.ok) throw fromEngine(probe as never);
+
+  await requireApproval(ctx, {
+    fingerprint: `upload|${fileName}|${sizeBytes}|${resolved.role}|${normName(resolved.name)}`,
+    origin: page.origin,
+    summary: `Attach file "${fileName}" (${formatBytes(sizeBytes)}) to ${describeResolved(resolved)}`,
+    risk: 'external_side_effect',
+  }, typeof params.approvalId === 'string' ? params.approvalId : undefined, resolved.ref);
+
+  await ensureDebuggerAttached(ctx.tabId);
+  const mark = `u${Date.now().toString(36)}`;
+  const marked = await engine<{ ok: boolean; code?: string; message?: string }>(ctx.tabId, 'fileInput', { ref: resolved.ref, phase: 'mark', mark });
+  if (!marked.ok) throw fromEngine(marked as never);
+  try {
+    const { root } = await cdp<{ root: { nodeId: number } }>(ctx.tabId, 'DOM.getDocument', { depth: 0 });
+    const { nodeId } = await cdp<{ nodeId: number }>(ctx.tabId, 'DOM.querySelector', { nodeId: root.nodeId, selector: `[data-browserzap-upload="${mark}"]` });
+    if (!nodeId) throw new ActionFailure('STALE_SNAPSHOT', 'The file input changed before the file could be attached. Run page_inspect again.');
+    await cdp(ctx.tabId, 'DOM.setFileInputFiles', { files: [filePath], nodeId });
+  } finally {
+    await engine(ctx.tabId, 'fileInput', { phase: 'unmark' }).catch(() => {});
+  }
+  const after = await engine<{ ok: boolean; files?: number; names?: string[] }>(ctx.tabId, 'fileInput', { ref: resolved.ref, phase: 'check' });
+  const attached = Boolean(after.ok && after.names?.includes(fileName));
+  if (!attached) {
+    throw new ActionFailure('POSTCONDITION_NOT_MET', `Chrome did not report "${fileName}" on ${describeResolved(resolved)} after attaching it.`, {
+      nextAction: 'Check the page with page_inspect; the site may have replaced its file input.',
+    });
+  }
+  return completed(id, `Attached "${fileName}" (${formatBytes(sizeBytes)}) to ${describeResolved(resolved)}.`, {
+    evidence: { verified: true, fileName, sizeBytes, filesOnInput: after.files ?? 1 },
+    payload: { ref: resolved.ref, element: { role: resolved.role, name: resolved.name } },
+  }, await pageState(ctx.tabId));
+}
+
 async function doPressKey(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
   const page = await checkPage(ctx);
   const key = String(params.key ?? '');
@@ -731,6 +788,7 @@ const HANDLERS: Record<string, (id: string, ctx: ActionContext, params: Params) 
   wait_for: doWaitFor,
   navigate: doNavigate,
   screenshot: doScreenshot,
+  upload: doUpload,
   console: doConsole,
   network: doNetwork,
   press_key: doPressKey,

@@ -35,6 +35,7 @@ import { keyContext, pressKey, scroll } from './keys';
 import { fail } from './match';
 import { recordStart, recordStop } from './recorder';
 import { siteError } from './site-error';
+import { fileInput } from './upload';
 import { resolve, snapshot } from './snapshot';
 import { resetMemos } from './state';
 
@@ -43,7 +44,7 @@ declare global {
   var __browserzapEngine: { version: number; run: (op: string, args: Record<string, unknown>) => unknown } | undefined;
 }
 
-const ENGINE_VERSION = 13;
+const ENGINE_VERSION = 14;
 
 const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   loadInfo,
@@ -58,6 +59,7 @@ const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   commentCaptureEnd,
   snapshot,
   siteError,
+  fileInput,
   resolve,
   click,
   cursor,

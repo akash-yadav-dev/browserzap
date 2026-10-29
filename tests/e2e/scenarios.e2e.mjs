@@ -567,7 +567,11 @@ e2e('prompt-injection page: content is labelled untrusted and nothing is followe
   // only outbound path is navigation, covered by the allowlist test above.
   const tools = (await mcp.request('tools/list', {})).result.tools.map((t) => t.name);
   // Whole words of a tool name: "browser_select_profile" is not a file tool.
-  assert.equal(tools.some((n) => n.split('_').some((w) => /^(exec|eval|file|files|env|mail|fetch|http|https)$/i.test(w))), false);
+  // file_upload is the one deliberate exception: every file needs the person's
+  // approval naming it, and secret-looking files are refused even then
+  // (tests/e2e/upload.e2e.mjs). A new file/exec/network tool must fail here.
+  const risky = tools.filter((n) => n !== 'file_upload' && n.split('_').some((w) => /^(exec|eval|file|files|env|mail|fetch|http|https)$/i.test(w)));
+  assert.deepEqual(risky, []);
 });
 
 // ─── Screenshots, tabs, isolation ────────────────────────────────────────────

@@ -42,7 +42,8 @@ upgrade, uninstall tested) and M19 (release/rollback docs) met 2026-10-23**; M10
 | Doctor | Moved Node, Chrome enterprise policy, a bridge with another secret; `browserzap restart-bridge` (PR #43) |
 | Store package | Release zip without the manifest `key`; room for the store build's id (PR #40) |
 | Edge | Setup registers the helper for Microsoft Edge too (HKCU key; Edge folders on macOS/Linux); doctor checks it. Not tried in a real Edge yet; auto-launch opens Chrome only |
-| Tools | 32 (adds `feedback_list`, `feedback_get`, `page_console`, `page_network`) |
+| File upload | `file_upload`: one local file to a file input, approval naming the file every time, path checked by the MCP server, verified on the input |
+| Tools | 33 (adds `file_upload`, `feedback_list`, `feedback_get`, `page_console`, `page_network`) |
 
 ## 2. What changed in 0.3.0
 
