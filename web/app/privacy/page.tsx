@@ -15,7 +15,7 @@ export default function PrivacyPolicyPage() {
       <article className="prose-doc max-w-3xl">
         <h1>Privacy policy</h1>
         <p className="text-muted">
-          Effective 25 October 2026 · applies to the BrowserZap Chrome extension, the BrowserZap
+          Effective 29 October 2026 · applies to the BrowserZap Chrome extension, the BrowserZap
           bridge and MCP server, BrowserZap Pro, and browserzap.com.
         </p>
 
@@ -115,6 +115,14 @@ export default function PrivacyPolicyPage() {
               <td>They are never uploaded by BrowserZap</td>
             </tr>
             <tr>
+              <td>Comment mode batches (7 days; next release)</td>
+              <td>
+                The notes you wrote, the page address, element names and positions, the component and source
+                file on development builds, element screenshots and images you added
+              </td>
+              <td>Form values; password, card and code fields are covered in screenshots</td>
+            </tr>
+            <tr>
               <td>Pro licence</td>
               <td>Plan, licence id and expiry, checked offline</td>
               <td>Your name, email or payment details</td>
@@ -123,7 +131,11 @@ export default function PrivacyPolicyPage() {
         </table>
         <p>
           The extension keeps its settings (pairing token, port, the name you gave this Chrome
-          profile) in Chrome's local extension storage.
+          profile) in Chrome's local extension storage. From the next release, the console messages and
+          network requests your agent can read (<code>page_console</code>, <code>page_network</code>) are
+          held in memory per tab and never written to disk; headers, cookies and bodies are never read.
+          A file your agent attaches with <code>file_upload</code> goes from your computer to the site you
+          approved, and only after you approve it.
         </p>
 
         <h2>Permissions, in plain language</h2>
@@ -147,6 +159,11 @@ export default function PrivacyPolicyPage() {
             <strong>side panel, notifications, storage, alarms</strong>: the approval and status
             panel, approval prompts, local settings, and keeping the connection to the local bridge
             alive.
+          </li>
+          <li>
+            <strong>native messaging</strong>: start BrowserZap&apos;s helper on your own computer
+            (installed by <code>browserzap setup</code>) and receive the local pairing secret from it,
+            so there is nothing to copy. It talks to that one helper only.
           </li>
         </ul>
 

@@ -1,0 +1,131 @@
+import type { Metadata } from 'next';
+import { DocsPage } from '@/components/docs-nav';
+
+export const metadata: Metadata = {
+  title: 'How it works',
+  description:
+    'The pieces of BrowserZap (extension, local bridge, MCP server), how sessions and tabs work, approvals, hand-offs, Stop, auto-launch and the Chrome debugging bar.',
+  alternates: { canonical: 'https://browserzap.com/docs/how-it-works' },
+};
+
+export default function HowItWorks() {
+  return (
+    <DocsPage current="/docs/how-it-works">
+      <p className="eyebrow">Docs</p>
+      <h1>How it works</h1>
+
+      <h2>Three pieces, all on your computer</h2>
+      <table>
+        <thead>
+          <tr><th>Piece</th><th>What it does</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Your agent</strong></td>
+            <td>Claude Code, Codex, Cursor or any MCP client. It starts BrowserZap&apos;s MCP server and talks to it over stdio.</td>
+          </tr>
+          <tr>
+            <td><strong>The bridge</strong> (npm package)</td>
+            <td>
+              The MCP server plus a WebSocket bridge that listens on <code>127.0.0.1</code> only and accepts only
+              authenticated connections. A small native helper registered by <code>browserzap setup</code> lets
+              the extension start it and pair with it, so there is nothing to copy or paste.
+            </td>
+          </tr>
+          <tr>
+            <td><strong>The extension</strong></td>
+            <td>
+              Finds the exact element, acts on it, checks what changed, asks you for approvals, and shows the
+              side panel. It makes no network requests of its own and has no content script on pages it is not
+              acting on.
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <p>There is no BrowserZap server. What your agent reads on a page goes to the agent you chose, under its terms.</p>
+
+      <h2>Sessions and tabs</h2>
+      <ul>
+        <li>Each agent conversation is a <strong>session</strong> with its own labelled tab group.</li>
+        <li>
+          The first tab is the session&apos;s <strong>main tab</strong>. Tabs it opens for side trips, and tabs a site
+          opens from it, are <strong>helpers</strong>; the agent closes them with <code>browser_close_tab</code> and
+          returns to the main tab.
+        </li>
+        <li>
+          At most 5 tabs while it works, at most 3 once it has been idle for two minutes, and <strong>none</strong>{' '}
+          after the agent ends (or after 30 seconds if its connection dropped and did not come back).
+        </li>
+        <li>
+          A tab you are looking at or typing in is never closed, and a tab you drag out of the BrowserZap group
+          becomes yours: the session can no longer see or touch it.
+        </li>
+        <li>A session can never see, switch to or close another session&apos;s tabs.</li>
+      </ul>
+
+      <h2>Exact targets, or nothing</h2>
+      <p>
+        The agent names what it wants by role and name (&quot;button Add to cart&quot;), optionally scoped:{' '}
+        <code>within: &quot;Trail Runner 2&quot;</code>. Look-alike controls are told apart by their row, card,
+        form, section or dialog. When more than one element matches, nothing happens and the agent gets the
+        candidates (<code>TARGET_AMBIGUOUS</code>). BrowserZap never clicks &quot;the first one&quot;.
+      </p>
+      <p>
+        After every action it checks what actually changed and says so: the page navigated, a dialog opened, the
+        field holds the value, or nothing happened.
+      </p>
+
+      <h2>You stay in control</h2>
+      <h3>Approvals</h3>
+      <p>
+        Clicks and Enter presses that submit, send, delete, post or pay wait for <strong>Approve once</strong> in
+        the side panel. The element is ringed on the page while it waits. An approval is for that one action on
+        that site, never a blanket permission.
+      </p>
+      <h3>Hand-offs</h3>
+      <p>
+        BrowserZap never types into password, one-time-code, card or government-ID fields, and never solves
+        CAPTCHAs. When the agent reaches one, the page shows <strong>Your turn</strong>, focuses the field and
+        rings it; you type, press <strong>Done</strong>, and the agent carries on. What you type is never seen or
+        logged. An agent can also hand you a step on purpose (<code>task_pause</code>).
+      </p>
+      <h3>Stop</h3>
+      <p>
+        The pill at the top of the page and the switch in the side panel take the tab back at once. Neither can be
+        pressed by the agent: both act only on your real clicks.
+      </p>
+
+      <h2>Waiting for slow sites</h2>
+      <p>
+        Before acting, BrowserZap lets the page settle (its own requests finish, at most a few seconds). An
+        action waits for its target to appear and become usable, up to the time the agent allows (
+        <code>timeoutMs</code>, up to two minutes). Every slow or failed step says why, as{' '}
+        <code>likelyCause</code>: <code>server_slow</code> (naming the request), <code>downloading</code>,{' '}
+        <code>still_rendering</code>, <code>page_busy</code>, <code>server_error</code>, <code>site_error</code>{' '}
+        (the site&apos;s own error page) or <code>not_on_page</code>. There are no fixed sleeps.
+      </p>
+
+      <h2>Chrome opens itself</h2>
+      <p>
+        If Chrome is closed when your agent makes its first browser call, BrowserZap opens it with your usual
+        profile and waits for the extension to connect. Turn this off with{' '}
+        <code>BROWSERZAP_AUTO_LAUNCH=0</code>. It never starts a second Chrome when one is already running.
+      </p>
+
+      <h2>&quot;BrowserZap started debugging this browser&quot;</h2>
+      <p>
+        BrowserZap uses Chrome&apos;s debugger interface to click and type the way a person does, so Chrome shows
+        that bar while it is attached. It is attached only to tabs an agent acts on, and lets go when the session
+        ends, when you press Stop or are handed a step, and after a minute without agent actions. Pressing{' '}
+        <em>Cancel</em> on the bar stops BrowserZap in that tab until you hand control back.
+      </p>
+
+      <h2>Background tabs</h2>
+      <p>
+        In a tab that is not in front, clicks are made inside the page instead of through Chrome&apos;s input
+        pipeline (the result says <code>clickVia: &quot;dom&quot;</code>). A site that insists on a real user click
+        needs the tab in front.
+      </p>
+    </DocsPage>
+  );
+}

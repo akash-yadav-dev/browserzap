@@ -1,19 +1,40 @@
 # BrowserZap
 
-> BrowserZap lets an AI agent (Claude Code, Codex CLI or any MCP client) work in the user's own logged-in Chrome: exact element targeting, the user's approval before anything that submits, sends, deletes or pays, honest diagnosis of slow sites, and workflows recorded once and replayed. It runs locally (a Chrome extension plus a loopback bridge); there is no BrowserZap server. Proprietary, with a Free plan and a Pro plan; coming soon (not yet publicly available).
+> BrowserZap lets an AI agent (Claude Code, Codex CLI, Cursor or any MCP client) work in the user's own logged-in Chrome: exact element targeting, the user's approval before anything that submits, sends, deletes or pays, honest diagnosis of slow sites, and workflows recorded once and replayed. It runs locally (a Chrome extension, a loopback bridge and an MCP server); there is no BrowserZap server. Proprietary, free to start, with a Pro plan coming (monthly, yearly or lifetime). Version 0.5 is on npm for Windows; the Chrome Web Store listing is in review.
 
-## Pages
+## Install
+
+npm install -g browserzap
+browserzap setup
+
+Then load the extension from the folder setup prints (chrome://extensions → Developer mode → Load unpacked) and restart the agent. `browserzap doctor` checks everything.
+
+## Docs
+
+- [Getting started](https://browserzap.com/docs): requirements, install, load the extension, connect an agent, first prompts, update
+- [How it works](https://browserzap.com/docs/how-it-works): extension + local bridge + MCP server, sessions and tabs, approvals, hand-offs, Stop, slow sites, auto-launch, the debugging bar
+- [Tools](https://browserzap.com/docs/tools): every MCP tool, targets, the result envelope, error codes
+- [Comment mode](https://browserzap.com/docs/comment-mode): point at elements, write notes, send them to the agent with components, source files and screenshots (next release)
+- [Workflows](https://browserzap.com/docs/workflows): record once, replay from the side panel, the agent or the terminal; many rows (Pro)
+- [Console and network](https://browserzap.com/docs/debugging): page_console and page_network for debugging (next release)
+- [File uploads](https://browserzap.com/docs/files): file_upload, approved per file; secrets refused (next release)
+- [Chrome profiles](https://browserzap.com/docs/profiles): several profiles, PROFILE_REQUIRED, BROWSERZAP_PROFILE
+- [Edge, WSL, macOS](https://browserzap.com/docs/platforms): platform support
+- [Configuration](https://browserzap.com/docs/configuration): environment variables and CLI commands
+- [Troubleshooting](https://browserzap.com/docs/troubleshooting): browserzap doctor, common problems, likelyCause
+- [Changelog](https://browserzap.com/docs/changelog)
+
+## Other pages
 
 - [Home](https://browserzap.com/): what BrowserZap does, product demo, plans
-- [Getting started](https://browserzap.com/docs): install, pairing, MCP client setup, several Chrome profiles, workflows, slow-site diagnosis (`likelyCause`)
 - [Benchmarks](https://browserzap.com/benchmarks): look-alike targeting compared with Playwright MCP and Chrome DevTools MCP, with method and limits
-- [Security](https://browserzap.com/security): controls (loopback-only bridge, pairing token, approvals, no code-execution tool) and vulnerability reporting
+- [Security](https://browserzap.com/security): controls and vulnerability reporting
 - [Privacy](https://browserzap.com/privacy): what is processed and stored locally; nothing is sent to BrowserZap
 
 ## Facts
 
-- Status: coming soon — there is no public build yet; join the launch list at https://browserzap.com/#early-access.
+- Status: version 0.5 on npm (Windows 10/11, Google Chrome, Node.js 22+). Chrome Web Store listing in review.
 - Works with MCP clients over stdio; Claude Code and Codex CLI are tested end to end.
-- 26 task-level tools, e.g. page_inspect, element_click, field_fill, wait_for_state, workflow_record, workflow_run.
+- 28 task-level tools in 0.5 (33 in the next release), e.g. page_inspect, element_click, field_fill, wait_for_state, workflow_run; no tool runs arbitrary JavaScript.
 - Never types into password, card or one-time-code fields; CAPTCHAs and sign-ins are handed to the user.
 - Contact: hello@browserzap.com · security@browserzap.com

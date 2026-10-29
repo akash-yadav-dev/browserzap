@@ -1,0 +1,44 @@
+import type { Metadata } from 'next';
+import { DocsPage } from '@/components/docs-nav';
+
+export const metadata: Metadata = {
+  title: 'Changelog',
+  description: 'What changed in each BrowserZap release, and what the next release brings.',
+  alternates: { canonical: 'https://browserzap.com/docs/changelog' },
+};
+
+export default function Changelog() {
+  return (
+    <DocsPage current="/docs/changelog">
+      <p className="eyebrow">Docs</p>
+      <h1>Changelog</h1>
+
+      <h2>Next release</h2>
+      <p className="text-muted">Built and tested; ships once it has been checked in real Chrome.</p>
+      <ul>
+        <li><strong><a href="/docs/comment-mode">Comment mode</a></strong>: click elements, write what should change, send every note to your agent with components, source files and screenshots.</li>
+        <li><strong><a href="/docs/debugging">page_console and page_network</a></strong>: your agent reads console errors and failed requests while it debugs your app.</li>
+        <li><strong><a href="/docs/files">file_upload</a></strong>: attach a file to a &quot;Choose file&quot; input, approved per file; key and credential files are refused.</li>
+        <li><strong><a href="/docs/platforms">Microsoft Edge and WSL</a></strong>: setup registers the helper for Edge; agents inside WSL start BrowserZap through Windows.</li>
+        <li><strong>Doctor</strong> explains a moved Node, a blocking Chrome policy and a bridge with another secret; new <code>browserzap restart-bridge</code>.</li>
+        <li>The release zip is ready for the Chrome Web Store.</li>
+      </ul>
+
+      <h2>0.5.0 · 29 October 2026</h2>
+      <ul>
+        <li>Chrome&apos;s &quot;started debugging this browser&quot; bar goes away when the agent ends, when you take the tab, and after a minute without agent actions.</li>
+        <li>No more piles of tabs: one main tab per conversation, helper tabs closed when done (<code>browser_close_tab</code>), at most 5 while working and 3 when idle, none after the agent ends. A tab you are looking at, or drag out of the group, is never closed.</li>
+      </ul>
+
+      <h2>0.4.0 · 28 October 2026</h2>
+      <p>The first public release on npm.</p>
+      <ul>
+        <li>Your agent works in your own Chrome tab with your logins; every click and fill targets exactly one element.</li>
+        <li>Approvals for submits, payments, deletions and posts; passwords, codes and card numbers handed to you; Stop at any time.</li>
+        <li>One-command setup with no token to copy; Chrome opens itself on the first browser request.</li>
+        <li>Saved workflows: record once, replay with new values, every step re-checked; slow sites, site error pages and step retries handled.</li>
+        <li><code>browserzap run</code> runs a workflow from the terminal with no agent.</li>
+      </ul>
+    </DocsPage>
+  );
+}

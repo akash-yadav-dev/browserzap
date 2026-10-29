@@ -64,6 +64,14 @@ export default function SecurityPage() {
               </td>
             </tr>
             <tr>
+              <td>A page talks the agent into uploading your files</td>
+              <td>
+                From the next release, <code>file_upload</code> attaches a file only after you approve
+                that exact file in the side panel, and refuses key, credential and browser-profile
+                files even then.
+              </td>
+            </tr>
+            <tr>
               <td>Secrets end up in logs</td>
               <td>
                 Typed values, cookies, tokens and URL query strings are never logged. BrowserZap
@@ -80,8 +88,9 @@ export default function SecurityPage() {
             <tr>
               <td>You want it to stop</td>
               <td>
-                Take control in the side panel, or press Cancel on Chrome's debugging bar: in-flight
-                actions stop, and BrowserZap does not re-attach by itself.
+                Press Stop on the page or take control in the side panel (an agent cannot press either),
+                or press Cancel on Chrome's debugging bar: in-flight actions stop, and BrowserZap does
+                not re-attach by itself.
               </td>
             </tr>
           </tbody>
