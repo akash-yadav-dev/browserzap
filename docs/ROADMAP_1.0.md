@@ -22,7 +22,8 @@ not released. Keep building; tag nothing until the owner has tested (docs/STATUS
 | 0.5.2 `page_console`, `page_network` | **Done** — feature/console-network |
 | 0.5.5 Comment mode, `feedback_list`, `feedback_get` | **Done** — PR #42 (built ahead of 0.5.3/0.5.4 at the owner's request) |
 | 0.5.3 Microsoft Edge (helper registration + doctor) | **Done** — not tried in a real Edge yet |
-| 0.5.3 WSL, macOS/Linux CI, 50-tab test · 0.5.4 files · 0.6.0 resolver engine · later | Not started |
+| 0.5.3 macOS + Linux CI (`verify`) | **Done** — found and fixed D-42 (Linux bridge restart) |
+| 0.5.3 WSL, 50-tab test · 0.5.4 files · 0.6.0 resolver engine · later | Not started |
 
 ## Status of things already promised
 

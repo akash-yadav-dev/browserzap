@@ -23,3 +23,25 @@ jobs:
       - run: npm run release:check
       - name: Audit the shipped dependencies
         run: npm audit --omit=dev --audit-level=moderate
+
+  verify-unix:
+    # macOS and Linux are not supported yet (ROADMAP 0.7.0), but setup, doctor,
+    # the launcher and the bridge already have code for them: run the unit and
+    # integration tests there so those paths cannot rot unseen.
+    name: verify (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      # package.json says os: [win32], so users elsewhere are told it is Windows-only;
+      # CI installs anyway to test the code paths.
+      - run: npm ci --force
+      - run: npm run verify

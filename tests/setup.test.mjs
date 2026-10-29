@@ -111,7 +111,7 @@ test('the host manifest names the launcher, allows only this extension, and uses
     const manifest = JSON.parse(fs.readFileSync(written.manifestPaths[0], 'utf8'));
     assert.equal(manifest.name, 'com.browserzap.bridge');
     assert.equal(manifest.type, 'stdio');
-    assert.equal(manifest.path, launcherPath(box.config));
+    assert.equal(manifest.path, launcherPath(box.config, 'win32'));
     assert.deepEqual(manifest.allowed_origins, [`chrome-extension://${EXTENSION_ID}/`]);
     assert.equal(fs.existsSync(manifest.path), true, 'the launcher the manifest names exists');
 
@@ -321,15 +321,16 @@ test('setup writes the host into the sandbox, and uninstall removes it again', (
     assert.equal(setup.status, 0, setup.stderr);
     assert.match(setup.stdout, new RegExp(`Extension id: ${EXTENSION_ID}`));
     assert.match(setup.stdout, /browserzap doctor/);
-    assert.match(setup.stdout, /skipped \(--no-registry\)/);
-    assert.equal(fs.existsSync(hostManifestPath(box.config)), true);
+    if (process.platform === 'win32') assert.match(setup.stdout, /skipped \(--no-registry\)/);
+    const hostFile = manifestTargets({ dir: box.config, home: box.home })[0];
+    assert.equal(fs.existsSync(hostFile), true);
     assert.equal(fs.existsSync(launcherPath(box.config)), true);
     assert.equal(fs.existsSync(path.join(box.home, '.claude.json')), false, 'no client file was created');
 
     const uninstall = runCli(box, ['uninstall', '--no-registry']);
     assert.equal(uninstall.status, 0, uninstall.stderr);
     assert.match(uninstall.stdout, /native messaging host/);
-    assert.equal(fs.existsSync(hostManifestPath(box.config)), false);
+    assert.equal(fs.existsSync(hostFile), false);
     assert.equal(fs.existsSync(launcherPath(box.config)), false);
   } finally {
     fs.rmSync(box.root, { recursive: true, force: true });
