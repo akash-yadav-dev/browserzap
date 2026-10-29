@@ -20,6 +20,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const { execFileSync, spawn } = require('child_process');
 
 /** Set to 0 (or false/off/no) to stop BrowserZap opening Chrome itself. */
@@ -131,6 +132,41 @@ function cleanProfileDirectory(value) {
   return cleaned || null;
 }
 
+/** Chrome's User Data folder, where `Local State` lists the profiles. */
+function userDataDir({ platform = process.platform, env = process.env, home = os.homedir() } = {}) {
+  if (platform === 'win32') return path.win32.join(env.LOCALAPPDATA || path.win32.join(home, 'AppData', 'Local'), 'Google', 'Chrome', 'User Data');
+  if (platform === 'darwin') return path.posix.join(home, 'Library', 'Application Support', 'Google', 'Chrome');
+  return path.posix.join(home, '.config', 'google-chrome');
+}
+
+/** Directory names Chrome itself uses, safe to pass when Local State cannot be read. */
+const PROFILE_DIR_RE = /^(Default|Profile \d+)$/;
+
+/**
+ * Turn BROWSERZAP_PROFILE into a profile directory Chrome can open, or null.
+ *
+ * The variable holds the name a person gave the profile ("Work": the same name
+ * the MCP server selects by), while Chrome's --profile-directory wants the folder
+ * ("Profile 1"). Passing "Work" made Chrome create a new, empty profile. So:
+ * a folder listed in Local State is used as is; otherwise a profile whose Chrome
+ * name matches (any case) gives its folder; otherwise null, and Chrome opens the
+ * last profile used — the session then picks its profile by name once connected.
+ */
+function resolveProfileDirectory(value, { readFile = (f) => fs.readFileSync(f, 'utf8'), dataDir = userDataDir() } = {}) {
+  const wanted = cleanProfileDirectory(value);
+  if (!wanted) return null;
+  let cache = null;
+  try {
+    cache = JSON.parse(readFile(path.join(dataDir, 'Local State')))?.profile?.info_cache ?? null;
+  } catch {
+    cache = null;
+  }
+  if (!cache || typeof cache !== 'object') return PROFILE_DIR_RE.test(wanted) ? wanted : null;
+  if (Object.hasOwn(cache, wanted)) return wanted;
+  const byName = Object.entries(cache).find(([, info]) => typeof info?.name === 'string' && info.name.trim().toLowerCase() === wanted.toLowerCase());
+  return byName ? byName[0] : null;
+}
+
 /**
  * The arguments Chrome is started with. One optional flag and nothing else:
  * a profile directory tells Chrome which of the user's own profiles to open.
@@ -177,7 +213,10 @@ function ensureChromeRunning(options = {}) {
   if (isChromeRunning(options)) return { status: 'already_running', launched: false, path: null };
   const found = findChrome(options);
   if (!found) return { status: 'not_found', launched: false, path: null };
-  const profileDirectory = options.profileDirectory ?? env[PROFILE_ENV] ?? null;
+  const requested = options.profileDirectory ?? env[PROFILE_ENV] ?? null;
+  const profileDirectory = requested
+    ? resolveProfileDirectory(requested, { readFile: options.readFile, dataDir: options.userDataDir ?? userDataDir({ platform: options.platform, env }) })
+    : null;
   const result = launchChrome({ chromePath: found.path, profileDirectory, spawnChild: options.spawnChild });
   if (!result.launched) {
     return { status: 'launch_failed', launched: false, path: found.path, error: result.error ?? 'Chrome did not start.' };
@@ -198,4 +237,6 @@ module.exports = {
   isChromeRunning,
   launchChrome,
   readRegistryDefault,
+  resolveProfileDirectory,
+  userDataDir,
 };
