@@ -205,8 +205,8 @@ function render(): void {
     // still running from before an update; the files on disk are already new.
     const spoken = /bridge speaks protocol (\d+), the client sent (\d+)/.exec(currentState.versionError);
     statusHint.textContent = spoken && Number(spoken[1]) < Number(spoken[2])
-      ? 'An older BrowserZap bridge is still running. In the BrowserZap folder run: npm run bridge:restart'
-      : 'Run "npm run build", reload the extension in chrome://extensions, then run: npm run bridge:restart';
+      ? 'An older BrowserZap bridge is still running. Run: browserzap restart-bridge'
+      : 'Update both parts: npm install -g browserzap@latest, browserzap setup, reload the extension, then browserzap restart-bridge';
   } else if (currentState.connected) {
     const count = agentSessions(currentState.sessions).length;
     statusBadge.textContent = count > 0 ? `${count} agent${count > 1 ? 's' : ''}` : 'online';
@@ -230,8 +230,14 @@ function render(): void {
     statusBadge.textContent = 'offline';
     statusBadge.className = BADGE.off;
     statusDot.className = DOT.off;
-    statusMessage.innerHTML = `Waiting for the bridge on port <strong>${portDisplay.textContent}</strong>`;
-    statusHint.textContent = 'The extension retries automatically';
+    if (currentState.nativeError === 'bridge_foreign') {
+      // D-39: a bridge from another install (or a leftover) holds the port and rejects this one.
+      statusMessage.textContent = 'Another BrowserZap bridge is using the port and will not pair with this install';
+      statusHint.textContent = 'Run: browserzap restart-bridge, then press Reconnect under Settings';
+    } else {
+      statusMessage.innerHTML = `Waiting for the bridge on port <strong>${portDisplay.textContent}</strong>`;
+      statusHint.textContent = 'The extension retries automatically';
+    }
   }
 
   // Banner for conflict / authorization detail

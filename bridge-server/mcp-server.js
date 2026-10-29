@@ -193,12 +193,12 @@ function connectToBridge() {
 
 function describeBridgeProblem() {
   if (lastCloseCode === 4003) {
-    return 'The bridge rejected this server\'s pairing token. Run "npm run health" for details.';
+    return 'The bridge rejected this server\'s pairing token. Run "browserzap doctor" for details; "browserzap restart-bridge" replaces a bridge from another install.';
   }
   if (lastCloseCode === 4005) {
     return `${lastCloseReason || 'The bridge speaks a different protocol version.'} Restart the bridge and this MCP server after rebuilding.`;
   }
-  return 'The local BrowserZap bridge is not reachable. Run "npm run health" and check that the extension is loaded in Chrome.';
+  return 'The local BrowserZap bridge is not reachable. Run "browserzap doctor" and check that the extension is loaded in Chrome.';
 }
 
 function ensureSession(timeoutMs = 3000) {
@@ -231,7 +231,7 @@ function bridgeRequest(type, payload = {}, timeoutMs = 3000) {
     const id = `${SESSION_ID}-b${++bridgeSeq}`;
     const timer = setTimeout(() => {
       bridgeReplies.delete(id);
-      reject(Object.assign(new Error('The bridge did not answer. It may be an older version: run "npm run bridge:restart".'), { code: 'BRIDGE_DISCONNECTED' }));
+      reject(Object.assign(new Error('The bridge did not answer. It may be an older version: run "browserzap restart-bridge".'), { code: 'BRIDGE_DISCONNECTED' }));
     }, timeoutMs);
     bridgeReplies.set(id, (msg) => { clearTimeout(timer); resolve(msg); });
     ws.send(JSON.stringify({ type, id, ...payload }));
@@ -1054,7 +1054,7 @@ async function profileTool(traceId, toolName, args) {
       ? await bridgeRequest('profiles_list')
       : await bridgeRequest('profile_select', { profile: args.profile });
   } catch (err) {
-    return errorEnvelope(traceId, err.code || 'BRIDGE_DISCONNECTED', err.message, 'Run "npm run health".');
+    return errorEnvelope(traceId, err.code || 'BRIDGE_DISCONNECTED', err.message, 'Ask the user to run "browserzap doctor".');
   }
   const profiles = reply.data?.profiles ?? [];
   if (!reply.ok) {
@@ -1103,7 +1103,7 @@ async function statusTool(traceId, args) {
       evidence.bridge = 'connected';
     } catch {
       return { ...errorEnvelope(traceId, 'BRIDGE_DISCONNECTED', describeBridgeProblem(),
-        'Ask the user to run "npm run health" in the BrowserZap folder.'), evidence };
+        'Ask the user to run "browserzap doctor"; every failed line says what to do.'), evidence };
     }
   }
   try {
@@ -1188,7 +1188,11 @@ async function handleRequest(request) {
           'For a task the user repeats, record it once with workflow_record and replay it with workflow_run. ' +
           'Tabs: work in the session\'s main tab and navigate it for each new task. Open a helper with ' +
           'browser_new_tab only for a side trip (research, a comparison) and close it with browser_close_tab when done, ' +
-          'which takes you back to the main tab. A session keeps at most 3 tabs between tasks; its tabs close when it ends.',
+          'which takes you back to the main tab. A session keeps at most 3 tabs between tasks; its tabs close when it ends. ' +
+          'When the user mentions their BrowserZap feedback or comments, call feedback_get: it returns the notes they ' +
+          'made on page elements in Comment mode, with components, source files and screenshots. When debugging a page, ' +
+          'page_console and page_network show what it logged and requested. A click that downloads a file says so; ' +
+          'browser_downloads lists and waits for downloads. file_upload always needs the user\'s approval per file.',
       });
       break;
     }

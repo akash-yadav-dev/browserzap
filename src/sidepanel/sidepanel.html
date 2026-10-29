@@ -28,7 +28,7 @@
         <span class="status-dot mt-1 inline-block size-2 shrink-0 rounded-full bg-fg-2"></span>
         <div class="flex flex-col gap-0.5">
           <span id="status-message">Waiting for the bridge on port <strong id="port-display">9334</strong></span>
-          <span id="status-hint" class="hint">Start your MCP client, or run "npm run bridge"</span>
+          <span id="status-hint" class="hint">Open your MCP client. If this stays grey, run: browserzap doctor</span>
         </div>
       </div>
 
@@ -40,7 +40,7 @@
           hands this extension its pairing token; there is no token to copy.
         </p>
         <p id="pairing-fallback" class="my-1">
-          If setup cannot be run on this machine, run <code>npm run bridge -- --print-token</code> and paste the
+          If setup cannot be run on this machine, run <code>browserzap --print-token</code> and paste the
           token under Settings → Pairing token. The bridge only accepts authenticated connections from this machine.
         </p>
       </div>

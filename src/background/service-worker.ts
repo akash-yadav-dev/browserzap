@@ -14,7 +14,7 @@
  */
 
 import { WebSocketBridge } from '../bridge/websocket-bridge';
-import { requestNativeHello } from '../bridge/native-messaging';
+import { lastNativeError, requestNativeHello } from '../bridge/native-messaging';
 import { LIMITS } from '../types/limits';
 import {
   clearUserDetached,
@@ -89,6 +89,7 @@ function getState(): ExtensionState {
     versionError,
     paired: bridge.isPaired,
     nativeHost: nativeHostAvailable,
+    nativeError: lastNativeError(),
     ...(workflowPanel?.state() ?? {}),
     comments: commentMode?.view(),
   };

@@ -48,7 +48,7 @@ export function createWorkflowPanel(deps: Deps) {
     if (!deps.connected()) {
       return Promise.resolve({
         type: 'panel_response', id, ok: false,
-        error: { code: 'BRIDGE_DISCONNECTED', message: 'The BrowserZap bridge is not running. Start it with "npm run bridge" (or any MCP client).' },
+        error: { code: 'BRIDGE_DISCONNECTED', message: 'The BrowserZap bridge is not running. Open your MCP client, or run "browserzap doctor" to see why.' },
       });
     }
     return new Promise((resolve) => {

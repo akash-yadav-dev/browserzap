@@ -434,7 +434,7 @@ export class WebSocketBridge {
         this.pendingRejectionReason = null;
         this.setStatus('unauthorized', this.identity.token
           ? 'The bridge rejected the stored pairing token. Clear it and reload the extension to pair again.'
-          : 'Pairing is closed on this install. Run "npm run bridge -- --pair", then reload the extension.');
+          : 'Pairing is closed on this install. Run "browserzap setup" (or "browserzap --bridge --pair" to pair another profile), then reload the extension.');
         return;
       }
       if (event.code === CLOSE_CODE_CONFLICT) {

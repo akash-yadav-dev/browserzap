@@ -164,7 +164,8 @@ test('when the port is held by something that is not this bridge, no token is ha
     ensureBridge: async () => true,
     helloProbe: fakeProbe({ ok: false, code: 4003, reason: 'unauthorized' }),
   });
-  assert.deepEqual(reply, { type: 'error', error: 'bridge_unavailable' });
+  // A bridge with another secret is named, so the side panel can show the fix (restart-bridge).
+  assert.deepEqual(reply, { type: 'error', error: 'bridge_foreign' });
 });
 
 test('the host only answers a hello request', async () => {
