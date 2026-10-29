@@ -94,7 +94,10 @@ e2e('data from an API that takes 50 s is waited for when the call allows it (old
   const started = Date.now();
   const r = await mcp.call('element_click', { target: { name: 'Open order' }, timeoutMs: 70_000 }, { timeoutMs: 150_000 });
   assert.equal(r.ok, true, r.summary);
-  assert.ok(r.evidence.waitedForTargetMs >= 45_000, `waited ${r.evidence.waitedForTargetMs} ms`);
+  // Beyond both old caps: the target wait outlived 20 s, the whole call outlived 45 s. The wait itself
+  // is 50 s minus the settle before the click (≤ 5 s), so it lands near 45 s and must not be held to that.
+  assert.ok(r.evidence.waitedForTargetMs >= 40_000, `waited ${r.evidence.waitedForTargetMs} ms`);
+  assert.ok(Date.now() - started >= 45_000, `the call took ${Date.now() - started} ms`);
   assert.equal(r.evidence.likelyCause, 'server_slow', 'the wait is explained');
   assert.match(r.evidence.slowestRequest.url, /__slow\/50000\/api-orders\.json$/);
   // timeoutMs is the click's whole budget: the 20 s left after finding the target, not another 70 s (AU-32).
