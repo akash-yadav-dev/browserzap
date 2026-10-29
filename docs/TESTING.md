@@ -287,6 +287,7 @@ Note anything it gets wrong in `docs/SUPPORT_MATRIX.md`.
   `EPERM` removing the workflows test's temp dir in its `after` hook; the file re-ran 34/34); `npm run test:e2e`
   **112/112** (adds `debugger-detach.e2e.mjs`; its session-end case fails on the code without the fix). Headed check of
   the bar itself in the owner's Chrome still to do.
+- **2026-10-29 — foundations check on main (`b8f8c18`…`029f3c0`)**: `npm run verify` 259/259; full `npm run test:e2e` **126/126**; `npm run demo` 14/14 headed. The run exposed D-45 (the harness's Chromium started a bridge on the real port 9334); fixed in PR #56 and re-checked (`panel` 9/9, `comment-mode` 2/2, nothing left on 9334). In the owner's Chrome (unpacked build `gienkao…`, after `restart-bridge` and `setup --no-clients`): doctor all PASS; a real MCP session navigated example.com, inspected it, listed 1 session tab and ended cleanly.
 - **2026-10-29 — Comment mode, console/network, doctor checks** (PRs #42, #43, feature/console-network): `npm run verify` PASS (250/250); `npm run test:e2e` **122/122** in one clean run (adds `comment-mode.e2e.mjs` 2 and `devlog.e2e.mjs` 2).
 - **2026-10-29 — 0.5.0 release (`v0.5.0`):** on `main` after PRs #36–#38: `npm run verify` PASS (236/236);
   `npm run test:e2e` **118/118** in one clean run (~13 min); `npm run demo` **14/14** headed; `npm run audit` 0
