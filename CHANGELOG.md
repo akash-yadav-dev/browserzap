@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Comment mode** (free): in the side panel press **Comment on this page**, click elements, write what should change, add images, and send every note to your agent at once. The agent reads them with the new `feedback_get` tool: the element, its component and source file on development builds (React, Vue, Svelte, Angular) and a screenshot with password and card fields covered. Saved only on your computer (docs/COMMENT_MODE.md).
 - The extension zip on each GitHub release is ready for the Chrome Web Store: it leaves out the manifest `key`, which the store refuses (`npm run package:store` builds it locally).
 - The helper can let in a second extension id, for the Chrome Web Store build, next to the Load-unpacked one; `browserzap doctor` checks both once it is set.
 

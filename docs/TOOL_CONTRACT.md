@@ -22,6 +22,7 @@ pin this document down.
 | `task_pause` / `task_resume` | Hand the tab to the user; wait (≤ 20 s per call) for them to hand back | Agent is locked out while paused; a **Your turn** prompt with **Done** is drawn on the page as well as in the side panel; resume re-observes the page and never assumes success |
 | `browser_new_tab` / `browser_list_tabs` / `browser_switch_tab` / `browser_close_tab` | Tabs inside this session's tab group. The first tab is the **main** tab; others are **helpers** (`role` in `browser_list_tabs` and `browser_new_tab`). `browser_close_tab { tabId? }` closes a helper (the current tab by default) and returns to the main tab; the main tab is refused (`INVALID_ARGUMENT`). At 5 tabs a new helper closes the least recently used one; after 2 min idle at most 3 remain; the session's tabs close when it ends (D-36, D-38) | A session cannot see, switch to or close another session's tabs, or a tab moved out of its group |
 | `browser_set_session_name` | Label the Chrome tab group | Control characters stripped, ≤ 80 chars |
+| `feedback_list` / `feedback_get` | Comment mode batches the person sent from the side panel (docs/COMMENT_MODE.md): per comment the text, page, element (role, name, target, DOM path, test id), component and source file on development builds, and the element screenshot plus attached images (inline and as local paths). `feedback_get` returns the newest undelivered batch (or `id`) and marks it delivered unless `markDelivered: false` | Local files only; never form values; sensitive fields covered in screenshots |
 | `workflow_record` | `start` / `status` / `stop` / `discard` recording of this session's successful page calls | Typed values become `{{parameters}}` and are kept only in memory unless `keepValues`; refs become role + name; approvals are never stored |
 | `workflow_save` | Save a workflow from explicit steps | Seven page tools only; no refs, no `approvalId`; no literal value for a sensitive-looking field; args validated against each tool's schema; a step may carry `waitBeforeMs` (0–30 000) and `retry { from, attempts, backoffMs, before }`, and `pace.waitBeforeMs` is the workflow default (docs/WORKFLOWS.md §4.7 — a pace the person set, never added automatically); `onFail: "skip"` marks an optional click, key, scroll or wait (§4.8) — never a fill, select or navigation |
 | `workflow_list` / `workflow_get` / `workflow_delete` | Manage saved workflows | Local files only (docs/WORKFLOWS.md §6) |
@@ -29,9 +30,9 @@ pin this document down.
 | `workflow_status` | **Pro:** one line on a background run (`"3/5 finished … running set 4, step 6/9"`); when finished, a compact result (counts, per set that did not complete: step, tool, target, code, cause, screenshot) and the report path; `cancel: true` stops it | Never returns parameter values; ≤ 700 bytes per set (docs/WORKFLOWS.md §5b) |
 | `workflow_history` / `workflow_reports` | **Pro:** versions and restore; local run reports (`id` returns one report) | `FEATURE_REQUIRES_PRO` without a licence; reports hold no values or page text |
 
-Browser tools are executed by the extension. `browser_status`, `browser_set_session_name` and the `workflow_*` tools are
+Browser tools are executed by the extension. `browser_status`, `browser_set_session_name`, `feedback_*` and the `workflow_*` tools are
 answered by the MCP server (`LOCAL_TOOLS` in `tools.js`); workflow steps are then sent as ordinary browser tool calls.
-28 tools in all. One extension action has no tool: `notify` (`INTERNAL_ACTIONS`), the "5 of 5 done" desktop
+30 tools in all. One extension action has no tool: `notify` (`INTERNAL_ACTIONS`), the "5 of 5 done" desktop
 notification a finished batch sends — counts only.
 
 Removed from upstream because they bypassed the safe path: coordinate/selector/first-text-match

@@ -39,6 +39,7 @@ const { createWorkflowService, checkStep, stepLogEntry } = require('./workflow-s
 const { createSessionLog, describeResult } = require('./session-log');
 const { parseParamSets } = require('./param-sets');
 const screenshots = require('./screenshots');
+const feedback = require('./feedback');
 
 const PANEL_SESSION = 'panel';
 const PANEL_SESSION_NAME = 'BrowserZap workflows';
@@ -424,6 +425,12 @@ function createPanelRunner({ deliver, toExtension, log = () => {} }) {
         case 'delete':
           workflows.remove(String(args.name));
           return { ok: true, data: {} };
+        case 'feedback_submit': {
+          // Comment mode (docs/COMMENT_MODE.md): stored on this device for the agent's feedback_get.
+          const saved = feedback.saveBatch(args.batch);
+          log('feedback_saved', { batch: saved.id, comments: saved.count });
+          return { ok: true, data: { batchId: saved.id, count: saved.count } };
+        }
         default:
           return { ok: false, error: { code: 'INVALID_ARGUMENT', message: `Unknown panel request "${op}".` } };
       }

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Comment mode fixture</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 24px; }
+    header { display: flex; justify-content: space-between; align-items: center; padding: 12px; background: #f1f1f1; }
+    .card { border: 1px solid #ccc; border-radius: 8px; padding: 16px; margin-top: 16px; width: 320px; }
+    #log { margin-top: 16px; color: #555; }
+  </style>
+</head>
+<body>
+  <!--
+    Comment mode (tests/e2e/comment-mode.e2e.mjs). The header imitates a React
+    development build: its node carries a fiber with a component name and a
+    _debugSource, the way React DOM attaches one. Clicks on the buttons are
+    logged, so a test can prove Comment mode kept them from the page.
+  -->
+  <header id="site-header" data-testid="site-header">
+    <strong>Acme</strong>
+    <nav><a href="#pricing">Pricing</a></nav>
+  </header>
+  <div class="card" id="pricing-card">
+    <h2 class="card-title">Pro plan</h2>
+    <button id="buy" type="button">Buy now</button>
+    <label for="pw">Password</label>
+    <input id="pw" type="password" autocomplete="current-password">
+  </div>
+  <p id="log">no clicks</p>
+  <script>
+    let clicks = 0;
+    document.getElementById('buy').addEventListener('click', () => {
+      clicks++;
+      document.getElementById('log').textContent = `clicks: ${clicks}`;
+    });
+    function SiteHeader() {}
+    function Layout() {}
+    const header = document.getElementById('site-header');
+    header.__reactFiber$fixture = {
+      type: 'header',
+      return: {
+        type: SiteHeader,
+        _debugSource: { fileName: 'src/components/SiteHeader.tsx', lineNumber: 14, columnNumber: 3 },
+        return: { type: Layout, return: null },
+      },
+    };
+  </script>
+</body>
+</html>

@@ -428,6 +428,34 @@ const MCP_TOOLS = [
     },
   },
   {
+    name: 'feedback_list',
+    description:
+      'List comment batches the person sent from BrowserZap\'s Comment mode (they clicked elements on a page and wrote ' +
+      'what should change). Newest first; delivered batches only with includeDelivered.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: { includeDelivered: { type: 'boolean' } },
+    },
+  },
+  {
+    name: 'feedback_get',
+    description:
+      'Read one Comment mode batch (default: the newest not yet delivered): for each comment the person\'s text, the page, ' +
+      'the element (role, name, a BrowserZap target, DOM path, test id, classes), the component and source file when the ' +
+      'page is a development build, and the element screenshot plus any images the person attached (inline and as local ' +
+      'paths). Marks the batch delivered unless markDelivered is false. Fix each comment, then check the result in the tab.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        id: { type: 'string', maxLength: 40 },
+        markDelivered: { type: 'boolean' },
+        images: { type: 'boolean', description: 'Include the screenshots inline (default true).' },
+      },
+    },
+  },
+  {
     name: 'workflow_list',
     description: 'List saved workflows with their parameters, origins and version, plus the plan\'s workflow limits.',
     inputSchema: { type: 'object', additionalProperties: false, properties: {} },
@@ -552,6 +580,8 @@ const ANNOTATIONS = {
   browser_select_profile: ['Choose Chrome profile', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }],
   workflow_record: ['Record workflow', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }],
   workflow_save: ['Save workflow', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }],
+  feedback_list: ['List page comments', LOCAL_READ],
+  feedback_get: ['Read page comments', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }],
   workflow_list: ['List workflows', LOCAL_READ],
   workflow_get: ['Show workflow', LOCAL_READ],
   workflow_run: ['Run workflow', { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }],
@@ -569,6 +599,7 @@ for (const tool of MCP_TOOLS) {
 /** Tools handled entirely in the MCP server (no extension action). */
 const LOCAL_TOOLS = new Set([
   'browser_set_session_name', 'browser_list_profiles', 'browser_select_profile',
+  'feedback_list', 'feedback_get',
   'workflow_record', 'workflow_save', 'workflow_list', 'workflow_get', 'workflow_run',
   'workflow_delete', 'workflow_history', 'workflow_reports', 'workflow_status',
 ]);

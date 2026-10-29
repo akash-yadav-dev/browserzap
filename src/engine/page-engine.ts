@@ -26,6 +26,7 @@
  */
 
 import { busyState, loadInfo, observe } from './changes';
+import { commentCaptureEnd, commentCaptureStart, commentPin, commentStart, commentStop, commentUnpin } from './comment';
 import { cursor } from './cursor';
 import { handoff } from './handoff';
 import { indicator } from './indicator';
@@ -42,13 +43,19 @@ declare global {
   var __browserzapEngine: { version: number; run: (op: string, args: Record<string, unknown>) => unknown } | undefined;
 }
 
-const ENGINE_VERSION = 12;
+const ENGINE_VERSION = 13;
 
 const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   loadInfo,
   busyState,
   recordStart,
   recordStop,
+  commentStart,
+  commentStop,
+  commentPin,
+  commentUnpin,
+  commentCaptureStart,
+  commentCaptureEnd,
   snapshot,
   siteError,
   resolve,

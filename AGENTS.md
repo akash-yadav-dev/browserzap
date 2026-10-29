@@ -13,7 +13,7 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 - `README.md` is the user guide and the npm package page; `docs/DEVELOPMENT.md` is the developer guide (build, scripts, layout); `CHANGELOG.md` holds the release notes.
 - `docs/STATUS.md` — **current status**: phases, defect log (D-20…D-34), the audit summary, latest
   results, pending work in priority order, decisions needed. Update it when any of those change.
-- `docs/TOOL_CONTRACT.md` — 28 tools, result envelope, 25-code error taxonomy, target matching.
+- `docs/TOOL_CONTRACT.md` — 30 tools, result envelope, 25-code error taxonomy, target matching.
 - `docs/AUTO_LAUNCH.md` — the first browser call opens the user's Chrome when none is connected; opt-out,
   limits, errors (`EXTENSION_NOT_CONNECTED`, `CHROME_NOT_FOUND`).
 - `docs/DOMAIN_AND_HOSTING.md`, `docs/STORE_LISTING.md` — browserzap.com on Cloudflare (Pages, Email Routing, DNS) and the Chrome Web Store submission draft. The website is `site/` (`npm run build:site`, `npm run deploy:site`).
@@ -40,7 +40,7 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 npm run verify                          :: lint (8 invariants) + typecheck + unit tests
 npm run release:check                   :: version/protocol agreement + verify + build + package check (docs/RELEASE.md)
 npm run build                           :: webpack -> extension/
-npm run test:e2e                        :: 118 real-browser tests: scenarios, stress, workflows, duplicates, slow sites, slow servers, side panel, clickable targets, replay reliability, unattended batches (needs build)
+npm run test:e2e                        :: 120 real-browser tests: Comment mode, scenarios, stress, workflows, duplicates, slow sites, slow servers, side panel, clickable targets, replay reliability, unattended batches (needs build)
 npm run compare:duplicates              :: look-alike targeting vs Playwright MCP + Chrome DevTools MCP
 npm run bench:fingerprints              :: automation signals a page sees, per tool (docs/BENCHMARKS.md)
 npm run check:chrome                    :: guided check in the owner's real Chrome
@@ -72,6 +72,7 @@ node bridge-server/index.js --uninstall [--purge]
 | `bridge-server/ensure-bridge.js` | "Ensure a bridge listens" shared by the MCP server and the native host (bounded polls) |
 | `bridge-server/mcp-server.js` | MCP stdio server, envelope, `executeTool` (live calls and workflow steps), workflow tools, `proGate` |
 | `bridge-server/tools.js` | Tool schemas, validator, `LOCAL_TOOLS` (answered by the MCP server) |
+| `src/engine/comment.ts`, `src/background/comment-mode.ts`, `bridge-server/feedback.js` | Comment mode: picker and pins in the page, component read + element screenshot, batches stored for `feedback_get` (docs/COMMENT_MODE.md) |
 | `bridge-server/workflows.js` | Workflow store, validation, parameters, runner, recorder |
 | `bridge-server/panel.js` | Side-panel workflow runner: built-in `panel` session (ADR-008) |
 | `bridge-server/executor.js`, `workflow-service.js` | Shared action client, step execution and workflow rules (agent and panel) |

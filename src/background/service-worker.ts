@@ -44,6 +44,7 @@ import type {
 } from '../types/protocol';
 import { isSafeUrl } from '../utils/url-utils';
 import { createWorkflowPanel } from './workflow-panel';
+import { createCommentMode } from './comment-mode';
 import { createApprovals, notify, waitFor } from './approvals';
 import { getInstanceId } from '../utils/instance-id';
 
@@ -89,6 +90,7 @@ function getState(): ExtensionState {
     paired: bridge.isPaired,
     nativeHost: nativeHostAvailable,
     ...(workflowPanel?.state() ?? {}),
+    comments: commentMode?.view(),
   };
 }
 
@@ -134,6 +136,7 @@ function redactParams(action: string, params: Record<string, unknown> | undefine
 
 /** Side-panel workflows: library relay and teach-by-demonstration (Phase 9). */
 let workflowPanel: ReturnType<typeof createWorkflowPanel> | null = null;
+let commentMode: ReturnType<typeof createCommentMode> | null = null;
 
 const bridge = new WebSocketBridge(
   {
@@ -219,6 +222,14 @@ const bridge = new WebSocketBridge(
 workflowPanel = createWorkflowPanel({
   send: (message) => bridge.send(message),
   connected: () => bridge.status === 'connected',
+  changed: () => broadcastState(),
+  log: (action, details, status = 'success') => { addLog({ source: 'user', action, details, status }); },
+});
+
+commentMode = createCommentMode({
+  request: (op, args) => workflowPanel
+    ? workflowPanel.request(op, args).then((r) => ({ ok: r.ok, data: (r as { data?: Record<string, unknown> }).data, error: r.error }))
+    : Promise.resolve({ ok: false, error: { code: 'BRIDGE_DISCONNECTED', message: 'The BrowserZap bridge is not running.' } }),
   changed: () => broadcastState(),
   log: (action, details, status = 'success') => { addLog({ source: 'user', action, details, status }); },
 });
@@ -1145,6 +1156,8 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
   // replaced, and everything drawn on the old one is gone. While the hand-off
   // is still open the prompt is drawn again on the new document.
   if (info.status !== 'complete') return;
+  // A full navigation replaces the document Comment mode was drawn on: draw it again.
+  if (commentMode?.view().activeTabId === tabId) void commentMode.start(tabId);
   for (const session of sessions.values()) {
     if (session.activeTabId === tabId && session.pause && !session.pause.done) drawPrompt(session);
   }
@@ -1152,6 +1165,7 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   workflowPanel?.onTabRemoved(tabId);
+  commentMode?.tabGone(tabId);
   markDetached(tabId);
   remindedTabs.delete(tabId);
   for (const session of sessions.values()) {
@@ -1221,6 +1235,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // from our own extension, and only the recorded tab is listened to.
   if (sender.id === chrome.runtime.id && message?.source === 'engine-recorder') {
     workflowPanel?.onRecorderMessage(message, sender.tab?.id);
+    return false;
+  }
+  // Comment mode: the person saved a comment card, or pressed Escape to finish.
+  // The engine sends only after a trusted click or key.
+  if (sender.id === chrome.runtime.id && message?.source === 'engine-comment') {
+    void commentMode?.onEngine(message, sender.tab?.id);
     return false;
   }
   // The person pressed Stop on the page's own "agent in control" indicator.
@@ -1310,6 +1330,38 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     case 'panel':
       workflowPanel?.request(String(message.op), (message.args ?? {}) as Record<string, unknown>).then(sendResponse);
+      return true;
+
+    case 'comment_start':
+      commentMode?.start(Number(message.tabId)).then(sendResponse);
+      return true;
+
+    case 'comment_stop':
+      commentMode?.stop().then(() => sendResponse({ ok: true }));
+      return true;
+
+    case 'comment_update':
+      commentMode?.update(String(message.cid), String(message.text ?? '')).then(sendResponse);
+      return true;
+
+    case 'comment_delete':
+      commentMode?.remove(String(message.cid)).then(sendResponse);
+      return true;
+
+    case 'comment_attach':
+      commentMode?.attach(String(message.cid), String(message.dataUrl ?? '')).then(sendResponse);
+      return true;
+
+    case 'comment_detach':
+      commentMode?.removeAttachment(String(message.cid), Number(message.index)).then(sendResponse);
+      return true;
+
+    case 'comment_clear':
+      commentMode?.clear().then(() => sendResponse({ ok: true }));
+      return true;
+
+    case 'comment_send':
+      commentMode?.send().then(sendResponse);
       return true;
 
     case 'record_start':

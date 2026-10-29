@@ -403,7 +403,7 @@ async function launch(cleanup) {
     const target = targetInfos.find((t) => t.type === 'page' && t.url.includes(fragment));
     if (!target) throw new Error(`no page matching ${fragment}`);
     const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
-    const KEYS = { Tab: 9, Enter: 13 };
+    const KEYS = { Tab: 9, Enter: 13, Escape: 27 };
     try {
       for (const step of steps) {
         if (step.click) {
@@ -422,9 +422,11 @@ async function launch(cleanup) {
           await cdp.send('Input.insertText', { text: step.type }, sessionId);
         } else if (step.key) {
           const code = KEYS[step.key];
-          await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: step.key, code: step.key, windowsVirtualKeyCode: code }, sessionId);
-          if (step.key === 'Enter') await cdp.send('Input.dispatchKeyEvent', { type: 'char', key: 'Enter', text: '\r' }, sessionId);
-          await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: step.key, code: step.key, windowsVirtualKeyCode: code }, sessionId);
+          // modifiers is CDP's bit field: { key: 'Enter', modifiers: 2 } is Ctrl+Enter.
+          const modifiers = step.modifiers ?? 0;
+          await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: step.key, code: step.key, windowsVirtualKeyCode: code, modifiers }, sessionId);
+          if (step.key === 'Enter' && !modifiers) await cdp.send('Input.dispatchKeyEvent', { type: 'char', key: 'Enter', text: '\r' }, sessionId);
+          await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: step.key, code: step.key, windowsVirtualKeyCode: code, modifiers }, sessionId);
         }
         await sleep(120);
       }

@@ -333,6 +333,35 @@ export interface ExtensionState {
   recording?: RecordingState | null;
   /** This Chrome profile's name, and how many profiles the bridge had when it accepted us (protocol 4). */
   profile?: { label: string; connected: number } | null;
+  /** Comment mode: the tab it is on, and the batch waiting to be sent (docs/COMMENT_MODE.md). */
+  comments?: CommentState;
+}
+
+/** One comment the person made on an element in Comment mode. Never contains a form value. */
+export interface CommentItem {
+  cid: string;
+  /** The number pinned on the page. */
+  n: number;
+  tabId: number;
+  text: string;
+  info: {
+    role?: string; name?: string | null; target?: Record<string, unknown>; targetUnique?: boolean; tag?: string;
+    id?: string | null; testId?: string | null; classes?: string[]; domPath?: string; text?: string; sensitive?: boolean;
+    rect?: { x: number; y: number; width: number; height: number };
+  };
+  page: { url: string; title?: string; viewport?: { width: number; height: number }; devicePixelRatio?: number };
+  /** Read in the page's main world on development builds; null when the page exposes none. */
+  component: Record<string, unknown> | null;
+  /** PNG of the element (base64), sensitive fields covered; null when it could not be taken. */
+  screenshot: string | null;
+  /** Images the person added in the side panel. */
+  attachments: Array<{ mimeType: string; data: string }>;
+  createdAt: number;
+}
+
+export interface CommentState {
+  activeTabId: number | null;
+  comments: CommentItem[];
 }
 
 export interface ActionLogEntry {

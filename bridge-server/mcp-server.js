@@ -24,6 +24,8 @@
 const { WebSocket } = require('ws');
 const readline = require('readline');
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 
 const { getOrCreateSecret } = require('./secret');
 const { BIND_HOST, DEFAULT_PORT, PROTOCOL_VERSION, sanitizeSessionName } = require('./server');
@@ -37,6 +39,7 @@ const { createWorkflowService, checkStep, stepLogEntry } = require('./workflow-s
 const { createSessionLog, describeArgs, describeResult } = require('./session-log');
 const workflows = require('./workflows');
 const screenshots = require('./screenshots');
+const feedback = require('./feedback');
 const { createRunRegistry, compactBatch, RunError } = require('./background-runs');
 
 const { WorkflowError, Recorder } = workflows;
@@ -508,6 +511,11 @@ async function callToolWith(progress, requestId, toolName, args) {
 
   if (toolName === 'browser_list_profiles' || toolName === 'browser_select_profile') return finish(await profileTool(traceId, toolName, args));
 
+  if (toolName === 'feedback_list' || toolName === 'feedback_get') {
+    const { env, extra } = feedbackTool(traceId, toolName, args);
+    return finish(env, extra);
+  }
+
   if (LOCAL_TOOLS.has(toolName)) return finish(await workflowTool(requestId, traceId, toolName, args, progress));
   // A background run is driving this session's tab: reading is fine, acting would interleave with its steps.
   const running = backgroundRuns.active();
@@ -550,6 +558,60 @@ async function executeTool(toolName, args, { allowedOrigins = ALLOWED_ORIGINS, o
     delete env.screenshot;
   }
   return { env, extra };
+}
+
+// ─── Comment mode batches (docs/COMMENT_MODE.md) ─────────────────────────────
+
+/** Inline images per feedback_get: enough to see every comment, small enough for any client. */
+const FEEDBACK_INLINE_IMAGES = 12;
+const FEEDBACK_INLINE_BYTES = 6 * 1024 * 1024;
+const MIME_BY_EXT = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+
+function feedbackTool(traceId, toolName, args) {
+  if (toolName === 'feedback_list') {
+    const batches = feedback.list({ includeDelivered: args.includeDelivered === true });
+    const pending = batches.filter((b) => !b.delivered).length;
+    return {
+      env: okEnvelope(traceId, batches.length
+        ? `${batches.length} comment batch(es)${pending ? `, ${pending} not yet read` : ''}.`
+        : 'No comments from the person. They add them with Comment mode in the BrowserZap side panel.', { batches }),
+      extra: [],
+    };
+  }
+  const batch = feedback.get(args.id);
+  if (!batch) {
+    return {
+      env: args.id
+        ? errorEnvelope(traceId, 'INVALID_ARGUMENT', `No comment batch "${args.id}".`, 'Call feedback_list to see the batches.')
+        : okEnvelope(traceId, 'No unread comments from the person. They add them with Comment mode in the BrowserZap side panel, then press Send.', { batch: null }),
+      extra: [],
+    };
+  }
+  if (args.markDelivered !== false) feedback.markDelivered(batch.id);
+  const extra = [];
+  let bytes = 0;
+  if (args.images !== false) {
+    for (const c of batch.comments) {
+      for (const file of [c.screenshot, ...c.attachments].filter(Boolean)) {
+        if (extra.length >= FEEDBACK_INLINE_IMAGES) break;
+        try {
+          const data = fs.readFileSync(file);
+          if (bytes + data.length > FEEDBACK_INLINE_BYTES) continue;
+          bytes += data.length;
+          extra.push({ type: 'text', text: `Comment ${c.n}: ${file === c.screenshot ? 'the element' : 'image the person attached'}` });
+          extra.push({ type: 'image', data: data.toString('base64'), mimeType: MIME_BY_EXT[path.extname(file).slice(1)] ?? 'image/png' });
+        } catch { /* pruned meanwhile: the path is still listed */ }
+      }
+    }
+  }
+  const pages = [...new Set(batch.comments.map((c) => c.page.url))];
+  return {
+    env: okEnvelope(traceId,
+      `${batch.comments.length} comment(s) from the person on ${pages.length === 1 ? pages[0] : `${pages.length} pages`}.`,
+      { batch },
+      {}),
+    extra,
+  };
 }
 
 // ─── Workflows and plan (docs/WORKFLOWS.md, docs/PRO.md) ─────────────────────
@@ -951,6 +1013,10 @@ async function statusTool(traceId, args) {
     const result = await call.promise;
     const env = envelope(call.id, result);
     env.evidence = { ...evidence, extension: 'connected' };
+    const waiting = feedback.pendingCount();
+    if (waiting && typeof env.summary === 'string') {
+      env.summary = `${env.summary} The person sent ${waiting} comment batch(es) from Comment mode: call feedback_get.`;
+    }
     return env;
   } catch {
     evidence.extension = 'not_connected';
