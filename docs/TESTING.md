@@ -287,6 +287,9 @@ Note anything it gets wrong in `docs/SUPPORT_MATRIX.md`.
   `EPERM` removing the workflows test's temp dir in its `after` hook; the file re-ran 34/34); `npm run test:e2e`
   **112/112** (adds `debugger-detach.e2e.mjs`; its session-end case fails on the code without the fix). Headed check of
   the bar itself in the owner's Chrome still to do.
+- **2026-10-29 — 0.5.0 release (`v0.5.0`):** on `main` after PRs #36–#38: `npm run verify` PASS (236/236);
+  `npm run test:e2e` **118/118** in one clean run (~13 min); `npm run demo` **14/14** headed; `npm run audit` 0
+  vulnerabilities; `npm run license:scan` PASS. `npm run test:clients` not run.
 - **2026-10-28 — 0.4.0 release (`v0.4.0`, `c972e76`):** `npm run release:check` PASS; `npm run test:e2e` **109/109**
   on the tagged commit (after PR #34). `release.yml` passed `release:check` on `windows-latest`, but its publish step
   failed with `E404` because npm Trusted Publishing is not configured for the package yet; the owner published with

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (0.5.0)
+## 0.5.0 (2026-10-29)
 
 - Chrome's "BrowserZap started debugging this browser" bar now goes away: when the agent ends, when you take the tab (Stop or a hand-off), and after the agent has not used the tab for a minute. It comes back only while the agent works (D-35).
 - No more piles of tabs. An agent works in one main tab and closes the helper tabs it opens for side trips (new tool `browser_close_tab`); tabs a site opens from the agent's tab count as helpers. At most 5 tabs while it works, 3 once it is idle, and **none** after the agent ends or its connection is lost for 30 s. A tab you are looking at, or drag out of the BrowserZap group, is never closed (D-36, D-38).
