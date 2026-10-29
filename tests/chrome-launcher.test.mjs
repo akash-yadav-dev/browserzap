@@ -260,3 +260,16 @@ test('a start that fails is reported, not thrown', () => {
   assert.equal(result.launched, false);
   assert.match(result.error, /EPERM/);
 });
+
+test('BROWSERZAP_PROFILE by name opens that profile\'s folder, never a new empty profile', () => {
+  const localState = JSON.stringify({ profile: { info_cache: { Default: { name: 'Person 1' }, 'Profile 1': { name: 'Work' }, 'Profile 3': { name: 'Personal' } } } });
+  const read = () => localState;
+  assert.equal(launcher.resolveProfileDirectory('Work', { readFile: read, dataDir: 'X' }), 'Profile 1', 'a profile name maps to its folder');
+  assert.equal(launcher.resolveProfileDirectory('personal', { readFile: read, dataDir: 'X' }), 'Profile 3', 'names match in any case');
+  assert.equal(launcher.resolveProfileDirectory('Profile 3', { readFile: read, dataDir: 'X' }), 'Profile 3', 'a folder name is used as is');
+  assert.equal(launcher.resolveProfileDirectory('Client A', { readFile: read, dataDir: 'X' }), null, 'unknown: no flag, Chrome opens the last profile');
+  const unreadable = () => { throw new Error('ENOENT'); };
+  assert.equal(launcher.resolveProfileDirectory('Profile 2', { readFile: unreadable, dataDir: 'X' }), 'Profile 2');
+  assert.equal(launcher.resolveProfileDirectory('Work', { readFile: unreadable, dataDir: 'X' }), null, 'without Local State only real folder names pass');
+  assert.equal(launcher.userDataDir({ platform: 'win32', env: { LOCALAPPDATA: 'C:\\Users\\Pat\\AppData\\Local' } }), 'C:\\Users\\Pat\\AppData\\Local\\Google\\Chrome\\User Data');
+});
