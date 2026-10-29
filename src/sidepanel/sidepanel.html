@@ -89,6 +89,27 @@
     <!-- Conflict / authorization / version banner -->
     <div id="conflict-banner" class="mx-2 rounded-md border border-danger/40 bg-danger/10 p-2 text-[12px] text-danger" hidden></div>
 
+    <!-- Comment mode: point at elements, write what should change, send the batch to the agent -->
+    <section id="comments-panel" class="panel flex flex-col gap-2">
+      <div class="flex items-center justify-between">
+        <h2 class="panel-title">Comments</h2>
+        <button id="cm-toggle-btn" class="btn" title="Click elements on this page and write what should change">Comment on this page</button>
+      </div>
+      <p id="cm-message" class="hint" role="status">Point at what is wrong on the page, write a note, and send every note to your agent at once. Saved only on this computer.</p>
+      <div id="cm-list" class="flex flex-col gap-2"></div>
+      <div id="cm-footer" class="flex gap-1.5" hidden>
+        <button id="cm-send-btn" class="btn btn-primary flex-1">Send to agent</button>
+        <button id="cm-clear-btn" class="btn btn-ghost">Clear</button>
+      </div>
+      <div id="cm-sent" class="rounded-md border border-ok/40 bg-ok/10 p-2 text-[12px]" hidden>
+        <strong>Sent.</strong> Ask your agent:
+        <div class="mt-1 flex gap-1.5">
+          <code id="cm-prompt" class="flex-1 break-words py-1">Apply my BrowserZap feedback</code>
+          <button id="cm-copy-btn" class="btn">Copy</button>
+        </div>
+      </div>
+    </section>
+
     <!-- Workflows: library, runs and teach-by-demonstration -->
     <section id="workflows-panel" class="panel flex flex-col gap-2">
       <div class="flex items-center justify-between">

@@ -1,0 +1,129 @@
+/**
+ * Comment mode batches (docs/COMMENT_MODE.md): what the bridge stores from the
+ * side panel's Send, and what the agent gets back through feedback_list and
+ * feedback_get on the real MCP server. tests/e2e/comment-mode.e2e.mjs drives
+ * the whole path in real Chromium.
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { startStdioStack } from './helpers/stdio-stack.mjs';
+
+const require = createRequire(import.meta.url);
+const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-feedback-test-'));
+test.after(() => fs.rmSync(sandbox, { recursive: true, force: true }));
+
+// 1×1 transparent PNG.
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+function withHome(fn) {
+  const home = fs.mkdtempSync(path.join(sandbox, 'home-'));
+  const before = process.env.BROWSERZAP_HOME;
+  process.env.BROWSERZAP_HOME = home;
+  try {
+    delete require.cache[require.resolve('../bridge-server/feedback.js')];
+    return fn(require('../bridge-server/feedback.js'), home);
+  } finally {
+    if (before === undefined) delete process.env.BROWSERZAP_HOME;
+    else process.env.BROWSERZAP_HOME = before;
+  }
+}
+
+const comment = (over = {}) => ({
+  cid: 'c-1', n: 1, text: 'Make this heading smaller',
+  info: { role: 'heading', name: 'Pricing', target: { role: 'heading', name: 'Pricing' }, targetUnique: true, tag: 'h1', domPath: 'main > h1', classes: ['title'], rect: { x: 10, y: 20, width: 300, height: 40 } },
+  page: { url: 'http://localhost:3000/pricing', title: 'Pricing', viewport: { width: 1280, height: 800 } },
+  component: { framework: 'react', component: 'PricingHeader', chain: ['PricingHeader', 'Page'], source: { file: 'src/Pricing.tsx', line: 12, column: 4 } },
+  screenshot: PNG,
+  attachments: [{ mimeType: 'image/png', data: PNG }],
+  createdAt: 1,
+  ...over,
+});
+
+test('a batch is stored with its screenshots, private, and listed until it is delivered', () => withHome((feedback) => {
+  const saved = feedback.saveBatch({ comments: [comment(), comment({ cid: 'c-2', n: 2, text: 'Wrong colour', screenshot: null, attachments: [] })] });
+  assert.match(saved.id, /^fb-\d{14}-[0-9a-f]{6}$/);
+  assert.equal(saved.count, 2);
+  assert.deepEqual(fs.readdirSync(saved.dir).sort(), ['batch.json', 'c1-a1.png', 'c1.png']);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(saved.dir, 'batch.json')).mode & 0o777, 0o600);
+
+  assert.equal(feedback.list().length, 1);
+  assert.equal(feedback.pendingCount(), 1);
+  const batch = feedback.get();
+  assert.equal(batch.id, saved.id);
+  assert.equal(batch.comments[0].component.source.file, 'src/Pricing.tsx');
+  assert.equal(batch.comments[0].element.name, 'Pricing');
+  assert.equal(batch.comments[0].screenshot, path.join(saved.dir, 'c1.png'));
+  assert.equal(batch.comments[1].screenshot, null);
+
+  assert.equal(feedback.markDelivered(saved.id), true);
+  assert.equal(feedback.pendingCount(), 0);
+  assert.equal(feedback.get(), null, 'no undelivered batch left');
+  assert.equal(feedback.get(saved.id).delivered, true, 'still readable by id');
+  assert.equal(feedback.list({ includeDelivered: true }).length, 1);
+}));
+
+test('bad batches are refused with a reason', () => withHome((feedback) => {
+  assert.throws(() => feedback.saveBatch({ comments: [] }), /no comments/);
+  assert.throws(() => feedback.saveBatch({ comments: [comment({ text: '   ' })] }), /has no text/);
+  assert.throws(() => feedback.saveBatch({ comments: [comment({ page: { url: 'file:///C:/secret.html' } })] }), /http\(s\) page/);
+  assert.throws(() => feedback.saveBatch({ comments: [comment({ screenshot: 'not base64!' })] }), /not a valid image/);
+  assert.throws(() => feedback.saveBatch({ comments: Array.from({ length: 31 }, (_, i) => comment({ n: i + 1 })) }), /at most 30/);
+  assert.equal(feedback.list().length, 0, 'nothing written for a refused batch');
+}));
+
+test('unknown attachment types are dropped and long strings are cut', () => withHome((feedback) => {
+  const saved = feedback.saveBatch({ comments: [comment({ text: 'x'.repeat(5000), attachments: [{ mimeType: 'application/pdf', data: PNG }] })] });
+  const batch = feedback.get(saved.id);
+  assert.equal(batch.comments[0].text.length, 2000);
+  assert.deepEqual(batch.comments[0].attachments, []);
+}));
+
+test('old batches are pruned', () => withHome((feedback) => {
+  feedback.saveBatch({ comments: [comment()] }, { now: new Date(Date.now() - 10 * 86_400_000) });
+  assert.equal(feedback.list().length, 1);
+  feedback.saveBatch({ comments: [comment()] });
+  assert.equal(feedback.list().length, 1, 'the next save prunes the 10-day-old batch');
+  assert.equal(feedback.prune({ days: 0, now: Date.now() + 1000 }), 1);
+  assert.equal(feedback.list().length, 0);
+}));
+
+test('feedback_list and feedback_get through the MCP server, with the images inline', async () => {
+  const home = fs.mkdtempSync(path.join(sandbox, 'mcp-'));
+  const s = await startStdioStack({ sandbox, home, onAction: (_msg, reply) => reply({ success: true, data: { summary: 'ok', evidence: {} } }) });
+  try {
+    const empty = await s.call('feedback_get');
+    assert.equal(empty.envelope.ok, true);
+    assert.equal(empty.envelope.batch, null);
+
+    process.env.BROWSERZAP_HOME = home;
+    delete require.cache[require.resolve('../bridge-server/feedback.js')];
+    const saved = require('../bridge-server/feedback.js').saveBatch({ comments: [comment()] });
+    delete process.env.BROWSERZAP_HOME;
+
+    const listed = await s.call('feedback_list');
+    assert.equal(listed.envelope.batches.length, 1);
+    assert.equal(listed.envelope.batches[0].id, saved.id);
+
+    const got = await s.call('feedback_get');
+    assert.equal(got.envelope.ok, true);
+    assert.equal(got.envelope.batch.comments[0].text, 'Make this heading smaller');
+    assert.match(got.envelope.summary, /1 comment\(s\) from the person on http:\/\/localhost:3000\/pricing/);
+    const images = got.result.content.filter((c) => c.type === 'image');
+    assert.equal(images.length, 2, 'element screenshot + attachment');
+    assert.equal(images[0].mimeType, 'image/png');
+
+    const again = await s.call('feedback_get');
+    assert.equal(again.envelope.batch, null, 'delivered after the first read');
+    const byId = await s.call('feedback_get', { id: saved.id, images: false });
+    assert.equal(byId.result.content.filter((c) => c.type === 'image').length, 0);
+    const missing = await s.call('feedback_get', { id: 'fb-20990101000000-abcdef' });
+    assert.equal(missing.envelope.error.code, 'INVALID_ARGUMENT');
+  } finally {
+    await s.stop();
+  }
+});

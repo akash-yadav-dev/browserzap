@@ -2,7 +2,7 @@
  * Side panel UI — shows connection status, active sessions, and activity log.
  */
 
-import type { ExtensionState, AgentSession, ControlMode, ActionLogEntry } from '../types/protocol';
+import type { ExtensionState, AgentSession, ControlMode, ActionLogEntry, CommentItem } from '../types/protocol';
 
 // ─── DOM Elements ────────────────────────────────────────────────────────────
 
@@ -248,6 +248,7 @@ function render(): void {
 
   // Workflows: recording, current run
   renderWorkflows();
+  renderComments();
 }
 
 /** The bridge's side-panel workflow runner (bridge-server/panel.js). */
@@ -686,3 +687,139 @@ async function init(): Promise<void> {
 }
 
 init();
+
+// ─── Comment mode (docs/COMMENT_MODE.md) ─────────────────────────────────────
+
+const cmPanel = document.getElementById('comments-panel')!;
+const cmToggle = document.getElementById('cm-toggle-btn') as HTMLButtonElement;
+const cmMessage = document.getElementById('cm-message')!;
+const cmList = document.getElementById('cm-list')!;
+const cmFooter = document.getElementById('cm-footer')!;
+const cmSend = document.getElementById('cm-send-btn') as HTMLButtonElement;
+const cmSent = document.getElementById('cm-sent')!;
+const CM_INTRO = cmMessage.textContent ?? '';
+let cmSignature = '';
+
+function cmSay(text: string, isError = false): void {
+  cmMessage.textContent = text || CM_INTRO;
+  cmMessage.classList.toggle('text-danger', isError);
+}
+
+function commentWhere(c: CommentItem): string {
+  const comp = c.component as { component?: string; source?: { file?: string; line?: number | null } | null } | null;
+  const file = comp?.source?.file ? `${comp.source.file.split(/[\\/]/).slice(-2).join('/')}${comp.source.line ? `:${comp.source.line}` : ''}` : '';
+  const what = c.info.name ? `${c.info.role ?? c.info.tag} "${c.info.name}"` : (c.info.role && c.info.role !== 'generic' ? c.info.role : c.info.tag ?? 'element');
+  return [what, comp?.component ? `<${comp.component}>` : '', file].filter(Boolean).join(' · ');
+}
+
+function pageLabel(url: string): string {
+  try {
+    const u = new URL(url);
+    return u.host + u.pathname;
+  } catch {
+    return '';
+  }
+}
+
+function renderComments(): void {
+  const state = currentState?.comments ?? { activeTabId: null, comments: [] };
+  const on = state.activeTabId !== null;
+  cmToggle.textContent = on ? 'Finish commenting' : 'Comment on this page';
+  cmToggle.classList.toggle('btn-primary', on);
+  (cmFooter as HTMLElement).hidden = state.comments.length === 0;
+  cmSend.textContent = `Send ${state.comments.length} comment${state.comments.length === 1 ? '' : 's'} to agent`;
+  cmSend.disabled = !currentState?.connected;
+  // Text is edited in place: only rebuild when comments or images come and go.
+  const signature = state.comments.map((c) => `${c.cid}:${c.n}:${c.attachments.length}:${c.screenshot ? 1 : 0}`).join('|');
+  if (signature === cmSignature) return;
+  cmSignature = signature;
+  cmList.innerHTML = state.comments.map((c) => {
+    const cid = escapeHtml(c.cid);
+    const shots = [
+      c.screenshot ? `<img src="data:image/png;base64,${c.screenshot}" alt="Screenshot of the element" class="max-h-28 max-w-full rounded border border-line object-contain">` : '',
+      ...c.attachments.map((a, i) => `<span class="relative inline-block"><img src="data:${escapeHtml(a.mimeType)};base64,${a.data}" alt="Attached image ${i + 1}" class="max-h-20 max-w-[8rem] rounded border border-line object-contain"><button class="btn btn-ghost cm-detach absolute right-0 top-0 px-1 py-0 text-[10px]" data-cid="${cid}" data-index="${i}" title="Remove image">×</button></span>`),
+    ].filter(Boolean).join('');
+    return `<div class="card cm-item" data-cid="${cid}">
+      <div class="flex items-start justify-between gap-2">
+        <span class="flex items-center gap-1.5"><span class="pill pill-warn">${c.n}</span><span class="meta break-words">${escapeHtml(commentWhere(c))}</span></span>
+        <button class="btn btn-ghost cm-delete px-1.5 py-0" data-cid="${cid}" title="Delete comment">Delete</button>
+      </div>
+      <textarea class="cm-text h-16" data-cid="${cid}" maxlength="2000" spellcheck="true">${escapeHtml(c.text)}</textarea>
+      ${shots ? `<div class="flex flex-wrap items-start gap-1.5">${shots}</div>` : ''}
+      <div class="flex items-center justify-between gap-2">
+        <span class="meta truncate" title="${escapeHtml(c.page.url)}">${escapeHtml(pageLabel(c.page.url))}</span>
+        ${c.attachments.length < 3 ? `<label class="btn btn-ghost cursor-pointer px-1.5 py-0">Add image<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="cm-file hidden" data-cid="${cid}"></label>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function readImage(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+async function attachImage(cid: string, file: Blob): Promise<void> {
+  const reply = await sendToBackground('comment_attach', { cid, dataUrl: await readImage(file) }) as { ok: boolean; error?: string };
+  cmSay(reply?.ok ? '' : reply?.error ?? 'Could not add the image.', !reply?.ok);
+}
+
+cmPanel.addEventListener('click', async (event) => {
+  const button = (event.target as HTMLElement).closest('button') as HTMLButtonElement | null;
+  if (!button) return;
+  if (button.id === 'cm-toggle-btn') {
+    (cmSent as HTMLElement).hidden = true;
+    const active = currentState?.comments?.activeTabId;
+    if (active !== null && active !== undefined) {
+      await sendToBackground('comment_stop');
+      cmSay('');
+      return;
+    }
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const reply = await sendToBackground('comment_start', { tabId: tab?.id }) as { ok: boolean; error?: string };
+    cmSay(reply?.ok ? 'Click an element on the page, write your note, press Save. Esc finishes.' : reply?.error ?? 'Could not start Comment mode.', !reply?.ok);
+    return;
+  }
+  if (button.id === 'cm-send-btn') {
+    cmSend.disabled = true;
+    const reply = await sendToBackground('comment_send') as { ok: boolean; error?: string };
+    cmSend.disabled = false;
+    (cmSent as HTMLElement).hidden = !reply?.ok;
+    cmSay(reply?.ok ? '' : reply?.error ?? 'Could not send the comments.', !reply?.ok);
+    return;
+  }
+  if (button.id === 'cm-copy-btn') {
+    await navigator.clipboard.writeText(document.getElementById('cm-prompt')!.textContent ?? '').catch(() => {});
+    button.textContent = 'Copied';
+    setTimeout(() => { button.textContent = 'Copy'; }, 1500);
+    return;
+  }
+  if (button.id === 'cm-clear-btn') return void sendToBackground('comment_clear');
+  if (button.classList.contains('cm-delete')) return void sendToBackground('comment_delete', { cid: button.dataset.cid });
+  if (button.classList.contains('cm-detach')) return void sendToBackground('comment_detach', { cid: button.dataset.cid, index: Number(button.dataset.index) });
+});
+
+cmPanel.addEventListener('change', (event) => {
+  const input = event.target as HTMLInputElement;
+  if (input.classList.contains('cm-file') && input.files?.[0]) void attachImage(String(input.dataset.cid), input.files[0]);
+});
+
+// Edited text is saved when the field loses focus.
+cmPanel.addEventListener('focusout', (event) => {
+  const area = event.target as HTMLTextAreaElement;
+  if (area.classList?.contains('cm-text')) void sendToBackground('comment_update', { cid: area.dataset.cid, text: area.value });
+});
+
+// Paste a screenshot straight into a comment's text box.
+cmPanel.addEventListener('paste', (event) => {
+  const area = event.target as HTMLTextAreaElement;
+  if (!area.classList?.contains('cm-text')) return;
+  const image = Array.from(event.clipboardData?.items ?? []).find((item) => item.type.startsWith('image/'))?.getAsFile();
+  if (!image) return;
+  event.preventDefault();
+  void attachImage(String(area.dataset.cid), image);
+});

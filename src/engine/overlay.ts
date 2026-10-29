@@ -16,6 +16,7 @@ export const CURSOR_HOST_ATTR = 'data-browserzap-cursor';
 export const CONTROL_HOST_ATTR = 'data-browserzap-control';
 export const APPROVAL_HOST_ATTR = 'data-browserzap-approval';
 export const HANDOFF_HOST_ATTR = 'data-browserzap-handoff';
+export const COMMENT_HOST_ATTR = 'data-browserzap-comment';
 export const TOP_Z = '2147483647';
 
 export type Point = { x: number; y: number };
@@ -32,7 +33,8 @@ export function isOverlayNode(node: Node | null): boolean {
     node.hasAttribute(CURSOR_HOST_ATTR) ||
     node.hasAttribute(CONTROL_HOST_ATTR) ||
     node.hasAttribute(APPROVAL_HOST_ATTR) ||
-    node.hasAttribute(HANDOFF_HOST_ATTR)
+    node.hasAttribute(HANDOFF_HOST_ATTR) ||
+    node.hasAttribute(COMMENT_HOST_ATTR)
   );
 }
 

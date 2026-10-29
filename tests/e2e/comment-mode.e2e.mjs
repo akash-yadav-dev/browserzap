@@ -1,0 +1,160 @@
+/**
+ * Comment mode in real Chromium (docs/COMMENT_MODE.md): the person turns it on
+ * from the side panel, clicks elements with real (trusted) input, writes a
+ * note in the in-page card, and sends the batch; the agent reads it with
+ * feedback_get — element, component and source file, screenshot — through the
+ * real MCP server.
+ *
+ *   npm run build && npm run test:e2e
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { startStack, startMcp, until } from './harness.mjs';
+
+let stack;
+let base;
+let mcp;
+let skipReason = null;
+
+test.before(async () => {
+  stack = await startStack();
+  if (stack.skip) {
+    skipReason = stack.skip;
+    return;
+  }
+  base = stack.fixtures.base;
+  mcp = startMcp({ home: stack.home, port: stack.bridgePort });
+  await until(() => mcp.stderr().includes('session_registered'), { what: 'MCP session' });
+  await mcp.request('initialize', { protocolVersion: '2024-11-05', clientInfo: { name: 'browserzap-e2e', version: '1' } });
+});
+
+test.after(async () => {
+  if (mcp) await mcp.stop();
+  if (stack && !stack.skip) await stack.stop();
+});
+
+function e2e(name, fn) {
+  test(name, async (t) => {
+    if (skipReason) {
+      t.skip(skipReason);
+      return;
+    }
+    await fn(t);
+  });
+}
+
+const bg = (type, data = {}) => stack.panelEval(`chrome.runtime.sendMessage(${JSON.stringify({ source: 'sidepanel', type, ...data })})`);
+const page = (expression) => stack.pageEval('comment.html', expression);
+const comments = async () => (await bg('get_state')).comments;
+
+async function call(name, args = {}) {
+  const response = await mcp.request('tools/call', { name, arguments: args });
+  return { envelope: JSON.parse(response.result.content.at(-1).text), content: response.result.content };
+}
+
+/** Everything drawn inside the Comment mode host (a closed shadow root), as text. */
+async function overlayText() {
+  return stack.overlays('comment.html', async ({ tree }) => {
+    const out = [];
+    const walk = (node, inside) => {
+      const here = inside || Object.hasOwn(node.attrs, 'data-browserzap-comment');
+      if (here && node.nodeType === 3 && node.value.trim()) out.push(node.value.trim());
+      for (const child of node.children) walk(child, here);
+    };
+    walk(tree, false);
+    return out.join(' | ');
+  });
+}
+
+async function comment(selector, text) {
+  const before = (await comments()).comments.length;
+  await stack.userInput('comment.html', [{ click: selector }, { type: text }, { key: 'Enter', modifiers: 2 }]);
+  await until(async () => (await comments()).comments.length === before + 1, { what: `comment on ${selector}`, timeout: 10000 });
+  return (await comments()).comments.at(-1);
+}
+
+e2e('Comment mode: real clicks pick elements, the page never gets them, and the batch reaches the agent', async () => {
+  const tabId = await stack.panelEval(`chrome.tabs.create({ url: ${JSON.stringify(`${base}/comment.html`)}, active: true }).then((t) => t.id)`);
+  await until(() => page(`document.readyState === 'complete' && !!document.getElementById('buy')`), { what: 'comment fixture' });
+
+  const started = await bg('comment_start', { tabId });
+  assert.equal(started.ok, true, started.error);
+  assert.match(await overlayText(), /Comment mode/);
+
+  // The header: component and source file read from the (imitated) React fiber.
+  const header = await comment('#site-header', 'Header is too tall on mobile');
+  assert.equal(header.n, 1);
+  assert.equal(header.text, 'Header is too tall on mobile');
+  assert.equal(header.info.testId, 'site-header');
+  assert.equal(header.component?.framework, 'react');
+  assert.equal(header.component?.component, 'SiteHeader');
+  assert.deepEqual(header.component?.chain, ['SiteHeader', 'Layout']);
+  assert.equal(header.component?.source?.file, 'src/components/SiteHeader.tsx');
+  assert.equal(header.component?.source?.line, 14);
+  assert.ok(header.screenshot && header.screenshot.length > 100, 'an element screenshot was taken');
+
+  // The Buy button: the click picks it, the page's own handler never runs.
+  const buy = await comment('#buy', 'Use the brand colour');
+  assert.equal(buy.n, 2);
+  assert.equal(buy.info.role, 'button');
+  assert.equal(buy.info.name, 'Buy now');
+  assert.deepEqual(buy.info.target, { role: 'button', name: 'Buy now' });
+  assert.equal(await page(`document.getElementById('log').textContent`), 'no clicks', 'Comment mode kept the click from the page');
+
+  // A password field: labelled, marked sensitive, never its value.
+  await page(`document.getElementById('pw').value = 'hunter2-secret'`);
+  const pw = await comment('#pw', 'Show a hint under this field');
+  assert.equal(pw.info.sensitive, true);
+  assert.ok(!JSON.stringify(pw).includes('hunter2-secret'), 'the field value is never captured');
+  assert.equal(await page(`document.querySelectorAll('[data-browserzap-comment-target]').length`), 0, 'temporary markers are removed');
+
+  // Pins are numbered on the page.
+  const pins = await overlayText();
+  assert.match(pins, /\b1\b/);
+  assert.match(pins, /\b3\b/);
+
+  // Edit, delete, attach an image in the side panel.
+  assert.equal((await bg('comment_update', { cid: buy.cid, text: 'Use the brand orange' })).ok, true);
+  assert.equal((await bg('comment_delete', { cid: pw.cid })).ok, true);
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  assert.equal((await bg('comment_attach', { cid: header.cid, dataUrl: png })).ok, true);
+  assert.equal((await bg('comment_attach', { cid: header.cid, dataUrl: 'data:text/html;base64,PGI+' })).ok, false, 'only images');
+  await until(() => stack.panelEval(`document.querySelectorAll('#cm-list .cm-item').length === 2`), { what: 'two comments in the side panel' });
+
+  // Send: stored by the bridge, Comment mode ends, the batch is empty.
+  const sent = await bg('comment_send');
+  assert.equal(sent.ok, true, sent.error);
+  assert.match(sent.batchId, /^fb-/);
+  const after = await comments();
+  assert.equal(after.comments.length, 0);
+  assert.equal(after.activeTabId, null);
+  assert.doesNotMatch(await overlayText(), /Comment mode/, 'overlay removed');
+
+  // The agent: browser_status mentions it, feedback_get returns it with images.
+  const status = await call('browser_status');
+  assert.match(status.envelope.summary, /comment batch/);
+  const got = await call('feedback_get');
+  assert.equal(got.envelope.ok, true);
+  const batch = got.envelope.batch;
+  assert.equal(batch.id, sent.batchId);
+  assert.deepEqual(batch.comments.map((c) => c.text), ['Header is too tall on mobile', 'Use the brand orange']);
+  assert.equal(batch.comments[0].component.source.file, 'src/components/SiteHeader.tsx');
+  assert.equal(batch.comments[0].attachments.length, 1);
+  assert.ok(fs.existsSync(batch.comments[0].screenshot), 'screenshot saved on disk');
+  assert.equal(got.content.filter((c) => c.type === 'image').length, 3, 'two element screenshots + one attachment');
+  assert.equal((await call('feedback_get')).envelope.batch, null, 'delivered once');
+});
+
+e2e('Comment mode: a script cannot add a comment, and Escape finishes', async () => {
+  const state = await comments();
+  const tabId = await stack.panelEval(`chrome.tabs.query({ url: '*://*/comment.html*' }).then((t) => t[0].id)`);
+  assert.equal((await bg('comment_start', { tabId })).ok, true);
+  // An untrusted click from the page is swallowed and adds nothing.
+  await page(`document.getElementById('buy').click()`);
+  assert.equal((await comments()).comments.length, state.comments.length);
+  assert.equal(await page(`document.getElementById('log').textContent`), 'no clicks');
+  await stack.userInput('comment.html', [{ key: 'Escape' }]);
+  await until(async () => (await comments()).activeTabId === null, { what: 'Comment mode off after Escape' });
+});
