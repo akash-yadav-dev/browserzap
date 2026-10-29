@@ -48,7 +48,9 @@ export default function PrivacyPolicyPage() {
           To act on the tab your agent works in, BrowserZap reads what it needs from that page:
           element roles, accessible names, labels and bounded visible text, so it can find the right
           control and confirm the action worked. It does this only in the tab the agent session is
-          acting on, at the moment it acts. There is no content script in the pages you browse.
+          acting on, at the moment it acts, or (from the next release) in the tab where you turn on
+          Comment mode, for the elements you click. There is no content script in the pages you
+          browse.
         </p>
         <ul>
           <li>
@@ -61,7 +63,8 @@ export default function PrivacyPolicyPage() {
             handed to you.
           </li>
           <li>
-            <strong>Screenshots</strong> are taken only when your agent asks for one.
+            <strong>Screenshots</strong> are taken only when your agent asks for one, or when you save a
+            note in Comment mode (of that element only, with password, card and code fields covered).
           </li>
         </ul>
 

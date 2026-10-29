@@ -37,7 +37,7 @@ const {
   launcherTargets,
   blockingPolicy,
 } = require('../bridge-server/setup.js');
-const { EXTENSION_ID } = require('../bridge-server/extension-id.js');
+const { EXTENSION_ID, STORE_EXTENSION_ID } = require('../bridge-server/extension-id.js');
 const { createBridgeServer } = require('../bridge-server/server.js');
 
 const CLI = path.join(repo, 'bridge-server', 'index.js');
@@ -104,7 +104,7 @@ async function freePort() {
 
 // ─── Host manifest and launcher ─────────────────────────────────────────────
 
-test('the host manifest names the launcher, allows only this extension, and uses stdio', () => {
+test('the host manifest names the launcher, allows only the BrowserZap builds, and uses stdio', () => {
   const box = makeSandbox();
   try {
     const written = writeNativeHost({ dir: box.config, platform: 'win32', nodePath: 'C:\\Program Files\\nodejs\\node.exe' });
@@ -112,7 +112,8 @@ test('the host manifest names the launcher, allows only this extension, and uses
     assert.equal(manifest.name, 'com.browserzap.bridge');
     assert.equal(manifest.type, 'stdio');
     assert.equal(manifest.path, launcherPath(box.config, 'win32'));
-    assert.deepEqual(manifest.allowed_origins, [`chrome-extension://${EXTENSION_ID}/`]);
+    // The unpacked build and the Chrome Web Store build, and nothing else.
+    assert.deepEqual(manifest.allowed_origins, [`chrome-extension://${EXTENSION_ID}/`, `chrome-extension://${STORE_EXTENSION_ID}/`]);
     assert.equal(fs.existsSync(manifest.path), true, 'the launcher the manifest names exists');
 
     const launcher = fs.readFileSync(manifest.path, 'utf8');

@@ -52,10 +52,17 @@ browserzap setup`}</code>
         </li>
       </ol>
 
-      <h2>2. Load the extension</h2>
+      <h2>2. Add the extension</h2>
       <p>
-        The Chrome Web Store listing is in review. Until it is approved, load the extension from the
-        folder setup printed (Chrome does not let this step be automated):
+        <strong>From the Chrome Web Store:</strong> the listing is in review, and{' '}
+        <a href="https://chromewebstore.google.com/detail/bbnmhaonicbmljhbahimpgfafbjoijpe" rel="noopener noreferrer">
+          this link
+        </a>{' '}
+        opens it once it is published. Chrome then keeps it updated, and Microsoft Edge can install it from there too.
+      </p>
+      <p>
+        <strong>Until then, load it unpacked</strong> from the folder setup printed (Chrome does not let this step be
+        automated):
       </p>
       <ol>
         <li>
