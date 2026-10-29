@@ -35,6 +35,6 @@ Then load the extension from the folder setup prints (chrome://extensions → De
 
 - Status: version 0.5 on npm (Windows 10/11, Google Chrome, Node.js 22+). Chrome Web Store listing in review.
 - Works with MCP clients over stdio; Claude Code and Codex CLI are tested end to end.
-- 28 task-level tools in 0.5 (33 in the next release), e.g. page_inspect, element_click, field_fill, wait_for_state, workflow_run; no tool runs arbitrary JavaScript.
+- 28 task-level tools in 0.5 (34 in the next release), e.g. page_inspect, element_click, field_fill, wait_for_state, workflow_run; no tool runs arbitrary JavaScript.
 - Never types into password, card or one-time-code fields; CAPTCHAs and sign-ins are handed to the user.
 - Contact: hello@browserzap.com · security@browserzap.com

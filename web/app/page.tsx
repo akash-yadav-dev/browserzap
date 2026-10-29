@@ -204,7 +204,7 @@ export default function HomePage() {
         <div className="wrap grid gap-12 py-24 sm:py-28 lg:grid-cols-2 lg:items-center">
           <div>
             <h2 className="display text-[38px] leading-[1.08] sm:text-[48px]">Works with the agent you already use</h2>
-            <p className="lede mt-5 max-w-lg">BrowserZap speaks the Model Context Protocol. One setup command gives your agent 28 task-level tools (33 in the next release): no screenshots to parse, no selectors to guess. <a href="/docs/tools">All tools</a></p>
+            <p className="lede mt-5 max-w-lg">BrowserZap speaks the Model Context Protocol. One setup command gives your agent 28 task-level tools (34 in the next release): no screenshots to parse, no selectors to guess. <a href="/docs/tools">All tools</a></p>
             <div className="mt-7 flex flex-wrap gap-2 text-[13px]"><span className="chip">Claude Code · tested</span><span className="chip">Codex CLI · tested</span><span className="chip">Cursor</span><span className="chip">Claude Desktop</span><span className="chip">Windsurf</span><span className="chip">Gemini CLI</span><span className="chip">Cline</span></div>
           </div>
           <ol className="space-y-3 text-[14px]">

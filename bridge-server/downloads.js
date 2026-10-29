@@ -1,0 +1,150 @@
+/**
+ * BrowserZap — what the browser downloaded during a session (ROADMAP 0.5.4).
+ *
+ * Chrome writes downloads to the user's Downloads folder, first as
+ * `<name>.crdownload` (or `Unconfirmed <n>.crdownload`), then renamed to the
+ * final name. The MCP server watches that folder, so a click that starts a
+ * download can say so and `browser_downloads` can list and wait for files —
+ * with no new extension permission (a `downloads` permission would mean a new
+ * Chrome Web Store review).
+ *
+ *   - Folder: BROWSERZAP_DOWNLOAD_DIR, else the Windows "Downloads" known
+ *     folder (User Shell Folders), else ~/Downloads.
+ *   - Only files that arrived after a given time are reported: names, sizes,
+ *     paths and state. File contents are never read.
+ */
+
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const DOWNLOADS_GUID = '{374DE290-123F-4565-9164-39C4925E467B}';
+const SHELL_FOLDERS = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders';
+const PARTIAL_RE = /\.(crdownload|part|download|tmp)$/i;
+const POLL_MS = 250;
+const MAX_WAIT_MS = 120_000;
+const MAX_LISTED = 50;
+
+function defaultRun(argv) {
+  const result = spawnSync(process.env.BROWSERZAP_REG_BIN || 'reg', argv, { encoding: 'utf8', windowsHide: true });
+  return { status: result.status ?? 1, stdout: result.stdout ?? '' };
+}
+
+/** Expand %VAR% the way Windows does for REG_EXPAND_SZ values. */
+function expandWindowsVars(value, env) {
+  return value.replace(/%([^%]+)%/g, (whole, name) => {
+    const key = Object.keys(env).find((k) => k.toLowerCase() === name.toLowerCase());
+    return key ? env[key] : whole;
+  });
+}
+
+/** Where the browser saves downloads. */
+function downloadDir({ env = process.env, platform = process.platform, home = os.homedir(), run = defaultRun } = {}) {
+  if (env.BROWSERZAP_DOWNLOAD_DIR) return path.resolve(env.BROWSERZAP_DOWNLOAD_DIR);
+  if (platform === 'win32') {
+    const result = run(['query', SHELL_FOLDERS, '/v', DOWNLOADS_GUID]);
+    const match = result.status === 0 && /REG_(?:EXPAND_)?SZ\s+(.+?)\s*$/m.exec(result.stdout ?? '');
+    if (match) {
+      const dir = expandWindowsVars(match[1], env);
+      if (!/%/.test(dir)) return dir;
+    }
+  }
+  return path.join(home, 'Downloads');
+}
+
+/** name → { size, mtimeMs } for the folder's files (top level only). Never throws. */
+function snapshot(dir) {
+  const out = new Map();
+  let names = [];
+  try { names = fs.readdirSync(dir); } catch { return out; }
+  for (const name of names) {
+    try {
+      const st = fs.statSync(path.join(dir, name));
+      if (st.isFile()) out.set(name, { size: st.size, mtimeMs: st.mtimeMs, birthtimeMs: st.birthtimeMs || st.mtimeMs });
+    } catch { /* gone meanwhile */ }
+  }
+  return out;
+}
+
+function finalName(name) {
+  return name.replace(PARTIAL_RE, '');
+}
+
+/** The folder's file names: one directory read, cheap enough to take before every click. Never throws. */
+function names(dir) {
+  try {
+    return new Set(fs.readdirSync(dir));
+  } catch {
+    return new Set();
+  }
+}
+
+/** Downloads that appeared since `before` (a Set from names()): only the new names are looked at. */
+function arrived(before, dir) {
+  const entries = [];
+  for (const name of names(dir)) {
+    if (before.has(name)) continue;
+    try {
+      const st = fs.statSync(path.join(dir, name));
+      if (st.isFile()) entries.push(entry(dir, name, { size: st.size, mtimeMs: st.mtimeMs, birthtimeMs: st.birthtimeMs || st.mtimeMs }));
+    } catch { /* gone meanwhile (a .crdownload renamed) */ }
+  }
+  return collapse(entries);
+}
+
+function entry(dir, name, info) {
+  const partial = PARTIAL_RE.test(name);
+  return {
+    fileName: partial ? (/^Unconfirmed \d+\./i.test(name) ? null : finalName(name)) : name,
+    path: path.join(dir, name),
+    sizeBytes: info.size,
+    state: partial ? 'in_progress' : 'complete',
+    at: new Date(info.birthtimeMs || info.mtimeMs).toISOString(),
+  };
+}
+
+/** A finished file replaces its own partial entry. */
+function collapse(entries) {
+  const done = new Set(entries.filter((e) => e.state === 'complete').map((e) => e.fileName));
+  return entries
+    .filter((e) => e.state === 'complete' || !e.fileName || !done.has(e.fileName))
+    .sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/** Downloads that arrived at or after `sinceMs` (new files only; touched old files are not downloads). */
+function since(dir, sinceMs) {
+  const entries = [];
+  for (const [name, info] of snapshot(dir)) {
+    const born = Math.max(info.birthtimeMs || 0, 0);
+    // A rename keeps the birth time of the .crdownload, which is after sinceMs.
+    if ((born || info.mtimeMs) + 1000 < sinceMs) continue;
+    entries.push(entry(dir, name, info));
+  }
+  return collapse(entries).slice(-MAX_LISTED);
+}
+
+/**
+ * Wait (bounded poll) until no download that arrived since `sinceMs` is still
+ * in progress and at least one exists, or `waitMs` passes. Returns the entries
+ * and whether it timed out.
+ */
+async function waitFor(dir, sinceMs, waitMs, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now } = {}) {
+  const deadline = now() + Math.min(Math.max(waitMs, 0), MAX_WAIT_MS);
+  let entries = since(dir, sinceMs);
+  while (now() < deadline && (entries.length === 0 || entries.some((e) => e.state === 'in_progress'))) {
+    await sleep(POLL_MS);
+    entries = since(dir, sinceMs);
+  }
+  const settled = entries.length > 0 && entries.every((e) => e.state === 'complete');
+  return { entries, timedOut: !settled && waitMs > 0 };
+}
+
+function describe(e) {
+  const kb = e.sizeBytes < 1024 ? `${e.sizeBytes} B` : e.sizeBytes < 1048576 ? `${Math.round(e.sizeBytes / 1024)} KB` : `${(e.sizeBytes / 1048576).toFixed(1)} MB`;
+  return `${e.fileName ?? 'a file'} (${e.state === 'complete' ? kb : 'still downloading'})`;
+}
+
+module.exports = { downloadDir, snapshot, names, arrived, since, waitFor, describe, finalName, expandWindowsVars, PARTIAL_RE };

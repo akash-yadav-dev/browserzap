@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Downloads**: a click that starts a download now says so ("It started a download: invoice.pdf"), and the new `browser_downloads` tool lists what was downloaded during the session — name, size, full path, still downloading or complete — and can wait for a download to finish. No new extension permission; set `BROWSERZAP_DOWNLOAD_DIR` if Chrome saves somewhere other than your Downloads folder.
 - **`file_upload`**: your agent can attach a file from your computer to a site's "Choose file" input, including the common kind hidden behind a styled button. You approve that exact file (name and size) in the side panel every time; `BROWSERZAP_UPLOAD_DIR` can limit uploads to one folder.
 - A screenshot of an element with no visible box now says so instead of failing with an internal error.
 - **WSL**: use BrowserZap from Claude Code running inside WSL. The agent starts the Windows helper through interop (claude mcp add browserzap -- cmd.exe /c browserzap); setup prints the line when the machine has WSL, and starting BrowserZap inside WSL explains what to do instead (docs/WSL.md).

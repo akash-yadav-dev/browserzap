@@ -2,9 +2,9 @@ import type { Metadata } from 'next';
 import { DocsPage, NextReleaseNote } from '@/components/docs-nav';
 
 export const metadata: Metadata = {
-  title: 'File uploads',
+  title: 'Files: uploads and downloads',
   description:
-    'Let your agent attach a file from your computer to a site’s “Choose file” input — only after you approve that exact file, and never a key or credentials file.',
+    'Let your agent attach a file from your computer to a site’s “Choose file” input — only after you approve that exact file — and know what a click downloaded and where it was saved.',
   alternates: { canonical: 'https://browserzap.com/docs/files' },
 };
 
@@ -12,7 +12,7 @@ export default function Files() {
   return (
     <DocsPage current="/docs/files">
       <p className="eyebrow">Docs</p>
-      <h1>File uploads</h1>
+      <h1>Files: uploads and downloads</h1>
       <NextReleaseNote />
       <p className="text-muted">
         Forms often need a file: a CV, an invoice, a photo. <code>file_upload</code> attaches one file from your
@@ -44,6 +44,24 @@ file_upload { …same…, "approvalId": "a-…" }
       <p>
         Files must be given by absolute path, exist, and be 50 MB or smaller. To limit uploads to one folder, set{' '}
         <code>BROWSERZAP_UPLOAD_DIR</code> in the agent&apos;s MCP configuration.
+      </p>
+
+      <h2>Downloads</h2>
+      <p>
+        When a click starts a download, the result says so: <em>It started a download: invoice.pdf (still
+        downloading)</em>. <code>browser_downloads</code> lists what the browser downloaded during the session —
+        name, size, full path, still downloading or complete — and <code>waitForMs</code> waits for a download to
+        finish, so the agent can use the file next.
+      </p>
+      <pre>
+        <code>{`browser_downloads { "waitForMs": 30000 }
+→ 1 download(s), all complete: invoice.pdf (84 KB).
+  path: C:\\Users\\you\\Downloads\\invoice.pdf`}</code>
+      </pre>
+      <p>
+        BrowserZap watches your Downloads folder for files that arrive during the session; it never reads their
+        contents and never lists older files. If Chrome saves somewhere else, set{' '}
+        <code>BROWSERZAP_DOWNLOAD_DIR</code>. No extra browser permission is needed.
       </p>
     </DocsPage>
   );

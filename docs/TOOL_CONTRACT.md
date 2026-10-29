@@ -17,6 +17,7 @@ pin this document down.
 | `select_option` | Pick a `<select>` option by exact label or value | Ambiguous option labels are refused; selection verified |
 | `wait_for_state` | Wait for URL / text / element appear / disappear | Bounded (≤ 120 s), cancellable, no fixed sleeps; a failed wait on the site's own error page says `likelyCause: "site_error"` |
 | `screenshot_capture` | JPEG of the viewport or one element | On demand only; brings the session tab to the front (Chrome does not render hidden tabs) |
+| `browser_downloads` | Files the browser downloaded during this session (or since `since`): name, size, full path, `in_progress`/`complete`, from the Downloads folder (Windows known folder; `BROWSERZAP_DOWNLOAD_DIR` overrides). `waitForMs` (≤ 120 s) waits until one has arrived and none is in progress. `element_click` and `browser_press_key` add `evidence.downloads` and a summary note when they start one | Answered by the MCP server (no extension permission); lists only files that arrived after the session started or `since`; never reads file contents |
 | `file_upload` | Attach one local file (absolute `path`, ≤ 50 MB) to the page's `<input type="file">`, including one styled away behind its label; the page's own change handler sees it | Always needs approval naming the file and its size, per file and input; the MCP server checks the path first (absolute, existing regular file, `BROWSERZAP_UPLOAD_DIR` when set); attached with the debugger's DOM.setFileInputFiles and verified on the input; file content is never read |
 | `page_console` | Console messages of the session tab: `console.*` calls, uncaught exceptions and the browser's own messages (failed loads, CSP, deprecations), newest last; `level` (`all`/`error`/`warning`), `contains`, `limit` (≤ 200), `clear` | Read-only; the first call turns the debugger's Runtime domain on for that tab only (a signal some bot detection can notice, so never by default) and Chrome replays earlier messages; text ≤ 500 chars, labelled untrusted; never logged |
 | `page_network` | Requests the session tab made while BrowserZap was attached (every navigation attaches it): method, URL, type, status, duration, size, failure reason; `failedOnly`, `types`, `urlContains`, `limit` (≤ 200), `clear` | Read-only; headers, cookies and bodies are never read; the query string is kept for the page's own origin only (other origins: origin + path); ≤ 400 requests per tab in memory; never logged |
@@ -33,9 +34,9 @@ pin this document down.
 | `workflow_status` | **Pro:** one line on a background run (`"3/5 finished … running set 4, step 6/9"`); when finished, a compact result (counts, per set that did not complete: step, tool, target, code, cause, screenshot) and the report path; `cancel: true` stops it | Never returns parameter values; ≤ 700 bytes per set (docs/WORKFLOWS.md §5b) |
 | `workflow_history` / `workflow_reports` | **Pro:** versions and restore; local run reports (`id` returns one report) | `FEATURE_REQUIRES_PRO` without a licence; reports hold no values or page text |
 
-Browser tools are executed by the extension. `browser_status`, `browser_set_session_name`, `feedback_*` and the `workflow_*` tools are
+Browser tools are executed by the extension. `browser_status`, `browser_set_session_name`, `browser_downloads`, `feedback_*` and the `workflow_*` tools are
 answered by the MCP server (`LOCAL_TOOLS` in `tools.js`); workflow steps are then sent as ordinary browser tool calls.
-33 tools in all. One extension action has no tool: `notify` (`INTERNAL_ACTIONS`), the "5 of 5 done" desktop
+34 tools in all. One extension action has no tool: `notify` (`INTERNAL_ACTIONS`), the "5 of 5 done" desktop
 notification a finished batch sends — counts only.
 
 Removed from upstream because they bypassed the safe path: coordinate/selector/first-text-match
