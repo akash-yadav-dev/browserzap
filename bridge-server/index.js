@@ -265,6 +265,15 @@ function uninstallExtension(purge, { register = true } = {}) {
  */
 const command = args[0] && !args[0].startsWith('-') ? args[0] : null;
 
+// Inside WSL there is no Chrome to pair with and no Windows registry: BrowserZap
+// runs on the Windows side and the agent in WSL starts it through interop.
+if (require('./setup').insideWsl() && !process.env.BROWSERZAP_ALLOW_LINUX) {
+  process.stderr.write('BrowserZap runs on Windows, next to Chrome. From WSL, start it through Windows:\n' +
+    '  claude mcp add browserzap -- cmd.exe /c browserzap\n' +
+    '(install it on Windows first: npm install -g browserzap, then browserzap setup). See docs/WSL.md.\n');
+  process.exit(2);
+}
+
 const SUBCOMMANDS = new Set(['setup', 'doctor', 'uninstall', 'run', 'restart-bridge']);
 
 if (command === 'setup') {

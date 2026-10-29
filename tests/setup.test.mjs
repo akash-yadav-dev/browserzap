@@ -526,3 +526,35 @@ test('doctor says when a bridge with another pairing secret holds the port, and 
     fs.rmSync(box.root, { recursive: true, force: true });
   }
 });
+
+// ─── WSL (docs/WSL.md) ───────────────────────────────────────────────────────
+
+test('WSL: detected on Windows by wsl.exe, and inside WSL by the kernel name', () => {
+  const { hasWsl, insideWsl } = require('../bridge-server/setup.js');
+  assert.equal(hasWsl({ platform: 'win32', env: { SystemRoot: 'C:\\Windows' }, exists: (p) => p === path.join('C:\\Windows', 'System32', 'wsl.exe') }), true);
+  assert.equal(hasWsl({ platform: 'win32', env: { SystemRoot: 'C:\\Windows' }, exists: () => false }), false);
+  assert.equal(hasWsl({ platform: 'linux', exists: () => true }), false);
+  assert.equal(insideWsl({ platform: 'linux', readFile: () => 'Linux version 5.15.153.1-microsoft-standard-WSL2' }), true);
+  assert.equal(insideWsl({ platform: 'linux', readFile: () => 'Linux version 6.8.0-45-generic (buildd@lcy02)' }), false);
+  assert.equal(insideWsl({ platform: 'win32', readFile: () => 'microsoft' }), false);
+  assert.equal(insideWsl({ platform: 'linux', readFile: () => { throw new Error('no /proc'); } }), false);
+});
+
+test('WSL: the agent starts the Windows MCP server through interop, quoted for bash', () => {
+  const { wslCommand, wslPath } = require('../bridge-server/setup.js');
+  assert.equal(wslPath('C:\\Program Files\\nodejs\\node.exe'), '/mnt/c/Program Files/nodejs/node.exe');
+  assert.equal(wslPath('D:\\tools\\node.exe'), '/mnt/d/tools/node.exe');
+  assert.equal(wslPath('/usr/bin/node'), '/usr/bin/node');
+  assert.equal(wslCommand({ globalInstall: true }), 'claude mcp add browserzap -- cmd.exe /c browserzap');
+  assert.equal(
+    wslCommand({ globalInstall: false, nodePath: 'C:\\Program Files\\nodejs\\node.exe', serverPath: 'C:\\Users\\Pat Doe\\bz\\bridge-server\\index.js' }),
+    "claude mcp add browserzap -- '/mnt/c/Program Files/nodejs/node.exe' 'C:\\Users\\Pat Doe\\bz\\bridge-server\\index.js'",
+  );
+});
+
+test('WSL: an Azure VM kernel is not WSL, the distro variable is', () => {
+  const { insideWsl } = require('../bridge-server/setup.js');
+  assert.equal(insideWsl({ platform: 'linux', env: {}, readFile: () => 'Linux version 6.8.0-1017-azure (buildd@lcy02-amd64-033) (x86_64-linux-gnu-gcc-13)' }), false);
+  assert.equal(insideWsl({ platform: 'linux', env: { WSL_DISTRO_NAME: 'Ubuntu' }, readFile: () => '' }), true);
+  assert.equal(insideWsl({ platform: 'linux', env: {}, readFile: () => 'Linux version 4.4.0-19041-Microsoft (Microsoft@Microsoft.com)' }), true);
+});
