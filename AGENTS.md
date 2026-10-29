@@ -8,6 +8,7 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 ## Start here
 
 - `docs/AUDIT.md` — **audit tracker**: every 2026-10-22 finding (AU-01…AU-31) and whether it is fixed, open or awaiting a decision.
+- `docs/ROADMAP_1.0.md` — **locked road to 1.0.0** (2026-10-29): 0.5.1 bugs/store id → 0.5.2 console + network → 0.5.3 Edge/WSL → 0.5.4 files → 0.5.5 Comment mode → 0.6.0 resolver engine → … → 1.0.0. Read before planning work.
 - `docs/NEXT_RELEASE_SCOPE.md` — **0.4.0 scope**: per-step pacing, step-group retry, `SITE_ERROR` (P0-1…P0-3 shipped), never-stuck batches with reports, background runs, cursor UI (from the first real-site test).
 - `README.md` is the user guide and the npm package page; `docs/DEVELOPMENT.md` is the developer guide (build, scripts, layout); `CHANGELOG.md` holds the release notes.
 - `docs/STATUS.md` — **current status**: phases, defect log (D-20…D-34), the audit summary, latest

@@ -1,0 +1,114 @@
+# Road to 1.0.0 — locked scope
+
+**Written:** 2026-10-29, after 0.5.0 shipped and the first Chrome Web Store submission went in. **Decided by the
+owner the same day:** 1.0.0 is the first "go-to" release. Everything found in the reality check
+(`artifacts/browserzap-reality-check.html`) and the demand research (`artifacts/browserzap-feature-research.html`)
+is locked into the small, incremental releases below. Each release is shippable on its own and follows
+docs/DEVELOPMENT_WORKFLOW.md (branch, tests, docs, PR, merge, tag). Safety rules never change: no `execute_js`, no
+values in logs, approvals and hand-offs stay free, the bridge stays loopback-only and authenticated.
+
+Evidence is in brackets: GitHub 👍 on the top competitor issue, issue-title counts across Playwright MCP, Chrome
+DevTools MCP, Browser MCP and mcp-chrome, or weekly npm downloads (all queried 2026-10-29).
+
+## Status of things already promised
+
+| Item | Status |
+|---|---|
+| Record and replay workflows, waits, `SITE_ERROR`, step-group retry | **Shipped** (0.3.0–0.4.0), 118 E2E tests |
+| Resolver engine (D-37), step profile, step expectations, resume at the failed step | **Designed, not built** (docs/NEXT_RELEASE_SCOPE_0.5.md §3). Scheduled in 0.6.0 below |
+| Real-Chrome check of 0.5.0 | **Blocked on 2026-10-29:** a bridge with a different secret held port 9334, so the owner's extension could not pair (B9). Fixed in 0.5.1 |
+
+## Releases
+
+### 0.5.1 — store ID and "why is it grey?" (bugs)
+- **B2** `STORE_EXTENSION_ID` from the dashboard (one line, `bridge-server/extension-id.js`; docs/RELEASE.md §3b).
+- **B1** `doctor` checks that the Node path baked into the helper launcher (and the MCP client configs) still exists;
+  setup re-run hint. Today a Node switch (fnm, Volta, nvm) leaves the side panel grey and `doctor` green.
+- **B9** A bridge that is listening but rejects our secret (stale, from another config dir or another install):
+  `doctor` names it and offers `browserzap restart-bridge`; the native host reports it to the side panel instead of
+  staying silent. Seen on the owner's machine 2026-10-29 (`bridge_not_verified`, code 4003).
+- **B3** `doctor` reads Chrome enterprise policy (`NativeMessagingBlocklist`, `ExtensionInstallBlocklist`,
+  `ExtensionInstallAllowlist` under `HKLM`/`HKCU\SOFTWARE\Policies\Google\Chrome`) and names the blocking policy
+  [10 👍, Playwright extension under enterprise policy].
+- **B10** Tests must not write to the owner's real log folder (`%LOCALAPPDATA%\BrowserZap\logs` had port-9555 test
+  entries).
+- Store listing doc: the `nativeMessaging` justification.
+
+### 0.5.2 — developer debugging
+- **`page_console`**: console messages and uncaught errors of the session's tab since a point in time, bounded,
+  filtered by level [43 issue titles; the most-filed topic].
+- **`page_network`**: requests of the session's tab (method, URL, status, type, timing, size, failed reason),
+  bounded, filterable [21 issue titles]. `Authorization`, `Cookie`, `Set-Cookie` and bodies are left out by default;
+  query strings are kept only for the page's own origin.
+- Both read-only, through the debugger connection we already hold, current session tab only; results go to the
+  agent and are **never logged** (same rule as page text). TOOL_CONTRACT.md updated, store re-review not needed (no
+  new permission).
+
+### 0.5.3 — more places
+- **Microsoft Edge**: setup also registers `HKCU\Software\Microsoft\Edge\NativeMessagingHosts`; auto-launch finds
+  `msedge.exe`; the store listing covers Edge users [14 issue titles].
+- **WSL**: from inside WSL the MCP config starts the Windows helper through interop (`cmd.exe /c browserzap …`), so the
+  bridge stays on Windows loopback; setup detects WSL and prints the config [16 issue titles; 30 👍 / 55 comments on
+  one Chrome DevTools MCP issue].
+- macOS and Ubuntu in CI (`verify` + E2E under xvfb); fix what breaks.
+- **B7** 50-tab E2E: we attach only to tabs we act on; prove Chrome stays responsive [open issue, 14 👍].
+
+### 0.5.4 — files
+- **File upload** (`file_upload`): attach a file to the page's file input on the exact resolved element, **always with
+  approval** showing the file name; optional single allowed folder [17 issue titles].
+- **Downloads** (`downloads` permission → store re-review): report that a click started a download, its file name,
+  size and where it was saved, so the agent can use it next [16 issue titles].
+
+### 0.5.5 — Comment mode (UI feedback to the agent) — flagship
+The person reviewing a page (their own app in development, or any site) turns on **Comment mode** in the side panel,
+clicks elements, writes a comment on each, optionally adds a screenshot, and sends the whole batch to the connected
+agent in one go.
+
+- Evidence: tools that hand a UI element to a coding agent are among the most downloaded developer packages of 2026 —
+  `react-grab` 2,062,760/week, `agentation` 1,623,792/week (npm, week to 2026-10-29). Both need a package installed in
+  the app; BrowserZap needs nothing in the app, works on any site, batches comments with screenshots, and the same
+  agent can then fix and **verify in the same tab**.
+- Per comment: the element's role and name (our exact target), a short DOM path, `data-testid`/`id`/class hints, the
+  nearest component name and source file when the page is a development build that exposes it (React
+  `_debugSource`, Vue `__file`, Svelte `__svelte_meta`), the bounding box, an element screenshot (CDP capture of that
+  box) and the page URL. Never form values (sensitive fields are masked in screenshots).
+- Storage: no server. The batch is written to `%LOCALAPPDATA%\BrowserZap\feedback\<batch-id>\` (JSON + PNGs, user-only
+  permissions) and deleted after the agent has read it or after 7 days.
+- Agent side: `feedback_list` / `feedback_get` tools (the batch, with screenshot paths or inline images), an MCP
+  resource with list-changed notification for clients that support it, and a one-line prompt the side panel copies
+  ("Apply my BrowserZap feedback") for clients that do not.
+- Free (it drives adoption); approvals and hand-off unchanged.
+
+### 0.6.0 — resolver engine (D-37) and real-Chrome verification
+- As designed in docs/NEXT_RELEASE_SCOPE_0.5.md §3: blockers and resolvers, evidence-based waits, in-place retry under
+  the safety rules, step profile, step expectations, resume at the failed step.
+- Verified in the owner's Chrome on a temporary fixture site with slow data, an error page and a closing dialog, plus
+  one real site; `npm run check:chrome` extended with a replay case.
+
+### 0.6.1 — replay you can take with you
+- **`workflow_export`** to a Playwright test (`getByRole(…, { name })`; parameters become variables; sensitive steps
+  become a "fill in by hand" comment; no values) [16 👍 codegen request; 11 + 11 👍 browser-use].
+- Allowed / blocked sites list in the side panel, enforced in the extension's policy layer [23 👍].
+- Recordings persisted as they are taken; a session survives an extension reload (0.4.0 P1-1, P1-2).
+
+### 0.7.0 — reach
+- macOS supported (setup, doctor, auto-launch, focus behaviour [27 👍 focus-stealing issue]); README "Windows and macOS".
+- Cross-origin iframes (out-of-process frame targets) [15 issue titles].
+- Read-only structured extraction (tables, lists to JSON) — the safe answer to `evaluate` [25 👍].
+
+### 0.8.0 — Pro you can buy (no subscription)
+- One-time licence purchase through a merchant of record that issues licence keys; offline verification stays; see
+  the monetisation plan (`artifacts/browserzap-1.0-plan.html`). Pilot with 5–20 users first.
+- Pro = automation at scale: unlimited workflows, many-row and background runs, run history and reports, scheduled
+  runs, workflow export. Free = every browser tool, every safety control, Comment mode, console/network, 10 workflows.
+
+### 0.9.x — release candidates
+- Store listing public, website docs per client, troubleshooting page, security review of new tools, performance
+  budget (benchmark must not regress), `test:clients` on every RC.
+
+### 1.0.0 — go-to release
+Criteria: Web Store public and auto-updating; Windows + macOS supported; all of 0.5.1–0.8.0 shipped; E2E and headed
+demo green; no open P0/P1 defect; one-time Pro purchasable; docs complete.
+
+## Not in 1.0.0
+Arbitrary JavaScript execution (against the safety model), headless mode, Firefox, a hosted/cloud browser, telemetry.
