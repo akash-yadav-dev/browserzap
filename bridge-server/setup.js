@@ -25,11 +25,13 @@ const { configDir } = require('./secret');
 const { isListening, helloProbe } = require('./probe');
 const { DEFAULT_PORT } = require('./server');
 const { readSecret } = require('./secret');
-const { EXTENSION_ID, HOST_NAME, allowedOrigins, extensionIdFromKey } = require('./extension-id');
+const { EXTENSION_ID, STORE_EXTENSION_ID, HOST_NAME, allowedOrigins, extensionIdFromKey } = require('./extension-id');
 
 const HOST_DIR_NAME = 'native-host';
 const NATIVE_HOST_SCRIPT = path.join(__dirname, 'native-host.js');
 const MCP_ENTRY = path.join(__dirname, 'index.js');
+/** The Chrome Web Store listing (STORE_EXTENSION_ID); it opens once the listing is published. */
+const STORE_URL = `https://chromewebstore.google.com/detail/${STORE_EXTENSION_ID}`;
 
 /** HKCU only: no administrator rights, and the key is per-user by design. */
 const REGISTRY_KEY = `HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${HOST_NAME}`;
@@ -618,7 +620,9 @@ async function setupCommand(args = [], { extensionPath = null } = {}) {
   }
 
   write('Next:');
-  write(`  1. chrome://extensions → Developer mode → Load unpacked → ${extensionPath ?? 'the extension/ folder of this package'}`);
+  write(`  1. Add the extension: ${STORE_URL}`);
+  write('     (Chrome Web Store; the listing is in review. Until it opens there:');
+  write(`      chrome://extensions → Developer mode → Load unpacked → ${extensionPath ?? 'the extension/ folder of this package'})`);
   write('  2. Open the BrowserZap side panel. It connects automatically; no token to paste.');
   write('  3. Open your MCP client and start work. `browserzap doctor` re-checks this setup.');
   return result.ok || !result.registryKey ? 0 : 1;

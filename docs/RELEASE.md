@@ -144,7 +144,7 @@ one for a few minutes longer (caches). Check with `npm view browserzap version -
 extension itself and refuses an upload whose manifest has one. The unpacked build keeps the key, which is what gives
 Load-unpacked users the stable id `gienkaoaimdjmcjdejjanmbkpfakmkno`.
 
-The store build therefore may get **its own id**. The native host only starts for ids in
+The store build therefore may get **its own id**, and it did: **`bbnmhaonicbmljhbahimpgfafbjoijpe`** (assigned 2026-10-29, set in `STORE_EXTENSION_ID`). The native host only starts for ids in
 `bridge-server/extension-id.js` → `ALLOWED_EXTENSION_IDS`, so after the first upload:
 
 1. Developer dashboard → the item → copy its id (32 letters a–p).

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The helper accepts the Chrome Web Store build of the extension (id bbnmhaonicbmljhbahimpgfafbjoijpe) as well as the unpacked one; setup and the README point to the store listing first (in review).
 - Fixed: with `BROWSERZAP_PROFILE` set to a profile name such as "Work", auto-launch asked Chrome for a profile folder of that name, which made Chrome create a new, empty profile. It now opens the matching profile (looked up in Chrome's profile list), or Chrome's last profile when there is no match.
 - **Downloads**: a click that starts a download now says so ("It started a download: invoice.pdf"), and the new `browser_downloads` tool lists what was downloaded during the session — name, size, full path, still downloading or complete — and can wait for a download to finish. No new extension permission; set `BROWSERZAP_DOWNLOAD_DIR` if Chrome saves somewhere other than your Downloads folder.
 - **`file_upload`**: your agent can attach a file from your computer to a site's "Choose file" input, including the common kind hidden behind a styled button. You approve that exact file (name and size) in the side panel every time; `BROWSERZAP_UPLOAD_DIR` can limit uploads to one folder.

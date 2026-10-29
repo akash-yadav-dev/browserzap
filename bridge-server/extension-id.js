@@ -27,8 +27,8 @@ const crypto = require('crypto');
 /** chrome-extension://gienkaoaimdjmcjdejjanmbkpfakmkno/ */
 const EXTENSION_ID = 'gienkaoaimdjmcjdejjanmbkpfakmkno';
 
-/** The Chrome Web Store build's id, or null until the first upload assigns one. */
-const STORE_EXTENSION_ID = null;
+/** The Chrome Web Store build's id (assigned on the first upload, 2026-10-29). */
+const STORE_EXTENSION_ID = 'bbnmhaonicbmljhbahimpgfafbjoijpe';
 
 /** Every build the native host lets in: the unpacked build first, then the store build. */
 const ALLOWED_EXTENSION_IDS = Object.freeze([EXTENSION_ID, STORE_EXTENSION_ID].filter(Boolean));
