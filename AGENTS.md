@@ -39,7 +39,7 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 npm run verify                          :: lint (8 invariants) + typecheck + unit tests
 npm run release:check                   :: version/protocol agreement + verify + build + package check (docs/RELEASE.md)
 npm run build                           :: webpack -> extension/
-npm run test:e2e                        :: 109 real-browser tests: scenarios, stress, workflows, duplicates, slow sites, slow servers, side panel, clickable targets, replay reliability, unattended batches (needs build)
+npm run test:e2e                        :: 112 real-browser tests: scenarios, stress, workflows, duplicates, slow sites, slow servers, side panel, clickable targets, replay reliability, unattended batches (needs build)
 npm run compare:duplicates              :: look-alike targeting vs Playwright MCP + Chrome DevTools MCP
 npm run bench:fingerprints              :: automation signals a page sees, per tool (docs/BENCHMARKS.md)
 npm run check:chrome                    :: guided check in the owner's real Chrome
@@ -122,6 +122,7 @@ JavaScript and test hooks: keep them.
   indicator's idle timing (`INDICATOR_IDLE_MS`), not a per-action timer; in a text field it is a
   blinking caret, never an arrow. `element_click` and `select_option` pass `marker: 'arrow'` because a
   click is not typing.
+- **The debugger is let go of (D-35).** `chrome.debugger` is detached at session end, when the person takes the tab, and after `DEBUGGER_IDLE_MS` without an action. Every action that needs CDP must call `ensureDebuggerAttached` first (it does today: click, key, navigate); never assume a tab is still attached from an earlier call. Network diagnosis is `unknown` until the next attach.
 - **Test streams.** In tests, do not `close()` a second `readline` on a child's stdout; it pauses the
   shared stream. Use a `data` listener.
 

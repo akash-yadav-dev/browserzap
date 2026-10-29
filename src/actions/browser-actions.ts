@@ -49,7 +49,7 @@ import { describeSiteError, recentServerError, siteErrorOn } from './site';
 
 export type { ActionContext, ApprovalDecision, ApprovalRequest } from './context';
 export { completed, failed } from './results';
-export { clearUserDetached, markDetached } from './input';
+export { clearUserDetached, detachDebugger, holdDebugger, markDetached, releaseDebugger } from './input';
 export { runEngine } from './engine-client';
 export { validateNavigationUrl } from './navigation';
 

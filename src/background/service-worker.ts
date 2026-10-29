@@ -19,10 +19,13 @@ import { LIMITS } from '../types/limits';
 import {
   clearUserDetached,
   completed,
+  detachDebugger,
   executeAction,
   failed,
+  holdDebugger,
   isPageAction,
   markDetached,
+  releaseDebugger,
   runEngine,
   type ActionContext,
   type ApprovalDecision,
@@ -262,7 +265,11 @@ function takeControl(session: AgentSession, reason: string): void {
   for (const [actionId, controller] of inflight) {
     if (actionId.startsWith(`${session.id}-`)) controller.abort();
   }
-  if (session.activeTabId !== null) clearAgentOverlays(session.activeTabId);
+  if (session.activeTabId !== null) {
+    clearAgentOverlays(session.activeTabId);
+    // The person has the tab: no "debugging" bar over it. The agent's next action attaches again.
+    void detachDebugger(session.activeTabId);
+  }
   send({
     type: 'event',
     event: 'user_handoff',
@@ -360,10 +367,16 @@ function cleanupSession(sessionId: string, session: AgentSession): void {
   // The session is going away: take its "agent in control" indicator, cursor
   // and any hand-off prompt with it.
   if (session.activeTabId !== null) clearAgentOverlays(session.activeTabId);
+  // Let go of the debugger on every tab the session had, so Chrome's
+  // "debugging this browser" bar goes away with the session (D-35).
+  const owned = new Set(session.ownedTabIds);
+  if (session.activeTabId !== null) owned.add(session.activeTabId);
+  for (const tabId of owned) void detachDebugger(tabId);
   // Don't close tabs — user might want to keep them. Just ungroup them.
   if (session.tabGroupId !== null) {
     chrome.tabs.query({ groupId: session.tabGroupId }, (groupTabs) => {
       const ids = groupTabs.map((t) => t.id).filter((id): id is number => typeof id === 'number');
+      for (const id of ids) if (!owned.has(id)) void detachDebugger(id);
       if (ids.length > 0) chrome.tabs.ungroup(ids as [number, ...number[]]).catch(() => {});
     });
   }
@@ -532,6 +545,7 @@ async function beginHandoff(session: AgentSession, request: HandoffRequest, tabI
     // The agent's own layer stands down; the person's prompt takes its place.
     indicator(tab, 'hide');
     cursor(tab, 'hide');
+    void detachDebugger(tab);
     drawPrompt(session);
     chrome.tabs.update(tab, { active: true }).catch(() => {});
   }
@@ -686,12 +700,16 @@ async function handleBridgeMessage(message: AgentMessage): Promise<void> {
 
   const controller = new AbortController();
   inflight.set(message.id, controller);
+  // No idle detach while this call runs on the tab; its countdown starts when the call ends (D-35).
+  const heldTab = session.activeTabId;
+  if (heldTab !== null) holdDebugger(heldTab);
   try {
     await routeAction(message, session, controller.signal);
   } catch (err) {
     reply(sessionId, failed(message.id, 'INTERNAL', err instanceof Error ? err.message : String(err)));
   } finally {
     inflight.delete(message.id);
+    if (heldTab !== null) releaseDebugger(heldTab);
   }
 }
 

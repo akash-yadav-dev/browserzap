@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (0.5.0)
+
+- Chrome's "BrowserZap started debugging this browser" bar now goes away: when the agent ends, when you take the tab (Stop or a hand-off), and after the agent has not used the tab for a minute. It comes back only while the agent works (D-35).
+
 ## 0.4.0 — first public release (2026-10-28)
 
 The first version published on npm (`npm install -g browserzap`, then `browserzap setup`).
