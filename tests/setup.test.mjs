@@ -21,6 +21,7 @@ const require = createRequire(import.meta.url);
 const repo = path.resolve(import.meta.dirname, '..');
 const {
   REGISTRY_KEY,
+  EDGE_REGISTRY_KEY,
   hostManifestPath,
   launcherPath,
   hostManifest,
@@ -133,7 +134,10 @@ test('macOS and Linux manifest locations are written as files in Chrome\'s direc
     assert.equal(linuxTargets[0], path.join(box.home, '.config', 'google-chrome', 'NativeMessagingHosts', 'com.browserzap.bridge.json'));
 
     const written = writeNativeHost({ dir: box.config, platform: 'linux', nodePath: '/usr/bin/node', home: box.home });
-    assert.equal(written.manifestPaths.length, 1);
+    // Chrome and Microsoft Edge each read their own directory.
+    assert.equal(written.manifestPaths.length, 2);
+    assert.equal(written.manifestPaths[1], path.join(box.home, '.config', 'microsoft-edge', 'NativeMessagingHosts', 'com.browserzap.bridge.json'));
+    assert.equal(macTargets[1], path.join(box.home, 'Library', 'Application Support', 'Microsoft Edge', 'NativeMessagingHosts', 'com.browserzap.bridge.json'));
     assert.equal(written.manifestPaths[0], linuxTargets[0], 'the manifest goes into the sandbox home, never the real one');
     assert.ok(written.manifestPaths[0].startsWith(box.home));
     assert.equal(fs.existsSync(written.manifestPaths[0]), true);
@@ -142,6 +146,7 @@ test('macOS and Linux manifest locations are written as files in Chrome\'s direc
     const removed = unregisterNativeHost({ dir: box.config, platform: 'linux', home: box.home, run: () => ({ status: 0, stdout: '', stderr: '' }) });
     assert.equal(removed.removed, true);
     assert.equal(fs.existsSync(written.manifestPaths[0]), false);
+    assert.equal(fs.existsSync(written.manifestPaths[1]), false);
   } finally {
     fs.rmSync(box.root, { recursive: true, force: true });
   }
@@ -155,8 +160,10 @@ test('registerNativeHost writes the manifest and the HKCU value, idempotently', 
   try {
     const first = registerNativeHost({ dir: box.config, platform: 'win32', run });
     assert.equal(first.ok, true);
-    assert.equal(run.calls.length, 1);
+    assert.equal(run.calls.length, 2, 'Chrome and Microsoft Edge');
     assert.deepEqual(run.calls[0].slice(0, 2), ['add', REGISTRY_KEY]);
+    assert.deepEqual(run.calls[1].slice(0, 2), ['add', EDGE_REGISTRY_KEY]);
+    assert.ok(run.calls[1].includes(hostManifestPath(box.config)), 'one manifest for both browsers');
     assert.ok(run.calls[0].includes('/ve'), 'the default value is written');
     assert.ok(run.calls[0].includes(hostManifestPath(box.config)));
     assert.ok(run.calls[0].includes('/f'), 'a re-run overwrites instead of failing');
@@ -164,8 +171,8 @@ test('registerNativeHost writes the manifest and the HKCU value, idempotently', 
 
     const second = registerNativeHost({ dir: box.config, platform: 'win32', run });
     assert.equal(second.ok, true);
-    assert.equal(run.calls.length, 2);
-    assert.deepEqual(run.calls[1], run.calls[0]);
+    assert.equal(run.calls.length, 4);
+    assert.deepEqual(run.calls.slice(2), run.calls.slice(0, 2));
   } finally {
     fs.rmSync(box.root, { recursive: true, force: true });
   }
@@ -177,7 +184,7 @@ test('a failed registry command is reported, not hidden', () => {
   const result = registerNativeHost({ dir: box.config, platform: 'win32', run });
   try {
     assert.equal(result.ok, false);
-    assert.equal(result.registry.length, 1);
+    assert.equal(result.registry.length, 2);
     assert.equal(result.registry[0].result.status, 1);
   } finally {
     fs.rmSync(box.root, { recursive: true, force: true });
@@ -206,7 +213,7 @@ test('unregisterNativeHost removes the files and the key, and never touches a ma
     assert.equal(fs.existsSync(hostManifestPath(box.config)), true);
     const removed = unregisterNativeHost({ dir: box.config, platform: 'win32', run });
     assert.equal(removed.removed, true);
-    assert.deepEqual(run.calls.at(-1), ['delete', REGISTRY_KEY, '/f']);
+    assert.deepEqual(run.calls.slice(-2), [['delete', REGISTRY_KEY, '/f'], ['delete', EDGE_REGISTRY_KEY, '/f']]);
     assert.equal(fs.existsSync(hostManifestPath(box.config)), false);
     assert.equal(fs.existsSync(launcherPath(box.config)), false);
     assert.equal(fs.existsSync(path.dirname(hostManifestPath(box.config))), false, 'the empty host folder is removed');
