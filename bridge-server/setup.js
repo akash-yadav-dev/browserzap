@@ -360,6 +360,7 @@ async function doctor({
   register = true,
   port = DEFAULT_PORT,
   extensionManifest = extensionManifestPath(),
+  out = write,
 } = {}) {
   const results = [];
   const record = (name, ok, detail, nextAction) => results.push({ name, ok, detail, nextAction });
@@ -478,14 +479,14 @@ async function doctor({
 
   let width = 0;
   for (const r of results) width = Math.max(width, r.name.length);
-  write('BrowserZap doctor');
+  out('BrowserZap doctor');
   for (const r of results) {
-    write(`  ${r.ok ? 'PASS' : 'FAIL'}  ${r.name.padEnd(width)}  ${r.detail}`);
-    if (!r.ok && r.nextAction) write(`        ${' '.repeat(width)}  → ${r.nextAction}`);
+    out(`  ${r.ok ? 'PASS' : 'FAIL'}  ${r.name.padEnd(width)}  ${r.detail}`);
+    if (!r.ok && r.nextAction) out(`        ${' '.repeat(width)}  → ${r.nextAction}`);
   }
   const failed = results.filter((r) => !r.ok);
-  write('');
-  write(failed.length === 0 ? 'All checks passed.' : `${failed.length} check(s) failed.`);
+  out('');
+  out(failed.length === 0 ? 'All checks passed.' : `${failed.length} check(s) failed.`);
   return failed.length === 0 ? 0 : 1;
 }
 

@@ -447,17 +447,8 @@ test('setup warns when it runs from the npx cache, whose paths npm may clear', (
 /** Run doctor and capture what it prints. */
 async function doctorOutput(options) {
   const lines = [];
-  const original = process.stdout.write.bind(process.stdout);
-  process.stdout.write = (chunk, ...rest) => {
-    lines.push(String(chunk));
-    return typeof rest.at(-1) === 'function' ? (rest.at(-1)(), true) : true;
-  };
-  try {
-    const code = await doctor(options);
-    return { code, text: lines.join('') };
-  } finally {
-    process.stdout.write = original;
-  }
+  const code = await doctor({ ...options, out: (line = '') => lines.push(line) });
+  return { code, text: lines.join('\n') };
 }
 
 test('launcherTargets reads Node and the host script from either launcher', () => {
