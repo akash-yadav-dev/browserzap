@@ -185,8 +185,12 @@ export function resolve(args: Record<string, unknown>): ResolvedTarget | EngineF
     hidden: pageHidden(),
   };
 
-  if (args.scroll) {
-    const proxy = clickProxy(el)!;
+  // A probe (screenshot, file input) may target an element with no visible box,
+  // such as a file input styled away behind its label: no geometry then, and
+  // callers that need it (a screenshot) say so themselves.
+  const visibleProxy = args.scroll ? clickProxy(el) : null;
+  if (args.scroll && visibleProxy) {
+    const proxy = visibleProxy;
     proxy.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
     const rect = firstRect(proxy);
     const x = Math.round(rect.left + rect.width / 2);

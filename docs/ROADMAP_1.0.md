@@ -25,7 +25,8 @@ not released. Keep building; tag nothing until the owner has tested (docs/STATUS
 | 0.5.3 macOS + Linux CI (`verify`) | **Done** — found and fixed D-42 (Linux bridge restart) |
 | 0.5.3 50-tab test (B7) | **Done** — 50 untouched tabs: navigate + fill + inspect well under 15 s, none grouped or touched |
 | 0.5.3 WSL (interop command, setup hint, guard inside WSL) | **Done** — MCP initialize checked from a WSL2 distro; full session is the owner's test |
-| 0.5.4 files · 0.6.0 resolver engine · later | Not started |
+| 0.5.4 `file_upload` (approval per file, hidden inputs, upload folder limit) | **Done** — E2E 3/3 |
+| 0.5.4 downloads · 0.6.0 resolver engine · later | Not started |
 
 ## Status of things already promised
 

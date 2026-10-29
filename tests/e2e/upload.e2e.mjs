@@ -1,0 +1,102 @@
+/**
+ * file_upload in real Chromium (ROADMAP 0.5.4): a local file reaches the page's
+ * file input only after the person approves that exact file in the side panel,
+ * and the page's own change handler sees it.
+ *
+ *   npm run build && npm run test:e2e
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { startStack, startMcp, until } from './harness.mjs';
+
+let stack;
+let base;
+let mcp;
+let skipReason = null;
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-upload-'));
+const resume = path.join(dir, 'resume.txt');
+fs.writeFileSync(resume, 'Pat Example — resume\n');
+
+test.before(async () => {
+  stack = await startStack();
+  if (stack.skip) {
+    skipReason = stack.skip;
+    return;
+  }
+  base = stack.fixtures.base;
+  mcp = startMcp({ home: stack.home, port: stack.bridgePort });
+  await until(() => mcp.stderr().includes('session_registered'), { what: 'MCP session' });
+  await mcp.request('initialize', { protocolVersion: '2024-11-05', clientInfo: { name: 'browserzap-e2e', version: '1' } });
+});
+
+test.after(async () => {
+  if (mcp) await mcp.stop();
+  if (stack && !stack.skip) await stack.stop();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+function e2e(name, fn) {
+  test(name, async (t) => {
+    if (skipReason) {
+      t.skip(skipReason);
+      return;
+    }
+    await fn(t);
+  });
+}
+
+async function call(name, args = {}) {
+  const response = await mcp.request('tools/call', { name, arguments: args });
+  return JSON.parse(response.result.content.at(-1).text);
+}
+
+async function approveInPanel(approvalId) {
+  const selector = `.approval-btn[data-decision="approve"][data-approval="${approvalId}"]`;
+  await until(() => stack.panelEval(`!!document.querySelector('${selector}')`), { what: 'approval prompt in side panel' });
+  await stack.panelEval(`document.querySelector('${selector}').click()`);
+}
+
+const chosen = () => stack.pageEval('upload.html', `document.getElementById('chosen').textContent`);
+
+e2e('file_upload: asks for approval of that exact file, then attaches it and the page sees it', async () => {
+  assert.equal((await call('browser_navigate', { url: `${base}/upload.html` })).ok, true);
+
+  const ask = await call('file_upload', { target: { label: 'Resume' }, path: resume });
+  assert.equal(ask.ok, false);
+  assert.equal(ask.error.code, 'USER_CONFIRMATION_REQUIRED');
+  assert.match(ask.summary, /Attach file "resume\.txt" \(\d+ B\)/);
+  assert.equal(await chosen(), 'nothing chosen', 'nothing attached before approval');
+
+  await approveInPanel(ask.approvalId);
+  const done = await call('file_upload', { target: { label: 'Resume' }, path: resume, approvalId: ask.approvalId });
+  assert.equal(done.ok, true, done.summary);
+  assert.equal(done.evidence.verified, true);
+  assert.equal(done.evidence.fileName, 'resume.txt');
+  assert.equal(await chosen(), `resume: resume.txt (${fs.statSync(resume).size} bytes)`);
+});
+
+e2e('file_upload: an input styled away behind its label is reached too', async () => {
+  const photo = path.join(dir, 'photo.png');
+  fs.writeFileSync(photo, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'));
+  const ask = await call('file_upload', { target: { label: 'Upload photo' }, path: photo });
+  assert.equal(ask.error?.code, 'USER_CONFIRMATION_REQUIRED', ask.summary);
+  await approveInPanel(ask.approvalId);
+  const done = await call('file_upload', { target: { label: 'Upload photo' }, path: photo, approvalId: ask.approvalId });
+  assert.equal(done.ok, true, done.summary);
+  assert.match(await chosen(), /^photo: photo\.png/);
+});
+
+e2e('file_upload: refuses a missing file, a relative path, and a target that is not a file input', async () => {
+  const missing = await call('file_upload', { target: { label: 'Resume' }, path: path.join(dir, 'nope.pdf') });
+  assert.equal(missing.error.code, 'INVALID_ARGUMENT');
+  assert.match(missing.summary, /No file at/);
+  const relative = await call('file_upload', { target: { label: 'Resume' }, path: 'resume.txt' });
+  assert.equal(relative.error.code, 'INVALID_ARGUMENT');
+  const text = await call('file_upload', { target: { label: 'Your name' }, path: resume });
+  assert.equal(text.error.code, 'TARGET_NOT_INTERACTABLE');
+  assert.match(text.summary, /not a file input/);
+});

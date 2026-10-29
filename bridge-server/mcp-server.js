@@ -534,7 +534,13 @@ async function callToolWith(progress, requestId, toolName, args) {
     const notReady = await ensureBrowserForCall(traceId, progress, () => call.cancelled);
     if (notReady) return finish(notReady);
     if (call.cancelled) return finish(errorEnvelope(traceId, 'CANCELLED', 'Cancelled by the client.'));
-    const { env, extra } = await executeTool(toolName, args, { onStart: (c) => { call.cancel = c.cancel; } });
+    let toolArgs = args;
+    if (toolName === 'file_upload') {
+      const checked = checkUpload(traceId, args);
+      if (checked.error) return finish(checked.error);
+      toolArgs = checked.args;
+    }
+    const { env, extra } = await executeTool(toolName, toolArgs, { onStart: (c) => { call.cancel = c.cancel; } });
     if (recorder) recorder.observe(toolName, args, env);
     return finish(env, extra);
   } finally {
@@ -558,6 +564,45 @@ async function executeTool(toolName, args, { allowedOrigins = ALLOWED_ORIGINS, o
     delete env.screenshot;
   }
   return { env, extra };
+}
+
+// ─── File upload (ROADMAP 0.5.4) ─────────────────────────────────────────────
+
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+
+/**
+ * Check a file_upload path before anything reaches the browser: absolute, an
+ * existing regular file, ≤ 50 MB, and inside BROWSERZAP_UPLOAD_DIR when that is
+ * set. The extension gets the resolved path plus the name and size it shows in
+ * the approval. The file's content is never read here.
+ */
+function checkUpload(traceId, args) {
+  const raw = String(args.path ?? '');
+  if (!path.isAbsolute(raw)) {
+    return { error: errorEnvelope(traceId, 'INVALID_ARGUMENT', 'path must be an absolute path on this computer.') };
+  }
+  let real;
+  let stat;
+  try {
+    real = fs.realpathSync(raw);
+    stat = fs.statSync(real);
+  } catch {
+    return { error: errorEnvelope(traceId, 'INVALID_ARGUMENT', `No file at ${raw}.`) };
+  }
+  if (!stat.isFile()) return { error: errorEnvelope(traceId, 'INVALID_ARGUMENT', `${raw} is not a file.`) };
+  if (stat.size > MAX_UPLOAD_BYTES) {
+    return { error: errorEnvelope(traceId, 'INVALID_ARGUMENT', `${path.basename(real)} is ${Math.round(stat.size / 1048576)} MB; file_upload takes files up to 50 MB.`) };
+  }
+  const dir = process.env.BROWSERZAP_UPLOAD_DIR;
+  if (dir) {
+    let allowed;
+    try { allowed = fs.realpathSync(dir); } catch { allowed = path.resolve(dir); }
+    const rel = path.relative(allowed, real);
+    if (rel.startsWith('..') || path.isAbsolute(rel)) {
+      return { error: errorEnvelope(traceId, 'POLICY_BLOCKED', `Uploads are limited to ${allowed} (BROWSERZAP_UPLOAD_DIR).`) };
+    }
+  }
+  return { args: { ...args, path: real, fileName: path.basename(real), sizeBytes: stat.size } };
 }
 
 // ─── Comment mode batches (docs/COMMENT_MODE.md) ─────────────────────────────
