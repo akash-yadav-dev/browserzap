@@ -41,9 +41,11 @@ jobs:
             npm publish
           fi
 
+      # The store signs the extension itself and refuses a manifest `key`, so
+      # this zip is extension/ without it (scripts/package-store.mjs). Upload it
+      # in the developer dashboard; docs/RELEASE.md §3b.
       - name: Zip the extension for the Chrome Web Store
-        shell: pwsh
-        run: Compress-Archive -Path extension\* -DestinationPath "browserzap-extension-$env:VERSION.zip"
+        run: npm run package:store
 
       - name: Create the GitHub release
         shell: bash

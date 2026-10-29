@@ -25,7 +25,7 @@ const { configDir } = require('./secret');
 const { isListening, helloProbe } = require('./probe');
 const { DEFAULT_PORT } = require('./server');
 const { readSecret } = require('./secret');
-const { EXTENSION_ID, HOST_NAME, extensionOrigin, extensionIdFromKey } = require('./extension-id');
+const { EXTENSION_ID, HOST_NAME, allowedOrigins, extensionIdFromKey } = require('./extension-id');
 
 const HOST_DIR_NAME = 'native-host';
 const NATIVE_HOST_SCRIPT = path.join(__dirname, 'native-host.js');
@@ -81,7 +81,7 @@ function hostManifest({ dir = configDir(), platform = process.platform, nodePath
     description: 'BrowserZap bridge helper: starts the local bridge and hands this extension its pairing token.',
     path: launcherPath(dir, platform),
     type: 'stdio',
-    allowed_origins: [extensionOrigin()],
+    allowed_origins: allowedOrigins(),
   };
 }
 
@@ -340,11 +340,12 @@ async function doctor({
   );
 
   const allowed = Array.isArray(manifest?.allowed_origins) ? manifest.allowed_origins : [];
+  const expected = allowedOrigins();
   record(
-    'Host allows this extension id',
-    allowed.includes(extensionOrigin()),
+    expected.length > 1 ? 'Host allows the unpacked and store extension ids' : 'Host allows this extension id',
+    expected.every((origin) => allowed.includes(origin)),
     allowed.length ? allowed.join(', ') : 'no allowed_origins',
-    `Run: browserzap setup (expected ${extensionOrigin()})`,
+    `Run: browserzap setup (expected ${expected.join(', ')})`,
   );
 
   const launcher = manifest?.path;

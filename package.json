@@ -47,6 +47,7 @@
     "dev": "webpack --mode development --watch",
     "clean": "node scripts/clean.mjs",
     "package:extension": "node scripts/package-extension.mjs",
+    "package:store": "node scripts/package-store.mjs",
     "start": "node bridge-server/index.js",
     "bridge": "node bridge-server/server.js",
     "health": "node scripts/health.mjs",

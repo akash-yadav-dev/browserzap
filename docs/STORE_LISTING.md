@@ -99,10 +99,12 @@ computer):
 
 ## Before submitting
 
-- [ ] Website live with `/privacy` (docs/DOMAIN_AND_HOSTING.md).
+- [x] Website live with `/privacy` (docs/DOMAIN_AND_HOSTING.md) — returns 200 (checked 2026-10-29).
+- [ ] Developer account (one-time $5 fee, 2-step verification) with the Google account that will own the listing.
+- [ ] Back up `%USERPROFILE%.browserzap-extensionkey.pem` and the licence signing key first.
 - [ ] browserzap.com verified in Google Search Console with the same Google account as the developer dashboard.
 - [ ] Screenshot(s) and promo tile.
-- [ ] `npm run release:check`, then zip the `extension/` folder (not the repository).
+- [ ] Upload `browserzap-extension-<version>.zip` from the GitHub release (or `npm run build && npm run package:store`): `extension/` without the manifest `key`, which the store refuses. Upload as **Unlisted** first; then set `STORE_EXTENSION_ID` (docs/RELEASE.md §3b) and release a patch before going public.
 - [ ] Version in `src/manifest.json` = `package.json`.
 - [ ] Expect a longer review: `debugger` and all-sites access are sensitive permissions, and a new developer account
   gets extra scrutiny (Chrome Web Store review process documentation).
