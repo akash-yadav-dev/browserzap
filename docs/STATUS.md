@@ -1,6 +1,6 @@
 # BrowserZap — status
 
-**Living document.** Last updated **2026-10-28** · version **0.4.0** (released on npm 2026-10-28, tag `v0.4.0`) · protocol 4. Update this file whenever a phase,
+**Living document.** Last updated **2026-10-29** · version **0.5.0** (released on npm 2026-10-29, tag `v0.5.0`; 0.4.0 on 2026-10-28) · protocol 4. Update this file whenever a phase,
 gate or decision changes. Earlier detail: [PHASE_2_7_REPORT.md](PHASE_2_7_REPORT.md) (2026-10-19).
 
 ---
@@ -16,7 +16,7 @@ gate or decision changes. Earlier detail: [PHASE_2_7_REPORT.md](PHASE_2_7_REPORT
 | 4 AI fallback / Stagehand | **Not started** (decision §5.1) | ADR-004 |
 | 5 Handoff, policy, workflows | **Done** (workflows added 0.3.0) | WORKFLOWS.md, ADR-005, `workflows*.test.mjs`, `workflows.e2e.mjs` |
 | 6 Clients, packaging | **Done for install and packaging** (M17): clean install, upgrade from a pre-rename install, uninstall/`--purge` and the release package are tested; two clients verified (16-tool surface) | `tests/install.test.mjs`, `tests/release-package.test.mjs`, RELEASE.md |
-| 7 Security & release readiness | **Partial:** threat model updated, release + rollback procedure written; **0.4.0 published to npm and tagged** (2026-10-28); no Web Store work yet | SECURITY.md, RELEASE.md |
+| 7 Security & release readiness | **Partial:** threat model updated, release + rollback procedure written; **0.4.0 published to npm and tagged** (2026-10-28), **0.5.0** (2026-10-29, the first release published by `release.yml` through npm Trusted Publishing); no Web Store work yet | SECURITY.md, RELEASE.md |
 | 8 Pro monetisation | **Seam built** (licences, gate, Pro package with 4 features); payments and pilot not started | PRO.md, ADR-006 |
 
 Milestones (plan §14): M1–M9, M12–M17 met; **M13 (workflow save/replay) met in 0.3.0**; **M17 (install, reconnect,
@@ -267,7 +267,7 @@ shared stdout stream and made unrelated calls look hung.
 
 ## 3. Pending work, in priority order
 
-The next release is scoped in [NEXT_RELEASE_SCOPE.md](NEXT_RELEASE_SCOPE.md) (P0: pacing, retry from an anchor step, `SITE_ERROR`, never-stuck batches, background runs, cursor UI).
+The 0.5.0 scope is [NEXT_RELEASE_SCOPE_0.5.md](NEXT_RELEASE_SCOPE_0.5.md). **0.5.0 shipped 2026-10-29 with D-35, D-36 and D-38**; D-37 (resolver engine) and the step profile, step expectations and resume-at-the-failed-step items (§4, rows 3–6) move to **0.6.0**. The 0.4.0 scope is [NEXT_RELEASE_SCOPE.md](NEXT_RELEASE_SCOPE.md).
 
 | # | Item | Why it matters | Effort |
 |---|---|---|---|

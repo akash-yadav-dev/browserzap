@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "BrowserZap",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Let your AI agent use the Chrome you already use: exact clicks, your approval before anything risky, passwords stay yours.",
   "homepage_url": "https://browserzap.com",
   "permissions": [
