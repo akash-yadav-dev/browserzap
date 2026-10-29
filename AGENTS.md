@@ -17,6 +17,7 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 - `docs/AUTO_LAUNCH.md` — the first browser call opens the user's Chrome when none is connected; opt-out,
   limits, errors (`EXTENSION_NOT_CONNECTED`, `CHROME_NOT_FOUND`).
 - `docs/DOMAIN_AND_HOSTING.md`, `docs/STORE_LISTING.md` — browserzap.com on Cloudflare (Pages, Email Routing, DNS) and the Chrome Web Store submission draft. The website is `site/` (`npm run build:site`, `npm run deploy:site`).
+- `docs/WSL.md` — agents inside WSL start the Windows MCP server through interop; the bridge stays on Windows loopback.
 - `docs/MULTI_PROFILE.md` — several Chrome profiles at once (protocol 4): one connection per profile, sessions bound to one, `PROFILE_REQUIRED`.
 - `docs/TARGETING_COMPARISON.md` — duplicate-heavy pages vs Playwright MCP and Chrome DevTools MCP.
 - `docs/WORKFLOWS.md` — record/replay: what is stored, how a run stays safe, file format.

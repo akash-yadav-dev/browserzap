@@ -510,6 +510,46 @@ async function doctor({
 }
 
 /**
+ * WSL (ROADMAP 0.5.3, docs/WSL.md): an agent inside WSL starts BrowserZap's
+ * Windows MCP server through interop (`cmd.exe /c …`), so the bridge stays on
+ * Windows loopback and nothing is exposed to the WSL network. True when this
+ * Windows machine has WSL.
+ */
+function hasWsl({ platform = process.platform, env = process.env, exists = fs.existsSync } = {}) {
+  if (platform !== 'win32') return false;
+  return exists(path.join(env.SystemRoot || env.windir || 'C:\\Windows', 'System32', 'wsl.exe'));
+}
+
+/** True inside WSL (a Linux kernel built by Microsoft), where BrowserZap must run on the Windows side. */
+function insideWsl({ platform = process.platform, env = process.env, readFile = (f) => fs.readFileSync(f, 'utf8') } = {}) {
+  if (platform !== 'linux') return false;
+  if (env.WSL_DISTRO_NAME) return true;
+  try {
+    // WSL2: "…-microsoft-standard-WSL2"; WSL1: "…-Microsoft". Not an Azure VM's "-azure" kernel.
+    return /microsoft-standard|wsl|-microsoft\b/i.test(readFile('/proc/version'));
+  } catch {
+    return false;
+  }
+}
+
+/** C:\Program Files\nodejs\node.exe → /mnt/c/Program Files/nodejs/node.exe (WSL's default mount). */
+function wslPath(winPath) {
+  const m = /^([A-Za-z]):[\\/](.*)$/.exec(winPath);
+  return m ? `/mnt/${m[1].toLowerCase()}/${m[2].replace(/\\/g, '/')}` : winPath;
+}
+
+/**
+ * The command an agent inside WSL registers: the Windows MCP server, started
+ * through interop. A global install is on the Windows PATH (`cmd.exe /c browserzap`);
+ * otherwise Windows node.exe is run by its /mnt path, which needs no cmd quoting.
+ */
+function wslCommand({ nodePath = process.execPath, serverPath = MCP_ENTRY, globalInstall = !fromNpxCache() && !fs.existsSync(path.join(__dirname, '..', 'src')) } = {}) {
+  return globalInstall
+    ? 'claude mcp add browserzap -- cmd.exe /c browserzap'
+    : `claude mcp add browserzap -- '${wslPath(nodePath)}' '${serverPath}'`;
+}
+
+/**
  * `browserzap setup`. `args` is everything after the command word.
  * Returns the process exit code.
  */
@@ -570,6 +610,13 @@ async function setupCommand(args = [], { extensionPath = null } = {}) {
     write('');
   }
 
+  if (hasWsl()) {
+    write('Using Claude Code (or another agent) inside WSL? Run this in WSL; BrowserZap still runs on Windows:');
+    write(`  ${wslCommand()}`);
+    write('  (other clients: command "cmd.exe", args ["/c", "browserzap"]; see docs/WSL.md)');
+    write('');
+  }
+
   write('Next:');
   write(`  1. chrome://extensions → Developer mode → Load unpacked → ${extensionPath ?? 'the extension/ folder of this package'}`);
   write('  2. Open the BrowserZap side panel. It connects automatically; no token to paste.');
@@ -601,6 +648,10 @@ module.exports = {
   EDGE_REGISTRY_KEY,
   HOST_NAME,
   MCP_ENTRY,
+  hasWsl,
+  insideWsl,
+  wslCommand,
+  wslPath,
   hostDir,
   hostManifestPath,
   launcherPath,
