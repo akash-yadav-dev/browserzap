@@ -33,6 +33,8 @@ const {
   applyMcpPlan,
   doctor,
   fromNpxCache,
+  launcherTargets,
+  blockingPolicy,
 } = require('../bridge-server/setup.js');
 const { EXTENSION_ID } = require('../bridge-server/extension-id.js');
 const { createBridgeServer } = require('../bridge-server/server.js');
@@ -400,7 +402,7 @@ test('doctor finds a macOS/Linux manifest in Chrome\'s directory, not the config
   const box = makeSandbox();
   const secret = 'f'.repeat(64);
   writeFile(path.join(box.config, 'bridge-secret'), `${secret}\n`);
-  registerNativeHost({ dir: box.config, platform: 'linux', home: box.home, nodePath: '/usr/bin/node', register: false });
+  registerNativeHost({ dir: box.config, platform: 'linux', home: box.home, register: false });
 
   const bridge = createBridgeServer({ port: 0, secret, log: () => {} });
   await bridge.ready;
@@ -438,4 +440,81 @@ test('setup warns when it runs from the npx cache, whose paths npm may clear', (
   assert.equal(fromNpxCache('/home/u/.npm/_npx/1a2b/node_modules/browserzap/bridge-server'), true);
   assert.equal(fromNpxCache('C:\\Users\\u\\AppData\\Roaming\\npm\\node_modules\\browserzap\\bridge-server'), false);
   assert.equal(fromNpxCache(path.join(repo, 'bridge-server')), false);
+});
+
+// ─── Doctor: the "why is the side panel grey?" checks (0.5.1) ───────────────
+
+/** Run doctor and capture what it prints. */
+async function doctorOutput(options) {
+  const lines = [];
+  const code = await doctor({ ...options, out: (line = '') => lines.push(line) });
+  return { code, text: lines.join('\n') };
+}
+
+test('launcherTargets reads Node and the host script from either launcher', () => {
+  assert.deepEqual(
+    launcherTargets('@echo off\r\n"C:\\Program Files\\nodejs\\node.exe" "C:\\bz\\native-host.js" %*\r\n'),
+    { node: 'C:\\Program Files\\nodejs\\node.exe', script: 'C:\\bz\\native-host.js' },
+  );
+  assert.deepEqual(
+    launcherTargets('#!/bin/sh\nexec "/opt/node/bin/node" "/usr/lib/bz/native-host.js" "$@"\n'),
+    { node: '/opt/node/bin/node', script: '/usr/lib/bz/native-host.js' },
+  );
+  assert.deepEqual(launcherTargets(''), { node: null, script: null });
+});
+
+test('blockingPolicy names the Chrome policy that blocks the helper or the extension', () => {
+  const reg = (values) => (args) => {
+    const key = args[1];
+    const hit = Object.entries(values).find(([name]) => key.endsWith(`\\${name}`) && key.startsWith('HKLM'));
+    return hit
+      ? { status: 0, stdout: `\r\n${key}\r\n${hit[1].map((v, i) => `    ${i + 1}    REG_SZ    ${v}`).join('\r\n')}\r\n`, stderr: '' }
+      : { status: 1, stdout: '', stderr: 'not found' };
+  };
+  assert.equal(blockingPolicy(reg({})), null);
+  assert.match(blockingPolicy(reg({ NativeMessagingBlocklist: ['*'] })), /NativeMessagingBlocklist blocks all native helpers/);
+  assert.equal(blockingPolicy(reg({ NativeMessagingBlocklist: ['*'], NativeMessagingAllowlist: ['com.browserzap.bridge'] })), null);
+  assert.match(blockingPolicy(reg({ NativeMessagingBlocklist: ['com.browserzap.bridge'] })), /blocks com\.browserzap\.bridge/);
+  assert.match(blockingPolicy(reg({ ExtensionInstallBlocklist: ['*'] })), /ExtensionInstallBlocklist blocks extensions that are not allow-listed/);
+  assert.equal(blockingPolicy(reg({ ExtensionInstallBlocklist: ['*'], ExtensionInstallAllowlist: [EXTENSION_ID] })), null);
+});
+
+test('doctor says when the launcher points at a Node that is gone (a Node version switch)', async () => {
+  const box = makeSandbox();
+  const beforeHome = process.env.BROWSERZAP_HOME;
+  process.env.BROWSERZAP_HOME = box.config;
+  try {
+    registerNativeHost({ dir: box.config, platform: 'linux', home: box.home, nodePath: path.join(box.root, 'old-node', 'node'), register: false });
+    const port = await freePort();
+    const { code, text } = await doctorOutput({ extensionManifest: SOURCE_MANIFEST, dir: box.config, platform: 'linux', home: box.home, port, register: false });
+    assert.equal(code, 1);
+    assert.match(text, /FAIL\s+Launcher finds Node and the helper\s+missing: .*old-node/);
+    assert.match(text, /Run: browserzap setup/);
+  } finally {
+    if (beforeHome === undefined) delete process.env.BROWSERZAP_HOME;
+    else process.env.BROWSERZAP_HOME = beforeHome;
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
+});
+
+test('doctor says when a bridge with another pairing secret holds the port, and how to replace it', async () => {
+  const box = makeSandbox();
+  writeFile(path.join(box.config, 'bridge-secret'), `${'a'.repeat(64)}\n`);
+  const stray = createBridgeServer({ port: 0, secret: 'b'.repeat(64), log: () => {} });
+  await stray.ready;
+  const port = stray.wss.address().port;
+  const beforeHome = process.env.BROWSERZAP_HOME;
+  process.env.BROWSERZAP_HOME = box.config;
+  try {
+    registerNativeHost({ dir: box.config, platform: 'linux', home: box.home, register: false });
+    const { code, text } = await doctorOutput({ extensionManifest: SOURCE_MANIFEST, dir: box.config, platform: 'linux', home: box.home, port, register: false });
+    assert.equal(code, 1);
+    assert.match(text, /a bridge with a different pairing secret holds 127\.0\.0\.1:\d+/);
+    assert.match(text, /browserzap restart-bridge/);
+  } finally {
+    if (beforeHome === undefined) delete process.env.BROWSERZAP_HOME;
+    else process.env.BROWSERZAP_HOME = beforeHome;
+    await stray.close();
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
 });

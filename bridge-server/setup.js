@@ -113,6 +113,46 @@ function defaultRegistryRunner(argv) {
   };
 }
 
+/**
+ * The Node binary and host script a launcher runs: the first two quoted paths
+ * in it (`"node" "native-host.js" %*` on Windows, `exec "node" "…" "$@"` elsewhere).
+ */
+function launcherTargets(text) {
+  const quoted = [...String(text).matchAll(/"([^"]+)"/g)].map((m) => m[1]).filter((p) => p !== '$@');
+  return { node: quoted[0] ?? null, script: quoted[1] ?? null };
+}
+
+const POLICY_ROOTS = ['HKLM\\SOFTWARE\\Policies\\Google\\Chrome', 'HKCU\\SOFTWARE\\Policies\\Google\\Chrome'];
+
+/** Values of one Chrome list policy (`reg query <root>\\<name>` prints `    1    REG_SZ    value`), across HKLM and HKCU. */
+function policyList(name, run) {
+  const values = [];
+  for (const root of POLICY_ROOTS) {
+    const result = run(['query', `${root}\\${name}`]);
+    if (result.status !== 0) continue;
+    for (const match of String(result.stdout ?? '').matchAll(/^\s+\S+\s+REG_SZ\s+(.+?)\s*$/gm)) values.push(match[1]);
+  }
+  return values;
+}
+
+/**
+ * Chrome enterprise policy that stops BrowserZap, in words, or null. Checks
+ * the native-messaging block/allow lists and the extension install lists.
+ */
+function blockingPolicy(run, { hostName = HOST_NAME, extensionId = EXTENSION_ID } = {}) {
+  const nmBlock = policyList('NativeMessagingBlocklist', run);
+  const nmAllow = policyList('NativeMessagingAllowlist', run);
+  if (nmBlock.includes(hostName) || (nmBlock.includes('*') && !nmAllow.includes(hostName))) {
+    return `Chrome policy NativeMessagingBlocklist blocks ${nmBlock.includes(hostName) ? hostName : 'all native helpers'}`;
+  }
+  const extBlock = policyList('ExtensionInstallBlocklist', run);
+  const extAllow = policyList('ExtensionInstallAllowlist', run);
+  if (extBlock.includes(extensionId) || (extBlock.includes('*') && !extAllow.includes(extensionId))) {
+    return `Chrome policy ExtensionInstallBlocklist blocks ${extBlock.includes(extensionId) ? 'the BrowserZap extension' : 'extensions that are not allow-listed'}`;
+  }
+  return null;
+}
+
 /** Read the default (unnamed) value of the host's HKCU key, or null. */
 function readRegisteredManifest({ run = defaultRegistryRunner } = {}) {
   const result = run(['query', REGISTRY_KEY, '/ve']);
@@ -320,6 +360,7 @@ async function doctor({
   register = true,
   port = DEFAULT_PORT,
   extensionManifest = extensionManifestPath(),
+  out = write,
 } = {}) {
   const results = [];
   const record = (name, ok, detail, nextAction) => results.push({ name, ok, detail, nextAction });
@@ -349,14 +390,37 @@ async function doctor({
   );
 
   const launcher = manifest?.path;
+  const launcherOk = typeof launcher === 'string' && fs.existsSync(launcher);
   record(
     'Host launcher exists',
-    typeof launcher === 'string' && fs.existsSync(launcher),
+    launcherOk,
     launcher ?? 'the manifest has no path',
     'Run: browserzap setup',
   );
+  if (launcherOk) {
+    // The launcher names Node and the host script by full path. A Node version
+    // switch (fnm, Volta, nvm) or a reinstall elsewhere leaves it pointing at
+    // nothing, and the side panel stays grey.
+    let text = '';
+    try { text = fs.readFileSync(launcher, 'utf8'); } catch { /* unreadable: reported below */ }
+    const targets = launcherTargets(text);
+    const missing = [targets.node, targets.script].filter((p) => !p || !fs.existsSync(p));
+    record(
+      'Launcher finds Node and the helper',
+      missing.length === 0,
+      missing.length === 0 ? targets.node : `missing: ${missing.map((p) => p ?? '(no path)').join(', ')}`,
+      'Node or BrowserZap moved (a Node version switch with fnm, Volta or nvm, or a reinstall). Run: browserzap setup',
+    );
+  }
 
   if (platform === 'win32' && register) {
+    const policy = blockingPolicy(run);
+    record(
+      'Not blocked by Chrome policy',
+      policy === null,
+      policy ?? 'no blocking policy found',
+      'This computer is managed. Ask IT to allow the native helper com.browserzap.bridge and the BrowserZap extension.',
+    );
     const registered = readRegisteredManifest({ run });
     record(
       'Registered with Chrome (HKCU)',
@@ -394,25 +458,35 @@ async function doctor({
     probe = await helloProbe({ port, token: secret, session: 'doctor', name: 'doctor', timeoutMs: 3000 });
     if (probe.ok) probe.ws.close();
   }
+  // 4003: something on the port speaks our protocol but holds a different
+  // secret: a bridge from another install, another BROWSERZAP_HOME, or a
+  // leftover test. The extension cannot pair until it is replaced.
+  const foreign = listening && !probe.ok && probe.code === 4003;
   record(
     'Bridge reachable',
     listening && probe.ok,
     listening
-      ? (probe.ok ? `authenticated handshake accepted on 127.0.0.1:${port}` : `listening, but ${probe.reason ?? 'the handshake failed'}`)
+      ? (probe.ok
+        ? `authenticated handshake accepted on 127.0.0.1:${port}`
+        : foreign
+          ? `a bridge with a different pairing secret holds 127.0.0.1:${port}`
+          : `listening, but ${probe.reason ?? 'the handshake failed'}`)
       : `nothing listening on 127.0.0.1:${port} (the native host starts it on demand)`,
-    'Open the BrowserZap side panel; the background service starts the bridge through the native host.',
+    foreign
+      ? 'Replace it: browserzap restart-bridge (stops the BrowserZap bridge on that port; the side panel starts the right one).'
+      : 'Open the BrowserZap side panel; the background service starts the bridge through the native host.',
   );
 
   let width = 0;
   for (const r of results) width = Math.max(width, r.name.length);
-  write('BrowserZap doctor');
+  out('BrowserZap doctor');
   for (const r of results) {
-    write(`  ${r.ok ? 'PASS' : 'FAIL'}  ${r.name.padEnd(width)}  ${r.detail}`);
-    if (!r.ok && r.nextAction) write(`        ${' '.repeat(width)}  → ${r.nextAction}`);
+    out(`  ${r.ok ? 'PASS' : 'FAIL'}  ${r.name.padEnd(width)}  ${r.detail}`);
+    if (!r.ok && r.nextAction) out(`        ${' '.repeat(width)}  → ${r.nextAction}`);
   }
   const failed = results.filter((r) => !r.ok);
-  write('');
-  write(failed.length === 0 ? 'All checks passed.' : `${failed.length} check(s) failed.`);
+  out('');
+  out(failed.length === 0 ? 'All checks passed.' : `${failed.length} check(s) failed.`);
   return failed.length === 0 ? 0 : 1;
 }
 
@@ -501,6 +575,8 @@ function confirm(question) {
 }
 
 module.exports = {
+  launcherTargets,
+  blockingPolicy,
   fromNpxCache,
   REGISTRY_KEY,
   HOST_NAME,

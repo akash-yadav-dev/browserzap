@@ -18,6 +18,10 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const repo = path.resolve(import.meta.dirname, '..');
+// handleRequest runs in this process and logs: keep that out of the real config folder.
+const logHome = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-native-host-log-'));
+process.env.BROWSERZAP_HOME = logHome;
+test.after(() => fs.rmSync(logHome, { recursive: true, force: true }));
 const {
   MAX_MESSAGE_BYTES,
   FramingError,
