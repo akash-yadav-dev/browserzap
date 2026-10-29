@@ -41,5 +41,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      # package.json says os: [win32], so users elsewhere are told it is Windows-only;
+      # CI installs anyway to test the code paths.
+      - run: npm ci --force
       - run: npm run verify
