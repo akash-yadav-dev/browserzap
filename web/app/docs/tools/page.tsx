@@ -81,7 +81,7 @@ export default function Tools() {
       <p className="eyebrow">Docs</p>
       <h1>Tools</h1>
       <p className="text-muted">
-        Version 0.5.0 gives your agent 28 task-level tools; the next release adds 6 (marked). There is no
+        BrowserZap gives your agent 34 task-level tools; the 6 new in 0.5.5 are marked. There is no
         &quot;run this JavaScript&quot; tool and there never will be.
       </p>
 

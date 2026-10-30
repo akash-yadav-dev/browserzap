@@ -66,7 +66,7 @@ export default function SecurityPage() {
             <tr>
               <td>A page talks the agent into uploading your files</td>
               <td>
-                From the next release, <code>file_upload</code> attaches a file only after you approve
+                <code>file_upload</code> attaches a file only after you approve
                 that exact file in the side panel, and refuses key, credential and browser-profile
                 files even then.
               </td>

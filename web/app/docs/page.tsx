@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 export default function GettingStarted() {
   return (
     <DocsPage current="/docs">
-      <p className="eyebrow">Docs · version 0.5</p>
+      <p className="eyebrow">Docs · version 0.5.5</p>
       <h1>Getting started</h1>
       <p className="text-muted">
         About five minutes. BrowserZap lets the AI agent on your computer (Claude Code, the Codex CLI,
