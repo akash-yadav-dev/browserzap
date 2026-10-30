@@ -1,4 +1,4 @@
-import { COMPETITORS, COMPARE_PATH, DOCS, SITE, vsPath } from '@/lib/site';
+import { availability, COMPETITORS, COMPARE_PATH, DOCS, SITE, vsPath } from '@/lib/site';
 
 export const dynamic = 'force-static';
 
@@ -12,14 +12,15 @@ export function GET() {
     '',
     `> ${SITE.longDescription}`,
     '',
-    `${SITE.name} runs locally: a Chrome extension, a loopback bridge and an MCP server. There is no ${SITE.name} server and no telemetry. Version ${SITE.version}, free on npm for Windows.`,
+    `${SITE.name} runs locally: a Chrome extension, a loopback bridge and an MCP server. There is no ${SITE.name} server and no telemetry. ${availability}.`,
     '',
     '## Start here',
     '',
     `- [Home](${SITE.url}/): what ${SITE.name} does, a product demo, plans and the FAQ.`,
+    `- [Use cases](${SITE.url}/use-cases): the concrete browser workflows people use it for.`,
     `- [Getting started](${SITE.url}/docs): requirements, install, load the extension, connect an agent, first prompts.`,
     `- [Pricing (agent-readable)](${SITE.url}/pricing.md): the free core, the planned Pro plan, limits and what is never paid.`,
-    `- [Comparisons](${SITE.url}${COMPARE_PATH}): ${SITE.name} against five other MCP browser tools, with sources.`,
+    `- [Comparisons](${SITE.url}${COMPARE_PATH}): ${SITE.name} against seven other browser automation tools, with sources.`,
     `- [llms-full.txt](${SITE.url}/llms-full.txt): this map plus the details, FAQ answers and comparison notes.`,
     '',
     '## Docs',
@@ -42,7 +43,7 @@ export function GET() {
     '',
     '## Facts',
     '',
-    `- Version ${SITE.version} on npm (${SITE.npmUrl}); released ${SITE.released}. Chrome Web Store listing in review.`,
+    `- ${availability}. Chrome Web Store listing in review.`,
     `- Platforms: ${SITE.platforms}. ${SITE.node}.`,
     `- ${SITE.tools} task-level MCP tools, for example page_inspect, element_click, field_fill, wait_for_state and workflow_run. There is no tool that runs arbitrary JavaScript.`,
     '- Never types passwords, card numbers or one-time codes; CAPTCHAs and sign-ins are handed to the person.',

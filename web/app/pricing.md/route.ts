@@ -1,4 +1,4 @@
-import { SITE } from '@/lib/site';
+import { availability, SITE } from '@/lib/site';
 
 export const dynamic = 'force-static';
 
@@ -6,7 +6,7 @@ export const dynamic = 'force-static';
 export function GET() {
   const body = `# Pricing — ${SITE.name}
 
-Updated ${SITE.lastUpdated}. Currency: USD. ${SITE.name} is proprietary software; the core is free to use.
+Updated ${SITE.lastUpdated}. Currency: USD. ${SITE.name} is proprietary software; the core is free to use. ${availability}.
 
 ## Free
 
@@ -22,6 +22,7 @@ Updated ${SITE.lastUpdated}. Currency: USD. ${SITE.name} is proprietary software
   - Comment mode, page console and network
   - Several Chrome profiles
   - Up to 10 saved workflows, replayed from the side panel, the agent or the terminal
+  - In-place waits and retries that understand the page (0.6)
   - File upload with per-file approval; download awareness
 - Limits: no batch runs, no background runs, no saved run history or reports
 
@@ -34,6 +35,7 @@ Updated ${SITE.lastUpdated}. Currency: USD. ${SITE.name} is proprietary software
   - Background runs with a one-line status and cancel
   - Run history and local reports
   - Re-run failed with resume at the failed step
+  - Workflow export and allowed/blocked sites (planned)
 - Excludes nothing that matters for safety: approvals, hand-off and Stop are never paid features.
 
 ## Notes for agents

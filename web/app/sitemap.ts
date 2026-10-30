@@ -10,6 +10,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const lastModified = new Date(SITE.lastUpdated);
   const pages: Page[] = [
     { path: '/', priority: 1, changeFrequency: 'weekly' },
+    { path: '/use-cases', priority: 0.8, changeFrequency: 'monthly' },
     { path: COMPARE_PATH, priority: 0.8, changeFrequency: 'monthly' },
     ...COMPETITORS.map((competitor) => ({
       path: vsPath(competitor.slug),

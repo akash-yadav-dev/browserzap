@@ -5,7 +5,7 @@ import { SiteHeader } from '@/components/site-header';
 import { SiteFooter } from '@/components/site-footer';
 import { JsonLd } from '@/components/json-ld';
 import { organizationSchema, websiteSchema } from '@/lib/schema';
-import { SITE } from '@/lib/site';
+import { availability, SITE } from '@/lib/site';
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE.url),
@@ -66,8 +66,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </a>
         <div className="border-b border-line bg-soft px-4 py-2 text-center text-[13px]">
           <p className="text-muted">
-            <span className="font-medium text-fg">BrowserZap {SITE.version} is out</span> on npm for Windows ·{' '}
-            Chrome Web Store listing in review · <a href="/docs">Get started</a>
+            <span className="font-medium text-fg">{availability}</span> for Windows · Chrome Web Store listing in review ·{' '}
+            <a href="/compare">Compare tools</a> · <a href="/docs">Get started</a>
           </p>
         </div>
         <SiteHeader />

@@ -51,16 +51,36 @@ export default function Workflows() {
         then the run can continue.
       </p>
 
-      <h2>Built for slow and fickle sites</h2>
+      <h2>Waits, retries and resume (0.6)</h2>
+      <p>
+        When a step fails or changes nothing, BrowserZap works out what is blocking it and retries the same step in
+        place — never a blind repeat, and not from step 1 unless that is where the page changed.
+      </p>
       <ul>
-        <li>Each step waits for its target and lets the page settle first.</li>
-        <li>A step can carry a pause you choose (<code>waitBeforeMs</code>), for a site you know is slow.</li>
-        <li>The site&apos;s own error page is recognised (<code>SITE_ERROR</code>), never mistaken for success.</li>
         <li>
-          A step that can clear up is retried from the step that opened it (for example reopening a dialog that
-          closed), never by repeating a submit, payment or deletion.
+          It waits for the step&apos;s recorded expectation, the target becoming usable, a specific request
+          (<code>requestDone</code>), a spinner going away (<code>indicatorGone</code>) or the network going quiet
+          (<code>networkQuiet</code>).
         </li>
-        <li>Optional steps (dismiss a banner) can be marked <code>onFail: &quot;skip&quot;</code>.</li>
+        <li>
+          A reversible click with no effect and no request started is retried at most twice. A click that started a
+          request, or one that submits, sends, deletes or pays, is never repeated.
+        </li>
+        <li>
+          After three runs, a step&apos;s budget comes from what it usually needs; <code>patience</code>{' '}
+          (<code>fast</code>, <code>normal</code>, <code>patient</code>) or <code>maxWaitMs</code> can override it.
+        </li>
+        <li>
+          The site&apos;s own error page is recognised (<code>SITE_ERROR</code>), and when the context is gone the
+          older step-group retry goes back to the last page anchor.
+        </li>
+        <li>
+          <strong>Re-run failed</strong> resumes at the failed step when the page has not moved since the last
+          verified step, otherwise at the nearest earlier page load.
+        </li>
+        <li>
+          A step can still carry a pause you choose (<code>waitBeforeMs</code>), and optional steps can be skipped.
+        </li>
       </ul>
 
       <h2>Many rows, unattended (Pro)</h2>

@@ -5,6 +5,7 @@ import { Mark } from '@/components/mark';
 
 const LINKS = [
   { href: '/#demo', label: 'Product' },
+  { href: '/use-cases', label: 'Use cases' },
   { href: '/compare', label: 'Compare' },
   { href: '/docs', label: 'Docs' },
   { href: '/benchmarks', label: 'Benchmarks' },

@@ -11,19 +11,22 @@ import { articleSchema, breadcrumbSchema } from '@/lib/schema';
 
 export { DOCS };
 
+/** The release these docs features shipped in. Kept separate from the site version. */
+const FEATURE_RELEASE = '0.5.5';
+
 export function NextBadge({ short = false }: { short?: boolean }) {
   return (
     <span className="ml-1.5 inline-block whitespace-nowrap rounded-full bg-brand-soft px-2 py-px align-middle font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-brand">
-      {short ? 'new' : `new in ${SITE.version}`}
+      {short ? FEATURE_RELEASE : `since ${FEATURE_RELEASE}`}
     </span>
   );
 }
 
-/** A note at the top of a page whose feature is new in the current release. */
+/** A note at the top of a page whose feature became available in its release. */
 export function NextReleaseNote() {
   return (
     <p className="rounded-xl bg-brand-soft px-4 py-3 text-[14px] text-fg">
-      <strong>New in {SITE.version}.</strong> Update with <code>npm install -g browserzap@latest</code> and{' '}
+      <strong>Available since {FEATURE_RELEASE}.</strong> Update with <code>npm install -g browserzap@latest</code> and{' '}
       <code>browserzap setup</code>, then reload the extension.
     </p>
   );

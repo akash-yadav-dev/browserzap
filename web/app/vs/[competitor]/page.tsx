@@ -25,7 +25,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { competitor } = await params;
   const entry = COMPETITORS.find((item) => item.slug === competitor);
   if (!entry) return {};
-  const title = `BrowserZap vs ${entry.name}: which MCP browser tool fits?`;
+  const title = `BrowserZap vs ${entry.name}: 2026 comparison`;
   const path = vsPath(entry.slug);
   return {
     title: { absolute: title },

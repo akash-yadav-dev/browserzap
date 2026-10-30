@@ -101,7 +101,7 @@ export function articleSchema({
   headline,
   description,
   path,
-  datePublished = SITE.released,
+  datePublished = SITE.releasedAt,
   dateModified = SITE.lastUpdated,
   about,
 }: {

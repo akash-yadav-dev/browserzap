@@ -1,8 +1,9 @@
 import { Mark } from '@/components/mark';
+import { COMPETITORS, COMPARE_PATH, SITE, vsPath } from '@/lib/site';
 
 const PRODUCT = [
   { href: '/#demo', label: 'How it works' },
-  { href: '/compare', label: 'Compare' },
+  { href: '/use-cases', label: 'Use cases' },
   { href: '/docs', label: 'Docs' },
   { href: '/benchmarks', label: 'Benchmarks' },
   { href: '/#pricing', label: 'Pricing' },
@@ -14,10 +15,19 @@ const TRUST = [
   { href: '/terms', label: 'Terms' },
 ];
 
+const AGENT_FILES = [
+  { href: '/llms.txt', label: 'llms.txt' },
+  { href: '/llms-full.txt', label: 'llms-full.txt' },
+  { href: '/pricing.md', label: 'pricing.md' },
+  { href: '/sitemap.xml', label: 'sitemap.xml' },
+  { href: '/robots.txt', label: 'robots.txt' },
+  { href: '/.well-known/security.txt', label: 'security.txt' },
+];
+
 export function SiteFooter() {
   return (
     <footer className="border-t border-line">
-      <div className="wrap grid gap-10 py-14 text-[14px] sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_1fr]">
+      <div className="wrap grid gap-10 py-14 text-[14px] sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1.4fr_1fr_1fr]">
         <div>
           <p className="flex items-center gap-2.5 text-[17px] font-semibold">
             <Mark className="size-7 shrink-0" />
@@ -28,13 +38,16 @@ export function SiteFooter() {
           </p>
           <p className="mt-4">
             <a
-              href="https://x.com/akashyadav_dev"
+              href={SITE.social.x}
               rel="me noopener noreferrer"
-              aria-label="Follow BrowserZap's maker on X (@akashyadav_dev)"
+              aria-label={`Follow BrowserZap's maker on X (${SITE.social.handle})`}
               className="text-muted"
             >
-              X @akashyadav_dev
+              X {SITE.social.handle}
             </a>
+          </p>
+          <p className="mt-2">
+            <a className="text-muted" href={`mailto:${SITE.contact}`}>{SITE.contact}</a>
           </p>
         </div>
 
@@ -51,7 +64,25 @@ export function SiteFooter() {
           </ul>
         </nav>
 
-        <nav aria-label="Legal">
+        <nav aria-label="Compare">
+          <p className="eyebrow mb-3">Compare</p>
+          <ul className="space-y-2">
+            <li>
+              <a className="font-medium text-fg no-underline hover:text-brand" href={COMPARE_PATH}>
+                All comparisons
+              </a>
+            </li>
+            {COMPETITORS.map((competitor) => (
+              <li key={competitor.slug}>
+                <a className="text-muted no-underline hover:text-fg" href={vsPath(competitor.slug)}>
+                  vs {competitor.name}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+
+        <nav aria-label="Trust">
           <p className="eyebrow mb-3">Trust</p>
           <ul className="space-y-2">
             {TRUST.map((link) => (
@@ -65,23 +96,26 @@ export function SiteFooter() {
         </nav>
 
         <div>
-          <p className="eyebrow mb-3">Contact</p>
+          <p className="eyebrow mb-3">For agents</p>
           <ul className="space-y-2">
-            <li>
-              <a className="text-muted no-underline hover:text-fg" href="mailto:hello@browserzap.com">
-                hello@browserzap.com
-              </a>
-            </li>
-            <li>
-              <a className="text-muted no-underline hover:text-fg" href="mailto:security@browserzap.com">
-                security@browserzap.com
-              </a>
-            </li>
+            {AGENT_FILES.map((file) => (
+              <li key={file.href}>
+                <a className="font-mono text-[13px] text-muted no-underline hover:text-fg" href={file.href}>
+                  {file.label}
+                </a>
+              </li>
+            ))}
           </ul>
+          <p className="mt-3 text-[12px] text-muted">Machine-readable pages for assistants and crawlers.</p>
         </div>
       </div>
 
-      <div className="wrap border-t border-line py-6 text-[13px] text-muted">© 2026 BrowserZap. All rights reserved.</div>
+      <div className="wrap flex flex-col gap-2 border-t border-line py-6 text-[13px] text-muted sm:flex-row sm:items-center sm:justify-between">
+        <p>© 2026 BrowserZap. All rights reserved.</p>
+        <p>
+          <a className="text-muted" href={`mailto:${SITE.securityContact}`}>{SITE.securityContact}</a>
+        </p>
+      </div>
     </footer>
   );
 }

@@ -1,4 +1,4 @@
-import { COMPETITORS, COMPARE_PATH, DOCS, FAQS, SITE, vsPath } from '@/lib/site';
+import { availability, COMPETITORS, COMPARE_PATH, DOCS, FAQS, SITE, USE_CASES, WHATS_NEW, vsPath } from '@/lib/site';
 
 export const dynamic = 'force-static';
 
@@ -26,6 +26,14 @@ export function GET() {
     '',
     ...DOCS.map((doc) => `- [${doc.label}](${SITE.url}${doc.href}): ${doc.description}`),
     '',
+    '## Use cases',
+    '',
+    ...USE_CASES.map((useCase) => `- ${useCase.title}: ${useCase.body} Example: "${useCase.example}" (${useCase.audience})`),
+    '',
+    '## What is new in 0.6',
+    '',
+    ...WHATS_NEW.map((item) => `- ${item.title}: ${item.body}`),
+    '',
     '## Comparisons',
     '',
     `- [All comparisons](${SITE.url}${COMPARE_PATH}): one table across Playwright MCP, Chrome DevTools MCP, Browser MCP, Browser Use and Puppeteer MCP.`,
@@ -39,7 +47,7 @@ export function GET() {
     ...FAQS.flatMap((item) => [`### ${item.q}`, '', item.a, '']),
     '## Facts',
     '',
-    `- Version ${SITE.version}, released ${SITE.released}; npm: ${SITE.npmUrl}.`,
+    `- ${availability}; npm: ${SITE.npmUrl}.`,
     `- Platforms: ${SITE.platforms}. ${SITE.node}.`,
     `- ${SITE.tools} task-level MCP tools. No arbitrary JavaScript execution tool (no eval, no execute_js).`,
     '- Target matching is semantic (role + accessible name, label, href, exact text, container scope). More than one match is refused with candidates; nothing is clicked.',

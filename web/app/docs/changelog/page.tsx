@@ -13,6 +13,15 @@ export default function Changelog() {
       <p className="eyebrow">Docs</p>
       <h1>Changelog</h1>
 
+      <h2>0.6.0 · 30 October 2026</h2>
+      <ul>
+        <li><strong>Resolver engine</strong>: a replay works out what a step is blocked on — a slow request, a spinner, a disabled control, a late target — waits for that condition, then retries the same step in place.</li>
+        <li><strong>Safe in-place retries</strong>: a reversible click with no effect and no request started is retried at most twice; a consequential click, or one that started a request, is never repeated.</li>
+        <li><strong>Learned per step</strong>: budgets come from the step&apos;s own p95, a frequent blocker is waited for before acting, and <code>patience</code> / <code>maxWaitMs</code> tune a step.</li>
+        <li><strong>Step expectations and resume</strong>: the recorder stores what a step produced; <strong>Re-run failed</strong> resumes at the failed step or the nearest earlier page load.</li>
+        <li>New wait conditions: <code>actionable</code>, <code>indicatorGone</code>, <code>networkQuiet</code> and <code>requestDone</code>.</li>
+      </ul>
+
       <h2>0.5.5 · 30 October 2026</h2>
       <ul>
         <li><strong><a href="/docs/comment-mode">Comment mode</a></strong>: click elements, write what should change, send every note to your agent with components, source files and screenshots.</li>

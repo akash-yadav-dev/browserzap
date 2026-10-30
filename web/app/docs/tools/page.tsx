@@ -82,7 +82,7 @@ export default function Tools() {
       <p className="eyebrow">Docs</p>
       <h1>Tools</h1>
       <p className="text-muted">
-        BrowserZap gives your agent {SITE.tools} task-level tools; the 6 new in {SITE.version} are marked. There is no
+        BrowserZap gives your agent {SITE.tools} task-level tools; the six added in 0.5.5 are marked. There is no
         &quot;run this JavaScript&quot; tool and there never will be.
       </p>
 
