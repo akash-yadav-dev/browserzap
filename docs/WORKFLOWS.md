@@ -335,8 +335,11 @@ npm run runs -- --json             :: one JSON report per line, for an agent
 Each set in the report also lists its skipped optional steps (`skipped: [{ step, code }]`) and, for a failed step,
 the `screenshot` path and `siteErrorStatus` (§4.9).
 
-**Limits.** Every set starts at the workflow's first step, so begin workflows with a `browser_navigate`; a set that
-failed half-way does not leave the next one on the wrong page. A step that needs an approval cannot finish
+**Limits.** A fresh set starts at the workflow's first step, so begin workflows with a `browser_navigate`; a set that
+failed half-way does not leave the next one on the wrong page. **Re-run failed resumes** (0.6.0): a set that did not
+complete starts at the step that failed when no navigation happened after its last verified step, otherwise at the
+nearest earlier `browser_navigate` — never step 1 unless that is the anchor. The set record keeps that step as
+`checkpoint`, and the batch summary says "2 from the step that failed". A step that needs an approval cannot finish
 unattended; it is reported with its `approvalId` and the batch moves on. A batch may run for up to 60 minutes (each
 run 10 minutes of active time); progress is reported per set and step when the client asks for it.
 

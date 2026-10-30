@@ -45,8 +45,10 @@ instead of retrying the one that was blocked.
   it, a table-test row in `tests/resolvers.test.mjs`, and a declared safety class and budget.
 - The side panel shows a resolver's wait as its own row (it is a real tool call); the final step record is the one
   that matters.
-- Learned budgets, step expectations and resume-at-failed-step build on this registry and are tracked separately
-  (0.6.0 branches 4–6).
+- Learned budgets, step expectations and resume-at-failed-step build on this registry: a step profile learns a
+  budget and a blocker to pre-wait for (never a silent change to the saved workflow), the recorder stores what a step
+  produced, and **Re-run failed** resumes at the failed step when the page has not navigated since its last verified
+  step, otherwise at the nearest navigation anchor.
 
 ## Tests
 

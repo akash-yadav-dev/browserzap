@@ -13,7 +13,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { startStdioStack } from './helpers/stdio-stack.mjs';
+
+const require = createRequire(import.meta.url);
+const { resumeAtFor } = require('../bridge-server/background-runs.js');
 
 const root = path.join(import.meta.dirname, '..');
 const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-background-test-'));
@@ -153,26 +157,48 @@ test('20 sets in the background: the agent makes 3 calls and gets under 6 KB; a 
   assert.equal(note.params.message, '19 of 20 done, 1 need attention.');
 });
 
-test('rerunFailed repeats only the sets that did not complete, with the values kept in memory', async (t) => {
+test('rerunFailed repeats only the sets that did not complete, and resumes at the failed step', async (t) => {
   const s = await stack();
   t.after(() => s.stop());
   const first = (await s.call('workflow_run', { name: 'switch-account', paramSets: accounts(4, [1, 3]), background: true })).envelope;
   await until(async () => (await s.call('workflow_status', { runId: first.runId })).envelope.runState !== 'running');
 
-  const fills = () => s.received.filter((m) => m.action === 'fill').map((m) => m.params.value);
-  const before = fills().length;
+  const fills = () => s.received.filter((m) => m.action === 'fill');
+  const clicks = () => s.received.filter((m) => m.action === 'click');
+  const navigations = () => s.received.filter((m) => m.action === 'navigate');
+  const before = { fills: fills().length, clicks: clicks().length, navigations: navigations().length };
+
   const again = (await s.call('workflow_run', { name: 'switch-account', rerunFailed: first.runId })).envelope;
   assert.equal(again.ok, true, again.summary);
   assert.match(again.summary, /2 set\(s\) of run_[0-9a-f]{8} that did not complete/);
+  assert.match(again.summary, /2 from the step that failed/);
   const st = await until(async () => {
     const e = (await s.call('workflow_status', { runId: again.runId })).envelope;
     return e.runState !== 'running' ? e : null;
   });
-  assert.deepEqual(fills().slice(before), ['MISSING', 'MISSING'], 'only the failed sets ran, with their own values');
+  // Resume (0.6.0): the navigate and the fill were verified, so the re-run
+  // starts at the failed click, with each set's own value.
+  assert.equal(navigations().length, before.navigations, 'the resume did not go back to the navigation');
+  assert.equal(fills().length, before.fills, 'a verified fill is a checkpoint and is not repeated');
+  assert.deepEqual(clicks().slice(before.clicks).map((m) => m.params.target?.text), ['MISSING', 'MISSING'],
+    'only the failed step ran, with each set\'s own value');
   assert.deepEqual(st.result.attention.map((a) => a.label), ['#2', '#4'], 'a set keeps its name from the first run');
 
   assert.equal((await s.call('workflow_run', { name: 'other', rerunFailed: first.runId })).envelope.error.code, 'INVALID_ARGUMENT');
   assert.equal((await s.call('workflow_run', { name: 'switch-account', rerunFailed: 'run_nope0000' })).envelope.error.code, 'INVALID_ARGUMENT');
+});
+
+test('resume: the failed step when nothing navigated since the last verified step, else the navigation anchor', () => {
+  const wf = { steps: [
+    { tool: 'browser_navigate' }, { tool: 'field_fill' }, { tool: 'element_click' },
+    { tool: 'browser_navigate' }, { tool: 'element_click' },
+  ] };
+  assert.equal(resumeAtFor(wf, { stoppedAt: 2, checkpoint: 1 }), 2, 'no navigation after the checkpoint');
+  assert.equal(resumeAtFor(wf, { stoppedAt: 4, checkpoint: 1 }), 3, 'a navigation after the checkpoint: the anchor');
+  assert.equal(resumeAtFor(wf, { stoppedAt: 4, checkpoint: 3 }), 4, 'verified up to the navigation: the failed step');
+  assert.equal(resumeAtFor(wf, { stoppedAt: 1, checkpoint: -1 }), 0, 'nothing verified: the first navigation');
+  assert.equal(resumeAtFor(wf, { stoppedAt: 0 }), 0);
+  assert.equal(resumeAtFor(null, { stoppedAt: 2 }), 0);
 });
 
 test('while a background run drives the tab: reads are fine, acting and a second run are TAB_BUSY; cancel stops it', async (t) => {

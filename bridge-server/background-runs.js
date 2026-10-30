@@ -26,6 +26,24 @@ class RunError extends Error {
 }
 
 /**
+ * Where a set that did not complete may resume (0.6.0). It stays at the failed
+ * step when the page has not navigated since the last verified step; otherwise
+ * it starts at the nearest navigation anchor at or before the failure. Never
+ * step 1 unless that is the anchor.
+ */
+function resumeAtFor(wf, run) {
+  if (!wf || !run || !Number.isInteger(run.stoppedAt)) return 0;
+  const checkpoint = Number.isInteger(run.checkpoint) ? run.checkpoint : -1;
+  let lastNavigation = -1;
+  for (let i = 0; i <= run.stoppedAt && i < wf.steps.length; i++) {
+    if (wf.steps[i].tool === 'browser_navigate') lastNavigation = i;
+  }
+  if (checkpoint >= 0 && checkpoint >= lastNavigation) return run.stoppedAt;
+  if (lastNavigation >= 0) return lastNavigation;
+  return 0;
+}
+
+/**
  * @param {object} deps
  * @param {(job: object) => Promise<object>} deps.execute   runs the batch for a job; resolves with the bulk result
  * @param {(job: object) => void} [deps.onFinish]           called once with the finished job (notification, log)
@@ -43,7 +61,7 @@ function createRunRegistry({ execute, onFinish = () => {}, now = Date.now }) {
    * Start a batch. `paramSets` and `labels` are kept in memory only.
    * Throws RunError(TAB_BUSY) while another run is going.
    */
-  function start({ wf, paramSets, labels = [], onError = 'continue' }) {
+  function start({ wf, paramSets, labels = [], onError = 'continue', resume = [] }) {
     const running = active();
     if (running) {
       throw new RunError('TAB_BUSY', `"${running.workflow}" is still running in the background (${running.runId}).`,
@@ -57,6 +75,7 @@ function createRunRegistry({ execute, onFinish = () => {}, now = Date.now }) {
       total: paramSets.length,
       paramSets,
       labels,
+      resume,
       wf,
       onError,
       state: 'running',
@@ -130,15 +149,18 @@ function createRunRegistry({ execute, onFinish = () => {}, now = Date.now }) {
       throw new RunError('TAB_BUSY', `"${job.workflow}" (${runId}) is still running.`, 'Wait for it to finish, or cancel it.');
     }
     const runs = job.result?.evidence?.runs ?? [];
-    const finished = new Map(runs.map((r) => [r.index, r.ok]));
+    const finished = new Map(runs.map((r) => [r.index, r]));
     const indexes = [];
-    for (let i = 0; i < job.total; i++) if (finished.get(i) !== true) indexes.push(i);
+    for (let i = 0; i < job.total; i++) if (finished.get(i)?.ok !== true) indexes.push(i);
     return {
       job,
       indexes,
       paramSets: indexes.map((i) => job.paramSets[i]),
       // A set keeps its name from the first run ("#3" stays "#3").
       labels: indexes.map((i) => job.labels[i] ?? `#${i + 1}`),
+      // Where each set may resume (0.6.0): the failed step, or the nearest
+      // navigation anchor when the page has moved since the last verified step.
+      resume: indexes.map((i) => resumeAtFor(job.wf, finished.get(i))),
     };
   }
 
@@ -202,4 +224,4 @@ function compactBatch(result) {
   };
 }
 
-module.exports = { createRunRegistry, compactBatch, RunError };
+module.exports = { createRunRegistry, compactBatch, resumeAtFor, RunError };
