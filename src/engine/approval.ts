@@ -1,0 +1,309 @@
+/**
+ * Page engine: the on-page approval card — "Approve once" / "Deny".
+ *
+ * A consequential action (submit, pay, delete…) stops and asks. Until 0.6.1 the
+ * only place to answer was the side panel, which Chrome never opens by itself,
+ * so in a real Chrome window the person saw a pulsing ring and pressed the
+ * page's own button instead. The ask now appears where they are looking: a card
+ * beside the ringed element, in the same closed shadow root style as the
+ * hand-off prompt.
+ *
+ * The two buttons follow the Done rule exactly. They act only on a trusted
+ * click (`event.isTrusted`), they are never in the tab order (`tabIndex = -1`),
+ * and they only tell the service worker the id it already knows — the worker
+ * re-checks that the approval is still pending for this session and tab before
+ * it decides anything. An agent therefore cannot approve its own action, not
+ * even with its own trusted input: while a click is due to land on the card it
+ * turns pointer-transparent for a moment (`stepAside`), exactly like the Stop
+ * pill.
+ *
+ * Nothing here reads or stores page content beyond the summary the service
+ * worker chose to show.
+ */
+
+import { state } from './state';
+import { APPROVE_HOST_ATTR, type Host, accent, element, ensureHost, reducedMotion, setStyle } from './overlay';
+
+const CARD_MAX_WIDTH = 300;
+const CARD_GAP = 8;
+const SUMMARY_MAX = 200;
+/** A card never outlives the question (the approval itself expires in 5 min). */
+const CARD_MAX_MS = 5 * 60_000;
+/** How long the card stays out of the way of one agent click. */
+const YIELD_MS = 1200;
+
+interface Parts {
+  card: HTMLElement;
+  summary: HTMLElement;
+  risk: HTMLElement;
+  approve: HTMLButtonElement;
+  deny: HTMLButtonElement;
+}
+
+interface Pending {
+  approvalId: string;
+  summary: string;
+  risk: string;
+  ref?: string;
+}
+
+let host: Host | null = null;
+let parts: Parts | null = null;
+let pending: Pending | null = null;
+let follow: (() => void) | null = null;
+let hideTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clip(text: string, max: number): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
+}
+
+function swallow(event: Event): void {
+  event.preventDefault();
+  event.stopPropagation();
+}
+
+function riskWords(risk: string): string {
+  const clean = risk.replace(/_/g, ' ').trim();
+  return clean ? `Risk: ${clean}` : 'Needs your OK';
+}
+
+function decide(approvalId: string, approve: boolean): void {
+  try {
+    chrome.runtime.sendMessage({ source: 'engine-approval', type: 'decide', approvalId, approve }).catch(() => {});
+  } catch {
+    // Extension reloaded: the card goes with it; the side panel still answers.
+  }
+}
+
+function button(colours: { strong: string; ink: string }, text: string, primary: boolean): HTMLButtonElement {
+  const el = document.createElement('button');
+  el.type = 'button';
+  // Never in the tab order: a trusted Tab + Enter must not press it.
+  el.tabIndex = -1;
+  el.textContent = text;
+  setStyle(el, {
+    appearance: 'none',
+    margin: '0',
+    padding: '6px 14px',
+    border: primary ? '0' : '1px solid rgba(255, 255, 255, 0.35)',
+    'border-radius': '999px',
+    background: primary ? colours.strong : 'transparent',
+    color: primary ? colours.ink : '#ffffff',
+    font: '700 12px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
+    cursor: 'pointer',
+    'pointer-events': 'auto',
+  });
+  el.addEventListener('pointerdown', swallow);
+  el.addEventListener('mousedown', swallow);
+  el.addEventListener('click', (event) => {
+    swallow(event);
+    if (!event.isTrusted) return;
+    decide(pending?.approvalId ?? '', el === parts?.approve);
+  });
+  return el;
+}
+
+function createParts(root: ShadowRoot): Parts {
+  const colours = accent();
+
+  const card = element({
+    position: 'absolute',
+    left: '0',
+    top: '0',
+    width: `min(${CARD_MAX_WIDTH}px, calc(100vw - 24px))`,
+    'box-sizing': 'border-box',
+    display: 'flex',
+    'flex-direction': 'column',
+    'align-items': 'flex-start',
+    gap: '6px',
+    padding: '10px 13px 11px',
+    'border-radius': '11px',
+    background: 'rgba(17, 17, 17, 0.96)',
+    color: '#ffffff',
+    border: `1px solid ${colours.strong}`,
+    'box-shadow': '0 12px 32px rgba(0, 0, 0, 0.42)',
+    font: '500 12.5px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
+    'pointer-events': 'auto',
+  });
+
+  const heading = element({
+    font: '700 11.5px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
+    'letter-spacing': '0.06em',
+    'text-transform': 'uppercase',
+  }, 'Approve this action?');
+
+  const summary = element({ 'overflow-wrap': 'anywhere' });
+  const risk = element({
+    opacity: '0.7',
+    font: '500 11px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
+  });
+
+  const row = element({
+    display: 'flex',
+    gap: '8px',
+    'align-items': 'center',
+    'margin-top': '3px',
+  });
+
+  const approve = button(colours, 'Approve once', true);
+  const deny = button(colours, 'Deny', false);
+  row.append(approve, deny);
+  card.append(heading, summary, risk, row);
+
+  if (!reducedMotion()) {
+    card.animate(
+      [
+        { opacity: 0, transform: 'translate3d(0, 4px, 0)' },
+        { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+      ],
+      { duration: 140, easing: 'ease-out' },
+    );
+  }
+  root.append(card);
+  return { card, summary, risk, approve, deny };
+}
+
+/** The element the ring marks: the ref the service worker sent. */
+function targetFor(ref: string | undefined): Element | null {
+  if (!ref) return null;
+  const el = state.refs.get(ref)?.el.deref();
+  return el?.isConnected ? el : null;
+}
+
+function hideFollow(): void {
+  if (!follow) return;
+  removeEventListener('scroll', follow, true);
+  removeEventListener('resize', follow);
+  follow = null;
+}
+
+/** Beside the element: below it when there is room, above it otherwise. */
+function place(): void {
+  if (!parts) return;
+  const card = parts.card;
+  const target = targetFor(pending?.ref);
+  const width = card.offsetWidth || CARD_MAX_WIDTH;
+  const height = card.offsetHeight || 96;
+  const maxLeft = Math.max(8, innerWidth - width - 8);
+  if (!target) {
+    setStyle(card, {
+      left: `${Math.round((innerWidth - width) / 2)}px`,
+      top: `${Math.round(innerHeight - height - 28)}px`,
+    });
+    return;
+  }
+  const rect = target.getBoundingClientRect();
+  const left = Math.min(Math.max(8, Math.round(rect.left)), maxLeft);
+  const below = Math.round(rect.bottom + CARD_GAP);
+  const above = Math.round(rect.top - CARD_GAP - height);
+  const top = below + height <= innerHeight - 8 ? below : Math.max(8, above);
+  setStyle(card, { left: `${left}px`, top: `${top}px` });
+}
+
+function clearTimer(): void {
+  if (hideTimer !== null) {
+    clearTimeout(hideTimer);
+    hideTimer = null;
+  }
+}
+
+function hide(): void {
+  clearTimer();
+  hideFollow();
+  pending = null;
+  if (!host) return;
+  host.el.remove();
+  host = null;
+  parts = null;
+}
+
+function paint(): Record<string, unknown> {
+  const current = pending;
+  if (!current) return { ok: true, skipped: true };
+  const fresh = ensureHost(host, APPROVE_HOST_ATTR, { role: 'alertdialog', label: 'BrowserZap: approve this action' });
+  host = fresh;
+  if (!fresh) {
+    parts = null;
+    return { ok: true, skipped: true };
+  }
+  if (!parts) parts = createParts(fresh.root);
+  const p = parts;
+  p.summary.textContent = clip(current.summary, SUMMARY_MAX);
+  p.risk.textContent = riskWords(current.risk);
+  // Measured after the text is in, so the card knows its own size.
+  place();
+  hideFollow();
+  follow = () => {
+    const target = targetFor(current.ref);
+    if (current.ref && !target) {
+      hide();
+      return;
+    }
+    place();
+  };
+  addEventListener('scroll', follow, { capture: true, passive: true });
+  addEventListener('resize', follow, { passive: true });
+  clearTimer();
+  hideTimer = setTimeout(hide, CARD_MAX_MS);
+  p.card.style.removeProperty('pointer-events');
+  return { ok: true };
+}
+
+/**
+ * The agent's click is about to land here. Input dispatched over CDP is
+ * trusted, exactly like the person's own, so the only rule that keeps "an agent
+ * cannot approve its own action" true is the card stepping aside for a moment —
+ * the page underneath then gets the click, as if the card were not there.
+ */
+export function approveStepAside(point: { x: number; y: number }): void {
+  if (!host?.el.isConnected || !parts) return;
+  const card = parts.card;
+  const rect = card.getBoundingClientRect();
+  const near = 4;
+  const inside = point.x >= rect.left - near && point.x <= rect.right + near &&
+    point.y >= rect.top - near && point.y <= rect.bottom + near;
+  if (!inside) return;
+  card.style.setProperty('pointer-events', 'none');
+  setTimeout(() => {
+    if (parts?.card === card) card.style.setProperty('pointer-events', 'auto');
+  }, YIELD_MS);
+}
+
+/**
+ * `show` draws (or replaces) the card, `hide` takes it away, `suppress` and
+ * `restore` only hide it for a moment (a screenshot must not contain it).
+ */
+export function approval(args: Record<string, unknown>): unknown {
+  const phase = String(args.phase ?? 'show');
+  if (phase === 'hide') {
+    hide();
+    return { ok: true };
+  }
+  if (!host?.el.isConnected) {
+    host = null;
+    parts = null;
+  }
+  if (phase === 'suppress') {
+    if (host) host.el.style.setProperty('display', 'none');
+    return { ok: true };
+  }
+  if (phase === 'restore') {
+    if (host) host.el.style.removeProperty('display');
+    return { ok: true };
+  }
+  pending = {
+    approvalId: String(args.approvalId ?? ''),
+    summary: String(args.summary ?? 'This action needs your OK.'),
+    risk: String(args.risk ?? ''),
+    ref: args.ref === undefined ? undefined : String(args.ref),
+  };
+  if (document.visibilityState !== 'visible') return { ok: true, skipped: true };
+  return paint();
+}
+
+// A card that arrived while the tab was in the background is drawn as soon as
+// the person looks at it — the pending state decides, not this call.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && pending && !host?.el.isConnected) paint();
+});

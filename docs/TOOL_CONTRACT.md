@@ -107,8 +107,10 @@ While that hand-off is open every other action is refused with `USER_ACTION_REQU
 side panel, with `evidence: { urlChanged, navigated, fieldFilled? }` — `fieldFilled` is present (true/false) when the
 hand-off named a field that is still on the same document. The person is asked in four places: the page (a **Your turn**
 card with **Done**, a ring around the field, and focus in it), the side panel, a Chrome notification, and this envelope.
-Only a **trusted** click on Done counts, only from the session's own tab; the button is out of the tab order so no agent
-key press can reach it.
+The card says plainly what to do — type here, then press **Done**, do not submit the form — and if the page moves while
+it is open (a login redirect, or the person submitting the form themselves) the card on the new document says the page
+changed and offers **Done** again. Only a **trusted** click on Done counts, only from the session's own tab; the button
+is out of the tab order so no agent key press can reach it. The toolbar badge shows while a hand-off waits.
 
 `browser_status` evidence includes `plan: { plan, licenseStatus, features, limits, expiresAt, notice, proPackage, recording }`
 (no licence id). See docs/PRO.md. It also includes
@@ -131,7 +133,7 @@ did so in this session (docs/AUTO_LAUNCH.md).
 | `UNSUPPORTED_CONTROL` | failed | Custom combobox in `select_option`, non-text field in `field_fill` | Use clicks, or hand off |
 | `POLICY_BLOCKED` | failed | Origin outside allowlist, blocked scheme, user denied approval, approval used for a different element | Do not retry |
 | `USER_ACTION_REQUIRED` | needs_user | Sensitive field, CAPTCHA/MFA page, user has control | A sensitive field starts a hand-off: `pauseId` is returned and the person is asked in the page itself. Call `task_resume` (waits ≤ 20 s) until they press **Done**, then continue |
-| `USER_CONFIRMATION_REQUIRED` | needs_user | Consequential action; `approvalId` returned | Ask the user to approve in the side panel, repeat the call with `approvalId` |
+| `USER_CONFIRMATION_REQUIRED` | needs_user | Consequential action; `approvalId` returned | Ask the user to press **Approve once** on the page card beside the element (or in the side panel), then repeat the call with `approvalId` |
 | `POSTCONDITION_NOT_MET` | failed | `expect` not satisfied in time, or a `requestDone` wait saw its request answer 4xx/5xx or fail | **Do not repeat consequential actions**; check with `wait_for_state` / `page_inspect` |
 | `NAVIGATION_FAILED` | failed | DNS / connection / non-web final page | Check the URL |
 | `SITE_ERROR` | failed | The page is the site's **own** error page (an in-app 500, "something went wrong"), usually because the app was not ready when the action ran (§4d). `evidence.siteError: { status, text }`. Waitable in the sense that a replay can clear it by going back | Wait a moment, then `browser_navigate` back and retry; a saved workflow retries from the last page-opening step on its own (docs/WORKFLOWS.md §4.7) |
@@ -349,7 +351,7 @@ Results:
 
 | Rule | Where |
 |---|---|
-| Clicks and Enter-submits classified `external_side_effect`, `destructive` or `financial` need **one-time side-panel approval**, bound to that element's role + name and origin, valid 5 minutes, single use. A newer request supersedes older pending ones. | `requireApproval`, `makeApprover` |
+| Clicks and Enter-submits classified `external_side_effect`, `destructive` or `financial` need **one-time approval** — a card on the page beside the element (**Approve once** / **Deny**) or the side panel — bound to that element's role + name and origin, valid 5 minutes, single use. A newer request supersedes older pending ones. The toolbar badge shows while a decision waits. | `requireApproval`, `makeApprover`, `src/engine/approval.ts` |
 | Sensitive fields (password, one-time code, card, CVV, SSN, IBAN, passport…) are never typed into | `sensitivity()` |
 | A refused sensitive fill, and `task_pause`, **start a hand-off**: control mode `user`, the page prompt with **Done**, the field focused and ringed, a notification. Done and the side panel's button share one hand-back path | `beginHandoff`/`handBack`, `src/engine/handoff.ts` |
 | CAPTCHA / MFA pages block clicks, fills and keys until the user completes a `task_pause` on that document | `detectChallenge()`, `gateChallenge()` |

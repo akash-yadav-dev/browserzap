@@ -30,7 +30,7 @@ import { deepActiveElement, editableOf } from './interact';
 const PULSE_MS = 1100;
 const CARD_MAX_WIDTH = 440;
 /** Long messages are the agent's own words; the side panel shows them in full. */
-const MESSAGE_MAX = 320;
+const MESSAGE_MAX = 420;
 
 interface Parts {
   card: HTMLElement;
@@ -52,6 +52,17 @@ let pending: Pending | null = null;
 let follow: (() => void) | null = null;
 /** Which hand-off this prompt answers; a newer one replaces it. */
 let pauseId = '';
+/**
+ * The person has typed on this page while the prompt was up. Only a boolean is
+ * kept — never a key, never a value — and only a trusted event counts. The
+ * service worker reads it when the session ends: a tab someone was typing in
+ * is theirs and is kept instead of closed.
+ */
+let typed = false;
+
+function noteTyping(event: Event): void {
+  if (event.isTrusted) typed = true;
+}
 
 function clipMessage(text: string): string {
   const clean = text.replace(/\s+/g, ' ').trim();
@@ -238,6 +249,9 @@ function paint(): Record<string, unknown> {
   if (!parts) parts = createParts(fresh.root);
 
   parts.message.textContent = current.message;
+  // Only a trusted input event counts as "the person typed here" (K-7): the
+  // session-end rule keeps that tab instead of closing it.
+  document.addEventListener('input', noteTyping, true);
   if (!current.field) current.field = fieldFor(current.target);
   const field = current.field;
   // Focus first: focusing scrolls the field into view, and the ring then marks
@@ -249,7 +263,9 @@ function paint(): Record<string, unknown> {
 
 function clear(): void {
   hideRing();
+  document.removeEventListener('input', noteTyping, true);
   pending = null;
+  typed = false;
   if (!host) return;
   host.el.remove();
   host = null;
@@ -269,6 +285,9 @@ document.addEventListener('visibilitychange', () => {
  */
 export function handoff(args: Record<string, unknown>): unknown {
   const phase = String(args.phase ?? 'show');
+  if (phase === 'status') {
+    return { ok: true, paused: Boolean(pending), typed };
+  }
   if (phase === 'hide') {
     clear();
     return { ok: true };

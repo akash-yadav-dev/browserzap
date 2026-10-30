@@ -19,6 +19,7 @@
  */
 
 import { stepAside } from './indicator';
+import { approveStepAside } from './approval';
 import { deepActiveElement, editableOf } from './interact';
 import {
   type Box, type Host, type Point, CURSOR_HOST_ATTR, accent, element, ensureHost, reducedMotion, setStyle,
@@ -420,6 +421,7 @@ function click(point: Point, labelText: string): void {
   const p = ensureOverlay();
   if (!p) return;
   stepAside(point);
+  approveStepAside(point);
   cancelAnimations(p.ripple);
   cancelAnimations(p.outline);
   p.outline.style.opacity = '0';

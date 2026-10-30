@@ -38,7 +38,7 @@
 
 import { createServer } from 'node:http';
 import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -220,14 +220,50 @@ function resolveRequestPath(pathname) {
   return target;
 }
 
+/**
+ * A fixture page served with one plain instruction banner at the top
+ * (`?bz-note=<text>`). Sticky, in the flow, so it never covers a control; the
+ * text is escaped and capped. Used by the real-Chrome check (K-10).
+ */
+async function sendFileWithBanner(req, res, filePath, text, port) {
+  const note = String(text).replace(/\s+/g, ' ').trim().slice(0, 400);
+  const escaped = note.replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+  let html;
+  try {
+    html = await readFile(filePath, 'utf8');
+  } catch {
+    sendText(res, 404, `404 Not Found: ${req.url}`, port);
+    return;
+  }
+  const banner = `<div id="bz-check-note" role="status" style="position:sticky;top:0;z-index:5;margin:0;` +
+    `padding:12px 16px;background:#1b1b1b;color:#fff;border-bottom:3px solid #d9480f;` +
+    `font:600 14px/1.45 system-ui,-apple-system,'Segoe UI',sans-serif">` +
+    `<span style="display:block;text-transform:uppercase;letter-spacing:.06em;font-size:11px;opacity:.75">` +
+    `BrowserZap check</span>${escaped}</div>`;
+  const injected = /<body[^>]*>/i.test(html)
+    ? html.replace(/<body[^>]*>/i, (tag) => `${tag}${banner}`)
+    : `${banner}${html}`;
+  res.writeHead(200, {
+    ...baseHeaders(),
+    'Content-Type': MIME.get('.html'),
+    'Content-Length': Buffer.byteLength(injected),
+  });
+  res.end(req.method === 'HEAD' ? undefined : injected);
+  log(port, `${req.method} ${req.url} 200 banner`);
+}
+
 /** Requests held open by /__hang, closed when the server stops. */
 const hanging = new Set();
 
 function createFixtureServer(port) {
   return createServer(async (req, res) => {
     let pathname;
+    let requestUrl;
     try {
-      pathname = decodeURIComponent(new URL(req.url, `http://${HOST}:${port}`).pathname);
+      requestUrl = new URL(req.url, `http://${HOST}:${port}`);
+      pathname = decodeURIComponent(requestUrl.pathname);
     } catch {
       sendText(res, 400, '400 Bad Request: malformed URL', port);
       return;
@@ -319,6 +355,15 @@ function createFixtureServer(port) {
     const target = resolveRequestPath(pathname);
     if (target === null) {
       sendText(res, 403, `403 Forbidden: ${pathname} escapes the site root`, port);
+      return;
+    }
+
+    // `?bz-note=<text>` serves the same page with a plain banner at the top.
+    // The real-Chrome check uses it so every instruction is on the page the
+    // person is looking at, not only in the terminal.
+    const bannerText = requestUrl.searchParams.get('bz-note');
+    if (bannerText && pathname.endsWith('.html')) {
+      await sendFileWithBanner(req, res, target, bannerText, port);
       return;
     }
 

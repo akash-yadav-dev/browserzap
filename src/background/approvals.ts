@@ -108,7 +108,7 @@ export function createApprovals({ addLog, broadcastState }: {
         expiresAt: Date.now() + APPROVAL_TTL_MS,
         waiters: [],
       });
-      notify(`approval-${id}`, `${session.name} wants to act`, `${request.summary} — approve or deny in the BrowserZap side panel.`);
+      notify(`approval-${id}`, `${session.name} wants to act`, `${request.summary} — approve on the page card or in the BrowserZap side panel.`);
       addLog({ source: 'ai', session: session.id, action: 'Needs approval', details: request.summary, status: 'pending' });
       broadcastState();
       return { status: 'pending', approvalId: id };
@@ -127,5 +127,13 @@ export function createApprovals({ addLog, broadcastState }: {
     broadcastState();
   }
 
-  return { approvals, approvalsFor, makeApprover, decideApproval };
+  /** Every approval still waiting for a person, in any session — the toolbar badge (K-8). */
+  function pendingCount(): number {
+    const now = Date.now();
+    let count = 0;
+    for (const a of approvals.values()) if (a.status === 'pending' && a.expiresAt >= now) count += 1;
+    return count;
+  }
+
+  return { approvals, approvalsFor, makeApprover, decideApproval, pendingCount };
 }
