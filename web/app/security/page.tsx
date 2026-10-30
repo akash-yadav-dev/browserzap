@@ -5,7 +5,7 @@ export const metadata: Metadata = {
   // '%s · BrowserZap' template would otherwise append a second suffix.
   title: { absolute: 'Security — BrowserZap' },
   description:
-    'How BrowserZap keeps an AI agent in your browser on a short leash: loopback-only bridge, pairing token, approvals, no code execution, untrusted page content, and how to report a vulnerability.',
+    'How BrowserZap keeps an AI agent on a short leash: loopback-only bridge, pairing token, approvals, no code execution and untrusted page content.',
   alternates: { canonical: 'https://browserzap.com/security' },
 };
 

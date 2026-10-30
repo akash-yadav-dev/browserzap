@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { DocsPage, NextBadge } from '@/components/docs-nav';
+import { SITE } from '@/lib/site';
 
 export const metadata: Metadata = {
   title: 'Edge, WSL, macOS and Linux',
@@ -20,8 +21,8 @@ export default function Platforms() {
         </thead>
         <tbody>
           <tr><td>Windows 10 / 11 + Google Chrome</td><td>Supported</td></tr>
-          <tr><td>Microsoft Edge on Windows</td><td>Supported (0.5.5) <NextBadge /></td></tr>
-          <tr><td>Agent inside WSL, Chrome on Windows</td><td>Supported (0.5.5) <NextBadge /></td></tr>
+          <tr><td>Microsoft Edge on Windows</td><td>Supported ({SITE.version}) <NextBadge /></td></tr>
+          <tr><td>Agent inside WSL, Chrome on Windows</td><td>Supported ({SITE.version}) <NextBadge /></td></tr>
           <tr><td>macOS</td><td>Planned; the code exists and is tested in CI, not yet on a real Mac</td></tr>
           <tr><td>Linux</td><td>Planned; tested in CI</td></tr>
           <tr><td>ChromeOS</td><td>Not possible: it has no native messaging</td></tr>

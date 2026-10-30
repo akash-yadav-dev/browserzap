@@ -4,7 +4,7 @@ import { DocsPage } from '@/components/docs-nav';
 export const metadata: Metadata = {
   title: 'Workflows',
   description:
-    'Record a browser task once — yourself or through your agent — and replay it with new values from the side panel, your agent or the terminal. Every step is checked like a live call.',
+    'Record a browser task once, then replay it with new values from the side panel, your agent or the terminal. Every step is checked like a live call.',
   alternates: { canonical: 'https://browserzap.com/docs/workflows' },
 };
 

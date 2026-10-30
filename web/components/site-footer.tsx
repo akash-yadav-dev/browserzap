@@ -2,6 +2,7 @@ import { Mark } from '@/components/mark';
 
 const PRODUCT = [
   { href: '/#demo', label: 'How it works' },
+  { href: '/compare', label: 'Compare' },
   { href: '/docs', label: 'Docs' },
   { href: '/benchmarks', label: 'Benchmarks' },
   { href: '/#pricing', label: 'Pricing' },

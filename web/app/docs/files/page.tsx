@@ -4,7 +4,7 @@ import { DocsPage, NextReleaseNote } from '@/components/docs-nav';
 export const metadata: Metadata = {
   title: 'Files: uploads and downloads',
   description:
-    'Let your agent attach a file from your computer to a site’s “Choose file” input — only after you approve that exact file — and know what a click downloaded and where it was saved.',
+    'Attach a file to a site’s Choose file input only after you approve that exact file, and see what a click downloaded and where it was saved.',
   alternates: { canonical: 'https://browserzap.com/docs/files' },
 };
 

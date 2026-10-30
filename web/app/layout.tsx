@@ -3,23 +3,39 @@ import Script from 'next/script';
 import './globals.css';
 import { SiteHeader } from '@/components/site-header';
 import { SiteFooter } from '@/components/site-footer';
+import { JsonLd } from '@/components/json-ld';
+import { organizationSchema, websiteSchema } from '@/lib/schema';
+import { SITE } from '@/lib/site';
 
 export const metadata: Metadata = {
-  metadataBase: new URL('https://browserzap.com'),
+  metadataBase: new URL(SITE.url),
   title: {
-    default: 'BrowserZap: MCP browser automation in your own Chrome',
-    template: '%s · BrowserZap',
+    default: `${SITE.name}: ${SITE.tagline}`,
+    template: `%s · ${SITE.name}`,
   },
-  description:
-    'BrowserZap is MCP browser automation for Claude Code, Codex, Cursor or any AI agent, in your own logged-in Chrome: exact clicks, your approval for anything risky, slow-site diagnosis and record-once workflows. Free on npm.',
+  description: SITE.description,
+  applicationName: SITE.name,
+  authors: [{ name: SITE.author.name, url: SITE.author.url }],
+  creator: SITE.author.name,
+  publisher: SITE.name,
+  category: 'Developer tools',
   icons: { icon: '/favicon.svg', apple: '/apple-touch-icon.png' },
   openGraph: {
     type: 'website',
-    siteName: 'BrowserZap',
-    url: 'https://browserzap.com/',
-    images: [{ url: '/og.png', width: 1200, height: 630 }],
+    siteName: SITE.name,
+    url: `${SITE.url}/`,
+    locale: 'en_US',
+    title: `${SITE.name}: ${SITE.tagline}`,
+    description: SITE.description,
+    images: [{ url: '/og.png', width: 1200, height: 630, alt: `${SITE.name} — ${SITE.tagline}` }],
   },
-  twitter: { card: 'summary_large_image', creator: '@akashyadav_dev' },
+  twitter: {
+    card: 'summary_large_image',
+    creator: SITE.social.handle,
+    title: `${SITE.name}: ${SITE.tagline}`,
+    description: SITE.description,
+    images: ['/og.png'],
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -41,6 +57,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body>
+        <JsonLd data={[organizationSchema(), websiteSchema()]} />
         <a
           href="#main"
           className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-surface focus:px-3 focus:py-2"
@@ -49,7 +66,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </a>
         <div className="border-b border-line bg-soft px-4 py-2 text-center text-[13px]">
           <p className="text-muted">
-            <span className="font-medium text-fg">BrowserZap 0.5.5 is out</span> on npm for Windows ·{' '}
+            <span className="font-medium text-fg">BrowserZap {SITE.version} is out</span> on npm for Windows ·{' '}
             Chrome Web Store listing in review · <a href="/docs">Get started</a>
           </p>
         </div>

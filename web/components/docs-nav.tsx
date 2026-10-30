@@ -1,37 +1,29 @@
 /**
  * The docs sidebar and the "new" badge.
  *
- * Features new in the latest release (0.5.5) carry a small badge.
+ * The page list lives in lib/site.ts so the sitemap, llms.txt and the sidebar
+ * cannot drift apart.
  */
 
-export const DOCS = [
-  { href: '/docs', label: 'Getting started' },
-  { href: '/docs/how-it-works', label: 'How it works' },
-  { href: '/docs/tools', label: 'Tools' },
-  { href: '/docs/comment-mode', label: 'Comment mode', next: true },
-  { href: '/docs/workflows', label: 'Workflows' },
-  { href: '/docs/debugging', label: 'Console & network', next: true },
-  { href: '/docs/files', label: 'Uploads & downloads', next: true },
-  { href: '/docs/profiles', label: 'Chrome profiles' },
-  { href: '/docs/platforms', label: 'Edge, WSL, macOS' },
-  { href: '/docs/configuration', label: 'Configuration' },
-  { href: '/docs/troubleshooting', label: 'Troubleshooting' },
-  { href: '/docs/changelog', label: 'Changelog' },
-];
+import { DOCS, SITE } from '@/lib/site';
+import { JsonLd } from '@/components/json-ld';
+import { articleSchema, breadcrumbSchema } from '@/lib/schema';
+
+export { DOCS };
 
 export function NextBadge({ short = false }: { short?: boolean }) {
   return (
     <span className="ml-1.5 inline-block whitespace-nowrap rounded-full bg-brand-soft px-2 py-px align-middle font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-brand">
-      {short ? 'new' : 'new in 0.5.5'}
+      {short ? 'new' : `new in ${SITE.version}`}
     </span>
   );
 }
 
-/** A note at the top of a page whose feature is merged but not yet on npm. */
+/** A note at the top of a page whose feature is new in the current release. */
 export function NextReleaseNote() {
   return (
     <p className="rounded-xl bg-brand-soft px-4 py-3 text-[14px] text-fg">
-      <strong>New in 0.5.5.</strong> Update with <code>npm install -g browserzap@latest</code> and{' '}
+      <strong>New in {SITE.version}.</strong> Update with <code>npm install -g browserzap@latest</code> and{' '}
       <code>browserzap setup</code>, then reload the extension.
     </p>
   );
@@ -65,13 +57,34 @@ export function DocsNav({ current }: { current: string }) {
 
 /** Page frame: sidebar on wide screens, a link list above the article on small ones. */
 export function DocsPage({ current, children }: { current: string; children: React.ReactNode }) {
+  const page = DOCS.find((item) => item.href === current);
+  const crumbs = [{ name: 'Home', path: '/' }, { name: 'Docs', path: '/docs' }];
+  if (page && page.href !== '/docs') crumbs.push({ name: page.label, path: page.href });
+
   return (
     <main id="main" className="wrap py-12 sm:py-16">
+      <JsonLd
+        data={[
+          breadcrumbSchema(crumbs),
+          ...(page
+            ? [articleSchema({
+                headline: `${page.label} — ${SITE.name} docs`,
+                description: page.description,
+                path: page.href,
+              })]
+            : []),
+        ]}
+      />
       <div className="grid gap-10 lg:grid-cols-[220px_1fr]">
         <aside className="lg:sticky lg:top-24 lg:self-start">
           <DocsNav current={current} />
         </aside>
-        <article className="prose-doc min-w-0 max-w-3xl">{children}</article>
+        <article className="prose-doc min-w-0 max-w-3xl">
+          {children}
+          <p className="mt-12 border-t border-line pt-6 text-[14px] text-muted">
+            <a href="/compare">Compare BrowserZap with Playwright MCP, Chrome DevTools MCP and other MCP browser tools →</a>
+          </p>
+        </article>
       </div>
     </main>
   );

@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
 import { DocsPage, NextBadge } from '@/components/docs-nav';
+import { SITE } from '@/lib/site';
 
 export const metadata: Metadata = {
   title: 'Tools',
   description:
-    'Every MCP tool BrowserZap gives your agent: page reading, exact clicks and fills, waits, tabs, hand-offs, workflows, Comment mode, console, network and file uploads, plus the result envelope and error codes.',
+    'Every MCP tool BrowserZap gives your agent: page reading, exact clicks, waits, tabs, hand-offs, workflows, Comment mode, console, network and uploads.',
   alternates: { canonical: 'https://browserzap.com/docs/tools' },
 };
 
@@ -81,7 +82,7 @@ export default function Tools() {
       <p className="eyebrow">Docs</p>
       <h1>Tools</h1>
       <p className="text-muted">
-        BrowserZap gives your agent 34 task-level tools; the 6 new in 0.5.5 are marked. There is no
+        BrowserZap gives your agent {SITE.tools} task-level tools; the 6 new in {SITE.version} are marked. There is no
         &quot;run this JavaScript&quot; tool and there never will be.
       </p>
 

@@ -5,7 +5,7 @@ export const metadata: Metadata = {
   // '%s · BrowserZap' template would otherwise append a second suffix.
   title: { absolute: 'Privacy policy — BrowserZap' },
   description:
-    'BrowserZap runs on your computer. It has no server, collects no telemetry and sends nothing anywhere. What it handles locally, what it writes, and what your AI client sees.',
+    'BrowserZap runs on your computer: no server, no telemetry, nothing sent anywhere. What it handles locally, what it writes, and what your AI client sees.',
   alternates: { canonical: 'https://browserzap.com/privacy' },
 };
 
