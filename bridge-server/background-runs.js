@@ -13,6 +13,8 @@
 'use strict';
 
 const crypto = require('crypto');
+const { LIMITS } = require('./limits');
+const { resolveParams, substitute } = require('./workflows');
 
 /** Finished runs kept for workflow_status and rerunFailed. */
 const MAX_KEPT = 10;
@@ -25,6 +27,15 @@ class RunError extends Error {
   }
 }
 
+/** The nearest `browser_navigate` at or before `index`; -1 when there is none. */
+function navigationAnchor(wf, index) {
+  let found = -1;
+  for (let i = 0; i <= index && Array.isArray(wf?.steps) && i < wf.steps.length; i++) {
+    if (wf.steps[i].tool === 'browser_navigate') found = i;
+  }
+  return found;
+}
+
 /**
  * Where a set that did not complete may resume (0.6.0). It stays at the failed
  * step when the page has not navigated since the last verified step; otherwise
@@ -34,13 +45,51 @@ class RunError extends Error {
 function resumeAtFor(wf, run) {
   if (!wf || !run || !Number.isInteger(run.stoppedAt)) return 0;
   const checkpoint = Number.isInteger(run.checkpoint) ? run.checkpoint : -1;
-  let lastNavigation = -1;
-  for (let i = 0; i <= run.stoppedAt && i < wf.steps.length; i++) {
-    if (wf.steps[i].tool === 'browser_navigate') lastNavigation = i;
-  }
+  const lastNavigation = navigationAnchor(wf, run.stoppedAt);
   if (checkpoint >= 0 && checkpoint >= lastNavigation) return run.stoppedAt;
   if (lastNavigation >= 0) return lastNavigation;
   return 0;
+}
+
+/**
+ * A resume: where to start (`at`), the navigation anchor to fall back to when
+ * the page has moved (`anchor`, -1 when the workflow has none) and the failed
+ * step's own target (`target`), which is what a resume at that step must find
+ * actionable before it runs (A6-09). Values are not substituted here: the
+ * caller resolves them per parameter set.
+ */
+function resumePlan(wf, run) {
+  const at = resumeAtFor(wf, run);
+  const anchor = Number.isInteger(run?.stoppedAt) ? navigationAnchor(wf, run.stoppedAt) : -1;
+  const target = wf?.steps?.[at]?.args?.target;
+  return { at, anchor, target: at > 0 && target && typeof target === 'object' ? target : null };
+}
+
+/**
+ * Prove the page is still where a resume at the failed step expects it.
+ *
+ * A real `wait_for_state { actionable: <the step's target> }` through the
+ * normal tool path, bounded by LIMITS.RESUME_PROBE_MS (a poll that ends as
+ * soon as the target is ready, never a pause). When it does not hold, the set
+ * starts at its navigation anchor instead. With no anchor there is nothing
+ * safe to start from, so it throws RESUME_UNVERIFIED: a set is never resumed
+ * with a real click on a page nobody checked.
+ *
+ * Returns the step to start at.
+ */
+async function probeResume({ wf, plan, params = {}, execute, allowedOrigins = null, timeoutMs = LIMITS.RESUME_PROBE_MS }) {
+  const at = plan?.at ?? 0;
+  if (!(at > 0) || !plan?.target || !execute) return at;
+  const target = substitute(plan.target, resolveParams(wf, params));
+  const env = await execute('wait_for_state', { actionable: target, timeoutMs }, { allowedOrigins, index: at });
+  if (env.ok) return at;
+  if (plan.anchor >= 0) return plan.anchor;
+  throw new RunError(
+    'RESUME_UNVERIFIED',
+    `The page is not where step ${at + 1} of "${wf.name}" expects it (${env.error?.code ?? 'the probe did not hold'}), ` +
+    'and the workflow has no earlier page load to go back to, so nothing was run.',
+    'Open the page the workflow starts on, or save it with a browser_navigate first, then run it from the start.',
+  );
 }
 
 /**
@@ -160,7 +209,8 @@ function createRunRegistry({ execute, onFinish = () => {}, now = Date.now }) {
       labels: indexes.map((i) => job.labels[i] ?? `#${i + 1}`),
       // Where each set may resume (0.6.0): the failed step, or the nearest
       // navigation anchor when the page has moved since the last verified step.
-      resume: indexes.map((i) => resumeAtFor(job.wf, finished.get(i))),
+      // A resume at the failed step is probed first (probeResume, A6-09).
+      resume: indexes.map((i) => resumePlan(job.wf, finished.get(i))),
     };
   }
 
@@ -224,4 +274,4 @@ function compactBatch(result) {
   };
 }
 
-module.exports = { createRunRegistry, compactBatch, resumeAtFor, RunError };
+module.exports = { createRunRegistry, compactBatch, resumeAtFor, resumePlan, navigationAnchor, probeResume, RunError };

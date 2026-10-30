@@ -88,6 +88,19 @@ e2e('a click that started a request is never repeated, even though it showed not
   assert.equal(await stack.pageEval('submit-once.html', `window.__posts`), 1, 'the page was clicked exactly once');
 });
 
+e2e('a target that arrives with a slow request is waited for, then the same click works', async () => {
+  await save('resolver-late-row', [
+    { tool: 'browser_navigate', args: { url: `${base}/slow-row.html` } },
+    { tool: 'element_click', args: { target: { text: 'Order 2' }, timeoutMs: 500 } },
+  ]);
+  const r = await call('workflow_run', { name: 'resolver-late-row' });
+  assert.equal(r.ok, true, r.summary);
+  assert.equal(r.evidence.startAt, 0, 'the run never went back to an earlier step');
+  const step = r.evidence.steps.find((s) => s.index === 1);
+  assert.equal(step.resolved?.by, 'target_late', JSON.stringify(step));
+  assert.equal(await stack.pageEval('slow-row.html', `document.getElementById('state').textContent`), 'picked 2');
+});
+
 e2e('a recorded expectation is waited for: the step is done when its request has answered', async () => {
   await save('resolver-expect', [
     { tool: 'browser_navigate', args: { url: `${base}/wait-kinds.html` } },
@@ -101,7 +114,12 @@ e2e('a recorded expectation is waited for: the step is done when its request has
   assert.equal(r.ok, true, r.summary);
   const step = r.evidence.steps.find((s) => s.index === 1);
   assert.equal(step.expectationMet, true, JSON.stringify(step));
-  assert.match(await stack.pageEval('wait-kinds.html', `document.getElementById('state').textContent`), /^loaded /);
+  // The request has answered; the page's own handler runs a moment later.
+  const state = await until(async () => {
+    const text = await stack.pageEval('wait-kinds.html', `document.getElementById('state').textContent`);
+    return /^loaded /.test(text) ? text : null;
+  }, { what: 'the page to show the loaded rows' });
+  assert.match(state, /^loaded /);
 });
 
 e2e('an expectation that never comes stops the run without clicking again', async () => {

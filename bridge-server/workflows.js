@@ -32,7 +32,7 @@ const path = require('path');
 const { configDir } = require('./secret');
 const { MCP_TOOLS, validateArguments } = require('./tools');
 const { LIMITS, RUN_DEADLINE_MS, MAX_STEP_RESOLVE_MS, MAX_RESOLVER_ATTEMPTS, MAX_INPLACE_CLICK_RETRIES } = require('./limits');
-const { classify, mayRetryInPlace, resolveBudget, resolverById, waitArgsFor, waitForRecordedExpectation } = require('./resolvers');
+const { classify, mayRetryInPlace, resolveBudget, resolverById, promotable, waitArgsFor, waitForRecordedExpectation, expectBudgetMs } = require('./resolvers');
 
 const SCHEMA_VERSION = 1;
 const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -90,6 +90,8 @@ const HISTORY_RUNS = 20;
 const PROFILE_MIN_RUNS = 3;
 const PROFILE_PROMOTE_RATE = 0.6;
 const PROFILE_DEMOTE_MISSES = 3;
+/** How many runs the promotion rule looks at: a blocker that stops happening stops being promoted (A6-07). */
+const PROFILE_WINDOW_RUNS = 10;
 
 /** Tools a workflow step may call: the ones that change or wait on the page. */
 const STEP_TOOLS = new Set([
@@ -747,21 +749,30 @@ async function run(wf, {
     if (env.ok && step.expect) {
       const expected = waitForRecordedExpectation(step.expect);
       if (expected) {
-        const budget = Math.min(step.maxWaitMs ?? LIMITS.DEFAULT_EXPECT_TIMEOUT_MS, LIMITS.MAX_WAIT_MS);
+        // `maxWaitMs` when the person set one, else the settle the recorder
+        // measured for this step, else the default — the budget of a bounded
+        // poll, never a pause (A6-10).
+        const budget = expectBudgetMs(step.expect, step.maxWaitMs);
         const met = await execute('wait_for_state', { ...expected, timeoutMs: budget }, { allowedOrigins: origins, signal, index: i });
         personMs += Number(met.evidence?.waitedForPersonMs) || 0;
-        env = met.ok
-          ? { ...env, evidence: { ...env.evidence, expectationMet: true, ...(met.evidence?.elapsedMs ? { expectationWaitedMs: met.evidence.elapsedMs } : {}) } }
-          : {
+        if (met.ok) {
+          env = { ...env, evidence: { ...env.evidence, expectationMet: true, ...(met.evidence?.elapsedMs ? { expectationWaitedMs: met.evidence.elapsedMs } : {}) } };
+        } else {
+          // The step's own summary describes a success; the failure has to say
+          // what was missing, or the run report tells the person the step worked.
+          const message = `The step ran, but what it produced did not appear: ${met.summary}`;
+          env = {
             ...env,
             ok: false,
             state: 'failed',
-            error: { code: 'POSTCONDITION_NOT_MET', message: `The step ran, but what it produced did not appear: ${met.summary}` },
+            summary: message,
+            error: { code: 'POSTCONDITION_NOT_MET', message },
             evidence: { ...env.evidence, expectationMet: false, ...(met.evidence?.notReady ? { notReady: met.evidence.notReady } : {}) },
           };
+        }
       }
     }
-    const resolver = { by: null, attempts: 0, spentMs: 0 };
+    const resolver = { by: null, attempts: 0, waitedMs: 0, spentMs: 0 };
     if (step.onFail !== 'skip' && !unsafe.has(i)) {
       for (let attempt = 1; attempt <= MAX_RESOLVER_ATTEMPTS; attempt++) {
         if (signal?.aborted) break;
@@ -782,7 +793,11 @@ async function run(wf, {
         onStep({ index: i, tool: step.tool, retry: resolver.attempts, resolving: hit.id });
         const waited = await execute('wait_for_state', { ...hit.wait, timeoutMs: budget }, { allowedOrigins: origins, signal, index: i });
         personMs += Number(waited.evidence?.waitedForPersonMs) || 0;
-        resolver.spentMs += Number(waited.evidence?.elapsedMs) || 0;
+        // `waitedMs` is the time the resolver waited (what a report shows);
+        // `spentMs` also counts the retried step, so it bounds the resolve budget.
+        const waitedMs = Number(waited.evidence?.elapsedMs) || 0;
+        resolver.waitedMs += waitedMs;
+        resolver.spentMs += waitedMs;
         // The blocker did not clear: keep the step's own failure, and say what it was waiting on.
         if (!waited.ok) break;
         const retryStarted = Date.now();
@@ -807,7 +822,7 @@ async function run(wf, {
     if (resolver.by) {
       const cleared = env.ok && !(step.expectChange && env.evidence?.noObservableChange);
       if (cleared) {
-        record.resolved = { by: resolver.by, attempt: resolver.attempts, waitedMs: resolver.spentMs };
+        record.resolved = { by: resolver.by, attempt: resolver.attempts, waitedMs: resolver.waitedMs };
         resolvedInPlace += 1;
       } else {
         // Tried, but the condition never cleared: keep the step's own failure and
@@ -1144,27 +1159,40 @@ function runHistory(wf) {
      * What this step learned (0.6.0): a learned budget, a blocker frequent
      * enough to wait for before acting, and blockers that never cleared. Ids,
      * counts and milliseconds only.
+     *
+     * Promotion looks at the last PROFILE_WINDOW_RUNS runs (the blockerRuns
+     * ring), never at lifetime counts: a blocker that stopped happening is no
+     * longer waited for (A6-07).
      */
     profile(index) {
       const profile = profileOf(data, index);
       const runs = profile.ms.length;
-      const count = Math.min(10, runs);
+      const window = profile.blockerRuns.slice(-PROFILE_WINDOW_RUNS);
+      const recent = {};
+      for (const id of window) if (id) recent[id] = (recent[id] ?? 0) + 1;
       const blockers = {};
       let promotedId = null;
       const demoted = [];
       for (const [id, raw] of Object.entries(profile.blockers)) {
         const seen = Number(raw?.seen) || 0;
         const cleared = Number(raw?.cleared) || 0;
-        blockers[id] = { seen, cleared };
-        if (count >= PROFILE_MIN_RUNS && seen / count >= PROFILE_PROMOTE_RATE && cleared > 0 && !promotedId) promotedId = id;
+        blockers[id] = { seen, cleared, recent: recent[id] ?? 0 };
+        if (window.length >= PROFILE_MIN_RUNS && (recent[id] ?? 0) / window.length >= PROFILE_PROMOTE_RATE
+          && cleared > 0 && promotable(id) && !promotedId) promotedId = id;
         if (seen >= PROFILE_DEMOTE_MISSES && cleared === 0) demoted.push(id);
       }
-      return { runs, p95Ms: p95(profile.ms), settleP95Ms: p95(profile.settleMs), blockers, promotedId, demoted, outcomes: { ...profile.outcomes } };
+      return {
+        runs, window: window.length, p95Ms: p95(profile.ms), settleP95Ms: p95(profile.settleMs),
+        blockers, promotedId, demoted, outcomes: { ...profile.outcomes },
+      };
     },
-    /** One step's outcome. Milliseconds and ids; no targets, text or values. */
+    /** One step's outcome. Milliseconds and blocker ids; no targets, text or values. */
     recordProfile(index, { settleMs, blocker, cleared, resolved, ok } = {}) {
       const profile = profileOf(data, index);
       if (Number.isFinite(settleMs) && settleMs >= 0) profile.settleMs.push(Math.round(settleMs));
+      // One entry per run, even when nothing blocked it: the ring is the
+      // denominator of the promotion rate.
+      profile.blockerRuns.push(blocker ?? null);
       if (blocker) {
         const entry = profile.blockers[blocker] ?? { seen: 0, cleared: 0 };
         entry.seen += 1;
@@ -1184,15 +1212,22 @@ function runHistory(wf) {
   };
 }
 
-/** A step's stored profile, upgrading the old array-only shape. */
+/**
+ * A step's stored profile, upgrading the old shapes: an array of durations
+ * (0.5.x), or an object without the blockerRuns ring (0.6.0 before A6-07). An
+ * old profile loads as empty history for the ring — the durations it holds are
+ * still used — never as an error and never by rewriting the workflow.
+ */
 function profileOf(data, index) {
+  const empty = () => ({ ms: [], settleMs: [], blockers: {}, blockerRuns: [], outcomes: { ok: 0, ok_after_resolve: 0, failed: 0 } });
   const raw = data.steps[index];
-  if (Array.isArray(raw)) return { ms: raw.filter(Number.isFinite), settleMs: [], blockers: {}, outcomes: { ok: 0, ok_after_resolve: 0, failed: 0 } };
-  if (!raw || typeof raw !== 'object') return { ms: [], settleMs: [], blockers: {}, outcomes: { ok: 0, ok_after_resolve: 0, failed: 0 } };
+  if (Array.isArray(raw)) return { ...empty(), ms: raw.filter(Number.isFinite) };
+  if (!raw || typeof raw !== 'object') return empty();
   return {
     ms: Array.isArray(raw.ms) ? raw.ms.filter(Number.isFinite) : [],
     settleMs: Array.isArray(raw.settleMs) ? raw.settleMs.filter(Number.isFinite) : [],
     blockers: raw.blockers && typeof raw.blockers === 'object' ? raw.blockers : {},
+    blockerRuns: Array.isArray(raw.blockerRuns) ? raw.blockerRuns.filter((id) => id === null || typeof id === 'string') : [],
     outcomes: { ok: 0, ok_after_resolve: 0, failed: 0, ...(raw.outcomes && typeof raw.outcomes === 'object' ? raw.outcomes : {}) },
   };
 }
@@ -1202,6 +1237,7 @@ function writeProfile(data, index, profile) {
     ms: profile.ms.slice(-HISTORY_RUNS),
     settleMs: profile.settleMs.slice(-HISTORY_RUNS),
     blockers: profile.blockers,
+    blockerRuns: profile.blockerRuns.slice(-PROFILE_WINDOW_RUNS),
     outcomes: profile.outcomes,
   };
 }

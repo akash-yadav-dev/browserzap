@@ -28,6 +28,11 @@ const LIMITS = Object.freeze({
   SETTLE_MAX_MS: 5000,
   /** A wait whose condition makes no progress for this long ends early: a page that is stuck does not get better. */
   STALL_MS: 3000,
+  /**
+   * Before "Re-run failed" resumes at the step that failed, that step's target
+   * must be actionable within this. A bounded probe, not a pause (A6-09).
+   */
+  RESUME_PROBE_MS: 3000,
   /** Longest per-step pacing a person may set on a saved workflow step. */
   MAX_STEP_PACING_MS: 30000,
   /** A tab with no agent action for this long is detached, so Chrome's "debugging" bar goes away (D-35). */

@@ -27,7 +27,7 @@ check. The release lock of 2026-10-29 is lifted; the next release is 0.6.0 (reso
 | 0.5.3 WSL (interop command, setup hint, guard inside WSL) | **Done** — MCP initialize checked from a WSL2 distro; full session is the owner's test |
 | 0.5.4 `file_upload` (approval per file, hidden inputs, upload folder limit) | **Done** — E2E 3/3 |
 | 0.5.4 downloads (`browser_downloads`, click notes; Downloads folder watched by the MCP server, no new permission) | **Done** — PR #52; unit + MCP tests |
-| 0.6.0 resolver engine (D-37) | **Implemented** (2026-10-30) — six branches, 288 unit / 139 E2E cases plus the headed demo; awaiting the owner's real-Chrome pass before a tag. docs/NEXT_RELEASE_SCOPE_0.6.md |
+| 0.6.0 resolver engine (D-37) | **Implemented** (2026-10-30) — six branches, 301 unit / 143 E2E cases plus the headed demo; audited the same day (docs/AUDIT_0.6.0.md), and the owner's decisions on the four open findings were implemented (`2c0d3cd`, `f01febc`); awaiting the owner's real-Chrome pass before a tag. docs/NEXT_RELEASE_SCOPE_0.6.md |
 | 0.6.1, 0.7.0, 0.8.0 | Not started |
 
 **Parked for review (2026-10-29):** upload approval visibility and a file the person picks themselves (K-1, K-2), a download re-test (K-3), wider Comment screenshots (K-5) and a cleaner, less dense side panel (K-6) — docs/STATUS.md §2b. Comment mode passed in the owner's Chrome (K-4).
@@ -37,7 +37,7 @@ check. The release lock of 2026-10-29 is lifted; the next release is 0.6.0 (reso
 | Item | Status |
 |---|---|
 | Record and replay workflows, waits, `SITE_ERROR`, step-group retry | **Shipped** (0.3.0–0.4.0), 118 E2E tests |
-| Resolver engine (D-37), step profile, step expectations, resume at the failed step | **Designed, not built** (docs/NEXT_RELEASE_SCOPE_0.5.md §3). Scheduled in 0.6.0 below |
+| Resolver engine (D-37), step profile, step expectations, resume at the failed step | **Implemented** (0.6.0, 2026-10-30): `bridge-server/resolvers.js` + the wait kinds + in-place retry, the step profile, step expectations and resume at the failed step. See docs/AUDIT_0.6.0.md |
 | Real-Chrome check of 0.5.0 | **Blocked on 2026-10-29:** a bridge with a different secret held port 9334, so the owner's extension could not pair (B9). Fixed in 0.5.1 |
 
 ## Releases

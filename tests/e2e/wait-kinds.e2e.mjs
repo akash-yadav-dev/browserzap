@@ -54,6 +54,15 @@ e2e('networkQuiet: a page that polls forever is not "busy", and the wait still e
   assert.ok(r.evidence.elapsedMs < 6000, `took ${r.evidence.elapsedMs} ms`);
 });
 
+e2e('networkQuiet: one slow request is waited for, not abandoned after STALL_MS', async () => {
+  const nav = await open('slow-row.html');
+  assert.equal(nav.ok, true, nav.summary);
+  const r = await call('wait_for_state', { networkQuiet: true, timeoutMs: 12000 });
+  assert.equal(r.ok, true, r.summary);
+  assert.ok(r.evidence.elapsedMs >= 5000, `returned at ${r.evidence.elapsedMs} ms, with the request still in flight`);
+  assert.equal(r.evidence.stalled, undefined);
+});
+
 e2e('indicatorGone: waits until the spinner is gone', async () => {
   const nav = await open('wait-kinds.html');
   assert.equal(nav.ok, true, nav.summary);
@@ -88,7 +97,12 @@ e2e('requestDone: a request that answered 2xx satisfies the wait', async () => {
   assert.equal(click.ok, true, click.summary);
   const r = await call('wait_for_state', { requestDone: { method: 'GET', pathContains: 'api-orders' }, timeoutMs: 5000 });
   assert.equal(r.ok, true, r.summary);
-  assert.match(await stack.pageEval('wait-kinds.html', `document.getElementById('state').textContent`), /^loaded /);
+  // The request has answered; the page's own handler runs a moment later.
+  const state = await until(async () => {
+    const text = await stack.pageEval('wait-kinds.html', `document.getElementById('state').textContent`);
+    return /^loaded /.test(text) ? text : null;
+  }, { what: 'the page to show the loaded rows' });
+  assert.match(state, /^loaded /);
 });
 
 e2e('requestDone: a 500 answers at once with the status, instead of waiting', async () => {

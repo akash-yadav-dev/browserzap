@@ -17,7 +17,7 @@
  *     then replays what the page logged before.
  */
 
-import { isInjectedOrStreaming } from './request-filter';
+import { isInjectedOrStreaming, requestPathMatches } from './request-filter';
 
 const MAX_CONSOLE = 300;
 const MAX_REQUESTS = 400;
@@ -304,17 +304,17 @@ function pathOf(url: string): string {
 
 /**
  * Wait-for-a-request support: did a request matching this method and path
- * finish, and is one still waiting? Path only — a query string is never matched.
+ * finish, and is one still waiting? Path only — a query string is never matched,
+ * and a `*` in the pattern is the wildcard the recorder writes for an id.
  */
 export function findRequests(tabId: number, q: RequestQuery): RequestMatch {
   const log = logFor(tabId);
   const method = q.method?.toUpperCase();
-  const needle = q.pathContains.toLowerCase();
   const since = q.sinceMs ?? 0;
   const matches = (entry: RequestEntry): boolean => (
     entry.at >= since &&
     (!method || entry.method.toUpperCase() === method) &&
-    pathOf(entry.url).toLowerCase().includes(needle)
+    requestPathMatches(pathOf(entry.url), q.pathContains)
   );
   const finished = log.requests.filter(matches);
   // A listed request is already in `requests`; only unlisted ones are still waiting.

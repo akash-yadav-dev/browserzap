@@ -130,8 +130,9 @@ export function observe(args: Record<string, unknown>) {
     out.changes = changes.count;
     out.changeQuietMs = changes.quietMs;
   }
-  // Asked once after an action, so the recorder can say what that action opened
-  // (a dialog) without paying an accessible-name lookup on every poll.
+  // Asked while an action is observed, so the recorder can say what that action
+  // opened (a dialog) — until one is seen, because a dialog may appear only
+  // after the request the action started.
   if (args.modal === true) {
     const modal = openModal();
     out.modal = modal

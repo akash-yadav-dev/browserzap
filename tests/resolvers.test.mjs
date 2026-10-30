@@ -13,11 +13,15 @@ import {
   FORBIDDEN_CODES,
   REGISTRY_VERSION,
   RESOLVERS,
+  TRANSIENT_CODES,
   WAIT_KINDS,
   classify,
+  expectBudgetMs,
   mayRetryInPlace,
+  promotable,
   resolveBudget,
 } from '../bridge-server/resolvers.js';
+import { LIMITS } from '../bridge-server/limits.js';
 
 const step = (tool, args = {}, extra = {}) => ({ tool, args, ...extra });
 const failure = (code, evidence = {}) => ({ ok: false, state: 'failed', error: { code }, evidence });
@@ -120,6 +124,34 @@ test('a spinner is waited for, after a specific request', () => {
   assert.equal(both.id, 'api_pending', 'a specific request is stronger evidence than a spinner');
 });
 
+test('still_rendering is pinned to classification only: a click that timed out is never repeated (A6-19)', () => {
+  // The only reachable failure for a click here is TIMEOUT, and a click that
+  // timed out may already have submitted something (AU-08), so it is classified
+  // but not retried in place. That is why this resolver has no E2E fixture.
+  const clicked = failure('TIMEOUT', { busyIndicator: 'Loading…' });
+  const hit = classify(clicked, step('element_click', { target }));
+  assert.equal(hit.id, 'still_rendering');
+  assert.equal(mayRetryInPlace(hit, clicked, step('element_click', { target })), false,
+    'a click that may have run is never repeated, spinner or not');
+
+  // A wait step carries no action to repeat, so there the same blocker is
+  // retried in place: the resolver is not dead code.
+  const waited = step('wait_for_state', { text: 'Records per page' });
+  assert.equal(mayRetryInPlace(hit, clicked, waited), true);
+  // A fill into a plain field is safe to send again as well.
+  const filled = step('field_fill', { target, value: 'x' });
+  assert.equal(mayRetryInPlace(hit, clicked, filled), true);
+});
+
+test('the expectation budget is the recorded settle unless the person capped it, inside the shared limits (A6-10)', () => {
+  assert.equal(expectBudgetMs({ request: { pathContains: '/api/x' } }), LIMITS.DEFAULT_EXPECT_TIMEOUT_MS);
+  assert.equal(expectBudgetMs({ settleMs: 900 }), 900, 'the learned pace is the default budget');
+  assert.equal(expectBudgetMs({ settleMs: 900 }, 2000), 2000, 'maxWaitMs wins');
+  assert.equal(expectBudgetMs({ settleMs: 10 }), LIMITS.SETTLE_QUIET_MS, 'too short to be a check: floored');
+  assert.equal(expectBudgetMs({ settleMs: LIMITS.MAX_WAIT_MS * 2 }), LIMITS.MAX_WAIT_MS, 'never past the longest wait');
+  assert.equal(expectBudgetMs(null, 1), LIMITS.SETTLE_QUIET_MS);
+});
+
 test('the condition hierarchy: expectation, then actionability, then request, then UI', () => {
   const hit = classify(
     failure('TARGET_NOT_FOUND', { pendingRequests: 1, busyIndicator: 'Loading…' }),
@@ -148,6 +180,28 @@ test('a person, a policy or an ambiguous target is never auto-resolved', () => {
 test('only workflow step tools are classified', () => {
   assert.equal(classify(failure('TIMEOUT', { pendingRequests: 1 }), step('page_inspect', {})), null);
   assert.equal(classify(failure('TIMEOUT', { pendingRequests: 1 }), null), null);
+});
+
+test('a deterministic failure is never waited for, however busy the page is', () => {
+  // Evidence is not enough: the code has to be one that can clear up (ADR-007).
+  for (const code of ['INVALID_ARGUMENT', 'FEATURE_REQUIRES_PRO', 'WORKFLOW_NOT_FOUND', 'PROFILE_REQUIRED', 'CANCELLED', 'INTERNAL']) {
+    assert.equal(classify(failure(code, { pendingRequests: 3, busyIndicator: 'Loading…', slowestRequest: { url: 'x', type: 'Fetch', ageMs: 2000 } }),
+      step('element_click', { target })), null, code);
+  }
+  for (const code of TRANSIENT_CODES) {
+    assert.equal(FORBIDDEN_CODES.includes(code), false, `${code} is transient, so no resolver may be forbidden it`);
+  }
+  assert.ok(classify(failure('TIMEOUT', { pendingRequests: 1 }), step('field_fill', { target, value: 'x' })));
+  assert.ok(classify(failure('SITE_ERROR'), step('element_click', { target })));
+  // A successful call that changed nothing has no code and is classified by its evidence.
+  assert.equal(classify({ ok: true, evidence: { noObservableChange: true, risk: 'reversible', requestsStarted: 0 } }, step('element_click', { target })).id, 'click_no_effect');
+});
+
+test('a blocker about what a step produced is never promoted to a pre-wait', () => {
+  assert.equal(promotable('expectation_unmet'), false);
+  assert.equal(promotable('api_pending'), true);
+  assert.equal(promotable('click_no_effect'), true);
+  assert.equal(promotable('site_error'), false, 'a group resolver has no pre-wait');
 });
 
 test('AU-08: a click is repeated in place only when it provably did not run, or had no effect', () => {

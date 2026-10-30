@@ -1,5 +1,7 @@
 'use strict';
 
+const { LIMITS } = require('./limits');
+
 /**
  * Resolver engine — the registry (0.6.0, D-37).
  *
@@ -46,6 +48,18 @@ const RETRYABLE_TOOLS = new Set([
  */
 const ACTION_DID_NOT_RUN_CODES = new Set(['TARGET_NOT_FOUND', 'TARGET_NOT_INTERACTABLE', 'STALE_SNAPSHOT']);
 
+/**
+ * Failures a resolver may act on: the page has not got there yet. Anything else
+ * — a bad argument, a Pro gate, a missing workflow, a cancelled run — is
+ * deterministic, and waiting for the page cannot change it (ADR-007: only
+ * failures that can clear up are waited on). A successful call that changed
+ * nothing has no code at all and is classified by its evidence.
+ */
+const TRANSIENT_CODES = Object.freeze([
+  'TIMEOUT', 'TARGET_NOT_FOUND', 'TARGET_NOT_INTERACTABLE', 'STALE_SNAPSHOT',
+  'NAVIGATION_FAILED', 'BRIDGE_DISCONNECTED', 'POSTCONDITION_NOT_MET', 'SITE_ERROR',
+]);
+
 /** The wait kinds the extension understands (registered in doWaitFor). */
 const WAIT_KINDS = Object.freeze(['urlContains', 'text', 'target', 'targetGone', 'actionable', 'indicatorGone', 'networkQuiet', 'requestDone']);
 
@@ -59,6 +73,9 @@ const RESOLVERS = Object.freeze([
     id: 'expectation_unmet',
     safety: 'retry_reversible',
     then: 'retry_step',
+    // About what the step produced, so it can never be a pre-wait: an
+    // expectation cannot be there before the step that produces it runs.
+    promotable: false,
     budgetMs: { floor: 500, default: 5000, ceiling: 30000 },
     matches: ({ evidence, step }) => Boolean(step.expect) && evidence.expectationMet === false,
     wait: ({ step }) => waitForRecordedExpectation(step.expect),
@@ -142,6 +159,20 @@ function waitForRecordedExpectation(expect) {
   return Object.keys(args).length > 0 ? args : null;
 }
 
+/**
+ * How long the recorded-expectation wait may look for its evidence: the
+ * person's `maxWaitMs` when set, otherwise the settle the recorder measured
+ * (the learned pace for that step), otherwise the default expectation timeout.
+ * It is the budget of a bounded poll that ends the moment the evidence is
+ * there — never a pause (A6-10). Clamped to the shared limits.
+ */
+function expectBudgetMs(expect, maxWaitMs = null) {
+  const asked = Number.isFinite(maxWaitMs) && maxWaitMs > 0 ? maxWaitMs : null;
+  const recorded = Number.isFinite(expect?.settleMs) && expect.settleMs > 0 ? expect.settleMs : null;
+  const ms = asked ?? recorded ?? LIMITS.DEFAULT_EXPECT_TIMEOUT_MS;
+  return Math.max(LIMITS.SETTLE_QUIET_MS, Math.min(ms, LIMITS.MAX_WAIT_MS));
+}
+
 /** The failure a classifier works from, normalised from either envelope shape. */
 function normalise(env) {
   return {
@@ -161,6 +192,7 @@ function classify(env, step, options = {}) {
   const failure = normalise(env);
   if (!step || !RETRYABLE_TOOLS.has(step.tool)) return null;
   if (failure.code && FORBIDDEN_CODES.includes(failure.code)) return null;
+  if (failure.code && !TRANSIENT_CODES.includes(failure.code)) return null;
   const demoted = Array.isArray(options.demoted) ? options.demoted : [];
   for (const resolver of RESOLVERS) {
     if (demoted.includes(resolver.id)) continue;
@@ -187,6 +219,15 @@ function resolverById(id) {
 function waitArgsFor(id, step) {
   const resolver = resolverById(id);
   return resolver ? resolver.wait({ step, evidence: {} }) : null;
+}
+
+/**
+ * May a step profile wait for this blocker *before* acting? Only a blocker about
+ * what the step is waiting on — never one about what it produces.
+ */
+function promotable(id) {
+  const resolver = resolverById(id);
+  return Boolean(resolver) && resolver.promotable !== false;
 }
 
 /**
@@ -232,12 +273,15 @@ module.exports = {
   CONSEQUENTIAL_RISKS,
   RETRYABLE_TOOLS,
   ACTION_DID_NOT_RUN_CODES,
+  TRANSIENT_CODES,
   WAIT_KINDS,
   RESOLVERS,
   classify,
   resolveBudget,
   mayRetryInPlace,
   resolverById,
+  promotable,
   waitArgsFor,
   waitForRecordedExpectation,
+  expectBudgetMs,
 };

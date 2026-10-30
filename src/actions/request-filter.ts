@@ -74,6 +74,26 @@ export function isTelemetry(rawUrl: string): boolean {
   return TELEMETRY_HOSTS.some((known) => host === known || host.endsWith(`.${known}`));
 }
 
+/**
+ * Does a request path match a recorded fragment? Case-insensitive, and a `*` in
+ * the fragment stands for any characters: the recorder replaces id-looking path
+ * segments with `*` (`/api/orders/10172` → `/api/orders/*`), so replay can name
+ * the request without keeping its id (0.6.0 step expectations).
+ */
+export function requestPathMatches(path: string, pattern: string): boolean {
+  const hay = path.toLowerCase();
+  const needle = pattern.toLowerCase();
+  if (!needle.includes('*')) return hay.includes(needle);
+  let at = 0;
+  for (const part of needle.split('*')) {
+    if (!part) continue;
+    const found = hay.indexOf(part, at);
+    if (found < 0) return false;
+    at = found + part.length;
+  }
+  return true;
+}
+
 export function isInjectedOrStreaming(rawUrl: string, type: string): boolean {
   if (STREAMING_TYPES.has(type.toLowerCase())) return true;
   let url: URL;

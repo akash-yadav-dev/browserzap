@@ -16,6 +16,7 @@ const require = createRequire(import.meta.url);
 const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-workflows-test-'));
 process.env.BROWSERZAP_HOME = sandbox;
 const wfs = require('../bridge-server/workflows.js');
+const { LIMITS } = require('../bridge-server/limits.js');
 
 test.after(() => fs.rmSync(sandbox, { recursive: true, force: true }));
 
@@ -302,7 +303,7 @@ test('a reversible click that changed nothing is retried in place after its wait
     ok(), // navigate
     ok({ evidence: { noObservableChange: true, risk: 'reversible', requestsStarted: 0 } }),
     ok({ evidence: { elapsedMs: 60 } }), // wait_for_state: actionable + networkQuiet
-    ok({ evidence: { domChanged: true, risk: 'reversible' } }), // the same click, again
+    ok({ evidence: { domChanged: true, risk: 'reversible', elapsedMs: 4000 } }), // the same click, again
   ]);
   const result = await wfs.run(wf, { execute });
   assert.equal(result.ok, true, result.summary);
@@ -313,6 +314,7 @@ test('a reversible click that changed nothing is retried in place after its wait
   assert.deepEqual(calls[3].args, calls[1].args, 'the same step, unchanged');
   assert.equal(result.evidence.steps[1].resolved.by, 'click_no_effect');
   assert.equal(result.evidence.steps[1].resolved.attempt, 1);
+  assert.equal(result.evidence.steps[1].resolved.waitedMs, 60, 'the time the resolver waited, not the retried step');
   assert.match(result.summary, /Resolved 1 step\(s\) in place/);
 });
 
@@ -417,6 +419,31 @@ test('a blocker seen in most earlier runs is waited for before acting, and the h
   assert.deepEqual(result.evidence.hints, [{ index: 1, hint: 'often blocked on api_pending; this run waits for it before acting' }]);
 });
 
+test('a blocker about what a step produced is never waited for before the step', async () => {
+  const wf = wfs.save({
+    name: 'promote-effect',
+    origins: [ORIGIN],
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/wait-kinds.html` } },
+      { tool: 'element_click', args: { target: { name: 'Continue' } }, expect: { request: { pathContains: 'api-orders' } } },
+    ],
+  }, { overwrite: true });
+  const learning = wfs.runHistory(wf);
+  for (let n = 0; n < 10; n++) {
+    learning.record(1, 800);
+    learning.recordProfile(1, { blocker: 'expectation_unmet', cleared: true, resolved: true, ok: true });
+  }
+  learning.save();
+
+  const history = wfs.runHistory(wf);
+  assert.equal(history.profile(1).promotedId, null, 'an effect cannot be there before the step runs');
+  const { calls, execute } = scripted([ok(), ok({ evidence: { domChanged: true, risk: 'reversible' } }), ok()]);
+  const result = await wfs.run(wf, { execute, history });
+  assert.equal(result.ok, true, result.summary);
+  assert.equal(calls[1].tool, 'element_click', 'no pre-wait was inserted');
+  assert.equal(result.evidence.hints, undefined);
+});
+
 test('a resolver that never cleared for a step is skipped there', async () => {
   const wf = wfs.save({
     name: 'demote',
@@ -459,8 +486,111 @@ test('the step profile holds only numbers and blocker ids', () => {
     ms: [810],
     settleMs: [400],
     blockers: { api_pending: { seen: 1, cleared: 1 } },
+    blockerRuns: ['api_pending'],
     outcomes: { ok: 0, ok_after_resolve: 1, failed: 0 },
   });
+});
+
+test('promotion looks at the last ten runs: a blocker that stops happening is no longer waited for (A6-07)', async () => {
+  const wf = wfs.save({
+    name: 'promote-ring',
+    origins: [ORIGIN],
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/wait-kinds.html` } },
+      { tool: 'element_click', args: { target: { name: 'Continue' } } },
+    ],
+  }, { overwrite: true });
+  const first = wfs.runHistory(wf);
+  for (let n = 0; n < 10; n++) {
+    first.record(1, 800);
+    first.recordProfile(1, n < 6
+      ? { blocker: 'api_pending', cleared: true, resolved: true, ok: true }
+      : { ok: true });
+  }
+  first.save();
+  const promoted = wfs.runHistory(wf).profile(1);
+  assert.equal(promoted.promotedId, 'api_pending', '6 of the last 10 runs hit it, and it cleared');
+  assert.equal(promoted.blockers.api_pending.recent, 6);
+
+  // The site is fixed: ten ordinary runs, and the ring no longer mentions it.
+  const fixed = wfs.runHistory(wf);
+  for (let n = 0; n < 10; n++) {
+    fixed.record(1, 800);
+    fixed.recordProfile(1, { ok: true });
+  }
+  fixed.save();
+  const learned = wfs.runHistory(wf).profile(1);
+  assert.equal(learned.window, 10);
+  assert.equal(learned.promotedId, null, 'nothing waits before the click any more');
+  assert.equal(learned.blockers.api_pending.seen, 6, 'the lifetime count is kept for the record');
+  assert.equal(learned.blockers.api_pending.recent, 0, 'but the last ten runs say it is gone');
+
+  const { calls, execute } = scripted([ok(), ok({ evidence: { domChanged: true, risk: 'reversible' } })]);
+  const result = await wfs.run(wf, { execute, history: wfs.runHistory(wf) });
+  assert.equal(result.ok, true, result.summary);
+  assert.deepEqual(calls.map((c) => c.tool), ['browser_navigate', 'element_click'], 'no pre-wait was inserted');
+  assert.equal(result.evidence.hints, undefined);
+
+  // The ring is bounded, and holds ids and nulls only.
+  const file = path.join(wfs.workflowsDir(), '..', 'workflow-history', 'promote-ring.json');
+  const stored = JSON.parse(fs.readFileSync(file, 'utf8')).steps['1'];
+  assert.equal(stored.blockerRuns.length, 10);
+  assert.deepEqual(stored.blockerRuns.filter((id) => id !== null), []);
+  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /Continue|wait-kinds|http/);
+});
+
+test('a step profile written before the ring loads without error and is never promoted from lifetime counts (A6-07)', async () => {
+  const wf = wfs.save({
+    name: 'old-profile',
+    origins: [ORIGIN],
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/wait-kinds.html` } },
+      { tool: 'element_click', args: { target: { name: 'Continue' } } },
+    ],
+  }, { overwrite: true });
+  const file = path.join(wfs.workflowsDir(), '..', 'workflow-history', 'old-profile.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  // The 0.6.0 shape before A6-07: lifetime counts, no ring.
+  fs.writeFileSync(file, JSON.stringify({
+    version: wf.version,
+    steps: {
+      1: {
+        ms: [700, 720, 740],
+        settleMs: [120],
+        blockers: { api_pending: { seen: 9, cleared: 9 } },
+        outcomes: { ok: 1, ok_after_resolve: 9, failed: 0 },
+      },
+    },
+  }));
+
+  const learned = wfs.runHistory(wf).profile(1);
+  assert.equal(learned.runs, 3);
+  assert.equal(learned.window, 0, 'no ring: no history for the last ten runs');
+  assert.equal(learned.p95Ms, 740, 'the durations it does hold are still used');
+  assert.equal(learned.promotedId, null, 'lifetime counts alone never promote');
+  assert.equal(learned.blockers.api_pending.seen, 9);
+
+  const { calls, execute } = scripted([ok(), ok({ evidence: { domChanged: true, risk: 'reversible' } })]);
+  const result = await wfs.run(wf, { execute, history: wfs.runHistory(wf) });
+  assert.equal(result.ok, true, result.summary);
+  assert.deepEqual(calls.map((c) => c.tool), ['browser_navigate', 'element_click']);
+  assert.equal(result.evidence.hints, undefined);
+
+  // Writing it back keeps what the old file had and starts the ring.
+  const upgraded = wfs.runHistory(wf);
+  upgraded.recordProfile(1, { blocker: 'api_pending', cleared: true, resolved: true, ok: true });
+  upgraded.save();
+  const stored = JSON.parse(fs.readFileSync(file, 'utf8')).steps['1'];
+  assert.deepEqual(stored.blockerRuns, ['api_pending']);
+  assert.equal(stored.ms.length, 3, 'the durations are not lost');
+  assert.equal(stored.blockers.api_pending.seen, 10);
+
+  // The 0.5.x array-only shape still loads too.
+  fs.writeFileSync(file, JSON.stringify({ version: wf.version, steps: { 1: [700, 720, 740] } }));
+  const oldest = wfs.runHistory(wf).profile(1);
+  assert.equal(oldest.p95Ms, 740);
+  assert.equal(oldest.promotedId, null);
+  assert.equal(wfs.runHistory(wf).typicalMs(1), 740);
 });
 
 test('a step expectation is validated, stored, and written by the recorder without values', () => {
@@ -541,8 +671,71 @@ test('a step is done when what it produced is there; otherwise it fails without 
   const bad = await wfs.run(wf, { execute: unmet.execute });
   assert.equal(bad.ok, false);
   assert.equal(bad.error.code, 'POSTCONDITION_NOT_MET');
+  assert.match(bad.summary, /what it produced did not appear/, 'the failure says what was missing');
+  assert.match(bad.evidence.steps[1].error.message, /what it produced did not appear/, 'not the step\'s success sentence');
   assert.equal(unmet.calls.filter((c) => c.tool === 'element_click').length, 1, 'the click was not repeated');
   assert.equal(bad.evidence.steps[1].expectationMet, false);
+});
+
+test('the settle a recording measured is the budget of the expectation wait, never a pause (A6-10)', async () => {
+  const definition = ({ settleMs = 900, extra = {} } = {}) => ({
+    name: 'expect-budget',
+    origins: [ORIGIN],
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/wait-kinds.html` } },
+      {
+        tool: 'element_click',
+        args: { target: { name: 'Load row' } },
+        expect: { ...(settleMs === null ? {} : { settleMs }), request: { method: 'GET', pathContains: 'api-orders' } },
+        ...extra,
+      },
+    ],
+  });
+  const scriptedMet = () => scripted([
+    ok(),
+    ok({ evidence: { domChanged: true, risk: 'reversible' } }),
+    ok({ evidence: { elapsedMs: 40 } }), // the expectation wait
+  ]);
+
+  const wf = wfs.save(definition(), { overwrite: true });
+  const recorded = scriptedMet();
+  assert.equal((await wfs.run(wf, { execute: recorded.execute })).ok, true);
+  assert.equal(recorded.calls[2].tool, 'wait_for_state');
+  assert.equal(recorded.calls[2].args.timeoutMs, 900, 'the settle the recording measured is the budget');
+
+  // The person's own cap wins over the recorded settle.
+  const capped = wfs.save(definition({ extra: { maxWaitMs: 2000 } }), { overwrite: true });
+  const person = scriptedMet();
+  await wfs.run(capped, { execute: person.execute });
+  assert.equal(person.calls[2].args.timeoutMs, 2000);
+
+  // A settle too short to be a check still gets room: clamped to the quiet window.
+  const quick = wfs.save(definition({ settleMs: 10 }), { overwrite: true });
+  const floored = scriptedMet();
+  await wfs.run(quick, { execute: floored.execute });
+  assert.equal(floored.calls[2].args.timeoutMs, LIMITS.SETTLE_QUIET_MS);
+
+  // No settle recorded: the ordinary default, as before.
+  const plain = wfs.save(definition({ settleMs: null }), { overwrite: true });
+  const fallback = scriptedMet();
+  await wfs.run(plain, { execute: fallback.execute });
+  assert.equal(fallback.calls[2].args.timeoutMs, LIMITS.DEFAULT_EXPECT_TIMEOUT_MS);
+
+  // A settle-only expectation carries no condition to wait for: it is a budget,
+  // not a pause, and the step is unchanged (documented in docs/WORKFLOWS.md §4.7).
+  const settleOnly = wfs.save({
+    name: 'expect-settle-only',
+    origins: [ORIGIN],
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/wait-kinds.html` } },
+      { tool: 'element_click', args: { target: { name: 'Load row' } }, expect: { settleMs: 400 }, expectChange: true },
+    ],
+  }, { overwrite: true });
+  const only = scripted([ok(), ok({ evidence: { domChanged: true, risk: 'reversible' } })]);
+  const result = await wfs.run(settleOnly, { execute: only.execute });
+  assert.equal(result.ok, true, result.summary);
+  assert.equal(only.calls.filter((c) => c.tool === 'wait_for_state').length, 0, 'nothing to wait for, and no pause either');
+  assert.equal(result.evidence.steps[1].expectationMet, undefined);
 });
 
 test('run history gives a slow step more room and flags a step that got much slower (AU-09)', async () => {

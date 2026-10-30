@@ -15,15 +15,20 @@ A replay now waits for what the step is actually blocked on, and retries that st
   is gone, the page's network is quiet, or a specific request has answered. A 4xx/5xx answers at once instead of
   waiting. A dashboard that refreshes itself every few seconds no longer looks busy forever, and analytics traffic is
   ignored.
-- **Learns each step.** After three runs a step's wait budget comes from what it usually needs; a blocker it hits most
-  of the time is waited for *before* acting; a wait that never helps is skipped there. You can override with
+- **Learns each step.** After three runs a step's wait budget comes from what it usually needs; a blocker it hit in
+  at least 60 % of its **last 10 runs** is waited for *before* acting, and one that stops happening stops being waited
+  for, so a site that was fixed is not slowed down; a wait that never helps is skipped there. You can override with
   `patience` (`fast`/`normal`/`patient`) or `maxWaitMs` on a step. The saved workflow is never changed automatically;
   hints appear in the run result.
 - **Remembers what a step produced.** The recorder saves the dialog that appeared, the request the step started
   (method plus a path with ids replaced by `*`) and how long the page took to settle. On replay a step is done when
-  that is there — never a value, a query string or page text.
+  that is there, waiting at most the settle the recording measured (or your `maxWaitMs`) — a bounded check that ends
+  as soon as the evidence appears, never a pause. Never a value, a query string or page text.
 - **Re-run failed resumes at the step that failed** when the page has not moved since the last verified step;
-  otherwise at the nearest earlier page load. The batch summary says how many sets resumed.
+  otherwise at the nearest earlier page load. It first checks, with a short bounded wait, that the failed step's
+  target is really on the page now — a page that moved goes back to the page load, and a workflow with no page load
+  of its own fails that set with `RESUME_UNVERIFIED` rather than acting on a page nobody checked. The batch summary
+  says how many sets resumed.
 - No new tools and no new permission: still 34 tools, and the bridge stays loopback-only and authenticated.
 
 ## 0.5.5 (2026-10-30)

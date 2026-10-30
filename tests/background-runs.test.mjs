@@ -17,7 +17,9 @@ import { createRequire } from 'node:module';
 import { startStdioStack } from './helpers/stdio-stack.mjs';
 
 const require = createRequire(import.meta.url);
-const { resumeAtFor } = require('../bridge-server/background-runs.js');
+const { resumeAtFor, resumePlan, probeResume } = require('../bridge-server/background-runs.js');
+const wfs = require('../bridge-server/workflows.js');
+const { LIMITS } = require('../bridge-server/limits.js');
 
 const root = path.join(import.meta.dirname, '..');
 const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-background-test-'));
@@ -37,7 +39,8 @@ function license(home) {
 
 /**
  * An account switcher: search, click the row, done. "MISSING" has no row.
- * `gate.hold` keeps clicks waiting until released, to look at a run mid-way.
+ * `gate.hold` keeps clicks waiting until released, to look at a run mid-way;
+ * `gate.probeFails` answers a resume probe as a page that moved would (A6-09).
  */
 function fakeSwitcher(gate = {}) {
   return (msg, send) => {
@@ -50,6 +53,10 @@ function fakeSwitcher(gate = {}) {
         return reply({ success: true, data: { summary: 'Loaded', evidence: { finalUrl: p.url } }, ...page });
       case 'fill':
         return reply({ success: true, data: { summary: 'Filled', evidence: { verified: true, length: String(p.value).length } }, ...page });
+      case 'wait_for':
+        return reply(gate.probeFails
+          ? { success: false, code: 'TIMEOUT', error: 'Waited 3000 ms for the target to be actionable.', data: { state: 'failed', summary: 'Waited 3000 ms for the target to be actionable.', evidence: {} }, ...page }
+          : { success: true, data: { state: 'completed', summary: 'Ready', evidence: { elapsedMs: 5 } }, ...page });
       case 'click': {
         const answer = () => (p.target?.text === 'MISSING'
           ? reply({
@@ -199,6 +206,125 @@ test('resume: the failed step when nothing navigated since the last verified ste
   assert.equal(resumeAtFor(wf, { stoppedAt: 1, checkpoint: -1 }), 0, 'nothing verified: the first navigation');
   assert.equal(resumeAtFor(wf, { stoppedAt: 0 }), 0);
   assert.equal(resumeAtFor(null, { stoppedAt: 2 }), 0);
+});
+
+test('a resume plan names the failed step, the target to prove, and the anchor to fall back to', () => {
+  const wf = { steps: [
+    { tool: 'browser_navigate', args: { url: 'http://127.0.0.1:8788/accounts.html' } },
+    { tool: 'field_fill', args: { target: { label: 'Search' }, value: '{{account}}' } },
+    { tool: 'element_click', args: { target: { text: '{{account}}' } } },
+  ] };
+  assert.deepEqual(resumePlan(wf, { stoppedAt: 2, checkpoint: 1 }), { at: 2, anchor: 0, target: { text: '{{account}}' } });
+  // A page that moved after the last verified step still resumes at the step
+  // that failed here (the navigation is before it), so it is still probed.
+  assert.deepEqual(resumePlan(wf, { stoppedAt: 2, checkpoint: 0 }), { at: 2, anchor: 0, target: { text: '{{account}}' } });
+  // Nothing verified: a fresh start from the top, as an ordinary set does.
+  assert.deepEqual(resumePlan(wf, { stoppedAt: 1, checkpoint: -1 }), { at: 0, anchor: 0, target: null });
+  assert.deepEqual(resumePlan(null, null), { at: 0, anchor: -1, target: null });
+});
+
+test('a resume at the failed step is only used when its target is actionable; else the anchor; else it refuses', async () => {
+  const wf = wfs.normalise({
+    name: 'resume-probe',
+    origins: [ORIGIN],
+    params: { account: { description: 'Which account' } },
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/accounts.html` } },
+      { tool: 'field_fill', args: { target: { label: 'Search' }, value: '{{account}}' } },
+      { tool: 'element_click', args: { target: { text: '{{account}}' } } },
+    ],
+  }, { name: 'resume-probe' });
+  const plan = { at: 2, anchor: 0, target: { text: '{{account}}' } };
+  const calls = [];
+  const answer = (env) => async (tool, args, options) => {
+    calls.push({ tool, args, options });
+    return env;
+  };
+  const passes = { ok: true, state: 'completed', summary: 'Ready', evidence: {} };
+  const probeFails = { ok: false, state: 'failed', summary: 'Waited for the target.', evidence: {}, error: { code: 'TIMEOUT', message: 'TIMEOUT' } };
+
+  const at = await probeResume({ wf, plan, params: { account: 'AA-1' }, execute: answer(passes) });
+  assert.equal(at, 2, 'the probe held: the set resumes at the failed step');
+  assert.equal(calls[0].tool, 'wait_for_state');
+  assert.deepEqual(calls[0].args, { actionable: { text: 'AA-1' }, timeoutMs: LIMITS.RESUME_PROBE_MS });
+  assert.equal(calls[0].options.allowedOrigins, null, 'the caller decides what the page may touch');
+
+  calls.length = 0;
+  assert.equal(await probeResume({ wf, plan, params: { account: 'AA-1' }, execute: answer(probeFails) }), 0,
+    'the page moved: the set starts at the navigation anchor');
+  assert.equal(calls.length, 1, 'one check, and nothing else');
+
+  calls.length = 0;
+  await assert.rejects(
+    () => probeResume({ wf, plan: { at: 2, anchor: -1, target: { text: '{{account}}' } }, params: { account: 'AA-1' }, execute: answer(probeFails) }),
+    (err) => err.code === 'RESUME_UNVERIFIED' && /nothing was run/.test(err.message),
+    'no anchor: the set fails instead of clicking blind',
+  );
+  assert.deepEqual(calls.map((c) => c.tool), ['wait_for_state'], 'only a check was sent, never a click');
+
+  // A step with nothing to click is resumed without a probe.
+  calls.length = 0;
+  const navigatePlan = { at: 0, anchor: 0, target: null };
+  assert.equal(await probeResume({ wf, plan: navigatePlan, params: { account: 'AA-1' }, execute: answer(passes) }), 0);
+  assert.equal(calls.length, 0);
+});
+
+test('the agent path: a resume whose probe fails starts at the navigation anchor and says so', async (t) => {
+  const gate = { probeFails: false };
+  const s = await stack({ gate });
+  t.after(() => s.stop());
+  const first = (await s.call('workflow_run', { name: 'switch-account', paramSets: accounts(4, [1, 3]), background: true })).envelope;
+  await until(async () => (await s.call('workflow_status', { runId: first.runId })).envelope.runState !== 'running');
+
+  const fills = () => s.received.filter((m) => m.action === 'fill');
+  const clicks = () => s.received.filter((m) => m.action === 'click');
+  const navigations = () => s.received.filter((m) => m.action === 'navigate');
+  const probes = () => s.received.filter((m) => m.action === 'wait_for');
+  const before = { fills: fills().length, clicks: clicks().length, navigations: navigations().length, probes: probes().length };
+
+  // The failure was fixed... but the page is not where the failed step expects it.
+  gate.probeFails = true;
+  const again = (await s.call('workflow_run', { name: 'switch-account', rerunFailed: first.runId })).envelope;
+  assert.equal(again.ok, true, again.summary);
+  await until(async () => (await s.call('workflow_status', { runId: again.runId })).envelope.runState !== 'running');
+
+  assert.ok(probes().length - before.probes >= 2, 'each set was probed before it resumed');
+  assert.equal(navigations().length - before.navigations, 2, 'the navigation anchor ran again for both sets');
+  assert.equal(fills().length - before.fills, 2, 'so did the fill');
+  assert.deepEqual(clicks().slice(before.clicks).map((m) => m.params.target?.text), ['MISSING', 'MISSING']);
+});
+
+test('the agent path: no navigation anchor and a failed probe means the set is not run at all', async (t) => {
+  const gate = { probeFails: false };
+  const s = await stack({ gate });
+  t.after(() => s.stop());
+  const saved = (await s.call('workflow_save', {
+    name: 'click-only',
+    origins: [ORIGIN],
+    params: { account: { description: 'Which account' } },
+    steps: [
+      { tool: 'field_fill', args: { target: { label: 'Search' }, value: '{{account}}' } },
+      { tool: 'element_click', args: { target: { text: '{{account}}' } } },
+    ],
+  })).envelope;
+  assert.equal(saved.ok, true, saved.summary);
+
+  const first = (await s.call('workflow_run', { name: 'click-only', paramSets: [{ account: 'AA-1' }, { account: 'MISSING' }], background: true })).envelope;
+  await until(async () => (await s.call('workflow_status', { runId: first.runId })).envelope.runState !== 'running');
+  const [problem] = (await s.call('workflow_status', { runId: first.runId })).envelope.result.attention;
+  assert.equal(problem.step, 2);
+
+  const clicks = () => s.received.filter((m) => m.action === 'click').length;
+  const before = clicks();
+  gate.probeFails = true;
+  const again = (await s.call('workflow_run', { name: 'click-only', rerunFailed: first.runId })).envelope;
+  const end = await until(async () => {
+    const e = (await s.call('workflow_status', { runId: again.runId })).envelope;
+    return e.runState !== 'running' ? e : null;
+  });
+  assert.equal(end.result.completed, 0);
+  assert.equal(end.result.attention[0].code, 'RESUME_UNVERIFIED', JSON.stringify(end.result.attention));
+  assert.equal(clicks(), before, 'nothing was clicked on a page nobody verified');
 });
 
 test('while a background run drives the tab: reads are fine, acting and a second run are TAB_BUSY; cancel stops it', async (t) => {

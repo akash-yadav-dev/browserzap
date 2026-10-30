@@ -150,10 +150,13 @@ kinds, all bounded polls over state the extension already holds:
 content on its own timer looks idle. That stands for `urlContains` / `text` / `target` / `targetGone`, which keep
 their full budget. The new kinds are different: they can report progress, so when the condition has not moved at all
 for `STALL_MS` (3 s) the wait ends early with `TIMEOUT`, `stalled: true` and `notReady` (what it was waiting on).
-"The page looks idle" is not evidence; "the condition I am waiting on has not moved" is.
+"The page looks idle" is not evidence; "the condition I am waiting on has not moved" is. Evidence that the page is
+still working — a tracked request in flight, a visible spinner, or a target that is present but not usable yet — is
+never a stall: those waits run to `timeoutMs`, which is why `api_pending`'s 15 s budget is reachable at all.
 
-No engine version change: the page engine is untouched, so a long-lived page is not reinstalled. The only new shared
-limit is `STALL_MS`, mirrored in `bridge-server/limits.js` and checked by the contract test.
+The page engine changed once in 0.6.0 for the recorder, not for the waits: `observe` can report the open modal
+(`ENGINE_VERSION` 15), so a step's recorded expectation can name a dialog. The wait kinds themselves are service-worker
+side. The only new shared limit is `STALL_MS`, mirrored in `bridge-server/limits.js` and checked by the contract test.
 
 ## Tests
 
@@ -161,5 +164,6 @@ limit is `STALL_MS`, mirrored in `bridge-server/limits.js` and checked by the co
 HTTP 503 and 404, data from a 50 s API, a main thread blocked for 12 s), `tests/e2e/slow.e2e.mjs` (late form, disabled button, overlay, late options, slow effect, a target that never comes,
 ambiguity not waited on), `tests/workflows.test.mjs` (recorded timeouts), `tests/e2e/reliability.e2e.mjs` (a page
 that is not ready, `SITE_ERROR`, the settle, pacing and step-group recovery), `tests/e2e/wait-kinds.e2e.mjs` (the four
-resolver kinds: `networkQuiet` on a page that polls forever, `indicatorGone`, `actionable` for a disabled and for a
-covered target, `requestDone` 2xx and a 500 that stops the wait at once).
+resolver kinds: `networkQuiet` on a page that polls forever and on one slow request that must not be abandoned,
+`indicatorGone`, `actionable` for a disabled and for a covered target, `requestDone` 2xx and a 500 that stops the wait
+at once).
