@@ -1,9 +1,9 @@
 # Changelog
 
-## Unreleased (0.6.1)
+## 0.6.1 (2026-10-30)
 
-The changes from three real-Chrome runs in the owner's own browser (docs/REVIEW_LATER.md, K-7…K-10). No version bump here:
-the owner decides the release number.
+The changes from three real-Chrome runs in the owner's own browser (docs/REVIEW_LATER.md, K-7…K-10). Checked in the
+owner's Chrome: `npm run check:chrome` 9/9, approval through the page card, the test tab closed at session end.
 
 - **No more tabs left behind.** The tab group is the contract: while the agent is connected its tabs stay open in the
   BrowserZap group, and when the session ends **every tab still in that group closes — including the one on screen**.

@@ -1,6 +1,6 @@
 # BrowserZap — status
 
-**Living document.** Last updated **2026-10-30** · version **0.6.0 on the release branch** (0.5.5 released on npm 2026-10-30, tag `v0.5.5`; 0.6.0 awaits the owner's real-Chrome pass before a tag) · protocol 4. Update this file whenever a phase,
+**Living document.** Last updated **2026-10-30** · version **0.6.1** (released on npm 2026-10-30, tag `v0.6.1`; 0.6.0 released the same day, tag `v0.6.0`) · protocol 4. Update this file whenever a phase,
 gate or decision changes. Earlier detail: [PHASE_2_7_REPORT.md](PHASE_2_7_REPORT.md) (2026-10-19).
 
 ---

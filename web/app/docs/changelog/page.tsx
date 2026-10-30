@@ -13,6 +13,14 @@ export default function Changelog() {
       <p className="eyebrow">Docs</p>
       <h1>Changelog</h1>
 
+      <h2>0.6.1 · 30 October 2026</h2>
+      <ul>
+        <li><strong>No tabs left behind</strong>: when the agent&apos;s session ends, every tab still in the BrowserZap group closes, including the one on screen. A tab you drag out of the group stays yours.</li>
+        <li><strong>Approve on the page</strong>: an action that needs your approval shows an Approve once / Deny card beside the element, which only a real click can press. The toolbar icon shows a badge while something waits for you.</li>
+        <li><strong>Clearer hand-off</strong>: the &quot;Your turn&quot; card says to type, then press Done, and not to submit; Done still works if the page changes.</li>
+        <li>A short &quot;The agent finished — this tab is yours&quot; note on a tab that is kept.</li>
+      </ul>
+
       <h2>0.6.0 · 30 October 2026</h2>
       <ul>
         <li><strong>Resolver engine</strong>: a replay works out what a step is blocked on — a slow request, a spinner, a disabled control, a late target — waits for that condition, then retries the same step in place.</li>
