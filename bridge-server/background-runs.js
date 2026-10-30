@@ -27,6 +27,9 @@ class RunError extends Error {
   }
 }
 
+/** Steps that only read the page: a resume may start at one without a probe. */
+const RESUME_WITHOUT_PROBE = new Set(['wait_for_state', 'page_inspect', 'screenshot_capture', 'page_console', 'page_network']);
+
 /** The nearest `browser_navigate` at or before `index`; -1 when there is none. */
 function navigationAnchor(wf, index) {
   let found = -1;
@@ -79,14 +82,25 @@ function resumePlan(wf, run) {
  */
 async function probeResume({ wf, plan, params = {}, execute, allowedOrigins = null, timeoutMs = LIMITS.RESUME_PROBE_MS }) {
   const at = plan?.at ?? 0;
-  if (!(at > 0) || !plan?.target || !execute) return at;
-  const target = substitute(plan.target, resolveParams(wf, params));
-  const env = await execute('wait_for_state', { actionable: target, timeoutMs }, { allowedOrigins, index: at });
-  if (env.ok) return at;
+  if (!(at > 0) || !execute) return at;
+  const tool = wf?.steps?.[at]?.tool;
+  let reason;
+  if (plan?.target) {
+    const target = substitute(plan.target, resolveParams(wf, params));
+    const env = await execute('wait_for_state', { actionable: target, timeoutMs }, { allowedOrigins, index: at });
+    if (env.ok) return at;
+    reason = env.error?.code ?? 'the probe did not hold';
+  } else if (tool === 'browser_navigate' || RESUME_WITHOUT_PROBE.has(tool)) {
+    return at;
+  } else {
+    // A key press with no target (Enter, say) acts on whatever has focus:
+    // there is nothing to probe, so it is never the first thing a resume does.
+    reason = 'the step has no target to check';
+  }
   if (plan.anchor >= 0) return plan.anchor;
   throw new RunError(
     'RESUME_UNVERIFIED',
-    `The page is not where step ${at + 1} of "${wf.name}" expects it (${env.error?.code ?? 'the probe did not hold'}), ` +
+    `The page is not where step ${at + 1} of "${wf.name}" expects it (${reason}), ` +
     'and the workflow has no earlier page load to go back to, so nothing was run.',
     'Open the page the workflow starts on, or save it with a browser_navigate first, then run it from the start.',
   );
