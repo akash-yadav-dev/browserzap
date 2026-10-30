@@ -81,7 +81,6 @@ export async function observeAfter(
   let last: Observation | null = null;
   let targetStateChanged = false;
   let appeared: { role: string; name: string | null } | null = null;
-  let modalChecked = false;
   const acted = before.acted === true;
 
   // URL-only expectations need no page probe; the engine call does the rest.
@@ -89,7 +88,7 @@ export async function observeAfter(
   const outcome = await poll<boolean>({ budgetMs: timeoutMs, intervalMs: POLL_MS, maxIntervalMs: MAX_POLL_MS, signal: ctx.signal, sleepFirst: true }, async () => {
     let obs: Observation;
     try {
-      obs = await engine<Observation>(ctx.tabId, 'observe', { ref: before.ref, expect: probeExpect, since: before.mutations, modal: !modalChecked });
+      obs = await engine<Observation>(ctx.tabId, 'observe', { ref: before.ref, expect: probeExpect, since: before.mutations, modal: appeared === null });
     } catch (err) {
       if (err instanceof Navigating) {
         navigated = true;
@@ -98,10 +97,9 @@ export async function observeAfter(
       throw err;
     }
     last = obs;
-    if (!modalChecked) {
-      modalChecked = true;
-      if (obs.modal) appeared = obs.modal;
-    }
+    // A dialog often opens only after the request the action started, so keep
+    // looking until one shows up (the `modal` probe costs one query while none has).
+    if (!appeared && obs.modal) appeared = obs.modal;
     if (obs.docId !== before.docId) navigated = true;
     let changedNow = false;
     if (!navigated && obs.mutations !== mutations) {

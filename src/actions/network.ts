@@ -29,6 +29,8 @@ const POLL_REPEATS = 3;
 const POLL_MIN_GAP_MS = 250;
 const POLL_GAP_TOLERANCE = 0.25;
 const POLL_RECENT_MAX = 5;
+/** `type url` keys remembered per document: a page that puts ids in its paths must not grow this for ever. */
+const POLL_KEYS_MAX = 200;
 
 interface Pending {
   url: string;
@@ -184,6 +186,14 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
     times.push(now);
     while (times.length > POLL_RECENT_MAX) times.shift();
     tab.recent.set(key, times);
+    if (tab.recent.size > POLL_KEYS_MAX) {
+      // Forget the oldest key (it is learned again after 3 starts).
+      const oldest = tab.recent.keys().next().value;
+      if (oldest !== undefined && oldest !== key) {
+        tab.recent.delete(oldest);
+        tab.polling.delete(oldest);
+      }
+    }
     if (!tab.polling.has(key) && looksRegular(times)) tab.polling.add(key);
     // A learned poll is not work: it never counts as pending and never resets quiet.
     if (tab.polling.has(key)) return;
