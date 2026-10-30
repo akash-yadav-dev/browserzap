@@ -46,8 +46,9 @@ workflow*.
 **Run for many (Pro):** under *Start*, open *Run for many*, paste a CSV whose first row names the parameters (or, for
 a one-parameter workflow, one value per line) and press *Run all*. Rows run one after the other; a row that fails is
 listed with its step, cause and the path of a screenshot of the page, and the next row runs. **Re-run failed** runs
-just those rows again, from the start, once you have fixed the cause. The values stay in the bridge's memory for that
-and are never written to disk. A desktop notification says "3 of 5 done, 2 need attention" when the batch ends.
+just those rows again once you have fixed the cause, resuming at the step that failed when the page is still where
+that step expects it (§5a). The values stay in the bridge's memory for that and are never written to disk. A desktop
+notification says "3 of 5 done, 2 need attention" when the batch ends.
 
 Design: ADR-008.
 
@@ -186,10 +187,14 @@ retrying after step 9 failed with TIMEOUT)"), and the batch report names the fir
    percentile as its timeout, and a step that takes over 3× its usual time is flagged in the summary and in
    `evidence.slowSteps` ("step 3 took 41 s (usually 6 s)"). The same file becomes a **step profile** (0.6.0): which
    blocker the step hit, whether its wait cleared it, and how long the settle took — blocker ids, counts and
-   milliseconds only. With ≥ 3 runs the resolver budget is p95 × 1.5; a blocker seen in ≥ 60 % of the last 10 runs is
-   waited for **before** acting (the hint says so); a resolver that matched ≥ 3 times and never cleared is skipped for
-   that step. `patience` and `maxWaitMs` override the budget per step. Hints appear in `evidence.hints`; the saved
-   workflow is never changed automatically.
+   milliseconds only. With ≥ 3 runs the resolver budget is p95 × 1.5; a blocker that appears in ≥ 60 % of the
+   **last 10 runs** is waited for **before** acting (the hint says so), and one that stops happening stops being
+   waited for as soon as it drops out of those 10 runs, so a site that was fixed is no longer pre-waited. The
+   profile keeps a bounded ring of the last 10 runs' blocker ids for exactly that; a profile written before the
+   ring exists (0.6.0 or 0.5.x) loads without error — its durations still count, and promotion starts again from
+   three new runs. A resolver that matched ≥ 3 times and never cleared is skipped for that step. `patience` and
+   `maxWaitMs` override the budget per step. Hints appear in `evidence.hints`; the saved workflow is never changed
+   automatically.
 9. **Progress.** An agent run reports `notifications/progress` per step, and every 5 s while a step waits, when the
    client sends a `progressToken`. The side panel shows how long the current step has been waiting.
 
@@ -232,9 +237,12 @@ counts `resolvedSteps`. Blocker ids and milliseconds only: no targets, no page t
 (`expect.appears`), the request it started (`expect.request`: method plus a path fragment with id-looking segments
 replaced by `*`), and how long the page took to settle (`expect.settleMs`). A `*` in `request.pathContains` stands for
 any characters, so `/api/orders/*` matches `/api/orders/10172`. On replay the step is done when that is
-there, not merely when the click landed; the check is a normal `wait_for_state`, bounded by the step's `maxWaitMs`
-(default 5 s). If it never comes the step fails `POSTCONDITION_NOT_MET` with `expectationMet: false` and a summary that
-says what was missing — and a click is never repeated for it. No values, query strings or page text are stored.
+there, not merely when the click landed; the check is a normal `wait_for_state`, bounded by the step's `maxWaitMs`,
+otherwise by the settle the recording measured, otherwise 5 s — the budget of a poll that ends as soon as the
+evidence appears, never a pause. If it never comes the step fails `POSTCONDITION_NOT_MET` with `expectationMet: false`
+and a summary that says what was missing — and a click is never repeated for it. An expectation that carries only
+`settleMs` has no second condition to wait for: the settle is the budget for the checks above, and the click's own
+`expectChange` is what verifies that step. No values, query strings or page text are stored.
 
 ### 4.8 Optional steps (`onFail: "skip"`)
 
@@ -343,10 +351,14 @@ the `screenshot` path and `siteErrorStatus` (§4.9).
 **Limits.** A fresh set starts at the workflow's first step, so begin workflows with a `browser_navigate`; a set that
 failed half-way does not leave the next one on the wrong page. **Re-run failed resumes** (0.6.0): a set that did not
 complete starts at the step that failed when no navigation happened after its last verified step, otherwise at the
-nearest earlier `browser_navigate` — never step 1 unless that is the anchor. The set record keeps that step as
-`checkpoint`, and the batch summary says "2 from the step that failed". A step that needs an approval cannot finish
-unattended; it is reported with its `approvalId` and the batch moves on. A batch may run for up to 60 minutes (each
-run 10 minutes of active time); progress is reported per set and step when the client asks for it.
+nearest earlier `browser_navigate` — never step 1 unless that is the anchor. Before a set is resumed **at the failed
+step**, that step's target must be actionable on the page as it is now (`wait_for_state { actionable }`, bounded by
+`RESUME_PROBE_MS` 3 s, values substituted for the set): a probe that does not hold sends the set back to its
+navigation anchor, and a workflow with no anchor at all fails the set with `RESUME_UNVERIFIED` instead of clicking on
+a page nobody checked. The set record keeps the last verified step as `checkpoint` and, when it was resumed, the
+step it started from as `startAt`; the batch summary says "2 from the step that failed". A step that needs an approval
+cannot finish unattended; it is reported with its `approvalId` and the batch moves on. A batch may run for up to
+60 minutes (each run 10 minutes of active time); progress is reported per set and step when the client asks for it.
 
 ## 5b. Background runs: start, walk away, read one line (Pro)
 
@@ -375,9 +387,11 @@ batch report (`workflow_reports { id }`, `npm run runs`).
   `page_inspect`, `screenshot_capture`, `browser_status` and the tab and profile lists still work.
 - **Stopping it.** `workflow_status { runId, cancel: true }`, or the person presses **Stop** on the page (or takes
   control in the side panel): the step in flight is cancelled and the run ends as `cancelled`.
-- **Re-run failed.** `workflow_run { name, rerunFailed: runId }` runs just the sets that did not complete, from the
-  start, in the background; each keeps its name from the first run ("#14"). The values are kept in the MCP server's
-  memory for this and never written; runs are remembered for the life of the MCP session (the last 10).
+- **Re-run failed.** `workflow_run { name, rerunFailed: runId }` runs just the sets that did not complete, in the
+  background, resuming at the step that failed only after a bounded check that the page is still there (§5a), and
+  starting at the navigation anchor when it is not; each set keeps its name from the first run ("#14"). The values are
+  kept in the MCP server's memory for this and never written; runs are remembered for the life of the MCP session (the
+  last 10).
 - **Lifetime.** A background run lives in the MCP server process of the session that started it. If the client
   closes the session (its stdin ends), the server finishes the run first and then exits; a batch is bounded to 60
   minutes. If the process is killed, the run stops where it was and the per-set run reports already written stay.
@@ -403,7 +417,8 @@ completed, 1 when any did not, 2 for bad input.
 <config dir>\workflows\.history\<name>\vN.json every version            (Pro)
 <config dir>\runs\<timestamp>-<id>.json       one report per run, last 500 kept (Pro)
 <config dir>\runs\<timestamp>-batch-<id>.json one report per batch (paramSets)
-<config dir>\workflow-history\<name>.json     step durations of the last 20 successful runs (numbers only)
+<config dir>\workflow-history\<name>.json     step durations of the last 20 successful runs, a profile (numbers, blocker
+                                             ids and the last 10 runs' blocker ids) — never values, targets or text
 ```
 
 `<config dir>` is `%LOCALAPPDATA%\BrowserZap` on Windows, `~/.config/BrowserZap` elsewhere, or `$BROWSERZAP_HOME`. The files are
@@ -450,7 +465,9 @@ substitution is single-pass (a value that looks like `{{x}}` is not expanded aga
   **agent** also starts the page hand-off (docs/RESPONSIBILITY.md §3a), so the person is asked in the tab itself.
 - Workflows do not branch or loop. Bulk runs (Pro) cover the common "same task, many rows" case; optional steps
   (§4.8) cover "dismiss it if it is there".
-- "Re-run failed" starts each failed set from step 1. Resuming a set at its failed step is not offered: the steps
-  before it may have changed the page in ways a fresh start avoids.
+- "Re-run failed" resumes each failed set at the step that failed only after a probe that its target is on the page
+  now; a page that moved starts at the navigation anchor, and a workflow with none fails the set instead of clicking
+  on an unverified page. A `browser_press_key` step has no target to probe, so it is resumed unchecked; a page change
+  caused by a click is not itself an anchor (the probe stands in for that).
 - One batch is at most 50 sets; the CLI runs one batch per call.
 - Recordings by an agent (`workflow_record`) live in memory until saved. Teach by demonstration and the side-panel library are covered in §1a.

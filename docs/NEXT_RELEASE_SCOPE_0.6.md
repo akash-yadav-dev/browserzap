@@ -36,11 +36,13 @@ decisions below.
 ## Branches
 
 Each branch starts from the latest `main`, gets its own PR and full verification (docs/DEVELOPMENT_WORKFLOW.md).
-**Status 2026-10-30:** all six implemented on a stacked local branch; `npm run verify` 292/292, the E2E suites green
-(141 cases in total), the headed demo 14/14. Audited the same day ([AUDIT_0.6.0.md](AUDIT_0.6.0.md)): one blocker
+**Status 2026-10-30:** all six implemented on a stacked local branch; `npm run verify` 301/301, the E2E suites green
+(143 cases in total), the headed demo 14/14. Audited the same day ([AUDIT_0.6.0.md](AUDIT_0.6.0.md)): one blocker
 (recorded request paths with a `*` never matched), two high findings and the mediums it could fix were fixed, and
-two E2E cases were added (`target_late`, a slow request that must not be abandoned). `docs/STATUS.md` §2a-1 has the
-detail. The owner's real-Chrome pass is the remaining gate before a tag.
+two E2E cases were added (`target_late`, a slow request that must not be abandoned). The owner then decided the four
+open findings: promotion from the last ten runs, a probe before resuming at the failed step, the recorded settle as
+the expectation wait's budget, and unit coverage for `still_rendering` (two more E2E cases, for the resume probe).
+`docs/STATUS.md` §2a-1 has the detail. The owner's real-Chrome pass is the remaining gate before a tag.
 
 | Order | Branch | Content | Status |
 |---|---|---|---|
