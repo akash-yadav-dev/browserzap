@@ -29,6 +29,8 @@ not released. Keep building; tag nothing until the owner has tested (docs/STATUS
 | 0.5.4 downloads (`browser_downloads`, click notes; Downloads folder watched by the MCP server, no new permission) | **Done** — unit + MCP tests |
 | 0.5.4 (rest) · 0.6.0 resolver engine · later | Not started |
 
+**Parked for review (2026-10-29):** upload approval visibility and a file the person picks themselves (K-1, K-2), a download re-test (K-3), wider Comment screenshots (K-5) and a cleaner, less dense side panel (K-6) — docs/STATUS.md §2b. Comment mode passed in the owner's Chrome (K-4).
+
 ## Status of things already promised
 
 | Item | Status |

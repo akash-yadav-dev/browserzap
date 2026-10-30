@@ -33,6 +33,12 @@ file_upload { …same…, "approvalId": "a-…" }
 → Attached "cv.pdf" (120 KB) to the "Resume" input.`}</code>
       </pre>
 
+      <p>
+        When the agent clicks a page's &quot;Choose file&quot; button itself, no Windows file picker opens (nothing could
+        answer it): the result says the page asked for a file, and the agent uses <code>file_upload</code> instead. Your
+        own clicks open the picker as usual.
+      </p>
+
       <h2>What is refused, even with approval</h2>
       <p>A page could try to talk your agent into sending your secrets. These are never uploaded:</p>
       <ul>
@@ -62,6 +68,11 @@ file_upload { …same…, "approvalId": "a-…" }
         BrowserZap watches your Downloads folder for files that arrive during the session; it never reads their
         contents and never lists older files. If Chrome saves somewhere else, set{' '}
         <code>BROWSERZAP_DOWNLOAD_DIR</code>. No extra browser permission is needed.
+      </p>
+      <p>
+        If Chrome is set to <em>Ask where to save each file before downloading</em>, every download opens a &quot;Save as&quot;
+        dialog that no extension can answer. <code>browserzap doctor</code> and <code>browser_downloads</code> tell you
+        when that setting is on; turn it off in <code>chrome://settings/downloads</code> for unattended downloads.
       </p>
     </DocsPage>
   );

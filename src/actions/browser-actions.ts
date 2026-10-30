@@ -47,6 +47,7 @@ import type { NetworkState } from './network';
 import { settleBeforeAction } from './settle';
 import { describeSiteError, recentServerError, siteErrorOn } from './site';
 import { enableConsole, readConsole, readNetwork } from './devlog';
+import { guardDialogs, releaseDialogs } from './dialogs';
 
 export type { ActionContext, ApprovalDecision, ApprovalRequest } from './context';
 export { completed, failed } from './results';
@@ -802,8 +803,28 @@ export function isPageAction(action: string): boolean {
 export async function executeAction(action: AgentAction, ctx: ActionContext): Promise<ActionResult> {
   const handler = HANDLERS[action.action];
   if (!handler) return failed(action.id, 'INVALID_ARGUMENT', `Unknown action: ${action.action}`);
+  // A click or key press must never leave the session stuck behind a native
+  // dialog (file picker, "Save as"): dialogs.ts.
+  const guarded = action.action === 'click' || action.action === 'press_key';
+  if (guarded) await guardDialogs(ctx.tabId);
+  let result = await runHandler(handler, action, ctx);
+  if (guarded) {
+    const chooser = await releaseDialogs(ctx.tabId);
+    if (chooser && result.success && result.data) {
+      result = {
+        ...result,
+        data: {
+          ...result.data,
+          // A click that asked for a file did have an effect: drop the "no change" doubt.
+          summary: `${String(result.data.summary ?? '').replace(/, but no page change was observed\. The click may have had no effect\./, '.')} It asked for a file; no file dialog was opened.`.trim(),
+          evidence: { ...(result.data.evidence as Record<string, unknown> | undefined ?? {}), fileChooser: chooser },
+          nextAction: result.data.nextAction ?? 'To attach a file, call file_upload with that file input as the target and the file path.',
+        },
+      };
+    }
+  }
   // A failed wait says what the page was doing (likelyCause, audit AU-12).
-  return withDiagnosis(action.action, ctx, await runHandler(handler, action, ctx));
+  return withDiagnosis(action.action, ctx, result);
 }
 
 async function runHandler(handler: (id: string, ctx: ActionContext, params: Params) => Promise<ActionResult>, action: AgentAction, ctx: ActionContext): Promise<ActionResult> {
