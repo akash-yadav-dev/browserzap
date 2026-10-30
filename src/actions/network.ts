@@ -10,7 +10,7 @@
  * `tracked` is false and nothing is claimed.
  */
 
-import { isInjectedOrStreaming } from './request-filter';
+import { isInjectedOrStreaming, isTelemetry } from './request-filter';
 
 /** Request types that hold up what a page shows. Images, media and fonts never block a step. */
 const TRACKED_TYPES = new Set(['Document', 'XHR', 'Fetch', 'Script', 'Stylesheet']);
@@ -24,10 +24,18 @@ export const QUIET_MS = 3000;
  */
 const MAX_TRACKED_AGE_MS = 5 * 60_000;
 
+/** A page that repeats the same request at a near-regular interval is polling, not working. */
+const POLL_REPEATS = 3;
+const POLL_MIN_GAP_MS = 250;
+const POLL_GAP_TOLERANCE = 0.25;
+const POLL_RECENT_MAX = 5;
+
 interface Pending {
   url: string;
   type: string;
   startedAt: number;
+  /** `type url` — the key polling is learned by. */
+  key: string;
 }
 
 interface TabNetwork {
@@ -37,6 +45,12 @@ interface TabNetwork {
   /** The last 5xx an XHR/fetch of this page got, and when: a signal a site error page is often behind one. */
   lastErrorStatus: number | null;
   lastErrorAt: number;
+  /** Requests started since tracking began: did an action cause any network work at all? */
+  started: number;
+  /** Recent start times per `type url` key, to recognise a page that polls. */
+  recent: Map<string, number[]>;
+  /** Keys that repeat at a near-regular interval: not work, so they never hold up a wait. */
+  polling: Set<string>;
 }
 
 const tabs = new Map<number, TabNetwork>();
@@ -47,6 +61,8 @@ export interface NetworkState {
   pending: number;
   /** ms since a tracked request last started or finished. */
   quietMs: number;
+  /** Monotonic count of tracked requests started since the debugger attached. */
+  started: number;
   slowest?: { url: string; type: string; ageMs: number };
   /** The page's last XHR/fetch that answered 5xx (origin + path only), with its age. */
   lastServerError?: { status: number; ageMs: number };
@@ -62,9 +78,34 @@ function shortUrl(raw: string): string {
   }
 }
 
+function keyFor(type: string, url: string): string {
+  return `${type} ${shortUrl(url)}`;
+}
+
+/** True when the same key started at least twice before, at a regular enough interval to be a poll. */
+function looksRegular(times: number[]): boolean {
+  if (times.length < POLL_REPEATS) return false;
+  const gaps: number[] = [];
+  for (let i = 1; i < times.length; i++) gaps.push(times[i] - times[i - 1]);
+  const average = gaps.reduce((sum, gap) => sum + gap, 0) / gaps.length;
+  if (average < POLL_MIN_GAP_MS) return false;
+  const spread = Math.max(...gaps) - Math.min(...gaps);
+  return spread <= Math.max(250, average * POLL_GAP_TOLERANCE);
+}
+
 /** Start tracking a tab whose debugger was just attached. */
 export function trackTab(tabId: number): void {
-  if (!tabs.has(tabId)) tabs.set(tabId, { pending: new Map(), lastActivity: Date.now(), lastErrorStatus: null, lastErrorAt: 0 });
+  if (!tabs.has(tabId)) {
+    tabs.set(tabId, {
+      pending: new Map(),
+      lastActivity: Date.now(),
+      lastErrorStatus: null,
+      lastErrorAt: 0,
+      started: 0,
+      recent: new Map(),
+      polling: new Set(),
+    });
+  }
 }
 
 export function untrackTab(tabId: number): void {
@@ -73,18 +114,22 @@ export function untrackTab(tabId: number): void {
 
 export function networkState(tabId: number): NetworkState {
   const tab = tabs.get(tabId);
-  if (!tab) return { tracked: false, pending: 0, quietMs: 0 };
+  if (!tab) return { tracked: false, pending: 0, quietMs: 0, started: 0 };
   const now = Date.now();
   let slowest: NetworkState['slowest'];
+  let pending = 0;
   for (const [id, p] of tab.pending) {
     const ageMs = now - p.startedAt;
     if (ageMs > MAX_TRACKED_AGE_MS) {
       tab.pending.delete(id);
       continue;
     }
+    // A request the page repeats on a timer is not holding anything up.
+    if (tab.polling.has(p.key)) continue;
+    pending += 1;
     if (!slowest || ageMs > slowest.ageMs) slowest = { url: p.url, type: p.type, ageMs };
   }
-  const out: NetworkState = { tracked: true, pending: tab.pending.size, quietMs: now - tab.lastActivity, slowest };
+  const out: NetworkState = { tracked: true, pending, quietMs: now - tab.lastActivity, started: tab.started, slowest };
   if (tab.lastErrorStatus !== null) out.lastServerError = { status: tab.lastErrorStatus, ageMs: now - tab.lastErrorAt };
   return out;
 }
@@ -99,6 +144,9 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
     if (!(p.type === 'Document' && now - p.startedAt < 2000)) tab.pending.delete(id);
   }
   tab.lastActivity = now;
+  // Polling is learned per document; a new page may behave differently.
+  tab.recent.clear();
+  tab.polling.clear();
   // A new document: a 5xx from the page before it says nothing about this one.
   tab.lastErrorStatus = null;
   tab.lastErrorAt = 0;
@@ -118,7 +166,7 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
     const status = Number(p.response?.status) || 0;
     if ((p.type === 'XHR' || p.type === 'Fetch') && status >= 500 && status < 600) {
       const url = p.response?.url ?? p.request?.url ?? '';
-      if (!isInjectedOrStreaming(url, p.type ?? '')) {
+      if (!isInjectedOrStreaming(url, p.type ?? '') && !isTelemetry(url)) {
         tab.lastErrorStatus = status;
         tab.lastErrorAt = Date.now();
       }
@@ -126,12 +174,27 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
   } else if (method === 'Network.requestWillBeSent') {
     if (!p.requestId || !TRACKED_TYPES.has(p.type ?? '')) return;
     const url = p.request?.url ?? '';
-    // Injected long-polls and streams are not the page waiting on its server:
-    // counting one made a loaded page look slow and blamed the antivirus host.
-    if (isInjectedOrStreaming(url, p.type ?? '')) return;
-    tab.pending.set(p.requestId, { url: shortUrl(url), type: p.type ?? '', startedAt: Date.now() });
-    tab.lastActivity = Date.now();
+    // Injected long-polls, streams and analytics beacons are not the page
+    // waiting on its server: counting one made a loaded page look slow and
+    // blamed the antivirus host (D-32), or never let a polling page go quiet.
+    if (isInjectedOrStreaming(url, p.type ?? '') || isTelemetry(url)) return;
+    const now = Date.now();
+    const key = keyFor(p.type ?? '', url);
+    const times = tab.recent.get(key) ?? [];
+    times.push(now);
+    while (times.length > POLL_RECENT_MAX) times.shift();
+    tab.recent.set(key, times);
+    if (!tab.polling.has(key) && looksRegular(times)) tab.polling.add(key);
+    // A learned poll is not work: it never counts as pending and never resets quiet.
+    if (tab.polling.has(key)) return;
+    tab.started += 1;
+    tab.pending.set(p.requestId, { url: shortUrl(url), type: p.type ?? '', startedAt: now, key });
+    tab.lastActivity = now;
   } else if (method === 'Network.loadingFinished' || method === 'Network.loadingFailed') {
-    if (p.requestId && tab.pending.delete(p.requestId)) tab.lastActivity = Date.now();
+    if (!p.requestId) return;
+    const ended = tab.pending.get(p.requestId);
+    if (!ended) return;
+    tab.pending.delete(p.requestId);
+    if (!tab.polling.has(ended.key)) tab.lastActivity = Date.now();
   }
 });

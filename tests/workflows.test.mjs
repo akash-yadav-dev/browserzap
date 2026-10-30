@@ -288,6 +288,263 @@ test('safe steps are retried after a timeout or a busy server; clicks never are 
   assert.equal(missing.calls.length, 1, 'a 404 is not retried');
 });
 
+const plainClick = (name = 'no-effect') => wfs.normalise({
+  name,
+  steps: [
+    { tool: 'browser_navigate', args: { url: `${ORIGIN}/wait-kinds.html` } },
+    { tool: 'element_click', args: { target: { name: 'Continue' } } },
+  ],
+}, { name });
+
+test('a reversible click that changed nothing is retried in place after its wait, and the record says so', async () => {
+  const wf = plainClick();
+  const { calls, execute } = scripted([
+    ok(), // navigate
+    ok({ evidence: { noObservableChange: true, risk: 'reversible', requestsStarted: 0 } }),
+    ok({ evidence: { elapsedMs: 60 } }), // wait_for_state: actionable + networkQuiet
+    ok({ evidence: { domChanged: true, risk: 'reversible' } }), // the same click, again
+  ]);
+  const result = await wfs.run(wf, { execute });
+  assert.equal(result.ok, true, result.summary);
+  assert.equal(calls[2].tool, 'wait_for_state');
+  assert.deepEqual(calls[2].args.actionable, { name: 'Continue' });
+  assert.equal(calls[2].args.networkQuiet, true);
+  assert.equal(calls[3].tool, 'element_click');
+  assert.deepEqual(calls[3].args, calls[1].args, 'the same step, unchanged');
+  assert.equal(result.evidence.steps[1].resolved.by, 'click_no_effect');
+  assert.equal(result.evidence.steps[1].resolved.attempt, 1);
+  assert.match(result.summary, /Resolved 1 step\(s\) in place/);
+});
+
+test('a click that started a request is never repeated, whatever the resolver would like', async () => {
+  const wf = plainClick();
+  const { calls, execute } = scripted([
+    ok(), // navigate
+    ok({
+      evidence: {
+        noObservableChange: true,
+        risk: 'reversible',
+        requestsStarted: 1,
+        likelyCause: 'server_slow',
+        slowestRequest: { url: 'https://shop.example/api/orders', type: 'Fetch', ageMs: 1500 },
+      },
+    }),
+  ]);
+  const result = await wfs.run(wf, { execute });
+  assert.equal(result.ok, true, result.summary);
+  assert.equal(calls.length, 2, 'navigate and one click: no second click');
+});
+
+test('a consequential click is never repeated, even when it changed nothing', async () => {
+  const wf = plainClick();
+  const { calls, execute } = scripted([
+    ok(),
+    ok({ evidence: { noObservableChange: true, risk: 'external_side_effect', requestsStarted: 0 } }),
+  ]);
+  const result = await wfs.run(wf, { execute });
+  assert.equal(result.ok, true, result.summary);
+  assert.equal(calls.length, 2);
+});
+
+test('a blocker that never clears keeps the step\'s own failure and names the blocker', async () => {
+  const wf = plainClick();
+  const { calls, execute } = scripted([
+    ok(),
+    fail('TARGET_NOT_INTERACTABLE'),
+    fail('TIMEOUT', { evidence: { elapsedMs: 500 } }), // the actionable wait did not clear
+  ]);
+  const result = await wfs.run(wf, { execute });
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'TARGET_NOT_INTERACTABLE', 'the step\'s failure, not the wait\'s');
+  assert.equal(calls.length, 3);
+  assert.equal(result.evidence.steps[1].blocker.by, 'target_not_ready');
+  assert.equal(result.evidence.steps[1].resolved, undefined);
+});
+
+test('patience and maxWaitMs are validated and stored on the step', () => {
+  const wf = wfs.save({
+    name: 'patience-demo',
+    origins: [ORIGIN],
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/form.html` } },
+      { tool: 'element_click', args: { target: { name: 'Continue' } }, patience: 'patient', maxWaitMs: 9000 },
+    ],
+  }, { overwrite: true });
+  assert.equal(wf.steps[1].patience, 'patient');
+  assert.equal(wf.steps[1].maxWaitMs, 9000);
+
+  assert.throws(
+    () => wfs.save({ name: 'bad-patience', origins: [ORIGIN], steps: [{ tool: 'element_click', args: { target: { name: 'x' } }, patience: 'slow' }] }),
+    /patience must be/,
+  );
+  assert.throws(
+    () => wfs.save({ name: 'bad-maxwait', origins: [ORIGIN], steps: [{ tool: 'element_click', args: { target: { name: 'x' } }, maxWaitMs: 50 }] }),
+    /maxWaitMs must be/,
+  );
+});
+
+test('a blocker seen in most earlier runs is waited for before acting, and the hint says so', async () => {
+  const definition = () => ({
+    name: 'promote',
+    origins: [ORIGIN],
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/wait-kinds.html` } },
+      { tool: 'element_click', args: { target: { name: 'Continue' } } },
+    ],
+  });
+  const wf = wfs.save(definition(), { overwrite: true });
+  const learning = wfs.runHistory(wf);
+  for (let n = 0; n < 10; n++) {
+    learning.record(1, 800);
+    learning.recordProfile(1, { settleMs: 400, blocker: 'api_pending', cleared: true, resolved: true, ok: true });
+  }
+  learning.save();
+
+  const history = wfs.runHistory(wf);
+  assert.equal(history.profile(1).promotedId, 'api_pending');
+  assert.equal(history.profile(1).p95Ms, 800);
+
+  const { calls, execute } = scripted([
+    ok(), // navigate
+    ok({ evidence: { elapsedMs: 20 } }), // the promoted pre-wait: networkQuiet
+    ok({ evidence: { domChanged: true, risk: 'reversible' } }), // the click
+  ]);
+  const result = await wfs.run(wf, { execute, history });
+  assert.equal(result.ok, true, result.summary);
+  assert.equal(calls[1].tool, 'wait_for_state');
+  assert.equal(calls[1].args.networkQuiet, true);
+  assert.equal(calls[2].tool, 'element_click');
+  assert.deepEqual(result.evidence.hints, [{ index: 1, hint: 'often blocked on api_pending; this run waits for it before acting' }]);
+});
+
+test('a resolver that never cleared for a step is skipped there', async () => {
+  const wf = wfs.save({
+    name: 'demote',
+    origins: [ORIGIN],
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/wait-kinds.html` } },
+      { tool: 'element_click', args: { target: { name: 'Continue' } } },
+    ],
+  }, { overwrite: true });
+  const learning = wfs.runHistory(wf);
+  for (let n = 0; n < 3; n++) learning.recordProfile(1, { blocker: 'target_not_ready', cleared: false, resolved: false, ok: false });
+  learning.save();
+
+  const history = wfs.runHistory(wf);
+  assert.deepEqual(history.profile(1).demoted, ['target_not_ready']);
+  const { calls, execute } = scripted([ok(), fail('TARGET_NOT_INTERACTABLE')]);
+  const result = await wfs.run(wf, { execute, history });
+  assert.equal(calls.length, 2, 'no wait was attempted for the demoted resolver');
+  assert.equal(result.error.code, 'TARGET_NOT_INTERACTABLE');
+});
+
+test('the step profile holds only numbers and blocker ids', () => {
+  const wf = wfs.save({
+    name: 'profile-shape',
+    origins: [ORIGIN],
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/wait-kinds.html` } },
+      { tool: 'element_click', args: { target: { name: 'Continue' } } },
+    ],
+  }, { overwrite: true });
+  const history = wfs.runHistory(wf);
+  history.record(1, 810);
+  history.recordProfile(1, { settleMs: 400, blocker: 'api_pending', cleared: true, resolved: true, ok: true });
+  history.save();
+
+  const file = path.join(wfs.workflowsDir(), '..', 'workflow-history', 'profile-shape.json');
+  const text = fs.readFileSync(file, 'utf8');
+  assert.doesNotMatch(text, /Continue|wait-kinds|http/);
+  assert.deepEqual(JSON.parse(text).steps['1'], {
+    ms: [810],
+    settleMs: [400],
+    blockers: { api_pending: { seen: 1, cleared: 1 } },
+    outcomes: { ok: 0, ok_after_resolve: 1, failed: 0 },
+  });
+});
+
+test('a step expectation is validated, stored, and written by the recorder without values', () => {
+  const wf = wfs.save({
+    name: 'expect-valid',
+    origins: [ORIGIN],
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/form.html` } },
+      {
+        tool: 'element_click',
+        args: { target: { name: 'Continue' } },
+        expect: { appears: { role: 'dialog', name: 'Select an account' }, request: { method: 'get', pathContains: '/api/orders' }, settleMs: 400 },
+      },
+    ],
+  }, { overwrite: true });
+  assert.deepEqual(wf.steps[1].expect, {
+    appears: { role: 'dialog', name: 'Select an account' },
+    request: { method: 'GET', pathContains: '/api/orders' },
+    settleMs: 400,
+  });
+  const bad = (expect, pattern) => assert.throws(
+    () => wfs.save({ name: 'bad-expect', origins: [ORIGIN], steps: [{ tool: 'element_click', args: { target: { name: 'x' } }, expect }] }),
+    pattern,
+  );
+  bad({}, /needs appears, request or settleMs/);
+  bad({ sneaky: 'x' }, /not a known expectation field/);
+  bad({ appears: { ref: 'e3' } }, /refs only live/);
+  bad({ request: { pathContains: '' } }, /pathContains/);
+  bad({ request: { method: 'GET' } }, /pathContains/);
+  bad({ settleMs: -1 }, /settleMs/);
+
+  const rec = new wfs.Recorder({ name: 'expect-rec' });
+  rec.observe('element_click', { target: { name: 'Open' } }, ok({
+    evidence: {
+      domChanged: true,
+      requestStarted: { method: 'GET', pathContains: '/api/orders/*' },
+      appeared: { role: 'dialog', name: 'Select an account' },
+      waitedForSettleMs: 420,
+    },
+  }));
+  assert.deepEqual(rec.definition().steps[0].expect, {
+    appears: { role: 'dialog', name: 'Select an account' },
+    request: { method: 'GET', pathContains: '/api/orders/*' },
+    settleMs: 420,
+  });
+});
+
+test('a step is done when what it produced is there; otherwise it fails without a second click', async () => {
+  const wf = wfs.save({
+    name: 'expect-run',
+    origins: [ORIGIN],
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/wait-kinds.html` } },
+      {
+        tool: 'element_click',
+        args: { target: { name: 'Load row' } },
+        expect: { request: { method: 'GET', pathContains: 'api-orders' } },
+      },
+    ],
+  }, { overwrite: true });
+
+  const met = scripted([
+    ok(),
+    ok({ evidence: { domChanged: true, risk: 'reversible' } }),
+    ok({ evidence: { elapsedMs: 40 } }), // the expectation wait
+  ]);
+  const good = await wfs.run(wf, { execute: met.execute });
+  assert.equal(good.ok, true, good.summary);
+  assert.equal(met.calls[2].tool, 'wait_for_state');
+  assert.deepEqual(met.calls[2].args.requestDone, { method: 'GET', pathContains: 'api-orders' });
+  assert.equal(good.evidence.steps[1].expectationMet, true);
+
+  const unmet = scripted([
+    ok(),
+    ok({ evidence: { domChanged: true, risk: 'reversible' } }),
+    fail('TIMEOUT', { evidence: { elapsedMs: 1000, notReady: 'the request has not started yet' } }),
+  ]);
+  const bad = await wfs.run(wf, { execute: unmet.execute });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.error.code, 'POSTCONDITION_NOT_MET');
+  assert.equal(unmet.calls.filter((c) => c.tool === 'element_click').length, 1, 'the click was not repeated');
+  assert.equal(bad.evidence.steps[1].expectationMet, false);
+});
+
 test('run history gives a slow step more room and flags a step that got much slower (AU-09)', async () => {
   const wf = wfs.save(form({ name: 'history-demo' }), { overwrite: true });
   const history = wfs.runHistory(wf);

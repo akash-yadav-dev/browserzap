@@ -38,6 +38,7 @@ const { CALL_DEADLINE_MS } = require('./limits');
 const { createWorkflowService, checkStep, stepLogEntry } = require('./workflow-service');
 const { createSessionLog, describeResult } = require('./session-log');
 const { parseParamSets } = require('./param-sets');
+const { resumeAtFor } = require('./background-runs');
 const screenshots = require('./screenshots');
 const feedback = require('./feedback');
 
@@ -218,7 +219,7 @@ function createPanelRunner({ deliver, toExtension, log = () => {} }) {
           if (ok) current.batch.done += 1;
           else current.batch.failed += 1;
         },
-        runOnce: (setParams) => runOnce(setParams, 0),
+        runOnce: (setParams) => runOnce(setParams, batch.resume?.[current.batch.index] ?? 0),
       });
       const runs = result.evidence?.runs ?? [];
       lastBatch = {
@@ -226,6 +227,8 @@ function createPanelRunner({ deliver, toExtension, log = () => {} }) {
         paramSets: batch.paramSets,
         labels: batch.labels,
         unfinished: batch.paramSets.map((_, i) => i).filter((i) => !runs.some((r) => r.index === i && r.ok)),
+        // Where each set may resume when the person presses "Re-run failed" (0.6.0).
+        resumeByIndex: Object.fromEntries(runs.filter((r) => !r.ok).map((r) => [r.index, resumeAtFor(wf, r)])),
       };
       // What the person needs to find each problem: step, cause, screenshot. Never values.
       const attention = runs.filter((r) => !r.ok).map((r) => ({
@@ -241,7 +244,7 @@ function createPanelRunner({ deliver, toExtension, log = () => {} }) {
         status: result.ok ? 'completed' : controller.signal.aborted ? 'cancelled' : 'failed',
         summary: result.summary,
         code: result.error?.code ?? null,
-        nextAction: lastBatch.unfinished.length ? `${lastBatch.unfinished.length} set(s) did not complete. "Re-run failed" runs just those, from the start.` : null,
+        nextAction: lastBatch.unfinished.length ? `${lastBatch.unfinished.length} set(s) did not complete. "Re-run failed" runs just those, from the step that failed where the page allows it.` : null,
         canContinueFrom: null,
         batch: { ...current.batch, attention, report: result.evidence?.report ?? null, canRerun: lastBatch.unfinished.length > 0 },
         finishedAt: new Date().toISOString(),
@@ -396,7 +399,8 @@ function createPanelRunner({ deliver, toExtension, log = () => {} }) {
           const wf = workflows.load(lastBatch.workflow);
           const paramSets = lastBatch.unfinished.map((i) => lastBatch.paramSets[i]);
           const labels = lastBatch.unfinished.map((i) => lastBatch.labels[i] ?? `#${i + 1}`);
-          runWorkflow(wf, {}, 0, profile, { paramSets, labels }).catch((err) => log('panel_run_error', { message: err.message }));
+          const resume = lastBatch.unfinished.map((i) => lastBatch.resumeByIndex?.[i] ?? 0);
+          runWorkflow(wf, {}, 0, profile, { paramSets, labels, resume }).catch((err) => log('panel_run_error', { message: err.message }));
           return { ok: true, data: { runId: current.runId, sets: paramSets.length } };
         }
         case 'run':

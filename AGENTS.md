@@ -76,6 +76,7 @@ node bridge-server/index.js --uninstall [--purge]
 | `bridge-server/tools.js` | Tool schemas, validator, `LOCAL_TOOLS` (answered by the MCP server) |
 | `src/engine/comment.ts`, `src/background/comment-mode.ts`, `bridge-server/feedback.js` | Comment mode: picker and pins in the page, component read + element screenshot, batches stored for `feedback_get` (docs/COMMENT_MODE.md) |
 | `bridge-server/workflows.js` | Workflow store, validation, parameters, runner, recorder |
+| `bridge-server/resolvers.js` | The resolver registry: what a failed step is blocked on, what clears it, and whether it may be retried in place (D-37) |
 | `bridge-server/panel.js` | Side-panel workflow runner: built-in `panel` session (ADR-008) |
 | `bridge-server/executor.js`, `workflow-service.js` | Shared action client, step execution and workflow rules (agent and panel) |
 | `bridge-server/background-runs.js` | Background batches for one MCP session: runId, one-line status, cancel, re-run failed (values in memory only), the compact result |
@@ -128,6 +129,12 @@ JavaScript and test hooks: keep them.
   click is not typing.
 - **The debugger is let go of (D-35).** `chrome.debugger` is detached at session end, when the person takes the tab, and after `DEBUGGER_IDLE_MS` without an action. Every action that needs CDP must call `ensureDebuggerAttached` first (it does today: click, key, navigate); never assume a tab is still attached from an earlier call. Network diagnosis is `unknown` until the next attach.
 - **Session tabs (D-36, D-38).** A session has one **main** tab (its first) and **helpers** (`browser_new_tab`, and tabs the site opens from a session tab). `close_tab` closes only helpers; at `MAX_SESSION_TABS` a new helper closes the least recently used one; after `TAB_TRIM_IDLE_MS` idle a session keeps `MAX_IDLE_TABS`; when the session ends its tabs **close** (not ungroup), except a tab the person is looking at or typing in (ungrouped instead). A clean MCP exit sends `session_end` (immediate); a dropped connection gets `SESSION_GRACE_MS` in the bridge and the extension to come back with the same session id. A tab moved out of the group is the person's. Any agent-side probe socket must end with `session_end` (probe.js does) or it lingers for the grace period.
+- **The resolver never repeats a step that may have acted.** `bridge-server/resolvers.js` classifies a failed step and
+  the runner waits (as a real `wait_for_state` call) then retries the same step. A click or key press is retried only
+  when it provably did not run (`TARGET_NOT_FOUND`, `TARGET_NOT_INTERACTABLE`, `STALE_SNAPSHOT`) or under
+  `click_no_effect`: reversible, `noObservableChange`, **and `requestsStarted === 0`**. A consequential step, a step
+  that needed approval and a sensitive fill are never retried. Every `retry_step` resolver must be `retry_reversible`;
+  `tests/resolvers.test.mjs` pins the rule, so do not widen it.
 - **Test streams.** In tests, do not `close()` a second `readline` on a child's stdout; it pauses the
   shared stream. Use a `data` listener.
 

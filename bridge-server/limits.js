@@ -26,6 +26,8 @@ const LIMITS = Object.freeze({
   SETTLE_QUIET_MS: 500,
   /** How long that settle waits for a busy page (it costs nothing on a quiet one). */
   SETTLE_MAX_MS: 5000,
+  /** A wait whose condition makes no progress for this long ends early: a page that is stuck does not get better. */
+  STALL_MS: 3000,
   /** Longest per-step pacing a person may set on a saved workflow step. */
   MAX_STEP_PACING_MS: 30000,
   /** A tab with no agent action for this long is detached, so Chrome's "debugging" bar goes away (D-35). */
@@ -59,6 +61,16 @@ const STATUS_DEADLINE_MS = 4_000;
  * person (an approval in the side panel) does not count (audit AU-05).
  */
 const RUN_DEADLINE_MS = 600_000;
+
+/**
+ * Resolver engine bounds (`bridge-server/resolvers.js`, 0.6.0, D-37).
+ * A step may spend at most MAX_STEP_RESOLVE_MS resolving blockers in place,
+ * across at most MAX_RESOLVER_ATTEMPTS attempts, and a reversible click with
+ * no effect at all is repeated at most MAX_INPLACE_CLICK_RETRIES times (AU-08).
+ */
+const MAX_STEP_RESOLVE_MS = 45_000;
+const MAX_RESOLVER_ATTEMPTS = 2;
+const MAX_INPLACE_CLICK_RETRIES = 2;
 
 /**
  * How long the caller waits for the extension to answer one call: the sum of
@@ -97,4 +109,13 @@ function callDeadlineMs(tool, args = {}) {
   return Math.max(CALL_DEADLINE_MS, waits + DEADLINE_MARGIN_MS);
 }
 
-module.exports = { LIMITS, CALL_DEADLINE_MS, STATUS_DEADLINE_MS, RUN_DEADLINE_MS, callDeadlineMs };
+module.exports = {
+  LIMITS,
+  CALL_DEADLINE_MS,
+  STATUS_DEADLINE_MS,
+  RUN_DEADLINE_MS,
+  MAX_STEP_RESOLVE_MS,
+  MAX_RESOLVER_ATTEMPTS,
+  MAX_INPLACE_CLICK_RETRIES,
+  callDeadlineMs,
+};

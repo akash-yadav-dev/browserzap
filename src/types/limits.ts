@@ -22,6 +22,8 @@ export const LIMITS = {
   SETTLE_QUIET_MS: 500,
   /** How long that settle waits for a busy page (it costs nothing on a quiet one). */
   SETTLE_MAX_MS: 5000,
+  /** A wait whose condition makes no progress for this long ends early: a page that is stuck does not get better. */
+  STALL_MS: 3000,
   /** Longest per-step pacing a person may set on a saved workflow step. */
   MAX_STEP_PACING_MS: 30000,
   /** A tab with no agent action for this long is detached, so Chrome's "debugging" bar goes away (D-35). */

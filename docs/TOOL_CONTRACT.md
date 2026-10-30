@@ -15,7 +15,7 @@ pin this document down.
 | `element_click` | Click exactly one element, observe what changed | Refuses ambiguous / hidden / disabled / covered targets; consequential clicks need side-panel approval; optional `expect` postcondition; a click that lands on the site's own error page is `SITE_ERROR`, never "the page changed" (§4d); before acting, waits for the app to settle (§4a) |
 | `field_fill` | Replace a text field's content, or set a checkbox/radio | Refuses sensitive fields; value never logged or echoed; verified locally |
 | `select_option` | Pick a `<select>` option by exact label or value | Ambiguous option labels are refused; selection verified |
-| `wait_for_state` | Wait for URL / text / element appear / disappear | Bounded (≤ 120 s), cancellable, no fixed sleeps; a failed wait on the site's own error page says `likelyCause: "site_error"` |
+| `wait_for_state` | Wait for URL / text / element appear / disappear, an element to become usable, a spinner to go, the network to go quiet, or a specific request to answer | Bounded (≤ 120 s), cancellable, no fixed sleeps; several conditions must all hold at once; a failed wait on the site's own error page says `likelyCause: "site_error"`; the resolver kinds report `notReady` (what it was waiting on) and end early with `stalled: true` when nothing changes for 3 s |
 | `screenshot_capture` | JPEG of the viewport or one element | On demand only; brings the session tab to the front (Chrome does not render hidden tabs) |
 | `browser_downloads` | Files the browser downloaded during this session (or since `since`): name, size, full path, `in_progress`/`complete`, from the Downloads folder (Windows known folder; `BROWSERZAP_DOWNLOAD_DIR` overrides). `waitForMs` (≤ 120 s) waits until one has arrived and none is in progress. `element_click` and `browser_press_key` add `evidence.downloads` and a summary note when they start one | Answered by the MCP server (no extension permission); lists only files that arrived after the session started or `since`; never reads file contents |
 | `file_upload` | Attach one local file (absolute `path`, ≤ 50 MB) to the page's `<input type="file">`, including one styled away behind its label; the page's own change handler sees it | Always needs approval naming the file and its size, per file and input; the MCP server checks the path first (absolute, existing regular file, `BROWSERZAP_UPLOAD_DIR` when set); attached with the debugger's DOM.setFileInputFiles and verified on the input; file content is never read |
@@ -132,7 +132,7 @@ did so in this session (docs/AUTO_LAUNCH.md).
 | `POLICY_BLOCKED` | failed | Origin outside allowlist, blocked scheme, user denied approval, approval used for a different element | Do not retry |
 | `USER_ACTION_REQUIRED` | needs_user | Sensitive field, CAPTCHA/MFA page, user has control | A sensitive field starts a hand-off: `pauseId` is returned and the person is asked in the page itself. Call `task_resume` (waits ≤ 20 s) until they press **Done**, then continue |
 | `USER_CONFIRMATION_REQUIRED` | needs_user | Consequential action; `approvalId` returned | Ask the user to approve in the side panel, repeat the call with `approvalId` |
-| `POSTCONDITION_NOT_MET` | failed | `expect` not satisfied in time | **Do not repeat consequential actions**; check with `wait_for_state` / `page_inspect` |
+| `POSTCONDITION_NOT_MET` | failed | `expect` not satisfied in time, or a `requestDone` wait saw its request answer 4xx/5xx or fail | **Do not repeat consequential actions**; check with `wait_for_state` / `page_inspect` |
 | `NAVIGATION_FAILED` | failed | DNS / connection / non-web final page | Check the URL |
 | `SITE_ERROR` | failed | The page is the site's **own** error page (an in-app 500, "something went wrong"), usually because the app was not ready when the action ran (§4d). `evidence.siteError: { status, text }`. Waitable in the sense that a replay can clear it by going back | Wait a moment, then `browser_navigate` back and retry; a saved workflow retries from the last page-opening step on its own (docs/WORKFLOWS.md §4.7) |
 | `TIMEOUT` | failed | Bounded wait expired; page unresponsive | Inspect before repeating anything |
@@ -231,7 +231,18 @@ Every wait is a poll with a bound; nothing is a fixed sleep. A ready page costs 
 | A click's effect, no `expect` | 1500 ms | `timeoutMs` | 40 ms | Ends once the page changed and was quiet for 150 ms; otherwise `noObservableChange` |
 | Click `expect` | 5000 ms | `timeoutMs` | 40 ms | `POSTCONDITION_NOT_MET` when it does not hold |
 | `wait_for_state` | as given | `timeoutMs` (≤ 120000) | 40 ms | A `target` that matches 2+ elements answers at once with `TARGET_AMBIGUOUS` (state `ambiguous`) and the candidates, as `element_click` does — waiting cannot make a match unique |
+| `wait_for_state`: `actionable`, `indicatorGone`, `networkQuiet`, `requestDone` | as given | `timeoutMs` | 40 → 250 ms | The resolver vocabulary (0.6.0). `actionable`: visible, enabled, uncovered **and stable** (the same point on two consecutive checks). `indicatorGone`: no visible spinner, progress bar or "Loading…". `networkQuiet`: no tracked request in flight and 500 ms quiet; a page that repeats one request at a regular interval is learned as polling and never counts as busy. `requestDone`: a matching request answered 2xx/3xx; a 4xx/5xx or a failed request stops the wait at once with `POSTCONDITION_NOT_MET`, `evidence.requestStatus` and no further waiting |
 | `browser_navigate` | 15000 ms | `timeoutMs` (≤ 120000), covering both the server's answer and the load | 25 ms | `loaded: "full"` once `complete` for 60 ms; `loaded: "dom"` once the DOM has been ready for 1.5 s while something (an image, a tracker) never finishes. A server that does not answer in time: `TIMEOUT`, `waitingFor: "server response"` |
+
+**Evidence-based waits (0.6.0).** The four resolver kinds finish only when their condition is true, and they end
+honestly: a wait whose progress does not change for `STALL_MS` (3 s) returns `TIMEOUT` with `stalled: true`, and every
+timeout says `notReady` — "3 request(s) still in flight", "is disabled.", "the request has not started yet". The
+original `urlContains` / `text` / `target` / `targetGone` waits are unchanged and never stall: a page that reveals
+content on its own timer looks idle, and the caller gave the bound.
+
+**Requests are matched by method and path only.** `requestDone.pathContains` is matched against the request's path;
+query strings, headers and bodies are never read or stored. `browser_downloads`-style folder watching is unrelated:
+this uses the debugger's request table for the session tab, the same table the settle and diagnosis use.
 
 **How long the caller waits.** The MCP server and the side-panel runner wait for each call as long as every wait in it
 can take, plus 15 s, and never less than 45 s (`bridge-server/limits.js` `callDeadlineMs`). For example, a click with

@@ -20,6 +20,7 @@ import {
   type Candidate,
   type EngineFailure,
   type Expectation,
+  type RequestPattern,
   type ResolvedTarget,
   type Risk,
   type SiteError,
@@ -43,10 +44,10 @@ import { KEYS, MODIFIER_BITS, cdp, clickResolved, cursorLabel, drawCursor, ensur
 import { type FillApplied, type Observation, expectationMet, observeAfter } from './verify';
 import { doNavigate } from './navigation';
 import { waitCause, withDiagnosis } from './diagnosis';
-import type { NetworkState } from './network';
+import { type NetworkState, networkState } from './network';
 import { settleBeforeAction } from './settle';
 import { describeSiteError, recentServerError, siteErrorOn } from './site';
-import { enableConsole, readConsole, readNetwork } from './devlog';
+import { enableConsole, findRequests, readConsole, readNetwork } from './devlog';
 import { guardDialogs, releaseDialogs } from './dialogs';
 
 export type { ActionContext, ApprovalDecision, ApprovalRequest } from './context';
@@ -215,6 +216,21 @@ function describeWaitTarget(target: Target): string {
   return parts.join(' ') || 'the target';
 }
 
+/**
+ * A request path with id-looking segments replaced, so a recorded expectation
+ * can name the request without keeping a value (0.6.0 step expectations).
+ */
+function pathTemplate(url: string): string {
+  try {
+    const path = new URL(url).pathname;
+    return path.split('/').map((part) => (
+      /^\d+$/.test(part) || /^[0-9a-f]{8,}$/i.test(part) || /^[0-9a-f-]{20,}$/i.test(part) ? '*' : part
+    )).join('/').slice(0, 200);
+  } catch {
+    return '';
+  }
+}
+
 // ─── Actions ─────────────────────────────────────────────────────────────────
 
 
@@ -279,6 +295,9 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
     resolved = again;
   }
 
+  // Requests that go out are the page reacting: count them from before the click.
+  const networkStarted = networkState(ctx.tabId).started;
+  const clickStartedAt = Date.now();
   const { via: clickVia } = await clickResolved(ctx, resolved, cursorLabel('click', resolved.name, resolved.sensitive));
 
   const evidence = await observeAfter(ctx, {
@@ -287,6 +306,7 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
     url: resolved.url,
     ref: resolved.ref,
     state: resolved.state,
+    networkStarted,
   }, expect, watchBudget(params, expect, waitedMs + settledMs));
   if (reResolved) evidence.reResolvedStaleRef = true;
   if (waitedMs >= TARGET_POLL_START_MS) evidence.waitedForTargetMs = waitedMs;
@@ -294,6 +314,12 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
   Object.assign(evidence, waitEvidence(waitedMs, busyMs, slowestSeen));
   evidence.risk = resolved.risk;
   evidence.clickVia = clickVia;
+  // What the click set off: a request the recorder can name (method + path only).
+  if (evidence.requestsStarted) {
+    const started = readNetwork(ctx.tabId, { sinceMs: clickStartedAt, limit: 1 }).requests[0];
+    const path = started ? pathTemplate(started.url) : '';
+    if (started && path) evidence.requestStarted = { method: started.method, pathContains: path };
+  }
   if (evidence.noObservableChange && clickVia === 'dom') {
     evidence.clickNote = 'The tab was in the background, so the click was dispatched inside the page. ' +
       'If this site ignores untrusted clicks, bring the tab to the front and retry.';
@@ -481,50 +507,193 @@ async function doSelect(id: string, ctx: ActionContext, params: Params): Promise
   }, await pageState(ctx.tabId));
 }
 
+/**
+ * `wait_for_state` — wait on evidence, never on a fixed sleep (ADR-007).
+ *
+ * Kinds, all bounded by `timeoutMs` and combined with AND:
+ *   urlContains / text / target / targetGone   what the page shows (existing)
+ *   indicatorGone                              no visible spinner or "Loading…" left
+ *   actionable                                 the target is visible, enabled, uncovered and stable
+ *   networkQuiet                               no tracked request in flight, quiet for SETTLE_QUIET_MS
+ *   requestDone                                a matching request answered (4xx/5xx stops at once)
+ *
+ * The last four are the resolver engine's vocabulary (0.6.0); they also report
+ * `notReady` so a caller can say what it was waiting on.
+ */
 async function doWaitFor(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
-  await checkPage(ctx);
+  const page = await checkPage(ctx);
   const expect: Expectation = {
     urlContains: params.urlContains as string | undefined,
     text: params.text as string | undefined,
     target: params.target as Target | undefined,
     targetGone: params.targetGone as Target | undefined,
+    networkQuiet: params.networkQuiet === true ? true : undefined,
+    requestDone: params.requestDone as RequestPattern | undefined,
+    indicatorGone: params.indicatorGone === true ? true : undefined,
+    actionable: params.actionable as Target | undefined,
   };
-  if (!expect.urlContains && expect.text === undefined && !expect.target && !expect.targetGone) {
-    throw new ActionFailure('INVALID_ARGUMENT', 'wait_for_state needs urlContains, text, target or targetGone.');
+  const pageWait = expect.text !== undefined || Boolean(expect.target) || Boolean(expect.targetGone);
+  const networkWait = Boolean(expect.networkQuiet || expect.requestDone);
+  if (!expect.urlContains && !pageWait && !expect.indicatorGone && !expect.actionable && !networkWait) {
+    throw new ActionFailure('INVALID_ARGUMENT',
+      'wait_for_state needs one of urlContains, text, target, targetGone, networkQuiet, requestDone, indicatorGone or actionable.');
   }
+  if (expect.requestDone && (typeof expect.requestDone.pathContains !== 'string' || !expect.requestDone.pathContains)) {
+    throw new ActionFailure('INVALID_ARGUMENT', 'requestDone needs pathContains: a fragment of the request path.');
+  }
+  // Network conditions come from the debugger's own view of the page.
+  if (networkWait) await ensureDebuggerAttached(ctx.tabId);
+
   const timeoutMs = boundedTimeout(params.timeoutMs, LIMITS.DEFAULT_EXPECT_TIMEOUT_MS);
-  let lastUrl = '';
-  // A box: the assignment happens inside the poll callback, which flow analysis
-  // does not follow into the check below.
-  const ambiguity: { candidates: Candidate[] | null } = { candidates: null };
+  // Only the new kinds report progress, so only they can stall: an existing
+  // text/target wait keeps its full budget, exactly as before.
+  const trackStall = Boolean(expect.networkQuiet || expect.requestDone || expect.indicatorGone || expect.actionable);
+  const state = {
+    completed: false,
+    stalled: false,
+    progress: '',
+    progressAt: Date.now(),
+    notReady: null as string | null,
+    ambiguity: null as Candidate[] | null,
+    terminal: null as { code: 'POSTCONDITION_NOT_MET'; message: string; evidence: Record<string, unknown> } | null,
+    point: null as { x: number; y: number } | null,
+  };
+  let lastUrl = page.url;
   const outcome = await poll<true>({ budgetMs: timeoutMs, intervalMs: POLL_MS, maxIntervalMs: MAX_POLL_MS, signal: ctx.signal }, async () => {
-    try {
-      const obs = await engine<Observation>(ctx.tabId, 'observe', { expect });
-      lastUrl = obs.url;
-      // More than one element matches the target. Waiting cannot fix that, and
-      // "the first" would be a guess, so answer at once with the candidates —
-      // exactly what element_click does (ADR-007 §2; defect D-31).
-      if (expect.target && obs.expect?.ambiguous) {
-        ambiguity.candidates = obs.expect.candidates ?? [];
-        return { done: true, value: true };
-      }
-      return { done: expectationMet(expect, obs) };
-    } catch (err) {
-      if (!(err instanceof Navigating)) throw err;
-      return { done: false };
+    const progress: string[] = [];
+    let done = true;
+
+    if (expect.urlContains) {
+      const tab = await chrome.tabs.get(ctx.tabId).catch(() => null);
+      if (tab?.url) lastUrl = tab.url;
+      if (!lastUrl.includes(expect.urlContains)) { done = false; progress.push('url'); }
     }
+
+    if (pageWait) {
+      try {
+        const obs = await engine<Observation>(ctx.tabId, 'observe', {
+          expect: { text: expect.text, target: expect.target, targetGone: expect.targetGone },
+        });
+        lastUrl = obs.url;
+        // More than one element matches the target. Waiting cannot fix that, and
+        // "the first" would be a guess, so answer at once with the candidates —
+        // exactly what element_click does (ADR-007 §2; defect D-31).
+        if (expect.target && obs.expect?.ambiguous) {
+          state.ambiguity = obs.expect.candidates ?? [];
+          return { done: true, value: true };
+        }
+        if (!expectationMet({ text: expect.text, target: expect.target, targetGone: expect.targetGone }, obs)) {
+          done = false;
+          progress.push(`dom=${obs.mutations}`);
+        }
+      } catch (err) {
+        if (!(err instanceof Navigating)) throw err;
+        done = false;
+      }
+    }
+
+    if (expect.indicatorGone) {
+      try {
+        const busy = await engine<{ ok: boolean; indicator: string | null }>(ctx.tabId, 'busyState', {}, 2000);
+        if (busy.ok && busy.indicator) { done = false; progress.push(`indicator=${busy.indicator}`); }
+      } catch (err) {
+        // A page too busy to answer is still working.
+        if (!(err instanceof Navigating) && !(err instanceof ActionFailure && err.code === 'TIMEOUT')) throw err;
+        done = false;
+      }
+    }
+
+    if (expect.actionable) {
+      const resolved = await engine<ResolvedTarget | EngineFailure>(ctx.tabId, 'resolve', {
+        target: expect.actionable, purpose: 'click', scroll: true,
+      });
+      if (!resolved.ok) {
+        if (resolved.code === 'TARGET_AMBIGUOUS') {
+          state.ambiguity = resolved.candidates ?? [];
+          return { done: true, value: true };
+        }
+        if (['TARGET_NOT_FOUND', 'TARGET_NOT_INTERACTABLE', 'STALE_SNAPSHOT'].includes(resolved.code)) {
+          done = false;
+          state.notReady = resolved.message;
+          progress.push(resolved.code);
+        } else {
+          throw fromEngine(resolved);
+        }
+      } else if (!resolved.point) {
+        done = false;
+        state.notReady = 'the target has no visible position yet';
+        progress.push('no-point');
+      } else {
+        // Stable: the same point twice, at least two frames apart (40 ms poll).
+        const steady = Boolean(state.point && state.point.x === resolved.point.x && state.point.y === resolved.point.y);
+        state.point = resolved.point;
+        if (!steady) { done = false; progress.push('moving'); }
+      }
+    }
+
+    if (expect.networkQuiet) {
+      const net = networkState(ctx.tabId);
+      if (net.tracked && (net.pending > 0 || net.quietMs < LIMITS.SETTLE_QUIET_MS)) {
+        done = false;
+        state.notReady = net.pending > 0 ? `${net.pending} request(s) still in flight` : 'the page was busy a moment ago';
+        progress.push(`pending=${net.pending}`);
+      }
+    }
+
+    if (expect.requestDone) {
+      const match = findRequests(ctx.tabId, {
+        method: expect.requestDone.method,
+        pathContains: expect.requestDone.pathContains,
+      });
+      if (match.done) {
+        const status = match.done.status;
+        if (match.done.failed || (status !== null && status >= 400)) {
+          state.terminal = {
+            code: 'POSTCONDITION_NOT_MET',
+            message: `The request ${expect.requestDone.method ?? ''} …${expect.requestDone.pathContains} ` +
+              (match.done.failed ? `failed (${match.done.failed})` : `answered ${status}`) + '. Waiting longer will not change that.',
+            evidence: { requestStatus: status, requestFailed: match.done.failed ?? null },
+          };
+          return { done: true, value: true };
+        }
+      } else {
+        done = false;
+        state.notReady = match.waiting ? 'the request has not answered yet' : 'the request has not started yet';
+        progress.push(match.waiting ? 'request-waiting' : 'request-absent');
+      }
+    }
+
+    if (done) { state.completed = true; return { done: true, value: true }; }
+
+    const key = progress.join('|');
+    if (key !== state.progress) {
+      state.progress = key;
+      state.progressAt = Date.now();
+    } else if (trackStall && Date.now() - state.progressAt >= LIMITS.STALL_MS) {
+      state.stalled = true;
+      return { done: true, value: true };
+    }
+    return { done: false };
   });
-  if (ambiguity.candidates) {
+
+  if (state.ambiguity) {
+    const target = expect.target ?? expect.actionable!;
     return failed(id, 'TARGET_AMBIGUOUS',
-      `${ambiguity.candidates.length} elements match ${describeWaitTarget(expect.target!)}. Nothing was done. ` +
+      `${state.ambiguity.length} elements match ${describeWaitTarget(target)}. Nothing was done. ` +
         'Use a ref from the candidates, or add role/within to narrow it.',
       {
         evidence: { elapsedMs: outcome.elapsedMs, url: lastUrl },
-        payload: { candidates: ambiguity.candidates },
+        payload: { candidates: state.ambiguity },
         nextAction: 'Call again with one of the candidate refs, or add role/within.',
       }, await pageState(ctx.tabId));
   }
-  if (outcome.done) {
+  if (state.terminal) {
+    return failed(id, state.terminal.code, state.terminal.message, {
+      evidence: { ...state.terminal.evidence, elapsedMs: outcome.elapsedMs, url: lastUrl },
+      nextAction: 'Inspect what the request answered; waiting for the same request again will not help.',
+    }, await pageState(ctx.tabId));
+  }
+  if (state.completed) {
     return completed(id, 'The expected state was reached.', {
       evidence: { elapsedMs: outcome.elapsedMs, url: lastUrl },
     }, await pageState(ctx.tabId));
@@ -532,9 +701,16 @@ async function doWaitFor(id: string, ctx: ActionContext, params: Params): Promis
   // The state will never come: the app replaced the page with its own error
   // page. Say so, so the reason a replay stopped is visible (D-34).
   const site = await siteErrorOn(ctx.tabId);
-  return failed(id, 'TIMEOUT', `The expected state did not appear within ${timeoutMs} ms.` +
+  const why = state.stalled ? ` Nothing changed for ${LIMITS.STALL_MS} ms, so waiting longer would not help.` : '';
+  return failed(id, 'TIMEOUT', `The expected state did not appear within ${timeoutMs} ms.${why}` +
     (site ? ` ${describeSiteError(site)} instead.` : ''), {
-    evidence: { elapsedMs: outcome.elapsedMs, url: lastUrl, ...(site ? { likelyCause: 'site_error', siteError: site } : {}) },
+    evidence: {
+      elapsedMs: outcome.elapsedMs,
+      url: lastUrl,
+      ...(state.notReady ? { notReady: state.notReady } : {}),
+      ...(state.stalled ? { stalled: true } : {}),
+      ...(site ? { likelyCause: 'site_error', siteError: site } : {}),
+    },
     nextAction: site ? SITE_ERROR_NEXT : undefined,
   }, await pageState(ctx.tabId));
 }

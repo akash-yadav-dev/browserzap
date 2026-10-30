@@ -9,7 +9,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isInjectedOrStreaming } from '../src/actions/request-filter.ts';
+import { isInjectedOrStreaming, isTelemetry } from '../src/actions/request-filter.ts';
 
 test('the Kaspersky long-poll that started this is ignored, subdomains included', () => {
   const url = 'https://gc.kes.v2.scr.kaspersky-labs.com/5D4A-1B2C/9E8F-7A6B/longpooling';
@@ -52,3 +52,13 @@ test('ordinary page requests are not ignored', () => {
   }
   assert.equal(isInjectedOrStreaming('not a url', 'XHR'), false);
 });
+
+test('analytics and telemetry beacons never count as the page being busy', () => {
+  for (const host of ['google-analytics.com', 'analytics.google.com', 'googletagmanager.com', 'segment.io', 'posthog.com', 'sentry.io']) {
+    assert.equal(isTelemetry(`https://${host}/collect`), true, host);
+    assert.equal(isTelemetry(`https://cdn.${host}/collect`), true, `subdomain of ${host}`);
+  }
+  assert.equal(isTelemetry('https://shop.example/api/orders'), false);
+  assert.equal(isTelemetry('not a url'), false);
+});
+
