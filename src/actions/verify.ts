@@ -132,9 +132,10 @@ export async function observeAfter(
     };
     if (verified !== undefined) out.expectationMet = verified;
     if (requestsStarted) out.requestsStarted = requestsStarted;
-    // A request that went out is the page reacting, even when the DOM has not
-    // caught up yet: never call that "nothing happened".
-    if (!navigated && !domChanged && !targetStateChanged && !acted && url === before.url && requestsStarted === 0) {
+    // A request that went out is reported separately: a replay's in-place click
+    // rule needs "no effect AND no request started", while `expectChange` keeps
+    // meaning "nothing visible changed".
+    if (!navigated && !domChanged && !targetStateChanged && !acted && url === before.url) {
       out.noObservableChange = true;
     }
     return out;
