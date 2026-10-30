@@ -54,6 +54,15 @@ e2e('networkQuiet: a page that polls forever is not "busy", and the wait still e
   assert.ok(r.evidence.elapsedMs < 6000, `took ${r.evidence.elapsedMs} ms`);
 });
 
+e2e('networkQuiet: one slow request is waited for, not abandoned after STALL_MS', async () => {
+  const nav = await open('disabled-until-api.html');
+  assert.equal(nav.ok, true, nav.summary);
+  const r = await call('wait_for_state', { networkQuiet: true, timeoutMs: 9000 });
+  assert.equal(r.ok, true, r.summary);
+  assert.ok(r.evidence.elapsedMs >= 4000, `returned at ${r.evidence.elapsedMs} ms, with the request still in flight`);
+  assert.equal(r.evidence.stalled, undefined);
+});
+
 e2e('indicatorGone: waits until the spinner is gone', async () => {
   const nav = await open('wait-kinds.html');
   assert.equal(nav.ok, true, nav.summary);

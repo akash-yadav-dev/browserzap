@@ -562,6 +562,10 @@ async function doWaitFor(id: string, ctx: ActionContext, params: Params): Promis
   const outcome = await poll<true>({ budgetMs: timeoutMs, intervalMs: POLL_MS, maxIntervalMs: MAX_POLL_MS, signal: ctx.signal }, async () => {
     const progress: string[] = [];
     let done = true;
+    // Something the page is still working on (a request in flight, a spinner, a
+    // target that is there but not usable yet) is evidence that waiting is
+    // justified — it must never be mistaken for "the condition has not moved".
+    let alive = false;
 
     if (expect.urlContains) {
       const tab = await chrome.tabs.get(ctx.tabId).catch(() => null);
@@ -595,11 +599,12 @@ async function doWaitFor(id: string, ctx: ActionContext, params: Params): Promis
     if (expect.indicatorGone) {
       try {
         const busy = await engine<{ ok: boolean; indicator: string | null }>(ctx.tabId, 'busyState', {}, 2000);
-        if (busy.ok && busy.indicator) { done = false; progress.push(`indicator=${busy.indicator}`); }
+        if (busy.ok && busy.indicator) { done = false; alive = true; progress.push(`indicator=${busy.indicator}`); }
       } catch (err) {
         // A page too busy to answer is still working.
         if (!(err instanceof Navigating) && !(err instanceof ActionFailure && err.code === 'TIMEOUT')) throw err;
         done = false;
+        alive = true;
       }
     }
 
@@ -615,19 +620,23 @@ async function doWaitFor(id: string, ctx: ActionContext, params: Params): Promis
         if (['TARGET_NOT_FOUND', 'TARGET_NOT_INTERACTABLE', 'STALE_SNAPSHOT'].includes(resolved.code)) {
           done = false;
           state.notReady = resolved.message;
+          // Present but not usable (disabled, covered), or mid-refresh: the page
+          // is getting there. Nothing found at all is not: a wrong page stays wrong.
+          if (resolved.code !== 'TARGET_NOT_FOUND') alive = true;
           progress.push(resolved.code);
         } else {
           throw fromEngine(resolved);
         }
       } else if (!resolved.point) {
         done = false;
+        alive = true;
         state.notReady = 'the target has no visible position yet';
         progress.push('no-point');
       } else {
         // Stable: the same point twice, at least two frames apart (40 ms poll).
         const steady = Boolean(state.point && state.point.x === resolved.point.x && state.point.y === resolved.point.y);
         state.point = resolved.point;
-        if (!steady) { done = false; progress.push('moving'); }
+        if (!steady) { done = false; alive = true; progress.push('moving'); }
       }
     }
 
@@ -635,6 +644,8 @@ async function doWaitFor(id: string, ctx: ActionContext, params: Params): Promis
       const net = networkState(ctx.tabId);
       if (net.tracked && (net.pending > 0 || net.quietMs < LIMITS.SETTLE_QUIET_MS)) {
         done = false;
+        // A request still in flight is the page working, however long it takes.
+        if (net.pending > 0) alive = true;
         state.notReady = net.pending > 0 ? `${net.pending} request(s) still in flight` : 'the page was busy a moment ago';
         progress.push(`pending=${net.pending}`);
       }
@@ -658,6 +669,7 @@ async function doWaitFor(id: string, ctx: ActionContext, params: Params): Promis
         }
       } else {
         done = false;
+        if (match.waiting > 0) alive = true;
         state.notReady = match.waiting ? 'the request has not answered yet' : 'the request has not started yet';
         progress.push(match.waiting ? 'request-waiting' : 'request-absent');
       }
@@ -666,7 +678,7 @@ async function doWaitFor(id: string, ctx: ActionContext, params: Params): Promis
     if (done) { state.completed = true; return { done: true, value: true }; }
 
     const key = progress.join('|');
-    if (key !== state.progress) {
+    if (key !== state.progress || alive) {
       state.progress = key;
       state.progressAt = Date.now();
     } else if (trackStall && Date.now() - state.progressAt >= LIMITS.STALL_MS) {
