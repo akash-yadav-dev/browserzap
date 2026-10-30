@@ -66,9 +66,19 @@ npm run check:chrome
 
 Keep Chrome open. The script serves local test pages, connects to your extension and runs 9 checks in a tab group of
 its own: navigation, exact clicking, ambiguity refusal, duplicate-heavy pages, a slow page, form filling, password
-refusal, a **submit that you approve** in the side panel ("Approve once"), and a workflow record/replay. It also
-records the automation signals a page sees in your browser (`webdriver` should be `false`). Expect **9/9 checks
-passed**. The report is written to `artifacts\real-chrome-check.json`.
+refusal, a **submit that you approve**, and a workflow record/replay. It also records the automation signals a page sees
+in your browser (`webdriver` should be `false`). Expect **9/9 checks passed**. The report is written to
+`artifacts\real-chrome-check.json`.
+
+Each instruction is also written **on the page itself** (a dark banner at the top of the fixture page), so you never
+have to read the terminal while the run is going:
+
+- at the password step, type into the ringed field and press **Done on the "Your turn" card** — do not submit the form;
+- at the approval step, press **Approve once on the card next to the Submit button** (or in the side panel) — **not**
+  the page's own button. The ringed button is the thing being asked about, not the thing to press.
+
+When the check ends, its session ends: every tab still in the BrowserZap group closes, including the one on screen
+(K-7). Nothing is left behind.
 
 ## 4. Try it yourself
 

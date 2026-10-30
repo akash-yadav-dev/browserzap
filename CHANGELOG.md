@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased (0.6.1)
+
+The changes from three real-Chrome runs in the owner's own browser (docs/REVIEW_LATER.md, K-7…K-10). No version bump here:
+the owner decides the release number.
+
+- **No more tabs left behind.** The tab group is the contract: while the agent is connected its tabs stay open in the
+  BrowserZap group, and when the session ends **every tab still in that group closes — including the one on screen**.
+  Before this the active tab of the focused window was kept and ungrouped, so every run left a duplicate tab and
+  repeated runs piled them up (K-7). A tab you drag **out of** the group is yours and stays open. The one other
+  exception is a hand-off you were actually typing in (or a page that moved while it was open): that page is kept,
+  ungrouped, and closed never.
+- **A note instead of silence.** On a tab kept that way, a short dismissal note says *"The agent finished — this tab is
+  yours."* It goes on its own after a few seconds (K-10).
+- **Approve on the page.** A consequential action now draws an **Approve once** / **Deny** card beside the element it
+  marks, so the side panel never has to be opened by hand — Chrome will not open it on its own, which is why the ringed
+  button looked like the thing to press (K-8). The card, like the Stop pill and Done, acts only on a real click, is out
+  of the tab order and out of the agent's reach (it steps aside when the agent's own click is due to land there), and
+  the extension re-checks the approval is still pending for that session and tab. The toolbar icon is badged while a
+  decision or a hand-off waits, and cleared after. The side panel's **Approve once** still works.
+- **The "Your turn" card says what happens next.** It now reads *type here, then press Done — don't submit the form; the
+  agent continues after you press Done*. If the page moves while the hand-off is open (a login redirect, or you submit
+  the form yourself), the card on the new page says the page changed and **Done** still hands control back (K-9).
+- `npm run check:chrome` puts every instruction on the page it is about, not only in the terminal, and says explicitly
+  to press **Approve once** on the card next to the button — or in the side panel — and not the page's own button.
+
 ## 0.6.0 (2026-10-30)
 
 A replay now waits for what the step is actually blocked on, and retries that step instead of going back.

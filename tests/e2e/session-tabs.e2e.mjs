@@ -54,6 +54,23 @@ const tabsWith = (marker) => stack.panelEval(
   `chrome.tabs.query({}).then((ts) => ts.filter((t) => (t.url || t.pendingUrl || '').includes(${JSON.stringify(marker)})).length)`,
 );
 
+/** The "agent finished" note, read inside its closed shadow root (K-10). */
+const finishedNote = (fragment) => stack.overlays(fragment, ({ tree }) => {
+  let found = null;
+  const walk = (node) => {
+    if (found) return;
+    if (node.nodeType === 1 && Object.hasOwn(node.attrs, 'data-browserzap-note')) { found = node; return; }
+    for (const child of node.children) walk(child);
+  };
+  walk(tree);
+  if (!found) return null;
+  const text = (function collect(node) {
+    if (node.nodeType === 3) return node.value;
+    return node.children.map(collect).join(' ');
+  })(found).replace(/\s+/g, ' ').trim();
+  return text;
+});
+
 e2e('a helper tab: opened for a side trip, closed with browser_close_tab, and the agent is back on the main tab', async () => {
   const mcp = await connect();
   try {
@@ -186,4 +203,71 @@ e2e('after a task (no action for TAB_TRIM_IDLE_MS) a session keeps at most 3 tab
   } finally {
     await mcp.stop();
   }
+});
+
+e2e('K-7: the tab on screen closes with the rest — the group is the contract', async () => {
+  const mcp = await connect();
+  assert.equal((await mcp.call('browser_navigate', { url: `${base}/index.html?st=onscreen` })).ok, true);
+  const list = await mcp.call('browser_list_tabs', {});
+  const tab = list.tabs[0];
+  assert.equal((await mcp.call('browser_switch_tab', { tabId: tab.id })).ok, true);
+  await until(() => stack.panelEval(`chrome.tabs.get(${tab.id}).then((t) => t.active === true)`), {
+    what: 'the session tab on screen',
+  });
+  // Before 0.6.1 the active tab of the focused window was kept and ungrouped at
+  // session end, so every run left a duplicate tab behind (the owner saw a pile).
+  await mcp.stop();
+  await until(async () => (await tabsWith('st=onscreen')) === 0, {
+    what: 'the tab on screen to close when the agent ended',
+  });
+});
+
+e2e('K-7/K-10: a tab the person dragged out of the group stays, and says the agent finished', async () => {
+  const mcp = await connect();
+  assert.equal((await mcp.call('browser_navigate', { url: `${base}/index.html?st=keep1` })).ok, true);
+  const list = await mcp.call('browser_list_tabs', {});
+  const tab = list.tabs[0];
+  assert.equal((await mcp.call('browser_switch_tab', { tabId: tab.id })).ok, true);
+  // Taking it out of the group is what dragging it out means: it is the person's.
+  await stack.panelEval(`chrome.tabs.ungroup(${tab.id})`);
+  await mcp.stop();
+  const note = await until(() => finishedNote('st=keep1'), { what: 'the "agent finished" note' });
+  assert.match(note, /agent finished/i);
+  assert.match(note, /this tab is yours/i);
+  assert.equal(await tabsWith('st=keep1'), 1, 'a tab the person took is never closed');
+  await stack.closePage('st=keep1');
+});
+
+e2e('K-7: a hand-off the person was typing in is kept, not closed', async () => {
+  const mcp = await connect();
+  assert.equal((await mcp.call('browser_navigate', { url: `${base}/form.html?st=typed` })).ok, true);
+  const refused = await mcp.call('field_fill', { target: { label: 'Password' }, value: 'never-typed' });
+  assert.equal(refused.state, 'needs_user', refused.summary);
+  await until(() => stack.pageEval('st=typed', `document.visibilityState === 'visible'`), {
+    what: 'the hand-off tab in front',
+  });
+  await until(() => stack.pageEval('st=typed', `document.querySelector('[data-browserzap-handoff]') !== null`), {
+    what: 'the "Your turn" card',
+  });
+  // The person types; the session then ends without Done. Closing a page
+  // someone is working in would lose it, so this one is kept and told so.
+  await stack.userInput('st=typed', [{ type: 'typed-by-the-person' }]);
+  await mcp.stop();
+  const note = await until(() => finishedNote('st=typed'), { what: 'the "agent finished" note' });
+  assert.match(note, /agent finished/i);
+  assert.equal(await tabsWith('st=typed'), 1, 'the tab the person was typing in stays');
+  assert.equal(await stack.pageEval('st=typed', `document.querySelectorAll('[data-browserzap-handoff]').length`), 0,
+    'the agent is gone, so its prompt goes too');
+  await stack.closePage('st=typed');
+});
+
+e2e('K-7: a hand-off nobody typed in closes with the rest', async () => {
+  const mcp = await connect();
+  assert.equal((await mcp.call('browser_navigate', { url: `${base}/captcha.html?st=idle-handoff` })).ok, true);
+  const pause = await mcp.call('task_pause', { message: 'Please complete the verification on this page.' });
+  assert.equal(pause.state, 'needs_user', pause.summary);
+  await mcp.stop();
+  await until(async () => (await tabsWith('st=idle-handoff')) === 0, {
+    what: 'the untouched hand-off tab to close',
+  });
 });

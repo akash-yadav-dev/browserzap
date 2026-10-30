@@ -158,6 +158,19 @@ async function requireApproval(
   if (decision.status !== 'pending' && ringRef) {
     engine(ctx.tabId, 'indicator', { phase: 'ringHide' }, 1500).catch(() => {});
   }
+  if (decision.status === 'pending') {
+    // The ask the person can answer where they are looking. Fire and forget:
+    // the side panel remains the other place to answer it (K-8).
+    engine(ctx.tabId, 'approval', {
+      phase: 'show',
+      approvalId: decision.approvalId,
+      summary: request.summary,
+      risk: request.risk,
+      ref: ringRef,
+    }, 1500).catch(() => {});
+  } else {
+    engine(ctx.tabId, 'approval', { phase: 'hide' }, 1500).catch(() => {});
+  }
   if (decision.status === 'approved') return;
   if (decision.status === 'denied') {
     throw new ActionFailure('POLICY_BLOCKED', `The user declined: ${request.summary}.`, {
@@ -166,10 +179,11 @@ async function requireApproval(
   }
   throw new ActionFailure(
     'USER_CONFIRMATION_REQUIRED',
-    `${request.summary} is a ${request.risk.replace(/_/g, ' ')} action and needs the user's approval in the BrowserZap side panel.`,
+    `${request.summary} is a ${request.risk.replace(/_/g, ' ')} action and needs the user's approval — ` +
+      'on the card next to the element or in the BrowserZap side panel.',
     {
       payload: { approvalId: decision.approvalId, risk: request.risk },
-      nextAction: 'Tell the user to approve it in the BrowserZap side panel, then repeat this exact call with approvalId.',
+      nextAction: 'Tell the user to press Approve once on the page card (or in the BrowserZap side panel), then repeat this exact call with approvalId.',
     },
   );
 }
@@ -753,6 +767,9 @@ async function doScreenshot(id: string, ctx: ActionContext, params: Params): Pro
   // A pending hand-off prompt is the person's, not the page's: it is hidden for
   // the capture only, and put back afterwards so the ask never disappears.
   await engine(ctx.tabId, 'handoff', { phase: 'suppress' }, 1000).catch(() => {});
+  // The on-page approval card belongs to the person too: hidden for the capture.
+  await engine(ctx.tabId, 'approval', { phase: 'suppress' }, 1000).catch(() => {});
+  await engine(ctx.tabId, 'note', { phase: 'hide' }, 1000).catch(() => {});
   try {
     const capture = await withTimeout(
       cdp<{ data: string }>(ctx.tabId, 'Page.captureScreenshot', shot),
@@ -767,6 +784,7 @@ async function doScreenshot(id: string, ctx: ActionContext, params: Params): Pro
     }, await pageState(ctx.tabId));
   } finally {
     await engine(ctx.tabId, 'handoff', { phase: 'restore' }, 1000).catch(() => {});
+    await engine(ctx.tabId, 'approval', { phase: 'restore' }, 1000).catch(() => {});
   }
 }
 

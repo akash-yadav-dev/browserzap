@@ -86,6 +86,9 @@ async function check(name, fn) {
 }
 const expect = (cond, message) => { if (!cond) throw new Error(message); };
 
+/** A fixture page with the instruction on the page itself, not only in this terminal (K-10). */
+const noteUrl = (file, text) => `${base}/${file}?bz-note=${encodeURIComponent(text)}`;
+
 let exitCode = 1;
 try {
   // ─── Wait for the extension ────────────────────────────────────────────────
@@ -106,7 +109,7 @@ try {
 
   // ─── Checklist ─────────────────────────────────────────────────────────────
   await check('navigate and read a page', async () => {
-    const nav = await call('browser_navigate', { url: `${base}/index.html` });
+    const nav = await call('browser_navigate', { url: noteUrl('index.html', 'BrowserZap check is running in this tab. When it ends, the tab closes by itself — nothing piles up.') });
     expect(nav.ok, nav.summary);
     const snap = await call('page_inspect', { includeText: false });
     expect(snap.ok && snap.snapshot.elements.length > 3, snap.summary);
@@ -149,7 +152,7 @@ try {
   });
 
   await check('form fill is verified; the password field is refused on the page', async () => {
-    await call('browser_navigate', { url: `${base}/form.html` });
+    await call('browser_navigate', { url: noteUrl('form.html', 'Type your password in the highlighted field, then press Done on the card. Do not submit the form — the agent continues after Done.') });
     for (const [target, value] of [[{ label: 'Full name' }, 'Real Person'], [{ label: 'I accept the fixture terms' }, 'true']]) {
       const r = await call('field_fill', { target, value });
       expect(r.ok && r.evidence.verified, r.summary);
@@ -157,7 +160,7 @@ try {
     const pw = await call('field_fill', { target: { label: 'Password' }, value: 'never-typed' });
     expect(pw.error?.code === 'USER_ACTION_REQUIRED', `password → ${pw.error?.code ?? 'typed!'}`);
     expect(Boolean(pw.pauseId), 'the refusal did not start a hand-off');
-    say('        → The page itself asks: a "Your turn" card with the field ringed. Press Done (or "Hand back to AI" in the side panel).');
+    say('        → On the page: a "Your turn" card with the field ringed. Type a password there, then press Done on that card (or "Hand back to AI" in the side panel).');
     let handedBack = false;
     for (let i = 0; i < 12 && !handedBack; i++) {
       handedBack = (await call('task_resume', { waitMs: 5000 })).state === 'completed';
@@ -166,8 +169,12 @@ try {
     return 'the page asked you to type it';
   });
 
-  await check('approval: YOU press "Approve once" in the side panel (60 s)', async () => {
-    say('        → Open the BrowserZap side panel and press "Approve once" for "Submit Registration".');
+  await check('approval: YOU press "Approve once" on the page card or in the side panel (60 s)', async () => {
+    const nav = await call('browser_navigate', {
+      url: noteUrl('form.html', 'Click "Approve once" on the card next to the Submit button — or in the BrowserZap side panel. Not the page\'s own button.'),
+    });
+    expect(nav.ok, nav.summary);
+    say('        → On the page: click "Approve once" on the card beside the Submit button (or open the side panel and approve). Do NOT click the page\'s own button.');
     const first = await call('element_click', { target: { name: 'Submit Registration' } });
     expect(first.error?.code === 'USER_CONFIRMATION_REQUIRED', `got ${first.error?.code ?? 'clicked without approval!'}`);
     let r = first;
@@ -206,6 +213,7 @@ try {
 
   const failed = results.filter((r) => !r.ok).length;
   say(`\n${results.length - failed}/${results.length} checks passed.`);
+  say('  The check is ending its session now: every tab still in the BrowserZap group closes, and the window returns to what it was.');
   exitCode = failed ? 1 : 0;
 } catch (err) {
   say(`\nCheck aborted: ${err.message}`);

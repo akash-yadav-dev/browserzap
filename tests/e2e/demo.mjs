@@ -132,7 +132,7 @@ try {
   await step('You typed it and pressed Done', 'The trusted Done click hands control back on the side panel\'s own path; resume reports the field is now filled (a boolean, never the value).',
     'task_resume', { waitMs: 5000 }, 'form.html');
 
-  const ask = await step('Submit needs approval', 'A submit is a consequential action: BrowserZap pauses and the side panel asks the user to approve this exact button.',
+  const ask = await step('Submit needs approval', 'A submit is a consequential action: BrowserZap marks the button and asks — a card on the page (Approve once / Deny) and in the side panel.',
     'element_click', { target: { name: 'Submit Registration' } }, 'form.html');
 
   await clickInPanel(`.approval-btn[data-decision="approve"][data-approval="${ask.approvalId}"]`);
