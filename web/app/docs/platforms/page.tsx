@@ -4,7 +4,7 @@ import { DocsPage, NextBadge } from '@/components/docs-nav';
 export const metadata: Metadata = {
   title: 'Edge, WSL, macOS and Linux',
   description:
-    'Where BrowserZap runs today (Windows + Chrome), what the next release adds (Microsoft Edge, agents inside WSL), and the plan for macOS and Linux.',
+    'Where BrowserZap runs today (Windows + Chrome), Microsoft Edge and agents inside WSL, and the plan for macOS and Linux.',
   alternates: { canonical: 'https://browserzap.com/docs/platforms' },
 };
 
@@ -19,9 +19,9 @@ export default function Platforms() {
           <tr><th>Where</th><th>Status</th></tr>
         </thead>
         <tbody>
-          <tr><td>Windows 10 / 11 + Google Chrome</td><td>Supported (0.5)</td></tr>
-          <tr><td>Microsoft Edge on Windows</td><td>Next release <NextBadge /></td></tr>
-          <tr><td>Agent inside WSL, Chrome on Windows</td><td>Next release <NextBadge /></td></tr>
+          <tr><td>Windows 10 / 11 + Google Chrome</td><td>Supported</td></tr>
+          <tr><td>Microsoft Edge on Windows</td><td>Supported (0.5.5) <NextBadge /></td></tr>
+          <tr><td>Agent inside WSL, Chrome on Windows</td><td>Supported (0.5.5) <NextBadge /></td></tr>
           <tr><td>macOS</td><td>Planned; the code exists and is tested in CI, not yet on a real Mac</td></tr>
           <tr><td>Linux</td><td>Planned; tested in CI</td></tr>
           <tr><td>ChromeOS</td><td>Not possible: it has no native messaging</td></tr>
@@ -35,7 +35,7 @@ export default function Platforms() {
       <h2>Microsoft Edge <NextBadge /></h2>
       <p>
         Edge installs extensions from the Chrome Web Store and loads the same unpacked folder, with the same
-        extension id. From the next release, <code>browserzap setup</code> registers the helper for Edge as well as
+        extension id. <code>browserzap setup</code> registers the helper for Edge as well as
         Chrome, and <code>browserzap doctor</code> checks both. Auto-launch still opens Chrome.
       </p>
 

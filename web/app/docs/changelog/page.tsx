@@ -3,7 +3,7 @@ import { DocsPage } from '@/components/docs-nav';
 
 export const metadata: Metadata = {
   title: 'Changelog',
-  description: 'What changed in each BrowserZap release, and what the next release brings.',
+  description: 'What changed in each BrowserZap release.',
   alternates: { canonical: 'https://browserzap.com/docs/changelog' },
 };
 
@@ -13,8 +13,7 @@ export default function Changelog() {
       <p className="eyebrow">Docs</p>
       <h1>Changelog</h1>
 
-      <h2>Next release</h2>
-      <p className="text-muted">Built and tested; ships once it has been checked in real Chrome.</p>
+      <h2>0.5.5 · 30 October 2026</h2>
       <ul>
         <li><strong><a href="/docs/comment-mode">Comment mode</a></strong>: click elements, write what should change, send every note to your agent with components, source files and screenshots.</li>
         <li><strong><a href="/docs/debugging">page_console and page_network</a></strong>: your agent reads console errors and failed requests while it debugs your app.</li>

@@ -48,7 +48,7 @@ export default function PrivacyPolicyPage() {
           To act on the tab your agent works in, BrowserZap reads what it needs from that page:
           element roles, accessible names, labels and bounded visible text, so it can find the right
           control and confirm the action worked. It does this only in the tab the agent session is
-          acting on, at the moment it acts, or (from the next release) in the tab where you turn on
+          acting on, at the moment it acts, or in the tab where you turn on
           Comment mode, for the elements you click. There is no content script in the pages you
           browse.
         </p>
@@ -118,7 +118,7 @@ export default function PrivacyPolicyPage() {
               <td>They are never uploaded by BrowserZap</td>
             </tr>
             <tr>
-              <td>Comment mode batches (7 days; next release)</td>
+              <td>Comment mode batches (7 days)</td>
               <td>
                 The notes you wrote, the page address, element names and positions, the component and source
                 file on development builds, element screenshots and images you added
@@ -134,7 +134,7 @@ export default function PrivacyPolicyPage() {
         </table>
         <p>
           The extension keeps its settings (pairing token, port, the name you gave this Chrome
-          profile) in Chrome's local extension storage. From the next release, the console messages and
+          profile) in Chrome's local extension storage. The console messages and
           network requests your agent can read (<code>page_console</code>, <code>page_network</code>) are
           held in memory per tab and never written to disk; headers, cookies and bodies are never read.
           A file your agent attaches with <code>file_upload</code> goes from your computer to the site you

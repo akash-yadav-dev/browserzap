@@ -49,7 +49,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </a>
         <div className="border-b border-line bg-soft px-4 py-2 text-center text-[13px]">
           <p className="text-muted">
-            <span className="font-medium text-fg">BrowserZap 0.5 is out</span> on npm for Windows ·{' '}
+            <span className="font-medium text-fg">BrowserZap 0.5.5 is out</span> on npm for Windows ·{' '}
             Chrome Web Store listing in review · <a href="/docs">Get started</a>
           </p>
         </div>

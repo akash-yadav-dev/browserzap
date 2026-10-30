@@ -1,8 +1,7 @@
 /**
- * The docs sidebar and the "next release" badge.
+ * The docs sidebar and the "new" badge.
  *
- * Features merged after 0.5.0 are documented now but marked, because npm still
- * serves 0.5.0 until the next release is tested and published.
+ * Features new in the latest release (0.5.5) carry a small badge.
  */
 
 export const DOCS = [
@@ -23,7 +22,7 @@ export const DOCS = [
 export function NextBadge({ short = false }: { short?: boolean }) {
   return (
     <span className="ml-1.5 inline-block whitespace-nowrap rounded-full bg-brand-soft px-2 py-px align-middle font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-brand">
-      {short ? 'next' : 'next release'}
+      {short ? 'new' : 'new in 0.5.5'}
     </span>
   );
 }
@@ -32,8 +31,8 @@ export function NextBadge({ short = false }: { short?: boolean }) {
 export function NextReleaseNote() {
   return (
     <p className="rounded-xl bg-brand-soft px-4 py-3 text-[14px] text-fg">
-      <strong>Next release.</strong> This is built and tested, and ships in the next version.
-      Version 0.5.0 on npm does not have it yet; this page will drop the note when it does.
+      <strong>New in 0.5.5.</strong> Update with <code>npm install -g browserzap@latest</code> and{' '}
+      <code>browserzap setup</code>, then reload the extension.
     </p>
   );
 }
