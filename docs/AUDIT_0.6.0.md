@@ -93,7 +93,7 @@ findings:
 |---|---|
 | `2c0d3cd` | Step profile: promotion from a ring of the last ten runs; the recorded settle budgets the expectation wait; `still_rendering` pinned in the table tests (A6-07, A6-10, A6-19) |
 | `f01febc` | Resume: probe the failed step's target before starting there, else the navigation anchor, else `RESUME_UNVERIFIED` (A6-09) |
-| `9dd551e` | Docs: `docs/WORKFLOWS.md` (§1a, §4.7, §5a, §5b, §6, §7), `docs/TOOL_CONTRACT.md` (`RESUME_UNVERIFIED`, `workflow_run`), `docs/STATUS.md`, `CHANGELOG.md`, `docs/ROADMAP_1.0.md`, `docs/TESTING.md`, `docs/NEXT_RELEASE_SCOPE_0.6.md`, `AGENTS.md`, `docs/SECURITY.md`, and this report |
+| (the docs commit — the last commit that touched this file) | Docs: `docs/WORKFLOWS.md` (§1a, §4.7, §5a, §5b, §6, §7), `docs/TOOL_CONTRACT.md` (`RESUME_UNVERIFIED`, `workflow_run`), `docs/STATUS.md`, `CHANGELOG.md`, `docs/ROADMAP_1.0.md`, `docs/TESTING.md`, `docs/NEXT_RELEASE_SCOPE_0.6.md`, `AGENTS.md`, `docs/SECURITY.md`, and this report |
 
 **A6-07 (option a).** `bridge-server/workflows.js` keeps a bounded ring `blockerRuns` (last 10 runs, blocker id or
 `null`, no values) beside the lifetime counts. `profile()` computes promotion as `recent / ring.length >= 0.6` with
@@ -130,7 +130,8 @@ what an E2E case would prove, at the cost of a spinner page.
 ## Verification results
 
 Run on `fix/0.6.0-audit`, Windows, Node 24.14.1, npm 11.11.0. "Before" is `156c55b` (the release commit); "after the
-fixes" is `f2af8b9`; "after the decisions" is `f01febc` plus the docs commit `9dd551e`, with A6-07/09/10/19 implemented.
+fixes" is `f2af8b9`; "after the decisions" is `2c0d3cd` + `f01febc` plus the docs commit, with A6-07/09/10/19
+implemented.
 
 | Command | Before the fixes | After the fixes | After the owner's decisions |
 |---|---|---|---|
