@@ -14,7 +14,7 @@ export const SITE = {
   longDescription:
     'BrowserZap lets an AI agent (Claude Code, Codex CLI, Cursor or any MCP client) work in the Chrome you already use, with your logins and under your approval. It targets one exact element and refuses ambiguity, asks before anything that submits, sends, deletes or pays, hands passwords and one-time codes to you, and records a task once so it can be replayed with new values. A Chrome extension, a loopback bridge and an MCP server run locally: there is no BrowserZap server and no telemetry. Version 0.6 adds a resolver engine that waits for what a step is blocked on and retries that step in place, learned per-step timing, recorded step expectations and re-runs that resume at the failed step.',
   version: '0.6.0',
-  released: false,
+  released: true,
   previousVersion: '0.5.5',
   releasedAt: '2026-10-30',
   lastUpdated: '2026-10-30',
