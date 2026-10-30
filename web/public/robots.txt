@@ -1,5 +1,16 @@
 # Search engines and AI assistants are welcome to read every public page.
+# Agent-readable files live at /llms.txt, /llms-full.txt, /pricing.md and
+# /.well-known/security.txt.
 User-agent: *
+Allow: /
+
+User-agent: Googlebot
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+
+User-agent: DuckDuckBot
 Allow: /
 
 User-agent: GPTBot
@@ -24,6 +35,9 @@ User-agent: Google-Extended
 Allow: /
 
 User-agent: Applebot-Extended
+Allow: /
+
+User-agent: CCBot
 Allow: /
 
 Sitemap: https://browserzap.com/sitemap.xml

@@ -1,29 +1,42 @@
 import type { Metadata } from 'next';
+import { JsonLd } from '@/components/json-ld';
+import { faqSchema, softwareApplicationSchema } from '@/lib/schema';
+import { COMPETITORS, FAQS, releaseChip, SITE, USE_CASES, WHATS_NEW, vsPath } from '@/lib/site';
 
 export const metadata: Metadata = {
-  title: { absolute: 'BrowserZap: MCP browser automation in your own Chrome' },
-  description:
-    'MCP browser automation for Claude Code, Codex, Cursor or any AI agent, in your own logged-in Chrome: exact clicks, your approval for anything risky, slow-site diagnosis, record-once workflows and Comment mode. Free on npm.',
-  alternates: { canonical: 'https://browserzap.com/' },
+  title: { absolute: `${SITE.name}: ${SITE.tagline}` },
+  description: SITE.description,
+  alternates: { canonical: `${SITE.url}/` },
 };
 
 export default function HomePage() {
   return (
     <main id="main">
+      <JsonLd data={[softwareApplicationSchema(), faqSchema(FAQS)]} />
 
       {/* Hero */}
       <section className="relative overflow-hidden">
         <div className="dot-grid pointer-events-none absolute inset-x-0 top-0 h-[520px]" aria-hidden="true"></div>
         <div className="wrap relative pt-20 pb-14 text-center sm:pt-28">
-          <p className="chip mx-auto"><span className="size-1.5 rounded-full bg-ok" aria-hidden="true"></span>Version 0.5.5 · Windows · Chrome · any MCP agent</p>
-          <h1 className="display mx-auto mt-7 max-w-4xl text-[44px] leading-[1.04] sm:text-[68px]">Your AI agent, in the Chrome <span className="rounded-md bg-mark px-1">you already use</span></h1>
-          <p className="lede mx-auto mt-6 max-w-2xl">Claude Code, Codex or any MCP agent works in your own logged-in tab. It clicks exactly what it means, waits for your approval before anything that submits, sends or pays, and tells you plainly when a site is slow and why.</p>
+          <p className="chip mx-auto"><span className="size-1.5 rounded-full bg-ok" aria-hidden="true"></span>{releaseChip} · Windows &amp; Chrome · any MCP client</p>
+          <h1 className="display mx-auto mt-7 max-w-4xl text-[44px] leading-[1.04] sm:text-[68px]">MCP browser automation in the Chrome <span className="rounded-md bg-mark px-1">you already use</span></h1>
+          <p className="lede mx-auto mt-6 max-w-2xl">Claude Code, Codex, Cursor or any MCP client works in your own signed-in tab — with exact clicks, your approval before anything that submits, sends, pays or deletes, and workflows you record once and replay.</p>
           <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
             <a href="/docs" className="btn-primary" data-ml-goal="signup_click">Get started <span aria-hidden="true">→</span></a>
             <a href="#demo" className="btn-ghost">See it work</a>
+            <a href="/compare" className="btn-ghost">Compare tools</a>
           </div>
           <p className="mt-6 font-mono text-[13px] text-muted">npm install -g browserzap &amp;&amp; browserzap setup</p>
-          <p className="mt-2 text-[13px] text-muted">Runs on your computer. No cloud browser, no copied cookies, no telemetry.</p>
+          <p className="mt-2 text-[13px] text-muted">Works with Claude Code, Codex CLI, Cursor, Claude Desktop, Windsurf, Gemini CLI and Cline. Runs on your computer: no cloud browser, no copied cookies, no telemetry.</p>
+        </div>
+      </section>
+
+      {/* What it is — the short answer AI assistants can quote */}
+      <section className="wrap pb-16" aria-labelledby="what-is">
+        <div className="ring-card mx-auto max-w-3xl p-6 sm:p-8">
+          <h2 id="what-is" className="text-[20px] font-semibold tracking-[-0.01em]">What is BrowserZap?</h2>
+          <p className="mt-3 text-muted">BrowserZap is an MCP server plus a Chrome extension that lets an AI agent work in the browser you already use. It targets one exact element, refuses ambiguity, asks before anything that submits, sends, deletes or pays, and hands passwords and one-time codes to you. Everything runs on your computer.</p>
+          <p className="mt-4 text-[14px]"><a href="/use-cases">What people use it for</a> <span className="text-muted">·</span> <a href="/docs/how-it-works">How it works</a> <span className="text-muted">·</span> <a href="/compare">How it compares</a></p>
         </div>
       </section>
 
@@ -133,7 +146,7 @@ export default function HomePage() {
         <div className="ring-card mx-auto grid max-w-4xl divide-line px-4 py-8 text-center sm:grid-cols-3 sm:divide-x">
           <div className="py-4"><p className="font-serif text-[52px] leading-none tracking-[-0.04em]">0</p><p className="mt-3 text-[14px] text-muted">wrong clicks in 20 look-alike picks</p></div>
           <div className="py-4"><p className="font-serif text-[52px] leading-none tracking-[-0.04em]">~1 KiB</p><p className="mt-3 text-[14px] text-muted">per decision, vs 55–106 KiB snapshots</p></div>
-          <div className="py-4"><p className="font-serif text-[52px] leading-none tracking-[-0.04em]">120+</p><p className="mt-3 text-[14px] text-muted">real-browser tests on every change</p></div>
+          <div className="py-4"><p className="font-serif text-[52px] leading-none tracking-[-0.04em]">{SITE.tests}</p><p className="mt-3 text-[14px] text-muted">real-browser tests on every change</p></div>
         </div>
         <p className="mt-5 text-center text-[13px] text-muted">From our published comparison with simulated agents. <a href="/benchmarks">Method and limits</a></p>
       </section>
@@ -141,7 +154,7 @@ export default function HomePage() {
       {/* Features */}
       <section className="wrap pb-24 sm:pb-32">
         <h2 className="display mx-auto max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Everything an agent needs to work in your browser</h2>
-        <p className="lede mx-auto mt-5 max-w-xl text-center">In version 0.5.5 today, the newest pieces marked <span className="eyebrow">new</span>.</p>
+        <p className="lede mx-auto mt-5 max-w-xl text-center">Built for real accounts, not demos: exact targets, your approval, honest waits and repeatable workflows.</p>
         <div className="mt-14 grid gap-4 lg:grid-cols-3">
           <div className="bento lg:col-span-2">
             <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Exact targeting, or nothing</h3>
@@ -150,17 +163,17 @@ export default function HomePage() {
           </div>
           <div className="bento">
             <h3 className="text-[19px] font-semibold tracking-[-0.01em]">You approve what matters</h3>
-            <p className="mt-1.5 text-muted">Submit, send, delete and pay wait for you, once, for that button on that site.</p>
+            <p className="mt-1.5 text-muted">Submit, send, delete and pay wait for you, once, for that button on that site. Stop takes control at any moment.</p>
             <div className="ring-card mt-6 p-4 text-[13px]"><p className="font-medium">Click "Send invoice"?</p><p className="mt-3 grid grid-cols-2 gap-2"><span className="rounded-lg bg-primary py-1.5 text-center text-primary-fg">Approve once</span><span className="rounded-lg border border-line py-1.5 text-center">Deny</span></p></div>
           </div>
           <div className="bento">
-            <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Honest on slow sites</h3>
-            <p className="mt-1.5 text-muted">Waits up to two minutes when you allow it, and says why it waited.</p>
-            <ul className="ring-card mt-6 space-y-1 p-4 font-mono text-[12px]"><li>server_slow · api/orders · 28 s</li><li>still_rendering · "Loading…"</li><li>server_error · HTTP 503 · retryable</li><li>not_on_page · nothing loading</li></ul>
+            <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Slow sites, handled</h3>
+            <p className="mt-1.5 text-muted">A step waits for what is actually blocking it — a request, a spinner, a disabled control, a late element — then retries that step in place. New in 0.6.</p>
+            <ul className="ring-card mt-6 space-y-1 p-4 font-mono text-[12px]"><li>api_pending · GET /api/orders</li><li>still_rendering · "Loading…"</li><li>target_not_ready · disabled</li><li>click_no_effect · retried once</li></ul>
           </div>
           <div className="bento">
             <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Record once, replay many</h3>
-            <p className="mt-1.5 text-muted">Do a task once yourself, or let your agent. Replay it from the side panel with new values, even with no agent connected.</p>
+            <p className="mt-1.5 text-muted">Do a task once yourself, or let your agent. Replay it with new values, verify each step, and resume at the step that failed.</p>
             <div className="ring-card mt-6 p-4 text-[13px]"><p className="eyebrow">Recording · 4 steps</p><p className="mt-2">Open · Search · Fill {'{{email}}'} · Save</p></div>
           </div>
           <div className="bento">
@@ -174,29 +187,62 @@ export default function HomePage() {
             <div className="mt-6 flex flex-wrap gap-2"><span className="chip"><span className="size-1.5 rounded-full bg-ok"></span>Work · this session</span><span className="chip"><span className="size-1.5 rounded-full bg-line"></span>Personal</span><span className="chip font-mono text-[12px]">PROFILE_REQUIRED until chosen</span></div>
           </div>
           <div className="bento">
-            <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Hands CAPTCHAs to you</h3>
+            <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Passwords stay yours</h3>
             <p className="mt-1.5 text-muted">Never types passwords, card numbers or one-time codes. It pauses, you finish, it carries on.</p>
           </div>
           <div className="bento lg:col-span-2">
-            <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Comment mode <span className="eyebrow ml-1">new</span></h3>
+            <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Comment mode</h3>
             <p className="mt-1.5 max-w-lg text-muted">Click what is wrong on any page, write a note, and send every note to your coding agent at once, with the component, source file and a screenshot of each element. Nothing to install in your app.</p>
             <div className="ring-card mt-6 max-w-md p-4 font-mono text-[12.5px] leading-6"><span className="text-brand">1</span> · Header is too tall on mobile<br /><span className="text-muted">&lt;SiteHeader&gt; · src/components/SiteHeader.tsx:14</span></div>
             <p className="mt-4 text-[14px]"><a href="/docs/comment-mode">How Comment mode works</a></p>
           </div>
           <div className="bento">
-            <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Console and network <span className="eyebrow ml-1">new</span></h3>
+            <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Console and network</h3>
             <p className="mt-1.5 text-muted">Debugging your app? Your agent reads the console errors and failed requests itself. No headers, cookies or bodies.</p>
             <ul className="ring-card mt-6 space-y-1 p-4 font-mono text-[12px]"><li>error · TypeError … app.js:118</li><li>POST /api/save · 500 · 412 ms</li></ul>
           </div>
           <div className="bento">
-            <h3 className="text-[19px] font-semibold tracking-[-0.01em]">File uploads you approve <span className="eyebrow ml-1">new</span></h3>
-            <p className="mt-1.5 text-muted">Attach a CV or an invoice to a form, only after you approve that exact file. Keys and credentials are refused.</p>
+            <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Files, both ways</h3>
+            <p className="mt-1.5 text-muted">Attach a CV or invoice only after you approve that exact file; keys and credentials are refused. A click that downloads says so and where the file went.</p>
           </div>
           <div className="bento lg:col-span-2">
-            <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Tabs that clean up after themselves</h3>
-            <p className="mt-1.5 max-w-lg text-muted">One main tab per conversation, side trips closed when done, everything gone when the agent ends. A tab you are looking at, or drag out of the group, is never touched. Coming next: Microsoft Edge, and agents inside WSL.</p>
+            <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Tabs that clean up, on every platform</h3>
+            <p className="mt-1.5 max-w-lg text-muted">One main tab per conversation, side trips closed when done, everything gone when the agent ends. A tab you are looking at, or drag out of the group, is never touched. Windows and Chrome today, Microsoft Edge and WSL supported, macOS next.</p>
           </div>
         </div>
+      </section>
+
+      {/* What's new in 0.6.0 */}
+      <section className="border-y border-line bg-surface">
+        <div className="wrap py-24 sm:py-28">
+          <p className="eyebrow text-center">New in {SITE.version}</p>
+          <h2 className="display mx-auto mt-3 max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Retries that understand the page</h2>
+          <p className="lede mx-auto mt-5 max-w-xl text-center">0.6 adds a resolver engine: a replay waits for the actual blocker, retries the same step, learns each step and resumes where it failed.</p>
+          <div className="mx-auto mt-12 grid max-w-4xl gap-4 sm:grid-cols-2">
+            {WHATS_NEW.map((item) => (
+              <div className="bento" key={item.title}>
+                <h3 className="text-[17px] font-semibold tracking-[-0.01em]">{item.title}</h3>
+                <p className="mt-1.5 text-[14px] text-muted">{item.body}</p>
+              </div>
+            ))}
+          </div>
+          <p className="mt-8 text-center text-[14px]"><a href="/docs/changelog">Full changelog</a></p>
+        </div>
+      </section>
+
+      {/* Use cases */}
+      <section className="wrap py-24 sm:py-32">
+        <h2 className="display mx-auto max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">What people use it for</h2>
+        <p className="lede mx-auto mt-5 max-w-xl text-center">The work that has no API and no patience for copy-paste: a form for every row, a legacy portal, a page review, a debugging session.</p>
+        <div className="mx-auto mt-12 grid max-w-4xl gap-4 sm:grid-cols-2">
+          {USE_CASES.slice(0, 4).map((useCase) => (
+            <a key={useCase.slug} href={`/use-cases#${useCase.slug}`} className="bento block h-full no-underline">
+              <p className="text-[17px] font-semibold tracking-[-0.01em]">{useCase.title}</p>
+              <p className="mt-2 text-[14px] text-muted">{useCase.body}</p>
+            </a>
+          ))}
+        </div>
+        <p className="mt-8 text-center text-[14px]"><a href="/use-cases">All use cases</a></p>
       </section>
 
       {/* Agents */}
@@ -204,7 +250,7 @@ export default function HomePage() {
         <div className="wrap grid gap-12 py-24 sm:py-28 lg:grid-cols-2 lg:items-center">
           <div>
             <h2 className="display text-[38px] leading-[1.08] sm:text-[48px]">Works with the agent you already use</h2>
-            <p className="lede mt-5 max-w-lg">BrowserZap speaks the Model Context Protocol. One setup command gives your agent 34 task-level tools: no screenshots to parse, no selectors to guess. <a href="/docs/tools">All tools</a></p>
+            <p className="lede mt-5 max-w-lg">BrowserZap speaks the Model Context Protocol over stdio. One setup command gives your agent {SITE.tools} task-level tools: no screenshots to parse, no selectors to guess. <a href="/docs/tools">All tools</a></p>
             <div className="mt-7 flex flex-wrap gap-2 text-[13px]"><span className="chip">Claude Code · tested</span><span className="chip">Codex CLI · tested</span><span className="chip">Cursor</span><span className="chip">Claude Desktop</span><span className="chip">Windsurf</span><span className="chip">Gemini CLI</span><span className="chip">Cline</span></div>
           </div>
           <ol className="space-y-3 text-[14px]">
@@ -220,7 +266,7 @@ export default function HomePage() {
       {/* Local-first */}
       <section className="wrap py-24 sm:py-32">
         <h2 className="display mx-auto max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Local-first, on purpose</h2>
-        <p className="lede mx-auto mt-5 max-w-xl text-center">There is no BrowserZap server. Nothing you do passes through us, because there's nothing to pass through.</p>
+        <p className="lede mx-auto mt-5 max-w-xl text-center">There is no BrowserZap server. Nothing you do passes through us, because there&apos;s nothing to pass through.</p>
         <dl className="mx-auto mt-14 grid max-w-4xl gap-x-10 gap-y-8 sm:grid-cols-2">
           <div><dt className="font-semibold">Loopback only</dt><dd className="mt-1 text-muted">The bridge listens on 127.0.0.1 and accepts only connections that present this install&apos;s secret, which the extension gets from a local helper. Nothing to copy.</dd></div>
           <div><dt className="font-semibold">No code execution tool</dt><dd className="mt-1 text-muted">Agents get task-level tools. There is no "run this JavaScript", ever.</dd></div>
@@ -239,18 +285,42 @@ export default function HomePage() {
               <p className="text-[15px] font-semibold">Free</p>
               <p className="mt-2 font-serif text-[44px] leading-none tracking-[-0.03em]">$0</p>
               <p className="mt-2 text-[14px] text-muted">Your agent in your browser, no card needed</p>
-              <ul className="mt-6 space-y-2.5 text-[14px]"><li>✓ Every live browser tool for your agent</li><li>✓ Approvals, hand-offs and Stop, always free</li><li>✓ Exact targeting and slow-site diagnosis</li><li>✓ Comment mode, console and network</li><li>✓ Several Chrome profiles</li></ul>
+              <ul className="mt-6 space-y-2.5 text-[14px]"><li>✓ Every live browser tool for your agent</li><li>✓ Approvals, hand-offs and Stop, always free</li><li>✓ Exact targeting, slow-site waits and in-place retries</li><li>✓ Up to 10 recorded workflows</li><li>✓ Comment mode, console and network</li><li>✓ File uploads approved; downloads tracked</li><li>✓ Several Chrome profiles</li></ul>
               <a href="/docs" className="btn-ghost mt-7 w-full ring-card" data-ml-goal="pricing_cta" data-ml-goal-plan="free">Get started</a>
             </div>
             <div className="ring-card rounded-3xl p-8">
               <p className="text-[15px] font-semibold">Pro <span className="eyebrow ml-1">coming</span></p>
               <p className="mt-2 font-serif text-[44px] leading-none tracking-[-0.03em]">Monthly, yearly or lifetime</p>
               <p className="mt-2 text-[14px] text-muted">Prices are being set with the first users</p>
-              <ul className="mt-6 space-y-2.5 text-[14px]"><li>✓ Record and replay workflows</li><li>✓ Many rows, unattended, with a report of what needs attention</li><li>✓ Background runs, history and run reports</li><li>✓ Licence checked offline, on your computer</li></ul>
+              <ul className="mt-6 space-y-2.5 text-[14px]"><li>✓ Many rows, unattended, with a report of what needs attention</li><li>✓ Background runs, history and run reports</li><li>✓ Resume at the failed step</li><li>✓ Workflow export and site lists (planned)</li><li>✓ Licence checked offline, on your computer</li></ul>
               <a href="mailto:hello@browserzap.com?subject=BrowserZap%20Pro" className="btn-primary mt-7 w-full" data-ml-goal="pricing_cta" data-ml-goal-plan="pro">Tell me when Pro is ready</a>
             </div>
           </div>
-          <p className="mx-auto mt-6 max-w-xl text-center text-[13px] text-muted">Pro is not on sale yet. What version 0.5.5 does for you today keeps working until Pro launches, and any change to plans is announced here first. Safety controls are never paid features. BrowserZap is proprietary software.</p>
+          <p className="mx-auto mt-6 max-w-xl text-center text-[13px] text-muted">Pro is not on sale yet. What version {SITE.version} does for you today keeps working until Pro launches, and any change to plans is announced here first. Safety controls are never paid features. BrowserZap is proprietary software.</p>
+        </div>
+      </section>
+
+      {/* Comparisons */}
+      <section className="border-y border-line bg-surface">
+        <div className="wrap py-24 sm:py-28">
+          <h2 className="display mx-auto max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">How it compares</h2>
+          <p className="lede mx-auto mt-5 max-w-xl text-center">
+            Balanced comparisons with the MCP browser servers, the built-in AI browsers and the automation
+            frameworks, with sources and the date they were checked. See <a href="/compare">all comparisons</a>.
+          </p>
+          <ul className="mx-auto mt-12 grid max-w-4xl gap-4 sm:grid-cols-2">
+            {COMPETITORS.map((competitor) => (
+              <li key={competitor.slug}>
+                <a href={vsPath(competitor.slug)} className="bento block h-full no-underline">
+                  <p className="text-[17px] font-semibold tracking-[-0.01em]">BrowserZap vs {competitor.name}</p>
+                  <p className="mt-2 text-[14px] text-muted">{competitor.bestFor}</p>
+                </a>
+              </li>
+            ))}
+            <li className="sm:col-span-2">
+              <a href="/compare" className="btn-ghost w-full">Compare all eight tools</a>
+            </li>
+          </ul>
         </div>
       </section>
 
@@ -259,13 +329,15 @@ export default function HomePage() {
         <div className="grid gap-10 lg:grid-cols-[1fr_2fr]">
           <h2 className="display text-[38px] leading-[1.08] sm:text-[48px]">Questions</h2>
           <div className="divide-y divide-line border-y border-line">
-            <details className="group py-5"><summary className="flex cursor-pointer list-none items-center justify-between font-medium">Which agents work with it?<span className="text-muted group-open:rotate-45 transition-transform" aria-hidden="true">+</span></summary><p className="mt-3 text-muted">Any client that speaks MCP over stdio. Claude Code and the Codex CLI are tested end to end; configuration snippets are included for Cursor, Claude Desktop, Windsurf, Gemini CLI, Cline and others.</p></details>
-            <details className="group py-5"><summary className="flex cursor-pointer list-none items-center justify-between font-medium">How is this different from the browser control in my AI app?<span className="text-muted group-open:rotate-45 transition-transform" aria-hidden="true">+</span></summary><p className="mt-3 text-muted">That works inside one vendor's app. BrowserZap works with whichever agent you choose, and adds what repeated work needs: exact targeting, approvals, workflows you replay from the side panel, and batch reports.</p></details>
-            <details className="group py-5"><summary className="flex cursor-pointer list-none items-center justify-between font-medium">Can it log in or solve CAPTCHAs for me?<span className="text-muted group-open:rotate-45 transition-transform" aria-hidden="true">+</span></summary><p className="mt-3 text-muted">No. It hands those steps to you, then carries on. It never types passwords, card numbers or one-time codes.</p></details>
-            <details className="group py-5"><summary className="flex cursor-pointer list-none items-center justify-between font-medium">Does my data go to BrowserZap?<span className="text-muted group-open:rotate-45 transition-transform" aria-hidden="true">+</span></summary><p className="mt-3 text-muted">No. Everything runs on your computer. What your agent reads goes to the agent you chose, under its own terms. <a href="/privacy">How data flows</a></p></details>
-            <details className="group py-5"><summary className="flex cursor-pointer list-none items-center justify-between font-medium">What platforms does it run on?<span className="text-muted group-open:rotate-45 transition-transform" aria-hidden="true">+</span></summary><p className="mt-3 text-muted">Windows 10 or 11 with Google Chrome and Node.js 22 or newer. Microsoft Edge and agents running inside WSL work too; macOS and Linux are tested in CI and come once they have been checked on real machines. <a href="/docs/platforms">Platforms</a></p></details>
-            <details className="group py-5"><summary className="flex cursor-pointer list-none items-center justify-between font-medium">What is Comment mode?<span className="text-muted group-open:rotate-45 transition-transform" aria-hidden="true">+</span></summary><p className="mt-3 text-muted">A way to review a page and hand the fixes to your coding agent: click elements, write what should change, and send every note at once. Your agent gets each element with its component, source file and a screenshot. New in 0.5.5. <a href="/docs/comment-mode">Comment mode</a></p></details>
-            <details className="group py-5"><summary className="flex cursor-pointer list-none items-center justify-between font-medium">Is it in the Chrome Web Store?<span className="text-muted group-open:rotate-45 transition-transform" aria-hidden="true">+</span></summary><p className="mt-3 text-muted">The listing is in review. Until then, <code>browserzap setup</code> copies the extension to a folder you load with Load unpacked; once the listing is live, Chrome keeps it updated for you.</p></details>
+            {FAQS.map((item) => (
+              <details key={item.q} className="group py-5">
+                <summary className="flex cursor-pointer list-none items-center justify-between font-medium">
+                  {item.q}
+                  <span className="text-muted group-open:rotate-45 transition-transform" aria-hidden="true">+</span>
+                </summary>
+                <p className="mt-3 text-muted">{item.a}</p>
+              </details>
+            ))}
           </div>
         </div>
       </section>
