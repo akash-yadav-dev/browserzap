@@ -62,7 +62,7 @@ node bridge-server/index.js --uninstall [--purge]
 | File | Responsibility |
 |---|---|
 | `src/engine/page-engine.ts` | Isolated-world snapshot, exact matching, container naming (rows, cards), modal scoping, refs, visibility, risk, in-page click |
-| `src/engine/{overlay,cursor,indicator,handoff}.ts` | Person-facing overlays: the synthetic cursor and its text caret, the "agent in control" border and Stop pill, the approval ring, and the hand-off prompt (**Your turn** + Done). Closed shadow roots; ignored by change tracking, snapshots and targeting |
+| `src/engine/{overlay,cursor,indicator,handoff,approval,note}.ts` | Person-facing overlays: the synthetic cursor and its text caret, the "agent in control" border and Stop pill, the approval ring, the hand-off prompt (**Your turn** + Done), the **Approve once / Deny** card, and the "the agent finished" note. Closed shadow roots; ignored by change tracking, snapshots and targeting |
 | `src/actions/browser-actions.ts` | The actions and their dispatcher: policy, approvals, target resolution, `element` payload |
 | `src/actions/{polling,engine-client,input,verify,navigation,results,context}.ts` | One `poll()` for every wait; engine calls and target polling; trusted vs in-page input; postcondition watch; navigation; result shapes |
 | `src/actions/devlog.ts` | `page_console` / `page_network`: per-tab console and request buffers from the debugger connection, bounded, never logged |
@@ -120,6 +120,14 @@ JavaScript and test hooks: keep them.
   re-checks that the hand-off is still open for that tab (`session.pause.id`). The prompt is drawn by
   `src/engine/handoff.ts`, and every way a hand-off starts (a refused sensitive fill, `task_pause`)
   goes through `beginHandoff`/`handBack` — one lock, one hand-back path, with the side panel's button.
+- **Approve once / Deny follows the same rule as Done, and for the same reason.** The card
+  (`src/engine/approval.ts`) is drawn beside the element a pending approval names; its buttons act
+  only on a trusted click, are `tabIndex = -1`, and only tell the service worker the approval id it
+  already issued — the worker re-checks the approval is still pending for the session that owns the
+  tab (`engine-approval`, `decideApproval`). It steps aside (`approveStepAside`, called from the
+  cursor before a click) so the agent's own trusted click can never press it. The toolbar badge
+  (`chrome.action.setBadgeText`, `updateBadge` in the service worker) shows while an approval or a
+  hand-off waits and clears after. Removing any one of these lets an agent approve itself.
 - **A hand-off brings the tab to the front.** That is deliberate (the person is asked to type), and it
   means the old "this call used the background-tab path" assumptions can break: in the E2E suite, put
   the tab back with `stack.background(fragment)` before asserting `clickVia: "dom"` or `input: "dom"`.
@@ -128,7 +136,7 @@ JavaScript and test hooks: keep them.
   blinking caret, never an arrow. `element_click` and `select_option` pass `marker: 'arrow'` because a
   click is not typing.
 - **The debugger is let go of (D-35).** `chrome.debugger` is detached at session end, when the person takes the tab, and after `DEBUGGER_IDLE_MS` without an action. Every action that needs CDP must call `ensureDebuggerAttached` first (it does today: click, key, navigate); never assume a tab is still attached from an earlier call. Network diagnosis is `unknown` until the next attach.
-- **Session tabs (D-36, D-38).** A session has one **main** tab (its first) and **helpers** (`browser_new_tab`, and tabs the site opens from a session tab). `close_tab` closes only helpers; at `MAX_SESSION_TABS` a new helper closes the least recently used one; after `TAB_TRIM_IDLE_MS` idle a session keeps `MAX_IDLE_TABS`; when the session ends its tabs **close** (not ungroup), except a tab the person is looking at or typing in (ungrouped instead). A clean MCP exit sends `session_end` (immediate); a dropped connection gets `SESSION_GRACE_MS` in the bridge and the extension to come back with the same session id. A tab moved out of the group is the person's. Any agent-side probe socket must end with `session_end` (probe.js does) or it lingers for the grace period.
+- **Session tabs (D-36, D-38, K-7).** A session has one **main** tab (its first) and **helpers** (`browser_new_tab`, and tabs the site opens from a session tab). `close_tab` closes only helpers; at `MAX_SESSION_TABS` a new helper closes the least recently used one; after `TAB_TRIM_IDLE_MS` idle a session keeps `MAX_IDLE_TABS`; when the session ends **every tab still in its group closes, the one on screen included** (owner decision 2026-10-30: the group is the contract — the old `personIsLooking` keep rule left a duplicate tab after every run). A tab the person dragged out of the group is theirs and stays. The one exception is an open hand-off whose tab the person typed in or whose page they moved while it was open (`handoff` op `status` returns `typed`; `pause.moved`): it is ungrouped, kept, and gets the "the agent finished — this tab is yours" note (`src/engine/note.ts`), as does any tab they dragged out. A clean MCP exit sends `session_end` (immediate); a dropped connection gets `SESSION_GRACE_MS` in the bridge and the extension to come back with the same session id. Any agent-side probe socket must end with `session_end` (probe.js and the MCP server do) or its tab lingers for the grace period.
 - **The resolver never repeats a step that may have acted.** `bridge-server/resolvers.js` classifies a failed step and
   the runner waits (as a real `wait_for_state` call) then retries the same step. A click or key press is retried only
   when it provably did not run (`TARGET_NOT_FOUND`, `TARGET_NOT_INTERACTABLE`, `STALE_SNAPSHOT`) or under

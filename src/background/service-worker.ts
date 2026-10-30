@@ -191,7 +191,7 @@ const bridge = new WebSocketBridge(
             orphanTimers.delete(sessionId);
             const session = sessions.get(sessionId);
             if (!session) return;
-            cleanupSession(sessionId, session);
+            void cleanupSession(sessionId, session);
             sessions.delete(sessionId);
             persistSessions();
             broadcastState();
@@ -262,15 +262,46 @@ function cursor(tabId: number, phase: 'idle' | 'hide'): void {
   runEngine(tabId, 'cursor', { phase }).catch(() => {});
 }
 
+/** The on-page approval card ("Approve once" / "Deny") for a pending decision (K-8). */
+function hideApproval(tabId: number): void {
+  runEngine(tabId, 'approval', { phase: 'hide' }).catch(() => {});
+}
+
+/** The short note on a tab the person keeps when the session ends (K-10). */
+function finishedNote(tabId: number): void {
+  runEngine(tabId, 'note', { phase: 'show', message: 'The agent finished — this tab is yours.' }).catch(() => {});
+}
+
+/**
+ * The document id the engine reports for a tab, injecting the engine when the
+ * document is new. `currentDocId` reads whatever engine the page already has,
+ * which is nothing on a page that just replaced the one the agent worked on.
+ */
+async function docIdNow(tabId: number): Promise<string | null> {
+  const obs = await runEngine<{ docId?: string }>(tabId, 'observe', {}).catch(() => null);
+  return obs?.docId ?? null;
+}
+
 /** The on-page hand-off prompt ("Your turn") for an open pause. */
-function drawPrompt(session: AgentSession): void {
+async function drawPrompt(session: AgentSession): Promise<void> {
   const pause = session.pause;
   const tabId = session.activeTabId;
   if (!pause || pause.done || tabId === null) return;
+  // The person may have submitted the form or followed a link while they had
+  // control: the card on the new document says the page moved, and that Done
+  // still hands back (K-9).
+  let message = pause.prompt;
+  if (pause.docId) {
+    const docId = await docIdNow(tabId);
+    if (docId && docId !== pause.docId) {
+      pause.moved = true;
+      message = `${pause.prompt} The page changed while you were working — press Done when you are ready; the agent continues.`;
+    }
+  }
   runEngine(tabId, 'handoff', {
     phase: 'show',
     pauseId: pause.id,
-    message: pause.prompt,
+    message,
     target: pause.field ?? undefined,
   }).catch(() => {});
 }
@@ -280,6 +311,8 @@ function clearAgentOverlays(tabId: number): void {
   indicator(tabId, 'hide');
   cursor(tabId, 'hide');
   runEngine(tabId, 'handoff', { phase: 'hide' }).catch(() => {});
+  hideApproval(tabId);
+  runEngine(tabId, 'note', { phase: 'hide' }).catch(() => {});
 }
 
 /**
@@ -405,9 +438,35 @@ function persistSessions(): void {
     .catch(() => {});
 }
 
-function cleanupSession(sessionId: string, session: AgentSession): void {
-  // The session is going away: take its "agent in control" indicator, cursor
-  // and any hand-off prompt with it.
+/**
+ * The session is over. The tab group is the contract (K-7, owner decision
+ * 2026-10-30): while the agent was connected its tabs stayed open in the
+ * group, and now every tab still in that group closes — including the one on
+ * screen, which is what left a pile of duplicate tabs after every run. A tab
+ * the person dragged out of the group is theirs and stays. The one exception
+ * is a hand-off they were actually typing in (or that they navigated while it
+ * was open): closing a page someone is working in would lose their work, so it
+ * is ungrouped, kept, and told so with the "the agent finished" note (K-10).
+ */
+async function cleanupSession(sessionId: string, session: AgentSession): Promise<void> {
+  // Decide the hand-off tab before anything is taken down: the engine reports a
+  // boolean ("did the person type on this page"), never a value.
+  const handoffOpen = Boolean(session.pause && !session.pause.done);
+  const handoffTabId = handoffOpen ? session.activeTabId : null;
+  let handoffTyped = false;
+  if (handoffTabId !== null) {
+    const status = await runEngine<{ typed?: boolean }>(handoffTabId, 'handoff', { phase: 'status' }).catch(() => null);
+    handoffTyped = status?.typed === true;
+    // The document changed under the prompt: the person was working there.
+    if (session.pause?.docId) {
+      const docId = await docIdNow(handoffTabId);
+      if (docId && docId !== session.pause.docId) session.pause.moved = true;
+    }
+  }
+  const keepHandoffTab = handoffTabId !== null && (handoffTyped || session.pause?.moved === true);
+
+  // The session is going away: take its "agent in control" indicator, cursor,
+  // approval card and any hand-off prompt with it.
   if (session.activeTabId !== null) clearAgentOverlays(session.activeTabId);
   // Let go of the debugger on every tab the session had, so Chrome's
   // "debugging this browser" bar goes away with the session (D-35).
@@ -417,23 +476,35 @@ function cleanupSession(sessionId: string, session: AgentSession): void {
   clearTimeout(trimTimers.get(sessionId));
   trimTimers.delete(sessionId);
   tabNotes.delete(sessionId);
-  // The agent is gone, and so is any use for its tabs (D-38). The ones the
-  // person is using (on screen, or a hand-off they are typing in) are left
-  // open and ungrouped: they are the person's now. A tab the person dragged
-  // out of the group was never ours to close.
-  const handoffTab = session.pause && !session.pause.done ? session.activeTabId : null;
-  void sessionTabs(session).then(async (tabs) => {
-    for (const tab of tabs) if (tab.id !== undefined && !owned.has(tab.id)) void detachDebugger(tab.id);
-    const keep: number[] = [];
-    const close: number[] = [];
-    for (const tab of tabs) {
-      if (tab.id === undefined) continue;
-      if (tab.id === handoffTab || await personIsLooking(tab)) keep.push(tab.id);
-      else close.push(tab.id);
+  const tabs = await sessionTabs(session);
+  for (const tab of tabs) if (tab.id !== undefined && !owned.has(tab.id)) void detachDebugger(tab.id);
+  const inGroup = new Set<number>();
+  const close: number[] = [];
+  const keep: number[] = [];
+  for (const tab of tabs) {
+    if (tab.id === undefined) continue;
+    inGroup.add(tab.id);
+    if (tab.id === handoffTabId && keepHandoffTab) keep.push(tab.id);
+    else close.push(tab.id);
+  }
+  // Tabs the person dragged out of the group are no longer the session's to
+  // close; they stay, and say so.
+  const movedOut = [...owned].filter((id) => !inGroup.has(id));
+  if (keep.length > 0) {
+    await chrome.tabs.ungroup(keep as [number, ...number[]]).catch(() => {});
+    for (const id of keep) {
+      // The agent is gone: its prompt goes, and the person is told the tab is theirs.
+      runEngine(id, 'handoff', { phase: 'hide' }).catch(() => {});
+      hideApproval(id);
+      finishedNote(id);
     }
-    if (keep.length > 0) await chrome.tabs.ungroup(keep as [number, ...number[]]).catch(() => {});
-    if (close.length > 0) await chrome.tabs.remove(close).catch(() => {});
-  });
+  }
+  if (close.length > 0) await chrome.tabs.remove(close).catch(() => {});
+  for (const id of movedOut) {
+    // Out of the group already (the person dragged it out): keep it, and say so.
+    const tab = await chrome.tabs.get(id).catch(() => null);
+    if (tab) finishedNote(id);
+  }
   for (const [id, approval] of approvals) {
     if (approval.sessionId === sessionId) {
       approvals.delete(id);
@@ -525,13 +596,7 @@ async function sessionTabs(session: AgentSession): Promise<chrome.tabs.Tab[]> {
   return tabs.filter((t) => t.id !== undefined);
 }
 
-/** The tab is on screen: the active tab of the focused window. */
-async function personIsLooking(tab: chrome.tabs.Tab): Promise<boolean> {
-  if (!tab.active) return false;
-  const win = await chrome.windows.get(tab.windowId).catch(() => null);
-  return Boolean(win?.focused);
-}
-
+/** One-line note for the agent's next result. */
 function noteForAgent(sessionId: string, note: string): void {
   const notes = tabNotes.get(sessionId) ?? [];
   notes.push(note);
@@ -632,7 +697,19 @@ async function adoptTab(session: AgentSession, tabId: number): Promise<void> {
 
 // ─── Approvals (consequential actions): src/background/approvals.ts ───────────
 
-const { approvals, approvalsFor, makeApprover, decideApproval } = createApprovals({ addLog, broadcastState });
+const { approvals, approvalsFor, makeApprover, decideApproval, pendingCount } = createApprovals({ addLog, broadcastState });
+
+/**
+ * The toolbar badge: visible while a person's answer is waiting for them — an
+ * approval or a hand-off — because Chrome never opens the side panel on its own
+ * (K-8). Cleared the moment nothing waits.
+ */
+function updateBadge(): void {
+  const waiting = pendingCount() + [...sessions.values()].filter((s) => s.pause && !s.pause.done).length;
+  const text = waiting === 0 ? '' : waiting > 9 ? '9+' : String(waiting);
+  chrome.action.setBadgeText({ text }).catch(() => {});
+  if (text) chrome.action.setBadgeBackgroundColor({ color: '#d9480f' }).catch(() => {});
+}
 
 // ─── Pause / resume (human handoff) ──────────────────────────────────────────
 
@@ -673,8 +750,8 @@ function sensitiveNoun(token: string): string {
 function sensitivePrompt(token: string): string {
   const noun = sensitiveNoun(token);
   return noun
-    ? `Please type your ${noun} in the highlighted field, then press Done.`
-    : 'Please fill in the highlighted field, then press Done.';
+    ? `Please type your ${noun} in the highlighted field, then press Done. Don't submit the form — the agent continues after you press Done.`
+    : 'Please fill in the highlighted field, then press Done. Don\'t submit the form — the agent continues after you press Done.';
 }
 
 /**
@@ -705,8 +782,9 @@ async function beginHandoff(session: AgentSession, request: HandoffRequest, tabI
     // The agent's own layer stands down; the person's prompt takes its place.
     indicator(tab, 'hide');
     cursor(tab, 'hide');
+    hideApproval(tab);
     void detachDebugger(tab);
-    drawPrompt(session);
+    void drawPrompt(session);
     chrome.tabs.update(tab, { active: true }).catch(() => {});
   }
   notify(`user-action-${session.id}`, `${session.name} needs your help`, request.message);
@@ -825,7 +903,7 @@ async function handleBridgeMessage(message: AgentMessage): Promise<void> {
     clearTimeout(orphanTimers.get(message.session));
     orphanTimers.delete(message.session);
     if (session) {
-      cleanupSession(message.session, session);
+      void cleanupSession(message.session, session);
       sessions.delete(message.session);
       persistSessions();
       broadcastState();
@@ -1146,7 +1224,7 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
   // A prompt that was drawn into a background tab is put on screen the moment
   // the person brings that tab forward.
   for (const session of sessions.values()) {
-    if (session.activeTabId === activeInfo.tabId && session.pause && !session.pause.done) drawPrompt(session);
+    if (session.activeTabId === activeInfo.tabId && session.pause && !session.pause.done) void drawPrompt(session);
   }
   broadcastState();
 });
@@ -1160,7 +1238,7 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
   // A full navigation replaces the document Comment mode was drawn on: draw it again.
   if (commentMode?.view().activeTabId === tabId) void commentMode.start(tabId);
   for (const session of sessions.values()) {
-    if (session.activeTabId === tabId && session.pause && !session.pause.done) drawPrompt(session);
+    if (session.activeTabId === tabId && session.pause && !session.pause.done) void drawPrompt(session);
   }
 });
 
@@ -1216,6 +1294,7 @@ function broadcastState(): void {
   broadcastPending = true;
   setTimeout(() => {
     broadcastPending = false;
+    updateBadge();
     chrome.runtime.sendMessage({
       source: 'background',
       type: 'state_update',
@@ -1268,6 +1347,30 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       session.controlMode = 'collaborative';
       handBack(session, null);
       addLog({ source: 'user', session: session.id, action: 'Done on the page — control handed back', status: 'success' });
+    }
+    return false;
+  }
+  // The person pressed Approve once or Deny on the page's approval card. Same
+  // rules as Stop and Done: a trusted click only, and the decision is re-checked
+  // here — the approval must still be pending for the session that owns this tab.
+  if (sender.id === chrome.runtime.id && message?.source === 'engine-approval') {
+    const tabId = sender.tab?.id;
+    const session = tabId === undefined ? undefined : Array.from(sessions.values())
+      .find((candidate) => candidate.activeTabId === tabId || candidate.ownedTabIds.has(tabId));
+    const approvalId = String(message.approvalId ?? '');
+    const record = approvals.get(approvalId);
+    if (message.type === 'decide' && session && tabId !== undefined && record &&
+      record.sessionId === session.id && record.status === 'pending') {
+      decideApproval(session.id, approvalId, message.approve === true);
+      indicator(tabId, 'ringHide');
+      hideApproval(tabId);
+      addLog({
+        source: 'user',
+        session: session.id,
+        action: message.approve === true ? 'Approved on the page' : 'Denied on the page',
+        details: record.summary,
+        status: message.approve === true ? 'success' : 'error',
+      });
     }
     return false;
   }
@@ -1390,9 +1493,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     case 'decide_approval': {
       decideApproval(String(message.sessionId), String(message.approvalId), message.approve === true);
-      // The decision ends the question; the ring around that element goes too.
+      // The decision ends the question; the ring and the page card go too.
       const waiting = sessions.get(String(message.sessionId));
-      if (waiting?.activeTabId != null) indicator(waiting.activeTabId, 'ringHide');
+      if (waiting?.activeTabId != null) {
+        indicator(waiting.activeTabId, 'ringHide');
+        hideApproval(waiting.activeTabId);
+      }
       sendResponse({ ok: true });
       break;
     }

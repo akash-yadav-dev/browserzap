@@ -162,6 +162,32 @@ function handoffOverlay(fragment) {
   });
 }
 
+/**
+ * The on-page approval card: its text and the two buttons' points, read through
+ * the DevTools protocol because its shadow root is closed (K-8).
+ */
+function approvalCard(fragment) {
+  return stack.overlays(fragment, ({ tree, call: callNode }) => {
+    const host = findNode(tree, (node) => Object.hasOwn(node.attrs, 'data-browserzap-approve'));
+    if (!host) return null;
+    const buttons = [];
+    const collect = (node) => {
+      if (node.nodeName === 'BUTTON') buttons.push(node);
+      for (const child of node.children) collect(child);
+    };
+    collect(host);
+    const points = buttons.map((b) => callNode(b.backendNodeId, `function () {
+      const rect = this.getBoundingClientRect();
+      return { text: this.textContent.trim(), x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    }`).then((info) => ({ ...info, backendNodeId: b.backendNodeId })));
+    return Promise.all(points).then((list) => ({
+      text: nodeText(host),
+      approve: list.find((b) => /approve/i.test(b.text)) ?? null,
+      deny: list.find((b) => /deny/i.test(b.text)) ?? null,
+    }));
+  });
+}
+
 /** Which cursor marker is on screen: the arrow, or the blinking text caret. */
 function cursorMarker(fragment) {
   return stack.overlays(fragment, ({ tree, call: callNode }) => {
@@ -392,6 +418,68 @@ e2e('Enter inside a form follows the same approval rule as clicking submit', asy
   assert.equal(approved.evidence.input, 'dom');
   assert.equal(approved.evidence.navigated, true, 'the form was submitted');
   assert.match(approved.page.url, /submit-result\.html/);
+});
+
+e2e('a pending approval asks on the page: a script cannot press it, the person can, and the call proceeds', async () => {
+  await go('form.html');
+  await activate('form.html');
+  const first = await call('element_click', { target: { name: 'Submit Registration' } });
+  assert.equal(first.ok, false);
+  assert.equal(first.error.code, 'USER_CONFIRMATION_REQUIRED');
+  assert.ok(first.approvalId);
+
+  const card = await until(() => approvalCard('form.html'), { what: 'the on-page approval card' });
+  assert.match(card.text, /Approve this action/);
+  assert.match(card.text, /Approve once/);
+  assert.match(card.text, /Deny/);
+  assert.match(card.text, /Submit Registration/, 'the card names what is being asked about');
+  assert.ok(card.approve && card.deny, 'both buttons are drawn');
+
+  // The page sees an empty host: no script can read or name the card, and it is
+  // not in a snapshot the agent could target.
+  assert.equal(await page('form.html', `document.querySelector('[data-browserzap-approve]').childNodes.length`), 0);
+  assert.equal(await page('form.html', `document.body.innerText.includes('Approve once')`), false);
+  const targeted = await call('element_click', { target: { name: 'Approve once' } });
+  assert.equal(targeted.error?.code, 'TARGET_NOT_FOUND', 'the card is out of the agent\'s reach');
+
+  // The toolbar badge shows there is something to answer (side panel closed).
+  assert.equal(await stack.panelEval(`chrome.action.getBadgeText({})`), '1');
+
+  // A script pressing the real Approve button: isTrusted is false, so nothing happens.
+  await stack.overlays('form.html', ({ call: callNode }) => callNode(card.approve.backendNodeId, 'function () { this.click(); }'));
+  const still = await call('element_click', { target: { name: 'Submit Registration' }, approvalId: first.approvalId });
+  assert.equal(still.error?.code, 'USER_CONFIRMATION_REQUIRED', 'an untrusted click approves nothing');
+  assert.ok(await approvalCard('form.html'), 'the card is still up');
+
+  // A real click from the person approves it, and the repeated call proceeds.
+  await stack.clickAt('form.html', card.approve.x, card.approve.y);
+  await until(async () => (await approvalCard('form.html')) === null, { what: 'the card to go after the decision' });
+  const done = await call('element_click', {
+    target: { name: 'Submit Registration' },
+    approvalId: first.approvalId,
+    expect: { urlContains: 'submit-result.html' },
+  });
+  assert.equal(done.ok, true, done.summary);
+  assert.equal(await page('submit-result.html', 'location.pathname'), '/submit-result.html');
+  await until(async () => (await stack.panelEval(`chrome.action.getBadgeText({})`)) === '', {
+    what: 'the toolbar badge to clear',
+  });
+});
+
+e2e('Deny on the page card blocks the action with POLICY_BLOCKED and nothing is submitted', async () => {
+  await go('form.html');
+  await activate('form.html');
+  const ask = await call('element_click', { target: { name: 'Submit Registration' } });
+  assert.equal(ask.error?.code, 'USER_CONFIRMATION_REQUIRED');
+  const card = await until(() => approvalCard('form.html'), { what: 'the on-page approval card' });
+  await stack.clickAt('form.html', card.deny.x, card.deny.y);
+  await until(async () => (await approvalCard('form.html')) === null, { what: 'the card to go after Deny' });
+
+  const denied = await call('element_click', { target: { name: 'Submit Registration' }, approvalId: ask.approvalId });
+  assert.equal(denied.ok, false);
+  assert.equal(denied.error.code, 'POLICY_BLOCKED');
+  assert.equal(await page('form.html', `location.pathname`), '/form.html', 'the page did not move');
+  assert.match(await page('form.html', `document.getElementById('form-status').textContent`), /nothing submitted/);
 });
 
 e2e('key presses reach a background tab: listeners fire and Tab moves focus', async () => {
@@ -892,6 +980,7 @@ e2e('a refused password fill asks the person on the page, rings the field and fo
   assert.match(card.text, /Your turn/);
   assert.match(card.text, /type your password/, 'the wording names the kind of field');
   assert.match(card.text, /Done/);
+  assert.match(card.text, /Don't submit the form/, 'the card says what comes after typing (K-9)');
   assert.equal(card.text.includes(marker), false, 'the prompt never shows a value');
   assert.ok(card.done, 'the Done button is drawn');
 
@@ -968,26 +1057,34 @@ e2e('Done on the page: a script cannot press it, the person can, and control com
   assert.equal(after.ok, true, 'the agent can act again');
 });
 
-e2e('the hand-off prompt survives a login redirect: it is drawn again on the new page', async () => {
+e2e('the hand-off prompt survives a login redirect and says the page changed; Done still hands back', async () => {
   await go('form.html');
   await activate('form.html');
   const refused = await call('field_fill', { target: { label: 'Password' }, value: 'RedirectMarker-1' });
   assert.equal(refused.state, 'needs_user');
-  await until(() => handoffOverlay('form.html'), { what: 'the prompt before the redirect' });
+  const before = await until(() => handoffOverlay('form.html'), { what: 'the prompt before the redirect' });
+  // The card says what comes after typing, and not to submit the form (K-9).
+  assert.match(before.text, /Don't submit the form/);
 
-  // The person submits the form: the document is replaced, and everything
-  // drawn on the old one went with it.
+  // The person submits the form themselves: the document is replaced, and
+  // everything drawn on the old one went with it. The new card says so.
   await page('form.html', `document.getElementById('registration-form').requestSubmit()`);
   await until(() => stack.pageEval('submit-result.html', `location.pathname === '/submit-result.html'`), {
     what: 'the redirect the person caused',
   });
   const redrawn = await until(() => handoffOverlay('submit-result.html'), { what: 'the prompt on the new page' });
   assert.match(redrawn.text, /type your password/);
+  assert.match(redrawn.text, /page changed/, 'the card says the page moved under the hand-off');
+  assert.match(redrawn.text, /Done/, 'and that Done still hands back');
   assert.ok(redrawn.done, 'Done is there on the new document too');
 
-  await handBackInPanel('submitted');
-  const resumed = await call('task_resume', { waitMs: 5000 });
-  assert.equal(resumed.ok, true, resumed.summary);
+  // Done on the card on the new page — not the side panel — hands control back.
+  await stack.clickAt('submit-result.html', redrawn.done.x, redrawn.done.y);
+  const resumed = await until(async () => {
+    const result = await call('task_resume', { waitMs: 5000 });
+    return result.ok ? result : null;
+  }, { what: 'the agent to get control back after the page moved' });
+  assert.match(resumed.summary, /handed control back/);
   assert.equal(resumed.evidence.navigated, true, 'the hand-off saw the redirect');
   assert.equal(resumed.evidence.urlChanged, true);
   await until(async () => (await handoffOverlay('submit-result.html')) === null, { what: 'the prompt to go' });

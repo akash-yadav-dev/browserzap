@@ -27,9 +27,11 @@
 
 import { busyState, loadInfo, observe } from './changes';
 import { commentCaptureEnd, commentCaptureStart, commentPin, commentStart, commentStop, commentUnpin } from './comment';
+import { approval } from './approval';
 import { cursor } from './cursor';
 import { handoff } from './handoff';
 import { indicator } from './indicator';
+import { note } from './note';
 import { click, fillApply, fillPrepare, selectOption } from './interact';
 import { keyContext, pressKey, scroll } from './keys';
 import { fail } from './match';
@@ -44,7 +46,7 @@ declare global {
   var __browserzapEngine: { version: number; run: (op: string, args: Record<string, unknown>) => unknown } | undefined;
 }
 
-const ENGINE_VERSION = 15;
+const ENGINE_VERSION = 16;
 
 const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   loadInfo,
@@ -65,6 +67,8 @@ const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   cursor,
   indicator,
   handoff,
+  approval,
+  note,
   fillPrepare,
   fillApply,
   selectOption,

@@ -276,6 +276,8 @@ export interface PauseState {
   prompt: string;
   docId: string | null;
   url: string;
+  /** The page moved (a submit, a link) while the hand-off was open (K-9). */
+  moved?: boolean;
   done: boolean;
   userMessage: string | null;
   /** The field the person is asked to fill: a kind and a name, never a value. */
