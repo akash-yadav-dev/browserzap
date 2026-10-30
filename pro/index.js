@@ -104,7 +104,10 @@ function createPro({ configDir, workflows }) {
    * Labels name the sets in the report ("row 5", "Alex"); parameter values are
    * never stored.
    */
-  async function runBulk({ wf, paramSets, runOnce, signal, now = Date.now, onError = 'continue', labels = [], onSet = () => {}, onSetDone = () => {} }) {
+  async function runBulk({
+    wf, paramSets, runOnce, signal, now = Date.now, onError = 'continue', labels = [], resume = [],
+    resumeStart = null, onSet = () => {}, onSetDone = () => {},
+  }) {
     const started = now();
     const startedAt = new Date(started).toISOString();
     const runs = [];
@@ -121,12 +124,36 @@ function createPro({ configDir, workflows }) {
         break;
       }
       onSet({ index: i, total: paramSets.length, label: labels[i] ?? null });
+      // "Re-run failed" starts a set at the step that failed only when the page
+      // is still where that step expects it (0.6.0, A6-09): the check is a real
+      // wait_for_state, and a page that has moved starts at the navigation
+      // anchor instead. With no anchor the set fails without acting at all.
+      let startAt = 0;
+      let refused = null;
+      const plan = resume?.[i];
+      if (plan && plan.at > 0) {
+        if (typeof resumeStart === 'function') {
+          try {
+            startAt = await resumeStart({ plan, params: paramSets[i], index: i });
+          } catch (err) {
+            refused = { code: err.code || 'INTERNAL', message: err.message };
+          }
+        } else {
+          startAt = plan.at;
+        }
+      }
+      if (signal?.aborted) {
+        [stopCode, stopSummary, stopIndex] = ['CANCELLED', `Cancelled before parameter set ${i + 1}.`, i];
+        break;
+      }
       // A bad set (e.g. a missing parameter) is that set's failure, not the batch's.
-      const result = await Promise.resolve().then(() => runOnce(paramSets[i])).catch((err) => ({
-        ok: false, state: 'failed', summary: err.message,
-        error: { code: err.code || 'INTERNAL', message: err.message },
-        evidence: { steps: [], stoppedAt: null, completedSteps: 0 },
-      }));
+      const result = refused
+        ? { ok: false, state: 'failed', summary: refused.message, error: refused, evidence: { steps: [], stoppedAt: null, completedSteps: 0 } }
+        : await Promise.resolve().then(() => runOnce(paramSets[i], startAt)).catch((err) => ({
+          ok: false, state: 'failed', summary: err.message,
+          error: { code: err.code || 'INTERNAL', message: err.message },
+          evidence: { steps: [], stoppedAt: null, completedSteps: 0 },
+        }));
       const run = setRecord(wf, i, labels[i], result);
       runs.push(run);
       onSetDone({ index: i, ok: run.ok });
@@ -192,6 +219,9 @@ function createPro({ configDir, workflows }) {
       stoppedAt,
       elapsedMs: result.evidence?.elapsedMs ?? null,
     };
+    // A set that was resumed says where it started (0.6.0): a step number,
+    // never a target or a value.
+    if (result.evidence?.startAt > 0) record.startAt = result.evidence.startAt;
     const recoveries = result.evidence?.recoveries ?? [];
     if (recoveries.length) {
       // How the run recovered by repeating steps: numbers only, never values.

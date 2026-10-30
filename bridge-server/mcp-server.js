@@ -41,7 +41,7 @@ const workflows = require('./workflows');
 const screenshots = require('./screenshots');
 const feedback = require('./feedback');
 const downloads = require('./downloads');
-const { createRunRegistry, compactBatch, RunError } = require('./background-runs');
+const { createRunRegistry, compactBatch, probeResume, RunError } = require('./background-runs');
 
 const { WorkflowError, Recorder } = workflows;
 
@@ -966,22 +966,25 @@ async function runBatchOrOnce({
   };
   if (paramSets === undefined) return runOnce(params, true, startAt);
   let first = true;
-  let currentSet = 0;
   return pro.runBulk({
     wf,
     paramSets,
     labels,
     onError,
     signal,
-    onSet: (info) => {
-      if (Number.isInteger(info?.index)) currentSet = info.index;
-      onSet(info);
-    },
+    resume,
+    // A resume at the failed step is probed first, as a real wait_for_state
+    // through executeTool; the page has moved, so the set starts at the
+    // navigation anchor instead (A6-09). With no anchor it fails without acting.
+    resumeStart: ({ plan, params: setParams }) => probeResume({
+      wf, plan, params: setParams, execute, allowedOrigins: ALLOWED_ORIGINS,
+    }),
+    onSet,
     onSetDone,
     // A re-run of the sets that failed resumes at the step that failed where
     // the page allows it (0.6.0), instead of starting every set at step 1.
-    runOnce: (setParams) => {
-      const r = runOnce(setParams, first, resume?.[currentSet] ?? 0);
+    runOnce: (setParams, setStartAt) => {
+      const r = runOnce(setParams, first, setStartAt ?? 0);
       first = false;
       return r;
     },
@@ -1057,7 +1060,7 @@ function rerunFailedTool(traceId, args) {
   }
   if (paramSets.length === 0) return okEnvelope(traceId, `Every set of ${previous.runId} completed; nothing to run again.`);
   const job = backgroundRuns.start({ wf: workflows.load(previous.workflow), paramSets, labels, onError: 'continue', resume });
-  const resumed = resume.filter((n) => n > 0).length;
+  const resumed = resume.filter((plan) => plan?.at > 0).length;
   return okEnvelope(traceId,
     `Running the ${paramSets.length} set(s) of ${previous.runId} that did not complete` +
     `${resumed ? `, ${resumed} from the step that failed` : ''}, in the background (${job.runId}).`,
