@@ -355,7 +355,9 @@ nearest earlier `browser_navigate` — never step 1 unless that is the anchor. B
 step**, that step's target must be actionable on the page as it is now (`wait_for_state { actionable }`, bounded by
 `RESUME_PROBE_MS` 3 s, values substituted for the set): a probe that does not hold sends the set back to its
 navigation anchor, and a workflow with no anchor at all fails the set with `RESUME_UNVERIFIED` instead of clicking on
-a page nobody checked. The set record keeps the last verified step as `checkpoint` and, when it was resumed, the
+a page nobody checked. A failed step with no target to probe (a key press such as Enter acts on whatever has
+focus) is never resumed in place: it goes to the anchor, or fails `RESUME_UNVERIFIED`; a step that only reads the
+page (`wait_for_state`, `page_inspect`, `screenshot_capture`, `page_console`, `page_network`) resumes as it is. The set record keeps the last verified step as `checkpoint` and, when it was resumed, the
 step it started from as `startAt`; the batch summary says "2 from the step that failed". A step that needs an approval
 cannot finish unattended; it is reported with its `approvalId` and the batch moves on. A batch may run for up to
 60 minutes (each run 10 minutes of active time); progress is reported per set and step when the client asks for it.

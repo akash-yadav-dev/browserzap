@@ -269,6 +269,31 @@ test('a resume at the failed step is only used when its target is actionable; el
   assert.equal(calls.length, 0);
 });
 
+test('a resume at a step with no target to probe starts at the anchor, or refuses; a read-only step resumes', async () => {
+  const wf = wfs.normalise({
+    name: 'resume-untargeted',
+    origins: [ORIGIN],
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/accounts.html` } },
+      { tool: 'field_fill', args: { target: { label: 'Search' }, value: 'AA-1' } },
+      { tool: 'browser_press_key', args: { key: 'Enter' } },
+      { tool: 'wait_for_state', args: { networkQuiet: true } },
+    ],
+  }, { name: 'resume-untargeted' });
+  const calls = [];
+  const execute = async (tool) => { calls.push(tool); return { ok: true, state: 'completed', evidence: {} }; };
+
+  assert.equal(await probeResume({ wf, plan: { at: 2, anchor: 0, target: null }, execute }), 0,
+    'an untargeted key press is not resumed blind: the set starts at the anchor');
+  await assert.rejects(
+    () => probeResume({ wf, plan: { at: 2, anchor: -1, target: null }, execute }),
+    (err) => err.code === 'RESUME_UNVERIFIED' && /no target to check/.test(err.message),
+  );
+  assert.equal(await probeResume({ wf, plan: { at: 3, anchor: 0, target: null }, execute }), 3,
+    'a step that only reads the page resumes where it failed');
+  assert.equal(calls.length, 0, 'nothing was sent to the page');
+});
+
 test('the agent path: a resume whose probe fails starts at the navigation anchor and says so', async (t) => {
   const gate = { probeFails: false };
   const s = await stack({ gate });

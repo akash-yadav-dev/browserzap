@@ -188,3 +188,9 @@ The resume probe is a `wait_for_state` poll bounded by `RESUME_PROBE_MS`, not a 
 `check:chrome` script has still not been extended with one (see the plan table above). A headed look at the resume probe
 on a real site (a batch stopped half-way, then **Re-run failed** after navigating away) is the natural first item for
 that pass: in a real Chrome a probe that cannot find its target waits its full 3 s before the anchor runs.
+
+## Review follow-up (2026-10-30)
+
+| ID | Severity | File | What was wrong | Status |
+|---|---|---|---|---|
+| A6-21 | medium | `bridge-server/background-runs.js` (`probeResume`) | The A6-09 probe ran only when the failed step had a `target`. `browser_press_key` takes an optional target, so a failed bare key press (Enter) was resumed in place with no check of the page. | **Fixed**: a step with no target to probe goes to the navigation anchor, or fails `RESUME_UNVERIFIED`; read-only steps (`wait_for_state`, `page_inspect`, `screenshot_capture`, `page_console`, `page_network`) still resume where they failed. Unit test in `tests/background-runs.test.mjs` (302 unit tests). |
