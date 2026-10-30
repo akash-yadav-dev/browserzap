@@ -505,6 +505,11 @@ async function doctor({
     out(`  ${r.ok ? 'PASS' : 'FAIL'}  ${r.name.padEnd(width)}  ${r.detail}`);
     if (!r.ok && r.nextAction) out(`        ${' '.repeat(width)}  → ${r.nextAction}`);
   }
+  const asks = require('./downloads').asksWhereToSave({ dataDir: require('./chrome-launcher').userDataDir({ platform, home }) });
+  if (asks) {
+    out('  NOTE  Chrome asks where to save each download: a download an agent starts opens a "Save as" dialog it cannot answer.');
+    out('        → Turn off "Ask where to save each file before downloading" in chrome://settings/downloads');
+  }
   const failed = results.filter((r) => !r.ok);
   out('');
   out(failed.length === 0 ? 'All checks passed.' : `${failed.length} check(s) failed.`);

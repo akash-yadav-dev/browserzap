@@ -70,6 +70,10 @@ export default function Troubleshooting() {
             <td>Read <code>likelyCause</code>: <code>server_slow</code> or <code>still_rendering</code> means allow more time (<code>timeoutMs</code>, up to 120000).</td>
           </tr>
           <tr>
+            <td>A download stops at a &quot;Save as&quot; dialog</td>
+            <td>Chrome asks where to save each file. Turn off <em>Ask where to save each file before downloading</em> in <code>chrome://settings/downloads</code>; <code>browserzap doctor</code> shows a NOTE when it is on.</td>
+          </tr>
+          <tr>
             <td>A click in a background tab does nothing on one site</td>
             <td>Some sites accept only real clicks; bring the tab to the front.</td>
           </tr>

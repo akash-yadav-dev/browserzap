@@ -174,6 +174,7 @@ failed step, target, error, likely cause and how to rerun it (`npm run runs`). W
 | D-43 | `BROWSERZAP_PROFILE` is a profile name ("Work") for the MCP server, but auto-launch passed it as `--profile-directory`, so Chrome created a new empty profile without logins or the extension | `resolveProfileDirectory` maps the name to its folder via Chrome's Local State; unknown names launch without the flag |
 | D-45 | **Root cause of D-39.** The E2E harness set a sandbox `BROWSERZAP_HOME` and launched its Chromium without the test bridge port. That Chromium loads the real extension id, finds the native helper registered on the machine, and started it on the sandbox secret and the real port 9334 — a bridge that outlived the run and blocked the owner's own Chrome from pairing (seen 2026-10-29, twice, both during test runs) | The harness passes `BROWSERZAP_BRIDGE_PORT` (and `BROWSERZAP_HOME`) to its Chromium, so the helper finds the test bridge |
 | D-44 | User-facing messages (side panel, extension errors, agent next steps) pointed npm users to source-only commands: `npm run health`, `npm run bridge`, `npm run bridge:restart`, `npm run build` | All point to the CLI (`browserzap doctor`, `restart-bridge`, `--print-token`, update steps); the native host reports `bridge_foreign` and the side panel shows the fix |
+| D-46 | In the owner's Chrome a native dialog stalled the session: a click on a "Choose file" control opens the OS file picker, and Chrome's "Ask where to save" setting opens "Save as" for downloads; nothing can answer either | File picker: intercepted during agent clicks and key presses (`Page.setInterceptFileChooserDialog`), reported as `evidence.fileChooser` with `file_upload` as next step. Downloads: an extension may not set the download behaviour (browser-level command), so doctor and `browser_downloads` detect `prompt_for_download` in Chrome's Preferences and say how to turn it off |
 | D-38 | A side trip's tab was never closed (there was no tool to close one), tabs the site opened were not tracked, and nothing distinguished the task's tab from the rest | Main and helper tabs: `browser_close_tab` (helpers only, back to the main tab), tabs the site opens from a session tab adopted as helpers, `MAX_SESSION_TABS` 5 (the least recently used helper makes room), `MAX_IDLE_TABS` 3 after `TAB_TRIM_IDLE_MS` (2 min) idle, one-line notes in the agent's next result, MCP instructions: navigate the main tab for a new task |
 
 Evidence: the fixture reproduces the shape (dashboard first, in-app 500 inside the window) and the 5-set run
@@ -296,6 +297,19 @@ shared stdout stream and made unrelated calls look hung.
 | `npm run verify` | lint PASS (8 invariants), typecheck PASS, **131/131** tests |
 | `npm run test:e2e` | **80/81** in one full run; the slow-form "no wait" timing assertion (73–149 ms resolve) failed under load, and the slow-site file then passed **6/6**. All 30 scenarios, including the cursor test, pass |
 | `npm run demo` | **13/13** headed steps; visible-tab clicks now show the arrow, press and ripple |
+
+## 2b. Known issues to review later (owner, 2026-10-29)
+
+Found in the owner's real Chrome; parked by the owner to keep moving. Everything else passed there (14/14 checks: connection, read, fill, select, ambiguity refusal, console, network, helper tabs, screenshot, feedback tools).
+
+| # | Issue | What we saw | Ideas |
+|---|---|---|---|
+| K-1 | **Upload approval is easy to miss** | `file_upload` asked for approval correctly, but the only place to approve is the side panel (plus a ring on the field and a Windows notification). With the panel closed it looked like the agent was working with no progress; the session log shows `USER_CONFIRMATION_REQUIRED` re-asked every ~20 s for 2 minutes | An approve/deny card on the page itself (trusted clicks only, out of the agent's reach like Done); or open attention to the side panel |
+| K-2 | **A file the person picks themselves is not noticed** | The owner chose files in the page's own picker (both inputs); the agent kept waiting for approval and never moved on | On a waiting `file_upload`, check the input: if the person attached a file, report it and stop asking |
+| K-3 | **Download dialogs** | A native dialog was reported during the download step. The owner's Chrome has "Ask where to save" off, so it was most likely the file picker from the upload page; an extension cannot route downloads (`setDownloadBehavior` is browser-level) | File picker now intercepted during agent clicks (D-46); doctor and `browser_downloads` detect "Ask where to save". Re-test downloads in the owner's Chrome |
+| K-4 | ~~Real-Chrome check of Comment mode~~ **Passed 2026-10-29** | Owner made 4 notes (button, header link, header title, paragraph); `feedback_get` returned all four with elements, the React component `<SiteHeader>` and `src/components/SiteHeader.tsx:14`, 4 screenshots inline; the page's click handler never ran; delivered once | — |
+| K-5 | Comment screenshots are cropped tightly | Each is the element plus 16 px (a button alone), little context for layout or colour fixes | Wider padding, or a small context shot of the area beside the element crop |
+| K-6 | **Side panel feels dense** (owner) | Everything shows at once (connection, comments, workflows, sessions, activity) with little separation; works, but not clean or premium | Redesign: one primary area at a time (tabs or collapsible sections), quieter secondary info, clearer hierarchy and spacing; keep the JS/test hooks |
 
 ## 3. Pending work, in priority order
 

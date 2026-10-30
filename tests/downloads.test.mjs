@@ -118,3 +118,19 @@ test('through the MCP server: a click that downloads says so, and browser_downlo
     await s.stop();
   }
 });
+
+test('Chrome\'s "Ask where to save each file" setting is read from the profile Chrome used last', () => {
+  const files = {
+    [path.join('UD', 'Local State')]: JSON.stringify({ profile: { last_used: 'Profile 1' } }),
+    [path.join('UD', 'Profile 1', 'Preferences')]: JSON.stringify({ download: { prompt_for_download: true } }),
+    [path.join('UD', 'Default', 'Preferences')]: JSON.stringify({ download: { prompt_for_download: false } }),
+  };
+  const readFile = (f) => {
+    if (!(f in files)) throw new Error('ENOENT');
+    return files[f];
+  };
+  assert.equal(downloads.asksWhereToSave({ dataDir: 'UD', readFile }), true);
+  assert.equal(downloads.asksWhereToSave({ dataDir: 'UD', profileDir: 'Default', readFile }), false);
+  assert.equal(downloads.asksWhereToSave({ dataDir: 'missing', readFile }), null, 'unknown, never a guess');
+  assert.match(downloads.ASK_HINT, /chrome:\/\/settings\/downloads/);
+});

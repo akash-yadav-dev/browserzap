@@ -142,9 +142,32 @@ async function waitFor(dir, sinceMs, waitMs, { sleep = (ms) => new Promise((r) =
   return { entries, timedOut: !settled && waitMs > 0 };
 }
 
+/**
+ * Whether Chrome asks where to save each download (Settings → Downloads), which
+ * opens a "Save as" dialog BrowserZap cannot answer. Read from the Preferences of
+ * the profile Chrome used last (Local State), or the one named. Null when unknown.
+ */
+function asksWhereToSave({ dataDir, profileDir = null, readFile = (f) => fs.readFileSync(f, 'utf8') } = {}) {
+  if (!dataDir) return null;
+  try {
+    let dir = profileDir;
+    if (!dir) {
+      const state = JSON.parse(readFile(path.join(dataDir, 'Local State')));
+      dir = state?.profile?.last_used || 'Default';
+    }
+    const prefs = JSON.parse(readFile(path.join(dataDir, dir, 'Preferences')));
+    return prefs?.download?.prompt_for_download === true;
+  } catch {
+    return null;
+  }
+}
+
+const ASK_HINT = 'Chrome is set to ask where to save each download, so every download opens a "Save as" dialog that ' +
+  'BrowserZap cannot answer. Turn off "Ask where to save each file before downloading" in chrome://settings/downloads.';
+
 function describe(e) {
   const kb = e.sizeBytes < 1024 ? `${e.sizeBytes} B` : e.sizeBytes < 1048576 ? `${Math.round(e.sizeBytes / 1024)} KB` : `${(e.sizeBytes / 1048576).toFixed(1)} MB`;
   return `${e.fileName ?? 'a file'} (${e.state === 'complete' ? kb : 'still downloading'})`;
 }
 
-module.exports = { downloadDir, snapshot, names, arrived, since, waitFor, describe, finalName, expandWindowsVars, PARTIAL_RE };
+module.exports = { asksWhereToSave, ASK_HINT, downloadDir, snapshot, names, arrived, since, waitFor, describe, finalName, expandWindowsVars, PARTIAL_RE };

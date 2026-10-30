@@ -543,6 +543,8 @@ async function callToolWith(progress, requestId, toolName, args) {
       if (checked.error) return finish(checked.error);
       toolArgs = checked.args;
     }
+    // A download the agent starts is saved here, with no "Save as" dialog (dialogs.ts).
+    if (toolName === 'element_click' || toolName === 'browser_press_key') toolArgs = { ...toolArgs, downloadDir: downloadFolder() };
     // A click or Enter may start a download: note the folder's names first (one directory read).
     const watchDownloads = toolName === 'element_click' || toolName === 'browser_press_key';
     const downloadsBefore = watchDownloads ? downloads.names(downloadFolder()) : null;
@@ -606,10 +608,13 @@ async function downloadsTool(traceId, args) {
     ? await downloads.waitFor(dir, sinceMs, waitMs)
     : { entries: downloads.since(dir, sinceMs), timedOut: false };
   const running = entries.filter((e) => e.state === 'in_progress').length;
-  const summary = entries.length === 0
+  let summary = entries.length === 0
     ? `No downloads in ${dir} since ${new Date(sinceMs).toISOString()}${timedOut ? ` (waited ${waitMs} ms)` : ''}.`
     : `${entries.length} download(s)${running ? `, ${running} still in progress` : ', all complete'}: ${entries.slice(-5).map(downloads.describe).join(', ')}.`;
-  return okEnvelope(traceId, summary, { downloads: entries, folder: dir }, { timedOut });
+  // Nothing arrived and Chrome asks where to save: the person is probably looking at a "Save as" dialog.
+  const asks = entries.length === 0 ? downloads.asksWhereToSave({ dataDir: chromeLauncher.userDataDir() }) : null;
+  if (asks) summary = `${summary} ${downloads.ASK_HINT}`;
+  return okEnvelope(traceId, summary, { downloads: entries, folder: dir }, { timedOut, ...(asks ? { chromeAsksWhereToSave: true } : {}) });
 }
 
 // ─── File upload (ROADMAP 0.5.4) ─────────────────────────────────────────────
