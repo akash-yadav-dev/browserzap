@@ -206,13 +206,17 @@ attempts per step, at most 45 s of resolving, all inside the run's own deadline.
 
 | Blocker | Waits for | Then |
 |---|---|---|
-| `expectation_unmet` | the step's recorded expectation (`appears`, `request`) | retry the step |
+| `expectation_unmet` | the step's recorded expectation (`appears`, `request`) | the step stays failed (`POSTCONDITION_NOT_MET`); never a second click |
 | `click_no_effect` | the target actionable and the network quiet | retry the **reversible** click (at most 2) |
 | `target_not_ready` | the target visible, enabled, uncovered and stable | retry the step |
 | `target_late` | the target to appear, while the page is still busy | retry the step |
 | `api_pending` | the step's recorded request, otherwise network quiet | retry the step |
 | `still_rendering` | the spinner / "Loading…" to go | retry the step |
 | `site_error`, `context_lost` | — | the group recovery above |
+
+A blocker is only considered for a failure that can clear up (`TIMEOUT`, `TARGET_NOT_FOUND`, `TARGET_NOT_INTERACTABLE`,
+`STALE_SNAPSHOT`, `NAVIGATION_FAILED`, `BRIDGE_DISCONNECTED`, `POSTCONDITION_NOT_MET`, `SITE_ERROR`) or for a click that
+reported no change; a bad argument, a Pro gate or a missing workflow is never waited on.
 
 **Never repeated.** A step that needed the user's approval, whose risk is not `reversible`, or a fill into a sensitive
 field is never retried. A click or key press is retried only when the action provably did not run (`TARGET_NOT_FOUND`,
@@ -226,10 +230,11 @@ counts `resolvedSteps`. Blocker ids and milliseconds only: no targets, no page t
 
 **Step expectations (free, 0.6.0).** The recorder saves what a step produced: a dialog that appeared
 (`expect.appears`), the request it started (`expect.request`: method plus a path fragment with id-looking segments
-replaced by `*`), and how long the page took to settle (`expect.settleMs`). On replay the step is done when that is
+replaced by `*`), and how long the page took to settle (`expect.settleMs`). A `*` in `request.pathContains` stands for
+any characters, so `/api/orders/*` matches `/api/orders/10172`. On replay the step is done when that is
 there, not merely when the click landed; the check is a normal `wait_for_state`, bounded by the step's `maxWaitMs`
-(default 5 s). If it never comes the step fails `POSTCONDITION_NOT_MET` with `expectationMet: false` — and a click is
-never repeated for it. No values, query strings or page text are stored.
+(default 5 s). If it never comes the step fails `POSTCONDITION_NOT_MET` with `expectationMet: false` and a summary that
+says what was missing — and a click is never repeated for it. No values, query strings or page text are stored.
 
 ### 4.8 Optional steps (`onFail: "skip"`)
 
