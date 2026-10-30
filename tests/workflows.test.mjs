@@ -288,6 +288,79 @@ test('safe steps are retried after a timeout or a busy server; clicks never are 
   assert.equal(missing.calls.length, 1, 'a 404 is not retried');
 });
 
+const plainClick = (name = 'no-effect') => wfs.normalise({
+  name,
+  steps: [
+    { tool: 'browser_navigate', args: { url: `${ORIGIN}/wait-kinds.html` } },
+    { tool: 'element_click', args: { target: { name: 'Continue' } } },
+  ],
+}, { name });
+
+test('a reversible click that changed nothing is retried in place after its wait, and the record says so', async () => {
+  const wf = plainClick();
+  const { calls, execute } = scripted([
+    ok(), // navigate
+    ok({ evidence: { noObservableChange: true, risk: 'reversible', requestsStarted: 0 } }),
+    ok({ evidence: { elapsedMs: 60 } }), // wait_for_state: actionable + networkQuiet
+    ok({ evidence: { domChanged: true, risk: 'reversible' } }), // the same click, again
+  ]);
+  const result = await wfs.run(wf, { execute });
+  assert.equal(result.ok, true, result.summary);
+  assert.equal(calls[2].tool, 'wait_for_state');
+  assert.deepEqual(calls[2].args.actionable, { name: 'Continue' });
+  assert.equal(calls[2].args.networkQuiet, true);
+  assert.equal(calls[3].tool, 'element_click');
+  assert.deepEqual(calls[3].args, calls[1].args, 'the same step, unchanged');
+  assert.equal(result.evidence.steps[1].resolved.by, 'click_no_effect');
+  assert.equal(result.evidence.steps[1].resolved.attempt, 1);
+  assert.match(result.summary, /Resolved 1 step\(s\) in place/);
+});
+
+test('a click that started a request is never repeated, whatever the resolver would like', async () => {
+  const wf = plainClick();
+  const { calls, execute } = scripted([
+    ok(), // navigate
+    ok({
+      evidence: {
+        noObservableChange: true,
+        risk: 'reversible',
+        requestsStarted: 1,
+        likelyCause: 'server_slow',
+        slowestRequest: { url: 'https://shop.example/api/orders', type: 'Fetch', ageMs: 1500 },
+      },
+    }),
+  ]);
+  const result = await wfs.run(wf, { execute });
+  assert.equal(result.ok, true, result.summary);
+  assert.equal(calls.length, 2, 'navigate and one click: no second click');
+});
+
+test('a consequential click is never repeated, even when it changed nothing', async () => {
+  const wf = plainClick();
+  const { calls, execute } = scripted([
+    ok(),
+    ok({ evidence: { noObservableChange: true, risk: 'external_side_effect', requestsStarted: 0 } }),
+  ]);
+  const result = await wfs.run(wf, { execute });
+  assert.equal(result.ok, true, result.summary);
+  assert.equal(calls.length, 2);
+});
+
+test('a blocker that never clears keeps the step\'s own failure and names the blocker', async () => {
+  const wf = plainClick();
+  const { calls, execute } = scripted([
+    ok(),
+    fail('TARGET_NOT_INTERACTABLE'),
+    fail('TIMEOUT', { evidence: { elapsedMs: 500 } }), // the actionable wait did not clear
+  ]);
+  const result = await wfs.run(wf, { execute });
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'TARGET_NOT_INTERACTABLE', 'the step\'s failure, not the wait\'s');
+  assert.equal(calls.length, 3);
+  assert.equal(result.evidence.steps[1].blocker.by, 'target_not_ready');
+  assert.equal(result.evidence.steps[1].resolved, undefined);
+});
+
 test('run history gives a slow step more room and flags a step that got much slower (AU-09)', async () => {
   const wf = wfs.save(form({ name: 'history-demo' }), { overwrite: true });
   const history = wfs.runHistory(wf);

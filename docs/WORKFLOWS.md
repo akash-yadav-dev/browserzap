@@ -191,6 +191,32 @@ what used to be the "steps run back to back" limit. A step that still needs a lo
 `waitBeforeMs`, set on that step by the person. Design and evidence:
 [design/SITE_SETTLE_AND_ERROR_RECOVERY.md](design/SITE_SETTLE_AND_ERROR_RECOVERY.md).
 
+**Resolver engine (free, 0.6.0, D-37).** A step that fails, or a click that landed but changed nothing, asks the
+resolver registry (`bridge-server/resolvers.js`) what it is blocked on. Each answer is a bounded condition wait
+(`wait_for_state` with `actionable`, `indicatorGone`, `networkQuiet` or `requestDone`), run through the normal tool
+path; when the condition clears, **the same step** is tried again — never a group, never from step 1. At most two
+attempts per step, at most 45 s of resolving, all inside the run's own deadline.
+
+| Blocker | Waits for | Then |
+|---|---|---|
+| `expectation_unmet` | the step's recorded expectation (`appears`, `request`) | retry the step |
+| `click_no_effect` | the target actionable and the network quiet | retry the **reversible** click (at most 2) |
+| `target_not_ready` | the target visible, enabled, uncovered and stable | retry the step |
+| `target_late` | the target to appear, while the page is still busy | retry the step |
+| `api_pending` | the step's recorded request, otherwise network quiet | retry the step |
+| `still_rendering` | the spinner / "Loading…" to go | retry the step |
+| `site_error`, `context_lost` | — | the group recovery above |
+
+**Never repeated.** A step that needed the user's approval, whose risk is not `reversible`, or a fill into a sensitive
+field is never retried. A click or key press is retried only when the action provably did not run (`TARGET_NOT_FOUND`,
+`TARGET_NOT_INTERACTABLE`, `STALE_SNAPSHOT`) or under `click_no_effect`'s narrow rule: reversible, nothing visible
+changed, **and no request started**. A click that started a request is never repeated. A person, a policy refusal and
+an ambiguous target are never auto-resolved.
+
+The step record says `resolved: { by, attempt, waitedMs }` when a resolver cleared it, or `blocker: { by, attempt }`
+when it was tried and the condition never came. The summary says "Resolved N step(s) in place", and the batch report
+counts `resolvedSteps`. Blocker ids and milliseconds only: no targets, no page text, no values.
+
 ### 4.8 Optional steps (`onFail: "skip"`)
 
 A step that is there "if it shows up" — dismiss a cookie banner, close a tip, wait for a toast — can be marked
@@ -243,12 +269,13 @@ a moment (`BRIDGE_DISCONNECTED`), as for a timeout. A click or key press is not:
 }
 ```
 
-A step record can also carry `retries`, `likelyCause` (why it was slow or failed, see TOOL_CONTRACT.md §4a) and
-`recovered: { from, attempt, cause }` (that result came from a step-group recovery, §4.7); the failed attempt it
-recovered from carries `recoveredBy: { from, attempt }`. A completed run whose steps were much slower than usual adds
-`slowSteps`; one that recovered adds `recoveries: [{ at, from, attempt, cause }]`, and a stop carries
-`retrySkipped: { from, reason }` at the top level of the result when a range was refused because it contains a
-consequential step.
+A step record can also carry `retries`, `likelyCause` (why it was slow or failed, see TOOL_CONTRACT.md §4a),
+`resolved: { by, attempt, waitedMs }` (a resolver waited for the blocker in place, §4.7) or `blocker: { by, attempt }`
+(it was tried and the condition never came), and `recovered: { from, attempt, cause }` (that result came from a
+step-group recovery, §4.7); the failed attempt it recovered from carries `recoveredBy: { from, attempt }`. A completed
+run whose steps were much slower than usual adds `slowSteps`; one that recovered adds
+`recoveries: [{ at, from, attempt, cause }]`, and a stop carries `retrySkipped: { from, reason }` at the top level of
+the result when a range was refused because it contains a consequential step.
 
 Bulk runs (Pro) return `evidence.runs[]`, `completedRuns` and `nextParamSetIndex`.
 

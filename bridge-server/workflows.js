@@ -31,7 +31,8 @@ const path = require('path');
 
 const { configDir } = require('./secret');
 const { MCP_TOOLS, validateArguments } = require('./tools');
-const { LIMITS, RUN_DEADLINE_MS } = require('./limits');
+const { LIMITS, RUN_DEADLINE_MS, MAX_STEP_RESOLVE_MS, MAX_RESOLVER_ATTEMPTS, MAX_INPLACE_CLICK_RETRIES } = require('./limits');
+const { classify, mayRetryInPlace } = require('./resolvers');
 
 const SCHEMA_VERSION = 1;
 const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -595,6 +596,8 @@ async function run(wf, {
   const paceDefault = wf.pace?.waitBeforeMs ?? 0;
   let groupAttempts = 0;
   let pendingRecovery = null;
+  /** Steps a resolver cleared in place (0.6.0). */
+  let resolvedInPlace = 0;
   const base = { workflow: wf.name, version: wf.version, startAt, totalSteps: wf.steps.length, origins };
 
   for (let i = startAt; i < wf.steps.length; i++) {
@@ -640,6 +643,40 @@ async function run(wf, {
       personMs += Number(env.evidence?.waitedForPersonMs) || 0;
       if (CONFIRMATION_RISKS.has(env.evidence?.risk)) unsafe.set(i, `step ${i + 1} (${step.tool}) needed the user's approval`);
     }
+    // ── Resolver engine (0.6.0, D-37) ────────────────────────────────────────
+    // A step that failed, or a click that landed but changed nothing, asks the
+    // registry what it is blocked on. The wait runs as a normal tool call, then
+    // the SAME step is retried in place — never a group, never a blind repeat.
+    const resolver = { by: null, attempts: 0, spentMs: 0 };
+    if (step.onFail !== 'skip' && !unsafe.has(i)) {
+      for (let attempt = 1; attempt <= MAX_RESOLVER_ATTEMPTS; attempt++) {
+        if (signal?.aborted) break;
+        const ineffective = step.tool === 'element_click' && env.ok && env.evidence?.noObservableChange === true;
+        if (env.ok && !ineffective) break;
+        const hit = classify(env, step, {
+          learnedMs: usualMs,
+          patience: step.patience,
+          maxWaitMs: step.maxWaitMs,
+        });
+        if (!hit || hit.then !== 'retry_step' || !mayRetryInPlace(hit, env, step)) break;
+        if (hit.id === 'click_no_effect' && resolver.attempts >= MAX_INPLACE_CLICK_RETRIES) break;
+        const budget = Math.min(hit.budgetMs, MAX_STEP_RESOLVE_MS - resolver.spentMs);
+        if (budget < 250 || activeMs() + budget >= deadlineMs) break;
+        resolver.by = hit.id;
+        resolver.attempts += 1;
+        onStep({ index: i, tool: step.tool, retry: resolver.attempts, resolving: hit.id });
+        const waited = await execute('wait_for_state', { ...hit.wait, timeoutMs: budget }, { allowedOrigins: origins, signal, index: i });
+        personMs += Number(waited.evidence?.waitedForPersonMs) || 0;
+        resolver.spentMs += Number(waited.evidence?.elapsedMs) || 0;
+        // The blocker did not clear: keep the step's own failure, and say what it was waiting on.
+        if (!waited.ok) break;
+        const retryStarted = Date.now();
+        env = await execute(step.tool, args, { allowedOrigins: origins, signal, index: i });
+        personMs += Number(env.evidence?.waitedForPersonMs) || 0;
+        resolver.spentMs += Date.now() - retryStarted;
+        if (CONFIRMATION_RISKS.has(env.evidence?.risk)) unsafe.set(i, `step ${i + 1} (${step.tool}) needed the user's approval`);
+      }
+    }
     const record = {
       index: i,
       tool: step.tool,
@@ -652,6 +689,17 @@ async function run(wf, {
     const target = describeTarget(step.tool, step.args);
     if (target) record.target = target;
     if (retries) record.retries = retries;
+    if (resolver.by) {
+      const cleared = env.ok && !(step.expectChange && env.evidence?.noObservableChange);
+      if (cleared) {
+        record.resolved = { by: resolver.by, attempt: resolver.attempts, waitedMs: resolver.spentMs };
+        resolvedInPlace += 1;
+      } else {
+        // Tried, but the condition never cleared: keep the step's own failure and
+        // say which blocker it was, so the report can explain it.
+        record.blocker = { by: resolver.by, attempt: resolver.attempts };
+      }
+    }
     if (env.evidence?.likelyCause) record.likelyCause = env.evidence.likelyCause;
     // The status only: the error page's own text is page content.
     if (env.evidence?.siteError?.status) record.siteErrorStatus = env.evidence.siteError.status;
@@ -751,13 +799,14 @@ async function run(wf, {
     ? ` Slower than usual: ${slowSteps.map((s) => `step ${s.index + 1} took ${Math.round(s.ms / 1000)} s (usually ${Math.round(s.usualMs / 1000)} s)`).join('; ')}.`
     : '';
   const recoveryNote = recoveries.length ? ` Recovered ${recoveries.length} time(s).` : '';
+  const resolvedNote = resolvedInPlace ? ` Resolved ${resolvedInPlace} step(s) in place.` : '';
   const skipNote = skipped.length
     ? ` Done with ${skipped.length} optional step(s) skipped (${skipped.map((s) => `step ${s.index + 1}`).join(', ')}).`
     : '';
   return {
     ok: true,
     state: 'completed',
-    summary: `Ran "${wf.name}" v${wf.version}: ${completed.size} step(s)${skipped.length ? ' verified' : ', all verified'}.${skipNote}${recoveryNote}${slowNote}`,
+    summary: `Ran "${wf.name}" v${wf.version}: ${completed.size} step(s)${skipped.length ? ' verified' : ', all verified'}.${skipNote}${recoveryNote}${resolvedNote}${slowNote}`,
     nextAction: null,
     error: null,
     evidence: {

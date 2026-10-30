@@ -194,6 +194,7 @@ function compactBatch(result) {
     needAttention: ev.needAttention ?? attention.length,
     notRun: ev.notRun ?? 0,
     skippedSteps: (ev.runs ?? []).reduce((n, r) => n + (r.skipped?.length ?? 0), 0),
+    resolvedSteps: (ev.runs ?? []).reduce((n, r) => n + (r.resolvedSteps ?? 0), 0),
     recovered: (ev.runs ?? []).filter((r) => r.recoveries?.length).length,
     elapsedMs: ev.elapsedMs ?? null,
     report: ev.report ?? null,

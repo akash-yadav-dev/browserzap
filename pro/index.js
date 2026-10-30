@@ -200,6 +200,9 @@ function createPro({ configDir, workflows }) {
     const skipped = result.evidence?.skipped ?? [];
     // Optional steps the set went past: step numbers and codes.
     if (skipped.length) record.skipped = skipped.map(({ index: at, code }) => ({ step: at + 1, code }));
+    // Steps a resolver cleared in place (0.6.0): a number, never a target.
+    const resolvedSteps = steps.filter((st) => st.resolved).length;
+    if (resolvedSteps) record.resolvedSteps = resolvedSteps;
     if (!result.ok) {
       // A replay that stopped earlier than the step that first failed: report
       // that step (what went wrong), and where the replay stopped as context.
@@ -280,10 +283,12 @@ function createPro({ configDir, workflows }) {
       elapsedMs: result.evidence?.elapsedMs ?? null,
       paramNames: Object.keys(params ?? {}),
       kind: 'run',
-      steps: (result.evidence?.steps ?? []).map(({ index, tool, ok, code, ms, target, retries, likelyCause, error, skipped, screenshot, siteErrorStatus }) => ({
+      steps: (result.evidence?.steps ?? []).map(({ index, tool, ok, code, ms, target, retries, resolved, blocker, likelyCause, error, skipped, screenshot, siteErrorStatus }) => ({
         index, tool, ok, code, ms,
         ...(target ? { target } : {}),
         ...(retries ? { retries } : {}),
+        ...(resolved ? { resolved } : {}),
+        ...(blocker ? { blocker } : {}),
         ...(likelyCause ? { likelyCause } : {}),
         ...(error ? { error } : {}),
         ...(skipped ? { skipped } : {}),
