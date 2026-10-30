@@ -32,7 +32,7 @@ const path = require('path');
 const { configDir } = require('./secret');
 const { MCP_TOOLS, validateArguments } = require('./tools');
 const { LIMITS, RUN_DEADLINE_MS, MAX_STEP_RESOLVE_MS, MAX_RESOLVER_ATTEMPTS, MAX_INPLACE_CLICK_RETRIES } = require('./limits');
-const { classify, mayRetryInPlace, resolveBudget, resolverById, waitArgsFor, waitForRecordedExpectation } = require('./resolvers');
+const { classify, mayRetryInPlace, resolveBudget, resolverById, promotable, waitArgsFor, waitForRecordedExpectation } = require('./resolvers');
 
 const SCHEMA_VERSION = 1;
 const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -750,18 +750,24 @@ async function run(wf, {
         const budget = Math.min(step.maxWaitMs ?? LIMITS.DEFAULT_EXPECT_TIMEOUT_MS, LIMITS.MAX_WAIT_MS);
         const met = await execute('wait_for_state', { ...expected, timeoutMs: budget }, { allowedOrigins: origins, signal, index: i });
         personMs += Number(met.evidence?.waitedForPersonMs) || 0;
-        env = met.ok
-          ? { ...env, evidence: { ...env.evidence, expectationMet: true, ...(met.evidence?.elapsedMs ? { expectationWaitedMs: met.evidence.elapsedMs } : {}) } }
-          : {
+        if (met.ok) {
+          env = { ...env, evidence: { ...env.evidence, expectationMet: true, ...(met.evidence?.elapsedMs ? { expectationWaitedMs: met.evidence.elapsedMs } : {}) } };
+        } else {
+          // The step's own summary describes a success; the failure has to say
+          // what was missing, or the run report tells the person the step worked.
+          const message = `The step ran, but what it produced did not appear: ${met.summary}`;
+          env = {
             ...env,
             ok: false,
             state: 'failed',
-            error: { code: 'POSTCONDITION_NOT_MET', message: `The step ran, but what it produced did not appear: ${met.summary}` },
+            summary: message,
+            error: { code: 'POSTCONDITION_NOT_MET', message },
             evidence: { ...env.evidence, expectationMet: false, ...(met.evidence?.notReady ? { notReady: met.evidence.notReady } : {}) },
           };
+        }
       }
     }
-    const resolver = { by: null, attempts: 0, spentMs: 0 };
+    const resolver = { by: null, attempts: 0, waitedMs: 0, spentMs: 0 };
     if (step.onFail !== 'skip' && !unsafe.has(i)) {
       for (let attempt = 1; attempt <= MAX_RESOLVER_ATTEMPTS; attempt++) {
         if (signal?.aborted) break;
@@ -782,7 +788,11 @@ async function run(wf, {
         onStep({ index: i, tool: step.tool, retry: resolver.attempts, resolving: hit.id });
         const waited = await execute('wait_for_state', { ...hit.wait, timeoutMs: budget }, { allowedOrigins: origins, signal, index: i });
         personMs += Number(waited.evidence?.waitedForPersonMs) || 0;
-        resolver.spentMs += Number(waited.evidence?.elapsedMs) || 0;
+        // `waitedMs` is the time the resolver waited (what a report shows);
+        // `spentMs` also counts the retried step, so it bounds the resolve budget.
+        const waitedMs = Number(waited.evidence?.elapsedMs) || 0;
+        resolver.waitedMs += waitedMs;
+        resolver.spentMs += waitedMs;
         // The blocker did not clear: keep the step's own failure, and say what it was waiting on.
         if (!waited.ok) break;
         const retryStarted = Date.now();
@@ -807,7 +817,7 @@ async function run(wf, {
     if (resolver.by) {
       const cleared = env.ok && !(step.expectChange && env.evidence?.noObservableChange);
       if (cleared) {
-        record.resolved = { by: resolver.by, attempt: resolver.attempts, waitedMs: resolver.spentMs };
+        record.resolved = { by: resolver.by, attempt: resolver.attempts, waitedMs: resolver.waitedMs };
         resolvedInPlace += 1;
       } else {
         // Tried, but the condition never cleared: keep the step's own failure and
@@ -1156,7 +1166,7 @@ function runHistory(wf) {
         const seen = Number(raw?.seen) || 0;
         const cleared = Number(raw?.cleared) || 0;
         blockers[id] = { seen, cleared };
-        if (count >= PROFILE_MIN_RUNS && seen / count >= PROFILE_PROMOTE_RATE && cleared > 0 && !promotedId) promotedId = id;
+        if (count >= PROFILE_MIN_RUNS && seen / count >= PROFILE_PROMOTE_RATE && cleared > 0 && promotable(id) && !promotedId) promotedId = id;
         if (seen >= PROFILE_DEMOTE_MISSES && cleared === 0) demoted.push(id);
       }
       return { runs, p95Ms: p95(profile.ms), settleP95Ms: p95(profile.settleMs), blockers, promotedId, demoted, outcomes: { ...profile.outcomes } };

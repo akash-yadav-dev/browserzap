@@ -302,7 +302,7 @@ test('a reversible click that changed nothing is retried in place after its wait
     ok(), // navigate
     ok({ evidence: { noObservableChange: true, risk: 'reversible', requestsStarted: 0 } }),
     ok({ evidence: { elapsedMs: 60 } }), // wait_for_state: actionable + networkQuiet
-    ok({ evidence: { domChanged: true, risk: 'reversible' } }), // the same click, again
+    ok({ evidence: { domChanged: true, risk: 'reversible', elapsedMs: 4000 } }), // the same click, again
   ]);
   const result = await wfs.run(wf, { execute });
   assert.equal(result.ok, true, result.summary);
@@ -313,6 +313,7 @@ test('a reversible click that changed nothing is retried in place after its wait
   assert.deepEqual(calls[3].args, calls[1].args, 'the same step, unchanged');
   assert.equal(result.evidence.steps[1].resolved.by, 'click_no_effect');
   assert.equal(result.evidence.steps[1].resolved.attempt, 1);
+  assert.equal(result.evidence.steps[1].resolved.waitedMs, 60, 'the time the resolver waited, not the retried step');
   assert.match(result.summary, /Resolved 1 step\(s\) in place/);
 });
 
@@ -415,6 +416,31 @@ test('a blocker seen in most earlier runs is waited for before acting, and the h
   assert.equal(calls[1].args.networkQuiet, true);
   assert.equal(calls[2].tool, 'element_click');
   assert.deepEqual(result.evidence.hints, [{ index: 1, hint: 'often blocked on api_pending; this run waits for it before acting' }]);
+});
+
+test('a blocker about what a step produced is never waited for before the step', async () => {
+  const wf = wfs.save({
+    name: 'promote-effect',
+    origins: [ORIGIN],
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/wait-kinds.html` } },
+      { tool: 'element_click', args: { target: { name: 'Continue' } }, expect: { request: { pathContains: 'api-orders' } } },
+    ],
+  }, { overwrite: true });
+  const learning = wfs.runHistory(wf);
+  for (let n = 0; n < 10; n++) {
+    learning.record(1, 800);
+    learning.recordProfile(1, { blocker: 'expectation_unmet', cleared: true, resolved: true, ok: true });
+  }
+  learning.save();
+
+  const history = wfs.runHistory(wf);
+  assert.equal(history.profile(1).promotedId, null, 'an effect cannot be there before the step runs');
+  const { calls, execute } = scripted([ok(), ok({ evidence: { domChanged: true, risk: 'reversible' } }), ok()]);
+  const result = await wfs.run(wf, { execute, history });
+  assert.equal(result.ok, true, result.summary);
+  assert.equal(calls[1].tool, 'element_click', 'no pre-wait was inserted');
+  assert.equal(result.evidence.hints, undefined);
 });
 
 test('a resolver that never cleared for a step is skipped there', async () => {
@@ -541,6 +567,8 @@ test('a step is done when what it produced is there; otherwise it fails without 
   const bad = await wfs.run(wf, { execute: unmet.execute });
   assert.equal(bad.ok, false);
   assert.equal(bad.error.code, 'POSTCONDITION_NOT_MET');
+  assert.match(bad.summary, /what it produced did not appear/, 'the failure says what was missing');
+  assert.match(bad.evidence.steps[1].error.message, /what it produced did not appear/, 'not the step\'s success sentence');
   assert.equal(unmet.calls.filter((c) => c.tool === 'element_click').length, 1, 'the click was not repeated');
   assert.equal(bad.evidence.steps[1].expectationMet, false);
 });

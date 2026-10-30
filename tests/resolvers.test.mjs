@@ -13,9 +13,11 @@ import {
   FORBIDDEN_CODES,
   REGISTRY_VERSION,
   RESOLVERS,
+  TRANSIENT_CODES,
   WAIT_KINDS,
   classify,
   mayRetryInPlace,
+  promotable,
   resolveBudget,
 } from '../bridge-server/resolvers.js';
 
@@ -148,6 +150,28 @@ test('a person, a policy or an ambiguous target is never auto-resolved', () => {
 test('only workflow step tools are classified', () => {
   assert.equal(classify(failure('TIMEOUT', { pendingRequests: 1 }), step('page_inspect', {})), null);
   assert.equal(classify(failure('TIMEOUT', { pendingRequests: 1 }), null), null);
+});
+
+test('a deterministic failure is never waited for, however busy the page is', () => {
+  // Evidence is not enough: the code has to be one that can clear up (ADR-007).
+  for (const code of ['INVALID_ARGUMENT', 'FEATURE_REQUIRES_PRO', 'WORKFLOW_NOT_FOUND', 'PROFILE_REQUIRED', 'CANCELLED', 'INTERNAL']) {
+    assert.equal(classify(failure(code, { pendingRequests: 3, busyIndicator: 'Loading…', slowestRequest: { url: 'x', type: 'Fetch', ageMs: 2000 } }),
+      step('element_click', { target })), null, code);
+  }
+  for (const code of TRANSIENT_CODES) {
+    assert.equal(FORBIDDEN_CODES.includes(code), false, `${code} is transient, so no resolver may be forbidden it`);
+  }
+  assert.ok(classify(failure('TIMEOUT', { pendingRequests: 1 }), step('field_fill', { target, value: 'x' })));
+  assert.ok(classify(failure('SITE_ERROR'), step('element_click', { target })));
+  // A successful call that changed nothing has no code and is classified by its evidence.
+  assert.equal(classify({ ok: true, evidence: { noObservableChange: true, risk: 'reversible', requestsStarted: 0 } }, step('element_click', { target })).id, 'click_no_effect');
+});
+
+test('a blocker about what a step produced is never promoted to a pre-wait', () => {
+  assert.equal(promotable('expectation_unmet'), false);
+  assert.equal(promotable('api_pending'), true);
+  assert.equal(promotable('click_no_effect'), true);
+  assert.equal(promotable('site_error'), false, 'a group resolver has no pre-wait');
 });
 
 test('AU-08: a click is repeated in place only when it provably did not run, or had no effect', () => {
