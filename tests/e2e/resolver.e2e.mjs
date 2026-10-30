@@ -114,7 +114,12 @@ e2e('a recorded expectation is waited for: the step is done when its request has
   assert.equal(r.ok, true, r.summary);
   const step = r.evidence.steps.find((s) => s.index === 1);
   assert.equal(step.expectationMet, true, JSON.stringify(step));
-  assert.match(await stack.pageEval('wait-kinds.html', `document.getElementById('state').textContent`), /^loaded /);
+  // The request has answered; the page's own handler runs a moment later.
+  const state = await until(async () => {
+    const text = await stack.pageEval('wait-kinds.html', `document.getElementById('state').textContent`);
+    return /^loaded /.test(text) ? text : null;
+  }, { what: 'the page to show the loaded rows' });
+  assert.match(state, /^loaded /);
 });
 
 e2e('an expectation that never comes stops the run without clicking again', async () => {

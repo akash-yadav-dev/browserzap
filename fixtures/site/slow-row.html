@@ -8,11 +8,13 @@
 <body>
 <h1>Slow row</h1>
 <table id="rows"><tbody><tr><td>loading…</td></tr></tbody></table>
-<p id="state">loading</p>
+<p id="state">idle</p>
 <script>
   // The table shell is there at once; the row arrives with its data, longer than
   // the settle waits (5 s). A click on the row has to wait for the row itself,
-  // not for "a table" — and the page is provably busy while it does.
+  // not for "a table" — and the page is provably busy while it does. The body is
+  // read (so the request really finishes), and only the click writes #state, so
+  // the change tracker sees one change rather than a self-updating node.
   fetch('/__slow/7000/api-orders.json')
     .then((response) => response.json())
     .then((body) => {
@@ -28,7 +30,6 @@
         });
         tbody.appendChild(row);
       }
-      document.getElementById('state').textContent = 'ready';
     });
 </script>
 </body>
