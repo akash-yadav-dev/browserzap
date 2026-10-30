@@ -1,6 +1,6 @@
 # BrowserZap — status
 
-**Living document.** Last updated **2026-10-29** · version **0.5.0** (released on npm 2026-10-29, tag `v0.5.0`; 0.4.0 on 2026-10-28) · protocol 4. Update this file whenever a phase,
+**Living document.** Last updated **2026-10-30** · version **0.5.5** (released on npm 2026-10-30, tag `v0.5.5`; 0.5.0 and 0.4.0 on 2026-10-28/29) · protocol 4. Update this file whenever a phase,
 gate or decision changes. Earlier detail: [PHASE_2_7_REPORT.md](PHASE_2_7_REPORT.md) (2026-10-19).
 
 ---
@@ -22,9 +22,13 @@ gate or decision changes. Earlier detail: [PHASE_2_7_REPORT.md](PHASE_2_7_REPORT
 Milestones (plan §14): M1–M9, M12–M17 met; **M13 (workflow save/replay) met in 0.3.0**; **M17 (install, reconnect,
 upgrade, uninstall tested) and M19 (release/rollback docs) met 2026-10-23**; M10, M11, M18, M20 open.
 
-## 2a. Built 2026-10-29 for the next release (ROADMAP_1.0.md)
+## 2a. Released in 0.5.5 (2026-10-30; ROADMAP_1.0.md)
 
-> **Locked: built, not tested by the owner. Not released.** Owner decision 2026-10-29: the Chrome Web Store account is
+> **Released 2026-10-30 as 0.5.5** after the owner's real-Chrome check (14/14 checks and Comment mode passed; uploads
+> and downloads parked as K-1…K-3, docs/REVIEW_LATER.md). The Chrome Web Store build (`bbnmhaonicbmljhbahimpgfafbjoijpe`)
+> is still in review; no new package was uploaded during review. History of the lock that held this work back:
+>
+> **(Was) Locked: built, not tested by the owner. Not released.** Owner decision 2026-10-29: the Chrome Web Store account is
 > still being verified, so there is no store extension id and no end-to-end test in production yet. Everything in
 > this section is merged to `main` with CI and the real-Chromium E2E suite green (122/122), but has **not** been
 > checked in the owner's Chrome or from the store. **No `v*` tag and no version bump until the owner has tested it**

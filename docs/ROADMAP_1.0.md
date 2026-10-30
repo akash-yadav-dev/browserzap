@@ -12,8 +12,8 @@ DevTools MCP, Browser MCP and mcp-chrome, or weekly npm downloads (all queried 2
 
 ## Progress
 
-**Release lock (owner, 2026-10-29):** items below marked Done are merged and E2E-green but not tested by the owner and
-not released. Keep building; tag nothing until the owner has tested (docs/STATUS.md §2a).
+**Released 2026-10-30 as 0.5.5:** everything marked Done below (0.5.1–0.5.5 in one release), after the owner's real-Chrome
+check. The release lock of 2026-10-29 is lifted; the next release is 0.6.0 (resolver engine).
 
 | Release item | Status (2026-10-29) |
 |---|---|
