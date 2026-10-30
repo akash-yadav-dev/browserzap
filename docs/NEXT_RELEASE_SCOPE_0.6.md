@@ -36,16 +36,19 @@ decisions below.
 ## Branches
 
 Each branch starts from the latest `main`, gets its own PR and full verification (docs/DEVELOPMENT_WORKFLOW.md).
+**Status 2026-10-30:** all six implemented on a stacked local branch; `npm run verify` 288/288, the E2E suites green
+(139 cases in total), the headed demo 14/14. `docs/STATUS.md` §2a-1 has the detail. The owner's real-Chrome pass is
+the remaining gate before a tag.
 
-| Order | Branch | Content |
-|---|---|---|
-| 0 | `docs/0.6-scope` | This document; the §3 pointer in the 0.5 doc; corrected test counts; roadmap and status progress |
-| 1 | `feature/wait-kinds` | `wait_for_state` kinds `networkQuiet`, `requestDone { method?, pathContains }`, `indicatorGone`, `actionable` (visible + enabled + not covered + stable for 2 frames, with a machine-readable `notReady` reason); a devlog query over finished and in-flight requests; `networkState.startedTotal`; recurring-poll and analytics filtering; `STALL_MS`; `ENGINE_VERSION` 15 |
-| 2 | `feature/resolver-registry` | Pure `bridge-server/resolvers.js`: ordered resolvers, safety classes, the budget chain, forbidden-code guards; `MAX_STEP_RESOLVE_MS`, `MAX_RESOLVER_ATTEMPTS`, `MAX_INPLACE_CLICK_RETRIES`; table-driven unit tests |
-| 3 | `feature/in-place-retry` | Runner wiring between the existing retry loop and group recovery; resolver waits run as `wait_for_state` through the normal tool path; in-place click retry only for a reversible click with no observable effect and no request started; `resolved`/`blocker` on the step record and in reports, the panel and the session log |
-| 4 | `feature/step-profile` | Run history becomes a value-free step profile; learned budgets (`p95 × 1.5`, ≥ 3 runs); promotion to a pre-wait and demotion of a useless resolver; per-step `patience` and `maxWaitMs`; report hints only |
-| 5 | `feature/step-expectations` | The recorder saves `expect { appears?, request?, settleMs? }` per step (ids templated, no values); replay verifies it before calling the step done and the resolver waits for exactly that |
-| 6 | `feature/resume-failed-step` | A checkpoint per set; **Re-run failed** resumes at the failed step when the page still matches, otherwise at the nearest navigation anchor — never step 1 unless that is the anchor |
+| Order | Branch | Content | Status |
+|---|---|---|---|
+| 0 | `docs/0.6-scope` | This document; the §3 pointer in the 0.5 doc; corrected test counts; roadmap and status progress | **Done** |
+| 1 | `feature/wait-kinds` | `wait_for_state` kinds `networkQuiet`, `requestDone { method?, pathContains }`, `indicatorGone`, `actionable` (visible + enabled + not covered + stable for 2 frames, with a machine-readable `notReady` reason); a devlog query over finished and in-flight requests; `networkState.startedTotal`; recurring-poll and analytics filtering; `STALL_MS` | **Done** — `wait-kinds.e2e.mjs` 7 |
+| 2 | `feature/resolver-registry` | Pure `bridge-server/resolvers.js`: ordered resolvers, safety classes, the budget chain, forbidden-code guards; `MAX_STEP_RESOLVE_MS`, `MAX_RESOLVER_ATTEMPTS`, `MAX_INPLACE_CLICK_RETRIES`; table-driven unit tests | **Done** — `resolvers.test.mjs` 16 |
+| 3 | `feature/in-place-retry` | Runner wiring between the existing retry loop and group recovery; resolver waits run as `wait_for_state` through the normal tool path; in-place click retry only for a reversible click with no observable effect and no request started; `resolved`/`blocker` on the step record and in reports, the panel and the session log | **Done** — runner +4, `resolver.e2e.mjs` |
+| 4 | `feature/step-profile` | Run history becomes a value-free step profile; learned budgets (`p95 × 1.5`, ≥ 3 runs); promotion to a pre-wait and demotion of a useless resolver; per-step `patience` and `maxWaitMs`; report hints only | **Done** — runner +4, value-free test |
+| 5 | `feature/step-expectations` | The recorder saves `expect { appears?, request?, settleMs? }` per step (ids templated, no values); replay verifies it before calling the step done and the resolver waits for exactly that | **Done** — runner +2 and the recorder test, `resolver.e2e.mjs` +2 |
+| 6 | `feature/resume-failed-step` | A checkpoint per set; **Re-run failed** resumes at the failed step when the page still matches, otherwise at the nearest navigation anchor — never step 1 unless that is the anchor | **Done** — `resumeAtFor` unit test, background-run and side-panel cases |
 
 ## Guards (unchanged)
 
@@ -57,8 +60,8 @@ no values, page text, headers or bodies in logs or in the step profile. Every re
 ## Release criteria
 
 - `npm run verify`, `npm run build`, `npm run test:e2e` and the headed `npm run demo` green on every branch.
-- Every resolver has a fixture that fails without it and passes with it; `submit-once.html` and `save-verify.html` prove a
-  side-effecting step is never repeated.
+- Every resolver has a fixture that fails without it and passes with it; `submit-once.html`, `late-hydration.html` and
+  `disabled-until-api.html` prove a side-effecting click is never repeated and a blocked step is retried in place.
 - `npm run release:check` passes; version 0.6.0 in `package.json` and `src/manifest.json`; protocol stays 4.
 - `npm run check:chrome` extended with one replay case, then a real-Chrome pass on a fixture site (slow data, an error
   page, a closing dialog) and one real site.

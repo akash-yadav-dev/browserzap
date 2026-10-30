@@ -1,6 +1,6 @@
 # BrowserZap — status
 
-**Living document.** Last updated **2026-10-30** · version **0.5.5** (released on npm 2026-10-30, tag `v0.5.5`; 0.5.0 and 0.4.0 on 2026-10-28/29) · protocol 4. Update this file whenever a phase,
+**Living document.** Last updated **2026-10-30** · version **0.6.0 on the release branch** (0.5.5 released on npm 2026-10-30, tag `v0.5.5`; 0.6.0 awaits the owner's real-Chrome pass before a tag) · protocol 4. Update this file whenever a phase,
 gate or decision changes. Earlier detail: [PHASE_2_7_REPORT.md](PHASE_2_7_REPORT.md) (2026-10-19).
 
 ---
@@ -328,7 +328,7 @@ Found in the owner's real Chrome; parked by the owner to keep moving. Everything
 
 ## 3. Pending work, in priority order
 
-**The locked plan to 1.0.0 is [ROADMAP_1.0.md](ROADMAP_1.0.md)** (2026-10-29). The 0.5.0 scope is [NEXT_RELEASE_SCOPE_0.5.md](NEXT_RELEASE_SCOPE_0.5.md). **0.5.0 shipped 2026-10-29 with D-35, D-36 and D-38**; D-37 (resolver engine) and the step profile, step expectations and resume-at-the-failed-step items (§4, rows 3–6) move to **0.6.0**. The 0.4.0 scope is [NEXT_RELEASE_SCOPE.md](NEXT_RELEASE_SCOPE.md). **0.6.0 is in progress (2026-10-30):** resolver engine only, replay only — scope and branches in [NEXT_RELEASE_SCOPE_0.6.md](NEXT_RELEASE_SCOPE_0.6.md).
+**The locked plan to 1.0.0 is [ROADMAP_1.0.md](ROADMAP_1.0.md)** (2026-10-29). The 0.5.0 scope is [NEXT_RELEASE_SCOPE_0.5.md](NEXT_RELEASE_SCOPE_0.5.md). **0.5.0 shipped 2026-10-29 with D-35, D-36 and D-38**; D-37 (resolver engine) and the step profile, step expectations and resume-at-the-failed-step items (§4, rows 3–6) move to **0.6.0**. The 0.4.0 scope is [NEXT_RELEASE_SCOPE.md](NEXT_RELEASE_SCOPE.md). **0.6.0 is implemented (2026-10-30):** resolver engine only, replay only — scope and branches in [NEXT_RELEASE_SCOPE_0.6.md](NEXT_RELEASE_SCOPE_0.6.md); it awaits the owner's real-Chrome pass before a tag.
 
 | # | Item | Why it matters | Effort |
 |---|---|---|---|

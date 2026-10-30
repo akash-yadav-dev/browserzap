@@ -20,6 +20,17 @@ test.after(() => fs.rmSync(sandbox, { recursive: true, force: true }));
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Bounded poll (no fixed sleep): wait until the launcher has recorded a launch. */
+async function until(fn, { timeout = 5000, interval = 25, what = 'condition' } = {}) {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    const value = await fn();
+    if (value) return value;
+    await delay(interval);
+  }
+  throw new Error(`Timed out waiting for ${what}`);
+}
+
 /** A stack with no extension, a fake launcher and a record of every launch attempt. */
 async function stack({ env = {}, onAction } = {}) {
   const record = path.join(sandbox, `chrome-${Math.random().toString(16).slice(2)}.jsonl`);
@@ -77,7 +88,9 @@ test('two calls that arrive together start Chrome once', async (t) => {
   t.after(() => s.stop());
 
   const both = Promise.all([s.call('page_inspect', {}), s.call('browser_list_tabs', {})]);
-  await delay(200);
+  // Connect as soon as the first launch is recorded (not after a fixed 200 ms:
+  // under load a slower second call could miss the shared launch window).
+  await until(() => s.launches().some((l) => l.status === 'launched'), { what: 'the launch' });
   await s.connectExtension();
   const [first, second] = await both;
 
