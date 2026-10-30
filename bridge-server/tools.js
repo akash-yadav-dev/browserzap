@@ -48,6 +48,18 @@ const EXPECT = {
 
 const TIMEOUT = { type: 'integer', minimum: 100, maximum: LIMITS.MAX_WAIT_MS, description: `Milliseconds (max ${LIMITS.MAX_WAIT_MS}).` };
 
+/** A request to wait for: method and a fragment of its path. Query strings are never matched. */
+const REQUEST_PATTERN = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['pathContains'],
+  description: 'A request to wait for, by method and a fragment of its path (no query strings).',
+  properties: {
+    method: { type: 'string', maxLength: 16, description: 'HTTP method, e.g. GET. Any method when omitted.' },
+    pathContains: { type: 'string', minLength: 1, maxLength: 200, description: 'A fragment of the request path, e.g. /api/accounts.' },
+  },
+};
+
 /** A saved step's own pacing: a deliberate pause the person set, never added by BrowserZap. */
 const PACING = {
   type: 'integer', minimum: 0, maximum: LIMITS.MAX_STEP_PACING_MS,
@@ -201,8 +213,10 @@ const MCP_TOOLS = [
   {
     name: 'wait_for_state',
     description:
-      'Wait (bounded) until the URL contains a string, some text appears, or an element appears/disappears. ' +
-      'Use instead of fixed sleeps.',
+      'Wait (bounded, polled) until the page reaches a state: the URL contains a string, text appears, an element appears ' +
+      'or disappears, an element becomes actionable (visible, enabled, uncovered and stable), a spinner goes away, ' +
+      'the network goes quiet, or a specific request answers. Use instead of fixed sleeps. With several conditions, ' +
+      'all must hold at once.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -212,6 +226,10 @@ const MCP_TOOLS = [
         text: { type: 'string', maxLength: 500 },
         target: TARGET,
         targetGone: TARGET,
+        actionable: { ...TARGET, description: 'An element that must be visible, enabled, uncovered and not moving.' },
+        indicatorGone: { type: 'boolean', description: 'Wait until no visible spinner, progress bar or "Loading…" indicator remains.' },
+        networkQuiet: { type: 'boolean', description: 'Wait until no tracked request is in flight and the page has been quiet for a moment.' },
+        requestDone: REQUEST_PATTERN,
         timeoutMs: TIMEOUT,
       },
     },

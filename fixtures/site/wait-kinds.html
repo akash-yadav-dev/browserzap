@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Wait kinds</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 24px; }
+  .row { position: relative; display: inline-block; margin: 8px 0; }
+  #cover { position: absolute; inset: 0; background: rgba(0, 0, 0, .35); }
+  #cover.hidden { display: none; }
+  #spinner { display: inline-block; padding: 4px 8px; border: 1px solid #999; }
+  button { font: inherit; padding: 6px 12px; }
+</style>
+</head>
+<body>
+<h1>Wait kinds</h1>
+<p id="state">idle</p>
+
+<p><span id="spinner" role="status">Loading…</span></p>
+
+<p><button id="late" disabled>Late enabled</button></p>
+
+<div class="row">
+  <button id="covered">Covered action</button>
+  <div id="cover"></div>
+</div>
+
+<p>
+  <button id="load">Load row</button>
+  <button id="fail">Load failing</button>
+</p>
+
+<script>
+  // The spinner and the overlay go away after 1.2 s; the button becomes usable after 1.5 s.
+  setTimeout(() => {
+    document.getElementById('spinner').remove();
+    document.getElementById('cover').classList.add('hidden');
+  }, 1200);
+  setTimeout(() => {
+    document.getElementById('late').disabled = false;
+  }, 1500);
+
+  const state = document.getElementById('state');
+
+  document.getElementById('load').addEventListener('click', async () => {
+    state.textContent = 'loading';
+    const response = await fetch('/__slow/900/api-orders.json');
+    const body = await response.json();
+    state.textContent = `loaded ${body.orders.length}`;
+  });
+
+  document.getElementById('fail').addEventListener('click', async () => {
+    state.textContent = 'failing';
+    await fetch('/__status/500');
+    state.textContent = 'failed';
+  });
+</script>
+</body>
+</html>

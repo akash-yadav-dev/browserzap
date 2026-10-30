@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Polling dashboard</title>
+<style>body { font: 16px/1.5 system-ui, sans-serif; margin: 24px; }</style>
+</head>
+<body>
+<h1>Polling dashboard</h1>
+<p id="status">starting</p>
+<button id="save">Save</button>
+<script>
+  // A dashboard that refreshes itself every 300 ms, forever: the page is never
+  // idle in the naive sense, but it is not waiting on its server either.
+  let polls = 0;
+  async function tick() {
+    polls += 1;
+    try {
+      const response = await fetch('/__health');
+      const body = await response.json();
+      document.getElementById('status').textContent = `poll ${polls}: ok=${body.ok}`;
+    } catch {
+      document.getElementById('status').textContent = 'poll failed';
+    }
+    setTimeout(tick, 300);
+  }
+  tick();
+</script>
+</body>
+</html>

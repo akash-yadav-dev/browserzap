@@ -129,9 +129,37 @@ The settled request table is honest for the network; an explicit `waitBeforeMs` 
 
 The rest of the ADR is unchanged: every wait is still a bounded poll, and a failing call is never re-run blindly.
 
+## Revision: evidence-based wait kinds (0.6.0, D-37)
+
+The resolver engine needs to wait for *what a step is blocked on*, not just for a target. `wait_for_state` gains four
+kinds, all bounded polls over state the extension already holds:
+
+- `actionable` — the target is visible, enabled, uncovered **and stable**: the same click point on two consecutive
+  checks. Stability is two samples from the service worker, not a new page-engine operation, so a click still costs
+  one resolve plus one 40 ms re-check.
+- `indicatorGone` — no visible spinner, progress bar or "Loading…" (`busyState`, already used by diagnosis).
+- `networkQuiet` — no tracked request in flight and 500 ms quiet (`SETTLE_QUIET_MS`), from the same request table the
+  settle uses. Two additions keep that honest: analytics/telemetry hosts and CDP beacons are never "the page waiting
+  on its server", and a request the page repeats at a regular interval (≥ 3 starts, near-regular gaps) is learned as
+  **polling** per tab and stops counting toward busy. A dashboard that refreshes every 300 ms is not a busy page.
+- `requestDone { method?, pathContains }` — a matching request answered. Path only: query strings, headers and bodies
+  are never matched. A 4xx/5xx or a failed request ends the wait at once with `POSTCONDITION_NOT_MET` and
+  `evidence.requestStatus`: waiting for the same answer cannot change it.
+
+**Early stop, scoped.** The earlier revision rejected "stop when the page looks idle" because a page that reveals
+content on its own timer looks idle. That stands for `urlContains` / `text` / `target` / `targetGone`, which keep
+their full budget. The new kinds are different: they can report progress, so when the condition has not moved at all
+for `STALL_MS` (3 s) the wait ends early with `TIMEOUT`, `stalled: true` and `notReady` (what it was waiting on).
+"The page looks idle" is not evidence; "the condition I am waiting on has not moved" is.
+
+No engine version change: the page engine is untouched, so a long-lived page is not reinstalled. The only new shared
+limit is `STALL_MS`, mirrored in `bridge-server/limits.js` and checked by the contract test.
+
 ## Tests
 
 `tests/e2e/slow-server.e2e.mjs` (3 s first byte, a server slower than `timeoutMs`, a request that never finishes,
 HTTP 503 and 404, data from a 50 s API, a main thread blocked for 12 s), `tests/e2e/slow.e2e.mjs` (late form, disabled button, overlay, late options, slow effect, a target that never comes,
 ambiguity not waited on), `tests/workflows.test.mjs` (recorded timeouts), `tests/e2e/reliability.e2e.mjs` (a page
-that is not ready, `SITE_ERROR`, the settle, pacing and step-group recovery).
+that is not ready, `SITE_ERROR`, the settle, pacing and step-group recovery), `tests/e2e/wait-kinds.e2e.mjs` (the four
+resolver kinds: `networkQuiet` on a page that polls forever, `indicatorGone`, `actionable` for a disabled and for a
+covered target, `requestDone` 2xx and a 500 that stops the wait at once).

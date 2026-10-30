@@ -51,6 +51,12 @@ upgrade, uninstall tested) and M19 (release/rollback docs) met 2026-10-23**; M10
 | Downloads | `browser_downloads` and a note on the click that started one; the MCP server watches the Downloads folder (registry known folder, `BROWSERZAP_DOWNLOAD_DIR`), so no `downloads` permission and no new store review |
 | Tools | 34 (adds `browser_downloads`, `file_upload`, `feedback_list`, `feedback_get`, `page_console`, `page_network`) |
 
+## 2a-1. 0.6.0 in progress (2026-10-30)
+
+| Area | Change |
+|---|---|
+| Wait kinds | `wait_for_state` gains the resolver vocabulary: `actionable` (visible, enabled, uncovered and stable — the same click point on two consecutive checks), `indicatorGone` (no visible spinner or "Loading…"), `networkQuiet` (no tracked request in flight, 500 ms quiet) and `requestDone { method?, pathContains }` (path only; a 4xx/5xx or a failed request stops the wait at once with `POSTCONDITION_NOT_MET`). A page that repeats one request at a regular interval is learned as **polling** per tab and never counts as busy; analytics/telemetry hosts are ignored the same way. The new kinds report `notReady` and stop early with `stalled: true` after `STALL_MS` (3 s) without progress; the original kinds keep their full budget. `ENGINE_VERSION` stays 14 (no page-engine change). Shared limit `STALL_MS` is contract-tested. `tests/e2e/wait-kinds.e2e.mjs` (7), plus a `request-filter` case |
+
 ## 2. What changed in 0.3.0
 
 ### The page asks you for the password, and the cursor stays (2026-10-26)

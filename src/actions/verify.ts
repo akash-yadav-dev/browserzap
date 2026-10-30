@@ -6,6 +6,7 @@ import type { Candidate, Expectation } from '../types/engine';
 import type { ActionContext } from './context';
 import { Navigating, engine } from './engine-client';
 import { MAX_POLL_MS, POLL_MS, poll } from './polling';
+import { networkState } from './network';
 
 export interface Before {
   docId: string;
@@ -15,6 +16,8 @@ export interface Before {
   state?: Record<string, unknown>;
   /** The action itself is known to have had an effect the DOM does not show (focus moved, page scrolled). */
   acted?: boolean;
+  /** Tracked requests started when the action began, to tell "nothing happened" from "a request went out". */
+  networkStarted?: number;
 }
 
 export interface Observation {
@@ -117,6 +120,9 @@ export async function observeAfter(
 
   function evidence(verified: boolean | undefined): Record<string, unknown> {
     const url = (last as Observation | null)?.url ?? before.url;
+    const requestsStarted = before.networkStarted === undefined
+      ? 0
+      : Math.max(0, networkState(ctx.tabId).started - before.networkStarted);
     const out: Record<string, unknown> = {
       navigated,
       urlChanged: url !== before.url,
@@ -125,7 +131,12 @@ export async function observeAfter(
       elapsedMs: Date.now() - start,
     };
     if (verified !== undefined) out.expectationMet = verified;
-    if (!navigated && !domChanged && !targetStateChanged && !acted && url === before.url) out.noObservableChange = true;
+    if (requestsStarted) out.requestsStarted = requestsStarted;
+    // A request that went out is the page reacting, even when the DOM has not
+    // caught up yet: never call that "nothing happened".
+    if (!navigated && !domChanged && !targetStateChanged && !acted && url === before.url && requestsStarted === 0) {
+      out.noObservableChange = true;
+    }
     return out;
   }
 }

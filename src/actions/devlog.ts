@@ -17,6 +17,8 @@
  *     then replays what the page logged before.
  */
 
+import { isInjectedOrStreaming } from './request-filter';
+
 const MAX_CONSOLE = 300;
 const MAX_REQUESTS = 400;
 const TEXT_MAX = 500;
@@ -235,7 +237,6 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 
 export interface ConsoleQuery { level?: 'all' | 'error' | 'warning'; contains?: string; limit?: number; clear?: boolean }
 export interface NetworkQuery { failedOnly?: boolean; types?: string[]; urlContains?: string; limit?: number; clear?: boolean }
-
 export function readConsole(tabId: number, q: ConsoleQuery = {}): { entries: ConsoleEntry[]; total: number; dropped: number } {
   const log = logFor(tabId);
   const needle = q.contains?.toLowerCase();
@@ -257,6 +258,8 @@ export function readNetwork(tabId: number, q: NetworkQuery = {}): { requests: Re
   const needle = q.urlContains?.toLowerCase();
   const types = q.types?.length ? new Set(q.types.map((t) => t.toLowerCase())) : null;
   const match = log.requests.filter((r) => (
+    // A security suite's long-poll is not the page's own request (D-32).
+    !isInjectedOrStreaming(r.url, r.type) &&
     (!q.failedOnly || Boolean(r.failed) || (r.status !== null && r.status >= 400)) &&
     (!types || types.has(r.type.toLowerCase())) &&
     (!needle || r.url.toLowerCase().includes(needle))
@@ -269,4 +272,52 @@ export function readNetwork(tabId: number, q: NetworkQuery = {}): { requests: Re
     log.droppedRequests = 0;
   }
   return out;
+}
+
+export interface RequestQuery {
+  /** HTTP method, case-insensitive. Any method when omitted. */
+  method?: string;
+  /** A fragment of the request's path (never its query), case-insensitive. */
+  pathContains: string;
+  /** Only requests started at or after this time (Date.now()). */
+  sinceMs?: number;
+}
+
+export interface RequestMatch {
+  /** The newest matching request that has an answer (a status or a failure). */
+  done?: RequestEntry;
+  /** Matching requests still waiting for an answer. */
+  waiting: number;
+  /** How many matching requests were seen at all. */
+  seen: number;
+}
+
+/** The path of a stored URL, which may be origin + path or origin + path + query. */
+function pathOf(url: string): string {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * Wait-for-a-request support: did a request matching this method and path
+ * finish, and is one still waiting? Path only — a query string is never matched.
+ */
+export function findRequests(tabId: number, q: RequestQuery): RequestMatch {
+  const log = logFor(tabId);
+  const method = q.method?.toUpperCase();
+  const needle = q.pathContains.toLowerCase();
+  const since = q.sinceMs ?? 0;
+  const matches = (entry: RequestEntry): boolean => (
+    entry.at >= since &&
+    (!method || entry.method.toUpperCase() === method) &&
+    pathOf(entry.url).toLowerCase().includes(needle)
+  );
+  const finished = log.requests.filter(matches);
+  // A listed request is already in `requests`; only unlisted ones are still waiting.
+  const unlisted = [...log.inflight.values()].filter((i) => !i.listed && matches(i.entry)).map((i) => i.entry);
+  const done = finished.filter((entry) => entry.status !== null || entry.failed).pop();
+  return { ...(done ? { done } : {}), waiting: unlisted.length, seen: finished.length + unlisted.length };
 }
