@@ -63,6 +63,16 @@ const STATUS_DEADLINE_MS = 4_000;
 const RUN_DEADLINE_MS = 600_000;
 
 /**
+ * Resolver engine bounds (`bridge-server/resolvers.js`, 0.6.0, D-37).
+ * A step may spend at most MAX_STEP_RESOLVE_MS resolving blockers in place,
+ * across at most MAX_RESOLVER_ATTEMPTS attempts, and a reversible click with
+ * no effect at all is repeated at most MAX_INPLACE_CLICK_RETRIES times (AU-08).
+ */
+const MAX_STEP_RESOLVE_MS = 45_000;
+const MAX_RESOLVER_ATTEMPTS = 2;
+const MAX_INPLACE_CLICK_RETRIES = 2;
+
+/**
  * How long the caller waits for the extension to answer one call: the sum of
  * every wait the call can do, plus a margin, and never less than
  * CALL_DEADLINE_MS. The extension bounds each wait itself, so it answers
@@ -99,4 +109,13 @@ function callDeadlineMs(tool, args = {}) {
   return Math.max(CALL_DEADLINE_MS, waits + DEADLINE_MARGIN_MS);
 }
 
-module.exports = { LIMITS, CALL_DEADLINE_MS, STATUS_DEADLINE_MS, RUN_DEADLINE_MS, callDeadlineMs };
+module.exports = {
+  LIMITS,
+  CALL_DEADLINE_MS,
+  STATUS_DEADLINE_MS,
+  RUN_DEADLINE_MS,
+  MAX_STEP_RESOLVE_MS,
+  MAX_RESOLVER_ATTEMPTS,
+  MAX_INPLACE_CLICK_RETRIES,
+  callDeadlineMs,
+};
