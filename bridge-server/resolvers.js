@@ -161,7 +161,9 @@ function classify(env, step, options = {}) {
   const failure = normalise(env);
   if (!step || !RETRYABLE_TOOLS.has(step.tool)) return null;
   if (failure.code && FORBIDDEN_CODES.includes(failure.code)) return null;
+  const demoted = Array.isArray(options.demoted) ? options.demoted : [];
   for (const resolver of RESOLVERS) {
+    if (demoted.includes(resolver.id)) continue;
     if (!resolver.matches({ ...failure, step })) continue;
     const wait = resolver.wait({ step, evidence: failure.evidence });
     if (resolver.then === 'retry_step' && !wait) return null;
@@ -174,6 +176,17 @@ function classify(env, step, options = {}) {
     };
   }
   return null;
+}
+
+/** One resolver by id, for a step profile that learned to pre-wait. */
+function resolverById(id) {
+  return RESOLVERS.find((resolver) => resolver.id === id && resolver.then === 'retry_step') ?? null;
+}
+
+/** The wait args for a resolver id applied to this step (promotion from the step profile). */
+function waitArgsFor(id, step) {
+  const resolver = resolverById(id);
+  return resolver ? resolver.wait({ step, evidence: {} }) : null;
 }
 
 /**
@@ -224,5 +237,7 @@ module.exports = {
   classify,
   resolveBudget,
   mayRetryInPlace,
+  resolverById,
+  waitArgsFor,
   waitForRecordedExpectation,
 };

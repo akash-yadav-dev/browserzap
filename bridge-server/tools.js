@@ -401,8 +401,9 @@ const MCP_TOOLS = [
       'Save a workflow from explicit steps. Each step is { tool, args } with tool one of browser_navigate, element_click, ' +
       'field_fill, select_option, wait_for_state, browser_press_key, browser_scroll and args exactly as that tool takes them ' +
       '(no refs, no approvalId). Use "{{param}}" inside strings for values given at run time. A step may also carry ' +
-      'waitBeforeMs (give a slow site that long before this step) and retry (repeat a group of steps on failure); ' +
-      'pace.waitBeforeMs is the workflow-wide default. Pacing is only ever what the person set — never added automatically.',
+      'waitBeforeMs (give a slow site that long before this step), retry (repeat a group of steps on failure), ' +
+      'patience or maxWaitMs (how long to wait for a blocker), and pace.waitBeforeMs is the workflow-wide default. ' +
+      'Pacing is only ever what the person set — never added automatically.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -432,6 +433,15 @@ const MCP_TOOLS = [
               note: { type: 'string', maxLength: 200 },
               waitBeforeMs: PACING,
               retry: RETRY,
+              patience: {
+                type: 'string',
+                enum: ['fast', 'normal', 'patient'],
+                description: 'How long this step gives a blocker it waits on: half, the default, or three times the learned budget. Never a fixed sleep.',
+              },
+              maxWaitMs: {
+                type: 'integer', minimum: 100, maximum: LIMITS.MAX_WAIT_MS,
+                description: `An explicit cap on one resolver wait for this step (100–${LIMITS.MAX_WAIT_MS}).`,
+              },
               onFail: {
                 type: 'string',
                 enum: ['stop', 'skip'],

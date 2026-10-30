@@ -148,6 +148,8 @@ sensitive fields, ambiguity and origin checks all apply):
 | `waitBeforeMs` | a step, 0–30 000 | Give the site this long before this step runs. The one deliberate fixed pause, and only because a person set it (ADR-007, "Pacing set by the person") |
 | `pace.waitBeforeMs` | the workflow | The default for every step without its own `waitBeforeMs` |
 | `retry` | a step | `{ from, attempts (1–3), backoffMs: [ms…], before: [cleanup steps] }`: on a recoverable failure, repeat steps `from`…this step, running the cleanup steps first |
+| `patience` | a step | `fast` / `normal` / `patient`: ×0.5 / ×1 / ×3 on the resolver budget for this step. Never a fixed sleep |
+| `maxWaitMs` | a step | An explicit cap on one resolver wait for this step (100–120000) |
 
 The settle itself is not a setting: it is a condition with fixed bounds (500 ms quiet, 5 s at most), so
 `pace` accepts only `waitBeforeMs` — a `settleMs` would be a hidden sleep again.
@@ -178,11 +180,16 @@ retrying after step 9 failed with TIMEOUT)"), and the batch report names the fir
   "retry": { "from": 2, "attempts": 2, "backoffMs": [2000, 5000],
              "before": [{ "tool": "browser_press_key", "args": { "key": "Escape" } }] } }
 ```
-8. **Learns the site's speed.** A step that was slow while recording is saved with `timeoutMs` of 3× what it took
+8. **Learns the site's speed and its blockers.** A step that was slow while recording is saved with `timeoutMs` of 3× what it took
    (navigation, waits, clicks, fills, selects). Every successful run also records each step's duration (numbers
    only) in `<config dir>/workflow-history/<name>.json`; once a step has run three times it gets 3× its 95th
    percentile as its timeout, and a step that takes over 3× its usual time is flagged in the summary and in
-   `evidence.slowSteps` ("step 3 took 41 s (usually 6 s)").
+   `evidence.slowSteps` ("step 3 took 41 s (usually 6 s)"). The same file becomes a **step profile** (0.6.0): which
+   blocker the step hit, whether its wait cleared it, and how long the settle took — blocker ids, counts and
+   milliseconds only. With ≥ 3 runs the resolver budget is p95 × 1.5; a blocker seen in ≥ 60 % of the last 10 runs is
+   waited for **before** acting (the hint says so); a resolver that matched ≥ 3 times and never cleared is skipped for
+   that step. `patience` and `maxWaitMs` override the budget per step. Hints appear in `evidence.hints`; the saved
+   workflow is never changed automatically.
 9. **Progress.** An agent run reports `notifications/progress` per step, and every 5 s while a step waits, when the
    client sends a `progressToken`. The side panel shows how long the current step has been waiting.
 

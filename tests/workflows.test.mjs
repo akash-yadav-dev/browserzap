@@ -361,6 +361,108 @@ test('a blocker that never clears keeps the step\'s own failure and names the bl
   assert.equal(result.evidence.steps[1].resolved, undefined);
 });
 
+test('patience and maxWaitMs are validated and stored on the step', () => {
+  const wf = wfs.save({
+    name: 'patience-demo',
+    origins: [ORIGIN],
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/form.html` } },
+      { tool: 'element_click', args: { target: { name: 'Continue' } }, patience: 'patient', maxWaitMs: 9000 },
+    ],
+  }, { overwrite: true });
+  assert.equal(wf.steps[1].patience, 'patient');
+  assert.equal(wf.steps[1].maxWaitMs, 9000);
+
+  assert.throws(
+    () => wfs.save({ name: 'bad-patience', origins: [ORIGIN], steps: [{ tool: 'element_click', args: { target: { name: 'x' } }, patience: 'slow' }] }),
+    /patience must be/,
+  );
+  assert.throws(
+    () => wfs.save({ name: 'bad-maxwait', origins: [ORIGIN], steps: [{ tool: 'element_click', args: { target: { name: 'x' } }, maxWaitMs: 50 }] }),
+    /maxWaitMs must be/,
+  );
+});
+
+test('a blocker seen in most earlier runs is waited for before acting, and the hint says so', async () => {
+  const definition = () => ({
+    name: 'promote',
+    origins: [ORIGIN],
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/wait-kinds.html` } },
+      { tool: 'element_click', args: { target: { name: 'Continue' } } },
+    ],
+  });
+  const wf = wfs.save(definition(), { overwrite: true });
+  const learning = wfs.runHistory(wf);
+  for (let n = 0; n < 10; n++) {
+    learning.record(1, 800);
+    learning.recordProfile(1, { settleMs: 400, blocker: 'api_pending', cleared: true, resolved: true, ok: true });
+  }
+  learning.save();
+
+  const history = wfs.runHistory(wf);
+  assert.equal(history.profile(1).promotedId, 'api_pending');
+  assert.equal(history.profile(1).p95Ms, 800);
+
+  const { calls, execute } = scripted([
+    ok(), // navigate
+    ok({ evidence: { elapsedMs: 20 } }), // the promoted pre-wait: networkQuiet
+    ok({ evidence: { domChanged: true, risk: 'reversible' } }), // the click
+  ]);
+  const result = await wfs.run(wf, { execute, history });
+  assert.equal(result.ok, true, result.summary);
+  assert.equal(calls[1].tool, 'wait_for_state');
+  assert.equal(calls[1].args.networkQuiet, true);
+  assert.equal(calls[2].tool, 'element_click');
+  assert.deepEqual(result.evidence.hints, [{ index: 1, hint: 'often blocked on api_pending; this run waits for it before acting' }]);
+});
+
+test('a resolver that never cleared for a step is skipped there', async () => {
+  const wf = wfs.save({
+    name: 'demote',
+    origins: [ORIGIN],
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/wait-kinds.html` } },
+      { tool: 'element_click', args: { target: { name: 'Continue' } } },
+    ],
+  }, { overwrite: true });
+  const learning = wfs.runHistory(wf);
+  for (let n = 0; n < 3; n++) learning.recordProfile(1, { blocker: 'target_not_ready', cleared: false, resolved: false, ok: false });
+  learning.save();
+
+  const history = wfs.runHistory(wf);
+  assert.deepEqual(history.profile(1).demoted, ['target_not_ready']);
+  const { calls, execute } = scripted([ok(), fail('TARGET_NOT_INTERACTABLE')]);
+  const result = await wfs.run(wf, { execute, history });
+  assert.equal(calls.length, 2, 'no wait was attempted for the demoted resolver');
+  assert.equal(result.error.code, 'TARGET_NOT_INTERACTABLE');
+});
+
+test('the step profile holds only numbers and blocker ids', () => {
+  const wf = wfs.save({
+    name: 'profile-shape',
+    origins: [ORIGIN],
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/wait-kinds.html` } },
+      { tool: 'element_click', args: { target: { name: 'Continue' } } },
+    ],
+  }, { overwrite: true });
+  const history = wfs.runHistory(wf);
+  history.record(1, 810);
+  history.recordProfile(1, { settleMs: 400, blocker: 'api_pending', cleared: true, resolved: true, ok: true });
+  history.save();
+
+  const file = path.join(wfs.workflowsDir(), '..', 'workflow-history', 'profile-shape.json');
+  const text = fs.readFileSync(file, 'utf8');
+  assert.doesNotMatch(text, /Continue|wait-kinds|http/);
+  assert.deepEqual(JSON.parse(text).steps['1'], {
+    ms: [810],
+    settleMs: [400],
+    blockers: { api_pending: { seen: 1, cleared: 1 } },
+    outcomes: { ok: 0, ok_after_resolve: 1, failed: 0 },
+  });
+});
+
 test('run history gives a slow step more room and flags a step that got much slower (AU-09)', async () => {
   const wf = wfs.save(form({ name: 'history-demo' }), { overwrite: true });
   const history = wfs.runHistory(wf);

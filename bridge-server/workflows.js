@@ -32,7 +32,7 @@ const path = require('path');
 const { configDir } = require('./secret');
 const { MCP_TOOLS, validateArguments } = require('./tools');
 const { LIMITS, RUN_DEADLINE_MS, MAX_STEP_RESOLVE_MS, MAX_RESOLVER_ATTEMPTS, MAX_INPLACE_CLICK_RETRIES } = require('./limits');
-const { classify, mayRetryInPlace } = require('./resolvers');
+const { classify, mayRetryInPlace, resolveBudget, resolverById, waitArgsFor } = require('./resolvers');
 
 const SCHEMA_VERSION = 1;
 const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -86,6 +86,10 @@ const RETRY_DELAYS_MS = [2000, 5000];
 const TIMEOUT_TOOLS = new Set(['browser_navigate', 'element_click', 'field_fill', 'select_option', 'wait_for_state']);
 /** Durations kept per step for learning how fast a site is (run history). */
 const HISTORY_RUNS = 20;
+/** Step-profile thresholds (0.6.0): learn after this many runs, promote a blocker seen this often, demote one never cleared. */
+const PROFILE_MIN_RUNS = 3;
+const PROFILE_PROMOTE_RATE = 0.6;
+const PROFILE_DEMOTE_MISSES = 3;
 
 /** Tools a workflow step may call: the ones that change or wait on the page. */
 const STEP_TOOLS = new Set([
@@ -291,7 +295,7 @@ function originOf(url) {
 }
 
 /** Fields a saved step may carry. `retry` is not allowed inside a cleanup step: no retries within retries. */
-const STEP_FIELDS = ['tool', 'args', 'expectChange', 'note', 'waitBeforeMs', 'retry', 'onFail'];
+const STEP_FIELDS = ['tool', 'args', 'expectChange', 'note', 'waitBeforeMs', 'retry', 'onFail', 'patience', 'maxWaitMs'];
 const CLEANUP_STEP_FIELDS = ['tool', 'args', 'expectChange', 'note'];
 
 /**
@@ -326,6 +330,19 @@ function canonicalStep(step, at, allowed = STEP_FIELDS) {
   const out = { tool: step.tool, args };
   if (step.expectChange === true) out.expectChange = true;
   if (typeof step.note === 'string' && step.note) out.note = step.note.slice(0, 200);
+  // How patient this step is with a blocker (0.6.0): a multiplier, never a hidden pause.
+  if (step.patience !== undefined) {
+    if (!['fast', 'normal', 'patient'].includes(step.patience)) {
+      throw new WorkflowError('INVALID_ARGUMENT', `${at}.patience must be "fast", "normal" or "patient".`);
+    }
+    out.patience = step.patience;
+  }
+  if (step.maxWaitMs !== undefined) {
+    if (!Number.isInteger(step.maxWaitMs) || step.maxWaitMs < 100 || step.maxWaitMs > MAX_STEP_TIMEOUT_MS) {
+      throw new WorkflowError('INVALID_ARGUMENT', `${at}.maxWaitMs must be an integer from 100 to ${MAX_STEP_TIMEOUT_MS}.`);
+    }
+    out.maxWaitMs = step.maxWaitMs;
+  }
   return out;
 }
 
@@ -598,7 +615,20 @@ async function run(wf, {
   let pendingRecovery = null;
   /** Steps a resolver cleared in place (0.6.0). */
   let resolvedInPlace = 0;
-  const base = { workflow: wf.name, version: wf.version, startAt, totalSteps: wf.steps.length, origins };
+  // What earlier runs learned about these steps: hints for the person, and a
+  // blocker frequent enough to wait for before acting (never a hidden change).
+  const hints = [];
+  if (history?.profile) {
+    for (let i = 0; i < wf.steps.length; i++) {
+      const learned = history.profile(i);
+      if (learned.promotedId) hints.push({ index: i, hint: `often blocked on ${learned.promotedId}; this run waits for it before acting` });
+      for (const id of learned.demoted) hints.push({ index: i, hint: `${id} never cleared in ${learned.blockers[id].seen} runs; skipped for this step` });
+    }
+  }
+  const base = {
+    workflow: wf.name, version: wf.version, startAt, totalSteps: wf.steps.length, origins,
+    ...(hints.length ? { hints } : {}),
+  };
 
   for (let i = startAt; i < wf.steps.length; i++) {
     if (signal?.aborted) return stopped('CANCELLED', `Cancelled before step ${i + 1}.`, i, null);
@@ -626,6 +656,21 @@ async function run(wf, {
     if (usualMs && TIMEOUT_TOOLS.has(step.tool)) {
       const learned = Math.min(LIMITS.MAX_WAIT_MS, Math.round(usualMs * 3));
       if (learned > (args.timeoutMs ?? 0) && learned > DEFAULT_STEP_TIMEOUT_MS) args.timeoutMs = learned;
+    }
+    const profile = history?.profile ? history.profile(i) : null;
+    // A blocker this step hit often in earlier runs is waited for before
+    // acting — the same condition, just earlier, so no failed attempt first.
+    if (profile?.promotedId && step.onFail !== 'skip') {
+      const preResolver = resolverById(profile.promotedId);
+      const preArgs = waitArgsFor(profile.promotedId, step);
+      const budget = preResolver
+        ? resolveBudget(preResolver, { learnedMs: profile.p95Ms, patience: step.patience, maxWaitMs: step.maxWaitMs })
+        : 0;
+      if (preArgs && budget >= 250 && activeMs() + budget < deadlineMs) {
+        onStep({ index: i, tool: step.tool, preWait: profile.promotedId });
+        const pre = await execute('wait_for_state', { ...preArgs, timeoutMs: budget }, { allowedOrigins: origins, signal, index: i });
+        personMs += Number(pre.evidence?.waitedForPersonMs) || 0;
+      }
     }
     onStep({ index: i, tool: step.tool, waitBeforeMs: waitBefore });
     const stepStarted = now();
@@ -657,6 +702,7 @@ async function run(wf, {
           learnedMs: usualMs,
           patience: step.patience,
           maxWaitMs: step.maxWaitMs,
+          demoted: profile?.demoted ?? [],
         });
         if (!hit || hit.then !== 'retry_step' || !mayRetryInPlace(hit, env, step)) break;
         if (hit.id === 'click_no_effect' && resolver.attempts >= MAX_INPLACE_CLICK_RETRIES) break;
@@ -708,6 +754,13 @@ async function run(wf, {
       pendingRecovery = null;
     }
     steps.push(record);
+    history?.recordProfile?.(i, {
+      settleMs: env.evidence?.waitedForSettleMs,
+      blocker: record.resolved?.by ?? record.blocker?.by ?? null,
+      cleared: Boolean(record.resolved),
+      resolved: Boolean(record.resolved),
+      ok: env.ok && !(step.expectChange && env.evidence?.noObservableChange),
+    });
     if (env.ok) {
       completed.add(i);
       if (env.evidence?.navigated || env.evidence?.domChanged) pageChanged.add(i);
@@ -1010,15 +1063,48 @@ function runHistory(wf) {
   return {
     /** The 95th-percentile duration of a step, once it has run at least three times. */
     typicalMs(index) {
-      const list = Array.isArray(data.steps[index]) ? data.steps[index].filter((n) => Number.isFinite(n)) : [];
-      if (list.length < 3) return null;
-      const sorted = [...list].sort((a, b) => a - b);
-      return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1)];
+      return p95(profileOf(data, index).ms);
     },
     record(index, ms) {
-      const list = Array.isArray(data.steps[index]) ? data.steps[index] : [];
-      list.push(Math.max(0, Math.round(ms)));
-      data.steps[index] = list.slice(-HISTORY_RUNS);
+      const profile = profileOf(data, index);
+      profile.ms.push(Math.max(0, Math.round(ms)));
+      writeProfile(data, index, profile);
+    },
+    /**
+     * What this step learned (0.6.0): a learned budget, a blocker frequent
+     * enough to wait for before acting, and blockers that never cleared. Ids,
+     * counts and milliseconds only.
+     */
+    profile(index) {
+      const profile = profileOf(data, index);
+      const runs = profile.ms.length;
+      const count = Math.min(10, runs);
+      const blockers = {};
+      let promotedId = null;
+      const demoted = [];
+      for (const [id, raw] of Object.entries(profile.blockers)) {
+        const seen = Number(raw?.seen) || 0;
+        const cleared = Number(raw?.cleared) || 0;
+        blockers[id] = { seen, cleared };
+        if (count >= PROFILE_MIN_RUNS && seen / count >= PROFILE_PROMOTE_RATE && cleared > 0 && !promotedId) promotedId = id;
+        if (seen >= PROFILE_DEMOTE_MISSES && cleared === 0) demoted.push(id);
+      }
+      return { runs, p95Ms: p95(profile.ms), settleP95Ms: p95(profile.settleMs), blockers, promotedId, demoted, outcomes: { ...profile.outcomes } };
+    },
+    /** One step's outcome. Milliseconds and ids; no targets, text or values. */
+    recordProfile(index, { settleMs, blocker, cleared, resolved, ok } = {}) {
+      const profile = profileOf(data, index);
+      if (Number.isFinite(settleMs) && settleMs >= 0) profile.settleMs.push(Math.round(settleMs));
+      if (blocker) {
+        const entry = profile.blockers[blocker] ?? { seen: 0, cleared: 0 };
+        entry.seen += 1;
+        if (cleared) entry.cleared += 1;
+        profile.blockers[blocker] = { seen: entry.seen, cleared: entry.cleared };
+      }
+      if (resolved) profile.outcomes.ok_after_resolve += 1;
+      else if (ok) profile.outcomes.ok += 1;
+      else profile.outcomes.failed += 1;
+      writeProfile(data, index, profile);
     },
     save() {
       try {
@@ -1026,6 +1112,34 @@ function runHistory(wf) {
       } catch { /* best effort: history only tunes timeouts */ }
     },
   };
+}
+
+/** A step's stored profile, upgrading the old array-only shape. */
+function profileOf(data, index) {
+  const raw = data.steps[index];
+  if (Array.isArray(raw)) return { ms: raw.filter(Number.isFinite), settleMs: [], blockers: {}, outcomes: { ok: 0, ok_after_resolve: 0, failed: 0 } };
+  if (!raw || typeof raw !== 'object') return { ms: [], settleMs: [], blockers: {}, outcomes: { ok: 0, ok_after_resolve: 0, failed: 0 } };
+  return {
+    ms: Array.isArray(raw.ms) ? raw.ms.filter(Number.isFinite) : [],
+    settleMs: Array.isArray(raw.settleMs) ? raw.settleMs.filter(Number.isFinite) : [],
+    blockers: raw.blockers && typeof raw.blockers === 'object' ? raw.blockers : {},
+    outcomes: { ok: 0, ok_after_resolve: 0, failed: 0, ...(raw.outcomes && typeof raw.outcomes === 'object' ? raw.outcomes : {}) },
+  };
+}
+
+function writeProfile(data, index, profile) {
+  data.steps[index] = {
+    ms: profile.ms.slice(-HISTORY_RUNS),
+    settleMs: profile.settleMs.slice(-HISTORY_RUNS),
+    blockers: profile.blockers,
+    outcomes: profile.outcomes,
+  };
+}
+
+function p95(list) {
+  if (list.length < 3) return null;
+  const sorted = [...list].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1)];
 }
 
 // ─── Recorder ────────────────────────────────────────────────────────────────
