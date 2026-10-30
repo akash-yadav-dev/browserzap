@@ -32,6 +32,8 @@ export interface Observation {
   /** ms since the latest of those changes. */
   changeQuietMs?: number | null;
   target?: Record<string, unknown>;
+  /** A modal dialog open right now, when asked for once after an action. */
+  modal?: { role: string; name: string | null } | null;
   expect?: {
     text?: boolean;
     target?: boolean;
@@ -78,6 +80,8 @@ export async function observeAfter(
   let lastChange = start;
   let last: Observation | null = null;
   let targetStateChanged = false;
+  let appeared: { role: string; name: string | null } | null = null;
+  let modalChecked = false;
   const acted = before.acted === true;
 
   // URL-only expectations need no page probe; the engine call does the rest.
@@ -85,7 +89,7 @@ export async function observeAfter(
   const outcome = await poll<boolean>({ budgetMs: timeoutMs, intervalMs: POLL_MS, maxIntervalMs: MAX_POLL_MS, signal: ctx.signal, sleepFirst: true }, async () => {
     let obs: Observation;
     try {
-      obs = await engine<Observation>(ctx.tabId, 'observe', { ref: before.ref, expect: probeExpect, since: before.mutations });
+      obs = await engine<Observation>(ctx.tabId, 'observe', { ref: before.ref, expect: probeExpect, since: before.mutations, modal: !modalChecked });
     } catch (err) {
       if (err instanceof Navigating) {
         navigated = true;
@@ -94,6 +98,10 @@ export async function observeAfter(
       throw err;
     }
     last = obs;
+    if (!modalChecked) {
+      modalChecked = true;
+      if (obs.modal) appeared = obs.modal;
+    }
     if (obs.docId !== before.docId) navigated = true;
     let changedNow = false;
     if (!navigated && obs.mutations !== mutations) {
@@ -132,6 +140,7 @@ export async function observeAfter(
     };
     if (verified !== undefined) out.expectationMet = verified;
     if (requestsStarted) out.requestsStarted = requestsStarted;
+    if (appeared) out.appeared = appeared;
     // A request that went out is reported separately: a replay's in-place click
     // rule needs "no effect AND no request started", while `expectChange` keeps
     // meaning "nothing visible changed".

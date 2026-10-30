@@ -224,6 +224,13 @@ The step record says `resolved: { by, attempt, waitedMs }` when a resolver clear
 when it was tried and the condition never came. The summary says "Resolved N step(s) in place", and the batch report
 counts `resolvedSteps`. Blocker ids and milliseconds only: no targets, no page text, no values.
 
+**Step expectations (free, 0.6.0).** The recorder saves what a step produced: a dialog that appeared
+(`expect.appears`), the request it started (`expect.request`: method plus a path fragment with id-looking segments
+replaced by `*`), and how long the page took to settle (`expect.settleMs`). On replay the step is done when that is
+there, not merely when the click landed; the check is a normal `wait_for_state`, bounded by the step's `maxWaitMs`
+(default 5 s). If it never comes the step fails `POSTCONDITION_NOT_MET` with `expectationMet: false` — and a click is
+never repeated for it. No values, query strings or page text are stored.
+
 ### 4.8 Optional steps (`onFail: "skip"`)
 
 A step that is there "if it shows up" — dismiss a cookie banner, close a tip, wait for a toast — can be marked
@@ -277,7 +284,8 @@ a moment (`BRIDGE_DISCONNECTED`), as for a timeout. A click or key press is not:
 ```
 
 A step record can also carry `retries`, `likelyCause` (why it was slow or failed, see TOOL_CONTRACT.md §4a),
-`resolved: { by, attempt, waitedMs }` (a resolver waited for the blocker in place, §4.7) or `blocker: { by, attempt }`
+`expectationMet` (a recorded expectation was checked: true, or false and the step failed), `resolved:
+{ by, attempt, waitedMs }` (a resolver waited for the blocker in place, §4.7) or `blocker: { by, attempt }`
 (it was tried and the condition never came), and `recovered: { from, attempt, cause }` (that result came from a
 step-group recovery, §4.7); the failed attempt it recovered from carries `recoveredBy: { from, attempt }`. A completed
 run whose steps were much slower than usual adds `slowSteps`; one that recovered adds

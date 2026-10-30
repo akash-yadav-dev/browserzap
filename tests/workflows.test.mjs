@@ -463,6 +463,88 @@ test('the step profile holds only numbers and blocker ids', () => {
   });
 });
 
+test('a step expectation is validated, stored, and written by the recorder without values', () => {
+  const wf = wfs.save({
+    name: 'expect-valid',
+    origins: [ORIGIN],
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/form.html` } },
+      {
+        tool: 'element_click',
+        args: { target: { name: 'Continue' } },
+        expect: { appears: { role: 'dialog', name: 'Select an account' }, request: { method: 'get', pathContains: '/api/orders' }, settleMs: 400 },
+      },
+    ],
+  }, { overwrite: true });
+  assert.deepEqual(wf.steps[1].expect, {
+    appears: { role: 'dialog', name: 'Select an account' },
+    request: { method: 'GET', pathContains: '/api/orders' },
+    settleMs: 400,
+  });
+  const bad = (expect, pattern) => assert.throws(
+    () => wfs.save({ name: 'bad-expect', origins: [ORIGIN], steps: [{ tool: 'element_click', args: { target: { name: 'x' } }, expect }] }),
+    pattern,
+  );
+  bad({}, /needs appears, request or settleMs/);
+  bad({ sneaky: 'x' }, /not a known expectation field/);
+  bad({ appears: { ref: 'e3' } }, /refs only live/);
+  bad({ request: { pathContains: '' } }, /pathContains/);
+  bad({ request: { method: 'GET' } }, /pathContains/);
+  bad({ settleMs: -1 }, /settleMs/);
+
+  const rec = new wfs.Recorder({ name: 'expect-rec' });
+  rec.observe('element_click', { target: { name: 'Open' } }, ok({
+    evidence: {
+      domChanged: true,
+      requestStarted: { method: 'GET', pathContains: '/api/orders/*' },
+      appeared: { role: 'dialog', name: 'Select an account' },
+      waitedForSettleMs: 420,
+    },
+  }));
+  assert.deepEqual(rec.definition().steps[0].expect, {
+    appears: { role: 'dialog', name: 'Select an account' },
+    request: { method: 'GET', pathContains: '/api/orders/*' },
+    settleMs: 420,
+  });
+});
+
+test('a step is done when what it produced is there; otherwise it fails without a second click', async () => {
+  const wf = wfs.save({
+    name: 'expect-run',
+    origins: [ORIGIN],
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/wait-kinds.html` } },
+      {
+        tool: 'element_click',
+        args: { target: { name: 'Load row' } },
+        expect: { request: { method: 'GET', pathContains: 'api-orders' } },
+      },
+    ],
+  }, { overwrite: true });
+
+  const met = scripted([
+    ok(),
+    ok({ evidence: { domChanged: true, risk: 'reversible' } }),
+    ok({ evidence: { elapsedMs: 40 } }), // the expectation wait
+  ]);
+  const good = await wfs.run(wf, { execute: met.execute });
+  assert.equal(good.ok, true, good.summary);
+  assert.equal(met.calls[2].tool, 'wait_for_state');
+  assert.deepEqual(met.calls[2].args.requestDone, { method: 'GET', pathContains: 'api-orders' });
+  assert.equal(good.evidence.steps[1].expectationMet, true);
+
+  const unmet = scripted([
+    ok(),
+    ok({ evidence: { domChanged: true, risk: 'reversible' } }),
+    fail('TIMEOUT', { evidence: { elapsedMs: 1000, notReady: 'the request has not started yet' } }),
+  ]);
+  const bad = await wfs.run(wf, { execute: unmet.execute });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.error.code, 'POSTCONDITION_NOT_MET');
+  assert.equal(unmet.calls.filter((c) => c.tool === 'element_click').length, 1, 'the click was not repeated');
+  assert.equal(bad.evidence.steps[1].expectationMet, false);
+});
+
 test('run history gives a slow step more room and flags a step that got much slower (AU-09)', async () => {
   const wf = wfs.save(form({ name: 'history-demo' }), { overwrite: true });
   const history = wfs.runHistory(wf);

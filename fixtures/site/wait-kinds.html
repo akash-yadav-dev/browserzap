@@ -42,7 +42,9 @@
 
   const state = document.getElementById('state');
 
+  window.__loads = 0;
   document.getElementById('load').addEventListener('click', async () => {
+    window.__loads += 1;
     state.textContent = 'loading';
     const response = await fetch('/__slow/900/api-orders.json');
     const body = await response.json();

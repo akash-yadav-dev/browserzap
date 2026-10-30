@@ -216,6 +216,21 @@ function describeWaitTarget(target: Target): string {
   return parts.join(' ') || 'the target';
 }
 
+/**
+ * A request path with id-looking segments replaced, so a recorded expectation
+ * can name the request without keeping a value (0.6.0 step expectations).
+ */
+function pathTemplate(url: string): string {
+  try {
+    const path = new URL(url).pathname;
+    return path.split('/').map((part) => (
+      /^\d+$/.test(part) || /^[0-9a-f]{8,}$/i.test(part) || /^[0-9a-f-]{20,}$/i.test(part) ? '*' : part
+    )).join('/').slice(0, 200);
+  } catch {
+    return '';
+  }
+}
+
 // ─── Actions ─────────────────────────────────────────────────────────────────
 
 
@@ -282,6 +297,7 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
 
   // Requests that go out are the page reacting: count them from before the click.
   const networkStarted = networkState(ctx.tabId).started;
+  const clickStartedAt = Date.now();
   const { via: clickVia } = await clickResolved(ctx, resolved, cursorLabel('click', resolved.name, resolved.sensitive));
 
   const evidence = await observeAfter(ctx, {
@@ -298,6 +314,12 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
   Object.assign(evidence, waitEvidence(waitedMs, busyMs, slowestSeen));
   evidence.risk = resolved.risk;
   evidence.clickVia = clickVia;
+  // What the click set off: a request the recorder can name (method + path only).
+  if (evidence.requestsStarted) {
+    const started = readNetwork(ctx.tabId, { sinceMs: clickStartedAt, limit: 1 }).requests[0];
+    const path = started ? pathTemplate(started.url) : '';
+    if (started && path) evidence.requestStarted = { method: started.method, pathContains: path };
+  }
   if (evidence.noObservableChange && clickVia === 'dom') {
     evidence.clickNote = 'The tab was in the background, so the click was dispatched inside the page. ' +
       'If this site ignores untrusted clicks, bring the tab to the front and retry.';

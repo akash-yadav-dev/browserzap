@@ -32,7 +32,7 @@ const path = require('path');
 const { configDir } = require('./secret');
 const { MCP_TOOLS, validateArguments } = require('./tools');
 const { LIMITS, RUN_DEADLINE_MS, MAX_STEP_RESOLVE_MS, MAX_RESOLVER_ATTEMPTS, MAX_INPLACE_CLICK_RETRIES } = require('./limits');
-const { classify, mayRetryInPlace, resolveBudget, resolverById, waitArgsFor } = require('./resolvers');
+const { classify, mayRetryInPlace, resolveBudget, resolverById, waitArgsFor, waitForRecordedExpectation } = require('./resolvers');
 
 const SCHEMA_VERSION = 1;
 const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -295,7 +295,7 @@ function originOf(url) {
 }
 
 /** Fields a saved step may carry. `retry` is not allowed inside a cleanup step: no retries within retries. */
-const STEP_FIELDS = ['tool', 'args', 'expectChange', 'note', 'waitBeforeMs', 'retry', 'onFail', 'patience', 'maxWaitMs'];
+const STEP_FIELDS = ['tool', 'args', 'expectChange', 'note', 'waitBeforeMs', 'retry', 'onFail', 'patience', 'maxWaitMs', 'expect'];
 const CLEANUP_STEP_FIELDS = ['tool', 'args', 'expectChange', 'note'];
 
 /**
@@ -343,6 +343,56 @@ function canonicalStep(step, at, allowed = STEP_FIELDS) {
     }
     out.maxWaitMs = step.maxWaitMs;
   }
+  if (step.expect !== undefined) out.expect = canonicalExpect(step.expect, `${at}.expect`);
+  return out;
+}
+
+/**
+ * What a step produced when it was recorded (0.6.0): a dialog that appeared, a
+ * request it started (method + path fragment, ids templated), and how long the
+ * page took to settle. Replay waits for this before calling the step done.
+ */
+function canonicalExpect(expect, at) {
+  if (!expect || typeof expect !== 'object' || Array.isArray(expect)) throw new WorkflowError('INVALID_ARGUMENT', `${at} must be an object.`);
+  const allowed = ['appears', 'request', 'settleMs'];
+  for (const key of Object.keys(expect)) {
+    if (!allowed.includes(key)) throw new WorkflowError('INVALID_ARGUMENT', `${at}.${key} is not a known expectation field.`);
+  }
+  const out = {};
+  if (expect.appears !== undefined) {
+    if (!expect.appears || typeof expect.appears !== 'object' || Array.isArray(expect.appears)) {
+      throw new WorkflowError('INVALID_ARGUMENT', `${at}.appears must be a target object.`);
+    }
+    if (hasRef({ target: expect.appears })) {
+      throw new WorkflowError('INVALID_ARGUMENT', `${at}.appears: refs only live as long as one page; use role + name, label or text.`);
+    }
+    out.appears = expect.appears;
+  }
+  if (expect.request !== undefined) {
+    const request = expect.request;
+    if (!request || typeof request !== 'object' || Array.isArray(request)) {
+      throw new WorkflowError('INVALID_ARGUMENT', `${at}.request must be an object.`);
+    }
+    const normalized = {};
+    if (request.method !== undefined) {
+      if (typeof request.method !== 'string' || !request.method || request.method.length > 16) {
+        throw new WorkflowError('INVALID_ARGUMENT', `${at}.request.method must be a short HTTP method.`);
+      }
+      normalized.method = request.method.toUpperCase();
+    }
+    if (typeof request.pathContains !== 'string' || !request.pathContains || request.pathContains.length > 200) {
+      throw new WorkflowError('INVALID_ARGUMENT', `${at}.request.pathContains must be a path fragment (1–200 characters).`);
+    }
+    normalized.pathContains = request.pathContains;
+    out.request = normalized;
+  }
+  if (expect.settleMs !== undefined) {
+    if (!Number.isInteger(expect.settleMs) || expect.settleMs < 0 || expect.settleMs > MAX_PACING_MS) {
+      throw new WorkflowError('INVALID_ARGUMENT', `${at}.settleMs must be an integer from 0 to ${MAX_PACING_MS}.`);
+    }
+    out.settleMs = expect.settleMs;
+  }
+  if (Object.keys(out).length === 0) throw new WorkflowError('INVALID_ARGUMENT', `${at} needs appears, request or settleMs.`);
   return out;
 }
 
@@ -692,6 +742,25 @@ async function run(wf, {
     // A step that failed, or a click that landed but changed nothing, asks the
     // registry what it is blocked on. The wait runs as a normal tool call, then
     // the SAME step is retried in place — never a group, never a blind repeat.
+    // A recorded expectation is checked first: the step is done when what it
+    // produced is there, not merely when the click landed.
+    if (env.ok && step.expect) {
+      const expected = waitForRecordedExpectation(step.expect);
+      if (expected) {
+        const budget = Math.min(step.maxWaitMs ?? LIMITS.DEFAULT_EXPECT_TIMEOUT_MS, LIMITS.MAX_WAIT_MS);
+        const met = await execute('wait_for_state', { ...expected, timeoutMs: budget }, { allowedOrigins: origins, signal, index: i });
+        personMs += Number(met.evidence?.waitedForPersonMs) || 0;
+        env = met.ok
+          ? { ...env, evidence: { ...env.evidence, expectationMet: true, ...(met.evidence?.elapsedMs ? { expectationWaitedMs: met.evidence.elapsedMs } : {}) } }
+          : {
+            ...env,
+            ok: false,
+            state: 'failed',
+            error: { code: 'POSTCONDITION_NOT_MET', message: `The step ran, but what it produced did not appear: ${met.summary}` },
+            evidence: { ...env.evidence, expectationMet: false, ...(met.evidence?.notReady ? { notReady: met.evidence.notReady } : {}) },
+          };
+      }
+    }
     const resolver = { by: null, attempts: 0, spentMs: 0 };
     if (step.onFail !== 'skip' && !unsafe.has(i)) {
       for (let attempt = 1; attempt <= MAX_RESOLVER_ATTEMPTS; attempt++) {
@@ -747,6 +816,7 @@ async function run(wf, {
       }
     }
     if (env.evidence?.likelyCause) record.likelyCause = env.evidence.likelyCause;
+    if (env.evidence?.expectationMet !== undefined) record.expectationMet = env.evidence.expectationMet;
     // The status only: the error page's own text is page content.
     if (env.evidence?.siteError?.status) record.siteErrorStatus = env.evidence.siteError.status;
     if (pendingRecovery && i === pendingRecovery.from) {
@@ -1271,6 +1341,24 @@ class Recorder {
         } catch { /* keep without */ }
       }
     }
+    // What this step produced, so replay waits for it before calling the step
+    // done (0.6.0): a dialog that appeared, the request it started (method +
+    // a path with ids templated), and how long the page took to settle. No
+    // values, no query strings, no page text.
+    const produced = {};
+    if (env.evidence?.appeared?.name) {
+      produced.appears = { role: env.evidence.appeared.role || 'dialog', name: env.evidence.appeared.name };
+    }
+    if (env.evidence?.requestStarted?.pathContains) {
+      produced.request = {
+        ...(env.evidence.requestStarted.method ? { method: env.evidence.requestStarted.method } : {}),
+        pathContains: env.evidence.requestStarted.pathContains,
+      };
+    }
+    if (Number.isFinite(env.evidence?.waitedForSettleMs) && env.evidence.waitedForSettleMs > 0) {
+      produced.settleMs = Math.round(env.evidence.waitedForSettleMs);
+    }
+    if (Object.keys(produced).length) step.expect = produced;
     this.steps.push(step);
   }
 

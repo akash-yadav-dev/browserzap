@@ -236,7 +236,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 });
 
 export interface ConsoleQuery { level?: 'all' | 'error' | 'warning'; contains?: string; limit?: number; clear?: boolean }
-export interface NetworkQuery { failedOnly?: boolean; types?: string[]; urlContains?: string; limit?: number; clear?: boolean }
+export interface NetworkQuery { failedOnly?: boolean; types?: string[]; urlContains?: string; sinceMs?: number; limit?: number; clear?: boolean }
 export function readConsole(tabId: number, q: ConsoleQuery = {}): { entries: ConsoleEntry[]; total: number; dropped: number } {
   const log = logFor(tabId);
   const needle = q.contains?.toLowerCase();
@@ -260,6 +260,7 @@ export function readNetwork(tabId: number, q: NetworkQuery = {}): { requests: Re
   const match = log.requests.filter((r) => (
     // A security suite's long-poll is not the page's own request (D-32).
     !isInjectedOrStreaming(r.url, r.type) &&
+    (!q.sinceMs || r.at >= q.sinceMs) &&
     (!q.failedOnly || Boolean(r.failed) || (r.status !== null && r.status >= 400)) &&
     (!types || types.has(r.type.toLowerCase())) &&
     (!needle || r.url.toLowerCase().includes(needle))

@@ -87,3 +87,35 @@ e2e('a click that started a request is never repeated, even though it showed not
   assert.equal(step.resolved, undefined, 'no in-place retry: the click already acted');
   assert.equal(await stack.pageEval('submit-once.html', `window.__posts`), 1, 'the page was clicked exactly once');
 });
+
+e2e('a recorded expectation is waited for: the step is done when its request has answered', async () => {
+  await save('resolver-expect', [
+    { tool: 'browser_navigate', args: { url: `${base}/wait-kinds.html` } },
+    {
+      tool: 'element_click',
+      args: { target: { name: 'Load row' } },
+      expect: { request: { method: 'GET', pathContains: 'api-orders' } },
+    },
+  ]);
+  const r = await call('workflow_run', { name: 'resolver-expect' });
+  assert.equal(r.ok, true, r.summary);
+  const step = r.evidence.steps.find((s) => s.index === 1);
+  assert.equal(step.expectationMet, true, JSON.stringify(step));
+  assert.match(await stack.pageEval('wait-kinds.html', `document.getElementById('state').textContent`), /^loaded /);
+});
+
+e2e('an expectation that never comes stops the run without clicking again', async () => {
+  await save('resolver-expect-miss', [
+    { tool: 'browser_navigate', args: { url: `${base}/wait-kinds.html` } },
+    {
+      tool: 'element_click',
+      args: { target: { name: 'Load row' } },
+      expect: { request: { method: 'GET', pathContains: 'never-happens' } },
+      maxWaitMs: 1200,
+    },
+  ]);
+  const r = await call('workflow_run', { name: 'resolver-expect-miss' });
+  assert.equal(r.ok, false, r.summary);
+  assert.equal(r.error.code, 'POSTCONDITION_NOT_MET');
+  assert.equal(await stack.pageEval('wait-kinds.html', `window.__loads`), 1, 'the click was not repeated');
+});

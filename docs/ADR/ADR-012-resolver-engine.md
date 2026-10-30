@@ -32,6 +32,10 @@ instead of retrying the one that was blocked.
    Blocker ids, counts and milliseconds only — no targets, page text, values, headers or bodies.
 6. **Live calls do not auto-recover in 0.6.0.** They keep reporting the blocker (`likelyCause`) and a `nextAction`.
    The same resolvers can run live once the hit and cleared rates are proven on replay (owner decision 2026-10-30).
+7. **Step expectations use the same waits.** The recorder stores `expect { appears, request, settleMs }` (method plus
+   a path with id-looking segments replaced by `*`; no values, query strings or page text). Replay checks it as an
+   ordinary `wait_for_state` before the step is done; unmet means `POSTCONDITION_NOT_MET` with `expectationMet: false`,
+   and a click is never repeated for it.
 
 ## Consequences
 

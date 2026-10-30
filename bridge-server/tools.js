@@ -442,6 +442,17 @@ const MCP_TOOLS = [
                 type: 'integer', minimum: 100, maximum: LIMITS.MAX_WAIT_MS,
                 description: `An explicit cap on one resolver wait for this step (100–${LIMITS.MAX_WAIT_MS}).`,
               },
+              expect: {
+                type: 'object',
+                additionalProperties: false,
+                minProperties: 1,
+                description: 'What this step produces. Replay waits for it before calling the step done; no values.',
+                properties: {
+                  appears: { ...TARGET, description: 'An element (usually a dialog) that appears after this step.' },
+                  request: REQUEST_PATTERN,
+                  settleMs: { type: 'integer', minimum: 0, maximum: LIMITS.MAX_STEP_PACING_MS },
+                },
+              },
               onFail: {
                 type: 'string',
                 enum: ['stop', 'skip'],
