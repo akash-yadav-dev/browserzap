@@ -1,5 +1,7 @@
 'use strict';
 
+const { LIMITS } = require('./limits');
+
 /**
  * Resolver engine — the registry (0.6.0, D-37).
  *
@@ -157,6 +159,20 @@ function waitForRecordedExpectation(expect) {
   return Object.keys(args).length > 0 ? args : null;
 }
 
+/**
+ * How long the recorded-expectation wait may look for its evidence: the
+ * person's `maxWaitMs` when set, otherwise the settle the recorder measured
+ * (the learned pace for that step), otherwise the default expectation timeout.
+ * It is the budget of a bounded poll that ends the moment the evidence is
+ * there — never a pause (A6-10). Clamped to the shared limits.
+ */
+function expectBudgetMs(expect, maxWaitMs = null) {
+  const asked = Number.isFinite(maxWaitMs) && maxWaitMs > 0 ? maxWaitMs : null;
+  const recorded = Number.isFinite(expect?.settleMs) && expect.settleMs > 0 ? expect.settleMs : null;
+  const ms = asked ?? recorded ?? LIMITS.DEFAULT_EXPECT_TIMEOUT_MS;
+  return Math.max(LIMITS.SETTLE_QUIET_MS, Math.min(ms, LIMITS.MAX_WAIT_MS));
+}
+
 /** The failure a classifier works from, normalised from either envelope shape. */
 function normalise(env) {
   return {
@@ -267,4 +283,5 @@ module.exports = {
   promotable,
   waitArgsFor,
   waitForRecordedExpectation,
+  expectBudgetMs,
 };
