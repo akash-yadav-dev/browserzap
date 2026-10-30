@@ -7,7 +7,8 @@ import type { Target } from '../types/engine';
 import { isOverlayNode } from './overlay';
 import { clean, clip, norm } from './dom';
 import { visibleOf } from './entries';
-import { match } from './match';
+import { match, openModal } from './match';
+import { accessibleName } from './names';
 import { state } from './state';
 import { controlState, isVisible } from './visibility';
 
@@ -128,6 +129,15 @@ export function observe(args: Record<string, unknown>) {
     const changes = changesSince(args.since);
     out.changes = changes.count;
     out.changeQuietMs = changes.quietMs;
+  }
+  // Asked while an action is observed, so the recorder can say what that action
+  // opened (a dialog) — until one is seen, because a dialog may appear only
+  // after the request the action started.
+  if (args.modal === true) {
+    const modal = openModal();
+    out.modal = modal
+      ? { role: modal.getAttribute('role') || 'dialog', name: clip(accessibleName(modal).name || '', 80) || null }
+      : null;
   }
   // One call, not two: postcondition checks used to cost an observe plus a
   // probe round-trip on every poll (the dominant cost of wait_for_state).

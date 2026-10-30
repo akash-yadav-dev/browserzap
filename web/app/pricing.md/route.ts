@@ -1,0 +1,58 @@
+import { availability, SITE } from '@/lib/site';
+
+export const dynamic = 'force-static';
+
+/** pricing.md — structured pricing for AI agents and comparison engines. */
+export function GET() {
+  const body = `# Pricing — ${SITE.name}
+
+Updated ${SITE.lastUpdated}. Currency: USD. ${SITE.name} is proprietary software; the core is free to use. ${availability}.
+
+## Free
+
+- Price: $0
+- Requirements: Windows 10/11, Google Chrome, ${SITE.node}
+- Includes:
+  - Every live browser tool for your agent (${SITE.tools} tools)
+  - Exact targeting and ambiguity refusal
+  - Approval before submits, sends, deletions and payments
+  - Password, card and one-time-code hand-off
+  - Stop and take-over
+  - Slow-site diagnosis and structured errors
+  - Comment mode, page console and network
+  - Several Chrome profiles
+  - Up to 10 saved workflows, replayed from the side panel, the agent or the terminal
+  - In-place waits and retries that understand the page (0.6)
+  - File upload with per-file approval; download awareness
+- Limits: no batch runs, no background runs, no saved run history or reports
+
+## Pro (planned, not on sale)
+
+- Price: monthly, yearly or lifetime. Prices are being set with the first users.
+- Includes:
+  - Workflows beyond the free limit
+  - Many rows in one run (bulk parameter sets), unattended
+  - Background runs with a one-line status and cancel
+  - Run history and local reports
+  - Re-run failed with resume at the failed step
+  - Workflow export and allowed/blocked sites (planned)
+- Excludes nothing that matters for safety: approvals, hand-off and Stop are never paid features.
+
+## Notes for agents
+
+- There is no per-seat pricing and no cloud browser. The software runs on the person's computer.
+- A licence is verified offline; BrowserZap does not call a licence server during a run.
+- The Chrome Web Store listing is in review; npm is the current install path.
+- Pricing and plans can change. The source of truth is ${SITE.url}/#pricing.
+
+## Links
+
+- [Home](${SITE.url}/)
+- [Getting started](${SITE.url}/docs)
+- [Workflows](${SITE.url}/docs/workflows)
+- [Comparisons](${SITE.url}/compare)
+`;
+  return new Response(body, {
+    headers: { 'Content-Type': 'text/markdown; charset=utf-8' },
+  });
+}

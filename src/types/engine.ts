@@ -46,11 +46,30 @@ export interface Target {
   within?: string;
 }
 
+/**
+ * A request to wait for, by method and a fragment of its path. Query strings are
+ * never matched or stored (they carry tokens and personal data).
+ */
+export interface RequestPattern {
+  /** HTTP method, e.g. GET. Any method when omitted. */
+  method?: string;
+  /** A fragment of the request's path, case-insensitive. */
+  pathContains: string;
+}
+
 export interface Expectation {
   urlContains?: string;
   text?: string;
   target?: Target;
   targetGone?: Target;
+  /** Wait until no tracked request is in flight and the page has been quiet for SETTLE_QUIET_MS. */
+  networkQuiet?: boolean;
+  /** Wait until a matching request answers 2xx/3xx; a 4xx/5xx stops the wait. */
+  requestDone?: RequestPattern;
+  /** Wait until no visible spinner, progress bar or "Loading…" indicator remains. */
+  indicatorGone?: boolean;
+  /** Wait until this target is visible, enabled, uncovered and stable, not merely present. */
+  actionable?: Target;
 }
 
 export interface Candidate {

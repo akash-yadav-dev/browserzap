@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Submit once</title>
+<style>body { font: 16px/1.5 system-ui, sans-serif; margin: 24px; }</style>
+</head>
+<body>
+<h1>Submit once</h1>
+<button id="refresh">Refresh rows</button>
+<p id="state">idle</p>
+<script>
+  // A reversible-looking click that does start a request. The page only shows
+  // the result after 2 s, so the click's own 1.5 s observation sees nothing —
+  // but a request went out, so the click must never be repeated.
+  window.__posts = 0;
+  document.getElementById('refresh').addEventListener('click', async () => {
+    window.__posts += 1;
+    try {
+      await fetch('/__slow/2000/index.html', { method: 'POST' });
+    } catch { /* the point is the request, not its answer */ }
+    document.getElementById('state').textContent = `posted ${window.__posts}`;
+  });
+</script>
+</body>
+</html>

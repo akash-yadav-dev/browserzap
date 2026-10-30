@@ -5,6 +5,10 @@
  * cause and a real screenshot; once the cause is fixed, "re-run failed"
  * completes it. Optional steps are skipped without failing the set.
  *
+ * A resume is only started on a page that was checked (A6-09): one case where
+ * the page moved and the set goes back to its navigation anchor, one where the
+ * workflow has no anchor and the set fails instead of clicking blind.
+ *
  *   npm run build && npm run test:e2e
  */
 
@@ -122,6 +126,74 @@ e2e('20 sets in the background with at most 3 agent calls; the missing row has i
   assert.equal(second.runState, 'completed', second.summary);
   assert.equal(second.result.completed, 1);
   assert.equal(await page('batch-accounts.html', `document.getElementById('selection-log').textContent`), 'Selected: AC-LATE');
+});
+
+e2e('the page moved before a re-run: the set goes back to its navigation anchor (A6-09)', async () => {
+  await call('browser_navigate', { url: `${base}/batch-accounts.html` });
+  await call('element_click', { target: { name: 'Forget AC-LATE' } });
+  const saved = await call('workflow_save', {
+    name: 'pick-account-anchor',
+    description: 'Pick an account, with a page load to go back to',
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${base}/batch-accounts.html` } },
+      { tool: 'field_fill', args: { target: { label: 'Search accounts' }, value: '{{account}}' } },
+      { tool: 'element_click', args: { target: { text: '{{account}}' }, timeoutMs: 800 } },
+    ],
+  });
+  assert.equal(saved.ok, true, saved.summary);
+
+  const start = await call('workflow_run', {
+    name: 'pick-account-anchor', paramSets: [{ account: 'AC-01' }, { account: 'AC-LATE' }], background: true,
+  });
+  await finished(start.runId);
+  const first = await call('workflow_status', { runId: start.runId });
+  assert.equal(first.result.completed, 1, JSON.stringify(first.result.attention));
+  assert.equal(first.result.attention[0].code, 'TARGET_NOT_FOUND');
+
+  // The page is not where the failed step expects it any more.
+  await call('browser_navigate', { url: `${base}/form.html` });
+  const again = await call('workflow_run', { name: 'pick-account-anchor', rerunFailed: start.runId });
+  assert.equal(again.ok, true, again.summary);
+  await finished(again.runId);
+  const second = await call('workflow_status', { runId: again.runId });
+  // Still the same failure — the probe did not pass and the set ran from the
+  // navigation anchor, so the row was really looked for on the right page.
+  assert.equal(second.result.attention[0].code, 'TARGET_NOT_FOUND', JSON.stringify(second.result.attention));
+  assert.equal(second.result.attention[0].step, 3);
+  assert.equal(await page('batch-accounts.html', 'location.pathname'), '/batch-accounts.html',
+    'the workflow navigated back, instead of clicking on the page that happened to be open');
+  assert.equal(await page('batch-accounts.html', `document.getElementById('selection-log').textContent`), 'Nothing selected');
+});
+
+e2e('no navigation anchor: a re-run on a page that moved fails without clicking anything (A6-09)', async () => {
+  await call('browser_navigate', { url: `${base}/batch-accounts.html` });
+  await call('element_click', { target: { name: 'Forget AC-LATE' } });
+  const saved = await call('workflow_save', {
+    name: 'click-no-anchor',
+    description: 'Pick an account on the page that is already open',
+    origins: [base],
+    steps: [
+      { tool: 'field_fill', args: { target: { label: 'Search accounts' }, value: '{{account}}' } },
+      { tool: 'element_click', args: { target: { text: '{{account}}' }, timeoutMs: 800 } },
+    ],
+  });
+  assert.equal(saved.ok, true, saved.summary);
+
+  const start = await call('workflow_run', { name: 'click-no-anchor', paramSets: [{ account: 'AC-LATE' }], background: true });
+  await finished(start.runId);
+  const first = await call('workflow_status', { runId: start.runId });
+  assert.equal(first.result.attention[0].code, 'TARGET_NOT_FOUND');
+
+  await call('browser_navigate', { url: `${base}/form.html` });
+  const again = await call('workflow_run', { name: 'click-no-anchor', rerunFailed: start.runId });
+  assert.equal(again.ok, true, again.summary);
+  await finished(again.runId);
+  const second = await call('workflow_status', { runId: again.runId });
+  assert.equal(second.result.completed, 0);
+  assert.equal(second.result.attention[0].code, 'RESUME_UNVERIFIED', JSON.stringify(second.result.attention));
+  // Nothing was clicked: the page is exactly where the re-run left it.
+  assert.equal(await page('form.html', 'location.pathname'), '/form.html');
+  assert.match(await page('form.html', `document.getElementById('form-status').textContent`), /^idle/);
 });
 
 e2e('while a background run drives the tab, an acting call is TAB_BUSY and cancel stops it at once', async () => {

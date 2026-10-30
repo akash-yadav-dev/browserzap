@@ -13,6 +13,8 @@
 'use strict';
 
 const crypto = require('crypto');
+const { LIMITS } = require('./limits');
+const { resolveParams, substitute } = require('./workflows');
 
 /** Finished runs kept for workflow_status and rerunFailed. */
 const MAX_KEPT = 10;
@@ -23,6 +25,85 @@ class RunError extends Error {
     this.code = code;
     this.nextAction = nextAction;
   }
+}
+
+/** Steps that only read the page: a resume may start at one without a probe. */
+const RESUME_WITHOUT_PROBE = new Set(['wait_for_state', 'page_inspect', 'screenshot_capture', 'page_console', 'page_network']);
+
+/** The nearest `browser_navigate` at or before `index`; -1 when there is none. */
+function navigationAnchor(wf, index) {
+  let found = -1;
+  for (let i = 0; i <= index && Array.isArray(wf?.steps) && i < wf.steps.length; i++) {
+    if (wf.steps[i].tool === 'browser_navigate') found = i;
+  }
+  return found;
+}
+
+/**
+ * Where a set that did not complete may resume (0.6.0). It stays at the failed
+ * step when the page has not navigated since the last verified step; otherwise
+ * it starts at the nearest navigation anchor at or before the failure. Never
+ * step 1 unless that is the anchor.
+ */
+function resumeAtFor(wf, run) {
+  if (!wf || !run || !Number.isInteger(run.stoppedAt)) return 0;
+  const checkpoint = Number.isInteger(run.checkpoint) ? run.checkpoint : -1;
+  const lastNavigation = navigationAnchor(wf, run.stoppedAt);
+  if (checkpoint >= 0 && checkpoint >= lastNavigation) return run.stoppedAt;
+  if (lastNavigation >= 0) return lastNavigation;
+  return 0;
+}
+
+/**
+ * A resume: where to start (`at`), the navigation anchor to fall back to when
+ * the page has moved (`anchor`, -1 when the workflow has none) and the failed
+ * step's own target (`target`), which is what a resume at that step must find
+ * actionable before it runs (A6-09). Values are not substituted here: the
+ * caller resolves them per parameter set.
+ */
+function resumePlan(wf, run) {
+  const at = resumeAtFor(wf, run);
+  const anchor = Number.isInteger(run?.stoppedAt) ? navigationAnchor(wf, run.stoppedAt) : -1;
+  const target = wf?.steps?.[at]?.args?.target;
+  return { at, anchor, target: at > 0 && target && typeof target === 'object' ? target : null };
+}
+
+/**
+ * Prove the page is still where a resume at the failed step expects it.
+ *
+ * A real `wait_for_state { actionable: <the step's target> }` through the
+ * normal tool path, bounded by LIMITS.RESUME_PROBE_MS (a poll that ends as
+ * soon as the target is ready, never a pause). When it does not hold, the set
+ * starts at its navigation anchor instead. With no anchor there is nothing
+ * safe to start from, so it throws RESUME_UNVERIFIED: a set is never resumed
+ * with a real click on a page nobody checked.
+ *
+ * Returns the step to start at.
+ */
+async function probeResume({ wf, plan, params = {}, execute, allowedOrigins = null, timeoutMs = LIMITS.RESUME_PROBE_MS }) {
+  const at = plan?.at ?? 0;
+  if (!(at > 0) || !execute) return at;
+  const tool = wf?.steps?.[at]?.tool;
+  let reason;
+  if (plan?.target) {
+    const target = substitute(plan.target, resolveParams(wf, params));
+    const env = await execute('wait_for_state', { actionable: target, timeoutMs }, { allowedOrigins, index: at });
+    if (env.ok) return at;
+    reason = env.error?.code ?? 'the probe did not hold';
+  } else if (tool === 'browser_navigate' || RESUME_WITHOUT_PROBE.has(tool)) {
+    return at;
+  } else {
+    // A key press with no target (Enter, say) acts on whatever has focus:
+    // there is nothing to probe, so it is never the first thing a resume does.
+    reason = 'the step has no target to check';
+  }
+  if (plan.anchor >= 0) return plan.anchor;
+  throw new RunError(
+    'RESUME_UNVERIFIED',
+    `The page is not where step ${at + 1} of "${wf.name}" expects it (${reason}), ` +
+    'and the workflow has no earlier page load to go back to, so nothing was run.',
+    'Open the page the workflow starts on, or save it with a browser_navigate first, then run it from the start.',
+  );
 }
 
 /**
@@ -43,7 +124,7 @@ function createRunRegistry({ execute, onFinish = () => {}, now = Date.now }) {
    * Start a batch. `paramSets` and `labels` are kept in memory only.
    * Throws RunError(TAB_BUSY) while another run is going.
    */
-  function start({ wf, paramSets, labels = [], onError = 'continue' }) {
+  function start({ wf, paramSets, labels = [], onError = 'continue', resume = [] }) {
     const running = active();
     if (running) {
       throw new RunError('TAB_BUSY', `"${running.workflow}" is still running in the background (${running.runId}).`,
@@ -57,6 +138,7 @@ function createRunRegistry({ execute, onFinish = () => {}, now = Date.now }) {
       total: paramSets.length,
       paramSets,
       labels,
+      resume,
       wf,
       onError,
       state: 'running',
@@ -130,15 +212,19 @@ function createRunRegistry({ execute, onFinish = () => {}, now = Date.now }) {
       throw new RunError('TAB_BUSY', `"${job.workflow}" (${runId}) is still running.`, 'Wait for it to finish, or cancel it.');
     }
     const runs = job.result?.evidence?.runs ?? [];
-    const finished = new Map(runs.map((r) => [r.index, r.ok]));
+    const finished = new Map(runs.map((r) => [r.index, r]));
     const indexes = [];
-    for (let i = 0; i < job.total; i++) if (finished.get(i) !== true) indexes.push(i);
+    for (let i = 0; i < job.total; i++) if (finished.get(i)?.ok !== true) indexes.push(i);
     return {
       job,
       indexes,
       paramSets: indexes.map((i) => job.paramSets[i]),
       // A set keeps its name from the first run ("#3" stays "#3").
       labels: indexes.map((i) => job.labels[i] ?? `#${i + 1}`),
+      // Where each set may resume (0.6.0): the failed step, or the nearest
+      // navigation anchor when the page has moved since the last verified step.
+      // A resume at the failed step is probed first (probeResume, A6-09).
+      resume: indexes.map((i) => resumePlan(job.wf, finished.get(i))),
     };
   }
 
@@ -194,6 +280,7 @@ function compactBatch(result) {
     needAttention: ev.needAttention ?? attention.length,
     notRun: ev.notRun ?? 0,
     skippedSteps: (ev.runs ?? []).reduce((n, r) => n + (r.skipped?.length ?? 0), 0),
+    resolvedSteps: (ev.runs ?? []).reduce((n, r) => n + (r.resolvedSteps ?? 0), 0),
     recovered: (ev.runs ?? []).filter((r) => r.recoveries?.length).length,
     elapsedMs: ev.elapsedMs ?? null,
     report: ev.report ?? null,
@@ -201,4 +288,4 @@ function compactBatch(result) {
   };
 }
 
-module.exports = { createRunRegistry, compactBatch, RunError };
+module.exports = { createRunRegistry, compactBatch, resumeAtFor, resumePlan, navigationAnchor, probeResume, RunError };

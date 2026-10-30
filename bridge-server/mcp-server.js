@@ -41,7 +41,7 @@ const workflows = require('./workflows');
 const screenshots = require('./screenshots');
 const feedback = require('./feedback');
 const downloads = require('./downloads');
-const { createRunRegistry, compactBatch, RunError } = require('./background-runs');
+const { createRunRegistry, compactBatch, probeResume, RunError } = require('./background-runs');
 
 const { WorkflowError, Recorder } = workflows;
 
@@ -929,7 +929,7 @@ async function runTool(requestId, traceId, args, progress) {
  * redaction as screenshot_capture).
  */
 async function runBatchOrOnce({
-  wf, params, paramSets, labels, onError, startAt = 0, approvalId, signal,
+  wf, params, paramSets, labels, onError, startAt = 0, approvalId, signal, resume = [],
   onCall = () => {}, onStep = () => {}, onSet = () => {}, onSetDone = () => {},
 }) {
   const execute = async (tool, stepArgs, { allowedOrigins }) => {
@@ -946,14 +946,14 @@ async function runBatchOrOnce({
     const { env } = await executeTool('screenshot_capture', {}, { allowedOrigins: ALLOWED_ORIGINS });
     return env.ok ? env.screenshotPath ?? null : null;
   };
-  const runOnce = async (setParams, first) => {
+  const runOnce = async (setParams, first, setStartAt = 0) => {
     const startedAt = new Date().toISOString();
     const history = workflows.runHistory(wf);
     const result = await workflows.run(wf, {
       history,
       onStep,
       params: setParams,
-      startAt: first ? startAt : 0,
+      startAt: setStartAt || (first ? startAt : 0),
       approvalId: first ? approvalId : undefined,
       execute,
       capture,
@@ -964,7 +964,7 @@ async function runBatchOrOnce({
     service.recordRun({ wf, result, params: setParams, startedAt });
     return result;
   };
-  if (paramSets === undefined) return runOnce(params, true);
+  if (paramSets === undefined) return runOnce(params, true, startAt);
   let first = true;
   return pro.runBulk({
     wf,
@@ -972,9 +972,22 @@ async function runBatchOrOnce({
     labels,
     onError,
     signal,
+    resume,
+    // A resume at the failed step is probed first, as a real wait_for_state
+    // through executeTool; the page has moved, so the set starts at the
+    // navigation anchor instead (A6-09). With no anchor it fails without acting.
+    resumeStart: ({ plan, params: setParams }) => probeResume({
+      wf, plan, params: setParams, execute, allowedOrigins: ALLOWED_ORIGINS,
+    }),
     onSet,
     onSetDone,
-    runOnce: (setParams) => { const r = runOnce(setParams, first); first = false; return r; },
+    // A re-run of the sets that failed resumes at the step that failed where
+    // the page allows it (0.6.0), instead of starting every set at step 1.
+    runOnce: (setParams, setStartAt) => {
+      const r = runOnce(setParams, first, setStartAt ?? 0);
+      first = false;
+      return r;
+    },
   });
 }
 
@@ -985,6 +998,7 @@ const backgroundRuns = createRunRegistry({
     paramSets: job.paramSets,
     labels: job.labels,
     onError: job.onError,
+    resume: job.resume,
     signal: job.controller.signal,
     onCall: (c) => { job.call = c; },
     onStep: ({ index }) => backgroundRuns.progress(job, { stepIndex: index }),
@@ -1040,14 +1054,16 @@ function statusOfRuns(traceId, args) {
 }
 
 function rerunFailedTool(traceId, args) {
-  const { job: previous, paramSets, labels } = backgroundRuns.failedSets(args.rerunFailed);
+  const { job: previous, paramSets, labels, resume } = backgroundRuns.failedSets(args.rerunFailed);
   if (previous.workflow !== args.name) {
     return errorEnvelope(traceId, 'INVALID_ARGUMENT', `${previous.runId} ran "${previous.workflow}", not "${args.name}".`);
   }
   if (paramSets.length === 0) return okEnvelope(traceId, `Every set of ${previous.runId} completed; nothing to run again.`);
-  const job = backgroundRuns.start({ wf: workflows.load(previous.workflow), paramSets, labels, onError: 'continue' });
+  const job = backgroundRuns.start({ wf: workflows.load(previous.workflow), paramSets, labels, onError: 'continue', resume });
+  const resumed = resume.filter((plan) => plan?.at > 0).length;
   return okEnvelope(traceId,
-    `Running the ${paramSets.length} set(s) of ${previous.runId} that did not complete, from the start, in the background (${job.runId}).`,
+    `Running the ${paramSets.length} set(s) of ${previous.runId} that did not complete` +
+    `${resumed ? `, ${resumed} from the step that failed` : ''}, in the background (${job.runId}).`,
     { runId: job.runId }, { paramSets: paramSets.length, rerunOf: previous.runId });
 }
 

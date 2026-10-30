@@ -1,8 +1,9 @@
 import type { Metadata } from 'next';
 import { DocsPage } from '@/components/docs-nav';
+import { SITE } from '@/lib/site';
 
 export const metadata: Metadata = {
-  title: { absolute: 'Getting started: connect your AI agent to Chrome — BrowserZap docs' },
+  title: { absolute: 'Getting started: connect your AI agent to Chrome — BrowserZap' },
   description:
     'Install BrowserZap from npm, run one setup command, load the extension and give Claude Code, Codex or Cursor your own Chrome. About five minutes on Windows.',
   alternates: { canonical: 'https://browserzap.com/docs' },
@@ -11,7 +12,7 @@ export const metadata: Metadata = {
 export default function GettingStarted() {
   return (
     <DocsPage current="/docs">
-      <p className="eyebrow">Docs · version 0.5.5</p>
+      <p className="eyebrow">Docs · version {SITE.version}</p>
       <h1>Getting started</h1>
       <p className="text-muted">
         About five minutes. BrowserZap lets the AI agent on your computer (Claude Code, the Codex CLI,

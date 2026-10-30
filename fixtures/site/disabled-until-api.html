@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Disabled until API</title>
+<style>body { font: 16px/1.5 system-ui, sans-serif; margin: 24px; }</style>
+</head>
+<body>
+<h1>Disabled until API</h1>
+<button id="continue" disabled>Continue</button>
+<p id="state">idle</p>
+<script>
+  // The button stays disabled until a slow API answers, longer than the
+  // automatic settle waits (5 s): the first click attempt must give up, wait
+  // for the button to become usable, and try the same click again.
+  document.getElementById('continue').addEventListener('click', () => {
+    document.getElementById('state').textContent = 'continued';
+  });
+  fetch('/__slow/6000/index.html')
+    .then(() => { document.getElementById('continue').disabled = false; })
+    .catch(() => { document.getElementById('continue').disabled = false; });
+</script>
+</body>
+</html>

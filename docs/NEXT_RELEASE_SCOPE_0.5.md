@@ -1,7 +1,8 @@
 # Next release (0.5.0) — scope
 
 **Released 2026-10-29 as 0.5.0 with §1 (D-35) and §2 (D-36, D-38).** §3 (D-37, the resolver engine) and rows 3–6 of
-§4 were not built in time and move to **0.6.0**; the design below stands.
+§4 were not built in time and move to **0.6.0**; the design below stands. §3 is carried forward, with the 2026-10-30
+decisions, in [NEXT_RELEASE_SCOPE_0.6.md](NEXT_RELEASE_SCOPE_0.6.md).
 
 **Written:** 2026-10-28, while the 0.4.0 release checks run. **Refined** the same day after owner review: tab reuse
 no longer depends on whether the person interacted with the tab (the group is the contract), and the waiting engine

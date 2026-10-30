@@ -4,7 +4,7 @@ import { DocsPage, NextReleaseNote } from '@/components/docs-nav';
 export const metadata: Metadata = {
   title: 'Comment mode',
   description:
-    'Point at elements on any page, write what should change, and send every note to your coding agent at once — with the component, source file and a screenshot of each element. Nothing to install in your app.',
+    'Point at elements on any page, write what should change, and send every note to your coding agent with the component, source file and a screenshot.',
   alternates: { canonical: 'https://browserzap.com/docs/comment-mode' },
 };
 

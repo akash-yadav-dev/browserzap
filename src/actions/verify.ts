@@ -6,6 +6,7 @@ import type { Candidate, Expectation } from '../types/engine';
 import type { ActionContext } from './context';
 import { Navigating, engine } from './engine-client';
 import { MAX_POLL_MS, POLL_MS, poll } from './polling';
+import { networkState } from './network';
 
 export interface Before {
   docId: string;
@@ -15,6 +16,8 @@ export interface Before {
   state?: Record<string, unknown>;
   /** The action itself is known to have had an effect the DOM does not show (focus moved, page scrolled). */
   acted?: boolean;
+  /** Tracked requests started when the action began, to tell "nothing happened" from "a request went out". */
+  networkStarted?: number;
 }
 
 export interface Observation {
@@ -29,6 +32,8 @@ export interface Observation {
   /** ms since the latest of those changes. */
   changeQuietMs?: number | null;
   target?: Record<string, unknown>;
+  /** A modal dialog open right now, when asked for once after an action. */
+  modal?: { role: string; name: string | null } | null;
   expect?: {
     text?: boolean;
     target?: boolean;
@@ -75,6 +80,7 @@ export async function observeAfter(
   let lastChange = start;
   let last: Observation | null = null;
   let targetStateChanged = false;
+  let appeared: { role: string; name: string | null } | null = null;
   const acted = before.acted === true;
 
   // URL-only expectations need no page probe; the engine call does the rest.
@@ -82,7 +88,7 @@ export async function observeAfter(
   const outcome = await poll<boolean>({ budgetMs: timeoutMs, intervalMs: POLL_MS, maxIntervalMs: MAX_POLL_MS, signal: ctx.signal, sleepFirst: true }, async () => {
     let obs: Observation;
     try {
-      obs = await engine<Observation>(ctx.tabId, 'observe', { ref: before.ref, expect: probeExpect, since: before.mutations });
+      obs = await engine<Observation>(ctx.tabId, 'observe', { ref: before.ref, expect: probeExpect, since: before.mutations, modal: appeared === null });
     } catch (err) {
       if (err instanceof Navigating) {
         navigated = true;
@@ -91,6 +97,9 @@ export async function observeAfter(
       throw err;
     }
     last = obs;
+    // A dialog often opens only after the request the action started, so keep
+    // looking until one shows up (the `modal` probe costs one query while none has).
+    if (!appeared && obs.modal) appeared = obs.modal;
     if (obs.docId !== before.docId) navigated = true;
     let changedNow = false;
     if (!navigated && obs.mutations !== mutations) {
@@ -117,6 +126,9 @@ export async function observeAfter(
 
   function evidence(verified: boolean | undefined): Record<string, unknown> {
     const url = (last as Observation | null)?.url ?? before.url;
+    const requestsStarted = before.networkStarted === undefined
+      ? 0
+      : Math.max(0, networkState(ctx.tabId).started - before.networkStarted);
     const out: Record<string, unknown> = {
       navigated,
       urlChanged: url !== before.url,
@@ -125,7 +137,14 @@ export async function observeAfter(
       elapsedMs: Date.now() - start,
     };
     if (verified !== undefined) out.expectationMet = verified;
-    if (!navigated && !domChanged && !targetStateChanged && !acted && url === before.url) out.noObservableChange = true;
+    if (requestsStarted) out.requestsStarted = requestsStarted;
+    if (appeared) out.appeared = appeared;
+    // A request that went out is reported separately: a replay's in-place click
+    // rule needs "no effect AND no request started", while `expectChange` keeps
+    // meaning "nothing visible changed".
+    if (!navigated && !domChanged && !targetStateChanged && !acted && url === before.url) {
+      out.noObservableChange = true;
+    }
     return out;
   }
 }

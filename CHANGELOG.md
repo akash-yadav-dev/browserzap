@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.6.0 (2026-10-30)
+
+A replay now waits for what the step is actually blocked on, and retries that step instead of going back.
+
+- **The resolver engine.** When a step fails, or a click lands but changes nothing, BrowserZap works out what it is
+  waiting for — a slow request, a spinner, a target that is not usable yet, a target that has not appeared — waits for
+  exactly that, then retries the **same step**. Up to twice per step and 45 seconds of waiting, inside the run's own
+  limit. A failed step is never replayed from step 1 unless that is where it failed.
+- **Clicks are still never repeated blindly.** A consequential click (submit, pay, delete, or one that needed your
+  approval) is never retried. A click is retried only when it provably did not happen, or when it was reversible,
+  changed nothing at all **and started no request**. A click that started a request is never clicked again.
+- **New wait conditions:** an element is usable (visible, enabled, uncovered and not moving), a spinner or "Loading…"
+  is gone, the page's network is quiet, or a specific request has answered. A 4xx/5xx answers at once instead of
+  waiting. A dashboard that refreshes itself every few seconds no longer looks busy forever, and analytics traffic is
+  ignored.
+- **Learns each step.** After three runs a step's wait budget comes from what it usually needs; a blocker it hit in
+  at least 60 % of its **last 10 runs** is waited for *before* acting, and one that stops happening stops being waited
+  for, so a site that was fixed is not slowed down; a wait that never helps is skipped there. You can override with
+  `patience` (`fast`/`normal`/`patient`) or `maxWaitMs` on a step. The saved workflow is never changed automatically;
+  hints appear in the run result.
+- **Remembers what a step produced.** The recorder saves the dialog that appeared, the request the step started
+  (method plus a path with ids replaced by `*`) and how long the page took to settle. On replay a step is done when
+  that is there, waiting at most the settle the recording measured (or your `maxWaitMs`) — a bounded check that ends
+  as soon as the evidence appears, never a pause. Never a value, a query string or page text.
+- **Re-run failed resumes at the step that failed** when the page has not moved since the last verified step;
+  otherwise at the nearest earlier page load. It first checks, with a short bounded wait, that the failed step's
+  target is really on the page now — a page that moved goes back to the page load, and a workflow with no page load
+  of its own fails that set with `RESUME_UNVERIFIED` rather than acting on a page nobody checked. The batch summary
+  says how many sets resumed.
+- No new tools and no new permission: still 34 tools, and the bridge stays loopback-only and authenticated.
+
 ## 0.5.5 (2026-10-30)
 
 Comment mode, debugging tools, files, Edge and WSL, a much better doctor, and the Chrome Web Store build. Known items to review are listed in docs/REVIEW_LATER.md (upload approval visibility, a file the person picks themselves, a download re-test, wider Comment screenshots, a calmer side panel).

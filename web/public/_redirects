@@ -1,5 +1,13 @@
 # Old or alternative paths → canonical pages (Cloudflare Pages).
-/index.html      /           301
-/getting-started /docs       301
-/privacy-policy  /privacy    301
-/pricing         /#early-access 302
+/index.html             /                             301
+/getting-started        /docs                         301
+/privacy-policy         /privacy                      301
+/pricing                /#pricing                     301
+/vs                     /compare                      301
+/alternatives           /compare                      301
+/comparison             /compare                      301
+/compare/playwright-mcp /vs/playwright-mcp            301
+/compare/chrome-devtools-mcp /vs/chrome-devtools-mcp  301
+/compare/browser-mcp    /vs/browser-mcp               301
+/compare/browser-use    /vs/browser-use               301
+/compare/puppeteer-mcp  /vs/puppeteer-mcp             301

@@ -75,6 +75,8 @@ function describe(env) {
       `${f?.likelyCause ? `, ${f.likelyCause}` : ''}${f?.screenshot ? `\n    screenshot: ${f.screenshot}` : ''}`);
   }
   if (env.evidence?.report) lines.push(`Report: ${env.evidence.report} (browserzap --runs)`);
+  const resolved = runs.reduce((n, r) => n + (r.resolvedSteps ?? 0), 0);
+  if (resolved) lines.push(`  ${resolved} step(s) resolved in place (a wait, then the same step again).`);
   if (!runs.length && !env.ok && env.nextAction) lines.push(env.nextAction);
   return lines.join('\n');
 }

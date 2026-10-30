@@ -40,6 +40,60 @@ export const STREAMING_PATH_TOKENS: readonly string[] = ['longpoll', 'longpoolin
 /** Resource types that are streams rather than work (CDP spells them EventSource and WebSocket). */
 const STREAMING_TYPES = new Set(['eventsource', 'websocket']);
 
+/**
+ * Hosts that are not the page's work and never explain a slow page: analytics
+ * and telemetry beacons. They are kept in `page_network` for debugging, but they
+ * never count as "the page is still busy" — a dashboard that reports every few
+ * seconds would otherwise never look quiet.
+ */
+export const TELEMETRY_HOSTS: readonly string[] = [
+  'google-analytics.com',
+  'analytics.google.com',
+  'googletagmanager.com',
+  'doubleclick.net',
+  'segment.io',
+  'segment.com',
+  'mixpanel.com',
+  'amplitude.com',
+  'hotjar.com',
+  'fullstory.com',
+  'posthog.com',
+  'sentry.io',
+  'bat.bing.com',
+  'connect.facebook.net',
+];
+
+export function isTelemetry(rawUrl: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  const host = url.hostname.toLowerCase();
+  return TELEMETRY_HOSTS.some((known) => host === known || host.endsWith(`.${known}`));
+}
+
+/**
+ * Does a request path match a recorded fragment? Case-insensitive, and a `*` in
+ * the fragment stands for any characters: the recorder replaces id-looking path
+ * segments with `*` (`/api/orders/10172` → `/api/orders/*`), so replay can name
+ * the request without keeping its id (0.6.0 step expectations).
+ */
+export function requestPathMatches(path: string, pattern: string): boolean {
+  const hay = path.toLowerCase();
+  const needle = pattern.toLowerCase();
+  if (!needle.includes('*')) return hay.includes(needle);
+  let at = 0;
+  for (const part of needle.split('*')) {
+    if (!part) continue;
+    const found = hay.indexOf(part, at);
+    if (found < 0) return false;
+    at = found + part.length;
+  }
+  return true;
+}
+
 export function isInjectedOrStreaming(rawUrl: string, type: string): boolean {
   if (STREAMING_TYPES.has(type.toLowerCase())) return true;
   let url: URL;

@@ -1,4 +1,6 @@
 import type { Metadata } from 'next';
+import { JsonLd } from '@/components/json-ld';
+import { articleSchema, breadcrumbSchema } from '@/lib/schema';
 
 export const metadata: Metadata = {
   title: {
@@ -12,6 +14,16 @@ export const metadata: Metadata = {
 export default function BenchmarksPage() {
   return (
     <main id="main" className="wrap py-16 sm:py-20">
+      <JsonLd
+        data={[
+          breadcrumbSchema([{ name: 'Home', path: '/' }, { name: 'Benchmarks', path: '/benchmarks' }]),
+          articleSchema({
+            headline: 'BrowserZap look-alike targeting benchmarks',
+            description: 'Look-alike targeting compared with Playwright MCP and Chrome DevTools MCP, with method and limits.',
+            path: '/benchmarks',
+          }),
+        ]}
+      />
       <article className="prose-doc max-w-3xl">
         <h1>Benchmarks</h1>
         <p className="text-muted">One test, published with its limits. Run 22 October 2026.</p>
