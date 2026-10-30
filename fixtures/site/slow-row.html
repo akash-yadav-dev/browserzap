@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Slow row</title>
+<style>body { font: 16px/1.5 system-ui, sans-serif; margin: 24px; } td { padding: 4px 12px; }</style>
+</head>
+<body>
+<h1>Slow row</h1>
+<table id="rows"><tbody><tr><td>loading…</td></tr></tbody></table>
+<p id="state">loading</p>
+<script>
+  // The table shell is there at once; the row arrives with its data, longer than
+  // the settle waits (5 s). A click on the row has to wait for the row itself,
+  // not for "a table" — and the page is provably busy while it does.
+  fetch('/__slow/7000/api-orders.json')
+    .then((response) => response.json())
+    .then((body) => {
+      const tbody = document.querySelector('#rows tbody');
+      tbody.textContent = '';
+      for (const order of body.orders) {
+        const row = document.createElement('tr');
+        const cell = document.createElement('td');
+        cell.textContent = `Order ${order.id}`;
+        row.appendChild(cell);
+        row.addEventListener('click', () => {
+          document.getElementById('state').textContent = `picked ${order.id}`;
+        });
+        tbody.appendChild(row);
+      }
+      document.getElementById('state').textContent = 'ready';
+    });
+</script>
+</body>
+</html>
