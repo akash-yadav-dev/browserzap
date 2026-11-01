@@ -27,7 +27,10 @@ const MAX_ATTACHMENTS = 3;
 const MAX_ATTACHMENT_CHARS = 4 * 1024 * 1024;
 /** The bridge accepts frames up to 8 MB; stay well under it. */
 const MAX_BATCH_CHARS = 7 * 1024 * 1024;
-const SHOT_PADDING = 16;
+// Give each element screenshot enough surrounding layout to explain spacing,
+// alignment and nearby colour. The crop remains bounded by the viewport and
+// SHOT_MAX_SIDE, so large elements stay compact.
+const SHOT_PADDING = 96;
 const SHOT_MAX_SIDE = 1400;
 
 interface Deps {

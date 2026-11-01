@@ -49,6 +49,11 @@ const bg = (type, data = {}) => stack.panelEval(`chrome.runtime.sendMessage(${JS
 const page = (expression) => stack.pageEval('comment.html', expression);
 const comments = async () => (await bg('get_state')).comments;
 
+function pngSize(dataUrl) {
+  const png = Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64');
+  return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
+}
+
 async function call(name, args = {}) {
   const response = await mcp.request('tools/call', { name, arguments: args });
   return { envelope: JSON.parse(response.result.content.at(-1).text), content: response.result.content };
@@ -101,6 +106,8 @@ e2e('Comment mode: real clicks pick elements, the page never gets them, and the 
   assert.equal(buy.info.role, 'button');
   assert.equal(buy.info.name, 'Buy now');
   assert.deepEqual(buy.info.target, { role: 'button', name: 'Buy now' });
+  const context = pngSize(buy.screenshot);
+  assert.ok(context.width >= 200 && context.height >= 200, `small targets include surrounding page context (${context.width}x${context.height})`);
   assert.equal(await page(`document.getElementById('log').textContent`), 'no clicks', 'Comment mode kept the click from the page');
 
   // A password field: labelled, marked sensitive, never its value.

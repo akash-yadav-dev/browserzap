@@ -30,7 +30,7 @@ check. The release lock of 2026-10-29 is lifted; the next release is 0.6.0 (reso
 | 0.6.0 resolver engine (D-37) | **Implemented** (2026-10-30) — six branches, 302 unit / 143 E2E cases plus the headed demo; audited the same day (docs/AUDIT_0.6.0.md), and the owner's decisions on the four open findings were implemented (`2c0d3cd`, `f01febc`); awaiting the owner's real-Chrome pass before a tag. docs/NEXT_RELEASE_SCOPE_0.6.md |
 | 0.6.1, 0.7.0, 0.8.0 | Not started |
 
-**Parked for review (2026-10-29):** upload approval visibility and a file the person picks themselves (K-1, K-2), a download re-test (K-3), wider Comment screenshots (K-5) and a cleaner, less dense side panel (K-6) — docs/STATUS.md §2b. Comment mode passed in the owner's Chrome (K-4).
+**Parked for review (2026-10-29):** a download re-test (K-3) — docs/STATUS.md §2b. Upload approval visibility (K-1) was fixed in 0.6.1; detecting an existing file selection (K-2) is addressed on `fix/manual-upload-selection`; wider Comment screenshots (K-5) are addressed on `fix/comment-screenshot-context`; the side-panel density finding (K-6) is addressed on `feature/sidepanel-focus`. Comment mode passed in the owner's Chrome (K-4).
 
 ## Status of things already promised
 
