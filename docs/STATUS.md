@@ -1,6 +1,6 @@
 # BrowserZap — status
 
-**Living document.** Last updated **2026-10-30** · version **0.6.1** (released on npm 2026-10-30, tag `v0.6.1`; 0.6.0 released the same day, tag `v0.6.0`) · protocol 4. Update this file whenever a phase,
+**Living document.** Last updated **2026-11-01** · version **0.6.1** (released on npm 2026-10-30, tag `v0.6.1`; 0.6.0 released the same day, tag `v0.6.0`) · protocol 4. Update this file whenever a phase,
 gate or decision changes. Earlier detail: [PHASE_2_7_REPORT.md](PHASE_2_7_REPORT.md) (2026-10-19).
 
 ---
@@ -322,7 +322,7 @@ Found in the owner's real Chrome; parked by the owner to keep moving. Everything
 |---|---|---|---|
 | K-1 | **Upload approval is easy to miss** | `file_upload` asked for approval correctly, but the only place to approve is the side panel (plus a ring on the field and a Windows notification). With the panel closed it looked like the agent was working with no progress; the session log shows `USER_CONFIRMATION_REQUIRED` re-asked every ~20 s for 2 minutes | An approve/deny card on the page itself (trusted clicks only, out of the agent's reach like Done); or open attention to the side panel |
 | K-2 | **A file the person picks themselves is not noticed** | The owner chose files in the page's own picker (both inputs); the agent kept waiting for approval and never moved on | On a waiting `file_upload`, check the input: if the person attached a file, report it and stop asking |
-| K-3 | **Download dialogs** | A native dialog was reported during the download step. The owner's Chrome has "Ask where to save" off, so it was most likely the file picker from the upload page; an extension cannot route downloads (`setDownloadBehavior` is browser-level) | File picker now intercepted during agent clicks (D-46); doctor and `browser_downloads` detect "Ask where to save". Re-test downloads in the owner's Chrome |
+| K-3 | ~~**Download dialogs**~~ **Passed in real Chrome 2026-11-01** | A native dialog had been reported during the download step; it may have been the upload picker | A small local fixture downloaded as `browserzap-k3-download-check.txt` and completed in Chrome's Downloads folder with no Save as dialog. The temporary test file and fixture were removed. |
 | K-4 | ~~Real-Chrome check of Comment mode~~ **Passed 2026-10-29** | Owner made 4 notes (button, header link, header title, paragraph); `feedback_get` returned all four with elements, the React component `<SiteHeader>` and `src/components/SiteHeader.tsx:14`, 4 screenshots inline; the page's click handler never ran; delivered once | — |
 | K-5 | ~~Comment screenshots are cropped tightly~~ **Fixed on `fix/comment-screenshot-context`** | Each screenshot showed the element with only 16 px of surrounding context | Element crops now include 96 px of surrounding page, bounded by the viewport and 1400 px maximum side; `tests/e2e/comment-mode.e2e.mjs` asserts a small button crop has useful context |
 | K-6 | **Side panel feels dense** (owner) | Everything shows at once (connection, comments, workflows, sessions, activity) with little separation; works, but not clean or premium | Redesign: one primary area at a time (tabs or collapsible sections), quieter secondary info, clearer hierarchy and spacing; keep the JS/test hooks |
