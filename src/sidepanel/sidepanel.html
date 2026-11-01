@@ -89,8 +89,18 @@
     <!-- Conflict / authorization / version banner -->
     <div id="conflict-banner" class="mx-2 rounded-md border border-danger/40 bg-danger/10 p-2 text-[12px] text-danger" hidden></div>
 
+    <!-- Active sessions stay visible because approvals and hand-offs need attention. -->
+    <div id="sessions-container" class="flex flex-col"></div>
+
+    <!-- Keep each main task in its own workspace instead of stacking every feature. -->
+    <nav class="workspace-nav" role="tablist" aria-label="BrowserZap workspace">
+      <button id="workspace-tab-workflows" class="workspace-tab" type="button" role="tab" aria-selected="true" aria-controls="workflows-panel" tabindex="0" data-workspace-tab="workflows">Workflows</button>
+      <button id="workspace-tab-comments" class="workspace-tab" type="button" role="tab" aria-selected="false" aria-controls="comments-panel" tabindex="-1" data-workspace-tab="comments">Comment</button>
+      <button id="workspace-tab-activity" class="workspace-tab" type="button" role="tab" aria-selected="false" aria-controls="log-panel" tabindex="-1" data-workspace-tab="activity">Activity</button>
+    </nav>
+
     <!-- Comment mode: point at elements, write what should change, send the batch to the agent -->
-    <section id="comments-panel" class="panel flex flex-col gap-2">
+    <section id="comments-panel" class="panel workspace-pane flex flex-col gap-2" role="tabpanel" aria-labelledby="workspace-tab-comments" tabindex="0" hidden>
       <div class="flex items-center justify-between">
         <h2 class="panel-title">Comments</h2>
         <button id="cm-toggle-btn" class="btn" title="Click elements on this page and write what should change">Comment on this page</button>
@@ -111,7 +121,7 @@
     </section>
 
     <!-- Workflows: library, runs and teach-by-demonstration -->
-    <section id="workflows-panel" class="panel flex flex-col gap-2">
+    <section id="workflows-panel" class="panel workspace-pane flex flex-col gap-2" role="tabpanel" aria-labelledby="workspace-tab-workflows" tabindex="0">
       <div class="flex items-center justify-between">
         <h2 class="panel-title">Workflows</h2>
         <div class="flex gap-1.5">
@@ -125,11 +135,8 @@
       <div id="wf-list" class="flex flex-col gap-2"></div>
     </section>
 
-    <!-- Sessions (rendered) -->
-    <div id="sessions-container" class="flex flex-col"></div>
-
     <!-- Activity -->
-    <section id="log-panel" class="panel">
+    <section id="log-panel" class="panel workspace-pane" role="tabpanel" aria-labelledby="workspace-tab-activity" tabindex="0" hidden>
       <div class="mb-1.5 flex items-center justify-between">
         <h2 class="panel-title">Activity</h2>
         <button id="clear-log-btn" class="btn btn-ghost">Clear</button>
