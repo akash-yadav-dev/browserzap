@@ -112,4 +112,15 @@
   .pill-bad { @apply bg-danger/15 text-danger; }
   .pill-muted { @apply bg-bg-3 text-fg-2; }
   .meta { @apply text-[11px] text-fg-1; }
+  .workspace-nav {
+    @apply mx-2 mb-2 grid grid-cols-3 gap-1 rounded-xl border border-line bg-bg-2 p-1;
+  }
+  .workspace-tab {
+    @apply cursor-pointer rounded-lg border border-transparent px-2 py-2 text-[12px] font-medium text-fg-2 transition-colors hover:text-fg-0;
+  }
+  .workspace-tab[aria-selected="true"] {
+    @apply border-line bg-bg-1 text-fg-0;
+    box-shadow: var(--bz-ring);
+  }
+  .workspace-pane { @apply mt-0; }
 }

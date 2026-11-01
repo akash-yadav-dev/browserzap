@@ -31,6 +31,41 @@ const licenceSaveBtn = document.getElementById('licence-save-btn')!;
 const licenceRemoveBtn = document.getElementById('licence-remove-btn')!;
 const licenceStatus = document.getElementById('licence-status')!;
 const deviceIdEl = document.getElementById('device-id')!;
+const workspaceTabs = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-workspace-tab]'));
+
+type Workspace = 'workflows' | 'comments' | 'activity';
+
+function activateWorkspace(workspace: Workspace, moveFocus = false): void {
+  for (const tab of workspaceTabs) {
+    const active = tab.dataset.workspaceTab === workspace;
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+    const panel = document.getElementById(tab.getAttribute('aria-controls') ?? '');
+    if (panel) panel.hidden = !active;
+    if (active && moveFocus) tab.focus();
+  }
+}
+
+const workspaceTablist = document.querySelector('[role="tablist"]');
+workspaceTablist?.addEventListener('click', (event) => {
+  const tab = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-workspace-tab]');
+  if (tab?.dataset.workspaceTab) activateWorkspace(tab.dataset.workspaceTab as Workspace);
+});
+workspaceTablist?.addEventListener('keydown', (event) => {
+  const keyEvent = event as KeyboardEvent;
+  const current = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-workspace-tab]');
+  if (!current) return;
+  const currentIndex = workspaceTabs.indexOf(current);
+  let nextIndex: number | null = null;
+  if (keyEvent.key === 'ArrowRight') nextIndex = (currentIndex + 1) % workspaceTabs.length;
+  if (keyEvent.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + workspaceTabs.length) % workspaceTabs.length;
+  if (keyEvent.key === 'Home') nextIndex = 0;
+  if (keyEvent.key === 'End') nextIndex = workspaceTabs.length - 1;
+  if (nextIndex === null) return;
+  event.preventDefault();
+  const next = workspaceTabs[nextIndex];
+  if (next?.dataset.workspaceTab) activateWorkspace(next.dataset.workspaceTab as Workspace, true);
+});
 
 // ─── Styles (Tailwind utilities; see sidepanel.css) ──────────────────────────
 
