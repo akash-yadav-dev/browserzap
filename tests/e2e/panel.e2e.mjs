@@ -74,6 +74,25 @@ async function approveInPanel() {
   await panel(`document.querySelector('${selector}').click()`);
 }
 
+e2e('workspace tabs keep the panel focused and remain keyboard accessible', async () => {
+  assert.equal(await panel(`document.getElementById('workspace-tab-workflows').getAttribute('aria-selected')`), 'true');
+  assert.equal(await panel(`document.getElementById('workflows-panel').hidden`), false);
+  assert.equal(await panel(`document.getElementById('comments-panel').hidden`), true);
+
+  await panel(`document.getElementById('workspace-tab-comments').click()`);
+  assert.equal(await panel(`document.getElementById('comments-panel').hidden`), false);
+  assert.equal(await panel(`document.getElementById('workflows-panel').hidden`), true);
+  assert.equal(await panel(`document.getElementById('workspace-tab-comments').getAttribute('aria-selected')`), 'true');
+
+  await panel(`document.getElementById('workspace-tab-comments').focus(); document.getElementById('workspace-tab-comments').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))`);
+  assert.equal(await panel(`document.getElementById('workspace-tab-activity').getAttribute('aria-selected')`), 'true');
+  assert.equal(await panel(`document.getElementById('log-panel').hidden`), false);
+
+  await panel(`document.getElementById('workspace-tab-activity').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))`);
+  assert.equal(await panel(`document.getElementById('workspace-tab-workflows').getAttribute('aria-selected')`), 'true');
+  assert.equal(await panel(`document.activeElement.id`), 'workspace-tab-workflows');
+});
+
 // ─── Library ─────────────────────────────────────────────────────────────────
 
 e2e('library: a saved workflow runs from the side panel with a typed value, no agent connected', async () => {
