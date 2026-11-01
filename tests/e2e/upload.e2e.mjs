@@ -94,8 +94,9 @@ e2e('file_upload: reports an existing file selection without asking for upload a
   const matching = await call('file_upload', { target: { label: 'Resume' }, path: resume });
   assert.equal(matching.ok, true, matching.summary);
   assert.equal(matching.evidence.alreadySelected, true);
-  assert.equal(matching.evidence.selectionMatchesRequestedFile, true);
-  assert.match(matching.nextAction, /No additional upload approval/);
+  assert.equal(matching.evidence.selectionNameMatchesRequestedFile, true);
+  assert.match(matching.nextAction, /selected filename matches the requested filename/);
+  assert.match(matching.nextAction, /no additional upload approval/i);
   assert.equal(await stack.panelEval(`!!document.querySelector('.approval-btn')`), false, 'matching selection needs no redundant approval');
 
   await stack.pageEval('upload.html', `(() => {
@@ -110,7 +111,7 @@ e2e('file_upload: reports an existing file selection without asking for upload a
   const result = await call('file_upload', { target: { label: 'Resume' }, path: resume });
   assert.equal(result.ok, true, result.summary);
   assert.equal(result.evidence.alreadySelected, true);
-  assert.equal(result.evidence.selectionMatchesRequestedFile, false);
+  assert.equal(result.evidence.selectionNameMatchesRequestedFile, false);
   assert.deepEqual(result.evidence.selectedFileNames, ['person-picked.txt']);
   assert.match(result.nextAction, /differs from the requested file/);
   assert.match(result.summary, /did not request upload approval/);
