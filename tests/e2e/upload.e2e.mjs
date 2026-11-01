@@ -79,6 +79,46 @@ e2e('file_upload: asks for approval of that exact file, then attaches it and the
   assert.equal(await chosen(), `resume: resume.txt (${fs.statSync(resume).size} bytes)`);
 });
 
+e2e('file_upload: reports an existing file selection without asking for upload approval again', async () => {
+  assert.equal((await call('browser_navigate', { url: `${base}/upload.html` })).ok, true);
+  const requestedContent = JSON.stringify(fs.readFileSync(resume, 'utf8'));
+  await stack.pageEval('upload.html', `(() => {
+    const input = document.getElementById('resume');
+    const selected = new DataTransfer();
+    selected.items.add(new File([${requestedContent}], 'resume.txt', { type: 'text/plain' }));
+    input.files = selected.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  assert.equal(await chosen(), `resume: resume.txt (${fs.statSync(resume).size} bytes)`);
+
+  const matching = await call('file_upload', { target: { label: 'Resume' }, path: resume });
+  assert.equal(matching.ok, true, matching.summary);
+  assert.equal(matching.evidence.alreadySelected, true);
+  assert.equal(matching.evidence.selectionNameMatchesRequestedFile, true);
+  assert.match(matching.nextAction, /selected filename matches the requested filename/);
+  assert.match(matching.nextAction, /no additional upload approval/i);
+  assert.equal(await stack.panelEval(`!!document.querySelector('.approval-btn')`), false, 'matching selection needs no redundant approval');
+
+  await stack.pageEval('upload.html', `(() => {
+    const input = document.getElementById('resume');
+    const selected = new DataTransfer();
+    selected.items.add(new File(['selected by the person'], 'person-picked.txt', { type: 'text/plain' }));
+    input.files = selected.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  assert.equal(await chosen(), 'resume: person-picked.txt (22 bytes)');
+
+  const result = await call('file_upload', { target: { label: 'Resume' }, path: resume });
+  assert.equal(result.ok, true, result.summary);
+  assert.equal(result.evidence.alreadySelected, true);
+  assert.equal(result.evidence.selectionNameMatchesRequestedFile, false);
+  assert.deepEqual(result.evidence.selectedFileNames, ['person-picked.txt']);
+  assert.match(result.nextAction, /differs from the requested file/);
+  assert.match(result.summary, /did not request upload approval/);
+  assert.equal(await chosen(), 'resume: person-picked.txt (22 bytes)', 'the existing selection is left unchanged');
+  assert.equal(await stack.panelEval(`!!document.querySelector('.approval-btn')`), false, 'no redundant approval prompt appears');
+});
+
 e2e('file_upload: an input styled away behind its label is reached too', async () => {
   const photo = path.join(dir, 'photo.png');
   fs.writeFileSync(photo, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'));
