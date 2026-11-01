@@ -850,8 +850,31 @@ async function doUpload(id: string, ctx: ActionContext, params: Params): Promise
   const settledMs = await settleBeforeAction(ctx);
   const { resolved } = await resolveTarget(ctx, params.target as Target, 'probe', Math.max(0, targetWait(params) - settledMs));
   gateChallenge(ctx, resolved);
-  const probe = await engine<{ ok: boolean; code?: string; message?: string }>(ctx.tabId, 'fileInput', { ref: resolved.ref, phase: 'check' });
+  const probe = await engine<{ ok: boolean; code?: string; message?: string; files?: number; names?: string[] }>(ctx.tabId, 'fileInput', { ref: resolved.ref, phase: 'check' });
   if (!probe.ok) throw fromEngine(probe as never);
+
+  // The person may have chosen a file from the page's own picker before the
+  // agent called file_upload. Report the existing input state and leave it as
+  // is; asking to upload another file would be redundant and could replace it.
+  if ((probe.files ?? 0) > 0) {
+    const names = probe.names ?? [];
+    const matchesRequestedFile = names.includes(fileName);
+    const selected = names.length ? names.map((name) => `"${name}"`).join(', ') : `${probe.files} file(s)`;
+    return completed(id, `A file is already selected for ${describeResolved(resolved)}: ${selected}. BrowserZap left it unchanged and did not request upload approval.`, {
+      evidence: {
+        verified: true,
+        alreadySelected: true,
+        requestedFileName: fileName,
+        selectionMatchesRequestedFile: matchesRequestedFile,
+        selectedFileNames: names,
+        filesOnInput: probe.files,
+      },
+      nextAction: matchesRequestedFile
+        ? 'Continue with the file already selected on this input. No additional upload approval is needed.'
+        : 'The existing selection differs from the requested file. Ask the person whether to continue with the selected file or change the page selection; do not replace it automatically.',
+      payload: { ref: resolved.ref, element: { role: resolved.role, name: resolved.name } },
+    }, await pageState(ctx.tabId));
+  }
 
   await requireApproval(ctx, {
     fingerprint: `upload|${fileName}|${sizeBytes}|${resolved.role}|${normName(resolved.name)}`,
