@@ -108,7 +108,8 @@ if (fs.existsSync(timingsPath)) {
     process.stdout.write(`\n[e2e] per-file durations (slowest first):\n${rows.join('\n')}\n`);
     process.stdout.write(
       `[e2e] ${summary.tests} test(s), ${summary.failed} failed, ` +
-        `${(summary.totalMs / 1000).toFixed(1)} s in tests, ${(wallMs / 1000).toFixed(1)} s wall\n` +
+        `${(summary.totalMs / 1000).toFixed(1)} s summed over files (overlaps when files run concurrently), ` +
+        `${(wallMs / 1000).toFixed(1)} s wall\n` +
         `[e2e] timing summary: ${timingsPath}\n`,
     );
   } catch (error) {
