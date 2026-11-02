@@ -26,17 +26,17 @@ import {
 } from './overlay';
 import { state } from './state';
 
+/** The agent's cursor colour: a warm gold, outlined dark (owner request 2026-11-02). */
+const CURSOR_GOLD = '#f5b335';
+
 const MOVE_MIN_MS = 90;
 const MOVE_MAX_MS = 240;
-/** A caret blinks like the one the browser draws in a field. */
-const BLINK_MS = 560;
 
 interface Parts {
   cursor: HTMLElement;
   ripple: HTMLElement;
   label: HTMLElement;
   outline: HTMLElement;
-  caret: HTMLElement;
 }
 
 /** One drawing request, kept so a tab that becomes visible can show it again. */
@@ -73,72 +73,31 @@ function createParts(root: ShadowRoot): Parts {
     position: 'absolute',
     left: '0',
     top: '0',
-    width: '18px',
-    height: '22px',
+    width: '20px',
+    height: '20px',
     'transform-origin': '1px 1px',
     'will-change': 'transform, opacity',
     opacity: '0',
     'pointer-events': 'none',
   });
 
+  // Lucide "mouse-pointer-2" (ISC, the same icon set as the side panel), filled
+  // gold with a dark outline so it reads on light and dark pages. The viewBox
+  // starts at the icon's tip, so the tip sits on the 1px transform origin.
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('width', '18');
-  svg.setAttribute('height', '22');
-  svg.setAttribute('viewBox', '0 0 18 22');
+  svg.setAttribute('width', '20');
+  svg.setAttribute('height', '20');
+  svg.setAttribute('viewBox', '3.5 3.5 18.5 18.5');
   svg.setAttribute('aria-hidden', 'true');
   const arrow = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  arrow.setAttribute('d', 'M1 1v16.2l4.4-4 2.7 7.2 2.9-1.2-2.7-7.1 5.9-.5z');
-  arrow.setAttribute('fill', '#ffffff');
-  arrow.setAttribute('stroke', '#111111');
-  arrow.setAttribute('stroke-width', '1.4');
+  arrow.setAttribute('d', 'M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z');
+  arrow.setAttribute('fill', CURSOR_GOLD);
+  arrow.setAttribute('stroke', '#1c1917');
+  arrow.setAttribute('stroke-width', '1.5');
   arrow.setAttribute('stroke-linejoin', 'round');
+  arrow.setAttribute('stroke-linecap', 'round');
   svg.appendChild(arrow);
   cursor.appendChild(svg);
-
-  // A text caret: a thin I-beam coloured with the brand accent, outlined in
-  // white so it reads on any field background.
-  const caret = element({
-    position: 'absolute',
-    left: '0',
-    top: '0',
-    width: '9px',
-    height: '18px',
-    display: 'none',
-    opacity: '0',
-    'pointer-events': 'none',
-    'will-change': 'transform, opacity',
-  });
-  caret.setAttribute('data-bz-marker', 'caret');
-  const ink = `${accentColors.strong}`;
-  const outline = '0 0 0 0.5px rgba(255, 255, 255, 0.85), 0 0 0 1.5px rgba(17, 17, 17, 0.35)';
-  const stem = element({
-    position: 'absolute',
-    left: '4px',
-    top: '0',
-    width: '1.5px',
-    height: '100%',
-    background: ink,
-    'box-shadow': outline,
-  });
-  const top = element({
-    position: 'absolute',
-    left: '0',
-    top: '0',
-    width: '9px',
-    height: '2px',
-    background: ink,
-    'box-shadow': outline,
-  });
-  const bottom = element({
-    position: 'absolute',
-    left: '0',
-    bottom: '0',
-    width: '9px',
-    height: '2px',
-    background: ink,
-    'box-shadow': outline,
-  });
-  caret.append(stem, top, bottom);
 
   const ripple = document.createElement('div');
   setStyle(ripple, {
@@ -191,8 +150,8 @@ function createParts(root: ShadowRoot): Parts {
     'pointer-events': 'none',
   });
 
-  root.append(box, ripple, cursor, caret, label);
-  return { cursor, ripple, label, outline: box, caret };
+  root.append(box, ripple, cursor, label);
+  return { cursor, ripple, label, outline: box };
 }
 
 /** Build the overlay on demand. A page that removes it gets a fresh one. */
@@ -208,83 +167,7 @@ function ensureOverlay(): Parts | null {
   return parts;
 }
 
-// ─── Text caret ──────────────────────────────────────────────────────────────
-
-interface CaretBox { x: number; y: number; height: number }
-
-const TEXTUAL = new Set(['', 'text', 'search', 'url', 'tel', 'email', 'password', 'number']);
-
-/** Width of `text` as the field would draw it. Local only: nothing is returned. */
-function textWidth(field: Element, text: string): number {
-  if (!text) return 0;
-  const style = getComputedStyle(field);
-  try {
-    const ctx = document.createElement('canvas').getContext('2d');
-    if (ctx) {
-      ctx.font = style.font && style.font !== ''
-        ? style.font
-        : `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-      return ctx.measureText(text).width;
-    }
-  } catch {
-    // No canvas: fall back to a rough advance width.
-  }
-  return text.length * (parseFloat(style.fontSize) || 13) * 0.55;
-}
-
-/**
- * Where the caret would be in a focused text field: after its text (masked for
- * a password, so not even its length is drawn as anything but bullets), or at
- * its left edge when it is empty.
- */
-function caretBox(field: Element): CaretBox | null {
-  const rect = field.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return null;
-  const style = getComputedStyle(field);
-  const lineHeight = parseFloat(style.lineHeight) || (parseFloat(style.fontSize) || 13) * 1.35;
-  const left = rect.left + (parseFloat(style.borderLeftWidth) || 0) + (parseFloat(style.paddingLeft) || 0);
-  const right = rect.right - (parseFloat(style.borderRightWidth) || 0) - (parseFloat(style.paddingRight) || 0);
-  const maxX = Math.max(left, right - 1);
-  const height = Math.min(Math.max(lineHeight, 12), Math.max(rect.height - 2, 12));
-
-  if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
-    const type = field instanceof HTMLInputElement ? field.type : 'textarea';
-    const textual = field instanceof HTMLTextAreaElement || TEXTUAL.has(type);
-    let text = '';
-    if (textual) {
-      const raw = field instanceof HTMLInputElement && type === 'password'
-        ? '•'.repeat(field.value.length)
-        : field.value;
-      text = field instanceof HTMLTextAreaElement ? raw.slice(raw.lastIndexOf('\n') + 1) : raw;
-    }
-    const x = Math.min(Math.max(left + textWidth(field, text) - field.scrollLeft, left), maxX);
-    return { x, y: rect.top + (rect.height - height) / 2, height };
-  }
-
-  // contenteditable: use the collapsed caret the browser is showing, when it is
-  // in this element; otherwise the field's own left edge.
-  const selection = getSelection();
-  const range = selection && selection.rangeCount ? selection.getRangeAt(0) : null;
-  if (range && selection?.isCollapsed && within(field, range.startContainer)) {
-    const caret = range.getBoundingClientRect();
-    if (caret.height > 0) {
-      return {
-        x: Math.min(Math.max(caret.left, left), maxX),
-        y: caret.top,
-        height: Math.min(Math.max(caret.height, 12), rect.height),
-      };
-    }
-  }
-  return { x: left, y: rect.top + (rect.height - height) / 2, height };
-}
-
-/** Whether `node` is inside `host` (works across a shadow boundary). */
-function within(host: Element, node: Node): boolean {
-  for (let current: Node | null = node; current; current = current.parentNode) {
-    if (current === host) return true;
-  }
-  return false;
-}
+// ─── In a text field ─────────────────────────────────────────────────────────
 
 /** The text field the agent's own focus is in, if any. */
 function focusedTextField(): Element | null {
@@ -293,30 +176,20 @@ function focusedTextField(): Element | null {
   return editableOf(active) ? active : null;
 }
 
+/**
+ * In a text field the agent is typing in, nothing of ours is drawn: the field's
+ * own blinking caret already shows where the text goes (owner, 2026-11-02).
+ * The arrow steps away and comes back on the next action outside a field.
+ */
 function showCaret(p: Parts): boolean {
-  const field = focusedTextField();
-  const box = field ? caretBox(field) : null;
-  if (!field || !box) return false;
-  cancelAnimations(p.caret);
-  p.caret.style.display = 'block';
-  p.caret.style.height = `${Math.round(box.height)}px`;
-  p.caret.style.transform = `translate3d(${Math.round(box.x - 4)}px, ${Math.round(box.y)}px, 0)`;
-  p.caret.style.opacity = '1';
+  if (!focusedTextField()) return false;
+  cancelAnimations(p.cursor);
   p.cursor.style.display = 'none';
   p.cursor.style.opacity = '0';
-  if (!reducedMotion()) {
-    p.caret.animate(
-      [{ opacity: 1 }, { opacity: 0 }],
-      { duration: BLINK_MS, iterations: Infinity, direction: 'alternate', easing: 'steps(1, end)' },
-    );
-  }
   return true;
 }
 
 function showArrow(p: Parts): void {
-  cancelAnimations(p.caret);
-  p.caret.style.display = 'none';
-  p.caret.style.opacity = '0';
   p.cursor.style.display = 'block';
 }
 
@@ -469,10 +342,20 @@ function flash(point: Point, labelText: string, box: Box | null, allowCaret: boo
   if (!p) return;
   cancelAnimations(p.outline);
   p.outline.style.opacity = '0';
-  if (!allowCaret || !showCaret(p)) {
-    showArrow(p);
-    glide(p, point);
+  if (allowCaret) {
+    // Typing into a field: the field's own caret is the marker. Decided by the
+    // step itself, not by focus — the marker is drawn just before the text goes in.
+    cancelAnimations(p.cursor);
+    p.cursor.style.display = 'none';
+    p.cursor.style.opacity = '0';
+    lastPoint = point;
+    // The field's name still appears beside it (never the value), so the person sees what is being filled.
+    showLabel(p, point, labelText);
+    if (box) showOutline(p, box);
+    return;
   }
+  showArrow(p);
+  glide(p, point);
   showLabel(p, point, labelText);
   if (box) showOutline(p, box);
 }

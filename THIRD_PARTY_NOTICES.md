@@ -79,6 +79,7 @@ No copyleft, source-available-restricted or non-commercial licences are present 
 |---|---|---|
 | `ws` | MIT | WebSocket transport for the local bridge |
 | `preact` | MIT | Side-panel UI, bundled into the extension's `sidepanel.js` (Copyright (c) 2015-present Jason Miller) |
+| `lucide-preact` | ISC | Side-panel icons, bundled into `sidepanel.js`; the page cursor draws Lucide's `mouse-pointer-2` path (Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT); all other copyright (c) for Lucide are held by Lucide Contributors 2022) |
 
 ### Build-time only (not redistributed)
 

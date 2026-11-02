@@ -199,7 +199,7 @@ function approvalCard(fragment) {
   });
 }
 
-/** Which cursor marker is on screen: the arrow, or the blinking text caret. */
+/** Which cursor marker is on screen: the arrow (a drawn caret no longer exists; kept in the lookup so one would fail the test). */
 function cursorMarker(fragment) {
   return stack.overlays(fragment, ({ tree, call: callNode }) => {
     const host = findNode(tree, (node) => Object.hasOwn(node.attrs, 'data-browserzap-cursor'));
@@ -816,7 +816,7 @@ e2e('a visible-tab click draws the synthetic cursor and keeps it parked', async 
 
 // ─── Control feedback: labels, the indicator, Stop ──────────────────────────
 
-e2e('field_fill glides the cursor, names the field and never draws the value', async () => {
+e2e('field_fill names the field beside it (no arrow while typing) and never draws the value', async () => {
   await go('form.html');
   await activate('form.html');
   const marker = 'LabelMarker-4417';
@@ -1186,29 +1186,16 @@ e2e('task_pause asks on the page too, with its own message and no field ring', a
 
 // ─── Live cursor: parked, and a caret where the agent is typing ──────────────
 
-e2e('the cursor stays parked after an action, and shows a caret in a text field', async () => {
+e2e("in a text field the arrow steps away (the field's own caret shows), and it comes back for a click", async () => {
   await go('form.html');
   await activate('form.html');
   const filled = await call('field_fill', { target: { label: 'Full name' }, value: 'Cursor Test' });
   assert.equal(filled.ok, true, filled.summary);
 
-  // It no longer removes itself 900 ms after the click: it is parked where the
-  // agent's focus is — here a caret at the end of the field it just filled.
+  // Typing: nothing of ours is drawn over the field — the browser's own caret
+  // already blinks there (owner, 2026-11-02). No arrow, and no drawn caret.
   await sleep(1200);
-  const caret = await until(async () => {
-    const marker = await cursorMarker('form.html');
-    return marker?.kind === 'caret' ? marker : null;
-  }, { timeout: 2000, what: 'the caret marker after a fill' });
-  assert.ok(caret, 'the marker is still on the page a second after the action');
-  assert.equal(caret.kind, 'caret', 'typing in a text field shows the caret');
-  const field = JSON.parse(await page('form.html', `(() => {
-    const rect = document.getElementById('full-name').getBoundingClientRect();
-    return JSON.stringify({ x: rect.left, right: rect.right, y: rect.top, height: rect.height });
-  })()`));
-  assert.ok(caret.x >= field.x - 8 && caret.x <= field.right + 2,
-    `the caret is inside the field (caret ${caret.x}, field ${field.x}..${field.right})`);
-  assert.ok(caret.y >= field.y - 4 && caret.y <= field.y + field.height,
-    `the caret is on the field's line (caret ${caret.y}, field ${field.y}..${field.y + field.height})`);
+  assert.equal(await cursorMarker('form.html'), null, 'no marker is drawn while the agent types in a field');
 
   // Focus moving to something that is not a text field shows the arrow again.
   // (A fill toggles the checkbox without the approval a click on its label needs.)
@@ -1221,9 +1208,9 @@ e2e('the cursor stays parked after an action, and shows a caret in a text field'
   }, { what: 'the arrow after a choice' });
   assert.equal(arrow.kind, 'arrow', 'a click is never drawn as a caret');
 
-  // It stays after the session goes idle (the indicator fades after 1.5 s).
+  // The arrow stays parked after the session goes idle (the indicator fades after 1.5 s).
   await sleep(2500);
-  assert.ok(await cursorMarker('form.html'), 'the marker is still on the page while the session is idle');
+  assert.ok(await cursorMarker('form.html'), 'the arrow is still on the page while the session is idle');
 });
 
 // ─── Disconnect and reconnect (keep last: it restarts the bridge) ────────────
