@@ -8,8 +8,9 @@ Before protocol 4 the bridge accepted one browser profile at a time and refused 
 
 ## Set it up
 
-1. In **each** Chrome profile: open `chrome://extensions`, turn on Developer mode, **Load unpacked** → the
-   `extension/` folder. Every profile needs its own install.
+1. In **each** Chrome profile: install BrowserZap from the Chrome Web Store. Every profile needs its own install.
+   (Developer path only: `chrome://extensions` → Developer mode → **Load unpacked** → the checkout's `extension/`
+   folder, after `browserzap setup --dev`.)
 2. In each profile's BrowserZap side panel: paste the same pairing token (`npm run bridge -- --print-token`).
 3. In each side panel, open **Settings → Profile name** and name it, e.g. `Work` and `Personal`. Without a name
    they are called `Profile 1`, `Profile 2`.

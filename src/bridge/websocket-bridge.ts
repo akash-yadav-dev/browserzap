@@ -268,6 +268,10 @@ export class WebSocketBridge {
       // agrees on a fresh install, or while a `--pair` window is open.
       pair: this.identity.token ? undefined : true,
       protocolVersion: PROTOCOL_VERSION,
+      // Additive and optional: the bridge accepts a hello without it (an older
+      // build) and says so in browser_status instead of refusing the
+      // connection. The store updates the extension on its own schedule.
+      extensionVersion: chrome.runtime.getManifest().version,
       browser: this.identity.browser,
       instanceId: this.identity.instanceId,
       label: this.identity.label || undefined,

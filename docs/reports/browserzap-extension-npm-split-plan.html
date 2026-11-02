@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BrowserZap 0.7.0 launch plan</title>
+<style>
+:root{--bg:#fbfaf7;--surface:#fff;--fg:#1c1b19;--muted:#66625b;--line:#e4e0d8;--soft:#f3f0ea;--accent:#2f5bd3;--ok:#1f7a4d;--warn:#a35a00;--bad:#b3261e;--code:#f1eee8}
+@media (prefers-color-scheme:dark){:root{--bg:#141413;--surface:#1c1c1a;--fg:#ecebe6;--muted:#a19d95;--line:#33322e;--soft:#22221f;--accent:#8aa8ff;--ok:#5cc28f;--warn:#e0a24a;--bad:#ff8a80;--code:#262522}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
+.wrap{max-width:980px;margin:0 auto;padding:32px 16px 80px}
+h1{font-size:30px;line-height:1.2;margin:8px 0 12px}
+h2{font-size:21px;margin:44px 0 12px;padding-top:12px;border-top:1px solid var(--line)}
+h3{font-size:16px;margin:24px 0 8px}
+p,li{max-width:76ch}
+.eyebrow{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.lead{font-size:17px;color:var(--muted)}
+code{font:13px/1.4 ui-monospace,Consolas,monospace;background:var(--code);padding:1px 5px;border-radius:4px}
+pre{background:var(--code);padding:14px;border-radius:8px;overflow-x:auto;font:13px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap}
+pre code{background:none;padding:0}
+table{width:100%;border-collapse:collapse;margin:10px 0 18px;font-size:14px;display:block;overflow-x:auto}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--line)}
+th{background:var(--soft);font-weight:600}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:12px 0}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:99px;border:1px solid currentColor}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.callout{border-left:4px solid var(--warn);background:var(--soft);padding:12px 16px;border-radius:0 8px 8px 0;margin:14px 0}
+.callout.bad{border-color:var(--bad)}.callout.ok{border-color:var(--ok)}
+nav ol{columns:2;font-size:14px}
+a{color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<p class="eyebrow">Implementation brief · updated 2 November 2026 · replaces the 1 November review draft</p>
+<h1>BrowserZap 0.7.0: public launch. The store ships the extension, npm ships only the bridge</h1>
+<p class="lead">The owner has decided to launch BrowserZap publicly <strong>now</strong>, as a free product, with the
+Chrome Web Store as the only way users install the extension. Everything else on the roadmap moves to after the
+launch and is planned from what public users ask for. This page is the full brief for the implementing agent. It
+lists the decisions, what the review found, each change by file, the checks, the launch-day order and what only the
+owner can do.</p>
+
+<div class="card">
+<strong>State on 2 November 2026 (checked in this checkout):</strong>
+npm <code>latest</code> = <code>0.6.1</code> (versions 0.4.0, 0.5.0, 0.5.5, 0.6.0, 0.6.1 are published, and every one bundles
+<code>extension/</code>). <code>main</code> = <code>68cfe44</code>, with PRs #64–#66 merged but not released. Protocol 4.
+Store item <code>bbnmhaonicbmljhbahimpgfafbjoijpe</code> is <strong>approved and Unlisted</strong>. The only package
+uploaded to it is the <strong>0.5.0</strong> build from 29 October (STATUS: "no new package was uploaded during review"), which the owner should confirm in the dashboard.
+Extension permissions are <strong>unchanged since 0.5.0</strong> (<code>git diff v0.5.0 HEAD -- src/manifest.json</code> changes only the version).
+</div>
+
+<div class="card" id="status" style="border-left:4px solid var(--ok)">
+<p class="eyebrow" style="margin-top:0">Implementation status · 2 November 2026 · verified in this checkout</p>
+<p style="margin-top:6px"><strong>WP1–WP10 are implemented.</strong> <code>npm run release:check</code> passes on
+<strong>0.7.0</strong> with protocol 4, <strong>318/318</strong> unit/integration tests and the package boundary check.
+The store zip exists with its sha256, the website builds, and the real-Chromium E2E suite exits 0. What is
+<em>not</em> done is the owner-only part: the dashboard upload/review, the <code>v0.7.0</code> tag, the npm publish
+and the site deploy.</p>
+<table>
+<tr><th>Gate</th><th>Result</th></tr>
+<tr><td><code>npm run release:check</code></td><td><span class="tag ok">PASS</span> version 0.7.0 · protocol 4 · unit 318/318 · build · package check 4/4</td></tr>
+<tr><td><code>npm pack --dry-run --json</code></td><td><span class="tag ok">PASS</span> 34 files · <b>0</b> under <code>extension/</code> · <b>0</b> source maps · every <code>bridge-server/*.js</code></td></tr>
+<tr><td><code>npm run package:store</code></td><td><span class="tag ok">PASS</span> <code>browserzap-extension-0.7.0.zip</code> · 12 files · no manifest key · sha256 <code>c0a93b9963d274537e1cb094ad681fb7cae712796534d06028aa88d0b3c3b429</code></td></tr>
+<tr><td><code>npm run build:site</code></td><td><span class="tag ok">PASS</span> 34 routes · deployment still owner-only</td></tr>
+<tr><td><code>npm run test:e2e</code></td><td><span class="tag ok">PASS</span> exit 0 on the 0.7.0 build (149 cases). This shell captures no reporter output on this machine — a documented quirk — so the exit code is the evidence.</td></tr>
+<tr><td>Store upload + review · <code>v0.7.0</code> tag · npm publish · <code>deploy:site</code></td><td><span class="tag warn">owner-only</span> not done, by design</td></tr>
+</table>
+</div>
+
+<h3 style="margin-top:26px">Work packages</h3>
+<table>
+<tr><th>#</th><th>Package</th><th>Status</th><th>Evidence</th></tr>
+<tr><td>WP1</td><td>npm package boundary</td><td><span class="tag ok">Done</span></td><td><code>package.json</code> lists the bridge only; pack has 0 files under <code>extension/</code>.</td></tr>
+<tr><td>WP2</td><td><code>index.js</code>: build detection, store message, developer-only <code>--extension</code></td><td><span class="tag ok">Done</span></td><td><code>builtExtensionDir()</code>; npm-shaped root exits 1 with the store link and plants nothing.</td></tr>
+<tr><td>WP3</td><td>Doctor without a bundled extension; store-first setup copy</td><td><span class="tag ok">Done</span></td><td>F1 tests: <em>doctor passes on an npm install</em>; <code>Store extension id</code> and <code>Allowed extensions</code> rows.</td></tr>
+<tr><td>WP4</td><td>Store id only by default; saved <code>--dev</code> flag</td><td><span class="tag ok">Done</span></td><td><code>extension-id.js</code> + manifest writer + <code>native-host.js</code> guard + doctor; fail closed; tests for both modes.</td></tr>
+<tr><td>WP5</td><td>Extension version in <code>hello</code>; status notice; old-extension mapping</td><td><span class="tag ok">Done</span></td><td><code>extensionVersion</code> stored per profile; <code>browser_status</code> notice; 4 contract/bridge tests; unknown action maps to <code>needs_user</code>.</td></tr>
+<tr><td>WP6</td><td>Tests</td><td><span class="tag ok">Done</span></td><td>release-package, install, setup, store-package, native-host and contract updated; 318/318.</td></tr>
+<tr><td>WP7</td><td>Docs</td><td><span class="tag ok">Done</span></td><td>README, RELEASE, STATUS, ROADMAP, SUPPORT_MATRIX, STORE_LISTING, TROUBLESHOOTING, DEVELOPMENT, REAL_CHROME_TESTING, TESTING, MULTI_PROFILE, SECURITY; new ADR-013; AGENTS.md. Also fixed the stale copy the first pass missed (SECURITY, AUTO_LAUNCH, ARCHITECTURE, health.mjs).</td></tr>
+<tr><td>WP8</td><td>Website copy</td><td><span class="tag ok">Done</span> (not deployed)</td><td>All “in review”/“Load unpacked” install copy replaced; version 0.7.0; tests 149; <code>build:site</code> passes.</td></tr>
+<tr><td>WP9</td><td>Version 0.7.0</td><td><span class="tag ok">Done</span></td><td><code>package.json</code> and <code>src/manifest.json</code>; protocol stays 4.</td></tr>
+<tr><td>WP10</td><td>Store-first release pipeline</td><td><span class="tag ok">Done</span> (not executed)</td><td><code>store-package.yml</code>; <code>release.yml</code> boundary check + <code>npm-release</code> environment gate; reproducible zip + sha256; tests pin the hash.</td></tr>
+</table>
+
+<h3>Findings</h3>
+<table>
+<tr><th>#</th><th>Finding</th><th>Status</th><th>Where</th></tr>
+<tr><td>F1</td><td>Doctor breaks on an npm install</td><td><span class="tag ok">Fixed</span></td><td>WP3; null-tolerant manifest path, store-id check; test.</td></tr>
+<tr><td>F2</td><td>An env var cannot carry dev mode</td><td><span class="tag ok">Fixed</span></td><td>WP4; the choice is a saved file read by writer, host and doctor.</td></tr>
+<tr><td>F3</td><td>The store holds 0.5.0</td><td><span class="tag warn">Owner</span></td><td>0.7.0 zip built and hashed; upload + review is the owner step.</td></tr>
+<tr><td>F4</td><td>The bridge never learns the extension version</td><td><span class="tag ok">Fixed</span></td><td>WP5; additive hello field, status notice, never refuses.</td></tr>
+<tr><td>F5</td><td>Unlisted installs from a direct link</td><td><span class="tag ok">Confirmed</span></td><td>Launch order unchanged; the tag still waits for review.</td></tr>
+<tr><td>F6</td><td>Upgrade/rollback depend on <code>--extension</code></td><td><span class="tag ok">Fixed</span></td><td>RELEASE.md §5/§6/§7 rewritten for store updates and dashboard rollback.</td></tr>
+<tr><td>F7</td><td>Old versions cannot be unpublished</td><td><span class="tag">Noted</span></td><td>No action (no users); optional deprecate remains O9.</td></tr>
+<tr><td>F8</td><td>The version bump belongs in the PR</td><td><span class="tag ok">Fixed</span></td><td>WP9; 0.7.0 in both manifests, no tag.</td></tr>
+<tr><td>F9</td><td>Never bump the protocol ahead of the store</td><td><span class="tag ok">Fixed</span></td><td>ADR-013 + RELEASE.md §0; protocol unchanged.</td></tr>
+<tr><td>F10</td><td>The published key allows a trusted-id unpacked copy</td><td><span class="tag ok">Fixed</span></td><td>WP4; store id only unless <code>setup --dev</code>.</td></tr>
+<tr><td>F11</td><td>Stale “in review” / “Load unpacked” copy</td><td><span class="tag ok">Fixed</span></td><td>Docs + website + SECURITY/AUTO_LAUNCH/ARCHITECTURE/platforms/troubleshooting.</td></tr>
+<tr><td>F12</td><td>health/real-chrome scripts assume an unpacked folder</td><td><span class="tag ok">Fixed</span></td><td><code>health.mjs</code> detects an npm install and names the store; next actions updated.</td></tr>
+<tr><td>F13</td><td>Roadmap labels no longer match what shipped</td><td><span class="tag ok">Fixed</span></td><td>ROADMAP 0.7.0 progress row + post-launch annotations.</td></tr>
+<tr><td>F14</td><td>The pipeline publishes npm before the store</td><td><span class="tag ok">Fixed</span></td><td>WP10; two jobs, <code>npm-release</code> environment, boundary check, sha256 artifact.</td></tr>
+</table>
+
+<div class="callout">
+<strong>Deviations from this brief (all deliberate, none user-visible beyond the plan)</strong>
+<ul>
+<li>WP5’s old-extension mapping lives in <code>executeTool</code> and reuses the extension’s existing
+<code>INVALID_ARGUMENT: Unknown action</code> reply; no protocol message was added.</li>
+<li>The doctor <code>Allowed extensions</code> detail names the mode <em>and</em> the origins the manifest
+actually holds, so a failure still shows what is wrong.</li>
+<li>The npm-install doctor test now runs the CLI asynchronously: a bridge started in the test process cannot answer
+while <code>spawnSync</code> blocks its event loop (the first run caught this).</li>
+<li><code>release.yml</code> checks the boundary with a Node heredoc over <code>npm pack --dry-run --json</code>,
+because the tarball is the artifact that matters.</li>
+</ul>
+</div>
+
+<div class="callout warn">
+<strong>Owner-only, still open (section 7).</strong> The dashboard upload + review (O1–O5), the <code>npm-release</code>
+environment and Trusted Publishing check (O11), your own <code>setup --dev</code> after the merge (O6), support email
+delivery (O3), the two key backups (O4), launch channels (O8) and the feedback inbox (O10). None of these were done
+here, and none should be until you say so.
+</div>
+
+<nav><ol>
+<li><a href="#decisions">Owner decisions</a></li>
+<li><a href="#findings">Review findings</a></li>
+<li><a href="#scope">0.7.0 scope</a></li>
+<li><a href="#work">Work packages, by file</a></li>
+<li><a href="#verify">Verification</a></li>
+<li><a href="#sequence">Launch-day order</a></li>
+<li><a href="#owner">Owner-only checklist</a></li>
+<li><a href="#after">After launch</a></li>
+<li><a href="#risks">Risks</a></li>
+<li><a href="#prompt">Prompt for the agent</a></li>
+<li><a href="#never">What the agent must not do</a></li>
+</ol></nav>
+
+<h2 id="decisions">1. Owner decisions (2 November 2026)</h2>
+<table>
+<tr><th>#</th><th>Decision</th></tr>
+<tr><td>D1</td><td><strong>Launch publicly now as 0.7.0, free.</strong> It includes everything shipped up to 0.6.1, PRs #64–#66 and this distribution change. The new version number reflects the changed install path.</td></tr>
+<tr><td>D2</td><td><strong>The roadmap's not-yet-started items move to after the launch</strong>: the original 0.6.1 scope (<code>workflow_export</code>, allowed/blocked sites, persisted recordings), the original 0.7.0 "reach" scope (macOS, cross-origin iframes, structured extraction) and 0.8.0 Pro sales. They are re-planned from public feedback. Version numbers are assigned when each starts.</td></tr>
+<tr><td>D3</td><td><strong>The npm package stops shipping the extension.</strong> The Chrome Web Store is the only user install path. Load unpacked stays a developer-only path from a source checkout.</td></tr>
+<tr><td>D4</td><td><strong>In production the native host accepts only the store id.</strong> The unpacked id is accepted only after <code>browserzap setup --dev</code>, and that choice is saved.</td></tr>
+<tr><td>D5</td><td><strong>Pro is not on sale at launch.</strong> The website keeps "Pro coming". Safety controls stay free, as always.</td></tr>
+<tr><td>D6</td><td><strong>The claimed support is Windows 10/11 + Google Chrome</strong> (<code>package.json</code> <code>os: ["win32"]</code>). Edge, WSL and macOS are not claimed as supported at launch.</td></tr>
+<tr><td>D7</td><td><strong>There are no users yet, so no migration path is needed.</strong> No upgrade notes for 0.6.x, no leftover-copy handling and no deprecation campaign. The effort goes into a release pipeline and an install flow that work for the <em>first</em> public user.</td></tr>
+</table>
+
+<h2 id="findings">2. What the review found (the 1 November draft missed these)</h2>
+<table>
+<tr><th>#</th><th>Finding</th><th>Severity</th><th>Fix in this plan</th></tr>
+<tr><td>F1</td><td><code>browserzap doctor</code> breaks on an npm install. <code>extensionManifestPath()</code> (<code>bridge-server/setup.js:360</code>) reads <code>extension/manifest.json</code> and falls back to <code>src/manifest.json</code>; an npm install has neither.</td><td><span class="tag bad">blocker</span></td><td>WP3</td></tr>
+<tr><td>F2</td><td>An env var cannot carry "dev mode". Chrome starts the native host itself, so <code>BROWSERZAP_DEV=1</code> in the user's shell never reaches it. Three places decide the allowed ids: the manifest writer (<code>setup.js:100</code>), the host's own origin check (<code>native-host.js:146</code>) and doctor's comparison (<code>setup.js:398</code>).</td><td><span class="tag bad">blocker</span></td><td>WP4</td></tr>
+<tr><td>F3</td><td><strong>The store holds 0.5.0.</strong> It has none of the 0.5.5–0.6.1 extension work: Comment mode, console/network, file upload, the on-page approval card, the hand-off text, the tab rules (K-7…K-10) or the K-2/K-5/K-6 fixes. Protocol 4 means it connects, but those tools would fail against it.</td><td><span class="tag bad">blocker</span></td><td>Launch order step 4: the 0.7.0 zip goes to the store <em>before</em> the npm tag</td></tr>
+<tr><td>F4</td><td>The bridge never learns the extension's version. The extension's <code>hello</code> carries only <code>protocolVersion</code>. After launch the store build will often lag npm by a review cycle, and nobody would be told.</td><td><span class="tag warn">high</span></td><td>WP5</td></tr>
+<tr><td>F5</td><td>An Unlisted item <strong>installs from its direct link</strong>, so going Public is only a visibility change. The code PR does not have to wait for Public; the public announcement does.</td><td><span class="tag ok">simplifies</span></td><td>Launch order</td></tr>
+<tr><td>F6</td><td>Upgrade and rollback (<code>docs/RELEASE.md</code> §5 and §7) depend on <code>--extension</code> copying the bundled build. With the store, Chrome updates the extension, and a rollback means the dashboard's rollback to the previous package, then review.</td><td><span class="tag warn">high</span></td><td>WP7</td></tr>
+<tr><td>F7</td><td>Old versions <strong>cannot be unpublished</strong>. npm allows it after 72 h only with &lt;300 downloads in the last week, and BrowserZap had 629 (23–29 Oct). Unpublishing would not hide the code anyway: anyone can download a store extension's files. With no users (D7) this is left alone; an optional deprecate is in O9.</td><td><span class="tag">noted</span></td><td>—</td></tr>
+<tr><td>F14</td><td><strong>The release pipeline runs in the wrong order for a store-first product.</strong> <code>release.yml</code> publishes npm the moment a <code>v*</code> tag is pushed, and only then builds the store zip. That zip has to pass Google's review <em>before</em> npm users can get a matching extension. Nothing in the pipeline checks the npm tarball boundary either; <code>release:check</code> runs the package test, but that test asserts the old boundary today.</td><td><span class="tag bad">blocker</span></td><td>WP10</td></tr>
+<tr><td>F8</td><td>The version bump belongs <strong>in the PR</strong>, not after it. The store zip must be built from the exact commit that will be tagged, and merging to <code>main</code> publishes nothing; only a <code>v*</code> tag does (<code>release.yml</code>).</td><td><span class="tag warn">process</span></td><td>WP9</td></tr>
+<tr><td>F9</td><td>A rule for protocol changes from now on: the store extension updates later than npm. A protocol bump on npm before the store version is live would disconnect every store user (close code 4005).</td><td><span class="tag warn">process</span></td><td>WP7 (RELEASE.md rule)</td></tr>
+<tr><td>F10</td><td>The published manifest <code>key</code> (inside every npm tarball's <code>extension/manifest.json</code>) lets anyone build an unpacked copy with the trusted unpacked id <code>gienkao…</code>. Removing <code>extension/</code> stops new copies, but old tarballs keep it, which is why D4 matters.</td><td><span class="tag warn">security</span></td><td>WP4</td></tr>
+<tr><td>F11</td><td>Stale public copy says "in review" or "Load unpacked" in: <code>README.md:46–50</code>, <code>docs/RELEASE.md:7–9, 68</code>, <code>web/app/layout.tsx:69</code>, <code>web/app/docs/page.tsx:58, 73, 130</code>, <code>web/app/llms.txt/route.ts:46</code>, <code>web/app/llms-full.txt/route.ts:23</code>, <code>web/app/pricing.md/route.ts:45</code>, <code>web/lib/site.ts:110</code>. <code>docs/SUPPORT_MATRIX.md</code> still says "nothing is released" and "71/71 E2E".</td><td><span class="tag warn">launch copy</span></td><td>WP7, WP8</td></tr>
+<tr><td>F12</td><td><code>scripts/health.mjs</code> and <code>scripts/real-chrome-check.mjs</code> mention the unpacked path or the extension folder. Check that they still make sense with the store build.</td><td><span class="tag">check</span></td><td>WP6</td></tr>
+<tr><td>F13</td><td>The roadmap's version labels no longer match what shipped: "0.6.1" in ROADMAP_1.0.md is <code>workflow_export</code> and site lists (not started), while the released 0.6.1 was the K-fix release.</td><td><span class="tag">docs</span></td><td>WP7 (ROADMAP)</td></tr>
+</table>
+
+<h2 id="scope">3. 0.7.0 scope</h2>
+<div class="grid">
+<div class="card"><strong class="ok">In</strong>
+<ul>
+<li><strong>Release pipeline: store first, npm gated (WP10)</strong></li>
+<li>npm package without <code>extension/</code></li>
+<li>Store-first <code>setup</code>; <code>--extension</code> for developers only</li>
+<li>Doctor works on an npm install</li>
+<li>Store id only by default; <code>setup --dev</code> saved</li>
+<li>Extension version in <code>hello</code>, with a warning when the store build is older than the bridge expects</li>
+<li>Tests, docs and website copy for all of the above</li>
+<li>Version 0.7.0 in every place</li>
+<li>Already on <code>main</code>: PRs #64 (side-panel tabs), #65 (existing upload detected), #66 (comment screenshot context)</li>
+</ul></div>
+<div class="card"><strong class="warn">Out (after launch)</strong>
+<ul>
+<li><code>workflow_export</code>, allowed/blocked sites, persisted recordings</li>
+<li>macOS / Linux support claims, cross-origin iframes, structured extraction</li>
+<li>Pro checkout, pricing, pilot</li>
+<li>Narrowing <code>&lt;all_urls&gt;</code> to optional permissions (T-09). It would need a new store review and permission prompts.</li>
+<li>Any protocol change (stays 4)</li>
+<li>Any new extension permission (it would slow the store review)</li>
+</ul></div>
+</div>
+
+<h2 id="work">4. Work packages, by file</h2>
+<p>One branch: <code>feature/store-extension-npm-split</code> off <code>main</code>, one PR. Commits per package, with no AI attribution.</p>
+
+<h3>WP1: package boundary (<code>package.json</code>)</h3>
+<pre><code>"files": [
+  "bridge-server/",
+  "README.md",
+  "CHANGELOG.md",
+  "LICENSE",
+  "LICENSE-UPSTREAM",
+  "THIRD_PARTY_NOTICES.md"
+]</code></pre>
+<p><code>npm run build</code> still produces <code>extension/</code> for developers, the E2E harness and <code>npm run package:store</code>. Check that nothing in <code>bridge-server/</code> <code>require</code>s a path under <code>extension/</code> or <code>dist/</code> at runtime (grep <code>'..', 'extension'</code>).</p>
+
+<h3>WP2: <code>bridge-server/index.js</code></h3>
+<ul>
+<li>Add <code>builtExtensionDir()</code>: returns <code>../extension</code> or <code>../dist/chrome</code> when a built <code>manifest.json</code> exists, otherwise <code>null</code>.</li>
+<li><code>setup</code> branch (≈279–292): <code>extensionPath = builtExtensionDir()</code>. Stop calling <code>installExtension()</code> from setup.</li>
+<li><code>installExtension()</code> / <code>--extension</code>: with no built extension, print "The extension is not part of the npm package. Install it from the Chrome Web Store: &lt;STORE_URL&gt;", create nothing, and exit 1. With a build it behaves as today (developer path).</li>
+<li>Help text (≈504) and <code>--extension-path</code> (≈485): mark both as developer options for a source checkout.</li>
+<li><code>--uninstall</code> keeps removing a developer copy at <code>%USERPROFILE%\BrowserZap\extension</code> if one exists. No migration messaging (D7).</li>
+</ul>
+
+<h3>WP3: <code>bridge-server/setup.js</code> (setup text and doctor)</h3>
+<ul>
+<li>Export <code>STORE_URL</code> so <code>index.js</code> prints the same link.</li>
+<li>Setup step 1: <code>Install the extension: &lt;STORE_URL&gt;</code> / <code>(Chrome keeps it updated.)</code>. Remove "the listing is in review". Show the Load unpacked line only when <code>extensionPath</code> is set <em>and</em> dev mode is on.</li>
+<li><strong>Doctor (F1):</strong> <code>extensionManifestPath()</code> returns <code>null</code> when neither file exists. The id check then reports "Store extension id bbnmhaon… is allowed" from <code>extension-id.js</code> and passes. When a manifest exists (checkout), keep today's key-derived check.</li>
+<li>Doctor names the mode: "Allowed extensions: store only" or "store + developer build (setup --dev)".</li>
+</ul>
+
+<h3>WP4: store id only by default, with <code>--dev</code> saved (F2, F10)</h3>
+<ul>
+<li><code>browserzap setup --dev</code> saves <code>{ "allowDevExtension": true }</code> in the config dir (the same folder as the pairing secret, user-only permissions). <code>setup</code> without <code>--dev</code> sets it back to false. A plain <code>setup</code> run by a developer switches them back to store-only, and the setup output says so.</li>
+<li>One function, e.g. <code>allowedExtensionIds({ dir })</code> in <code>extension-id.js</code> or <code>setup.js</code>, reads that file. It is used by the manifest writer (<code>setup.js:100</code>), <code>native-host.js:146</code> (pass the resolved config dir) and doctor (<code>setup.js:398</code>). Keep <code>allowedOrigins(ids)</code> pure, so tests pass ids in.</li>
+<li>A missing or unreadable file means store only, i.e. fail closed.</li>
+<li>Source-checkout scripts (<code>npm run setup</code> if it exists, <code>docs/REAL_CHROME_TESTING.md</code>, <code>docs/DEVELOPMENT.md</code>) tell developers to run <code>setup --dev</code>.</li>
+<li>The E2E suite does not use native messaging (no <code>tests/e2e</code> file references the host), so it is unaffected. Confirm this.</li>
+</ul>
+
+<h3>WP5: extension version in <code>hello</code> (F4). Additive; protocol stays 4</h3>
+<ul>
+<li>Extension (<code>src/bridge/websocket-bridge.ts</code> or the service worker's hello) adds <code>extensionVersion: chrome.runtime.getManifest().version</code>.</li>
+<li>The bridge (<code>server.js</code> <code>acceptExtension</code>) stores it per profile. A missing value means "≤0.6.1". The bridge must accept a hello without it, for old builds.</li>
+<li><code>browser_status</code> evidence includes <code>extensionVersion</code>. When it is missing or older than <code>MIN_EXTENSION_VERSION</code> (a new constant, <code>0.7.0</code>), the result has <code>notice: "The BrowserZap extension is older than this bridge (x &lt; 0.7.0). Chrome updates store extensions automatically; to update now open chrome://extensions → Update."</code> It must <strong>not</strong> refuse the connection.</li>
+<li>Doctor shows the connected extension's version when the bridge is reachable.</li>
+<li>Tool calls that need newer extension ops: if an op is unknown to an old extension, map the error to a clear <code>needs_user</code> result naming the version. Check what happens today first; add a test with a stubbed old extension.</li>
+<li><code>tests/contract.test.mjs</code>: pin the field name and that a missing value is accepted.</li>
+</ul>
+
+<h3>WP6: tests</h3>
+<table>
+<tr><th>File</th><th>Change</th></tr>
+<tr><td><code>tests/release-package.test.mjs</code></td><td>Remove <code>extension/manifest.json</code> from <code>REQUIRED</code>. Add "the package ships no extension": every path fails <code>startsWith('extension/')</code>, and no <code>*.map</code>. Keep "every <code>bridge-server/*.js</code> ships".</td></tr>
+<tr><td><code>tests/install.test.mjs</code></td><td>Keep the checkout root <em>with</em> <code>extension/</code> (developer copy, upgrade, uninstall). Add an npm-shaped root <em>without</em> it: <code>--extension</code> exits 1, prints the store URL and creates no folder; <code>setup --no-registry</code> prints the store link and no Load unpacked line; uninstall removes a leftover copy.</td></tr>
+<tr><td><code>tests/setup.test.mjs</code></td><td>Doctor on an npm-shaped root (no manifest): passes and names the store id. Default manifest <code>allowed_origins</code> = store only. After <code>--dev</code>: both ids. The native host refuses the unpacked origin without <code>--dev</code> and accepts it after. Always a sandbox config dir and an injected registry runner.</td></tr>
+<tr><td><code>tests/contract.test.mjs</code> + bridge tests</td><td><code>extensionVersion</code> accepted, stored, and missing treated as old; <code>browser_status</code> notice.</td></tr>
+<tr><td><code>scripts/health.mjs</code>, <code>scripts/real-chrome-check.mjs</code></td><td>Review (F12): wording and checks are right when the extension comes from the store.</td></tr>
+</table>
+
+<h3>WP7: docs (same PR)</h3>
+<table>
+<tr><th>File</th><th>Change</th></tr>
+<tr><td><code>README.md</code> (36–60)</td><td>Install order: (1) the store extension, (2) <code>npm i -g browserzap</code>, (3) <code>browserzap setup</code>. Remove "copies the extension" and "in review". Add a short "Developers" note: Load unpacked from a checkout plus <code>setup --dev</code>. No upgrade section (D7).</td></tr>
+<tr><td><code>docs/RELEASE.md</code></td><td>Intro and §2 package contents without <code>extension/</code>. §3b: the store upload is part of every release that changes <code>src/</code>, and it happens <strong>before</strong> the tag. New rule (F9): never bump the protocol on npm before the matching store version is live. The bridge must keep accepting the previous store extension for one release. §5 upgrade: Chrome updates the extension. §7 rollback: npm <code>npm i -g browserzap@&lt;prev&gt;</code>, plus the dashboard's rollback to the previous package. §6 uninstall: remove the store extension in Chrome.</td></tr>
+<tr><td><code>docs/STATUS.md</code></td><td>Header: 0.7.0 is the public launch release. §3 row 9c: the store is approved and Unlisted, and 0.7.0 is uploaded. Add the F1–F13 summary. Replace "Decisions needed" with the D1–D7 outcomes.</td></tr>
+<tr><td><code>docs/ROADMAP_1.0.md</code></td><td>Add a "0.7.0: public launch" section above the releases, and the post-launch order (§8 of this page). Mark the old 0.6.1/0.7.0/0.8.0 headings "after launch, renumbered when started" (F13).</td></tr>
+<tr><td><code>CHANGELOG.md</code></td><td>0.7.0: "The npm package no longer includes the extension; install it from the Chrome Web Store. <code>browserzap setup</code> links the store. The helper accepts only the store extension unless you run <code>setup --dev</code>. Doctor works without a bundled extension. The bridge reports the extension version." Plus #64–#66.</td></tr>
+<tr><td><code>docs/SUPPORT_MATRIX.md</code></td><td>Released; 149 E2E; real Chrome checked; Windows + Chrome supported; Edge/WSL "works, not claimed"; macOS/Linux "CI only".</td></tr>
+<tr><td><code>docs/STORE_LISTING.md</code></td><td>Tick what is done, and record the launch version and the visibility change.</td></tr>
+<tr><td><code>docs/TROUBLESHOOTING.md</code>, <code>docs/DEVELOPMENT.md</code>, <code>docs/REAL_CHROME_TESTING.md</code>, <code>docs/TESTING.md</code>, <code>docs/MULTI_PROFILE.md</code></td><td>Unpacked = developer path plus <code>setup --dev</code>. A user troubleshooting step is "install from the store".</td></tr>
+<tr><td><code>docs/ADR/ADR-013-store-distributed-extension.md</code> (new)</td><td>Decision D3/D4/F9: store-only distribution, store id only by default, the saved dev flag, the protocol rule. Supersedes the "setup copies the extension" part of ADR-010.</td></tr>
+<tr><td><code>AGENTS.md</code></td><td>One line in "Known traps": the npm package has no <code>extension/</code>; native messaging accepts the unpacked id only after <code>setup --dev</code>; never bump the protocol ahead of the store.</td></tr>
+</table>
+
+<h3>WP8: website copy (in the PR; the owner deploys after the listing is Public)</h3>
+<p>Replace "listing in review" and "Load unpacked" in the files listed in F11 with the store link as the install step. Change <code>web/lib/site.ts:31</code> from 139 tests to the current count. Version 0.7.0. The pricing section is unchanged (Pro coming). Run <code>npm run build:site</code> and the site's SEO check if there is one. <strong>Do not run <code>npm run deploy:site</code>.</strong></p>
+
+<h3>WP10: release pipeline for a store-first product (F14). The main part of this release</h3>
+<p>Target flow: <strong>build once → store first → npm only when the store is live → the GitHub release carries the same zip.</strong></p>
+<table>
+<tr><th>Piece</th><th>Change</th></tr>
+<tr><td><code>.github/workflows/store-package.yml</code> (new)</td><td>Runs on <code>workflow_dispatch</code> and on push to <code>main</code>: <code>npm ci</code> → <code>npm run release:check</code> → <code>npm run package:store</code>. Uploads <code>browserzap-extension-&lt;version&gt;.zip</code> plus a <code>sha256</code> file as a workflow artifact, named with the version and short commit. The job summary prints the version, the commit, the zip size and its sha256. This is the zip the owner uploads to the dashboard. No secrets.</td></tr>
+<tr><td><code>.github/workflows/release.yml</code></td><td>(a) After <code>release:check</code>, a new step <strong>"Check the npm package boundary"</strong>: <code>npm pack --dry-run --json</code> fails if any path starts with <code>extension/</code> or ends with <code>.map</code>, or if <code>bridge-server/index.js</code> is missing. (b) The npm publish step moves into a second job, <code>publish</code>, that <code>needs</code> the first and runs in a protected GitHub <strong>Environment <code>npm-release</code></strong> with the owner as required reviewer. The approval text says "Approve only when the Chrome Web Store shows version X Published." Trusted Publishing must accept the environment, so check the npm trusted-publisher settings, which may pin the workflow or environment; record that as owner step O11. (c) The GitHub release attaches the zip <em>and</em> its sha256. The job summary compares that hash with the one from <code>store-package.yml</code> for the same commit, if it can find the artifact; otherwise it just prints it.</td></tr>
+<tr><td><code>scripts/package-store.mjs</code></td><td>Write <code>browserzap-extension-&lt;version&gt;.zip.sha256</code> next to the zip. Make sure the zip is reproducible (sorted entries, fixed timestamps) so the two builds of one commit give the same hash. If that's too much for today, write down the deviation and compare file lists instead.</td></tr>
+<tr><td><code>tests/release-package.test.mjs</code></td><td>Same boundary assertion as the workflow step, so it fails locally before CI.</td></tr>
+<tr><td><code>docs/RELEASE.md</code></td><td>Rewrite the release order as: PR merged → <code>store-package.yml</code> artifact → dashboard upload + submit → review passes and the store is live → tag → approve the <code>npm-release</code> environment → npm publishes → GitHub release. A release that changes nothing in <code>src/</code> (bridge only) may skip the store steps, but the protocol must not change (F9).</td></tr>
+<tr><td>Later (not today)</td><td>Chrome Web Store API upload + submit-for-review from <code>store-package.yml</code>, in a protected environment with OAuth secrets and a human approval. Publishing stays a dashboard action. Write it in RELEASE.md as a future option only.</td></tr>
+</table>
+
+<h3>WP9: version 0.7.0 (F8)</h3>
+<p>Set <code>package.json</code> and <code>src/manifest.json</code> to <code>0.7.0</code>. The protocol constants stay 4. <code>npm run release:check</code> must pass. No tag.</p>
+
+<h2 id="verify">5. Verification (the agent runs all of this before opening the PR)</h2>
+<pre><code>npm run verify                 :: lint (8 invariants) + typecheck + unit
+npm run build                  :: extension/ still built for dev + store zip
+npm pack --dry-run --json      :: assert: no extension/, no *.map, bridge-server/ complete
+npm run package:store          :: browserzap-extension-0.7.0.zip, no manifest key, version matches
+npm run release:check          :: versions + protocol + verify + build + package
+npm run test:e2e               :: all suites green (149+)
+npm run demo                   :: headed walkthrough; hello/handshake changed
+npm run audit &amp;&amp; npm run license:scan</code></pre>
+<h3>Sandboxed npm-install rehearsal (no real registry, no real configs)</h3>
+<ol>
+<li><code>npm pack</code> → install the tarball into a temp prefix (<code>npm i -g --prefix %TEMP%\bz-prefix .\browserzap-0.7.0.tgz</code>).</li>
+<li>Run the installed CLI with a sandbox config dir and home (the same injection the tests use) and <code>--no-registry</code>: <code>setup</code> prints the store link and no unpacked line; <code>doctor</code> has no crash on the extension check; <code>--extension</code> exits 1 with the store link.</li>
+<li>Delete the temp prefix afterwards.</li>
+</ol>
+<p>The PR body lists each command with its result, the tarball file list, the store zip name and size, and every deviation from this plan with the reason.</p>
+
+<h2 id="sequence">6. Launch-day order (each step is a gate)</h2>
+<table>
+<tr><th>Step</th><th>Who</th><th>What</th><th>Gate to pass</th></tr>
+<tr><td>1</td><td>Agent</td><td>WP1–WP9 on the branch; §5 green; push; open the PR</td><td>CI green on Windows, macOS, Ubuntu</td></tr>
+<tr><td>2</td><td>Owner + Claude</td><td>Review the PR (Claude reviews the diff against this plan)</td><td>No open finding</td></tr>
+<tr><td>3</td><td>Owner</td><td>Merge to <code>main</code>. Nothing publishes on merge; <code>store-package.yml</code> builds the zip artifact.</td><td>Artifact present, sha256 printed</td></tr>
+<tr><td>4</td><td>Owner</td><td>Download the artifact from that run (or build locally with <code>npm run build &amp;&amp; npm run package:store</code> and compare the sha256). Upload <code>browserzap-extension-0.7.0.zip</code> in the dashboard and set visibility to <strong>Public</strong> in the same submission. Choose "publish after review" or deferred publishing; deferred is better if you want to press publish yourself.</td><td>Google review passes. Permissions are unchanged, so this is usually hours to a couple of days. <strong>This is the step that may stop "today".</strong></td></tr>
+<tr><td>5</td><td>Owner</td><td>While review runs, test the 0.7.0 source in your real Chrome with the unpacked build and <code>setup --dev</code>: <code>npm run check:chrome</code></td><td>All checks pass</td></tr>
+<tr><td>6</td><td>Owner</td><td>Store shows 0.7.0 Published: install it from the store link in a <strong>clean Chrome profile</strong>. Use <code>npm i -g</code> of the packed 0.7.0 tarball, or wait for step 7. Run <code>setup</code> (no <code>--dev</code>) and <code>doctor</code>, then one agent task: navigate, click, Approve once, Deny, Stop, password hand-off</td><td>Works with no developer step</td></tr>
+<tr><td>7</td><td>Owner</td><td>Tag <code>v0.7.0</code> on the merge commit and push the tag. <code>release.yml</code> checks and waits; you approve the <code>npm-release</code> environment once the store shows 0.7.0; npm publishes.</td><td><code>npm view browserzap version</code> = 0.7.0; <code>npm pack browserzap@0.7.0</code> has no <code>extension/</code></td></tr>
+<tr><td>8</td><td>Owner</td><td>Fresh-machine test (second PC or new Windows user): Chrome + Node 22, store install, <code>npm i -g browserzap</code>, <code>setup</code>, one task. Write down every point where you needed help.</td><td>Any rescue step is a launch blocker</td></tr>
+<tr><td>9</td><td>Owner</td><td><code>npm run deploy:site</code>; announce</td><td>The site says "available"</td></tr>
+</table>
+<div class="callout"><strong>About "today".</strong> Steps 1–3 and 5 can be done today. Step 4 depends on Google's review. If it isn't through by tonight, the realistic launch is the day the store shows 0.7.0. Do <strong>not</strong> tag npm 0.7.0 first: an npm user would then have no matching extension (F3). If you must ship npm earlier, the store's 0.5.0 build would only cover the live core tools; don't do that for a public launch.</div>
+
+<h2 id="owner">7. Owner-only checklist (outside the code)</h2>
+<table>
+<tr><th>#</th><th>Task</th><th>Why</th></tr>
+<tr><td>O1</td><td>Dashboard: confirm the published version (expected 0.5.0) and the status Published/Unlisted</td><td>F3</td></tr>
+<tr><td>O2</td><td>Listing: 3+ screenshots 1280×800, the 440×280 promo tile, an optional 30–45 s video, a description that matches 0.7.0, the category, privacy practices filled in (single purpose, permission justifications from <code>docs/STORE_LISTING.md</code>), homepage + privacy URL <code>https://browserzap.com/privacy</code></td><td>Public listing quality and review</td></tr>
+<tr><td>O3</td><td><strong>The support email on the listing must receive mail.</strong> STATUS 9a still lists Cloudflare Email Routing for hello@/security@/privacy@ as open. Send a test mail to each.</td><td>Public users and Google will write there</td></tr>
+<tr><td>O4</td><td>Back up <code>%USERPROFILE%\.browserzap-extension\key.pem</code> and the licence signing key (<code>node pro/scripts/backup-signing-key.mjs --out &lt;off-machine file&gt;</code>)</td><td>Losing them changes the developer id / means reissuing licences</td></tr>
+<tr><td>O5</td><td>Steps 4–8 of §6</td><td>Only you have the Google account and npm tag rights</td></tr>
+<tr><td>O6</td><td>On your own machine after the merge: <code>node bridge-server/index.js setup --dev</code> once</td><td>Otherwise your unpacked dev build stops connecting (D4)</td></tr>
+<tr><td>O7</td><td>Remove your own old unpacked BrowserZap card once you test the store build, so two copies don't fight over the side panel and native host</td><td>Clean test</td></tr>
+<tr><td>O8</td><td>Decide the launch channels and order: X first (@akashyadav_dev), then Show HN, one relevant subreddit, MCP Registry and directories, Product Hunt when the install path has been proven by strangers</td><td>Monetization report §channels</td></tr>
+<tr><td>O9</td><td>Optional, any time: <code>npm deprecate "browserzap@&lt;0.7.0" "Use browserzap@latest with the Chrome Web Store extension"</code>. This needs a fresh <code>npm login</code>. There are no users, so it isn't urgent.</td><td>F7</td></tr>
+<tr><td>O11</td><td>GitHub → Settings → Environments: create <code>npm-release</code> with yourself as required reviewer. On npmjs.com → browserzap → Trusted publishing: check that the workflow/environment still matches after WP10.</td><td>WP10. Without it the tag either can't publish or publishes without the gate</td></tr>
+<tr><td>O10</td><td>Have a way to collect early feedback: GitHub issues are private (repo is private), so point people to hello@browserzap.com or a public form</td><td>Plan the next releases from public interest (D2)</td></tr>
+</table>
+
+<h2 id="after">8. After launch (D2): planned from public feedback</h2>
+<p>Numbers are assigned when each starts. The order below is the default, and feedback can reorder it.</p>
+<ol>
+<li><strong>Launch fixes</strong> (patches 0.7.x): whatever the fresh-machine test and the first public users hit. Top priority.</li>
+<li><strong>Replay you can take with you</strong> (the old roadmap's 0.6.1 scope): <code>workflow_export</code> to Playwright, allowed/blocked sites, persisted recordings.</li>
+<li><strong>Reach</strong> (old 0.7.0): macOS, cross-origin iframes, read-only structured extraction.</li>
+<li><strong>Pro you can buy</strong> (old 0.8.0): paid pilot first (5–20 users, $9/mo, $79/yr, founder lifetime $99 capped), merchant of record. See the monetization report.</li>
+<li><strong>Release candidates → 1.0.0</strong>: the criteria in ROADMAP_1.0.md, minus "store public", which is done at 0.7.0.</li>
+</ol>
+
+<h2 id="risks">9. Risks</h2>
+<table>
+<tr><th>Risk</th><th>Mitigation</th></tr>
+<tr><td>Store review takes days</td><td>Upload as soon as the PR merges. The launch date follows the review, and npm waits for it.</td></tr>
+<tr><td>Store users stuck on an older extension after a later npm release</td><td>WP5 notice; F9 protocol rule; the store upload goes before the tag</td></tr>
+<tr><td>Tag pushed before the store is live</td><td>The <code>npm-release</code> environment gate (WP10); approve only when the store shows the version</td></tr>
+<tr><td>Developer loses native messaging after a plain <code>setup</code></td><td>Setup output names the mode; doctor names the mode; <code>--dev</code> is documented</td></tr>
+<tr><td>Code exposure expectations</td><td>State plainly: the store's extension code can be downloaded and old npm tarballs stay. Secrets were never in them (the pro/ and keys allowlist is checked every release).</td></tr>
+<tr><td>Parallel work in the repo</td><td>One focused branch; leave untracked reports, <code>video/</code>, <code>docs/TEASER.md</code> and <code>.gitignore</code> alone unless asked</td></tr>
+</table>
+
+<h2 id="prompt">10. Prompt for the implementing agent</h2>
+<pre><code>Implement docs/reports/browserzap-extension-npm-split-plan.html (the 0.7.0 public launch brief, updated
+2026-11-02). Read it fully first, plus AGENTS.md and docs/DEVELOPMENT_WORKFLOW.md.
+
+1. Branch feature/store-extension-npm-split off the latest main.
+2. Do work packages WP1-WP10 exactly as written. WP10 (the release pipeline: store-package.yml, the
+   release.yml boundary check and npm-release environment gate, the zip sha256) is the priority. There
+   are no existing users, so add no migration code or upgrade docs. That includes the doctor fix (F1), the dev flag saved at
+   setup time and read by setup, native-host.js and doctor (F2), extensionVersion in hello with a
+   browser_status notice and no refusal (F4), and the version 0.7.0 bump with the protocol staying 4.
+   Also commit the updated plan docs: this HTML report, docs/ROADMAP_1.0.md and docs/STATUS.md.
+   If anything in the plan is wrong when you look at the code, follow the code's reality, write down
+   the deviation and its reason, and continue. Stop and ask only when a choice changes user-visible
+   behaviour beyond the plan.
+3. Tests never touch the real registry or the owner's real configs: inject the registry runner and a
+   sandbox config dir, or use --no-registry.
+4. Run everything in section 5, including the sandboxed npm-install rehearsal and the headed demo.
+   Fix failures. Do not skip or weaken tests.
+5. Stage only the files this change touches. Leave .gitignore, docs/TEASER.md, video/ and the other
+   docs/reports files as they are. Commit in small steps with no AI attribution, push the branch and
+   open a PR to main. The PR body lists each command and its result, the npm pack file list, the
+   store zip name/size, and every deviation from the plan.
+6. Do not merge, tag, npm publish, unpublish, deprecate, deploy the site or touch the Chrome Web Store.
+   Report the PR link, the results and the list of fixes/deviations when done.</code></pre>
+
+<h2 id="never">11. What the agent must not do</h2>
+<ul>
+<li>No merge to <code>main</code>, no <code>v*</code> tag, no <code>npm publish</code>/<code>unpublish</code>/<code>deprecate</code>, no <code>deploy:site</code>.</li>
+<li>No Chrome Web Store upload, visibility change or listing edit.</li>
+<li>No protocol bump, no new extension permission, no weakening of the loopback/authentication rules.</li>
+<li>No reading or printing of <code>key.pem</code> or the licence signing key.</li>
+<li>No <code>setup</code> against the real registry and no edits to the owner's real Claude Code / Codex / Cursor configs.</li>
+</ul>
+
+<p class="eyebrow" style="margin-top:48px">Prepared 2 November 2026 for BrowserZap 0.6.1 → 0.7.0. Sources: package.json, bridge-server/{index,setup,native-host,extension-id,server}.js, src/manifest.json (diff since v0.5.0), docs/{RELEASE,STATUS,ROADMAP_1.0,STORE_LISTING,REVIEW_LATER}.md, npm registry (versions, dist-tags), the 1 November monetization and readiness reports.</p>
+</div>
+</body>
+</html>

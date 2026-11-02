@@ -4,6 +4,12 @@
  * from this checkout's real package.json, so the assertion is about the
  * allow-list npm actually applies — not about the developer's working tree.
  *
+ * Since 0.7.0 the npm package ships the bridge only: the Chrome Web Store is
+ * the one user install path for the extension (WP1/WP10, D3). The stand-in still
+ * contains a built extension/ folder and a source-map decoy, so "no extension"
+ * is asserted as a real exclusion. `release.yml` runs the same boundary check
+ * against the real tarball before a tag can publish.
+ *
  * The stand-in also contains everything that must never ship (Pro, tests, docs,
  * the extension source, secrets, workflows, logs), so an accidental widening of
  * "files" fails here.
@@ -31,7 +37,6 @@ const REQUIRED = [
   'bridge-server/secret.js',
   'bridge-server/server.js',
   'bridge-server/mcp-server.js',
-  'extension/manifest.json',
 ];
 
 /** Root entries and file shapes that must never appear in the tarball. */
@@ -71,8 +76,10 @@ function makeReleaseRoot() {
     if (fs.existsSync(from)) fs.copyFileSync(from, path.join(root, file));
   }
 
-  // A built extension when one exists, so the real build is what gets packed;
-  // otherwise a stand-in with the version the package claims.
+  // The extension folder the old package shipped. It is still a developer
+  // build (`npm run build` writes it), and "files" must exclude it; the real
+  // build is copied when one exists so the exclusion is tested against real
+  // files rather than a stand-in.
   let realBuild = false;
   try {
     if (fs.existsSync(path.join(repo, 'extension', 'manifest.json'))) {
@@ -187,16 +194,40 @@ test('the package ships what a user needs, and none of what must stay home', () 
   }
 });
 
-test('the packed extension is the extension, not a stray folder', () => {
+test('the package ships no extension', () => {
   const { paths } = npmPack(release.root);
-  const extensionPaths = paths.filter((file) => file.startsWith('extension/'));
-  assert.ok(extensionPaths.length >= 2, 'the extension folder is packed, not just its manifest');
-  assert.ok(extensionPaths.includes('extension/manifest.json'));
 
-  const packed = JSON.parse(fs.readFileSync(path.join(release.root, 'extension', 'manifest.json'), 'utf8'));
-  assert.equal(packed.name, 'BrowserZap', 'the manifest in the package is BrowserZap, not a stray folder');
-  // The version agreement between the build and package.json is asserted by
-  // `npm run release:check`, which builds before it packs.
+  // The release root does have one: this is an exclusion, not a missing file.
+  assert.equal(fs.existsSync(path.join(release.root, 'extension', 'manifest.json')), true);
+  assert.equal(fs.existsSync(path.join(release.root, 'extension', 'background.js.map')), true);
+
+  const extension = paths.filter((file) => file.startsWith('extension/'));
+  assert.deepEqual(
+    extension,
+    [],
+    `the Chrome Web Store is the install path; the tarball must not carry extension/ (WP1):\n${extension.join('\n')}`,
+  );
+
+  // No source maps either, wherever they come from: the packed code is the
+  // shipped code, and a map would put the readable source in the package.
+  const maps = paths.filter((file) => file.endsWith('.map'));
+  assert.deepEqual(maps, [], `source maps must not ship:\n${maps.join('\n')}`);
+
+  // The bridge is still the whole package.
+  assert.ok(paths.includes('bridge-server/index.js'), 'the bin entry still ships');
+});
+
+test('package.json lists the bridge only, not the extension', () => {
+  assert.equal(pkg.files.includes('extension/'), false, '"files" must not ship extension/ (WP1)');
+  assert.equal(
+    pkg.files.some((entry) => entry.startsWith('!extension')),
+    false,
+    'the old "!extension/**/*.map" exception goes with the folder',
+  );
+  for (const entry of ['bridge-server/', 'README.md', 'CHANGELOG.md', 'LICENSE']) {
+    assert.ok(pkg.files.includes(entry), `"files" still lists ${entry}`);
+  }
+  assert.equal(pkg.files.includes('pro/'), false, 'the pro/ package is never part of the core package');
 });
 
 test('the repository itself has every file the package promises', () => {

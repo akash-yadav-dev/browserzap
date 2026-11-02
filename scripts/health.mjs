@@ -120,10 +120,15 @@ async function main() {
   );
   if (!hasSecret) criticalFailure = true;
 
-  // 3. Extension built
+  // 3. Extension build. An npm install has no extension/ (the Chrome Web Store
+  // ships it); only a source checkout builds one for development.
   const extensionManifest = path.join(root, 'extension', 'manifest.json');
+  const sourceManifest = path.join(root, 'src', 'manifest.json');
   const hasExtension = fs.existsSync(extensionManifest);
-  let extensionDetail = 'extension/manifest.json not found';
+  const isCheckout = fs.existsSync(sourceManifest);
+  let extensionDetail = isCheckout
+    ? 'extension/manifest.json not found (run: npm run build)'
+    : 'store build: the npm package has no extension/ (Chrome Web Store)';
   if (hasExtension) {
     try {
       const manifest = JSON.parse(fs.readFileSync(extensionManifest, 'utf8'));
@@ -133,10 +138,12 @@ async function main() {
     }
   }
   record(
-    'Extension built',
-    hasExtension,
+    isCheckout ? 'Extension built' : 'Extension source',
+    isCheckout ? hasExtension : true,
     extensionDetail,
-    'Run: npm run build, then load the extension/ folder from chrome://extensions',
+    isCheckout
+      ? 'Run: npm run build, then load the extension/ folder from chrome://extensions'
+      : 'Install BrowserZap from the Chrome Web Store; browserzap setup links it',
   );
 
   // 4. Bridge listening
@@ -171,9 +178,9 @@ async function main() {
       probe.extension
         ? probe.profiles && probe.profiles.length > 1
           ? `${probe.profiles.length} Chrome profiles connected: ${probe.profiles.map((p) => `"${p.label}"`).join(', ')}`
-          : `BrowserZap extension v${probe.version ?? '?'} answered through the bridge${probe.profiles?.[0] ? ` (profile "${probe.profiles[0].label}")` : ''}`
+          : `BrowserZap extension v${probe.version ?? probe.profiles?.[0]?.extensionVersion ?? '?'} answered through the bridge${probe.profiles?.[0] ? ` (profile "${probe.profiles[0].label}")` : ''}`
         : probe.ok ? 'the bridge has no extension connected' : 'skipped (handshake failed)',
-      'Open Chrome, load extension/ (chrome://extensions → Load unpacked), open the BrowserZap side panel and paste the token from: npm run bridge -- --print-token',
+      'Open Chrome and the BrowserZap side panel. No extension yet? Install it from the Chrome Web Store, then run: browserzap setup',
     );
   } else {
     record('Authenticated handshake accepted', false, 'skipped (bridge not listening)', 'Start the bridge first.');

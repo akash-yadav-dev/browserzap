@@ -1,10 +1,11 @@
 # Support Matrix — BrowserZap
 
-**Status:** Phase 2–7 complete for the tool contract, deterministic engine and safety policy ·
-**nothing is released.** Verified 2026-10-19 in Playwright's Chromium 1243 (28/28 E2E, headless)
-and a headed walkthrough (13/13), plus 45 unit/integration tests. **Not yet verified in branded
-Chrome with a real profile.** See [`PHASE_2_7_REPORT.md`](PHASE_2_7_REPORT.md) for the current
-state and open decisions.
+**Status:** **released.** The extension is installed from the Chrome Web Store (item
+`bbnmhaonicbmljhbahimpgfafbjoijpe`, approved; the owner publishes the listing) and the companion
+program from npm (`browserzap`; npm `latest` is 0.6.1, 0.7.0 is the public launch). **The supported
+claim is Windows 10/11 with Google Chrome.** Last full automated run: `npm run test:e2e`, **149
+tests** in Playwright's Chromium, plus the headed walkthrough; the owner's own Chrome has been
+checked too (§7). Microsoft Edge and WSL work but are not claimed; macOS and Linux are CI only.
 
 BrowserZap is a local-first bridge that lets an MCP-connected AI agent act on the browser tab the user
 already has open — same Chrome profile, same cookies, same session. It is a derivative (hard fork) of
@@ -17,7 +18,8 @@ already has open — same Chrome profile, same cookies, same session. It is a de
 
 | Status | Meaning |
 |---|---|
-| **Tested** | Exercised end-to-end on the reference machine. |
+| **Tested** | Exercised end-to-end on the reference machine, or in CI. |
+| **Works, not claimed** | It runs, but it is not part of the supported configuration and may change without notice. |
 | **Expected to work, untested** | Implemented, but not yet verified end-to-end in BrowserZap. |
 | **Not supported** | Out of scope; no support intended. |
 | **Removed** | Present upstream; deliberately removed in BrowserZap. |
@@ -26,14 +28,17 @@ already has open — same Chrome profile, same cookies, same session. It is a de
 
 ## 1. Operating system
 
-The only supported (and only contemplated) configuration is **Windows 11 (build 26200), x64** — the
-reference machine.
+The supported configuration is **Windows 10 or 11, x64, with Google Chrome** — `package.json` declares
+`os: ["win32"]`.
 
 | OS | Status | Notes |
 |---|---|---|
-| Windows 11 (build 26200), x64 | **Tested** | Reference machine. E2E in Playwright Chromium 1243 (headless) and a headed walkthrough; branded Chrome profile still pending. |
-| macOS | **Not supported** | |
-| Linux | **Not supported** | |
+| Windows 11 (build 26200), x64 | **Tested** | Reference machine. E2E in Playwright Chromium and the headed walkthrough; the owner's own Chrome is checked too (§7). |
+| Windows 10 | **Supported** | Same code path and helper registration as Windows 11 (HKCU, no administrator rights); not separately exercised on a Windows 10 machine. |
+| Microsoft Edge | **Works, not claimed** | Setup registers the helper for Edge and the extension installs from the store; auto-launch opens Chrome only. |
+| WSL (agent inside WSL, bridge on Windows) | **Works, not claimed** | The interop command is checked from a WSL2 distro; a full session is untested. |
+| macOS | **CI only** | `verify` runs on macOS in CI; there is no setup, auto-launch or support claim. |
+| Linux (Ubuntu) | **CI only** | `verify` runs on Ubuntu in CI; the runtime is not supported. |
 | Remote / hosted operation | **Not supported** | BrowserZap is local-first; there is no cloud/VPS mode. |
 
 ---
@@ -42,10 +47,10 @@ reference machine.
 
 | Browser / version | Status | Notes |
 |---|---|---|
-| Playwright Chromium 1243 | **Tested** | Headless E2E (71/71: scenarios, stress, workflows, duplicate content, slow sites, side panel) and headed demo (13/13); this is the `--load-extension`-capable build used by the suite. |
-| Chrome 155.0.8059.80 | **Expected to work, untested** | The supported branded Chrome; load the extension unpacked. A real profile has not been exercised yet. |
+| Playwright Chromium (the E2E build) | **Tested** | Headless E2E, **149 tests** (scenarios, stress, workflows, duplicate content, slow sites, side panel, uploads, comment mode, resolver, waits) and the headed demo; this is the `--load-extension`-capable build used by the suite. |
+| Chrome 155.0.8059.80 | **Tested** | The supported branded Chrome, in the owner's own profile: the 14-check real-Chrome list and Comment mode pass. Users install the extension from the Chrome Web Store. |
 | Chrome < 155 | **Not supported** | Any Chrome below 155 is unsupported. |
-| Edge | **Not supported** | |
+| Microsoft Edge | **Works, not claimed** | Chromium-based, so the extension and the helper work; not part of the supported claim. |
 | Brave | **Not supported** | |
 | Firefox | **Removed** | The Firefox build was removed from the fork; upstream shipped one. |
 | Headless / cloud browser | **Not supported** | Out of scope by design. |
@@ -108,8 +113,9 @@ CAPTCHA/MFA).
 
 ## 6. Capability matrix
 
-Verified 2026-10-19 by `npm run test:e2e` (Chromium 1243, headless) and `npm run test:clients`
-(Claude Code 2.1.303, Codex CLI 0.159.2). **Not yet verified in branded Chrome with a real profile.**
+Verified by `npm run test:e2e` (Playwright's Chromium, headless) and `npm run test:clients`
+(Claude Code 2.1.303, Codex CLI 0.159.2). The live tools are also checked in the owner's own Chrome
+(§7).
 
 | Capability | Tool(s) | Status |
 |---|---|---|
@@ -130,7 +136,7 @@ Verified 2026-10-19 by `npm run test:e2e` (Chromium 1243, headless) and `npm run
 
 ### 6.1 Full MCP tool surface
 
-Fixed, task-level and versioned (protocol 3) — see [`TOOL_CONTRACT.md`](TOOL_CONTRACT.md). There is
+Fixed, task-level and versioned (protocol 4) — see [`TOOL_CONTRACT.md`](TOOL_CONTRACT.md). There is
 **no arbitrary-code-execution tool**, and the upstream coordinate/selector click, raw typing and raw
 DOM tools were removed.
 
@@ -156,16 +162,18 @@ DOM tools were removed.
 
 ---
 
-## 7. Reference machine (the only supported configuration)
+## 7. Reference machine (the supported configuration)
 
 | Item | Value |
 |---|---|
 | OS | Windows 11 (build 26200), x64 |
-| Browser | Chrome 155.0.8059.80, extension loaded unpacked |
+| Browser | Chrome 155.0.8059.80. Users install the extension from the Chrome Web Store; the owner's developer checkout uses an unpacked build with `browserzap setup --dev` (ADR-013) |
 | Runtime | Node.js v24.14.1 (engine `node >= 22`), npm 11.11.0 |
 | Bridge listener | WebSocket on `127.0.0.1:9334`, pairing-token authenticated |
 
-> **Honesty note.** The suite and demo run in Playwright's Chromium 1243, not in the branded Chrome
-> profile listed above. The extension has been loaded and exercised end-to-end in that Chromium
-> (71/71 E2E, 13/13 headed demo, 84/84 unit/integration after Phase 9); branded Chrome 155 with a real profile
-> remains the next check. Do not read §1–§5 as a claim about branded Chrome until that check is done.
+> **Honesty note.** The automated suite and the demo run in Playwright's Chromium, not in the branded
+> Chrome profile listed above. What is verified in the owner's real Chrome is the manual list: the
+> 14 real-Chrome checks (connection, read, fill, select, ambiguity refusal, console, network, helper
+> tabs, screenshot, feedback tools), Comment mode end to end, and a download. The store build in a
+> clean profile is checked at launch and is not yet recorded here. Read §1–§5 as the design
+> contract, and this table as what has actually been exercised.

@@ -225,9 +225,11 @@ check because it keeps the agent's tab behind the side panel.
 
 This is the part automation cannot do for you: your real profile, your real sites.
 
-1. `npm ci && npm run build && npx browserzap setup`
-2. `chrome://extensions` → Developer mode → **Load unpacked** → this repo's `extension\` folder.
-   (Already loaded? Press the reload ↻ icon on the BrowserZap card after every build.)
+1. `npm ci && npm run build && npx browserzap setup --dev`
+2. **Developer path:** `chrome://extensions` → Developer mode → **Load unpacked** → this repo's `extension\` folder.
+   (Already loaded? Press the reload ↻ icon on the BrowserZap card after every build.) Users don't do this: they
+   install the extension from the Chrome Web Store, and `browserzap setup --dev` is what lets the helper accept this
+   unpacked build (ADR-013).
 3. Click the BrowserZap toolbar icon. The side panel connects by itself — no token to paste. If it shows
    **not paired**, run `npx browserzap doctor`, then fall back to
    `npm run bridge -- --print-token` → **Settings → Pairing token** only if native messaging is unavailable.

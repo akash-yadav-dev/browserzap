@@ -145,6 +145,12 @@ JavaScript and test hooks: keep them.
   `tests/resolvers.test.mjs` pins the rule, so do not widen it.
 - **Test streams.** In tests, do not `close()` a second `readline` on a child's stdout; it pauses the
   shared stream. Use a `data` listener.
+- **The npm package has no `extension/`, and the store owns the protocol clock.** The Chrome Web Store
+  (`bbnmhaonicbmljhbahimpgfafbjoijpe`) ships the extension; `npm run build` writes `extension/` only for developers, the
+  E2E suite and `npm run package:store`. Native messaging accepts the unpacked id `gienkaoaimdjmcjdejjanmbkpfakmkno`
+  only after `browserzap setup --dev` (a saved flag; a plain `setup` restores store-only and says so), and the protocol
+  is never bumped on npm ahead of the store — the bridge must accept the previous store build for one release
+  (ADR-013, docs/RELEASE.md §0).
 
 ## Ground rules
 

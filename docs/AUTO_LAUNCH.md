@@ -107,7 +107,8 @@ real Chrome**.
 
 ## Manual check
 
-1. `npm run build`, load `extension/` in Chrome (once), pair it (once).
+1. Install the extension from the Chrome Web Store (developer build: `npm run build`, Load unpacked, then
+   `browserzap setup --dev`), and pair it (once).
 2. Quit Chrome completely.
 3. In Claude Code, one prompt: *"Use browserzap to open http://127.0.0.1:8788/form.html and list the form fields."*
 4. Chrome opens by itself, the call completes, and `browser_status` shows

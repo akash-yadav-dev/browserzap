@@ -1,6 +1,6 @@
 {
   "name": "browserzap",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Let your AI agent (Claude Code, Codex, Cursor or any MCP client) work in your own Chrome, with your logins, your approval and a Stop button.",
   "homepage": "https://browserzap.com",
   "bugs": {
@@ -31,13 +31,11 @@
   },
   "files": [
     "bridge-server/",
-    "extension/",
     "README.md",
     "CHANGELOG.md",
     "LICENSE",
     "LICENSE-UPSTREAM",
-    "THIRD_PARTY_NOTICES.md",
-    "!extension/**/*.map"
+    "THIRD_PARTY_NOTICES.md"
   ],
   "engines": {
     "node": ">=22"

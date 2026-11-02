@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.7.0 — public launch
+
+BrowserZap is public: free, and installed from the Chrome Web Store.
+
+- **The extension comes from the Chrome Web Store:**
+  <https://chromewebstore.google.com/detail/bbnmhaonicbmljhbahimpgfafbjoijpe>. Chrome keeps it updated. There is no
+  folder to load and no Developer mode.
+- **The npm package no longer includes the extension.** `npm install -g browserzap` brings the bridge, the native
+  messaging helper and the MCP server — not `extension/`. `browserzap setup` prints the store link when the extension
+  is missing, and `--extension` (a developer option) now says so instead of installing nothing.
+- **The helper accepts only the store extension by default.** `browserzap setup --dev` adds a developer's unpacked
+  build to the allowed ids and remembers the choice; a plain `setup` goes back to store-only and says so.
+- **`browserzap doctor` works on an npm install** with no bundled extension: it names the store id and passes.
+- **The bridge knows which extension it is talking to.** `hello` carries the extension's version, `browser_status`
+  shows it, and a store build older than the bridge gets a notice — never a refused connection. Chrome updates the
+  extension on its own; to update now, open `chrome://extensions` and press **Update**.
+- **Side-panel tabs** (#64): connection and the active session stay visible while Workflows, Comment and Activity get
+  their own keyboard-accessible tabs.
+- **An existing upload is detected** (#65): `file_upload` reports the file already on the input instead of asking for
+  a second approval, and tells the agent to ask before replacing it.
+- **Comment screenshots show context** (#66): each element crop now includes the surrounding page instead of a tight
+  cut-out.
+- No new tools and no new permission; the protocol stays 4, and approvals, hand-off and Stop stay free.
+
 ## 0.6.1 (2026-10-30)
 
 The changes from three real-Chrome runs in the owner's own browser (docs/REVIEW_LATER.md, K-7…K-10). Checked in the

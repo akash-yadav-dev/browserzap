@@ -5,6 +5,10 @@
  * The host child processes run with a sandbox BROWSERZAP_HOME, so the real
  * config folder, secret and log are never read or written. The bridge they
  * talk to is an in-process createBridgeServer on port 0.
+ *
+ * Since 0.7.0 the origin check accepts the Chrome Web Store build only; the
+ * unpacked build needs the saved `setup --dev` flag (D4), which the sandboxes
+ * here write with setDevExtensionAllowed rather than hand-crafting the file.
  */
 
 import test from 'node:test';
@@ -30,7 +34,7 @@ const {
   handleRequest,
   configuredPort,
 } = require('../bridge-server/native-host.js');
-const { EXTENSION_ID, HOST_NAME, extensionOrigin, extensionIdFromKey } = require('../bridge-server/extension-id.js');
+const { EXTENSION_ID, STORE_EXTENSION_ID, HOST_NAME, extensionOrigin, extensionIdFromKey, setDevExtensionAllowed } = require('../bridge-server/extension-id.js');
 const { createBridgeServer, PROTOCOL_VERSION } = require('../bridge-server/server.js');
 
 const HOST_SCRIPT = path.join(repo, 'bridge-server', 'native-host.js');
@@ -180,10 +184,16 @@ test('the host only answers a hello request', async () => {
 
 // ─── Real child process against a real bridge on port 0 ─────────────────────
 
-function makeSandbox() {
+/**
+ * A sandbox profile. `dev` writes the saved `setup --dev` flag, which is what
+ * lets the unpacked build in (D4): a developer's machine has it, a user's does
+ * not.
+ */
+function makeSandbox({ dev = true } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-native-host-'));
   const config = path.join(root, 'config');
   fs.mkdirSync(config, { recursive: true });
+  if (dev) setDevExtensionAllowed(config, true);
   return { root, config };
 }
 
@@ -201,8 +211,8 @@ function sandboxEnv(box, extra = {}) {
   };
 }
 
-function startHost(box, port) {
-  const child = spawn(process.execPath, [HOST_SCRIPT, extensionOrigin()], {
+function startHost(box, port, origin = extensionOrigin()) {
+  const child = spawn(process.execPath, [HOST_SCRIPT, origin], {
     env: sandboxEnv(box, { BROWSERZAP_BRIDGE_PORT: String(port) }),
     stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true,
@@ -211,6 +221,8 @@ function startHost(box, port) {
   let stderr = '';
   child.stdout.on('data', (chunk) => { stdout = Buffer.concat([stdout, chunk]); });
   child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+  // A refused origin exits before it reads stdin; writing to it must not throw.
+  child.stdin.on('error', () => {});
   return {
     child,
     stdout: () => stdout,
@@ -220,6 +232,12 @@ function startHost(box, port) {
     },
     exited: new Promise((resolve) => child.once('exit', (code) => resolve(code))),
   };
+}
+
+/** Everything the host logged for this sandbox, as one string. */
+function hostLog(box) {
+  const dir = path.join(box.config, 'logs');
+  return fs.existsSync(dir) ? fs.readdirSync(dir).map((name) => fs.readFileSync(path.join(dir, name), 'utf8')).join('') : '';
 }
 
 test('the host serves one hello over the real stdin/stdout protocol and exits', async () => {
@@ -244,6 +262,58 @@ test('the host serves one hello over the real stdin/stdout protocol and exits', 
     const logFile = path.join(box.config, 'logs', `bridge-${new Date().toISOString().slice(0, 10)}.log`);
     const logText = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : '';
     assert.equal(logText.includes(secret), false, 'the token is never in the log');
+  } finally {
+    await bridge.close();
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
+});
+
+test('without setup --dev the host lets the store build in and refuses the unpacked one', async () => {
+  const box = makeSandbox({ dev: false });
+  const secret = crypto.randomBytes(32).toString('hex');
+  fs.writeFileSync(path.join(box.config, 'bridge-secret'), `${secret}\n`, { mode: 0o600 });
+  const bridge = createBridgeServer({ port: 0, secret, log: () => {} });
+  await bridge.ready;
+  const port = bridge.wss.address().port;
+  try {
+    // The store build is what a user has: it is served the pairing token.
+    const store = startHost(box, port, `chrome-extension://${STORE_EXTENSION_ID}/`);
+    store.send({ type: 'hello' });
+    assert.equal(await store.exited, 0, `the store build must be served: ${store.stderr()}`);
+    const frame = decodeMessage(store.stdout());
+    assert.equal(frame?.message.type, 'hello', 'the store build gets the handshake');
+    assert.equal(frame.message.token, secret);
+
+    // The unpacked build is the developer's, and is refused until it is asked for.
+    const unpacked = startHost(box, port, extensionOrigin());
+    unpacked.send({ type: 'hello' });
+    assert.equal(await unpacked.exited, 1, 'no token for a build the person did not allow');
+    assert.equal(unpacked.stdout().length, 0, 'a refused origin gets no reply at all');
+    assert.match(hostLog(box), /wrong_origin/, 'and the refusal is in the log, where doctor and support can see it');
+  } finally {
+    await bridge.close();
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
+});
+
+test('after setup --dev the same host serves the unpacked build', async () => {
+  const box = makeSandbox({ dev: false });
+  const secret = crypto.randomBytes(32).toString('hex');
+  fs.writeFileSync(path.join(box.config, 'bridge-secret'), `${secret}\n`, { mode: 0o600 });
+  const bridge = createBridgeServer({ port: 0, secret, log: () => {} });
+  await bridge.ready;
+  const port = bridge.wss.address().port;
+  try {
+    const refused = startHost(box, port, extensionOrigin());
+    refused.send({ type: 'hello' });
+    assert.equal(await refused.exited, 1, 'before the flag: refused');
+
+    setDevExtensionAllowed(box.config, true);
+
+    const allowed = startHost(box, port, extensionOrigin());
+    allowed.send({ type: 'hello' });
+    assert.equal(await allowed.exited, 0, `after the flag: served (${allowed.stderr()})`);
+    assert.equal(decodeMessage(allowed.stdout())?.message.type, 'hello');
   } finally {
     await bridge.close();
     fs.rmSync(box.root, { recursive: true, force: true });

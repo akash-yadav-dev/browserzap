@@ -82,6 +82,61 @@ function helloProbe({ port, token, session, name, timeoutMs = 3000 }) {
   });
 }
 
+/**
+ * Ask the bridge which Chrome profiles are connected (`browserzap doctor`).
+ *
+ * Connects like helloProbe, then sends the bridge's own `profiles_list`
+ * request (answered by server.js with `{ type: 'bridge_reply', id, ok, data }`)
+ * and ends its session on close as helloProbe does, so no session lingers.
+ * Resolves { ok: true, profiles } or { ok: false, profiles: [] }. Never logs
+ * the token.
+ */
+function listProfiles({ port, token, session, name, timeoutMs = 2000 }) {
+  const requestId = 'doctor-profiles';
+  return new Promise((resolve) => {
+    const ws = new WebSocket(`ws://${BIND_HOST}:${port}`);
+    let settled = false;
+    const finish = (result, { gracefully = false } = {}) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        if (gracefully) ws.close();
+        else ws.terminate();
+      } catch { /* already closed */ }
+      resolve(result);
+    };
+    const timer = setTimeout(() => finish({ ok: false, profiles: [] }), timeoutMs);
+    ws.on('open', () => {
+      ws.send(JSON.stringify({ type: 'hello', role: 'agent', token: token ?? '', protocolVersion: PROTOCOL_VERSION, session, name }));
+    });
+    ws.on('message', (data) => {
+      let msg;
+      try {
+        msg = JSON.parse(String(data));
+      } catch {
+        return; // the timer covers a stuck handshake
+      }
+      if (msg.type === 'session_started') {
+        // Same rule as helloProbe: a probe's session ends with its socket.
+        const close = ws.close.bind(ws);
+        ws.close = (...closeArgs) => {
+          try { ws.send(JSON.stringify({ type: 'session_end', session: msg.session })); } catch { /* closing anyway */ }
+          close(...closeArgs);
+        };
+        ws.send(JSON.stringify({ type: 'profiles_list', id: requestId }));
+        return;
+      }
+      if (msg.type === 'bridge_reply' && msg.id === requestId) {
+        const profiles = msg.data?.profiles ?? msg.evidence?.profiles;
+        finish(Array.isArray(profiles) ? { ok: true, profiles } : { ok: false, profiles: [] }, { gracefully: true });
+      }
+    });
+    ws.on('close', () => finish({ ok: false, profiles: [] }));
+    ws.on('error', () => finish({ ok: false, profiles: [] }));
+  });
+}
+
 /** The protocol a refusing bridge says it speaks ("Version mismatch: this bridge speaks protocol 2, …"), or null. */
 function bridgeProtocolFrom(reason) {
   const m = /speaks protocol (\d+)/.exec(String(reason || ''));
@@ -121,4 +176,4 @@ async function stopBridgeOnPort(port) {
   return pids;
 }
 
-module.exports = { isListening, helloProbe, bridgeProtocolFrom, nodePidsOnPort, stopBridgeOnPort };
+module.exports = { isListening, helloProbe, listProfiles, bridgeProtocolFrom, nodePidsOnPort, stopBridgeOnPort };

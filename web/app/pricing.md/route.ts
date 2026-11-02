@@ -42,7 +42,7 @@ Updated ${SITE.lastUpdated}. Currency: USD. ${SITE.name} is proprietary software
 
 - There is no per-seat pricing and no cloud browser. The software runs on the person's computer.
 - A licence is verified offline; BrowserZap does not call a licence server during a run.
-- The Chrome Web Store listing is in review; npm is the current install path.
+- The extension is installed from the Chrome Web Store; the companion program (bridge and MCP server) is on npm: \`npm install -g browserzap\`, then \`browserzap setup\`. The npm package does not contain the extension.
 - Pricing and plans can change. The source of truth is ${SITE.url}/#pricing.
 
 ## Links

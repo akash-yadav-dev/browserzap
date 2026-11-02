@@ -5,7 +5,7 @@ import { SITE } from '@/lib/site';
 export const metadata: Metadata = {
   title: { absolute: 'Getting started: connect your AI agent to Chrome — BrowserZap' },
   description:
-    'Install BrowserZap from npm, run one setup command, load the extension and give Claude Code, Codex or Cursor your own Chrome. About five minutes on Windows.',
+    'Install BrowserZap from the Chrome Web Store, add the companion program from npm and give Claude Code, Codex or Cursor your own Chrome. About five minutes on Windows.',
   alternates: { canonical: 'https://browserzap.com/docs' },
 };
 
@@ -31,12 +31,22 @@ export default function GettingStarted() {
       </ul>
 
       <h2>1. Install</h2>
+      <p>
+        <strong>Add the extension from the{' '}
+        <a href="https://chromewebstore.google.com/detail/bbnmhaonicbmljhbahimpgfafbjoijpe" rel="noopener noreferrer">
+          Chrome Web Store
+        </a>
+        .</strong> Chrome keeps it updated, and Microsoft Edge can install it from there too.
+      </p>
+      <p>
+        Then install the companion program — the local bridge and the MCP server — with Node.js 22 or newer:
+      </p>
       <pre>
         <code>{`npm install -g browserzap
 browserzap setup`}</code>
       </pre>
       <p>
-        <code>browserzap setup</code> does three things, and it is safe to run again at any time:
+        <code>browserzap setup</code> does two things, and it is safe to run again at any time:
       </p>
       <ol>
         <li>
@@ -45,40 +55,26 @@ browserzap setup`}</code>
           <strong>there is no token to copy</strong>.
         </li>
         <li>
-          Copies the extension to <code>%USERPROFILE%\BrowserZap\extension</code> and prints that path.
-        </li>
-        <li>
           Finds Claude Code, Codex CLI and Cursor, shows the exact entry it would add for BrowserZap,
           and adds it only after you answer <code>y</code>.
         </li>
       </ol>
+      <p>
+        The npm package contains the bridge, the helper and the MCP server — not the extension. If the
+        extension is not installed yet, <code>setup</code> prints the store link.
+      </p>
 
-      <h2>2. Add the extension</h2>
+      <h2>2. Open the side panel</h2>
       <p>
-        <strong>From the Chrome Web Store:</strong> the listing is in review, and{' '}
-        <a href="https://chromewebstore.google.com/detail/bbnmhaonicbmljhbahimpgfafbjoijpe" rel="noopener noreferrer">
-          this link
-        </a>{' '}
-        opens it once it is published. Chrome then keeps it updated, and Microsoft Edge can install it from there too.
+        Click the BrowserZap icon in Chrome&apos;s toolbar (pin it from the extensions menu if it is
+        hidden). The side panel turns <strong>green</strong> when it is connected.
       </p>
-      <p>
-        <strong>Until then, load it unpacked</strong> from the folder setup printed (Chrome does not let this step be
-        automated):
-      </p>
-      <ol>
-        <li>
-          Open <code>chrome://extensions</code> and turn on <strong>Developer mode</strong>.
-        </li>
-        <li>
-          Click <strong>Load unpacked</strong> and choose the folder <code>browserzap setup</code> printed.
-        </li>
-        <li>
-          Click the BrowserZap icon to open the side panel. It turns <strong>green</strong> when it is connected.
-        </li>
-      </ol>
-      <p>
-        Chrome may say <em>Disable developer mode extensions</em> on start-up. That is expected for an
-        unpacked extension: choose <strong>Keep</strong>.
+      <p className="text-muted">
+        <em>Developer path only:</em> from a source checkout, <code>npm run build</code> writes{' '}
+        <code>extension/</code>, which you can load with <strong>Load unpacked</strong> in{' '}
+        <code>chrome://extensions</code> (Developer mode). Run <code>browserzap setup --dev</code>{' '}
+        once so the helper accepts that build; a plain <code>setup</code> goes back to the store
+        extension only.
       </p>
 
       <h2>3. Connect your agent</h2>
@@ -126,9 +122,10 @@ browserzap setup`}</code>
 browserzap setup`}</code>
       </pre>
       <p>
-        Then press the reload icon on the BrowserZap card in <code>chrome://extensions</code>. Your
-        workflows, run reports and settings are kept. Once the Web Store listing is live, Chrome will
-        update the extension by itself.
+        Chrome updates the extension from the Chrome Web Store by itself, so nothing to reload. Your
+        workflows, run reports and settings are kept. If the extension is older than the companion
+        program, the agent&apos;s status result says so; to update now, open{' '}
+        <code>chrome://extensions</code> and press <strong>Update</strong>.
       </p>
 
       <h2>Next</h2>

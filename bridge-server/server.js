@@ -157,8 +157,9 @@ function createBridgeServer(options = {}) {
    * Connected browser profiles. Every Chrome profile has its own copy of the
    * extension (its own instance id, tabs and logins), and each may connect
    * once (multi-profile, docs/MULTI_PROFILE.md). The same install reconnecting
-   * replaces its own socket.
-   * @type {Map<string, { ws: WebSocket, browser: string, label: string, connectedAt: number }>}
+   * replaces its own socket. `extensionVersion` is what the extension reported
+   * in its hello (WP5); null when it is older and reports nothing.
+   * @type {Map<string, { ws: WebSocket, browser: string, label: string, connectedAt: number, extensionVersion: string | null }>}
    */
   const profiles = new Map();
   /** @type {Map<WebSocket, string>} */
@@ -183,6 +184,8 @@ function createBridgeServer(options = {}) {
   };
   const profileList = (selected) => [...profiles.entries()].map(([id, p]) => ({
     id, label: p.label, browser: p.browser, connectedAt: new Date(p.connectedAt).toISOString(), selected: id === selected,
+    // What the store build said in its hello; null for a build older than 0.7.0.
+    extensionVersion: p.extensionVersion ?? null,
   }));
 
   // The side panel's workflow runner: a built-in session that drives the
@@ -552,13 +555,17 @@ function createBridgeServer(options = {}) {
     // came from auto-pairing or from a pasted token (ADR-009).
     pairing.recordPairing(id);
     const browser = typeof hello.browser === 'string' ? hello.browser : 'unknown';
+    // Additive hello field (WP5): a build older than 0.7.0 sends nothing, which
+    // is accepted as it always was. A reconnect that omits it keeps the version
+    // this profile reported before.
+    const extensionVersion = typeof hello.extensionVersion === 'string' && hello.extensionVersion ? hello.extensionVersion.slice(0, 32) : null;
     const existing = profiles.get(id);
     if (existing && existing.ws !== ws && existing.ws.readyState === WebSocket.OPEN) {
       log('Browser profile reconnected (replacing old connection)');
       existing.ws.close(CLOSE_REPLACED, 'Replaced by new extension connection');
     }
     const label = sanitizeSessionName(hello.label) ?? existing?.label ?? `Profile ${profiles.size + (existing ? 0 : 1)}`;
-    profiles.set(id, { ws, browser, label, connectedAt: Date.now() });
+    profiles.set(id, { ws, browser, label, connectedAt: Date.now(), extensionVersion: extensionVersion ?? existing?.extensionVersion ?? null });
     socketToProfile.set(ws, id);
     log(`Browser profile "${label}" connected (${browser}, ${id.slice(0, 8)}); ${profiles.size} connected`);
 

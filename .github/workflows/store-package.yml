@@ -1,0 +1,79 @@
+name: Store package
+
+# The Chrome Web Store zip, built from every commit on main (WP10, F14).
+#
+# Store first: the extension is installed from the store (D3), so the artifact
+# for a commit has to exist before any v* tag can publish a bridge to npm. This
+# workflow only builds and hashes; uploading it in the developer dashboard,
+# submitting it for review and changing the visibility stay owner actions
+# (docs/RELEASE.md).
+#
+# No secrets are used here.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  store-package:
+    name: Build and hash the store zip
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      # Version agreement, protocol agreement, lint, typecheck, the unit tests
+      # (including the npm package boundary) and the build — the same gate a
+      # release tag has to pass.
+      - run: npm run release:check
+
+      # The zip is reproducible (sorted entries, fixed 1980 timestamps) and
+      # scripts/package-store.mjs writes its sha256 next to it, so the zip the
+      # owner uploads and the one release.yml attaches to the GitHub release can
+      # be compared by hash.
+      - run: npm run package:store
+
+      - name: Name the artifact and write the job summary
+        id: artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          zip="browserzap-extension-$version.zip"
+          test -f "$zip" || { echo "::error::npm run package:store wrote no $zip"; exit 1; }
+          test -f "$zip.sha256" || { echo "::error::npm run package:store wrote no $zip.sha256"; exit 1; }
+          sha=$(node -p "require('fs').readFileSync('$zip.sha256', 'utf8').split('  ')[0].trim()")
+          size=$(node -p "require('fs').statSync('$zip').size")
+          echo "name=store-package-v$version-${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Chrome Web Store package v$version"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Version | \`$version\` |"
+            echo "| Commit | \`$GITHUB_SHA\` |"
+            echo "| Zip | \`$zip\` ($size bytes) |"
+            echo "| SHA-256 | \`$sha\` |"
+            echo ""
+            echo "Download the artifact and upload \`$zip\` in the Chrome Web Store dashboard, then submit it for review."
+            echo "Do not tag \`v$version\` until the dashboard shows this version **Published**: npm must never publish a bridge whose store build is still in review (F9)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.artifact.outputs.name }}
+          path: |
+            browserzap-extension-*.zip
+            browserzap-extension-*.zip.sha256
+          if-no-files-found: error
+          retention-days: 90

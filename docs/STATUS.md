@@ -1,9 +1,16 @@
 # BrowserZap — status
 
-**Living document.** Last updated **2026-10-30** · version **0.6.1** (released on npm 2026-10-30, tag `v0.6.1`; 0.6.0 released the same day, tag `v0.6.0`) · protocol 4. Update this file whenever a phase,
+**Living document.** Last updated **2026-11-02** · version **0.7.0** — the **public launch** release, free (owner
+decision 2026-11-02; §2c). Until it ships, npm `latest` is **0.6.1** (released 2026-10-30, tag `v0.6.1`; 0.6.0 the
+same day) and the Chrome Web Store item carries the **0.5.0** build · protocol 4. Update this file whenever a phase,
 gate or decision changes. Earlier detail: [PHASE_2_7_REPORT.md](PHASE_2_7_REPORT.md) (2026-10-19).
 
 ---
+
+> **0.7.0 public launch (owner decision 2026-11-02).** The store ships the extension (approved, Unlisted); npm ships the
+> bridge only; the release pipeline goes store first and npm behind an approval. Brief, findings F1–F14 and the
+> launch-day order: [reports/browserzap-extension-npm-split-plan.html](reports/browserzap-extension-npm-split-plan.html).
+> What is in it: §2c. The roadmap's unstarted items move after the launch ([ROADMAP_1.0.md](ROADMAP_1.0.md) §0.7.0).
 
 ## 1. Where the plan stands
 
@@ -16,7 +23,7 @@ gate or decision changes. Earlier detail: [PHASE_2_7_REPORT.md](PHASE_2_7_REPORT
 | 4 AI fallback / Stagehand | **Not started** (decision §5.1) | ADR-004 |
 | 5 Handoff, policy, workflows | **Done** (workflows added 0.3.0) | WORKFLOWS.md, ADR-005, `workflows*.test.mjs`, `workflows.e2e.mjs` |
 | 6 Clients, packaging | **Done for install and packaging** (M17): clean install, upgrade from a pre-rename install, uninstall/`--purge` and the release package are tested; two clients verified (16-tool surface) | `tests/install.test.mjs`, `tests/release-package.test.mjs`, RELEASE.md |
-| 7 Security & release readiness | **Partial:** threat model updated, release + rollback procedure written; **0.4.0 published to npm and tagged** (2026-10-28), **0.5.0** (2026-10-29, the first release published by `release.yml` through npm Trusted Publishing); no Web Store work yet | SECURITY.md, RELEASE.md |
+| 7 Security & release readiness | **Partial:** threat model updated, release + rollback procedure written; **0.4.0 published to npm and tagged** (2026-10-28), **0.5.0** (2026-10-29, the first release published by `release.yml` through npm Trusted Publishing), 0.5.5–0.6.1 since; **store item approved** and the 0.7.0 store-first pipeline built (§2c) | SECURITY.md, RELEASE.md |
 | 8 Pro monetisation | **Seam built** (licences, gate, Pro package with 4 features); payments and pilot not started | PRO.md, ADR-006 |
 
 Milestones (plan §14): M1–M9, M12–M17 met; **M13 (workflow save/replay) met in 0.3.0**; **M17 (install, reconnect,
@@ -331,9 +338,49 @@ Found in the owner's real Chrome; parked by the owner to keep moving. Everything
 | K-9 | ~~**The "Your turn" card does not say what comes after typing**~~ **Fixed 0.6.1** — `b2d7b8d` | The owner typed the password, then submitted the form themselves; the page navigated and the hand-off stayed open with no explanation; once Done did not register | **Implemented:** the card says *type here, then press Done — don't submit the form; the agent continues after you press Done*; when the document changes under an open hand-off the card on the new page says the page changed and Done still hands back (`drawPrompt` compares the engine's doc id, injecting the engine on the new document). E2E: the redirect case now presses **Done on the new page** and `task_resume` reports `navigated`/`urlChanged` |
 | K-10 | ~~**Silent end of session**~~ **Fixed 0.6.1** — `b2d7b8d` | After the run the result page had no instruction; the agent had gone and nothing said so | **Implemented:** a dismissible *"The agent finished — this tab is yours"* note (`src/engine/note.ts`) on a tab kept at session end (dragged out, or the typed-in hand-off exception); it goes on its own after four indicator idle lingers. `check:chrome` now puts every instruction on the page (`?bz-note=` fixture banner) and says explicitly to press **Approve once** on the card next to the button — or in the side panel — not the page's button |
 
+## 2c. 0.7.0 — public launch (owner decision 2026-11-02)
+
+**The next release is the public launch, free.** Full brief:
+[reports/browserzap-extension-npm-split-plan.html](reports/browserzap-extension-npm-split-plan.html).
+
+- **Install path:** the Chrome Web Store is the **only** user install path for the extension (item
+  `bbnmhaonicbmljhbahimpgfafbjoijpe`). The npm package ships the bridge, the native helper and the MCP server, and
+  **no `extension/`**. *Load unpacked* stays a developer path from a source checkout, with `browserzap setup --dev`.
+- **Scope in:** the package split, store-first setup, doctor working without a bundled extension, `hello` carrying the
+  extension version with a `browser_status` notice when the store build is older, PRs #64 (side-panel tabs), #65
+  (existing upload detected) and #66 (Comment screenshot context), the store-first release pipeline
+  (`store-package.yml`, the npm boundary check, the `npm-release` gate), docs and website copy, and 0.7.0 in every
+  place. Protocol stays **4**; no new extension permission.
+- **Scope out:** everything the roadmap had not started (`workflow_export`, site lists, persisted recordings, macOS,
+  cross-origin iframes, structured extraction, Pro sales). Those are re-planned from public feedback after the launch.
+- **No migration:** there are no users yet, so there are no upgrade notes for 0.6.x and no deprecation campaign.
+- **Pro is not on sale.** Safety controls (approvals, hand-off, Stop) stay free, as always.
+- **Store state:** approved and **Unlisted**; the published build is **0.5.0** and **0.7.0 is uploaded at launch**. The
+  store is not public until the owner says so.
+
+### What the review found (F1–F14)
+
+| # | Finding | Fix |
+|---|---|---|
+| F1 | `browserzap doctor` breaks on an npm install: it reads `extension/manifest.json`, which an npm install does not have | doctor reports the store id and passes |
+| F2 | An env var cannot carry "dev mode": Chrome starts the native host itself, and three places decide the allowed ids | one saved `--dev` flag, read by the manifest writer, `native-host.js` and doctor |
+| F3 | The store holds the 0.5.0 build: no Comment mode, console/network, uploads, on-page approval, tab rules | the 0.7.0 zip goes to the store **before** the npm tag |
+| F4 | The bridge never learns the extension's version, so a lagging store build goes unnoticed | `extensionVersion` in `hello`, shown in `browser_status`, with a notice (never a refusal) |
+| F5 | An Unlisted item installs from its direct link, so going Public is only a visibility change | launch order needs no code change for it |
+| F6 | Upgrade and rollback assumed `--extension` copies a bundled build | Chrome updates the extension; rollback is `npm i -g browserzap@<prev>` plus the dashboard rollback |
+| F7 | Old npm versions cannot be unpublished, and would not hide the code anyway | noted; no action, no users |
+| F8 | The version bump belongs in the PR, not after it | WP9 |
+| F9 | A protocol bump on npm ahead of the store disconnects every store user (`4005`) | the protocol rule in [RELEASE.md](RELEASE.md) §0 |
+| F10 | The published manifest `key` let anyone build an unpacked copy with the developer id | `extension/` leaves the package; the helper accepts the unpacked id only after `setup --dev` |
+| F11 | Stale public copy said "in review" or "Load unpacked" in README, RELEASE.md and six website files | rewritten for the store install path |
+| F12 | `scripts/health.mjs` and the real-Chrome checks mention the unpacked folder | reviewed in WP6 |
+| F13 | The roadmap's version labels no longer matched what shipped | ROADMAP_1.0.md: the old headings are marked "after launch" |
+| F14 | `release.yml` published npm before the store zip existed and checked no package boundary | `store-package.yml`, the boundary check and the `npm-release` environment (WP10) |
+
 ## 3. Pending work, in priority order
 
-**The locked plan to 1.0.0 is [ROADMAP_1.0.md](ROADMAP_1.0.md)** (2026-10-29). The 0.5.0 scope is [NEXT_RELEASE_SCOPE_0.5.md](NEXT_RELEASE_SCOPE_0.5.md). **0.5.0 shipped 2026-10-29 with D-35, D-36 and D-38**; D-37 (resolver engine) and the step profile, step expectations and resume-at-the-failed-step items (§4, rows 3–6) move to **0.6.0**. The 0.4.0 scope is [NEXT_RELEASE_SCOPE.md](NEXT_RELEASE_SCOPE.md). **0.6.0 is implemented (2026-10-30):** resolver engine only, replay only — scope and branches in [NEXT_RELEASE_SCOPE_0.6.md](NEXT_RELEASE_SCOPE_0.6.md); it awaits the owner's real-Chrome pass before a tag.
+**The locked plan to 1.0.0 is [ROADMAP_1.0.md](ROADMAP_1.0.md)** (2026-10-29), with 0.7.0 replaced by the public launch
+(§2c). The 0.5.0 scope is [NEXT_RELEASE_SCOPE_0.5.md](NEXT_RELEASE_SCOPE_0.5.md). **0.5.0 shipped 2026-10-29 with D-35, D-36 and D-38**; D-37 (resolver engine) and the step profile, step expectations and resume-at-the-failed-step items (§4, rows 3–6) move to **0.6.0**. The 0.4.0 scope is [NEXT_RELEASE_SCOPE.md](NEXT_RELEASE_SCOPE.md). **0.6.0 is implemented (2026-10-30):** resolver engine only, replay only — scope and branches in [NEXT_RELEASE_SCOPE_0.6.md](NEXT_RELEASE_SCOPE_0.6.md).
 
 | # | Item | Why it matters | Effort |
 |---|---|---|---|
@@ -349,7 +396,7 @@ Found in the owner's real Chrome; parked by the owner to keep moving. Everything
 | 9 | T-09: justification written (docs/STORE_LISTING.md, 2026-10-23); narrowing `<all_urls>` to optional per-site permissions still open | Store review | 1–2 days |
 | 9a | **browserzap.com is live** (2026-10-23): Cloudflare Pages project `browserzap`, apex + www connected with TLS. Still open: www → root redirect rule, Email Routing (hello@, security@, privacy@), DNSSEC, DMARC, Search Console verification + sitemap | Privacy-policy URL for the Web Store; early-access contact | 30 min (docs/DOMAIN_AND_HOSTING.md) |
 | 9b | Web Store images: one 1280×800 screenshot, a 440×280 promo tile | Required for the listing | 1 h |
-| 9c | **Store id set (2026-10-29): `bbnmhaonicbmljhbahimpgfafbjoijpe`, listing in review**; the helper accepts both builds. **Store package ready (2026-10-29):** the release zip leaves out the manifest `key` (`npm run package:store`), and the helper accepts a second id once `STORE_EXTENSION_ID` is set from the dashboard after the first (Unlisted) upload (RELEASE.md §3b). Still open: developer account, first upload, then the id patch release | The store refuses a manifest `key`; a store build with its own id could not start the helper | owner: 30 min; code: one line |
+| 9c | **Store item approved (2026-11-02): `bbnmhaonicbmljhbahimpgfafbjoijpe`, Unlisted.** The published build is **0.5.0**; **0.7.0 is uploaded at launch** and set to Public in the same submission. In production the helper accepts the **store id only** — the unpacked build needs `setup --dev` (ADR-013). **Store package ready:** the release zip leaves out the manifest `key` (`npm run package:store`), built by `store-package.yml` with a `.sha256` (RELEASE.md §3b). Still open: the public listing (3+ screenshots, promo tile), the support mailbox, then the upload and review | The store is the only user install path; a store build with its own id must be able to start the helper | owner: 30 min; the review is Google's |
 | 10 | ~~Side-panel workflow list~~ **Done in Phase 9** (+ teach by demonstration) | — | — |
 | 11 | Automatic licence refresh (ADR-006 *Later*) | Removes the monthly token paste | 1 day + privacy update |
 | 12 | Phase 4 AI fallback | Only if real usage shows ambiguity agents cannot resolve | defer |
@@ -360,7 +407,8 @@ Found in the owner's real Chrome; parked by the owner to keep moving. Everything
 
 ## 4. Known risks (unchanged unless noted)
 
-1. Not yet run in branded Chrome with a real profile.
+1. Real-Chrome runs pass for the 14-check list and Comment mode (2026-10-29, 2026-11-01); the fresh-machine install of
+   the store build is still to be done (launch order step 8, plan HTML §6).
 2. Risk classification is heuristic (verb lists + form method).
 3. `debugger` + `<all_urls>` (T-09).
 4. Cross-origin iframes are not inspected.
@@ -369,10 +417,24 @@ Found in the owner's real Chrome; parked by the owner to keep moving. Everything
    critical secret (T-12).
 7. **New:** recordings live in memory; restarting the MCP server mid-recording loses it.
 
-## 5. Decisions needed from you
+## 5. Decisions taken (2026-11-02)
 
-1. ~~Branch for the commit~~ Decided: one branch per feature/phase off `main`, merged by PR (DEVELOPMENT_WORKFLOW.md).
-2. **Pricing to pilot:** the plan's $8–12/month hypothesis. Is Pro monthly-only, or also yearly?
-3. **Free workflow limit:** 10 is a placeholder in `FREE_LIMITS`. Keep it, or change it before the pilot?
-4. **Phase 4:** still recommended to defer (ADR-004).
-5. **M18 baseline:** OK to run unmodified upstream in the throwaway profile with the network disconnected?
+The launch decisions, which replace the open-questions list this section used to hold (the full wording is in the plan
+HTML, §1):
+
+1. **D1 — launch publicly now as 0.7.0, free.** It includes everything shipped up to 0.6.1, PRs #64–#66 and the
+   distribution change; the version number reflects the changed install path.
+2. **D2 — the roadmap's not-yet-started items move after the launch** (the old 0.6.1 scope, the old 0.7.0 "reach"
+   scope, 0.8.0 Pro sales). They are re-planned from public feedback, and numbers are assigned when each starts.
+3. **D3 — the npm package stops shipping the extension.** The Chrome Web Store is the only user install path; *Load
+   unpacked* stays a developer-only path from a source checkout.
+4. **D4 — in production the native host accepts only the store id.** The unpacked id works only after
+   `browserzap setup --dev`, and that choice is saved (fails closed to store-only).
+5. **D5 — Pro is not on sale at launch.** The website keeps "Pro coming"; safety controls stay free.
+6. **D6 — the claimed support is Windows 10/11 + Google Chrome.** Edge, WSL and macOS are not claimed at launch (Edge
+   and WSL work, macOS/Linux are CI only — [SUPPORT_MATRIX.md](SUPPORT_MATRIX.md)).
+7. **D7 — no migration path,** because there are no users yet: no upgrade notes for 0.6.x, no deprecation campaign.
+
+Still open beyond the launch (unchanged, and not needed for it): whether Pro is monthly-only or also yearly and at what
+price (§3 row 6), the placeholder free workflow limit of 10 (§3 row 7), Phase 4 (still recommended to defer, ADR-004)
+and the M18 upstream benchmark.

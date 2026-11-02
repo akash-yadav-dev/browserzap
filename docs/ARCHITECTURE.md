@@ -42,7 +42,7 @@ schema-validated *proposal*, and the local policy engine authorises it before a 
         │  WebSocket  127.0.0.1 only  +  shared-secret handshake   ← FIXES SEC-01
         ▼
   ┌─────────────────────────────────────────────────────────┐
-  │  Chrome extension (MV3, loaded unpacked)                │
+  │  Chrome extension (MV3; Chrome Web Store, or unpacked)  │
   │   • active-tab selection + visible "under control" state │
   │   • CDP action execution via chrome.debugger             │
   │   • semantic element harvesting                          │

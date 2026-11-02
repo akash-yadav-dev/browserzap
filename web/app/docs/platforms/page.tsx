@@ -34,9 +34,9 @@ export default function Platforms() {
 
       <h2>Microsoft Edge <NextBadge /></h2>
       <p>
-        Edge installs extensions from the Chrome Web Store and loads the same unpacked folder, with the same
-        extension id. <code>browserzap setup</code> registers the helper for Edge as well as
-        Chrome, and <code>browserzap doctor</code> checks both. Auto-launch still opens Chrome.
+        Edge installs the same Chrome Web Store item as Chrome (same listing, same extension id).
+        <code>browserzap setup</code> registers the helper for Edge as well as Chrome, and
+        <code>browserzap doctor</code> checks both. Auto-launch still opens Chrome.
       </p>
 
       <h2>From WSL <NextBadge /></h2>

@@ -13,14 +13,26 @@
  * package.json, and there are no source maps. The zip is written with Node's
  * zlib (no zip tool needed), entries sorted and dated 1980-01-01 so the same
  * build gives the same bytes.
+ *
+ * Since 0.7.0 a `<zip>.sha256` file is written next to the zip, in sha256sum
+ * format (`<hex>  <file name>\n`). The zip is reproducible, so the artifact
+ * from `.github/workflows/store-package.yml` and the one `release.yml` builds
+ * from the same commit carry the same hash (WP10): a download that does not
+ * match is a different build, and must not be uploaded.
  */
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+/** One sha256sum line: the lowercase hash, two spaces, the file name, a newline. */
+export function sha256Line(data, fileName) {
+  return `${crypto.createHash('sha256').update(data).digest('hex')}  ${fileName}\n`;
+}
 
 /** The store manifest: the unpacked manifest without `key`. */
 export function storeManifest(manifest) {
@@ -110,8 +122,15 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const out = outIndex > 0 ? path.resolve(process.argv[outIndex + 1]) : path.join(root, `browserzap-extension-${version}.zip`);
   try {
     const files = storeFiles(path.join(root, 'extension'), version);
-    fs.writeFileSync(out, zip(files));
+    const bytes = zip(files);
+    const name = path.basename(out);
+    const line = sha256Line(bytes, name);
+    fs.writeFileSync(out, bytes);
+    // Next to the zip, never inside it: the store rejects unknown root files.
+    fs.writeFileSync(`${out}.sha256`, line);
     process.stdout.write(`[package-store] ${out} — ${files.length} files, no manifest key, v${version}\n`);
+    process.stdout.write(`[package-store] sha256 ${line.trimEnd()}\n`);
+    process.stdout.write(`[package-store] written ${out}.sha256\n`);
   } catch (err) {
     process.stderr.write(`[package-store] ${err.message}\n`);
     process.exit(1);

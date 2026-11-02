@@ -32,6 +32,7 @@ const { BIND_HOST, DEFAULT_PORT, PROTOCOL_VERSION, sanitizeSessionName } = requi
 const { ensureBridge: ensureBridgeListening } = require('./ensure-bridge');
 const { LIMITS, CALL_DEADLINE_MS, STATUS_DEADLINE_MS } = require('./limits');
 const chromeLauncher = require('./chrome-launcher');
+const { MIN_EXTENSION_VERSION, isOlderThan } = require('./extension-version');
 const { MCP_TOOLS, LOCAL_TOOLS, validateArguments } = require('./tools');
 const { currentPlan, hasFeature } = require('./entitlements');
 const { envelope, errorEnvelope, executeStep, createActionClient } = require('./executor');
@@ -558,6 +559,24 @@ async function callToolWith(progress, requestId, toolName, args) {
 }
 
 /**
+ * An action the connected build does not know (an extension older than the tool
+ * surface, src/actions/browser-actions.ts) comes back as `Unknown action: …`
+ * with INVALID_ARGUMENT. Report that as `needs_user` naming the build, so the
+ * person is told to update instead of the agent retrying a call that cannot
+ * work. Same code, same `ok`, the call itself is not refused here.
+ */
+async function nameUnsupportedAction(env) {
+  if (env.ok !== false || env.error?.code !== 'INVALID_ARGUMENT') return;
+  if (typeof env.error.message !== 'string' || !env.error.message.startsWith('Unknown action:')) return;
+  const version = await connectedExtensionVersion();
+  env.state = 'needs_user';
+  env.summary = version
+    ? `The BrowserZap extension (${version}) does not support this action; update it from chrome://extensions → Update.`
+    : 'The BrowserZap extension does not support this action and did not report its version, which means it is older than 0.7.0; update it from chrome://extensions → Update.';
+  env.nextAction = 'Ask the user to update the BrowserZap extension. Chrome updates store extensions by itself; to update now open chrome://extensions → Update.';
+}
+
+/**
  * Run one browser tool through the extension and build its envelope. Live
  * calls and workflow steps both come through here, so a replayed step gets
  * exactly the checks a live call gets. `allowedOrigins` narrows (never widens)
@@ -565,6 +584,7 @@ async function callToolWith(progress, requestId, toolName, args) {
  */
 async function executeTool(toolName, args, { allowedOrigins = ALLOWED_ORIGINS, onStart } = {}) {
   const env = await executeStep(startAction, toolName, args, { allowedOrigins, onStart });
+  await nameUnsupportedAction(env);
   const extra = [];
   if (typeof env.screenshot === 'string') {
     const format = env.format || 'jpeg';
@@ -1100,6 +1120,38 @@ function planEvidence() {
   return { plan, licenseStatus, features, limits, expiresAt, notice, proPackage: Boolean(pro), recording: recorder ? recorder.name : null };
 }
 
+/** The profile a status/report should speak about: the selected one, else the first. */
+function relevantProfile(profiles) {
+  if (!Array.isArray(profiles) || profiles.length === 0) return null;
+  return profiles.find((p) => p.selected) ?? profiles[0];
+}
+
+/** The version the connected extension reported, or null when it is older than 0.7.0 (WP5). */
+async function connectedExtensionVersion() {
+  try {
+    const reply = await bridgeRequest('profiles_list', {}, 1500);
+    if (reply?.ok !== true) return null;
+    const profile = relevantProfile(reply.data?.profiles);
+    return typeof profile?.extensionVersion === 'string' ? profile.extensionVersion : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What browser_status says about a store build that lags this bridge (WP5, F4).
+ * A notice only: `ok` never changes and no call is ever refused for it.
+ */
+function extensionVersionNotice(version) {
+  if (version === null) {
+    return 'The BrowserZap extension did not report its version, which means it is older than 0.7.0. Chrome updates store extensions automatically; to update now open chrome://extensions → Update.';
+  }
+  if (isOlderThan(version, MIN_EXTENSION_VERSION)) {
+    return `The BrowserZap extension is older than this bridge (${version} < ${MIN_EXTENSION_VERSION}). Chrome updates store extensions automatically; to update now open chrome://extensions → Update.`;
+  }
+  return null;
+}
+
 async function statusTool(traceId, args) {
   const evidence = {
     bridge: sessionStarted ? 'connected' : lastCloseCode === 4003 ? 'unauthorized' : lastCloseCode === 4005 ? 'version_mismatch' : 'unreachable',
@@ -1117,6 +1169,7 @@ async function statusTool(traceId, args) {
     sessionLog: process.env.BROWSERZAP_LOG === 'off' ? null : sessionLog.file(),
     screenshots: { folder: screenshots.screenshotDir(), keepDays: screenshots.keepDays() },
     profiles: null,
+    extensionVersion: null,
   };
   if (!sessionStarted) {
     try {
@@ -1131,12 +1184,17 @@ async function statusTool(traceId, args) {
     const reply = await bridgeRequest('profiles_list', {}, 1500);
     evidence.profiles = reply.data?.profiles ?? null;
   } catch { /* an older bridge: no profile list */ }
+  evidence.extensionVersion = relevantProfile(evidence.profiles)?.extensionVersion ?? null;
   if (Array.isArray(evidence.profiles) && evidence.profiles.length > 1 && !evidence.profiles.some((p) => p.selected)) {
+    // The extension did answer (with its profile list), so the version notice
+    // belongs here too; the error itself is unchanged.
+    const notice = extensionVersionNotice(evidence.extensionVersion);
     return {
       ...errorEnvelope(traceId, 'PROFILE_REQUIRED',
         `${evidence.profiles.length} Chrome profiles are connected (${evidence.profiles.map((p) => `"${p.label}"`).join(', ')}). Choose one first.`,
         'Call browser_select_profile with the profile the user means.'),
       evidence: { ...evidence, extension: 'connected' },
+      ...(notice ? { notice } : {}),
     };
   }
   const call = startAction('status', { includeTab: args.includeTab === true }, STATUS_DEADLINE_MS);
@@ -1144,6 +1202,8 @@ async function statusTool(traceId, args) {
     const result = await call.promise;
     const env = envelope(call.id, result);
     env.evidence = { ...evidence, extension: 'connected' };
+    const notice = extensionVersionNotice(evidence.extensionVersion);
+    if (notice) env.notice = notice;
     const waiting = feedback.pendingCount();
     if (waiting && typeof env.summary === 'string') {
       env.summary = `${env.summary} The person sent ${waiting} comment batch(es) from Comment mode: call feedback_get.`;

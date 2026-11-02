@@ -4,9 +4,10 @@
  * BrowserZap — entry point.
  *
  * When used as an MCP server (the primary use case), this starts the MCP
- * server, which embeds the WebSocket bridge. The Chrome extension is installed
- * separately; pass --extension to plant a copy under the user's home directory
- * and print the path for a "Load unpacked" install.
+ * server, which embeds the WebSocket bridge. The Chrome extension comes from
+ * the Chrome Web Store and updates itself; a developer working from a source
+ * checkout can pass --extension to copy the built build under the user's home
+ * directory and print the path for a "Load unpacked" install.
  *
  * Derived from Open Browser Control (MIT, Copyright (c) 2026 smankoo) at commit
  * 4e6c262. BrowserZap drops the Firefox target and rebrands.
@@ -17,7 +18,7 @@
  * Standalone:
  *   node bridge-server/index.js                 # MCP mode (default)
  *   node bridge-server/index.js --bridge        # standalone WebSocket bridge
- *   node bridge-server/index.js --extension     # install + print the extension path
+ *   node bridge-server/index.js --extension     # copy + print the built extension (developer)
  *   node bridge-server/index.js --uninstall     # remove the installed extension copy
  *   node bridge-server/index.js --print-token   # print the pairing token
  */
@@ -28,6 +29,7 @@ const os = require('os');
 
 const { getOrCreateSecret, secretPath, configDir } = require('./secret');
 const { DEFAULT_PORT } = require('./server');
+const { STORE_URL } = require('./setup');
 
 const args = process.argv.slice(2);
 
@@ -82,18 +84,29 @@ function syncDir(src, dest) {
   prune(dest, dest);
 }
 
+/**
+ * The extension build inside this package, or null.
+ *
+ * npm ships the bridge only (D3), so an installed copy has neither folder and
+ * nothing to copy. A source checkout has extension/ after `npm run build`, or
+ * dist/chrome when webpack output is all that exists yet.
+ */
+function builtExtensionDir() {
+  for (const candidate of [path.join(__dirname, '..', 'extension'), path.join(__dirname, '..', 'dist', 'chrome')]) {
+    if (fs.existsSync(path.join(candidate, 'manifest.json'))) return candidate;
+  }
+  return null;
+}
+
 function installExtension({ quiet = false } = {}) {
   const say = quiet ? () => {} : log;
-  const bundled = path.join(__dirname, '..', 'extension');
+  const bundled = builtExtensionDir();
 
-  if (!fs.existsSync(path.join(bundled, 'manifest.json'))) {
-    // Dev mode — fall back to the raw webpack output.
-    const devDist = path.join(__dirname, '..', 'dist', 'chrome');
-    if (fs.existsSync(path.join(devDist, 'manifest.json'))) {
-      syncDir(devDist, EXTENSION_HOME);
-      return true;
-    }
-    say('Pre-built extension not found. Run "npm run build" first.');
+  if (!bundled) {
+    // The store is the install path for a user; this flag is a developer tool.
+    process.stdout.write('The extension is not part of the npm package. Install it from the Chrome Web Store:\n');
+    process.stdout.write(`  ${STORE_URL}\n`);
+    process.stdout.write('(Chrome keeps it updated. "browserzap --extension" only works from a source checkout.)\n');
     return false;
   }
 
@@ -119,8 +132,9 @@ function installExtension({ quiet = false } = {}) {
   say(`  4. Select: ${EXTENSION_HOME}`);
   say('');
   say('One-time setup (registers the native messaging host, so the extension');
-  say('connects automatically with no token to paste):');
-  say('  browserzap setup');
+  say('connects automatically with no token to paste; --dev lets this unpacked');
+  say('build in, which the store build does not need):');
+  say('  browserzap setup --dev');
   say('');
   return true;
 }
@@ -277,13 +291,10 @@ if (require('./setup').insideWsl() && !process.env.BROWSERZAP_ALLOW_LINUX) {
 const SUBCOMMANDS = new Set(['setup', 'doctor', 'uninstall', 'run', 'restart-bridge']);
 
 if (command === 'setup') {
-  // From an installed package, copy the extension to a folder that outlives an
-  // upgrade or an npm cache clean, so "Load unpacked" names a path that stays
-  // valid. A source checkout loads its own extension/ folder.
-  const checkout = fs.existsSync(path.join(__dirname, '..', 'src', 'manifest.json'));
-  const extensionPath = checkout
-    ? path.join(__dirname, '..', 'extension')
-    : installExtension({ quiet: true }) ? EXTENSION_HOME : null;
+  // A source checkout has a built extension to load unpacked; an npm install has
+  // none, and the store build is the extension there (D3). Nothing is copied:
+  // setup only names the path a developer already has.
+  const extensionPath = builtExtensionDir();
   require('./setup').setupCommand(args.slice(1), { extensionPath })
     .then((code) => process.exit(code))
     .catch((err) => {
@@ -493,6 +504,7 @@ browserzap — let an AI agent act on the browser tab you already have open.
 Usage:
   browserzap setup                      One-time setup: register the native messaging host and
                                         optionally add the MCP server to detected clients
+  browserzap setup --dev                Allow the unpacked developer build to connect (store-only otherwise)
   browserzap doctor                     Check the host manifest, registry, extension id and bridge
   browserzap restart-bridge             Replace a bridge that will not pair (another secret or version)
   browserzap uninstall [--purge]        Remove the host registration and installed extension copy
@@ -501,7 +513,7 @@ Usage:
                                         more than one). Exit code 0 when every run completed
   browserzap                            Start the MCP server (default)
   browserzap --bridge                   Start the standalone WebSocket bridge
-  browserzap --extension                Install + print the extension path
+  browserzap --extension                Developer: copy the built extension to the install folder (source checkout only)
   browserzap --uninstall                Remove the installed extension copy (keeps your data)
   browserzap --uninstall --purge
                                         Also remove the config folder (pairing token,
