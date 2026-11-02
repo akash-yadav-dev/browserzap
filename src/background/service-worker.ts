@@ -1321,6 +1321,73 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onDisconnect.addListener(() => {});
 });
 
+// ─── Closing the side panel hands the tab back ───────────────────────────────
+//
+// A tab's panel (panel-scope.ts) holds a `sidepanel-tab:<id>` port for as long
+// as it is open. When the person closes it on the tab in front of them, nothing
+// of ours may keep running there: Comment mode ends (it would come back on the
+// next reload), a recording is dropped, and an agent session lets go of the tab
+// — out of its group, so the session's end never closes it — with every overlay
+// gone and the debugger detached. The page itself is left exactly as it is.
+
+/** A panel reload reconnects within this; only a panel that stays closed releases its tab. */
+const PANEL_RELEASE_GRACE_MS = 1_000;
+const panelReleases = new Map<number, ReturnType<typeof setTimeout>>();
+
+chrome.runtime.onConnect.addListener((port) => {
+  const match = /^sidepanel-tab:(\d+)$/.exec(port.name);
+  if (!match) return;
+  const tabId = Number(match[1]);
+  clearTimeout(panelReleases.get(tabId));
+  panelReleases.delete(tabId);
+  port.onDisconnect.addListener(() => {
+    panelReleases.set(tabId, setTimeout(() => {
+      panelReleases.delete(tabId);
+      void panelClosed(tabId);
+    }, PANEL_RELEASE_GRACE_MS));
+  });
+});
+
+async function panelClosed(tabId: number): Promise<void> {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  // Closed with the tab (tabs.onRemoved cleans up), or only hidden because the
+  // person switched to another tab: there is nothing to hand back.
+  if (!tab?.active) return;
+  await releaseTabToPerson(tabId);
+}
+
+async function releaseTabToPerson(tabId: number): Promise<void> {
+  let released = false;
+  if (commentMode?.view().activeTabId === tabId) {
+    await commentMode.stop();
+    released = true;
+  }
+  if (workflowPanel?.state().recording?.tabId === tabId) {
+    workflowPanel.discardRecording();
+    released = true;
+  }
+  for (const session of sessions.values()) {
+    if (!session.ownedTabIds.has(tabId)) continue;
+    session.ownedTabIds.delete(tabId);
+    delete session.tabLastUsed[tabId];
+    remindedTabs.delete(tabId);
+    if (session.mainTabId === tabId) session.mainTabId = null;
+    if (session.activeTabId === tabId) {
+      session.activeTabId = null;
+      // The agent's next page action fails once with this, so it never acts on a tab it lost (D-21).
+      session.tabNotice = 'The person closed the BrowserZap side panel on that tab and took it back. Open a new tab with browser_new_tab, or ask the person.';
+    }
+    await chrome.tabs.ungroup(tabId).catch(() => {});
+    released = true;
+  }
+  if (!released) return;
+  clearAgentOverlays(tabId);
+  void detachDebugger(tabId);
+  persistSessions();
+  addLog({ source: 'system', action: 'Side panel closed: the tab is yours again', status: 'success' });
+  broadcastState();
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // The page engine reports the person's own actions while recording; only
   // from our own extension, and only the recorded tab is listened to.

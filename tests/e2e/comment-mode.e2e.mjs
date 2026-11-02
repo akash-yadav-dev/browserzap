@@ -165,3 +165,22 @@ e2e('Comment mode: a script cannot add a comment, and Escape finishes', async ()
   await stack.userInput('comment.html', [{ key: 'Escape' }]);
   await until(async () => (await comments()).activeTabId === null, { what: 'Comment mode off after Escape' });
 });
+
+e2e('closing the side panel ends Comment mode on its tab, and a reload does not bring it back', async () => {
+  const tabId = await stack.panelEval(`chrome.tabs.query({ url: '*://*/comment.html*' }).then((t) => t[0].id)`);
+  await stack.panelEval(`chrome.tabs.update(${tabId}, { active: true })`);
+  assert.equal((await bg('comment_start', { tabId })).ok, true);
+  assert.match(await overlayText(), /Comment mode/);
+
+  // The tab's own panel (sidepanel.html?tab=<id>, as panel-scope.ts opens it), then closed.
+  const panelTab = await stack.panelEval(`chrome.tabs.create({ url: chrome.runtime.getURL('sidepanel.html?tab=${tabId}'), active: false }).then((t) => t.id)`);
+  await until(async () => (await stack.panelEval(`chrome.tabs.get(${panelTab}).then((t) => t.status)`)) === 'complete', { what: 'the tab panel to load' });
+  await stack.panelEval(`chrome.tabs.update(${tabId}, { active: true }).then(() => chrome.tabs.remove(${panelTab}))`);
+
+  await until(async () => (await comments()).activeTabId === null, { what: 'Comment mode off once the panel closed', timeout: 10000 });
+  await until(async () => !/Comment mode/.test(await overlayText()), { what: 'the Comment mode overlay to go' });
+  await page('location.reload()');
+  await until(() => page(`document.readyState === 'complete' && !!document.getElementById('buy')`), { what: 'reloaded fixture' });
+  assert.doesNotMatch(await overlayText(), /Comment mode/, 'not armed again after a reload');
+  assert.equal((await comments()).activeTabId, null);
+});

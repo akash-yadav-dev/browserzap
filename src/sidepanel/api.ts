@@ -50,6 +50,17 @@ function openKeepalivePort(): void {
   }, KEEPALIVE_REBUILD_MS);
 }
 
+/**
+ * Held while this tab's panel is open. When it drops and stays dropped, the
+ * service worker hands the tab back to the person (service-worker.ts,
+ * releaseTabToPerson). Reconnects after a service-worker restart.
+ */
+function openTabPort(): void {
+  if (PANEL_TAB === null) return;
+  const port = chrome.runtime.connect({ name: `sidepanel-tab:${PANEL_TAB}` });
+  port.onDisconnect.addListener(() => { setTimeout(openTabPort, 250); });
+}
+
 let started = false;
 let latest: ExtensionState | null = null;
 const listeners = new Set<(s: ExtensionState) => void>();
@@ -58,6 +69,7 @@ function start(): void {
   if (started) return;
   started = true;
   openKeepalivePort();
+  openTabPort();
   chrome.runtime.onMessage.addListener((message) => {
     if (message.source === 'background' && message.type === 'state_update') {
       latest = message.data as ExtensionState;
