@@ -275,12 +275,15 @@ e2e('two "Continue" buttons: ambiguity is reported and nothing is clicked', asyn
 
 e2e('scoped target and candidate ref each click exactly one button', async () => {
   await go('ambiguous.html');
-  const scoped = await call('element_click', { target: { name: 'Continue', within: 'Billing account' } });
+  const scoped = await call('element_click', {
+    target: { name: 'Continue', within: 'Billing account' },
+    expect: { text: 'Billing account -> Continue' },
+  });
   assert.equal(scoped.ok, true, scoped.summary);
 
   const ambiguous = await call('element_click', { target: { name: 'Continue' } });
   const shipping = ambiguous.candidates.find((c) => c.context === 'Shipping account');
-  const byRef = await call('element_click', { target: { ref: shipping.ref } });
+  const byRef = await call('element_click', { target: { ref: shipping.ref }, expect: { text: 'Shipping account -> Continue' } });
   assert.equal(byRef.ok, true, byRef.summary);
 
   const log = await page('ambiguous.html', `document.getElementById('click-log').textContent`);
@@ -291,7 +294,7 @@ e2e('nested scopes: "Save within Avatar settings" hits level 2 only; bare "Save"
   await go('nested.html');
   const bare = await call('element_click', { target: { name: 'Save' } });
   assert.equal(bare.error?.code, 'TARGET_AMBIGUOUS');
-  const scoped = await call('element_click', { target: { name: 'Save', within: 'Avatar settings' } });
+  const scoped = await call('element_click', { target: { name: 'Save', within: 'Avatar settings' }, expect: { text: 'saved: scope="Avatar settings"' } });
   assert.equal(scoped.ok, true, scoped.summary);
   const log = await page('nested.html', `document.getElementById('save-log').textContent`);
   assert.match(log, /^1\. saved: scope="Avatar settings" \(level 2\)/);
@@ -525,7 +528,7 @@ e2e('a ref survives attribute churn on the same element (the mutated control)', 
   await until(() => stack.pageEval('dynamic.html', `!!document.getElementById('mutating-action-v2')`), {
     timeout: 10000, what: 'the fixture control to mutate',
   });
-  const click = await call('element_click', { target: { ref } });
+  const click = await call('element_click', { target: { ref }, expect: { text: 'current id="mutating-action-v2"' } });
   assert.equal(click.ok, true, click.summary);
   assert.match(await page('dynamic.html', `document.getElementById('dynamic-log').textContent`), /current id="mutating-action-v2"/);
 });
@@ -549,7 +552,7 @@ e2e('hidden, disabled and shadow-DOM controls: refuse what cannot be used, reach
   assert.equal(disabled.error?.code, 'TARGET_NOT_INTERACTABLE');
   assert.match(await page('unsupported.html', `document.getElementById('disabled-log').textContent`), /empty/);
 
-  const shadow = await call('element_click', { target: { name: 'Shadow Save' } });
+  const shadow = await call('element_click', { target: { name: 'Shadow Save' }, expect: { text: 'button clicked' } });
   assert.equal(shadow.ok, true, shadow.summary);
   assert.match(await page('unsupported.html', `document.getElementById('shadow-log').textContent`), /button clicked/);
 });
@@ -644,7 +647,7 @@ e2e('CAPTCHA page: actions stop, the user takes over, and BrowserZap resumes aft
   assert.match(resumed.summary, /verified/);
   assert.match(resumed.nextAction, /page_inspect/);
 
-  const proceed = await call('element_click', { target: { name: 'Continue' } });
+  const proceed = await call('element_click', { target: { name: 'Continue' }, expect: { text: 'handoff evidence' } });
   assert.equal(proceed.ok, true, proceed.summary);
   assert.equal(await page('captcha.html', `document.getElementById('handoff-evidence').hidden`), false);
 });
@@ -729,7 +732,10 @@ e2e('a visible-tab click draws the synthetic cursor and keeps it parked', async 
     return true;
   })()`);
 
-  const clicked = await call('element_click', { target: { name: 'Continue', within: 'Billing account' } });
+  const clicked = await call('element_click', {
+    target: { name: 'Continue', within: 'Billing account' },
+    expect: { text: 'Billing account -> Continue' },
+  });
   assert.equal(clicked.ok, true, clicked.summary);
   assert.equal(clicked.evidence.clickVia, 'trusted', 'the active tab uses trusted input');
   assert.ok(await page('ambiguous.html', `window.__bzCursor.added`) >= 1, 'the cursor overlay was drawn');
@@ -824,7 +830,10 @@ e2e('a pending approval marks its target on the page until the person decides', 
 e2e('the agent-in-control indicator shows while acting and is gone before a screenshot', async () => {
   await go('ambiguous.html');
   await activate('ambiguous.html');
-  const clicked = await call('element_click', { target: { name: 'Continue', within: 'Billing account' } });
+  const clicked = await call('element_click', {
+    target: { name: 'Continue', within: 'Billing account' },
+    expect: { text: 'Billing account -> Continue' },
+  });
   assert.equal(clicked.ok, true, clicked.summary);
   assert.equal(await page('ambiguous.html', `!!document.querySelector('[data-browserzap-control]')`), true,
     'the indicator is up while the session acts');
@@ -957,7 +966,7 @@ e2e('a control under the Stop pill is still the agent\'s target, and clicking it
       'width: ${pill.width}px; height: ${pill.height}px; margin: 0; z-index: 5;';
     return true;
   })()`);
-  const clicked = await call('element_click', { target: { name: 'Cancel' } });
+  const clicked = await call('element_click', { target: { name: 'Cancel' }, expect: { text: 'Cancel path -> Cancel' } });
   assert.equal(clicked.ok, true, clicked.summary);
   assert.equal(clicked.evidence.clickVia, 'trusted');
   assert.match(await page('ambiguous.html', `document.getElementById('click-log').textContent`), /Cancel path -> Cancel/,

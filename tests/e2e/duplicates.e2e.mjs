@@ -59,25 +59,32 @@ async function approveInPanel(approvalId) {
   await stack.panelEval(`document.querySelector('${selector}').click()`);
 }
 
-async function clickApproving(target) {
-  let r = await call('element_click', { target });
+async function clickApproving(target, expect) {
+  let r = await call('element_click', { target, ...(expect ? { expect } : {}) });
   if (r.error?.code === 'USER_CONFIRMATION_REQUIRED') {
     await approveInPanel(r.approvalId);
-    r = await call('element_click', { target, approvalId: r.approvalId });
+    r = await call('element_click', { target, approvalId: r.approvalId, ...(expect ? { expect } : {}) });
   }
   return r;
 }
 
 e2e('cards: "Add to cart" within "Trail Runner 17" hits that card, not "17 Pro" or "1"', async () => {
   await open();
-  const r = await call('element_click', { target: { role: 'button', name: 'Add to cart', within: 'Trail Runner 17' } });
+  // The click itself waits for the page's own click log to name that card.
+  const r = await call('element_click', {
+    target: { role: 'button', name: 'Add to cart', within: 'Trail Runner 17' },
+    expect: { text: 'add-trail-runner-17' },
+  });
   assert.equal(r.ok, true, r.summary);
   assert.deepEqual(await clicks(), ['add-trail-runner-17']);
 });
 
 e2e('div-only cards are named by their title: "Choose plan" within "Pro" skips "Pro Max"', async () => {
   await open();
-  const r = await call('element_click', { target: { role: 'button', name: 'Choose plan', within: 'Pro' } });
+  const r = await call('element_click', {
+    target: { role: 'button', name: 'Choose plan', within: 'Pro' },
+    expect: { text: 'plan-pro' },
+  });
   assert.equal(r.ok, true, r.summary);
   assert.equal(r.element.context, 'Pro');
   assert.deepEqual(await clicks(), ['plan-pro']);
@@ -85,7 +92,10 @@ e2e('div-only cards are named by their title: "Choose plan" within "Pro" skips "
 
 e2e('table rows are named by their first cell: "Edit" within "Jordan Lee" (row 237) skips "Jordan Leeds"', async () => {
   await open();
-  const r = await call('element_click', { target: { role: 'button', name: 'Edit', within: 'Jordan Lee' } });
+  const r = await call('element_click', {
+    target: { role: 'button', name: 'Edit', within: 'Jordan Lee' },
+    expect: { text: 'edit-jordan-lee' },
+  });
   assert.equal(r.ok, true, r.summary);
   assert.deepEqual(await clicks(), ['edit-jordan-lee']);
   // The table's own heading still scopes the whole table.
@@ -100,7 +110,7 @@ e2e('ambiguity lists enough candidates to choose from, each with its row or card
   assert.equal(cards.candidates.length, 41, 'all 41 cards are listed');
   const pick = cards.candidates.find((c) => c.context === 'Trail Runner 17');
   assert.ok(pick, 'the intended card is among the candidates, by name');
-  assert.equal((await call('element_click', { target: { ref: pick.ref } })).ok, true);
+  assert.equal((await call('element_click', { target: { ref: pick.ref }, expect: { text: 'add-trail-runner-17' } })).ok, true);
 
   const rows = await call('element_click', { target: { role: 'button', name: 'Edit' } });
   assert.equal(rows.candidates.length, 50, 'capped at 50');
@@ -122,7 +132,7 @@ e2e('identical labels in two forms: fill by label within the fieldset', async ()
 
 e2e('shadow DOM: "Apply" within "Summer sale" reaches the second widget only', async () => {
   await open();
-  const r = await clickApproving({ role: 'button', name: 'Apply', within: 'Summer sale' });
+  const r = await clickApproving({ role: 'button', name: 'Apply', within: 'Summer sale' }, { text: 'coupon-summer' });
   assert.equal(r.ok, true, r.summary);
   assert.deepEqual(await clicks(), ['coupon-summer']);
 });
@@ -134,16 +144,16 @@ e2e('open modal: only its controls are candidates and listed; the background "Co
   assert.ok(snap.snapshot.modal.outside > 600);
   assert.deepEqual(snap.snapshot.elements.map((e) => e.name), ['Cancel', 'Confirm']);
   assert.match(snap.summary, /modal dialog/);
-  const r = await clickApproving({ role: 'button', name: 'Confirm' });
+  const r = await clickApproving({ role: 'button', name: 'Confirm' }, { text: 'modal-confirm' });
   assert.equal(r.ok, true, r.summary);
   assert.deepEqual(await clicks(), ['modal-confirm']);
 });
 
 e2e('same name, different roles; hidden duplicates; icon buttons by accessible name', async () => {
   await open();
-  assert.equal((await call('element_click', { target: { role: 'button', name: 'Settings' } })).ok, true);
-  assert.equal((await call('element_click', { target: { name: 'Download report' } })).ok, true);
-  assert.equal((await call('element_click', { target: { name: 'Dismiss: New login' } })).ok, true);
+  assert.equal((await call('element_click', { target: { role: 'button', name: 'Settings' }, expect: { text: 'btn-settings' } })).ok, true);
+  assert.equal((await call('element_click', { target: { name: 'Download report' }, expect: { text: 'report-visible' } })).ok, true);
+  assert.equal((await call('element_click', { target: { name: 'Dismiss: New login' }, expect: { text: 'dismiss-login' } })).ok, true);
   assert.deepEqual(await clicks(), ['btn-settings', 'report-visible', 'dismiss-login']);
   const bareSettings = await call('element_click', { target: { name: 'Settings' } });
   assert.equal(bareSettings.error.code, 'TARGET_AMBIGUOUS', 'link and button named "Settings" without a role');
