@@ -13,7 +13,7 @@ module.exports = (_env, argv) => ({
   name: 'chrome',
   entry: {
     background: './src/background/service-worker.ts',
-    sidepanel: './src/sidepanel/sidepanel.ts',
+    sidepanel: './src/sidepanel/main.tsx',
     // Injected on demand into the page's isolated world (chrome.scripting).
     engine: './src/engine/page-engine.ts',
   },
@@ -24,11 +24,11 @@ module.exports = (_env, argv) => ({
   },
   module: {
     rules: [
-      { test: /\.ts$/, use: 'ts-loader', exclude: /node_modules/ },
+      { test: /\.tsx?$/, use: 'ts-loader', exclude: /node_modules/ },
       { test: /\.css$/, use: ['style-loader', 'css-loader'] },
     ],
   },
-  resolve: { extensions: ['.ts', '.js'] },
+  resolve: { extensions: ['.ts', '.tsx', '.js'] },
   plugins: [
     new CopyPlugin({
       patterns: [

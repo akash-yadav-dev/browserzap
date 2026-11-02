@@ -1,0 +1,222 @@
+/**
+ * Everything at the bottom of the panel, always in reach: the agent sessions
+ * of this tab with their approvals and hand-offs, notes pinned on the page,
+ * and the message box.
+ */
+
+import { useRef, useState } from 'preact/hooks';
+import type { AgentSession, CommentItem, CommentState, ControlMode } from '../types/protocol';
+import { panelTab, sendToBackground } from './api';
+import { IconClose, IconPin, IconRecord, IconSend } from './icons';
+
+const waitingIn = (s: AgentSession) => (s.approvals ?? []).length + (s.pendingUserAction ? 1 : 0);
+
+export function Sessions({ sessions, elsewhere }: { sessions: AgentSession[]; elsewhere: AgentSession[] }) {
+  const waitingElsewhere = elsewhere.filter((s) => waitingIn(s) > 0);
+  if (sessions.length === 0 && waitingElsewhere.length === 0) return null;
+  return (
+    <div id="sessions-container" class="flex shrink-0 flex-col gap-2 px-2 pt-2">
+      {waitingElsewhere.map((s) => (
+        <div key={`away-${s.id}`} class="notice m-0 flex items-center justify-between gap-2">
+          <span><strong>{s.name}</strong> needs you in another tab.</span>
+          <button class="btn" onClick={() => s.activeTabId !== null && chrome.tabs.update(s.activeTabId, { active: true }).catch(() => {})}>Show</button>
+        </div>
+      ))}
+      {sessions.map((s) => <SessionCard key={s.id} session={s} />)}
+    </div>
+  );
+}
+
+function SessionCard({ session }: { session: AgentSession }) {
+  const note = useRef<HTMLTextAreaElement>(null);
+  const setMode = (mode: ControlMode, userMessage?: string) => sendToBackground('set_control_mode', { sessionId: session.id, data: mode, userMessage });
+  const mine = session.controlMode === 'user';
+  const waiting = waitingIn(session) > 0;
+  const status = waiting ? 'waiting for you' : mine ? 'you have control' : 'working';
+  return (
+    <section class="session-card">
+      <div class="flex items-center justify-between gap-2">
+        <span class="flex min-w-0 items-center gap-1.5">
+          <span class={`inline-block size-1.5 shrink-0 rounded-full ${waiting ? 'bg-warn' : mine ? 'bg-fg-2' : 'bg-ok animate-pulse motion-reduce:animate-none'}`} />
+          <span class="truncate text-[12px] font-semibold" title={session.id}>{session.name}</span>
+          <span class="truncate text-[11px] text-fg-2">{status}</span>
+        </span>
+        {mine
+          ? <button class="mode-btn btn" data-session={session.id} data-mode="collaborative" title="Let the agent continue" onClick={() => setMode('collaborative')}>Hand back</button>
+          : <button class="mode-btn btn" data-session={session.id} data-mode="user" title="Pause the agent and use the tab yourself" onClick={() => setMode('user')}>Take over</button>}
+      </div>
+      {(session.approvals ?? []).map((a) => (
+        <div key={a.id} class="user-action-alert approval-alert chat-alert border border-accent/40 bg-accent/10">
+          <h3 class="m-0 text-[12px] font-semibold">Approve this step?</h3>
+          <p class="m-0">{a.summary}</p>
+          <p class="meta m-0">{a.risk.replace(/_/g, ' ')} · {a.origin}</p>
+          <div class="flex gap-1.5">
+            <button class="btn btn-primary approval-btn flex-1" data-session={session.id} data-approval={a.id} data-decision="approve"
+              onClick={() => sendToBackground('decide_approval', { sessionId: session.id, approvalId: a.id, approve: true })}>Approve once</button>
+            <button class="btn approval-btn flex-1" data-session={session.id} data-approval={a.id} data-decision="deny"
+              onClick={() => sendToBackground('decide_approval', { sessionId: session.id, approvalId: a.id, approve: false })}>Deny</button>
+          </div>
+        </div>
+      ))}
+      {session.pendingUserAction && (
+        <div class="user-action-alert chat-alert border border-warn/40 bg-warn/10">
+          <h3 class="m-0 text-[12px] font-semibold">Your turn</h3>
+          <p class="m-0">{session.pendingUserAction}</p>
+          <textarea ref={note} data-session={session.id} placeholder="Tell the agent what you did (optional)" rows={2} />
+          <button class="btn btn-primary w-full user-done-btn" data-session={session.id} onClick={() => {
+            const message = note.current?.value.trim() || undefined;
+            setMode('collaborative', message);
+            if (note.current) note.current.value = '';
+          }}>Done, hand back to the agent</button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function commentWhere(c: CommentItem): string {
+  const comp = c.component as { component?: string; source?: { file?: string; line?: number | null } | null } | null;
+  const file = comp?.source?.file ? `${comp.source.file.split(/[\\/]/).slice(-2).join('/')}${comp.source.line ? `:${comp.source.line}` : ''}` : '';
+  const what = c.info.name ? `${c.info.role ?? c.info.tag} “${c.info.name}”` : (c.info.role && c.info.role !== 'generic' ? c.info.role : c.info.tag ?? 'element');
+  return [what, comp?.component ? `<${comp.component}>` : '', file].filter(Boolean).join(' · ');
+}
+
+function readImage(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+/** Notes pinned on page elements (Comment mode), waiting to go out with the next message. */
+function PageNotes({ comments, say }: { comments: CommentItem[]; say: (text: string, error?: boolean) => void }) {
+  const attach = async (cid: string, file: Blob) => {
+    const reply = await sendToBackground<{ ok: boolean; error?: string }>('comment_attach', { cid, dataUrl: await readImage(file) });
+    if (!reply?.ok) say(reply?.error ?? 'Could not add the image.', true);
+  };
+  return (
+    <div id="cm-list" class="flex max-h-56 flex-col gap-1.5 overflow-y-auto">
+      {comments.map((c) => (
+        <div key={c.cid} class="cm-item flex flex-col gap-1 rounded-xl border border-line bg-bg-2 p-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="flex min-w-0 items-center gap-1.5"><span class="pill pill-warn">{c.n}</span><span class="meta truncate">{commentWhere(c)}</span></span>
+            <button class="icon-btn cm-delete size-6" title="Remove this note" aria-label="Remove this note" onClick={() => sendToBackground('comment_delete', { cid: c.cid })}><IconClose /></button>
+          </div>
+          <textarea class="cm-text h-12" data-cid={c.cid} maxLength={2000} spellcheck defaultValue={c.text}
+            onBlur={(e) => sendToBackground('comment_update', { cid: c.cid, text: (e.target as HTMLTextAreaElement).value })}
+            onPaste={(e) => {
+              const image = Array.from(e.clipboardData?.items ?? []).find((item) => item.type.startsWith('image/'))?.getAsFile();
+              if (!image) return;
+              e.preventDefault();
+              void attach(c.cid, image);
+            }} />
+          {(c.screenshot || c.attachments.length > 0) && (
+            <div class="flex flex-wrap items-start gap-1.5">
+              {c.screenshot && <img src={`data:image/png;base64,${c.screenshot}`} alt="The element" class="max-h-16 max-w-full rounded border border-line object-contain" />}
+              {c.attachments.map((a, i) => (
+                <span key={i} class="relative inline-block">
+                  <img src={`data:${a.mimeType};base64,${a.data}`} alt={`Attached image ${i + 1}`} class="max-h-16 max-w-[6rem] rounded border border-line object-contain" />
+                  <button class="btn btn-ghost cm-detach absolute right-0 top-0 px-1 py-0 text-[10px]" title="Remove image" onClick={() => sendToBackground('comment_detach', { cid: c.cid, index: i })}>×</button>
+                </span>
+              ))}
+            </div>
+          )}
+          {c.attachments.length < 3 && (
+            <label class="meta cursor-pointer self-start hover:text-fg-0">+ Add image
+              <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="cm-file hidden"
+                onChange={(e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) void attach(c.cid, f); }} />
+            </label>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function Composer({ connected, agents, comments, recording, onSent, onRecord }: {
+  connected: boolean; agents: number; comments: CommentState; recording: boolean;
+  onSent: (text: string) => void; onRecord: () => void;
+}) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
+  const say = (t: string, error = false) => setMessage(t ? { text: t, error } : null);
+  const pointing = comments.activeTabId !== null;
+  const notes = comments.comments;
+  const canSend = connected && !busy && (text.trim().length > 0 || notes.length > 0);
+
+  const togglePointing = async () => {
+    if (pointing) {
+      await sendToBackground('comment_stop');
+      say('');
+      return;
+    }
+    const tab = await panelTab();
+    const reply = await sendToBackground<{ ok: boolean; error?: string }>('comment_start', { tabId: tab?.id });
+    say(reply?.ok ? 'Click anything on the page, write a note, press Save. Esc stops.' : reply?.error ?? 'Could not point at this page.', !reply?.ok);
+  };
+
+  const send = async () => {
+    if (!canSend) return;
+    setBusy(true);
+    try {
+      if (text.trim()) {
+        const tab = await panelTab();
+        const page = tab?.url ? { url: tab.url, title: tab.title ?? '' } : null;
+        const reply = await sendToBackground<{ ok: boolean; error?: string }>('send_message', { text, page });
+        if (!reply?.ok) return say(reply?.error ?? 'Could not send the message.', true);
+        onSent(text.trim());
+        setText('');
+      }
+      if (notes.length) {
+        const reply = await sendToBackground<{ ok: boolean; error?: string }>('comment_send');
+        if (!reply?.ok) return say(reply?.error ?? 'Could not send the notes.', true);
+        onSent(`Sent ${notes.length} note${notes.length === 1 ? '' : 's'} on the page.`);
+      }
+      say(agents > 0 ? '' : 'Sent. No agent is connected right now; it will be read when one asks.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const placeholder = !connected ? 'Connect an agent to send it messages'
+    : notes.length ? 'Add a message to your notes (optional)'
+    : 'Message your agent…';
+
+  return (
+    <footer id="composer" class="shrink-0 p-2">
+      <div class="composer">
+        {notes.length > 0 && <PageNotes comments={notes} say={say} />}
+        <textarea id="message-input" class="composer-input" rows={2} placeholder={placeholder} value={text} maxLength={2000}
+          disabled={!connected}
+          onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+              e.preventDefault();
+              void send();
+            }
+          }} />
+        <div class="flex items-center justify-between gap-1.5">
+          <div class="flex items-center gap-1.5">
+            <button id="composer-comment-btn" class="chip" type="button" aria-pressed={pointing ? 'true' : 'false'}
+              title="Click elements on this page and attach a note to each" onClick={togglePointing}>
+              <IconPin /><span>{pointing ? 'Done pointing' : 'Point at page'}</span>
+            </button>
+            <button id="composer-record-btn" class="chip" type="button" aria-pressed={recording ? 'true' : 'false'}
+              title="Do a task once in this tab; BrowserZap saves it as a workflow you can replay" onClick={onRecord}>
+              <IconRecord /><span>{recording ? 'Recording…' : 'Record'}</span>
+            </button>
+          </div>
+          <button id="message-send-btn" class="send-btn" type="button" disabled={!canSend} title="Send (Enter)" aria-label="Send" onClick={send}>
+            <IconSend />
+          </button>
+        </div>
+      </div>
+      <p id="cm-message" class={`hint mt-1.5 px-1 ${message?.error ? 'text-danger' : ''}`} role="status">
+        {message?.text ?? (connected ? 'Your agent reads messages and notes on its next step.' : '')}
+      </p>
+    </footer>
+  );
+}

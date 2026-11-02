@@ -75,22 +75,29 @@ async function approveInPanel() {
 }
 
 e2e('workspace tabs keep the panel focused and remain keyboard accessible', async () => {
-  assert.equal(await panel(`document.getElementById('workspace-tab-workflows').getAttribute('aria-selected')`), 'true');
-  assert.equal(await panel(`document.getElementById('workflows-panel').hidden`), false);
-  assert.equal(await panel(`document.getElementById('comments-panel').hidden`), true);
-
-  await panel(`document.getElementById('workspace-tab-comments').click()`);
-  assert.equal(await panel(`document.getElementById('comments-panel').hidden`), false);
-  assert.equal(await panel(`document.getElementById('workflows-panel').hidden`), true);
-  assert.equal(await panel(`document.getElementById('workspace-tab-comments').getAttribute('aria-selected')`), 'true');
-
-  await panel(`document.getElementById('workspace-tab-comments').focus(); document.getElementById('workspace-tab-comments').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))`);
+  // Activity (the agent's conversation) is the home workspace.
   assert.equal(await panel(`document.getElementById('workspace-tab-activity').getAttribute('aria-selected')`), 'true');
   assert.equal(await panel(`document.getElementById('log-panel').hidden`), false);
+  assert.equal(await panel(`document.getElementById('workflows-panel').hidden`), true);
 
-  await panel(`document.getElementById('workspace-tab-activity').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))`);
+  // The message box and "Point at page" replace the old Comment tab: two workspaces only.
+  assert.equal(await panel(`document.querySelectorAll('[data-workspace-tab]').length`), 2);
+  assert.equal(await panel(`!!document.getElementById('message-input')`), true);
+
+  await panel(`document.getElementById('workspace-tab-workflows').click()`);
+  await until(() => panel(`document.getElementById('workflows-panel').hidden === false`), { what: 'Workflows shown' });
+  assert.equal(await panel(`document.getElementById('log-panel').hidden`), true);
   assert.equal(await panel(`document.getElementById('workspace-tab-workflows').getAttribute('aria-selected')`), 'true');
-  assert.equal(await panel(`document.activeElement.id`), 'workspace-tab-workflows');
+
+  await panel(`document.getElementById('workspace-tab-workflows').focus(); document.getElementById('workspace-tab-workflows').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))`);
+  await until(() => panel(`document.getElementById('workspace-tab-activity').getAttribute('aria-selected') === 'true'`), { what: 'arrow key wraps to Chat' });
+  assert.equal(await panel(`document.getElementById('log-panel').hidden`), false);
+
+  await panel(`document.getElementById('workspace-tab-activity').dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))`);
+  await until(() => panel(`document.activeElement.id === 'workspace-tab-workflows'`), { what: 'End focuses the last tab' });
+
+  // Leave the panel on Workflows for the library tests below.
+  assert.equal(await panel(`document.getElementById('workflows-panel').hidden`), false);
 });
 
 // ─── Library ─────────────────────────────────────────────────────────────────
@@ -112,7 +119,7 @@ e2e('library: a saved workflow runs from the side panel with a typed value, no a
   await until(() => panel(`/last run ok/i.test(document.getElementById('wf-list').innerText)`), { what: 'last result shown in the library' });
   const sessions = (await state()).sessions.map((s) => s.name);
   assert.deepEqual(sessions, ['BrowserZap workflows'], 'only the built-in panel session exists: no agent was involved');
-  assert.match(await panel(`document.getElementById('status-badge').textContent`), /online/, 'the runner is not counted as an agent');
+  assert.match(await panel(`document.getElementById('status-badge').textContent`), /Connected/, 'the runner is not counted as an agent');
 });
 
 e2e('library: a consequential step waits for approval in the side panel, then the run continues by itself', async () => {

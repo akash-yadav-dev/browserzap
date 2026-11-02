@@ -320,6 +320,23 @@ export function createCommentMode(deps: Deps) {
     return { ok: true, batchId: typeof reply.data?.batchId === 'string' ? reply.data.batchId : undefined };
   }
 
+  /**
+   * A message typed in the side panel's message box: one batch with no
+   * element, read by the agent with feedback_get like a comment. The text is
+   * the person's own words to their agent; it is never logged.
+   */
+  async function sendMessage(text: string, page: { url: string; title?: string } | null): Promise<{ ok: boolean; batchId?: string; error?: string }> {
+    const message = text.trim().slice(0, 2000);
+    if (!message) return { ok: false, error: 'Type a message first.' };
+    const batch = {
+      createdAt: Date.now(),
+      comments: [{ n: 1, kind: 'message', text: message, page: page && /^https?:\/\//i.test(page.url) ? page : null, createdAt: Date.now() }],
+    };
+    const reply = await deps.request('feedback_submit', { batch });
+    if (!reply.ok) return { ok: false, error: reply.error?.message ?? 'The bridge did not accept the message.' };
+    return { ok: true, batchId: typeof reply.data?.batchId === 'string' ? reply.data.batchId : undefined };
+  }
+
   /** The commented tab closed or navigated away: leave Comment mode there. */
   function tabGone(tabId: number): void {
     if (state.activeTabId !== tabId) return;
@@ -328,5 +345,5 @@ export function createCommentMode(deps: Deps) {
   }
 
   void load().then(() => deps.changed());
-  return { view, start, stop, onEngine, update, remove, attach, removeAttachment, clear, send, tabGone };
+  return { view, start, stop, onEngine, update, remove, attach, removeAttachment, clear, send, sendMessage, tabGone };
 }

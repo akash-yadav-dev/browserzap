@@ -92,6 +92,38 @@ test('old batches are pruned', () => withHome((feedback) => {
   assert.equal(feedback.list().length, 0);
 }));
 
+test('a message typed in the side panel is a batch with no element, and the page is optional', () => withHome((feedback) => {
+  const saved = feedback.saveBatch({ comments: [{ n: 1, kind: 'message', text: 'Use the staging account instead', page: null, createdAt: 1 }] });
+  const batch = feedback.get(saved.id);
+  assert.equal(batch.comments[0].kind, 'message');
+  assert.equal(batch.comments[0].element, null);
+  assert.equal(batch.comments[0].page, null);
+  assert.deepEqual(feedback.list()[0].pages, []);
+  // A pinned comment still needs its page.
+  assert.throws(() => feedback.saveBatch({ comments: [comment({ page: null })] }), /http\(s\) page/);
+}));
+
+test('every tool result tells the agent a message is waiting, until it reads it', async () => {
+  const home = fs.mkdtempSync(path.join(sandbox, 'mcp-msg-'));
+  const s = await startStdioStack({ sandbox, home, onAction: (_msg, reply) => reply({ success: true, data: { summary: 'ok', evidence: {} } }) });
+  try {
+    process.env.BROWSERZAP_HOME = home;
+    delete require.cache[require.resolve('../bridge-server/feedback.js')];
+    require('../bridge-server/feedback.js').saveBatch({ comments: [{ n: 1, kind: 'message', text: 'Stop after the login page', createdAt: 1 }] });
+    delete process.env.BROWSERZAP_HOME;
+
+    const listed = await s.call('workflow_list');
+    assert.match(listed.envelope.summary, /sent 1 comment batch\(es\) or message\(s\).*call feedback_get/);
+    const got = await s.call('feedback_get');
+    assert.match(got.envelope.summary, /^1 message\(s\) from the person\.$/);
+    assert.equal(got.envelope.batch.comments[0].text, 'Stop after the login page');
+    const after = await s.call('workflow_list');
+    assert.doesNotMatch(after.envelope.summary, /feedback_get/, 'read: no more reminder');
+  } finally {
+    await s.stop();
+  }
+});
+
 test('feedback_list and feedback_get through the MCP server, with the images inline', async () => {
   const home = fs.mkdtempSync(path.join(sandbox, 'mcp-'));
   const s = await startStdioStack({ sandbox, home, onAction: (_msg, reply) => reply({ success: true, data: { summary: 'ok', evidence: {} } }) });
