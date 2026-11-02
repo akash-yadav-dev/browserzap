@@ -18,6 +18,13 @@ export const LIMITS = {
   APPROVAL_HOLD_MS: 20000,
   /** A click or key press without `expect` watches this long for the page to react. */
   DEFAULT_SETTLE_MS: 1500,
+  /**
+   * After a click started a request, how long to keep watching for a navigation
+   * once the page has settled. A form POST in a background tab can navigate a
+   * moment after the visible change, and the evidence must not say `navigated:
+   * false` (B-02). A bounded poll, never a fixed sleep.
+   */
+  NAVIGATION_FOLLOW_MS: 1200,
   /** Before acting, the page must have had no tracked request in flight for this long. */
   SETTLE_QUIET_MS: 500,
   /** How long that settle waits for a busy page (it costs nothing on a quiet one). */

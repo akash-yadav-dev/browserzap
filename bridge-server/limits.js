@@ -22,6 +22,13 @@ const LIMITS = Object.freeze({
   APPROVAL_HOLD_MS: 20000,
   /** A click or key press without `expect` watches this long for the page to react. */
   DEFAULT_SETTLE_MS: 1500,
+  /**
+   * After a click started a request, how long to keep watching for a navigation
+   * once the page has settled. A form POST in a background tab can navigate a
+   * moment after the visible change, and the evidence must not say `navigated:
+   * false` (B-02). A bounded poll, never a fixed sleep.
+   */
+  NAVIGATION_FOLLOW_MS: 1200,
   /** Before acting, the page must have had no tracked request in flight for this long. */
   SETTLE_QUIET_MS: 500,
   /** How long that settle waits for a busy page (it costs nothing on a quiet one). */
@@ -93,7 +100,8 @@ function callDeadlineMs(tool, args = {}) {
     case 'element_click':
       // find the target, maybe hold for an approval, then watch the result
       waits = (asked ?? LIMITS.DEFAULT_TARGET_WAIT_MS) + LIMITS.APPROVAL_HOLD_MS
-        + (asked ?? (args?.expect ? LIMITS.DEFAULT_EXPECT_TIMEOUT_MS : LIMITS.DEFAULT_SETTLE_MS));
+        + (asked ?? (args?.expect ? LIMITS.DEFAULT_EXPECT_TIMEOUT_MS : LIMITS.DEFAULT_SETTLE_MS))
+        + LIMITS.NAVIGATION_FOLLOW_MS;
       break;
     case 'browser_press_key':
       waits = LIMITS.APPROVAL_HOLD_MS + LIMITS.DEFAULT_SETTLE_MS;

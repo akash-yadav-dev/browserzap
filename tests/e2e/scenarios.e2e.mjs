@@ -429,6 +429,24 @@ e2e('Enter inside a form follows the same approval rule as clicking submit', asy
   assert.match(approved.page.url, /submit-result\.html/);
 });
 
+e2e('a background form submit that navigates late is reported as navigated (B-02)', async () => {
+  await fetch(`${base}/__count/reset`, { method: 'POST' });
+  await go('late-submit.html');
+  await stack.background('late-submit.html');
+  const ask = await call('element_click', { target: { name: 'Submit late order' } });
+  assert.equal(ask.error?.code, 'USER_CONFIRMATION_REQUIRED');
+  await approveInPanel(ask.approvalId);
+
+  // The visible change settles well before the page moves: the follow must
+  // still see the navigation rather than reporting navigated:false.
+  const done = await call('element_click', { target: { name: 'Submit late order' }, approvalId: ask.approvalId });
+  assert.equal(done.ok, true, done.summary);
+  assert.equal(done.evidence.navigated, true, 'the late navigation was seen');
+  assert.match(done.page.url, /submit-result\.html/);
+  const { count } = await (await fetch(`${base}/__count`)).json();
+  assert.equal(count, 1, 'the form was submitted once');
+});
+
 e2e('a pending approval asks on the page: a script cannot press it, the person can, and the call proceeds', async () => {
   await go('form.html');
   await activate('form.html');
