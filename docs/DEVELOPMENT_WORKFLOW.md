@@ -22,7 +22,8 @@
 ```cmd
 npm run verify                 :: lint (8 invariants) + typecheck + unit/integration tests
 npm run build
-npm run test:e2e               :: real Chromium: scenarios, stress, workflows, duplicates, slow sites
+npm run build:e2e              :: the test build (three long timers at 2–3 s; never shipped)
+npm run test:e2e               :: real Chromium: scenarios, stress, workflows, duplicates, slow sites (docs/TESTING.md)
 npm run demo                   :: headed: required after any change to clicking, keys, tabs or waiting
 npm run audit && npm run license:scan
 ```
