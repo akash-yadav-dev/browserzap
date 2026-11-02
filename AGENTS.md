@@ -34,6 +34,7 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 - `docs/REAL_CHROME_TESTING.md` — how the owner tests in their own Chrome (`npm run check:chrome`).
 - `docs/NAMING.md` — the product was renamed Browsio → BrowserZap on 2026-10-22; read before any naming change.
 - `docs/DEVELOPMENT_WORKFLOW.md` — **branch per feature/phase off `main`, PR, full verification, merge.** Follow it.
+- `docs/design/FEATURE_MODULES.md` — **the target architecture**: one folder per feature, plugged in through a manifest; new features follow it.
 - `docs/MCP_COMPATIBILITY.md`, `docs/RESPONSIBILITY.md`, `docs/ADR/ADR-007-waiting-and-timeouts.md`,
   `docs/design/RECORD_ONCE_REPLAY_MANY.md` (next big feature, design only),
   `docs/design/SITE_SETTLE_AND_ERROR_RECOVERY.md` (D-34 fixed in 0.4.0: settle, `SITE_ERROR`, pacing, step-group recovery).
