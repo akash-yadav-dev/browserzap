@@ -1,37 +1,110 @@
 # Changelog
 
+## Next public release — draft (changes since 0.7.0)
+
+Written for users, compared with the last public release (0.7.0). Only finished, tested work is listed; when the
+release is cut, this section becomes its notes. Items marked **Pro** need a licence; nothing that keeps you safe
+(approvals, hand-off, Stop) is ever Pro.
+
+**Work with your agent in more than one tab**
+- **Open BrowserZap on any tab and it joins your agent.** With one agent connected, opening the side panel on a tab
+  gives the agent that tab as a new workspace: its own Chrome tab group labelled "<agent> · <site>", up to four per
+  agent. The agent is told and switches to it when it needs it; nothing moves under it.
+- **Several agents side by side.** Run two agents (two Claude Code or Codex windows) and each keeps to its own tab
+  groups. When you open the panel on a new tab, it asks which agent the tab is for. One agent can never act in
+  another's tabs.
+- **Your tabs stay yours.** Tabs you bring in from the panel are never closed or trimmed by the agent, and closing a
+  tab's panel hands that tab back as it is.
+- **No more duplicate tabs after a restart.** When Chrome restarts BrowserZap's background service (after a while
+  idle, or when the extension updates), your agent takes back its own tab and group instead of opening new ones.
+
+**Clearer on the page**
+- **The approval card never covers a form field.** Approve once / Deny sits beside or below the button it asks
+  about, on the button's row, clear of every input.
+- **A new agent cursor:** a gold arrow (Lucide's mouse pointer). While the agent types, the arrow steps aside and the
+  field's own blinking caret shows where the text goes, with the field's name beside it — never the value.
+- **Panels on other tabs say where your agent is** ("working in another tab", with Show), and every tab whose panel
+  is open is marked **ON** in the toolbar.
+- **Two copies of BrowserZap in one profile are called out** (for example the store version and a developer build),
+  with which one to turn off. Unnamed Chrome profiles get distinct names.
+- First visit explains Chrome's "BrowserZap started debugging this browser" bar, and that pressing Cancel stops the
+  agent. The status pills in Workflows are easier to read (higher contrast), and the panel uses Lucide icons.
+
+**More accurate results**
+- A click that submits a form now reports a navigation that happens a moment later, instead of "no change".
+- Chrome's debugging bar no longer flickers mid-task (BrowserZap lets go after 5 idle minutes, and at once when the
+  agent finishes).
+
+**Pro — chat with your agent in the side panel** *(built; ships when Pro goes on sale)*
+- Type to your agent in any tab's panel, or point at an element and ask about it; the agent answers in that tab's
+  chat. The listener that lets the agent wait for your message is in progress.
+
 ## 0.8.0 (internal)
 
-- **One agent, several tab groups (workspaces).** Opening the BrowserZap panel on a tab, with one agent connected,
-  adds that tab to the agent's session as a new workspace: its own Chrome tab group labelled "<agent> · <site>", up to
-  4 groups per agent. The agent is told and switches to it with `browser_switch_tab`; `browser_list_tabs` marks it
-  `role: "workspace"` with its label. Workspace tabs are the person's: never trimmed, kept when the agent ends, and
-  handed back when their panel closes.
-- **Several agents at once.** With more than one agent connected, the panel asks which agent a tab is for. Each agent
-  sees and acts only in its own groups; another agent's workspace is refused (`PERMISSION_REQUIRED`).
-- **Sharing a tab with the one agent at work moves it there** ("Work here"): the agent is told once, then works there;
-  its own tab stays. Panels on other tabs name an agent busy elsewhere, with Show.
+**Internal only.** Built and installed from the checkout for the owner's own use (`browserzap-0.8.0.tgz`, packed
+locally); never published to npm, the Chrome Web Store or the website. Branch `integration/0.8` → `release/0.8`.
+Full browser suite and unit tests: see docs/releases/0.8.0-internal.md.
 
-**Internal only.** Built and installed from the checkout for the owner's own use; never published to npm, the
-Chrome Web Store or the website. The next public release is 1.0.0.
+### Tabs, workspaces and several agents
+- **Workspaces.** Opening the side panel on a tab with one agent connected adds the tab to that session as a new
+  workspace group "<agent> · <site>" (≤ 4 groups per session, `MAX_WORKSPACES_PER_SESSION`). Panels already open when
+  an agent connects join it too. The agent gets a note on its next call; `browser_list_tabs` returns
+  `role: "workspace"` and `workspace: "<label>"` (read back from Chrome after a restart). Workspace tabs are the
+  person's (`sharedTabs`): never trimmed, kept and ungrouped when the session ends, released when their panel closes.
+- **Several agents.** With more than one agent connected the panel shows a picker (`join_tab`); nothing joins on its
+  own. `tabBelongs` checks the session's group and its workspace groups; another session's tab is
+  `PERMISSION_REQUIRED`. Proven with two real MCP clients interleaving navigate, fill, chat, approval and click (B-04,
+  `concurrent-agents.e2e.mjs`).
+- **"Work here".** Sharing a tab when exactly one agent is connected moves that agent there (`giveTabToAgent`): the
+  tab joins its group, becomes its session tab, and the next page action is stopped once with the reason
+  (`tabNotice`, D-21). Panels on tabs without an agent name the agent busy elsewhere, with Show; the header says
+  "N agents in another tab".
+- **Reclaim after a restart.** The saved session map is merged, not overwritten (`persistSessions`), so the first
+  session to come back after a service-worker restart no longer erases the others; an entry is removed only when its
+  session ends (`forgetSavedSession`). A debugger attachment left by the previous worker is taken back
+  (`reclaimOwnAttachment`: only our own attachment can be detached) instead of failing with "Another debugger is
+  already attached".
+- **Debugger hold on the action's tab.** The no-detach-mid-action hold now covers the tab an action actually runs on
+  (a session's first tab, or one switched to mid-call), not only the session tab at the start of the call.
 
-- **The on-page Approve once / Deny card never covers a form field** (B-01). It goes beside or below the marked
-  element when the space above is taken, choosing the first spot that covers no other input or control (and, on a
-  very tight page, the spot that covers the least). Every safety rule is unchanged: trusted clicks only, out of the
-  tab order, out of the agent's reach, and `approveStepAside` still moves it out of the way of an agent's own click.
-- **A click that started a request keeps watching for a late navigation** (B-02). A form POST in a background tab
-  can move the page just after the visible change settles; the result now reports `navigated: true` after a short
-  bounded follow (`NAVIGATION_FOLLOW_MS`, a poll, never a sleep) instead of understating what happened.
-- **Every tab whose side panel is open is marked ON in the toolbar, even before an agent connects** (B-03). The mark
-  is the per-tab badge, not a tab group: no tab is moved or grouped, and a group stays the session's own.
-- **Two sessions in two tabs stay apart** (B-04). An end-to-end test drives two real MCP clients concurrently,
-  interleaving navigate, fill, chat, approval and click in two tabs; every call, page, approval and side panel stays
-  in its own tab.
-- **Two copies of the extension are called out** (B-05). Two different extension ids connected at once (the store
-  build and a developer build) make the panel warn and say to turn one off in `chrome://extensions`. Unnamed
-  profiles now get a number that is never reused, so two "Profile 2"s cannot exist.
-- **Chrome's "started debugging this browser" bar is explained on first visit** (B-08): what it is, and that
-  pressing **Cancel** on it stops the agent.
+### Side panel and page
+- **Chat (internal, Pro).** The message box is on in internal builds (`src/sidepanel/features.ts`); a message is a
+  feedback batch with `kind: "message"`; every tool result reminds the agent until `feedback_get`; `chat_reply`
+  answers in the panel (offered with `BROWSERZAP_EXPERIMENTAL=chat`). Before any public release it must be off or
+  gated by the licence.
+- **Approval card placement** (B-01): every candidate spot is first moved on screen, then judged by what it covers
+  (other controls and the marked element itself); if none is clear it slides along the same rows until it is; on a
+  page with no clear spot it takes the one that covers least. Rules unchanged: trusted clicks only, `tabIndex = -1`,
+  out of the agent's reach.
+- **Cursor:** Lucide `mouse-pointer-2`, gold (`#f5b335`) with a dark outline. The drawn I-beam caret is removed: a
+  typing step hides the arrow (decided by the step, not by focus) and shows only the field's name.
+- **Icons:** `lucide-preact` (ISC) for the panel's settings, send, pin, copy and close; brand marks unchanged.
+- **ON badge** on every tab whose panel is open (B-03); duplicate-build warning and never-reused profile numbers
+  (B-05); the debugging bar explained on first visit (B-08); darker text on the status pills (axe contrast).
+- The panel subscribes to state in a layout effect and connects its tab port at load, so a panel that has not painted
+  yet still receives updates and hands its tab back when closed.
+- Late navigation after a click that started a request is reported (B-02, `NAVIGATION_FOLLOW_MS`).
+
+### Tests and release tooling
+- **Browser suite: ~15 → ~12 minutes** for the full lane: compile-time E2E build (`build:e2e` → `extension-e2e/`,
+  short `DEBUGGER_IDLE_MS` / `TAB_TRIM_IDLE_MS` / `SESSION_GRACE_MS`; production values pinned by the contract test),
+  `expect` on clicks, `until()` instead of fixed sleeps, grouped files, lanes `test:e2e:fast`, `test:e2e`,
+  `test:e2e:real-timers`. The debugger idle case dropped from 5 min to ~5 s.
+- **New checks:** console/exception guard on BrowserZap's own pages and worker, panel layout at 320/420/600 px,
+  axe-core accessibility, keyboard flow, service-worker suspension, orphan-process and redaction scans, failure
+  bundles in `artifacts/e2e-failures/`, JSON timings.
+- **Build guard:** the E2E build compiles into `dist/chrome-e2e` with a marker the store packager refuses.
+- **Fixed traps:** the harness no longer attaches to web pages (it made every tab look "debugged" and held up new
+  tabs); `test:e2e` always runs every test — re-running only failures is `test:e2e:rerun-failed`, never a release
+  lane.
+- Store records per release (`docs/store/`, browser view `docs/store/index.html`) and the public/internal release
+  checklist (`docs/RELEASE_CHECKLIST.md`) — shipped with 0.7.0's records.
+
+### Cleanup
+- 13 finished worktrees and 46 merged local branches removed; 33 merged remote branches deleted (backup bundle first);
+  GitHub deletes head branches on merge. Finished plans and reports moved to `docs/archive/` (links updated).
+  Branch, worktree and push-batching rules in `docs/DEVELOPMENT_WORKFLOW.md`. Architecture plan:
+  `docs/design/FEATURE_MODULES.md`.
 
 ## 0.7.0 — public launch
 

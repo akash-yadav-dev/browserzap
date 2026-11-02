@@ -11,7 +11,8 @@ Keep this file current: every pull request that changes what a user sees updates
 | Description | rewritten sections: the side panel, approvals, Stop/Take over, the debugging bar, setup | describes the 0.7 panel: one panel per tab, Point at page, share a tab, closing the panel hands the tab back |
 | `sidePanel` justification | updated | the panel is per tab now |
 | `storage` justification | updated | also keeps the ids of tabs the person shared with their agent (session storage) |
-| Images | unchanged unless the panel changes again (`scripts/store-screenshots.mjs`) | |
+| Description (0.8 work) | adds workspaces and several agents to ONE PANEL PER TAB | shipped in 0.8.0 (internal), public with the next release |
+| Images | **regenerate**: the cursor (gold) and the panel changed in 0.8.0 (`scripts/store-screenshots.mjs`) | |
 
 ## Store listing tab
 
@@ -37,6 +38,8 @@ ONE PANEL PER TAB
 • The BrowserZap icon says ON only on tabs BrowserZap controls, and shows a number when a decision is waiting there.
 • Want the agent to work in the tab you are on? Press "Let the agent use this tab". A tab you share stays yours: it is kept, not closed, when the agent is done.
 • Close the panel and the tab is yours again: BrowserZap stops everything it was doing there and leaves the page exactly as it is.
+• Open BrowserZap on another tab and your agent gets that tab too, in its own labelled tab group (up to four).
+• Running two agents? Each keeps to its own tab groups, and the panel asks which agent a new tab is for.
 
 EXACT, NOT APPROXIMATE
 • Every click and every field is matched to exactly one element by its role and name. When a page has several look-alike buttons, BrowserZap names each one by its row, card or form, and refuses an ambiguous target instead of guessing.

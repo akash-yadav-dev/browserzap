@@ -12,6 +12,11 @@ gate or decision changes. Earlier detail: [archive/PHASE_2_7_REPORT.md](archive/
 > launch-day order: [reports/browserzap-extension-npm-split-plan.html](reports/browserzap-extension-npm-split-plan.html).
 > What is in it: §2c. The roadmap's unstarted items move after the launch ([ROADMAP_1.0.md](ROADMAP_1.0.md) §0.7.0).
 
+> **0.8.0 (internal) built 2026-11-02** on `integration/0.8`, installed on the owner's machine from a locally packed
+> tarball, never published: workspaces and several agents, no duplicate tabs after a restart, chat (internal, Pro),
+> approval card placement, gold Lucide cursor, faster/sharper browser tests, cleanup. Notes:
+> [releases/0.8.0-internal.md](releases/0.8.0-internal.md); user-facing draft for the next public release: CHANGELOG.md.
+
 ## 1. Where the plan stands
 
 | Phase (plan §5) | Status | Evidence |
