@@ -76,9 +76,12 @@ bridge ring buffer, `page.png`, `panel.png`, the closed-shadow overlay tree, the
 envelopes (`envelopes.json`) and the tool timings. Each file also appends to
 `artifacts/e2e-cleanup.json` if a process it started is still alive, and logs a value that leaked
 into an MCP log to `artifacts/e2e-redactions.json` (the pairing secret is always scanned; a test can
-register its own values with `mcp.noLeak`). The full and fast lanes keep
-`artifacts/e2e-rerun.json` (`--test-rerun-failures`): a test that passes only on rerun is a timing
-assertion to widen or move to the real-timer lane, not a test to delete.
+register its own values with `mcp.noLeak`). The full and fast lanes always run
+**every** test. Re-running only what failed is a separate, explicit command, `npm run test:e2e:rerun-failed`
+(Node's `--test-rerun-failures` with `artifacts/e2e-rerun.json`): with that state file Node reports every test that
+passed last time as passed **without running it**, so it must never be a release lane (found 2026-11-02: a second
+"full" run reported 165/165 in 2 min while only the 11 earlier failures had run). A test that passes only on rerun is
+a timing assertion to widen or move to the real-timer lane, not a test to delete.
 
 ### Before and after
 
