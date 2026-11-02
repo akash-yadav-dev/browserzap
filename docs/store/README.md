@@ -3,6 +3,10 @@
 What is live in the Chrome Web Store, release by release, kept in git so anyone can see exactly what users were shown
 and what the reviewer was told.
 
+**Read it in a browser:** open `docs/store/index.html` (tabs for the next listing, each submission with its images, the
+release checklist; a Copy button on every text block). Regenerate it after editing any of these files:
+`node scripts/store-page.mjs`. The Markdown files stay the source of truth.
+
 ```
 docs/store/
   README.md          this file: the rules

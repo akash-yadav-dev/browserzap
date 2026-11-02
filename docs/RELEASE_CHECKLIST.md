@@ -58,7 +58,8 @@ For trying work on the owner's own machine before it is public. **It must never 
 - [ ] The package is the `store-package.yml` artifact of the release commit; a local build gives the same sha256.
 - [ ] Screenshots regenerated if the panel or pages changed (`scripts/store-screenshots.mjs`), checked by eye.
 - [ ] `docs/store/NEXT.md` copied to `docs/store/<version>/LISTING.md` with the text **as pasted**, the images in
-      `docs/store/<version>/images/`, the sha256 and the date; `docs/store/README.md` history updated. Committed.
+      `docs/store/<version>/images/`, the sha256 and the date; `docs/store/README.md` history updated;
+      `node scripts/store-page.mjs` regenerates `docs/store/index.html`. Committed.
 - [ ] Uploaded, listing updated, visibility chosen, submitted. Permission changes since the last submission are
       named in the record (they lengthen review).
 - [ ] Review outcome recorded in the **Review** section of the record.
