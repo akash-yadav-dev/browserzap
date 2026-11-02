@@ -84,6 +84,10 @@ function start(): void {
   }).catch(() => {});
 }
 
+// Connect as soon as the page loads, not in a Preact effect: effects wait for a
+// paint, and a panel that is not painted yet must still hold its tab port.
+start();
+
 /** The service worker's state; re-renders on every state_update. */
 export function useExtensionState(): ExtensionState | null {
   const [state, setState] = useState<ExtensionState | null>(latest);

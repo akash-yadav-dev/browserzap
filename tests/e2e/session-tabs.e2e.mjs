@@ -238,6 +238,30 @@ e2e('K-7/K-10: a tab the person dragged out of the group stays, and says the age
   await stack.closePage('st=keep1');
 });
 
+e2e("closing the side panel on the agent's tab hands it back: out of the group, kept, and the agent is told", async () => {
+  const mcp = await connect();
+  assert.equal((await mcp.call('browser_navigate', { url: `${base}/index.html?st=panel1` })).ok, true);
+  const tab = (await mcp.call('browser_list_tabs', {})).tabs[0];
+  await stack.panelEval(`chrome.tabs.update(${tab.id}, { active: true })`);
+  const groupOf = () => stack.panelEval(`chrome.tabs.get(${tab.id}).then((t) => t.groupId)`);
+  assert.notEqual(await groupOf(), -1, "the agent's tab starts in its group");
+
+  // The tab's own panel (sidepanel.html?tab=<id>, as panel-scope.ts opens it), then closed while the tab is in front.
+  const panelTab = await stack.panelEval(`chrome.tabs.create({ url: chrome.runtime.getURL('sidepanel.html?tab=${tab.id}'), active: false }).then((t) => t.id)`);
+  await until(async () => (await stack.panelEval(`chrome.tabs.get(${panelTab}).then((t) => t.status)`)) === 'complete', { what: 'the tab panel to load' });
+  await stack.panelEval(`chrome.tabs.update(${tab.id}, { active: true }).then(() => chrome.tabs.remove(${panelTab}))`);
+
+  await until(async () => (await groupOf()) === -1, { what: "the tab to leave the agent's group", timeout: 10000 });
+  const next = await mcp.call('page_inspect', {});
+  assert.equal(next.ok, false, 'the agent does not act on a tab it lost');
+  assert.match(JSON.stringify(next), /closed the BrowserZap side panel/);
+
+  await mcp.stop();
+  await sleep(1500);
+  assert.equal(await tabsWith('st=panel1'), 1, "the session's end never closes a tab the person took back");
+  await stack.closePage('st=panel1');
+});
+
 e2e('K-7: a hand-off the person was typing in is kept, not closed', async () => {
   const mcp = await connect();
   assert.equal((await mcp.call('browser_navigate', { url: `${base}/form.html?st=typed` })).ok, true);

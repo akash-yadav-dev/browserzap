@@ -111,17 +111,18 @@ export function Header({ connection, plan, device, onPlanChanged }: {
 function Settings({ open, plan, device, onPlanChanged }: { open: boolean; plan: PlanInfo | null; device: DeviceInfo | null; onPlanChanged: () => void }) {
   const token = useRef<HTMLInputElement>(null);
   const licence = useRef<HTMLInputElement>(null);
-  const [port, setPort] = useState('9334');
-  const [profile, setProfile] = useState('');
+  // Uncontrolled fields, read when a button is pressed: what is in the box is what is saved.
+  const port = useRef<HTMLInputElement>(null);
+  const profile = useRef<HTMLInputElement>(null);
   const [paired, setPaired] = useState(false);
   const [licenceError, setLicenceError] = useState('');
 
   useEffect(() => {
     chrome.storage.local.get(['bridgePort', 'bridgeToken', 'bz_profile_label']).then((s) => {
-      if (typeof s.bridgePort === 'number') setPort(String(s.bridgePort));
+      if (typeof s.bridgePort === 'number' && port.current) port.current.value = String(s.bridgePort);
       // Indicate a token is configured without ever rendering its value.
       if (typeof s.bridgeToken === 'string' && s.bridgeToken) setPaired(true);
-      if (typeof s.bz_profile_label === 'string') setProfile(s.bz_profile_label);
+      if (typeof s.bz_profile_label === 'string' && profile.current) profile.current.value = s.bz_profile_label;
     }).catch(() => {});
   }, []);
 
@@ -142,9 +143,8 @@ function Settings({ open, plan, device, onPlanChanged }: { open: boolean; plan: 
         <div class="flex flex-col gap-1">
           <label for="profile-input" class="meta">Name this Chrome profile</label>
           <div class="flex gap-1.5">
-            <input type="text" id="profile-input" placeholder="e.g. Work" maxLength={40} autocomplete="off"
-              value={profile} onInput={(e) => setProfile((e.target as HTMLInputElement).value)} />
-            <button id="save-profile-btn" class="btn" onClick={() => sendToBackground('set_profile_label', { label: profile })}>Save</button>
+            <input ref={profile} type="text" id="profile-input" placeholder="e.g. Work" maxLength={40} autocomplete="off" />
+            <button id="save-profile-btn" class="btn" onClick={() => sendToBackground('set_profile_label', { label: profile.current?.value ?? '' })}>Save</button>
           </div>
           <p class="hint">With BrowserZap in several Chrome profiles, the name tells your agent which account is which.</p>
         </div>
@@ -185,9 +185,9 @@ function Settings({ open, plan, device, onPlanChanged }: { open: boolean; plan: 
             <div class="flex flex-col gap-1">
               <label for="port-input" class="meta">Bridge port</label>
               <div class="flex gap-1.5">
-                <input type="number" id="port-input" min={1024} max={65535} value={port} onInput={(e) => setPort((e.target as HTMLInputElement).value)} />
+                <input ref={port} type="number" id="port-input" min={1024} max={65535} defaultValue="9334" />
                 <button id="save-port-btn" class="btn" onClick={async () => {
-                  const p = parseInt(port, 10);
+                  const p = parseInt(port.current?.value ?? '', 10);
                   if (p >= 1024 && p <= 65535) {
                     await chrome.storage.local.set({ bridgePort: p });
                     await reconnect(p);
@@ -195,7 +195,7 @@ function Settings({ open, plan, device, onPlanChanged }: { open: boolean; plan: 
                 }}>Save</button>
               </div>
             </div>
-            <button id="reconnect-btn" class="btn w-full" onClick={() => reconnect(parseInt(port, 10))}>Reconnect</button>
+            <button id="reconnect-btn" class="btn w-full" onClick={() => reconnect(parseInt(port.current?.value ?? '9334', 10))}>Reconnect</button>
           </div>
         </details>
       </div>
