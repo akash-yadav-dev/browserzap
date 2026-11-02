@@ -116,7 +116,10 @@ export function storeFiles(extensionDir, expectedVersion) {
   ];
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Compare real paths: on macOS the temp folder is a symlink (/var → /private/var), and
+// a plain comparison silently skipped the build there.
+const realPath = (file) => { try { return fs.realpathSync(file); } catch { return path.resolve(file); } };
+if (process.argv[1] && realPath(process.argv[1]) === realPath(fileURLToPath(import.meta.url))) {
   const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   const outIndex = process.argv.indexOf('--out');
   const out = outIndex > 0 ? path.resolve(process.argv[outIndex + 1]) : path.join(root, `browserzap-extension-${version}.zip`);
