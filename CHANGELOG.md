@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.8.0 (internal)
+
+**Internal only.** Built and installed from the checkout for the owner's own use; never published to npm, the
+Chrome Web Store or the website. The next public release is 1.0.0.
+
+- **The on-page Approve once / Deny card never covers a form field** (B-01). It goes beside or below the marked
+  element when the space above is taken, choosing the first spot that covers no other input or control (and, on a
+  very tight page, the spot that covers the least). Every safety rule is unchanged: trusted clicks only, out of the
+  tab order, out of the agent's reach, and `approveStepAside` still moves it out of the way of an agent's own click.
+- **A click that started a request keeps watching for a late navigation** (B-02). A form POST in a background tab
+  can move the page just after the visible change settles; the result now reports `navigated: true` after a short
+  bounded follow (`NAVIGATION_FOLLOW_MS`, a poll, never a sleep) instead of understating what happened.
+- **Every tab whose side panel is open is marked ON in the toolbar, even before an agent connects** (B-03). The mark
+  is the per-tab badge, not a tab group: no tab is moved or grouped, and a group stays the session's own.
+- **Two sessions in two tabs stay apart** (B-04). An end-to-end test drives two real MCP clients concurrently,
+  interleaving navigate, fill, chat, approval and click in two tabs; every call, page, approval and side panel stays
+  in its own tab.
+- **Two copies of the extension are called out** (B-05). Two different extension ids connected at once (the store
+  build and a developer build) make the panel warn and say to turn one off in `chrome://extensions`. Unnamed
+  profiles now get a number that is never reused, so two "Profile 2"s cannot exist.
+- **Chrome's "started debugging this browser" bar is explained on first visit** (B-08): what it is, and that
+  pressing **Cancel** on it stops the agent.
+
 ## 0.7.0 — public launch
 
 BrowserZap is public: free, and installed from the Chrome Web Store.

@@ -15,6 +15,7 @@ import { createRequire } from 'node:module';
 import { startStack, until, sleep, ROOT } from './harness.mjs';
 
 const require = createRequire(import.meta.url);
+const { WebSocket } = require('ws');
 
 let stack;
 let base;
@@ -79,6 +80,12 @@ e2e('workspace tabs keep the panel focused and remain keyboard accessible', asyn
   assert.equal(await panel(`document.getElementById('workspace-tab-activity').getAttribute('aria-selected')`), 'true');
   assert.equal(await panel(`document.getElementById('log-panel').hidden`), false);
   assert.equal(await panel(`document.getElementById('workflows-panel').hidden`), true);
+
+  // First visit explains Chrome's own debugging bar, and that Cancel stops the agent (B-08).
+  const welcome = await panel(`document.getElementById('activity-empty')?.innerText ?? ''`);
+  assert.match(welcome, /started debugging this browser/i);
+  assert.match(welcome, /Cancel/);
+  assert.match(welcome, /stop the agent/i);
 
   // Point at page replaces the old Comment tab: two workspaces only.
   assert.equal(await panel(`document.querySelectorAll('[data-workspace-tab]').length`), 2);
@@ -313,4 +320,61 @@ e2e('the side panel renders the library (screenshot for review)', async () => {
   const out = path.join(ROOT, 'artifacts', 'panel');
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, 'library.png'), await stack.screenshot('sidepanel', { width: 420, height: 900 }));
+});
+
+// ─── Tabs whose panel is open (0.8, B-03) ─────────────────────────────────────
+
+e2e('every tab whose side panel is open is marked with ON, before any agent connects (B-03)', async () => {
+  const tabId = await panel(`chrome.tabs.create({ url: ${JSON.stringify(`${base}/index.html?panelmark=1`)}, active: true }).then((t) => t.id)`);
+  await until(() => page('panelmark=1', `document.readyState === 'complete'`), { what: 'the marked tab' });
+  assert.equal(await panel(`chrome.action.getBadgeText({ tabId: ${tabId} })`), '', 'no mark before its panel exists');
+
+  const panelTab = await panel(`chrome.tabs.create({ url: chrome.runtime.getURL('sidepanel.html?tab=${tabId}'), active: false }).then((t) => t.id)`);
+  await until(async () => (await panel(`chrome.action.getBadgeText({ tabId: ${tabId} })`)) === 'ON', { what: 'ON on the tab whose panel is open' });
+  // The marking is a badge, not a group: the tab does not move.
+  assert.equal(await panel(`chrome.tabs.get(${tabId}).then((t) => t.groupId)`), -1, 'the tab was not put in a group');
+
+  // Opening the panel on a second tab marks that one too.
+  const secondId = await panel(`chrome.tabs.create({ url: ${JSON.stringify(`${base}/index.html?panelmark=2`)}, active: false }).then((t) => t.id)`);
+  await until(() => page('panelmark=2', `document.readyState === 'complete'`), { what: 'the second tab' });
+  const secondPanel = await panel(`chrome.tabs.create({ url: chrome.runtime.getURL('sidepanel.html?tab=${secondId}'), active: false }).then((t) => t.id)`);
+  await until(async () => (await panel(`chrome.action.getBadgeText({ tabId: ${secondId} })`)) === 'ON', { what: 'ON on the second tab' });
+  assert.equal(await panel(`chrome.action.getBadgeText({ tabId: ${tabId} })`), 'ON', 'the first tab keeps its mark');
+
+  // Closing a panel takes its mark away; the other tab keeps hers.
+  await panel(`chrome.tabs.remove(${panelTab})`);
+  await until(async () => (await panel(`chrome.action.getBadgeText({ tabId: ${tabId} })`)) === '', { what: 'the mark to clear', timeout: 5000 });
+  assert.equal(await panel(`chrome.action.getBadgeText({ tabId: ${secondId} })`), 'ON');
+
+  await panel(`chrome.tabs.remove(${secondPanel}, ${secondId}, ${tabId})`);
+});
+
+// ─── Two copies of the extension (0.8, B-05) ──────────────────────────────────
+
+e2e('the panel warns when two BrowserZap builds are connected, and names the one to turn off (B-05)', async () => {
+  const fake = new WebSocket(`ws://127.0.0.1:${stack.bridgePort}`);
+  await new Promise((resolve, reject) => {
+    fake.once('open', resolve);
+    fake.once('error', reject);
+  });
+  fake.send(JSON.stringify({
+    type: 'hello', role: 'extension', token: stack.secret, protocolVersion: 4, browser: 'chrome',
+    instanceId: 'e2e-second-build', label: 'Second build', extensionId: 'b'.repeat(32), extensionVersion: '0.8.0',
+  }));
+  try {
+    await until(async () => ((await state()).connectedProfiles ?? []).length === 2, { what: 'the second build to be reported' });
+    await until(() => panel(`(document.getElementById('connection-panel')?.innerText ?? '').includes('Two copies of BrowserZap')`), {
+      what: 'the duplicate-build warning',
+    });
+    const text = await panel(`document.getElementById('connection-panel').innerText`);
+    assert.match(text, /this build|another build|Chrome Web Store build/);
+    assert.match(text, /0\.8\.0/, 'the other build is named by version');
+    assert.match(text, /chrome:\/\/extensions/, 'it says where to turn one off');
+  } finally {
+    fake.close();
+  }
+  await until(async () => ((await state()).connectedProfiles ?? []).length === 1, { what: 'the warning to clear' });
+  await until(() => panel(`!(document.getElementById('connection-panel')?.innerText ?? '').includes('Two copies of BrowserZap')`), {
+    what: 'the warning gone',
+  });
 });

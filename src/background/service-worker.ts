@@ -41,6 +41,7 @@ import type {
   ExtensionMessage,
   ExtensionState,
   PendingApproval,
+  ProfileSummary,
 } from '../types/protocol';
 import { isSafeUrl } from '../utils/url-utils';
 import { createWorkflowPanel } from './workflow-panel';
@@ -53,8 +54,21 @@ import { getInstanceId } from '../utils/instance-id';
 
 const sessions = new Map<string, AgentSession>();
 const actionLog: ActionLogEntry[] = [];
+/**
+ * Tabs whose side panel page is open right now (its `sidepanel-tab:<id>` port).
+ * Marked with the per-tab toolbar badge even before an agent connects, so a
+ * person with several panels open can tell which tabs BrowserZap is on (B-03).
+ * A tab group is not used: tabs must not move, and a group is the session's.
+ */
+const panelTabs = new Set<number>();
 
 let conflictReason: string | null = null;
+/**
+ * The connected profiles/builds the bridge last reported (B-05). Two distinct
+ * extension ids mean a store build and a developer build both running; the
+ * panel warns and says to turn one off.
+ */
+let connectedProfiles: ProfileSummary[] = [];
 let authorizationError: string | null = null;
 let versionError: string | null = null;
 /** null until the native messaging host has answered once; false means `browserzap setup` is needed. */
@@ -88,6 +102,7 @@ function getState(): ExtensionState {
     profile: bridge.status === 'connected' && bridge.profileInfo
       ? { label: bridge.profileInfo.label, connected: bridge.profileInfo.connected }
       : null,
+    connectedProfiles,
     conflictReason,
     authorizationError,
     versionError,
@@ -172,6 +187,12 @@ const bridge = new WebSocketBridge(
       nativeHostAvailable = true;
       addLog({ source: 'system', action: 'Bridge credentials received from the native host', status: 'success' });
     },
+    onProfiles: (profiles) => {
+      // Set before the connected status arrives, on a reconnect. The panel reads
+      // two distinct extension ids as "two copies in this browser" (B-05).
+      connectedProfiles = profiles;
+      broadcastState();
+    },
     onStatusChange: (status, reason) => {
       const wasConnected = getState().connected;
       const isConnected = status === 'connected';
@@ -188,6 +209,7 @@ const bridge = new WebSocketBridge(
         // Bridge went down. Nothing in flight can be answered any more; each
         // session keeps its tabs for SESSION_GRACE_MS in case it comes back
         // (a bridge restart re-announces it), then ends like any other (D-38).
+        connectedProfiles = [];
         for (const controller of inflight.values()) controller.abort();
         for (const sessionId of sessions.keys()) {
           if (orphanTimers.has(sessionId)) continue;
@@ -749,13 +771,15 @@ const { approvals, approvalsFor, makeApprover, decideApproval } = createApproval
  * (K-8). Cleared the moment nothing waits.
  */
 function updateBadge(): void {
-  // Per tab (panel-scope.ts): "ON" on every tab a session controls, the number of
-  // decisions waiting on the tabs of a session that needs the person.
+  // Per tab (panel-scope.ts): "ON" on every tab a session controls or whose
+  // side panel is open, the number of decisions waiting on the tabs of a
+  // session that needs the person.
   const tabs = new Map<number, number>();
   for (const session of sessions.values()) {
     const waiting = approvalsFor(session.id).length + (session.pause && !session.pause.done ? 1 : 0);
     for (const tabId of session.ownedTabIds) tabs.set(tabId, (tabs.get(tabId) ?? 0) + waiting);
   }
+  for (const tabId of panelTabs) if (!tabs.has(tabId)) tabs.set(tabId, 0);
   drawTabBadges(tabs);
   // The global badge is not used: a number with no tab would not say where to look.
   chrome.action.setBadgeText({ text: '' }).catch(() => {});
@@ -1315,6 +1339,7 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   if (sharedTabs.delete(tabId)) persistShared();
+  if (panelTabs.delete(tabId)) updateBadge();
   workflowPanel?.onTabRemoved(tabId);
   commentMode?.tabGone(tabId);
   markDetached(tabId);
@@ -1401,9 +1426,16 @@ chrome.runtime.onConnect.addListener((port) => {
   const tabId = Number(match[1]);
   clearTimeout(panelReleases.get(tabId));
   panelReleases.delete(tabId);
+  // The panel is open on this tab: mark the tab at once, agent or no agent (B-03).
+  if (!panelTabs.has(tabId)) {
+    panelTabs.add(tabId);
+    updateBadge();
+  }
   port.onDisconnect.addListener(() => {
     panelReleases.set(tabId, setTimeout(() => {
       panelReleases.delete(tabId);
+      // A reload reconnects within the grace; a real close is no longer BrowserZap's tab.
+      if (panelTabs.delete(tabId)) updateBadge();
       void panelClosed(tabId);
     }, PANEL_RELEASE_GRACE_MS));
   });

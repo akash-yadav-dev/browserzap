@@ -185,6 +185,10 @@ function Welcome() {
           </li>
         ))}
       </ol>
+      <p class="hint m-0 text-[12px]">
+        Chrome shows “BrowserZap started debugging this browser” while the agent works — that is Chrome telling you an
+        extension is connected, and pressing <strong>Cancel</strong> on that bar stops the agent.
+      </p>
       <div class="flex flex-col gap-1.5">
         <span class="meta">Try one (click to copy, then paste into your agent)</span>
         {STARTERS.map((prompt, i) => (

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Late submit — BrowserZap fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<p class="purpose">A form that sends <code>POST /__count</code> and navigates <strong>400&nbsp;ms later</strong>: long
+after the visible change has settled, short enough to be seen by a bounded follow. Used to prove a background-tab
+click reports <code>navigated: true</code> instead of understating what happened (B-02).</p>
+
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+
+<h1>Late submit</h1>
+
+<form id="late-form" novalidate>
+  <div class="field">
+    <label for="late-ref">Reference</label>
+    <input type="text" id="late-ref" name="lateRef" value="FIXTURE-LATE-1" autocomplete="off">
+  </div>
+  <p>
+    <button type="submit" id="submit-late">Submit late order</button>
+  </p>
+</form>
+
+<div class="status" id="late-status" role="status" aria-live="polite">idle — not submitted yet</div>
+
+<script>
+  'use strict';
+  var form = document.getElementById('late-form');
+  var statusEl = document.getElementById('late-status');
+  var NAVIGATION_DELAY_MS = 400;
+
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    statusEl.textContent = 'request sent — navigating in ' + NAVIGATION_DELAY_MS + ' ms';
+    fetch('/__count', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"fixture":"late-submit"}' })
+      .then(function (response) { return response.json(); })
+      .catch(function () {});
+    setTimeout(function () {
+      statusEl.textContent = 'navigating now';
+      location.assign('submit-result.html');
+    }, NAVIGATION_DELAY_MS);
+  });
+</script>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — BrowserZap browser-automation fixture site.</p>
+</footer>
+
+</body>
+</html>
