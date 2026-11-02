@@ -38,7 +38,8 @@ function e2e(name, fn) {
 }
 
 async function connect() {
-  const mcp = startMcp({ home: stack.home, port: stack.bridgePort });
+  // chat_reply is internal (BROWSERZAP_EXPERIMENTAL=chat) until the 0.8 chat ships.
+  const mcp = startMcp({ home: stack.home, port: stack.bridgePort, env: { BROWSERZAP_EXPERIMENTAL: 'chat' } });
   await until(() => mcp.stderr().includes('session_registered'), { what: 'MCP session' });
   return mcp;
 }
@@ -144,7 +145,11 @@ e2e('two sessions in two tabs never mix: every call, page, approval and panel st
       'bravo approval is still waiting',
     );
 
-    // Both proceed, concurrently, each in its own tab.
+    // Bravo's question is answered in bravo's own panel; then both proceed, concurrently, each in its own tab.
+    await stack.pageEval(`?tab=${tabB}`, `document.querySelector('${approveSelector(askB.approvalId)}').click()`);
+    await until(() => stack.pageEval(`?tab=${tabB}`, `!document.querySelector('${approveSelector(askB.approvalId)}')`), {
+      what: 'bravo approval to be decided',
+    });
     const [doneA, doneB] = await Promise.all([
       a.call('element_click', { target: { name: 'Submit Registration' }, approvalId: askA.approvalId }),
       b.call('element_click', { target: { name: 'Submit Registration' }, approvalId: askB.approvalId }),

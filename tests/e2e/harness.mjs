@@ -403,9 +403,30 @@ async function launch(cleanup) {
       });
     }
   });
-  await cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }).catch(() => {});
+  // Auto-attach to service workers only. Staying attached to web pages would
+  // make chrome.debugger report them as attached for good, so the tests that
+  // prove BrowserZap lets go of a tab could never pass. The side panel page is
+  // watched explicitly once the harness opens it.
+  // No Target.setAutoAttach: even filtered, it held up tabs a page opened and
+  // kept web pages "attached", so the tests proving BrowserZap lets go of a tab
+  // could never pass. Instead, new targets are discovered, and only BrowserZap's
+  // own (chrome-extension:// pages and its service worker, also after a restart)
+  // are attached to and watched. Web pages are never attached by the guard.
+  const isOurs = (info) => (info.type === 'page' || info.type === 'service_worker') && info.url.startsWith('chrome-extension://');
+  const watchedTargets = new Set();
+  cdp.onEvent((msg) => {
+    if (msg.method !== 'Target.targetCreated' && msg.method !== 'Target.targetInfoChanged') return;
+    const info = msg.params.targetInfo;
+    if (!info || !isOurs(info) || watchedTargets.has(info.targetId)) return;
+    watchedTargets.add(info.targetId);
+    watchTarget(info.targetId, info.url).catch(() => watchedTargets.delete(info.targetId));
+  });
+  await cdp.send('Target.setDiscoverTargets', { discover: true }).catch(() => {});
   for (const target of (await cdp.send('Target.getTargets')).targetInfos) {
-    if (target.type === 'page' || target.type === 'service_worker') watchTarget(target.targetId, target.url).catch(() => {});
+    if (isOurs(target) && !watchedTargets.has(target.targetId)) {
+      watchedTargets.add(target.targetId);
+      watchTarget(target.targetId, target.url).catch(() => {});
+    }
   }
 
   // Identify BrowserZap by asking each extension service worker for its manifest
@@ -451,6 +472,7 @@ async function launch(cleanup) {
   // load of its page lands on chrome-error://. Retry a few times.
   for (let attempt = 1; ; attempt++) {
     const { targetId } = await cdp.send('Target.createTarget', { url: panelUrl });
+    watchedTargets.add(targetId); // watched through panelSession below, not a second session
     ({ sessionId: panelSession } = await cdp.send('Target.attachToTarget', { targetId, flatten: true }));
     const ready = await until(() => panelEval(`location.protocol === 'chrome-extension:' && !!document.getElementById('save-token-btn')`), {
       timeout: 4000, what: 'side panel UI',
@@ -680,8 +702,9 @@ async function launch(cleanup) {
 
   /** Suspend the MV3 service worker the way Chrome does after 30 s idle (T7). */
   async function suspendServiceWorker() {
-    await cdp.send('ServiceWorker.enable').catch(() => {});
-    await cdp.send('ServiceWorker.stopAllWorkers');
+    // The ServiceWorker domain lives on a page session, not on the browser one.
+    await cdp.send('ServiceWorker.enable', {}, panelSession).catch(() => {});
+    await cdp.send('ServiceWorker.stopAllWorkers', {}, panelSession);
   }
 
   /** Run a page or panel read at one viewport width, restoring the default afterwards. */

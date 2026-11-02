@@ -537,11 +537,11 @@ e2e('the approval card never covers nearby form fields (B-01)', async () => {
   for (const c of controls) {
     const overlaps = card.rect.left < c.right && card.rect.right > c.left
       && card.rect.top < c.bottom && card.rect.bottom > c.top;
-    assert.equal(overlaps, false, `the card must not cover ${c.what}`);
+    assert.equal(overlaps, false, `the card must not cover ${c.what}: card ${JSON.stringify(card.rect)}`);
   }
-  // It is beside the target, not above the fields.
+  // It stays next to what it asks about: on the button's row (beside it), not up among the fields.
   const submit = controls.find((c) => c.what === 'submit-delivery');
-  assert.ok(card.rect.top >= submit.top - 8 || card.rect.bottom <= submit.top, 'the card stayed off the fields above');
+  assert.ok(card.rect.top <= submit.bottom && card.rect.bottom >= submit.top, `the card is on the button's row: ${JSON.stringify(card.rect)}`);
 
   await stack.clickAt('approval-space.html', card.deny.x, card.deny.y);
   await until(async () => (await approvalCard('approval-space.html')) === null, { what: 'the card to go after Deny' });

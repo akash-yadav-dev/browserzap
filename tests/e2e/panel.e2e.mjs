@@ -87,7 +87,7 @@ e2e('workspace tabs keep the panel focused and remain keyboard accessible', asyn
   const welcome = await panel(`document.getElementById('activity-empty')?.innerText ?? ''`);
   assert.match(welcome, /started debugging this browser/i);
   assert.match(welcome, /Cancel/);
-  assert.match(welcome, /stop the agent/i);
+  assert.match(welcome, /stops? the agent/i);
 
   // Point at page replaces the old Comment tab: two workspaces only.
   assert.equal(await panel(`document.querySelectorAll('[data-workspace-tab]').length`), 2);
@@ -349,7 +349,7 @@ e2e('every tab whose side panel is open is marked with ON, before any agent conn
   await until(async () => (await panel(`chrome.action.getBadgeText({ tabId: ${tabId} })`)) === '', { what: 'the mark to clear', timeout: 5000 });
   assert.equal(await panel(`chrome.action.getBadgeText({ tabId: ${secondId} })`), 'ON');
 
-  await panel(`chrome.tabs.remove(${secondPanel}, ${secondId}, ${tabId})`);
+  await panel(`chrome.tabs.remove([${secondPanel}, ${secondId}, ${tabId}])`);
 });
 
 // ─── Two copies of the extension (0.8, B-05) ──────────────────────────────────
@@ -413,7 +413,7 @@ e2e('the side panel has no serious accessibility violations (axe-core from a loc
     runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] },
   }).then((r) => r.violations
     .filter((v) => v.impact === 'serious' || v.impact === 'critical')
-    .map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.length })))`);
+    .map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.map((n) => ({ target: n.target.join(' '), why: n.any.map((a) => a.message).join('; ').slice(0, 160) })) })))`);
   assert.deepEqual(violations, [], `serious violations: ${JSON.stringify(violations)}`);
 });
 

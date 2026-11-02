@@ -1248,9 +1248,15 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
   const drawing = message.action !== 'screenshot';
   if (drawing) indicator(tabId, 'show');
   let result: ActionResult | 'busy';
+  // Hold the tab this action really runs on. The call-level hold covers the
+  // session's tab when the call started, which is none on a session's first
+  // call (the tab is created here) and the old one after a switch: without this
+  // the idle countdown could let go of the debugger mid-action (D-35).
+  holdDebugger(tabId);
   try {
     result = await withTabLock(tabId, sessionId, () => executeAction(message, ctx));
   } finally {
+    releaseDebugger(tabId);
     if (drawing) {
       if (session.controlMode === 'user') {
         indicator(tabId, 'hide');

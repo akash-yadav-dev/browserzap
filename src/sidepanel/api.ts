@@ -5,7 +5,7 @@
  * local bridge.
  */
 
-import { useEffect, useState } from 'preact/hooks';
+import { useLayoutEffect, useState } from 'preact/hooks';
 import type { ExtensionState } from '../types/protocol';
 
 export interface PanelReply { ok: boolean; data?: Record<string, unknown>; error?: { code: string; message: string } }
@@ -91,9 +91,13 @@ start();
 /** The service worker's state; re-renders on every state_update. */
 export function useExtensionState(): ExtensionState | null {
   const [state, setState] = useState<ExtensionState | null>(latest);
-  useEffect(() => {
+  // A layout effect runs right after the render; a plain effect waits for a
+  // paint, and a panel that has not painted yet would never get state updates.
+  useLayoutEffect(() => {
     start();
     listeners.add(setState);
+    // State may have arrived between the first render and this subscription.
+    if (latest) setState(latest);
     return () => { listeners.delete(setState); };
   }, []);
   return state;

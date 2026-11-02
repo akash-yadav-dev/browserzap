@@ -162,7 +162,8 @@ e2e('a dropped connection: the tabs wait SESSION_GRACE_MS for the agent, then cl
   assert.equal((await mcp.call('browser_navigate', { url: `${base}/index.html?st=drop` })).ok, true);
   // No goodbye: the process is killed, as when a client crashes or a remote session is lost.
   mcp.child.kill();
-  await sleep(5000);
+  // Halfway through the grace period (30 s in production, 2 s in the E2E build).
+  await sleep(Math.min(5000, EFFECTIVE_LIMITS.SESSION_GRACE_MS / 2));
   assert.equal(await tabsWith('st=drop'), 1, 'kept during the grace period');
   await until(async () => (await tabsWith('st=drop')) === 0, {
     timeout: EFFECTIVE_LIMITS.SESSION_GRACE_MS + 15000, interval: 1000, what: 'the tabs to close after the grace period',

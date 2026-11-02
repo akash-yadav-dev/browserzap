@@ -191,6 +191,13 @@ interface Spot { left: number; top: number }
 /** How much of `spot` sits over a control other than the marked element. 0 means it covers none. */
 function coveredArea(spot: Spot, width: number, height: number, target: Element | null): number {
   let area = 0;
+  // The marked element itself must stay visible: the person needs to see what they approve.
+  if (target) {
+    const t = target.getBoundingClientRect();
+    const overlapX = Math.min(spot.left + width, t.right) - Math.max(spot.left, t.left);
+    const overlapY = Math.min(spot.top + height, t.bottom) - Math.max(spot.top, t.top);
+    if (overlapX > 0 && overlapY > 0) area += overlapX * overlapY;
+  }
   for (const el of document.querySelectorAll(CONTROL_SELECTOR)) {
     if (el === target || target?.contains(el) || el.contains(target ?? el)) continue;
     // Skip what cannot be covered before asking for its style: a big page has
@@ -224,11 +231,26 @@ function findSpot(target: Element, rect: DOMRect, width: number, height: number)
     { left: rect.right + gap, top: sideTop },
     { left: rect.left - gap - width, top: sideTop },
   ];
-  const onScreen = spots.filter((spot) => spot.left >= 8 && spot.left + width <= innerWidth - 8
-    && spot.top >= 8 && spot.top + height <= innerHeight - 8)
+  // Every spot is first moved fully on screen (a card beside a button near the
+  // bottom edge slides up), then judged by what it would cover. A spot only
+  // drops out when the card cannot fit beside the element at all.
+  const fitsBeside = (spot: Spot) => spot.left >= 8 && spot.left + width <= innerWidth - 8;
+  const onScreen = spots.filter(fitsBeside)
+    .concat(spots.filter((spot) => !fitsBeside(spot)).map((spot) => ({ left: clampLeft(spot.left), top: spot.top })))
     .map((spot) => ({ left: clampLeft(spot.left), top: clampTop(spot.top) }));
   const clear = onScreen.find((spot) => coveredArea(spot, width, height, target) === 0);
   if (clear) return clear;
+  // Still covering something: slide along the same rows (beside, below, above)
+  // until the card clears every control — e.g. past the right edge of wide
+  // fields above a short button. At most ~3 × 24 tries, only on crowded pages.
+  const rows = [...new Set(onScreen.map((spot) => spot.top))];
+  const step = Math.max(24, Math.round((innerWidth - width) / 24));
+  for (const top of rows) {
+    for (let left = 8; left <= innerWidth - width - 8; left += step) {
+      const spot = { left, top };
+      if (coveredArea(spot, width, height, target) === 0) return spot;
+    }
+  }
   // A page can be tight enough that no ideal spot exists. Take the one that
   // covers the least, so a field is still mostly readable and the buttons stay usable.
   if (onScreen.length > 0) {
