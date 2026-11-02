@@ -10,7 +10,8 @@
  * .approval-btn or .wf-start are JavaScript and test hooks, not styles.
  */
 
-@import "tailwindcss";
+/* source(none): scan only the @source files below, never the rest of the folder (untracked drafts would change the build). */
+@import "tailwindcss" source(none);
 @source "./sidepanel.html";
 @source "./**/*.tsx";
 @source "./**/*.ts";
