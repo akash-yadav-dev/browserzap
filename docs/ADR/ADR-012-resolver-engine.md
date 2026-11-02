@@ -1,7 +1,7 @@
 # ADR-012 — A resolver engine: wait for what the step is blocked on, retry that step
 
 **Status:** Accepted (0.6.0, 2026-10-30) · **Scope:** workflow replay only in 0.6.0 · **Design:**
-[NEXT_RELEASE_SCOPE_0.6.md](../NEXT_RELEASE_SCOPE_0.6.md), §3 of the 0.5 scope
+[NEXT_RELEASE_SCOPE_0.6.md](../archive/NEXT_RELEASE_SCOPE_0.6.md), §3 of the 0.5 scope
 
 ## Context
 

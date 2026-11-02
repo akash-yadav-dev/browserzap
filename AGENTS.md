@@ -9,7 +9,7 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 
 - `docs/AUDIT.md` — **audit tracker**: every 2026-10-22 finding (AU-01…AU-31) and whether it is fixed, open or awaiting a decision.
 - `docs/ROADMAP_1.0.md` — **locked road to 1.0.0** (2026-10-29): 0.5.1 bugs/store id → 0.5.2 console + network → 0.5.3 Edge/WSL → 0.5.4 files → 0.5.5 Comment mode → 0.6.0 resolver engine → … → 1.0.0. Read before planning work.
-- `docs/NEXT_RELEASE_SCOPE.md` — **0.4.0 scope**: per-step pacing, step-group retry, `SITE_ERROR` (P0-1…P0-3 shipped), never-stuck batches with reports, background runs, cursor UI (from the first real-site test).
+- `docs/archive/NEXT_RELEASE_SCOPE.md` — **0.4.0 scope**: per-step pacing, step-group retry, `SITE_ERROR` (P0-1…P0-3 shipped), never-stuck batches with reports, background runs, cursor UI (from the first real-site test).
 - `README.md` is the user guide and the npm package page; `docs/DEVELOPMENT.md` is the developer guide (build, scripts, layout); `CHANGELOG.md` holds the release notes.
 - `docs/STATUS.md` — **current status**: phases, defect log (D-20…D-34), the audit summary, latest
   results, pending work in priority order, decisions needed. Update it when any of those change.
@@ -30,10 +30,11 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 - `docs/ADR/` — decisions; ADR-005 (workflow persistence) and ADR-006 (free/Pro boundary) are new.
 - `artifacts/browserzap-demo-report.html` — self-contained visual report (headed walkthrough, GIF,
   benchmark charts). `artifacts/README.md` describes `benchmark.json` and `demo/demo.json`.
-- `docs/IMPLEMENTATION_PLAN.html` — the plan; §0 is a status snapshot.
+- `docs/archive/IMPLEMENTATION_PLAN.html` — the plan; §0 is a status snapshot.
 - `docs/REAL_CHROME_TESTING.md` — how the owner tests in their own Chrome (`npm run check:chrome`).
 - `docs/NAMING.md` — the product was renamed Browsio → BrowserZap on 2026-10-22; read before any naming change.
 - `docs/DEVELOPMENT_WORKFLOW.md` — **branch per feature/phase off `main`, PR, full verification, merge.** Follow it.
+- `docs/design/FEATURE_MODULES.md` — **the target architecture**: one folder per feature, plugged in through a manifest; new features follow it.
 - `docs/MCP_COMPATIBILITY.md`, `docs/RESPONSIBILITY.md`, `docs/ADR/ADR-007-waiting-and-timeouts.md`,
   `docs/design/RECORD_ONCE_REPLAY_MANY.md` (next big feature, design only),
   `docs/design/SITE_SETTLE_AND_ERROR_RECOVERY.md` (D-34 fixed in 0.4.0: settle, `SITE_ERROR`, pacing, step-group recovery).

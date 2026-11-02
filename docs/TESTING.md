@@ -373,4 +373,4 @@ compare tools within one run): navigate **320 ms**, click + confirm **149 ms**, 
 that includes the fixture's own 1.2 s timer, which Chrome throttles by roughly 0.5 s in a hidden tab.
 From the moment the field appeared to the finished fill, the medians were **BrowserZap 62 ms**,
 Chrome DevTools 880 ms and Playwright 1782 ms. The full table and analysis are in
-`docs/PHASE_2_7_REPORT.md` §4.1 and `artifacts/browserzap-demo-report.html`.
+`docs/archive/PHASE_2_7_REPORT.md` §4.1 and `artifacts/browserzap-demo-report.html`.

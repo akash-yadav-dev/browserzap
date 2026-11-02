@@ -1,6 +1,6 @@
 # Phases 2–7 Report — tool contract, deterministic engine, safety policy, first browser verification
 
-> **Superseded for current status by [STATUS.md](STATUS.md)** (0.3.0, 2026-10-22). This report is kept as the record of Phases 2–7.
+> **Superseded for current status by [STATUS.md](../STATUS.md)** (0.3.0, 2026-10-22). This report is kept as the record of Phases 2–7.
 
 **Date:** 2026-10-19 · **Version:** 0.2.0 (protocol 2)
 **Gates:** Gate 2 **PASSED** · Gate 3 **PASSED** · Gate 5 **PARTIAL** (handoff + policy done; workflow memory not started) ·

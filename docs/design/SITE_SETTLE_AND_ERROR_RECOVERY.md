@@ -2,7 +2,7 @@
 
 **Status:** **implemented in 0.4.0** (2026-10-27) — see §6 for what shipped and what was deferred. **Found by:** the
 first real-site bulk run (an account switcher on a React admin app, 5 accounts, `workflow_run` with `paramSets`).
-**Scope:** [NEXT_RELEASE_SCOPE.md](../NEXT_RELEASE_SCOPE.md) P0-1…P0-3 (owner asked for per-step `waitBefore` and
+**Scope:** [NEXT_RELEASE_SCOPE.md](../archive/NEXT_RELEASE_SCOPE.md) P0-1…P0-3 (owner asked for per-step `waitBefore` and
 step-group retry on top of this plan). **Related:** ADR-007 (no fixed sleeps; amended with the pacing exception),
 [WORKFLOWS.md](../WORKFLOWS.md) §4.7, TOOL_CONTRACT §4a (`likelyCause`) and §4d (`SITE_ERROR`).
 

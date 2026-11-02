@@ -290,12 +290,12 @@ BrowserZap/
 
 | Document | Purpose |
 |---|---|
-| [`docs/IMPLEMENTATION_PLAN.html`](IMPLEMENTATION_PLAN.html) | Source-of-truth implementation plan |
-| [`docs/REPOSITORY_AUDIT.md`](REPOSITORY_AUDIT.md) | What upstream actually is — 9 findings, verified from files |
-| [`docs/PHASE_0_REPORT.md`](PHASE_0_REPORT.md) | Audit phase, raw command output |
-| [`docs/PHASE_1_REPORT.md`](PHASE_1_REPORT.md) | Fork hardening, reproducible build |
+| [`docs/archive/IMPLEMENTATION_PLAN.html`](archive/IMPLEMENTATION_PLAN.html) | Source-of-truth implementation plan |
+| [`docs/archive/REPOSITORY_AUDIT.md`](archive/REPOSITORY_AUDIT.md) | What upstream actually is — 9 findings, verified from files |
+| [`docs/archive/PHASE_0_REPORT.md`](archive/PHASE_0_REPORT.md) | Audit phase, raw command output |
+| [`docs/archive/PHASE_1_REPORT.md`](archive/PHASE_1_REPORT.md) | Fork hardening, reproducible build |
 | [`docs/STATUS.md`](STATUS.md) | **Current status**: what is done, what is pending, decisions needed (living document) |
-| [`docs/PHASE_2_7_REPORT.md`](PHASE_2_7_REPORT.md) | Phases 2–7: contract, engine, policy, browser verification (historical) |
+| [`docs/archive/PHASE_2_7_REPORT.md`](archive/PHASE_2_7_REPORT.md) | Phases 2–7: contract, engine, policy, browser verification (historical) |
 | [`docs/WORKFLOWS.md`](WORKFLOWS.md) | Record and replay workflows: tools, safety rules, file format |
 | [`docs/PRO.md`](PRO.md) | Free vs Pro, licences, issuing, signing keys, payments, packaging |
 | [`docs/TARGETING_COMPARISON.md`](TARGETING_COMPARISON.md) | Duplicate-heavy pages: BrowserZap vs Playwright MCP vs Chrome DevTools MCP, method and results |

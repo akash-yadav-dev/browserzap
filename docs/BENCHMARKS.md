@@ -66,7 +66,7 @@ When a site asks for a human, BrowserZap hands over to the person.
 
 | Benchmark | Latest |
 |---|---|
-| Speed and safety | docs/PHASE_2_7_REPORT.md §4.1 (2026-10-19) |
+| Speed and safety | docs/archive/PHASE_2_7_REPORT.md §4.1 (2026-10-19) |
 | Duplicate-content targeting | docs/TARGETING_COMPARISON.md: BrowserZap 10/10 with 0 wrong clicks for every agent style; the others 10/10 careful, 6 wrong of 10 careless |
 | Automation fingerprints | Table above |
 
