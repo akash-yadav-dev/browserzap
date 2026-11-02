@@ -314,3 +314,30 @@ e2e('the side panel renders the library (screenshot for review)', async () => {
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, 'library.png'), await stack.screenshot('sidepanel', { width: 420, height: 900 }));
 });
+
+// ─── Tabs whose panel is open (0.8, B-03) ─────────────────────────────────────
+
+e2e('every tab whose side panel is open is marked with ON, before any agent connects (B-03)', async () => {
+  const tabId = await panel(`chrome.tabs.create({ url: ${JSON.stringify(`${base}/index.html?panelmark=1`)}, active: true }).then((t) => t.id)`);
+  await until(() => page('panelmark=1', `document.readyState === 'complete'`), { what: 'the marked tab' });
+  assert.equal(await panel(`chrome.action.getBadgeText({ tabId: ${tabId} })`), '', 'no mark before its panel exists');
+
+  const panelTab = await panel(`chrome.tabs.create({ url: chrome.runtime.getURL('sidepanel.html?tab=${tabId}'), active: false }).then((t) => t.id)`);
+  await until(async () => (await panel(`chrome.action.getBadgeText({ tabId: ${tabId} })`)) === 'ON', { what: 'ON on the tab whose panel is open' });
+  // The marking is a badge, not a group: the tab does not move.
+  assert.equal(await panel(`chrome.tabs.get(${tabId}).then((t) => t.groupId)`), -1, 'the tab was not put in a group');
+
+  // Opening the panel on a second tab marks that one too.
+  const secondId = await panel(`chrome.tabs.create({ url: ${JSON.stringify(`${base}/index.html?panelmark=2`)}, active: false }).then((t) => t.id)`);
+  await until(() => page('panelmark=2', `document.readyState === 'complete'`), { what: 'the second tab' });
+  const secondPanel = await panel(`chrome.tabs.create({ url: chrome.runtime.getURL('sidepanel.html?tab=${secondId}'), active: false }).then((t) => t.id)`);
+  await until(async () => (await panel(`chrome.action.getBadgeText({ tabId: ${secondId} })`)) === 'ON', { what: 'ON on the second tab' });
+  assert.equal(await panel(`chrome.action.getBadgeText({ tabId: ${tabId} })`), 'ON', 'the first tab keeps its mark');
+
+  // Closing a panel takes its mark away; the other tab keeps hers.
+  await panel(`chrome.tabs.remove(${panelTab})`);
+  await until(async () => (await panel(`chrome.action.getBadgeText({ tabId: ${tabId} })`)) === '', { what: 'the mark to clear', timeout: 5000 });
+  assert.equal(await panel(`chrome.action.getBadgeText({ tabId: ${secondId} })`), 'ON');
+
+  await panel(`chrome.tabs.remove(${secondPanel}, ${secondId}, ${tabId})`);
+});

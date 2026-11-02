@@ -1720,3 +1720,19 @@ Promise.all([
 });
 
 console.log('[BrowserZap] Background service worker started');
+/**
+ * Tabs whose side panel page is open right now (its `sidepanel-tab:<id>` port).
+ * Marked with the per-tab toolbar badge even before an agent connects, so a
+ * person with several panels open can tell which tabs BrowserZap is on (B-03).
+ * A tab group is not used: tabs must not move, and a group is the session's.
+ */
+const panelTabs = new Set<number>();
+  for (const tabId of panelTabs) if (!tabs.has(tabId)) tabs.set(tabId, 0);
+  if (panelTabs.delete(tabId)) updateBadge();
+  // The panel is open on this tab: mark the tab at once, agent or no agent (B-03).
+  if (!panelTabs.has(tabId)) {
+    panelTabs.add(tabId);
+    updateBadge();
+  }
+      // A reload reconnects within the grace; a real close is no longer BrowserZap's tab.
+      if (panelTabs.delete(tabId)) updateBadge();
