@@ -25,7 +25,10 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+
+const { E2E_MARKER_FILE, hasE2EMarker } = createRequire(import.meta.url)('./e2e-build.cjs');
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -103,6 +106,15 @@ export function zip(files) {
 export function storeFiles(extensionDir, expectedVersion) {
   const manifestFile = path.join(extensionDir, 'manifest.json');
   if (!fs.existsSync(manifestFile)) throw new Error(`${manifestFile} not found. Run "npm run build" first.`);
+  // The E2E build runs the three long timers at 2–3 s (dist/chrome-e2e, then
+  // extension-e2e). Shipping it would make a release detach the debugger, trim
+  // tabs and drop sessions almost immediately, so it is refused by name.
+  if (hasE2EMarker(extensionDir)) {
+    throw new Error(
+      `${E2E_MARKER_FILE} is present: this is the E2E build (npm run build:e2e), not a release. ` +
+        'Run "npm run build" and package extension/.',
+    );
+  }
   const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
   if (manifest.version !== expectedVersion) {
     throw new Error(`extension/manifest.json is ${manifest.version}, package.json is ${expectedVersion}. Run "npm run build".`);

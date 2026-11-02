@@ -1,6 +1,7 @@
 const path = require('path');
 const webpack = require('webpack');
 const CopyPlugin = require('copy-webpack-plugin');
+const { E2E_DIST_DIR, E2E_MARKER_FILE } = require('./scripts/e2e-build.cjs');
 
 /**
  * BrowserZap builds one extension: Chrome MV3.
@@ -11,8 +12,34 @@ const CopyPlugin = require('copy-webpack-plugin');
  *
  * `--env e2e` (npm run build:e2e) compiles the three long timers at their test
  * values. It is a compile-time constant: a shipped build has no runtime switch
- * that can shorten them (docs/TESTING.md, T2 of the E2E plan).
+ * that can shorten them (docs/TESTING.md, T2 of the E2E plan). That build is
+ * written to its own folder and carries a marker, so it can never be packaged
+ * as a release (scripts/e2e-build.cjs, scripts/package-store.mjs).
  */
+
+/**
+ * Writes `E2E_MARKER_FILE` into the E2E bundle. The name lives in
+ * scripts/e2e-build.cjs, which is also what the store packager refuses; the
+ * unit test applies this plugin to a fake compilation and fails if the two
+ * ever name different paths.
+ */
+class E2EMarkerPlugin {
+  apply(compiler) {
+    compiler.hooks.thisCompilation.tap('E2EMarkerPlugin', (compilation) => {
+      compilation.hooks.processAssets.tap(
+        { name: 'E2EMarkerPlugin', stage: webpack.Compilation.PROCESS_ASSETS_STAGE_ADDITIONAL },
+        () => {
+          const marker = {
+            e2e: true,
+            build: 'npm run build:e2e',
+            warning: 'Compiled with the E2E timers for the browser test suite. Never ship this bundle.',
+          };
+          compilation.emitAsset(E2E_MARKER_FILE, new webpack.sources.RawSource(`${JSON.stringify(marker, null, 2)}\n`));
+        },
+      );
+    });
+  }
+}
 
 module.exports = (env, argv) => {
   const e2e = Boolean(env && env.e2e);
@@ -26,7 +53,9 @@ module.exports = (env, argv) => {
       engine: './src/engine/page-engine.ts',
     },
     output: {
-      path: path.resolve(__dirname, 'dist/chrome'),
+      // The E2E build has its own folder: dist/chrome only ever holds a
+      // production bundle, whatever was compiled last.
+      path: path.resolve(__dirname, e2e ? E2E_DIST_DIR : 'dist/chrome'),
       filename: '[name].js',
       clean: true,
     },
@@ -39,6 +68,7 @@ module.exports = (env, argv) => {
     resolve: { extensions: ['.ts', '.tsx', '.js'] },
     plugins: [
       new webpack.DefinePlugin({ __BROWSERZAP_E2E__: JSON.stringify(e2e) }),
+      ...(e2e ? [new E2EMarkerPlugin()] : []),
       new CopyPlugin({
         patterns: [
           { from: 'src/manifest.json', to: 'manifest.json' },
