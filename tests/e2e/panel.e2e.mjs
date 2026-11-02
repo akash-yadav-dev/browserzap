@@ -81,6 +81,12 @@ e2e('workspace tabs keep the panel focused and remain keyboard accessible', asyn
   assert.equal(await panel(`document.getElementById('log-panel').hidden`), false);
   assert.equal(await panel(`document.getElementById('workflows-panel').hidden`), true);
 
+  // First visit explains Chrome's own debugging bar, and that Cancel stops the agent (B-08).
+  const welcome = await panel(`document.getElementById('activity-empty')?.innerText ?? ''`);
+  assert.match(welcome, /started debugging this browser/i);
+  assert.match(welcome, /Cancel/);
+  assert.match(welcome, /stop the agent/i);
+
   // Point at page replaces the old Comment tab: two workspaces only.
   assert.equal(await panel(`document.querySelectorAll('[data-workspace-tab]').length`), 2);
   // The message box is held back for 0.8 (src/sidepanel/features.ts): Point at page is the way to leave notes.
