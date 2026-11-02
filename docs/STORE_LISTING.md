@@ -1,5 +1,9 @@
 # Chrome Web Store listing — draft for submission
 
+> **Superseded for releases by [docs/store/](store/README.md)** (2026-11-02): each submission is recorded there
+> exactly as sent (`docs/store/<version>/LISTING.md` + images), and the next listing is drafted in
+> `docs/store/NEXT.md`. This file keeps the original 0.5.0 draft and the permission reasoning for history.
+
 Prepared 2026-10-23. It closes the documentation half of pending item T-09 (justify `debugger` and `<all_urls>`). The
 other half, narrowing the permissions, stays open (see the end). Fill in the developer dashboard from this file, and
 keep the two in step.

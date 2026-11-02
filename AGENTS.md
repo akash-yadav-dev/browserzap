@@ -16,6 +16,9 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 - `docs/TOOL_CONTRACT.md` — 34 tools, result envelope, 26-code error taxonomy, target matching.
 - `docs/AUTO_LAUNCH.md` — the first browser call opens the user's Chrome when none is connected; opt-out,
   limits, errors (`EXTENSION_NOT_CONNECTED`, `CHROME_NOT_FOUND`).
+- `docs/RELEASE_CHECKLIST.md` — **public vs internal releases** and the checklist every public release passes.
+  `docs/store/` records each Chrome Web Store submission as sent (`<version>/LISTING.md` + images); `docs/store/NEXT.md`
+  is the next listing, updated in the same PR as any user-visible change.
 - `docs/DOMAIN_AND_HOSTING.md`, `docs/STORE_LISTING.md` — browserzap.com on Cloudflare (Pages, Email Routing, DNS) and the Chrome Web Store submission draft. The website is `site/` (`npm run build:site`, `npm run deploy:site`).
 - `docs/WSL.md` — agents inside WSL start the Windows MCP server through interop; the bridge stays on Windows loopback.
 - `docs/MULTI_PROFILE.md` — several Chrome profiles at once (protocol 4): one connection per profile, sessions bound to one, `PROFILE_REQUIRED`.

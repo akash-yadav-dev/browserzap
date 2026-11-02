@@ -1,0 +1,74 @@
+# Release checklist
+
+Two kinds of release (owner decision 2026-11-02). Copy the right list into the release pull request and tick it
+there; the pull request is the record of what was checked. How each step is done is in [RELEASE.md](RELEASE.md).
+
+| Kind | Versions | Who sees it | Published to |
+|---|---|---|---|
+| **Public** | 0.7.0, 1.0.0, … | Everyone | Chrome Web Store, npm, browserzap.com |
+| **Internal** | 0.8.x, … | The owner only | Nothing. Built and installed from the checkout |
+
+## Internal release
+
+For trying work on the owner's own machine before it is public. **It must never publish by accident.**
+
+- [ ] Work merged into `release/<minor>` (e.g. `release/0.8`), never into `main`.
+- [ ] `npm run verify` and the fast E2E lane are green; any failure is logged in the internal scope file.
+- [ ] Version: `0.8.0-internal.N` style or a plain bump on the release branch, never pushed as a `v*` tag (that runs
+      `release.yml` and publishes to npm). Use a tag like `internal-0.8.0` if a marker is wanted.
+- [ ] Install from the checkout: `npm run build`, `npm install -g .`, `browserzap setup --dev`,
+      `browserzap restart-bridge`, then Load unpacked `extension/` in the profile you test with (turn the store copy
+      off in that profile).
+- [ ] Findings and bugs go into the internal scope file for that release, to be fixed before the next public release.
+- [ ] Nothing in `web/`, `docs/store/` or the store dashboard changes for an internal release.
+
+## Public release
+
+### 1. Scope and changes
+
+- [ ] The list of changes since the last public release is written from git, not from memory:
+      `git log --oneline v<last>..HEAD` and the merged pull requests. Every item is either in the CHANGELOG or
+      deliberately left out (internal-only, held behind a feature switch).
+- [ ] Features held back (e.g. `src/sidepanel/features.ts`, `BROWSERZAP_EXPERIMENTAL`) are off in this build and not
+      described anywhere public.
+
+### 2. Promises match the product
+
+- [ ] Every claim on the website (`web/`), in the README, in `llms.txt` / `llms-full.txt` / `pricing.md` and in
+      `docs/store/NEXT.md` is shipped in this build **and** covered by a test. Nothing planned is described as
+      available; Pro is "planned" until it is on sale.
+- [ ] Counts agree: tool count (`MCP_TOOLS`, public tools only) on the site and in docs; test counts in TESTING.md.
+- [ ] Version agrees everywhere: `package.json`, `src/manifest.json`, `web/lib/site.ts`, `CHANGELOG.md`, the website
+      changelog page.
+- [ ] Platforms claimed = platforms tested (today: Windows 10/11 + Chrome).
+
+### 3. Quality gates
+
+- [ ] `npm run release:check` green on the release commit.
+- [ ] Full `npm run test:e2e` green on the release commit (with at least 3 GB free memory; a run cut short by memory
+      does not count). Real-timer lane before the release once it exists (0.8).
+- [ ] `npm run demo` (headed) when clicking, keys, tabs, waiting or the panel changed.
+- [ ] `npm run audit` and `npm run license:scan`; third-party notices list everything bundled.
+- [ ] The owner's own check in real Chrome (docs/REAL_CHROME_TESTING.md), with the store-installed extension when
+      the store already has this version, otherwise the unpacked build.
+- [ ] CI green on Windows, macOS and Ubuntu.
+
+### 4. Chrome Web Store (before npm)
+
+- [ ] The package is the `store-package.yml` artifact of the release commit; a local build gives the same sha256.
+- [ ] Screenshots regenerated if the panel or pages changed (`scripts/store-screenshots.mjs`), checked by eye.
+- [ ] `docs/store/NEXT.md` copied to `docs/store/<version>/LISTING.md` with the text **as pasted**, the images in
+      `docs/store/<version>/images/`, the sha256 and the date; `docs/store/README.md` history updated;
+      `node scripts/store-page.mjs` regenerates `docs/store/index.html`. Committed.
+- [ ] Uploaded, listing updated, visibility chosen, submitted. Permission changes since the last submission are
+      named in the record (they lengthen review).
+- [ ] Review outcome recorded in the **Review** section of the record.
+
+### 5. Publish (only after the store shows the version Published)
+
+- [ ] Tag `v<version>` on the release commit and push it.
+- [ ] Approve the `npm-release` environment; check `npm view browserzap version` and that `npm pack browserzap@<version>`
+      has no `extension/`.
+- [ ] `npm run build:site`, the SEO check, `npm run deploy:site`.
+- [ ] STATUS.md and the roadmap say the version is released; the internal scope items that shipped are moved out.
+- [ ] Announce (X first). Then start `docs/store/NEXT.md` for the following release.
