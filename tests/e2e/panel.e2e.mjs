@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { startStack, until, ROOT } from './harness.mjs';
-import { attachFailureBundle } from './bundle.mjs';
+import { attachFailureBundle, assertNoConsoleErrors } from './bundle.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -316,4 +316,69 @@ e2e('the side panel renders the library (screenshot for review)', async () => {
   const out = path.join(ROOT, 'artifacts', 'panel');
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, 'library.png'), await stack.screenshot('sidepanel', { width: 420, height: 900 }));
+});
+
+// ─── Layout, accessibility and keyboard (T7) ─────────────────────────────────
+
+e2e('the side panel fits 320, 420 and 600 px: no horizontal overflow, both workspace tabs in view', async () => {
+  for (const width of [320, 420, 600]) {
+    const info = await stack.layout('sidepanel', width, `(() => {
+      const box = (id) => { const el = document.getElementById(id); if (!el) return null;
+        const r = el.getBoundingClientRect(); return { id, left: r.left, right: r.right }; };
+      return {
+        width: window.innerWidth,
+        scrollWidth: document.documentElement.scrollWidth,
+        bodyScrollWidth: document.body.scrollWidth,
+        tabs: ['workspace-tab-activity', 'workspace-tab-workflows'].map(box).filter(Boolean),
+      };
+    })()`);
+    assert.ok(info.width <= width + 1, `viewport was ${info.width}px, asked for ${width}px`);
+    assert.ok(info.scrollWidth <= width + 1, `the panel overflows horizontally at ${width}px (scrollWidth ${info.scrollWidth})`);
+    assert.ok(info.bodyScrollWidth <= width + 1, `the body overflows at ${width}px (scrollWidth ${info.bodyScrollWidth})`);
+    assert.equal(info.tabs.length, 2, 'both workspace tabs are in the DOM');
+    for (const tab of info.tabs) {
+      assert.ok(tab.left >= -1 && tab.right <= width + 1, `${tab.id} is outside the ${width}px viewport (${tab.left}..${tab.right})`);
+    }
+  }
+});
+
+e2e('the side panel has no serious accessibility violations (axe-core from a local file, no CDN)', async () => {
+  const axeSource = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+  await stack.layout('sidepanel', 420, `${axeSource}\n;'injected'`);
+  const violations = await stack.layout('sidepanel', 420, `axe.run(document, {
+    runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] },
+  }).then((r) => r.violations
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.length })))`);
+  assert.deepEqual(violations, [], `serious violations: ${JSON.stringify(violations)}`);
+});
+
+e2e('keyboard: a workspace tab takes focus and Enter switches the panel', async () => {
+  await panel(`document.getElementById('workspace-tab-activity').click()`);
+  await until(() => panel(`document.getElementById('log-panel').hidden === false`), { what: 'Activity shown' });
+  await panel(`document.getElementById('workspace-tab-workflows').focus()`);
+  await stack.userInput('sidepanel.html', [{ key: 'Enter' }]);
+  await until(() => panel(`document.getElementById('workflows-panel').hidden === false`), {
+    what: 'Workflows opened from the keyboard',
+  });
+  assert.equal(await panel(`document.getElementById('workspace-tab-workflows').getAttribute('aria-selected')`), 'true');
+});
+
+e2e('the service worker may be suspended mid-session: the next panel message is answered', async () => {
+  await stack.suspendServiceWorker();
+  const state = await until(
+    () => panel(`chrome.runtime.sendMessage({ source: 'sidepanel', type: 'get_state' }).then((s) => (s && typeof s.connected === 'boolean' ? s : null))`),
+    { timeout: 15000, what: 'the restarted service worker to answer' },
+  );
+  assert.equal(typeof state.connected, 'boolean');
+  assert.ok(Array.isArray(state.sessions), 'the panel still gets the session list');
+});
+
+e2e('the extension logs no unexpected errors while the panel is used', async () => {
+  stack.clearConsoleErrors();
+  await panel(`document.getElementById('wf-refresh-btn').click()`);
+  await until(() => panel(`document.querySelectorAll('.wf-open').length >= 3`), { what: 'library' });
+  // A bridge that is briefly away logs a failed fetch in the panel; that is
+  // the honest "not connected" state, not a defect.
+  assertNoConsoleErrors(assert, stack, { allow: [/Failed to fetch/i, /net::ERR_/i] });
 });
