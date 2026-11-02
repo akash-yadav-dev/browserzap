@@ -482,6 +482,12 @@ async function callToolWith(progress, requestId, toolName, args) {
   const started = Date.now();
   const traceId = `${SESSION_ID}-t${++traceSeq}`;
   const finish = (env, extraContent) => {
+    // The person can message the agent from the side panel at any time; the
+    // agent learns of it on its next call. browser_status says it itself.
+    if (toolName !== 'browser_status' && !toolName.startsWith('feedback_') && typeof env.summary === 'string') {
+      const waiting = feedback.pendingCount();
+      if (waiting) env.summary = `${env.summary} ${unreadFeedbackNote(waiting)}`;
+    }
     log('tool_call', {
       tool: toolName,
       traceId: env.traceId,
@@ -677,6 +683,11 @@ function checkUpload(traceId, args) {
 
 // ─── Comment mode batches (docs/COMMENT_MODE.md) ─────────────────────────────
 
+/** The sentence that tells the agent the person is waiting for it to read something. */
+function unreadFeedbackNote(waiting) {
+  return `The person sent ${waiting} comment batch(es) or message(s) from the BrowserZap side panel: call feedback_get now and act on them.`;
+}
+
 /** Inline images per feedback_get: enough to see every comment, small enough for any client. */
 const FEEDBACK_INLINE_IMAGES = 12;
 const FEEDBACK_INLINE_BYTES = 6 * 1024 * 1024;
@@ -719,10 +730,14 @@ function feedbackTool(traceId, toolName, args) {
       }
     }
   }
-  const pages = [...new Set(batch.comments.map((c) => c.page.url))];
+  const pages = [...new Set(batch.comments.map((c) => c.page?.url).filter(Boolean))];
+  const messages = batch.comments.filter((c) => c.kind === 'message').length;
+  const pinned = batch.comments.length - messages;
+  const what = [messages ? `${messages} message(s)` : '', pinned ? `${pinned} comment(s)` : ''].filter(Boolean).join(' and ');
+  const where = pages.length === 0 ? '' : ` on ${pages.length === 1 ? pages[0] : `${pages.length} pages`}`;
   return {
     env: okEnvelope(traceId,
-      `${batch.comments.length} comment(s) from the person on ${pages.length === 1 ? pages[0] : `${pages.length} pages`}.`,
+      `${what} from the person${where}.`,
       { batch },
       {}),
     extra,
@@ -1146,7 +1161,7 @@ async function statusTool(traceId, args) {
     env.evidence = { ...evidence, extension: 'connected' };
     const waiting = feedback.pendingCount();
     if (waiting && typeof env.summary === 'string') {
-      env.summary = `${env.summary} The person sent ${waiting} comment batch(es) from Comment mode: call feedback_get.`;
+      env.summary = `${env.summary} ${unreadFeedbackNote(waiting)}`;
     }
     return env;
   } catch {

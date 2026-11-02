@@ -80,21 +80,23 @@ e2e('workspace tabs keep the panel focused and remain keyboard accessible', asyn
   assert.equal(await panel(`document.getElementById('log-panel').hidden`), false);
   assert.equal(await panel(`document.getElementById('workflows-panel').hidden`), true);
 
-  await panel(`document.getElementById('workspace-tab-comments').click()`);
-  assert.equal(await panel(`document.getElementById('comments-panel').hidden`), false);
-  assert.equal(await panel(`document.getElementById('log-panel').hidden`), true);
-  assert.equal(await panel(`document.getElementById('workspace-tab-comments').getAttribute('aria-selected')`), 'true');
+  // The message box and "Point at page" replace the old Comment tab: two workspaces only.
+  assert.equal(await panel(`document.querySelectorAll('[data-workspace-tab]').length`), 2);
+  assert.equal(await panel(`!!document.getElementById('message-input')`), true);
 
-  await panel(`document.getElementById('workspace-tab-comments').focus(); document.getElementById('workspace-tab-comments').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))`);
-  assert.equal(await panel(`document.getElementById('workspace-tab-activity').getAttribute('aria-selected')`), 'true');
+  await panel(`document.getElementById('workspace-tab-workflows').click()`);
+  await until(() => panel(`document.getElementById('workflows-panel').hidden === false`), { what: 'Workflows shown' });
+  assert.equal(await panel(`document.getElementById('log-panel').hidden`), true);
+  assert.equal(await panel(`document.getElementById('workspace-tab-workflows').getAttribute('aria-selected')`), 'true');
+
+  await panel(`document.getElementById('workspace-tab-workflows').focus(); document.getElementById('workspace-tab-workflows').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))`);
+  await until(() => panel(`document.getElementById('workspace-tab-activity').getAttribute('aria-selected') === 'true'`), { what: 'arrow key wraps to Chat' });
   assert.equal(await panel(`document.getElementById('log-panel').hidden`), false);
 
   await panel(`document.getElementById('workspace-tab-activity').dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))`);
-  assert.equal(await panel(`document.getElementById('workspace-tab-comments').getAttribute('aria-selected')`), 'true');
-  assert.equal(await panel(`document.activeElement.id`), 'workspace-tab-comments');
+  await until(() => panel(`document.activeElement.id === 'workspace-tab-workflows'`), { what: 'End focuses the last tab' });
 
-  // The composer's Record opens Workflows; leave the panel there for the library tests below.
-  await panel(`document.getElementById('workspace-tab-workflows').click()`);
+  // Leave the panel on Workflows for the library tests below.
   assert.equal(await panel(`document.getElementById('workflows-panel').hidden`), false);
 });
 

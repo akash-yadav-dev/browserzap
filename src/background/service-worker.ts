@@ -45,6 +45,7 @@ import type {
 import { isSafeUrl } from '../utils/url-utils';
 import { createWorkflowPanel } from './workflow-panel';
 import { createCommentMode } from './comment-mode';
+import { initPanelScope, enablePanelFor, drawTabBadges } from './panel-scope';
 import { createApprovals, notify, waitFor } from './approvals';
 import { getInstanceId } from '../utils/instance-id';
 
@@ -79,6 +80,8 @@ function getState(): ExtensionState {
       ...rest,
       approvals: approvalsFor(rest.id),
       ownedTabIds: new Set<number>(),
+      // The side panel shows a session only in the panels of its own tabs.
+      tabIds: [...sessions.get(rest.id)!.ownedTabIds],
     })),
     actionLog,
     profile: bridge.status === 'connected' && bridge.profileInfo
@@ -666,6 +669,8 @@ async function helperReminder(session: AgentSession): Promise<void> {
 
 async function adoptTab(session: AgentSession, tabId: number): Promise<void> {
   session.ownedTabIds.add(tabId);
+  // The person can open the panel on a tab the agent works in, to approve or take over.
+  enablePanelFor(tabId);
   session.tabLastUsed[tabId] = Date.now();
   if (session.mainTabId === null) {
     session.mainTabId = tabId;
@@ -697,7 +702,7 @@ async function adoptTab(session: AgentSession, tabId: number): Promise<void> {
 
 // ─── Approvals (consequential actions): src/background/approvals.ts ───────────
 
-const { approvals, approvalsFor, makeApprover, decideApproval, pendingCount } = createApprovals({ addLog, broadcastState });
+const { approvals, approvalsFor, makeApprover, decideApproval } = createApprovals({ addLog, broadcastState });
 
 /**
  * The toolbar badge: visible while a person's answer is waiting for them — an
@@ -705,10 +710,16 @@ const { approvals, approvalsFor, makeApprover, decideApproval, pendingCount } = 
  * (K-8). Cleared the moment nothing waits.
  */
 function updateBadge(): void {
-  const waiting = pendingCount() + [...sessions.values()].filter((s) => s.pause && !s.pause.done).length;
-  const text = waiting === 0 ? '' : waiting > 9 ? '9+' : String(waiting);
-  chrome.action.setBadgeText({ text }).catch(() => {});
-  if (text) chrome.action.setBadgeBackgroundColor({ color: '#d9480f' }).catch(() => {});
+  // Per tab (panel-scope.ts): "ON" on every tab a session controls, the number of
+  // decisions waiting on the tabs of a session that needs the person.
+  const tabs = new Map<number, number>();
+  for (const session of sessions.values()) {
+    const waiting = approvalsFor(session.id).length + (session.pause && !session.pause.done ? 1 : 0);
+    for (const tabId of session.ownedTabIds) tabs.set(tabId, (tabs.get(tabId) ?? 0) + waiting);
+  }
+  drawTabBadges(tabs);
+  // The global badge is not used: a number with no tab would not say where to look.
+  chrome.action.setBadgeText({ text: '' }).catch(() => {});
 }
 
 // ─── Pause / resume (human handoff) ──────────────────────────────────────────
@@ -1468,6 +1479,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       commentMode?.send().then(sendResponse);
       return true;
 
+    case 'send_message': {
+      // The side panel's message box: the page the person is looking at gives the agent context.
+      const page = message.page && typeof message.page.url === 'string' ? { url: String(message.page.url), title: String(message.page.title ?? '') } : null;
+      commentMode?.sendMessage(String(message.text ?? ''), page).then(sendResponse);
+      return true;
+    }
+
     case 'record_start':
       workflowPanel?.startRecording(Number(message.tabId)).then(sendResponse);
       return true;
@@ -1534,7 +1552,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 // ─── Extension Icon → Open Side Panel ────────────────────────────────────────
 
-chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+initPanelScope();
 
 // ─── Startup ─────────────────────────────────────────────────────────────────
 

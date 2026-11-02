@@ -12,7 +12,8 @@
 
 @import "tailwindcss";
 @source "./sidepanel.html";
-@source "./sidepanel.ts";
+@source "./**/*.tsx";
+@source "./**/*.ts";
 
 /*
  * Colour tokens: the same system as browserzap.com (site/src/site.css,
@@ -134,6 +135,10 @@
   .msg-system { @apply mx-auto my-1 max-w-[92%] text-center text-[11px] text-fg-2; }
   .msg-user { @apply ml-auto flex max-w-[85%] rounded-2xl rounded-tr-md bg-ink px-3 py-1.5 text-[12px] text-ink-fg; }
   .composer { @apply flex flex-col gap-2 rounded-2xl border border-line bg-bg-1 p-2; box-shadow: var(--bz-ring); }
+  .composer:focus-within { @apply border-fg-2/50; }
+  .composer-input { @apply max-h-40 min-h-10 resize-none border-0 bg-transparent px-1 py-1 text-[13px] focus:border-0; field-sizing: content; }
+  .composer-input:focus { outline: none; }
+  .send-btn { @apply inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-ink text-ink-fg transition-opacity disabled:cursor-default disabled:opacity-25; }
   .chip {
     @apply inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-line bg-bg-1 px-2.5 py-1 text-[12px] font-medium text-fg-1 transition-colors hover:bg-bg-2 hover:text-fg-0;
   }

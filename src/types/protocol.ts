@@ -311,6 +311,8 @@ export interface AgentSession {
    * never acts on a page it has not chosen (defect D-21).
    */
   tabNotice?: string | null;
+  /** The session's tabs, as sent to the side panel (ownedTabIds does not survive messaging). */
+  tabIds?: number[];
 }
 
 /** Overall extension state broadcast to the side panel */
