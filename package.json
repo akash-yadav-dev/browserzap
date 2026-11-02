@@ -42,7 +42,7 @@
   },
   "scripts": {
     "build": "node scripts/clean.mjs --dist-only && webpack --mode production && npm run build:css && npm run package:extension",
-    "build:e2e": "node scripts/clean.mjs --dist-only && webpack --mode production --env e2e && npm run build:css && node scripts/package-extension.mjs --dest extension-e2e",
+    "build:e2e": "webpack --mode production --env e2e && npm run build:css:e2e && node scripts/package-extension.mjs --from dist/chrome-e2e --dest extension-e2e",
     "dev": "webpack --mode development --watch",
     "clean": "node scripts/clean.mjs",
     "package:extension": "node scripts/package-extension.mjs",
@@ -66,6 +66,7 @@
     "demo": "node tests/e2e/demo.mjs",
     "compare:duplicates": "node tests/e2e/duplicates.mjs",
     "build:css": "tailwindcss -i src/sidepanel/sidepanel.css -o dist/chrome/sidepanel.css --minify",
+    "build:css:e2e": "tailwindcss -i src/sidepanel/sidepanel.css -o dist/chrome-e2e/sidepanel.css --minify",
     "dev:css": "tailwindcss -i src/sidepanel/sidepanel.css -o dist/chrome/sidepanel.css --watch",
     "logs": "node bridge-server/index.js --logs",
     "runs": "node bridge-server/index.js --runs",
