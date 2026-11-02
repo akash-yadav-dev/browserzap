@@ -61,6 +61,17 @@ if (files.length === 0) {
   process.exit(1);
 }
 
+// A missing build must never look like a green run (the harness would skip
+// every file). Say which build the lane needs.
+const neededBuild = e2eLimits ? path.join('extension-e2e', 'manifest.json') : path.join('extension', 'manifest.json');
+if ((e2eLimits || realTimers) && !fs.existsSync(neededBuild)) {
+  process.stderr.write(
+    `[e2e] ${e2eLimits ? 'extension-e2e/' : 'extension/'} is not built. ` +
+      `Run "npm run ${e2eLimits ? 'build:e2e' : 'build'}" first.\n`,
+  );
+  process.exit(2);
+}
+
 const has = (prefix) => nodeFlags.some((flag) => flag === prefix || flag.startsWith(`${prefix}=`));
 if (!has('--test-timeout')) nodeFlags.push(`--test-timeout=${realTimers ? 900_000 : 180_000}`);
 if (!has('--test-reporter')) nodeFlags.push('--test-reporter=./scripts/e2e-reporter.mjs', '--test-reporter-destination=stdout');
