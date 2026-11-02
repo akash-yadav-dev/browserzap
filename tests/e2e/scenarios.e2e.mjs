@@ -180,8 +180,17 @@ function approvalCard(fragment) {
       const rect = this.getBoundingClientRect();
       return { text: this.textContent.trim(), x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
     }`).then((info) => ({ ...info, backendNodeId: b.backendNodeId })));
-    return Promise.all(points).then((list) => ({
+    // The card itself (the first element under the host), for placement checks.
+    const cardNode = findNode(host, (node) => node.nodeType === 1 && node !== host);
+    const cardBox = cardNode
+      ? callNode(cardNode.backendNodeId, `function () {
+          const rect = this.getBoundingClientRect();
+          return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+        }`)
+      : Promise.resolve(null);
+    return Promise.all([Promise.all(points), cardBox]).then(([list, box]) => ({
       text: nodeText(host),
+      rect: box,
       approve: list.find((b) => /approve/i.test(b.text)) ?? null,
       deny: list.find((b) => /deny/i.test(b.text)) ?? null,
     }));
@@ -484,6 +493,35 @@ e2e('Deny on the page card blocks the action with POLICY_BLOCKED and nothing is 
   assert.equal(denied.error.code, 'POLICY_BLOCKED');
   assert.equal(await page('form.html', `location.pathname`), '/form.html', 'the page did not move');
   assert.match(await page('form.html', `document.getElementById('form-status').textContent`), /nothing submitted/);
+});
+
+e2e('the approval card never covers nearby form fields (B-01)', async () => {
+  await go('approval-space.html');
+  await activate('approval-space.html');
+  // The button sits at the bottom of a page that cannot scroll, with two inputs
+  // directly above it: "above" has room, but only over those fields.
+  const ask = await call('element_click', { target: { name: 'Submit delivery time' } });
+  assert.equal(ask.error?.code, 'USER_CONFIRMATION_REQUIRED');
+  const card = await until(() => approvalCard('approval-space.html'), { what: 'the on-page approval card' });
+  assert.ok(card.rect, 'the card was drawn');
+
+  const controls = JSON.parse(await page('approval-space.html', `JSON.stringify(
+    [...document.querySelectorAll('input, button')].map((el) => {
+      const r = el.getBoundingClientRect();
+      return { what: el.id || el.tagName, left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+    }).filter((r) => r.width > 0 && r.height > 0))`));
+  assert.ok(controls.length >= 3, 'the fixture has two fields and a button');
+  for (const c of controls) {
+    const overlaps = card.rect.left < c.right && card.rect.right > c.left
+      && card.rect.top < c.bottom && card.rect.bottom > c.top;
+    assert.equal(overlaps, false, `the card must not cover ${c.what}`);
+  }
+  // It is beside the target, not above the fields.
+  const submit = controls.find((c) => c.what === 'submit-delivery');
+  assert.ok(card.rect.top >= submit.top - 8 || card.rect.bottom <= submit.top, 'the card stayed off the fields above');
+
+  await stack.clickAt('approval-space.html', card.deny.x, card.deny.y);
+  await until(async () => (await approvalCard('approval-space.html')) === null, { what: 'the card to go after Deny' });
 });
 
 e2e('key presses reach a background tab: listeners fire and Tab moves focus', async () => {

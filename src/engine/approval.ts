@@ -178,14 +178,74 @@ function hideFollow(): void {
   follow = null;
 }
 
-/** Beside the element: below it when there is room, above it otherwise. */
+/** The controls the card must never cover (B-01). */
+const CONTROL_SELECTOR = [
+  'input', 'select', 'textarea', 'button', 'a[href]', 'summary',
+  '[contenteditable=""]', '[contenteditable="true"]',
+  '[role="button"]', '[role="link"]', '[role="checkbox"]', '[role="radio"]',
+  '[role="switch"]', '[role="tab"]', '[role="combobox"]', '[role="textbox"]', '[role="menuitem"]',
+].join(',');
+
+interface Spot { left: number; top: number }
+
+/** How much of `spot` sits over a control other than the marked element. 0 means it covers none. */
+function coveredArea(spot: Spot, width: number, height: number, target: Element | null): number {
+  let area = 0;
+  for (const el of document.querySelectorAll(CONTROL_SELECTOR)) {
+    if (el === target || target?.contains(el) || el.contains(target ?? el)) continue;
+    // Skip what cannot be covered before asking for its style: a big page has
+    // many controls and the card is placed on every scroll.
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0 || r.right <= 0 || r.bottom <= 0 || r.left >= innerWidth || r.top >= innerHeight) continue;
+    const style = getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') continue;
+    const overlapX = Math.min(spot.left + width, r.right) - Math.max(spot.left, r.left);
+    const overlapY = Math.min(spot.top + height, r.bottom) - Math.max(spot.top, r.top);
+    if (overlapX > 0 && overlapY > 0) area += overlapX * overlapY;
+  }
+  return area;
+}
+
+/** A spot is usable when the whole card is on screen and it covers no other control. */
+function findSpot(target: Element, rect: DOMRect, width: number, height: number): Spot {
+  const gap = CARD_GAP;
+  const clampLeft = (left: number) => Math.min(Math.max(8, Math.round(left)), Math.max(8, innerWidth - width - 8));
+  const clampTop = (top: number) => Math.min(Math.max(8, Math.round(top)), Math.max(8, innerHeight - height - 8));
+  // Below first (the usual place), then above, then beside: never on top of a
+  // field just because above the marked element happened to have room (B-01).
+  const below = rect.bottom + gap;
+  const above = rect.top - gap - height;
+  const sideTop = rect.top + (rect.height - height) / 2;
+  const spots: Spot[] = [
+    { left: rect.left, top: below },
+    { left: rect.right - width, top: below },
+    { left: rect.left, top: above },
+    { left: rect.right - width, top: above },
+    { left: rect.right + gap, top: sideTop },
+    { left: rect.left - gap - width, top: sideTop },
+  ];
+  const onScreen = spots.filter((spot) => spot.left >= 8 && spot.left + width <= innerWidth - 8
+    && spot.top >= 8 && spot.top + height <= innerHeight - 8)
+    .map((spot) => ({ left: clampLeft(spot.left), top: clampTop(spot.top) }));
+  const clear = onScreen.find((spot) => coveredArea(spot, width, height, target) === 0);
+  if (clear) return clear;
+  // A page can be tight enough that no ideal spot exists. Take the one that
+  // covers the least, so a field is still mostly readable and the buttons stay usable.
+  if (onScreen.length > 0) {
+    return onScreen.reduce((best, spot) =>
+      coveredArea(spot, width, height, target) < coveredArea(best, width, height, target) ? spot : best);
+  }
+  // Card taller/wider than the viewport: keep the old fallback, on screen.
+  return { left: clampLeft(rect.left), top: clampTop(below + height <= innerHeight - 8 ? below : above) };
+}
+
+/** Beside the element: below it when there is room, above or beside it otherwise — never over a control. */
 function place(): void {
   if (!parts) return;
   const card = parts.card;
   const target = targetFor(pending?.ref);
   const width = card.offsetWidth || CARD_MAX_WIDTH;
   const height = card.offsetHeight || 96;
-  const maxLeft = Math.max(8, innerWidth - width - 8);
   if (!target) {
     setStyle(card, {
       left: `${Math.round((innerWidth - width) / 2)}px`,
@@ -193,12 +253,8 @@ function place(): void {
     });
     return;
   }
-  const rect = target.getBoundingClientRect();
-  const left = Math.min(Math.max(8, Math.round(rect.left)), maxLeft);
-  const below = Math.round(rect.bottom + CARD_GAP);
-  const above = Math.round(rect.top - CARD_GAP - height);
-  const top = below + height <= innerHeight - 8 ? below : Math.max(8, above);
-  setStyle(card, { left: `${left}px`, top: `${top}px` });
+  const spot = findSpot(target, target.getBoundingClientRect(), width, height);
+  setStyle(card, { left: `${spot.left}px`, top: `${spot.top}px` });
 }
 
 function clearTimer(): void {
