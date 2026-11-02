@@ -14,15 +14,19 @@ the code can check the result in the same tab.
 
 ## Using it
 
-1. Side panel → **Comments** → **Comment on this page** (any http/https page in front).
+1. Side panel → **Point at page** under the message box (the panel's own tab, any http/https page).
 2. The page shows *Comment mode — click an element to comment · Esc to finish*. Hover highlights the element under
    the pointer with its role and name; a click opens a card next to it. The page does not receive the click.
 3. Type the note; **Save** (or Ctrl+Enter). A numbered pin marks the element. Esc closes the card; Esc again finishes.
-4. In the side panel each comment shows its number, element and component, an editable text box, the element
-   screenshot, **Add image** (or paste an image into the text box) and **Delete**.
-5. **Send N comments to agent** stores the batch on this computer and ends Comment mode. The side panel offers a
-   prompt to paste into the agent: *Apply my BrowserZap feedback*. `browser_status` also tells the agent a batch is
-   waiting.
+4. Above the message box each note shows its number, element and component, an editable text box, the element
+   screenshot, **Add image** (or paste an image into the text box) and a remove button.
+5. **Send** (or Enter in the message box) stores the notes — with a typed message, if any — on this computer and ends
+   Comment mode. Every tool result then tells the agent a batch or message is waiting until it calls `feedback_get`.
+6. **Closing the side panel ends Comment mode** on that tab: the overlay and pins go and a reload does not bring them
+   back. Notes not yet sent stay in the panel.
+
+A **message** typed in the message box with no notes is a batch of one entry with `kind: "message"`, no element, and
+the page the panel's tab showed (or none, on a chrome:// or new-tab page).
 
 The batch survives a service-worker restart (`chrome.storage.session`) and a full page navigation (the overlay is drawn
 again with the existing pins). At most 30 comments per batch, 3 images per comment.

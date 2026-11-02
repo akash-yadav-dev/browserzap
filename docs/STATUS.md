@@ -357,6 +357,15 @@ Found in the owner's real Chrome; parked by the owner to keep moving. Everything
 - **Pro is not on sale.** Safety controls (approvals, hand-off, Stop) stay free, as always.
 - **Store state:** approved and **Unlisted**; the published build is **0.5.0** and **0.7.0 is uploaded at launch**. The
   store is not public until the owner says so.
+- **Side panel (added to the launch 2026-11-02, owner request):** rebuilt in **Preact** — Chat (the agent's steps as a
+  conversation, a three-step first-visit guide) and Workflows; a **message box** whose text reaches the agent through
+  `feedback_get` (every tool result says one is waiting); **Point at page** replaces the Comment tab; **Take over /
+  Hand back**; approvals and hand-offs docked at the bottom. **The panel belongs to one tab** (`panel-scope.ts`), the
+  toolbar badge is per tab (**ON** or a count), and **closing the panel hands the tab back**: Comment mode ends (it
+  used to re-arm on every reload), a recording is dropped, and an agent session releases the tab (ungrouped, kept,
+  overlays gone, debugger detached, `tabNotice` for the agent). New tests: the panel-close cases in
+  `comment-mode.e2e.mjs` and `session-tabs.e2e.mjs`, messages in `feedback.test.mjs`. **Still to check in the owner's
+  Chrome:** the toolbar icon opens the panel (the per-tab `sidePanel.open` cannot be driven by the E2E harness).
 
 ### What the review found (F1–F14)
 

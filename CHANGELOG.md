@@ -16,8 +16,22 @@ BrowserZap is public: free, and installed from the Chrome Web Store.
 - **The bridge knows which extension it is talking to.** `hello` carries the extension's version, `browser_status`
   shows it, and a store build older than the bridge gets a notice — never a refused connection. Chrome updates the
   extension on its own; to update now, open `chrome://extensions` and press **Update**.
-- **Side-panel tabs** (#64): connection and the active session stay visible while Workflows, Comment and Activity get
-  their own keyboard-accessible tabs.
+- **A new side panel, built to be understood on first sight** (Preact, still compiled locally with Tailwind):
+  - **Chat** shows what the agent does in this tab as a conversation, and a first-visit guide in three steps with
+    prompts to copy. **Workflows** holds saved tasks. The Comment tab is gone: **Point at page** in the message box
+    does the same.
+  - **A message box that reaches your agent.** What you type is stored like a comment batch; every tool result tells
+    the agent a message is waiting until it calls `feedback_get`.
+  - **Take over / Hand back** replaces the Collab/AI/User switch. Approvals and "Your turn" hand-offs sit at the
+    bottom, always in reach; a decision waiting in another tab says so with a **Show** button.
+  - A half-typed hand-off note is no longer wiped while the agent works, and the conversation stops jumping to the
+    bottom while you read further up.
+- **The side panel belongs to one tab.** It opens where you click the toolbar icon (and is available on the agent's
+  tabs) and hides when you switch to another tab. The toolbar badge reads **ON** only on tabs BrowserZap controls, or
+  the number of decisions waiting there.
+- **Closing the side panel hands the tab back.** Comment mode ends (it used to come back on every reload), a recording
+  is dropped, and an agent working there lets go of the tab: it leaves the group, stays open as it is, its overlays go
+  and the debugger detaches. The agent's next page action is told the person took the tab back.
 - **An existing upload is detected** (#65): `file_upload` reports the file already on the input instead of asking for
   a second approval, and tells the agent to ask before replacing it.
 - **Comment screenshots show context** (#66): each element crop now includes the surrounding page instead of a tight

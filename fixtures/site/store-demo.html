@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Northwind Studio — Create your workspace</title>
+  <!-- A fictional product, for the Chrome Web Store screenshots (scripts/store-screenshots.mjs). -->
+  <style>
+    :root { --ink: #111827; --muted: #6b7280; --line: #e5e7eb; --brand: #0f766e; --bg: #f8fafc; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--bg); }
+    header { display: flex; align-items: center; justify-content: space-between; padding: 14px 32px; background: #fff; border-bottom: 1px solid var(--line); }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: -0.01em; }
+    .mark { width: 26px; height: 26px; border-radius: 7px; background: linear-gradient(135deg, #14b8a6, #0f766e); }
+    nav { display: flex; gap: 22px; color: var(--muted); font-size: 14px; }
+    main { display: grid; grid-template-columns: 1fr; max-width: 560px; margin: 34px auto; padding: 0 24px; }
+    h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: -0.02em; }
+    .sub { margin: 0 0 22px; color: var(--muted); }
+    form { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 24px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 1px 2px #0000000a; }
+    label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; }
+    input, select { font: inherit; font-weight: 400; padding: 9px 11px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .check { flex-direction: row; align-items: center; gap: 8px; font-weight: 400; color: var(--muted); }
+    button { font: inherit; font-weight: 600; padding: 11px; border: 0; border-radius: 9px; background: var(--brand); color: #fff; cursor: pointer; }
+    .foot { margin-top: 12px; text-align: center; color: var(--muted); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand"><span class="mark"></span>Northwind Studio</div>
+    <nav><span>Product</span><span>Pricing</span><span>Docs</span><span>Sign in</span></nav>
+  </header>
+  <main>
+    <h1>Create your workspace</h1>
+    <p class="sub">Start a 14-day trial for your team. No card needed.</p>
+    <form method="post" action="submit-result.html" onsubmit="event.preventDefault()">
+      <label>Full name<input id="full-name" name="name" autocomplete="off"></label>
+      <label>Work email<input id="email" name="email" type="email" autocomplete="off"></label>
+      <div class="row">
+        <label>Company<input id="company" name="company" autocomplete="off"></label>
+        <label>Team size
+          <select id="team-size" name="size">
+            <option value="">Choose…</option><option>1–10</option><option>11–50</option><option>51–200</option><option>200+</option>
+          </select>
+        </label>
+      </div>
+      <label>Password<input id="password" name="password" type="password" autocomplete="new-password"></label>
+      <label class="check"><input id="terms" type="checkbox"> I agree to the Terms and Privacy Policy</label>
+      <button id="create" type="submit">Create workspace</button>
+    </form>
+    <p class="foot">Already have a workspace? Sign in</p>
+  </main>
+</body>
+</html>

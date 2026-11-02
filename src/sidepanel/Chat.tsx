@@ -21,6 +21,39 @@ const STARTERS = [
 const timeOf = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const LOG_DOT: Record<string, string> = { success: 'bg-ok', error: 'bg-danger', pending: 'bg-warn animate-pulse motion-reduce:animate-none' };
 
+/**
+ * The log keeps the wire names (`fill`, `target=Email value=<12 chars>`); the
+ * conversation says what happened in words. Display only: nothing new is read.
+ */
+function describe(action: string, details?: string): { text: string; detail: string } {
+  const target = /target=(.+?)(?= within=| value=|$)/.exec(details ?? '')?.[1];
+  const what = target ? `“${target}”` : '';
+  const url = action === 'navigate' ? (details ?? '').replace(/^https?:\/\//, '') : '';
+  const words: Record<string, string> = {
+    inspect: 'Read the page',
+    click: what ? `Clicked ${what}` : 'Clicked',
+    fill: what ? `Typed into ${what}` : 'Typed into a field',
+    select_option: what ? `Chose an option in ${what}` : 'Chose an option',
+    wait_for: 'Waited for the page',
+    navigate: url ? `Opened ${url}` : 'Opened a page',
+    screenshot: 'Took a screenshot',
+    upload: what ? `Attached a file to ${what}` : 'Attached a file',
+    console: 'Read the console',
+    network: 'Read the network requests',
+    press_key: `Pressed ${(details ?? '').replace(/target=.*$/, '').trim() || 'a key'}`,
+    scroll: 'Scrolled',
+    new_tab: 'Opened a helper tab',
+    close_tab: 'Closed a helper tab',
+    'Needs approval': 'Asked for your approval',
+    'Needs the user to type it': 'Asked you to type this yourself',
+    pause: 'Handed the tab to you',
+  };
+  const text = words[action] ?? action.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
+  // Keep a detail only when it adds something the sentence does not already say.
+  const known = action in words && action !== 'Needs approval' && action !== 'Needs the user to type it' && action !== 'pause';
+  return { text, detail: known ? '' : details ?? '' };
+}
+
 /** Noise the person does not need in a conversation: the built-in runner coming and going. */
 const isNoise = (e: ActionLogEntry) => e.session === PANEL_SESSION || /"BrowserZap workflows"/.test(e.action);
 
@@ -97,15 +130,18 @@ export function Chat({ log, sent, sessions, scroller, hidden }: {
                 <img src="logo.svg" width={14} height={14} alt="" class="size-3.5" />
                 {item.who}<span class="font-normal text-fg-2">{timeOf(item.at)}</span>
               </div>
-              {item.entries.map((e, k) => (
-                <div key={`${e.timestamp}-${k}`} class="log-entry log-source ai msg" title={timeOf(e.timestamp)}>
-                  <span class={`log-status ${e.status} mt-1.5 size-1.5 shrink-0 rounded-full ${LOG_DOT[e.status] ?? 'bg-fg-2'}`} />
-                  <div class="min-w-0 flex-1">
-                    <div class="break-words">{e.action}</div>
-                    {e.details && <div class="truncate text-[11px] text-fg-2" title={e.details}>{e.details}</div>}
+              {item.entries.map((e, k) => {
+                const { text, detail } = describe(e.action, e.details);
+                return (
+                  <div key={`${e.timestamp}-${k}`} class="log-entry log-source ai msg" title={`${timeOf(e.timestamp)} · ${e.action}`}>
+                    <span class={`log-status ${e.status} mt-1.5 size-1.5 shrink-0 rounded-full ${LOG_DOT[e.status] ?? 'bg-fg-2'}`} />
+                    <div class="min-w-0 flex-1">
+                      <div class="break-words">{text}</div>
+                      {detail && <div class="text-[11px] text-fg-2">{detail}</div>}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           );
         })}
