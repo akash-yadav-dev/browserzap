@@ -11,10 +11,8 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { startStack, startMcp, until } from './harness.mjs';
-
-const require = (await import('node:module')).createRequire(import.meta.url);
-const { LIMITS } = require('../../bridge-server/limits.js');
+import { startStack, startMcp, until, EFFECTIVE_LIMITS } from './harness.mjs';
+import { attachFailureBundle } from './bundle.mjs';
 
 let stack;
 let base;
@@ -39,6 +37,7 @@ function e2e(name, fn) {
       t.skip(skipReason);
       return;
     }
+    attachFailureBundle(t, () => stack, { });
     await fn(t);
   });
 }
@@ -88,9 +87,9 @@ e2e('a tab the agent stopped using is let go of after DEBUGGER_IDLE_MS, and atta
     assert.equal(await attached('detach=idle'), true);
     const started = Date.now();
     await until(async () => !(await attached('detach=idle')), {
-      timeout: LIMITS.DEBUGGER_IDLE_MS + 15000, interval: 1000, what: 'the idle detach',
+      timeout: EFFECTIVE_LIMITS.DEBUGGER_IDLE_MS + 15000, interval: 1000, what: 'the idle detach',
     });
-    assert.ok(Date.now() - started >= LIMITS.DEBUGGER_IDLE_MS - 5000, 'not before the idle time');
+    assert.ok(Date.now() - started >= EFFECTIVE_LIMITS.DEBUGGER_IDLE_MS - 5000, 'not before the idle time');
     const again = await mcp.call('browser_navigate', { url: `${base}/index.html?detach=idle&again=1` });
     assert.equal(again.ok, true, again.summary);
     assert.equal(await attached('again=1'), true, 'the next action attaches again');

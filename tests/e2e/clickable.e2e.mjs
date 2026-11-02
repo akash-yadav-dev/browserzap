@@ -13,6 +13,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { startStack, startMcp, until } from './harness.mjs';
+import { attachFailureBundle } from './bundle.mjs';
 
 let stack;
 let mcp;
@@ -41,6 +42,7 @@ function e2e(name, fn) {
       t.skip(skipReason);
       return;
     }
+    attachFailureBundle(t, () => stack, { mcp: () => mcp });
     await fn(t);
   });
 }
@@ -79,7 +81,7 @@ e2e('page_inspect lists a pointer-cursor <tr> as a clickable region, and clickin
   assert.equal(await page('account-picker.html', `document.getElementById('outside-log').textContent`), 'Outside log empty');
 
   // ...but a cell inside a clickable row resolves to the row, and the click lands.
-  const click = await call('element_click', { target: { text: 'AP-10172' } });
+  const click = await call('element_click', { target: { text: 'AP-10172' }, expect: { text: 'Selected: AP-10172' } });
   assert.equal(click.ok, true, click.summary);
   assert.equal(click.element.role, 'clickable');
   assert.equal(await page('account-picker.html', `document.getElementById('selection-log').textContent`), 'Selected: AP-10172');
@@ -97,7 +99,7 @@ e2e('a text shared by two clickable rows is TARGET_AMBIGUOUS and clicks nothing'
   assert.equal(await page('account-picker.html', `document.getElementById('selection-log').textContent`), 'Nothing selected',
     'an ambiguous request clicked nothing');
   // Scoping by the row's own text is the deterministic way through.
-  const scoped = await call('element_click', { target: { text: 'AP-10188' } });
+  const scoped = await call('element_click', { target: { text: 'AP-10188' }, expect: { text: 'Selected: AP-10188' } });
   assert.equal(scoped.ok, true, scoped.summary);
   assert.equal(await page('account-picker.html', `document.getElementById('selection-log').textContent`), 'Selected: AP-10188');
 });
@@ -112,7 +114,11 @@ e2e('a destructive clickable div needs the same approval as a button', async () 
   assert.equal(await page('account-picker.html', `document.getElementById('delete-log').textContent`), 'Delete not pressed');
 
   await approveInPanel(ask.approvalId);
-  const clicked = await call('element_click', { target: { text: 'Delete selected account' }, approvalId: ask.approvalId });
+  const clicked = await call('element_click', {
+    target: { text: 'Delete selected account' },
+    approvalId: ask.approvalId,
+    expect: { text: 'Delete pressed for' },
+  });
   assert.equal(clicked.ok, true, clicked.summary);
   assert.equal(clicked.evidence.risk, 'destructive');
   assert.match(await page('account-picker.html', `document.getElementById('delete-log').textContent`), /^Delete pressed for/);
@@ -154,7 +160,7 @@ e2e('exact text in a row nothing marks as clickable selects the row (D-33)', asy
     'nothing in the DOM marks these rows, so they are not listed');
 
   // The ID cell's own text, next to its badge: the click lands on the row.
-  const click = await call('element_click', { target: { text: 'AP-10172' } });
+  const click = await call('element_click', { target: { text: 'AP-10172' }, expect: { text: 'Selected: AP-10172' } });
   assert.equal(click.ok, true, click.summary);
   assert.equal(click.element.role, 'clickable');
   assert.match(click.element.name, /AP-10172/);

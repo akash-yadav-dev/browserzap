@@ -42,6 +42,7 @@
   },
   "scripts": {
     "build": "node scripts/clean.mjs --dist-only && webpack --mode production && npm run build:css && npm run package:extension",
+    "build:e2e": "node scripts/clean.mjs --dist-only && webpack --mode production --env e2e && npm run build:css && node scripts/package-extension.mjs --dest extension-e2e",
     "dev": "webpack --mode development --watch",
     "clean": "node scripts/clean.mjs",
     "package:extension": "node scripts/package-extension.mjs",
@@ -56,7 +57,9 @@
     "license:scan": "node scripts/license-scan.mjs",
     "verify": "npm run lint && npm run typecheck && npm run test",
     "release:check": "node scripts/release-check.mjs",
-    "test:e2e": "node scripts/run-tests.mjs tests/e2e .e2e.mjs --test-concurrency=1",
+    "test:e2e": "node scripts/run-tests.mjs tests/e2e .e2e.mjs --test-concurrency=1 --e2e-limits --rerun-failures",
+    "test:e2e:fast": "node scripts/run-tests.mjs tests/e2e .e2e.mjs --test-concurrency=1 --e2e-limits --fast --rerun-failures",
+    "test:e2e:real-timers": "node scripts/run-tests.mjs tests/e2e .e2e.mjs --test-concurrency=1 --real-timers",
     "config": "node scripts/mcp-config.mjs",
     "test:clients": "node tests/e2e/clients.mjs",
     "benchmark": "node tests/e2e/benchmark.mjs",
@@ -80,15 +83,16 @@
     "@resvg/resvg-js": "2.6.2",
     "@tailwindcss/cli": "4.3.0",
     "@types/chrome": "^0.1.38",
+    "axe-core": "^4.10.2",
     "copy-webpack-plugin": "^14.0.0",
     "css-loader": "^7.1.2",
+    "preact": "^10.29.8",
     "style-loader": "^4.0.0",
     "tailwindcss": "4.3.0",
     "ts-loader": "^9.5.1",
     "typescript": "^5.6.3",
     "webpack": "^5.96.1",
-    "webpack-cli": "^5.1.4",
-    "preact": "^10.29.8"
+    "webpack-cli": "^5.1.4"
   },
   "dependencies": {
     "ws": "^8.22.0"

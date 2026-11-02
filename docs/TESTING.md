@@ -6,8 +6,8 @@ suite after any change under `src/`.
 | Layer | Command | Needs | Time | What it proves |
 |---|---|---|---|---|
 | Static | `npm run lint` · `npm run typecheck` · `npm run audit` · `npm run license:scan` | Node | ~10 s | Syntax (core, scripts and `pro/`), 8 security invariants, types, 0 known vulnerabilities, licence policy |
-| Unit + integration | `npm test` | Node | ~35 s | 302 tests (incl. the session log, screenshots, the action client, stale-bridge replacement, Chrome auto-launch, native messaging and setup): bridge auth/bind/bounds, secret lifecycle, MCP stdio, tool contract against a scripted extension (validation incl. prototype keys, envelope, log redaction, cancellation, allowlist, screenshots), licence verification (`entitlements.test.mjs`), workflow store/runner/recorder (`workflows.test.mjs`, incl. pacing bounds, step-group recovery, the step profile's last-ten-runs promotion, old profile shapes and the expectation budget), workflows and the free/Pro gate through the real MCP server (`workflows-mcp.test.mjs`), background runs, workflow_status, rerunFailed (incl. the resume probe: anchor fallback and `RESUME_UNVERIFIED`), the finish notification and `browserzap run` through the real MCP server (`background-runs.test.mjs`), CSV/JSON parameter sets (`param-sets.test.mjs`), native messaging framing and a real host→bridge hello (`native-host.test.mjs`), host manifest/registry/doctor/MCP-client setup against an injected runner and sandbox paths (`setup.test.mjs`), the resolver registry (`resolvers.test.mjs`, 20), and three pure-logic files: the clickable-region rule (`clickable-rules.test.mjs`), which injected/streaming and telemetry requests diagnosis ignores and how a recorded request path is matched (`request-filter.test.mjs`), and the site-error rule (`site-error-rules.test.mjs`) |
-| **Browser E2E** | `npm run build && npm run test:e2e` | Playwright's Chromium (see below) | ~15 min | 149 tests in twenty files (`resolver.e2e.mjs`: 6 cases, a late handler retried in place, a row that arrives with a slow request, a button disabled until a slow API, a click that started a request never repeated, and a recorded expectation met and unmet; `wait-kinds.e2e.mjs`: 8 cases, the four resolver kinds in real Chromium, including a single slow request that must not be abandoned; `session-tabs.e2e.mjs`: 10 cases, main/helper tabs, the 5-tab limit, a tab the site opens, a dropped connection, a bridge restart within the grace period, the idle trim, the tab on screen closing at session end (K-7), a dragged-out tab staying with the "agent finished" note, and a hand-off tab kept only when the person typed in it; `debugger-detach.e2e.mjs`: 3 cases, the session-end, hand-off and idle detach (the idle case waits `DEBUGGER_IDLE_MS`); `slow-server.e2e.mjs`: 9 slow-server and diagnosis cases; `panel.e2e.mjs`: 9 side-panel library, "Run for many" and teach-by-demonstration cases; `reliability.e2e.mjs`: 5 replay-reliability cases; `unattended.e2e.mjs`: 4 background-batch cases, two of them the resume probe falling back to the navigation anchor and refusing to start with no anchor; `upload.e2e.mjs`: 3 upload cases; `comment-mode.e2e.mjs`: 2 Comment mode cases; `devlog.e2e.mjs`: 2 console/network cases; `dialogs.e2e.mjs` and `many-tabs.e2e.mjs`: one case each; and `real-chrome-check.e2e.mjs`): `scenarios.e2e.mjs` (45 plan, in-page-feedback, approval-card, hand-off and cursor cases), `stress.e2e.mjs` (13 abuse and load cases), `workflows.e2e.mjs` (5 record/replay cases) `duplicates.e2e.mjs` (9 look-alike targeting cases), `slow.e2e.mjs` (6 slow-site waiting cases) and `clickable.e2e.mjs` (7 clickable-row, plain-text row, ambiguous-wait and injected-long-poll cases). The plan scenarios run in a real browser with the real extension, bridge and MCP server; every result is re-checked by reading the page itself. The About-link scenario also asserts that a hidden tab used the in-page click path (D-14), and the key scenarios assert that a hidden tab receives key events and an approved Enter submits (D-15) |
+| Unit + integration | `npm test` | Node | ~35 s | 321 tests (incl. the session log, screenshots, the action client, stale-bridge replacement, Chrome auto-launch, native messaging and setup): bridge auth/bind/bounds, secret lifecycle, MCP stdio, tool contract against a scripted extension (validation incl. prototype keys, envelope, log redaction, cancellation, allowlist, screenshots), licence verification (`entitlements.test.mjs`), workflow store/runner/recorder (`workflows.test.mjs`, incl. pacing bounds, step-group recovery, the step profile's last-ten-runs promotion, old profile shapes and the expectation budget), workflows and the free/Pro gate through the real MCP server (`workflows-mcp.test.mjs`), background runs, workflow_status, rerunFailed (incl. the resume probe: anchor fallback and `RESUME_UNVERIFIED`), the finish notification and `browserzap run` through the real MCP server (`background-runs.test.mjs`), CSV/JSON parameter sets (`param-sets.test.mjs`), native messaging framing and a real host→bridge hello (`native-host.test.mjs`), host manifest/registry/doctor/MCP-client setup against an injected runner and sandbox paths (`setup.test.mjs`), the resolver registry (`resolvers.test.mjs`, 20), and three pure-logic files: the clickable-region rule (`clickable-rules.test.mjs`), which injected/streaming and telemetry requests diagnosis ignores and how a recorded request path is matched (`request-filter.test.mjs`), and the site-error rule (`site-error-rules.test.mjs`) |
+| **Browser E2E** | `npm run build:e2e && npm run test:e2e` (fast: `npm run test:e2e:fast`; real timers: `npm run build && npm run test:e2e:real-timers`) | Playwright's Chromium (see below) | ~5–6 min full, 2–3 min fast, ~15 min real timers | **158 tests in seventeen files**: `scenarios.e2e.mjs` (45 plan, in-page-feedback, approval-card, hand-off and cursor cases), `panel.e2e.mjs` (15: the workspace tabs, the library, teach-by-demonstration, "Run for many", and the layout, axe-core, keyboard, service-worker and console checks), `resolvers.e2e.mjs` (14: the eight wait kinds plus the six replay rules in one stack), `stress.e2e.mjs` (13 abuse and load cases), `session-tabs.e2e.mjs` (11 main/helper, grace, trim, session-end and shared-tab cases), `duplicates.e2e.mjs` (9 look-alike targeting cases), `slow-server.e2e.mjs` (9), `clickable.e2e.mjs` (7 clickable-row, plain-text row, ambiguous-wait and injected-long-poll cases), `slow.e2e.mjs` (6), `reliability.e2e.mjs` (5 replay-reliability cases), `workflows.e2e.mjs` (5 record/replay cases), `misc.e2e.mjs` (4: page console/network, the file-dialog check and the real-Chrome checker), `unattended.e2e.mjs` (4), `upload.e2e.mjs` (4), `comment-mode.e2e.mjs` (3), `debugger-detach.e2e.mjs` (3) and `many-tabs.e2e.mjs` (1). The plan scenarios run in a real browser with the real extension, bridge and MCP server; every result is re-checked by reading the page itself. The About-link scenario also asserts that a hidden tab used the in-page click path (D-14), and the key scenarios assert that a hidden tab receives key events and an approved Enter submits (D-15) |
 | **Real MCP clients** | `npm run test:clients` | Claude Code and/or Codex CLI, logged in | ~1–2 min | An actual agent drives BrowserZap over MCP; spends a few model calls on your account |
 
 ## Chrome auto-launch (`tests/chrome-launcher.test.mjs`, `tests/autolaunch.test.mjs`)
@@ -42,8 +42,69 @@ The harness (`tests/e2e/harness.mjs`):
 4. drives everything through MCP `tools/call`, presses *Approve* and *Hand back to AI* in the side
    panel the way a person would, and reads fixture pages over CDP to check the outcome.
 
-Options: `BROWSERZAP_E2E_HEADED=1` shows the browser; `BROWSERZAP_E2E_DEBUG=1` prints bridge logs;
-`BROWSERZAP_E2E_REPORT=out.json` writes per-call timings.
+Options: `BROWSERZAP_E2E_HEADED=1` shows the browser; `BROWSERZAP_E2E_DEBUG=1` prints bridge logs.
+
+Every run writes a machine-readable summary to `artifacts/e2e-timings.json`: per-file and per-test
+durations, pass/fail and the lane it ran in (`scripts/e2e-reporter.mjs`; `scripts/run-tests.mjs`
+prints the table afterwards). `BROWSERZAP_E2E_REPORT=out.json` additionally writes the **per-call
+tool timings from `scenarios.e2e.mjs` only** — that file owns the latency table — so it is not a
+whole-suite report; use `artifacts/e2e-timings.json` for that.
+
+### Lanes and the E2E build
+
+| Lane | Command | Build | When | Budget |
+|---|---|---|---|---|
+| Fast | `npm run test:e2e:fast` | `npm run build:e2e` | Before each commit | 2–3 min |
+| Full | `npm run test:e2e` | `npm run build:e2e` | Before a pull request | 5–6 min |
+| Real timers | `npm run test:e2e:real-timers` | `npm run build` | Nightly and before a release | ~15 min+ |
+
+`npm run build:e2e` compiles the same extension into `extension-e2e/` with exactly three timers at
+test values: `DEBUGGER_IDLE_MS` 2.5 s, `TAB_TRIM_IDLE_MS` 3 s and `SESSION_GRACE_MS` 2 s. It is a
+webpack `--env e2e` define, so a shipped build has no runtime switch that can shorten them
+(`tests/contract.test.mjs` pins the production values and the three overrides).
+`DEFAULT_SETTLE_MS` and every other production value are untouched. The runner refuses to start a
+lane whose build is missing instead of letting every file skip.
+
+The E2E build also shortens three timers on the bridge side only where the harness creates the
+bridge: `createBridgeServer({ limits })` is a test-only seam, used for the session grace period;
+production callers pass none.
+
+### Diagnostics
+
+A failed test writes `artifacts/e2e-failures/<time>-<test>/`: `test.json`, `mcp-stderr.log`, the
+bridge ring buffer, `page.png`, `panel.png`, the closed-shadow overlay tree, the last result
+envelopes (`envelopes.json`) and the tool timings. Each file also appends to
+`artifacts/e2e-cleanup.json` if a process it started is still alive, and logs a value that leaked
+into an MCP log to `artifacts/e2e-redactions.json` (the pairing secret is always scanned; a test can
+register its own values with `mcp.noLeak`). The full and fast lanes keep
+`artifacts/e2e-rerun.json` (`--test-rerun-failures`): a test that passes only on rerun is a timing
+assertion to widen or move to the real-timer lane, not a test to delete.
+
+### Before and after
+
+The baseline is the 2026-11-02 analysis (`docs/reports/browserzap-e2e-performance-and-coverage.html`),
+measured on this laptop (12 logical CPUs, 16.9 GB, 1.9 GB free) with the suite run serially:
+
+| File / group | Before | Why |
+|---|---|---|
+| `debugger-detach.e2e.mjs` | ~5.2 min | waits the 300 s `DEBUGGER_IDLE_MS` |
+| `session-tabs.e2e.mjs` | ~3.7 min | 30 s grace, 120 s trim and fixed sleeps |
+| `slow-server.e2e.mjs` | ~1.5 min | literal 3 s / 50 s / 12 s / 30 s server delays |
+| other files | ~4.6 min | ~145 clicks each paying a 1.5 s settle, plus one stack boot per file |
+| **full suite** | **~15 min** | the analysis' 155 cases in 20 files |
+
+After T1–T7 the full lane runs the E2E build, so the three timer-bound cases assert the same
+transitions in 2.5 s / 3 s / 2 s and every converted click returns as soon as its effect is on the
+page. The real-timer lane keeps the original values and no long-budget case was deleted. Every run
+writes its own per-file numbers to `artifacts/e2e-timings.json`; copy the table from a run on the
+release commit:
+
+| File | Before | After (full lane, E2E build) |
+|---|---|---|
+| `debugger-detach.e2e.mjs` | ~5.2 min | pending a run on the release commit |
+| `session-tabs.e2e.mjs` | ~3.7 min | pending a run on the release commit |
+| `slow-server.e2e.mjs` | ~1.5 min | unchanged; it belongs to the real-timer lane |
+| full suite | ~15 min | target 5–6 min |
 
 **Native messaging is not in the E2E suite, by design.** Chrome on Windows discovers native hosting only
 through `HKCU`/`HKLM`; the `--user-data-dir\NativeMessagingHosts` folder is a macOS/Linux mechanism, so a

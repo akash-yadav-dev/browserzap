@@ -12,7 +12,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { startStack, until, sleep, ROOT } from './harness.mjs';
+import { startStack, until, ROOT } from './harness.mjs';
+import { attachFailureBundle, assertNoConsoleErrors } from './bundle.mjs';
 
 const require = createRequire(import.meta.url);
 const { WebSocket } = require('ws');
@@ -37,6 +38,7 @@ function e2e(name, fn) {
       t.skip(skipReason);
       return;
     }
+    attachFailureBundle(t, () => stack, { });
     await fn(t);
   });
 }
@@ -199,7 +201,8 @@ e2e('teach by demonstration: real clicks and typing become a workflow that repla
     n.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('reset-button')?.click(); })()`);
   await stack.userInput('teach=1', [{ click: '#submit-registration' }]);
   await until(() => page('submit-result.html', `document.readyState === 'complete'`), { what: 'submit navigation' });
-  await sleep(500);
+  // The navigation is recorded only once the tab reports it finished loading.
+  await until(async () => ((await state()).recording?.steps?.length ?? 0) >= 5, { what: 'the recorded steps' });
   await bg('record_stop');
 
   const rec = (await state()).recording;
@@ -233,7 +236,7 @@ e2e('teach by demonstration: Enter in a field records the value first, then the 
   await until(() => page('enter=1', `!!document.getElementById('nickname') && document.readyState === 'complete'`), { what: 'tab' });
   await bg('record_start', { tabId });
   await stack.userInput('enter=1', [{ click: '#nickname' }, { type: 'nick' }, { key: 'Enter' }]);
-  await sleep(600);
+  await until(async () => ((await state()).recording?.steps?.length ?? 0) >= 3, { what: 'the recorded steps' });
   await bg('record_stop');
   const steps = (await state()).recording.steps;
   assert.deepEqual(steps.slice(1, 3).map((s) => s.tool), ['field_fill', 'browser_press_key']);
@@ -377,4 +380,69 @@ e2e('the panel warns when two BrowserZap builds are connected, and names the one
   await until(() => panel(`!(document.getElementById('connection-panel')?.innerText ?? '').includes('Two copies of BrowserZap')`), {
     what: 'the warning gone',
   });
+});
+
+// ─── Layout, accessibility and keyboard (T7) ─────────────────────────────────
+
+e2e('the side panel fits 320, 420 and 600 px: no horizontal overflow, both workspace tabs in view', async () => {
+  for (const width of [320, 420, 600]) {
+    const info = await stack.layout('sidepanel', width, `(() => {
+      const box = (id) => { const el = document.getElementById(id); if (!el) return null;
+        const r = el.getBoundingClientRect(); return { id, left: r.left, right: r.right }; };
+      return {
+        width: window.innerWidth,
+        scrollWidth: document.documentElement.scrollWidth,
+        bodyScrollWidth: document.body.scrollWidth,
+        tabs: ['workspace-tab-activity', 'workspace-tab-workflows'].map(box).filter(Boolean),
+      };
+    })()`);
+    assert.ok(info.width <= width + 1, `viewport was ${info.width}px, asked for ${width}px`);
+    assert.ok(info.scrollWidth <= width + 1, `the panel overflows horizontally at ${width}px (scrollWidth ${info.scrollWidth})`);
+    assert.ok(info.bodyScrollWidth <= width + 1, `the body overflows at ${width}px (scrollWidth ${info.bodyScrollWidth})`);
+    assert.equal(info.tabs.length, 2, 'both workspace tabs are in the DOM');
+    for (const tab of info.tabs) {
+      assert.ok(tab.left >= -1 && tab.right <= width + 1, `${tab.id} is outside the ${width}px viewport (${tab.left}..${tab.right})`);
+    }
+  }
+});
+
+e2e('the side panel has no serious accessibility violations (axe-core from a local file, no CDN)', async () => {
+  const axeSource = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+  await stack.layout('sidepanel', 420, `${axeSource}\n;'injected'`);
+  const violations = await stack.layout('sidepanel', 420, `axe.run(document, {
+    runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] },
+  }).then((r) => r.violations
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.length })))`);
+  assert.deepEqual(violations, [], `serious violations: ${JSON.stringify(violations)}`);
+});
+
+e2e('keyboard: a workspace tab takes focus and Enter switches the panel', async () => {
+  await panel(`document.getElementById('workspace-tab-activity').click()`);
+  await until(() => panel(`document.getElementById('log-panel').hidden === false`), { what: 'Activity shown' });
+  await panel(`document.getElementById('workspace-tab-workflows').focus()`);
+  await stack.userInput('sidepanel.html', [{ key: 'Enter' }]);
+  await until(() => panel(`document.getElementById('workflows-panel').hidden === false`), {
+    what: 'Workflows opened from the keyboard',
+  });
+  assert.equal(await panel(`document.getElementById('workspace-tab-workflows').getAttribute('aria-selected')`), 'true');
+});
+
+e2e('the service worker may be suspended mid-session: the next panel message is answered', async () => {
+  await stack.suspendServiceWorker();
+  const state = await until(
+    () => panel(`chrome.runtime.sendMessage({ source: 'sidepanel', type: 'get_state' }).then((s) => (s && typeof s.connected === 'boolean' ? s : null))`),
+    { timeout: 15000, what: 'the restarted service worker to answer' },
+  );
+  assert.equal(typeof state.connected, 'boolean');
+  assert.ok(Array.isArray(state.sessions), 'the panel still gets the session list');
+});
+
+e2e('the extension logs no unexpected errors while the panel is used', async () => {
+  stack.clearConsoleErrors();
+  await panel(`document.getElementById('wf-refresh-btn').click()`);
+  await until(() => panel(`document.querySelectorAll('.wf-open').length >= 3`), { what: 'library' });
+  // A bridge that is briefly away logs a failed fetch in the panel; that is
+  // the honest "not connected" state, not a defect.
+  assertNoConsoleErrors(assert, stack, { allow: [/Failed to fetch/i, /net::ERR_/i] });
 });

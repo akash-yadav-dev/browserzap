@@ -45,7 +45,10 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 npm run verify                          :: lint (8 invariants) + typecheck + unit tests
 npm run release:check                   :: version/protocol agreement + verify + build + package check (docs/RELEASE.md)
 npm run build                           :: webpack -> extension/
-npm run test:e2e                        :: 149 real-browser tests: Comment mode, console/network, file upload, 50 open tabs, scenarios, stress, workflows, duplicates, slow sites, slow servers, side panel, clickable targets, session-end tab rule, approval card, replay reliability, unattended batches (needs build)
+npm run build:e2e                       :: webpack --env e2e -> extension-e2e/ (test timers only; never shipped)
+npm run test:e2e:fast                   :: 2–3 min before a commit (needs build:e2e)
+npm run test:e2e                        :: 158 real-browser tests in seventeen files, E2E build, 5–6 min (before a PR)
+npm run test:e2e:real-timers            :: the same suite against production timers, ~15 min+ (nightly/release)
 npm run compare:duplicates              :: look-alike targeting vs Playwright MCP + Chrome DevTools MCP
 npm run bench:fingerprints              :: automation signals a page sees, per tool (docs/BENCHMARKS.md)
 npm run check:chrome                    :: guided check in the owner's real Chrome
