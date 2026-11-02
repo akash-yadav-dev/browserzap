@@ -18,7 +18,15 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const source = path.join(root, 'dist', 'chrome');
-const dest = path.join(root, 'extension');
+// `--dest extension-e2e` is the compile-time E2E build (npm run build:e2e).
+// The default is the folder a developer loads unpacked.
+const destIndex = process.argv.indexOf('--dest');
+const destName = destIndex === -1 ? 'extension' : process.argv[destIndex + 1];
+if (!destName || !/^[A-Za-z0-9._-]+$/.test(destName)) {
+  process.stderr.write('[package-extension] --dest needs a plain folder name, e.g. extension-e2e\n');
+  process.exit(2);
+}
+const dest = path.join(root, destName);
 
 if (!fs.existsSync(path.join(source, 'manifest.json'))) {
   process.stderr.write(
@@ -57,7 +65,7 @@ for (const rel of listFiles(dest)) {
 const manifest = JSON.parse(fs.readFileSync(path.join(dest, 'manifest.json'), 'utf8'));
 const entries = fs.readdirSync(dest).sort();
 
-process.stdout.write(`[package-extension] extension/ ready — ${manifest.name} v${manifest.version}\n`);
+process.stdout.write(`[package-extension] ${destName}/ ready — ${manifest.name} v${manifest.version}\n`);
 process.stdout.write(`[package-extension] contents: ${entries.join(', ')}\n`);
 process.stdout.write(
   `[package-extension] Load it: chrome://extensions → Developer mode → Load unpacked → ${dest}\n` +

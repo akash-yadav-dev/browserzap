@@ -3,9 +3,17 @@
  *
  * Mirrored in bridge-server/limits.js; tests/contract.test.mjs fails if the
  * two disagree. Change both together (docs/ADR/ADR-007-waiting-and-timeouts.md).
+ *
+ * `__BROWSERZAP_E2E__` is substituted at compile time by webpack
+ * (webpack.config.js): `npm run build:e2e` compiles `extension-e2e/` with the
+ * three long timers at 2–3 s so the E2E lane can prove the same state
+ * transitions without waiting out production values. A normal build gets
+ * `false`, so there is no runtime switch in a shipped extension.
  */
 
-export const LIMITS = {
+declare const __BROWSERZAP_E2E__: boolean;
+
+export const PRODUCTION_LIMITS = {
   /** Longest wait any one call may ask for (timeoutMs). */
   MAX_WAIT_MS: 120000,
   /** click / fill / select: how long to wait for the target when no timeoutMs is given. */
@@ -47,3 +55,13 @@ export const LIMITS = {
    */
   CHROME_LAUNCH_WAIT_MS: 20000,
 } as const;
+
+/** The E2E build's timers: short enough to run per commit, same transitions. */
+export const E2E_LIMITS = {
+  ...PRODUCTION_LIMITS,
+  DEBUGGER_IDLE_MS: 2_500,
+  TAB_TRIM_IDLE_MS: 3_000,
+  SESSION_GRACE_MS: 2_000,
+} as const;
+
+export const LIMITS = __BROWSERZAP_E2E__ ? E2E_LIMITS : PRODUCTION_LIMITS;

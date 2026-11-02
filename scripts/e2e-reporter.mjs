@@ -23,8 +23,12 @@ export default async function* (source) {
   async function* collect() {
     for await (const event of source) {
       const data = event.data ?? {};
+      if (!data.file) {
+        yield event;
+        continue;
+      }
       const details = data.details ?? {};
-      const file = (data.file ?? 'unknown').replace(/\\/g, '/');
+      const file = path.resolve(data.file).replace(/\\/g, '/');
       const ms = details.duration_ms ?? 0;
       const base = path.basename(file);
       const isFile = data.nesting === 0 && (data.name === base || String(data.name).replace(/\\/g, '/').endsWith(base));

@@ -1,6 +1,7 @@
 node_modules/
 dist/
 extension/
+extension-e2e/
 extension-firefox/
 .install-test-*/
 .upstream/

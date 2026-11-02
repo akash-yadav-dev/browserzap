@@ -42,6 +42,7 @@
   },
   "scripts": {
     "build": "node scripts/clean.mjs --dist-only && webpack --mode production && npm run build:css && npm run package:extension",
+    "build:e2e": "node scripts/clean.mjs --dist-only && webpack --mode production --env e2e && npm run build:css && node scripts/package-extension.mjs --dest extension-e2e",
     "dev": "webpack --mode development --watch",
     "clean": "node scripts/clean.mjs",
     "package:extension": "node scripts/package-extension.mjs",
