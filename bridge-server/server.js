@@ -159,12 +159,21 @@ function createBridgeServer(options = {}) {
    * once (multi-profile, docs/MULTI_PROFILE.md). The same install reconnecting
    * replaces its own socket. `extensionVersion` is what the extension reported
    * in its hello (WP5); null when it is older and reports nothing.
-   * @type {Map<string, { ws: WebSocket, browser: string, label: string, connectedAt: number, extensionVersion: string | null }>}
+   * `extensionId` is the Chrome extension id: two different ids connected at
+   * once mean two different builds (store + developer), not one profile each (B-05).
+   * @type {Map<string, { ws: WebSocket, browser: string, label: string, connectedAt: number, extensionVersion: string | null, extensionId: string | null }>}
    */
   const profiles = new Map();
   /** @type {Map<WebSocket, string>} */
   const socketToProfile = new Map();
   let anonymousProfiles = 0;
+  /**
+   * Number given to the next unnamed profile. Never reused: dropping a profile
+   * from `profiles` must not make a later one "Profile 2" again (B-05).
+   */
+  let nextProfileNumber = 0;
+  /** Default names already given, by instance id, so a reconnect keeps its name. */
+  const defaultLabels = new Map();
 
   /**
    * Agent sessions. `profile` is the browser profile the session acts in: set
@@ -184,9 +193,20 @@ function createBridgeServer(options = {}) {
   };
   const profileList = (selected) => [...profiles.entries()].map(([id, p]) => ({
     id, label: p.label, browser: p.browser, connectedAt: new Date(p.connectedAt).toISOString(), selected: id === selected,
-    // What the store build said in its hello; null for a build older than 0.7.0.
+    // What the build said in its hello; null for a build older than 0.7.0 / 0.8.0.
     extensionVersion: p.extensionVersion ?? null,
+    extensionId: p.extensionId ?? null,
   }));
+
+  /**
+   * The extension view of the connected profiles, sent on every change so each
+   * side panel can warn when two different builds run at once (B-05). An older
+   * extension ignores the event, which is why it is additive.
+   */
+  function broadcastProfiles() {
+    const data = { profiles: profileList(null) };
+    for (const p of profiles.values()) safeSend(p.ws, { type: 'event', event: 'profiles', data });
+  }
 
   // The side panel's workflow runner: a built-in session that drives the
   // extension like an agent would, so every step gets the same checks. A run
@@ -437,6 +457,7 @@ function createBridgeServer(options = {}) {
           if (p && label) {
             p.label = label;
             log(`Profile renamed to "${label}"`);
+            broadcastProfiles();
           }
           return;
         }
@@ -527,6 +548,7 @@ function createBridgeServer(options = {}) {
         if (profiles.get(profileId)?.ws === ws) {
           log(`Browser profile "${profiles.get(profileId).label}" disconnected`);
           profiles.delete(profileId);
+          broadcastProfiles();
         }
         return;
       }
@@ -559,17 +581,31 @@ function createBridgeServer(options = {}) {
     // is accepted as it always was. A reconnect that omits it keeps the version
     // this profile reported before.
     const extensionVersion = typeof hello.extensionVersion === 'string' && hello.extensionVersion ? hello.extensionVersion.slice(0, 32) : null;
+    // Which build this is. Additive: a pre-0.8 extension sends nothing.
+    const extensionId = typeof hello.extensionId === 'string' && /^[a-p]{32}$/.test(hello.extensionId) ? hello.extensionId : null;
     const existing = profiles.get(id);
     if (existing && existing.ws !== ws && existing.ws.readyState === WebSocket.OPEN) {
       log('Browser profile reconnected (replacing old connection)');
       existing.ws.close(CLOSE_REPLACED, 'Replaced by new extension connection');
     }
-    const label = sanitizeSessionName(hello.label) ?? existing?.label ?? `Profile ${profiles.size + (existing ? 0 : 1)}`;
-    profiles.set(id, { ws, browser, label, connectedAt: Date.now(), extensionVersion: extensionVersion ?? existing?.extensionVersion ?? null });
+    // Never reuse a default number: after "Profile 2" disconnects, the next
+    // unnamed profile must not also be "Profile 2" (B-05). The same install
+    // reconnecting keeps the name it was given.
+    const label = sanitizeSessionName(hello.label) ?? existing?.label ?? defaultLabels.get(id) ?? `Profile ${++nextProfileNumber}`;
+    if (!defaultLabels.has(id)) defaultLabels.set(id, label);
+    profiles.set(id, {
+      ws, browser, label, connectedAt: Date.now(),
+      extensionVersion: extensionVersion ?? existing?.extensionVersion ?? null,
+      extensionId: extensionId ?? existing?.extensionId ?? null,
+    });
     socketToProfile.set(ws, id);
     log(`Browser profile "${label}" connected (${browser}, ${id.slice(0, 8)}); ${profiles.size} connected`);
 
-    safeSend(ws, { type: 'event', event: 'connected', data: { protocolVersion: PROTOCOL_VERSION, profile: { id, label }, profiles: profiles.size } });
+    safeSend(ws, {
+      type: 'event', event: 'connected',
+      data: { protocolVersion: PROTOCOL_VERSION, profile: { id, label }, profiles: profiles.size, profilesList: profileList(id) },
+    });
+    broadcastProfiles();
 
     // The built-in panel session exists in every profile; agent sessions only in the one they act in.
     for (const [sessionId, session] of agentSessions) {

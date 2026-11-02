@@ -11,6 +11,27 @@ export interface DeviceInfo { short: string; createdAt: string | null }
 /** The built-in workflow runner (bridge-server/panel.js) is not an agent. */
 export const PANEL_SESSION = 'panel';
 
+/** The Chrome Web Store build's id, so the warning can name the build to turn off. */
+const STORE_EXTENSION_ID = 'bbnmhaonicbmljhbahimpgfafbjoijpe';
+
+/**
+ * Two different extension ids connected at once are two copies of BrowserZap —
+ * typically the store build and a developer build in the same profile (B-05).
+ * Several profiles of the same build share one id and are not a duplicate.
+ */
+function duplicateBuilds(state: ExtensionState): { message: string; hint: string } | null {
+  const builds = (state.connectedProfiles ?? []).filter((p) => p.extensionId);
+  if (new Set(builds.map((p) => p.extensionId)).size < 2) return null;
+  const which = (id: string) => id === chrome.runtime.id
+    ? 'this build'
+    : id === STORE_EXTENSION_ID ? 'the Chrome Web Store build' : 'another build';
+  const list = builds.map((p) => `${which(p.extensionId!)}${p.extensionVersion ? ` ${p.extensionVersion}` : ''} (${p.label})`);
+  return {
+    message: `Two copies of BrowserZap are connected: ${list.join(', ')}.`,
+    hint: 'They can both answer, so clicks and approvals may go to the wrong one. Turn one off in chrome://extensions and keep the other.',
+  };
+}
+
 export interface Connection {
   /** Short word under the name; "offline" is also a test hook (harness.mjs). */
   label: string;
@@ -57,7 +78,15 @@ export function connectionOf(state: ExtensionState | null, port: number, agents:
   if (state.connected) {
     const profile = state.profile;
     const named = profile?.label && (profile.connected > 1 || !/^Profile \d+$/.test(profile.label)) ? ` · ${profile.label}` : '';
-    return { label: (agents > 0 ? `${agents} agent${agents > 1 ? 's' : ''} working` : 'Connected') + named, ok: true, notice: null };
+    const label = (agents > 0 ? `${agents} agent${agents > 1 ? 's' : ''} working` : 'Connected') + named;
+    const duplicates = duplicateBuilds(state);
+    if (duplicates) {
+      return {
+        label, ok: true,
+        notice: { message: duplicates.message, hint: duplicates.hint, command: '', tone: 'warn', pairing: false, fallback: false },
+      };
+    }
+    return { label, ok: true, notice: null };
   }
   if (state.conflictReason) {
     return {

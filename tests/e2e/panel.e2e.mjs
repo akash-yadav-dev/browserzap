@@ -15,6 +15,7 @@ import { createRequire } from 'node:module';
 import { startStack, until, sleep, ROOT } from './harness.mjs';
 
 const require = createRequire(import.meta.url);
+const { WebSocket } = require('ws');
 
 let stack;
 let base;
@@ -340,4 +341,34 @@ e2e('every tab whose side panel is open is marked with ON, before any agent conn
   assert.equal(await panel(`chrome.action.getBadgeText({ tabId: ${secondId} })`), 'ON');
 
   await panel(`chrome.tabs.remove(${secondPanel}, ${secondId}, ${tabId})`);
+});
+
+// ─── Two copies of the extension (0.8, B-05) ──────────────────────────────────
+
+e2e('the panel warns when two BrowserZap builds are connected, and names the one to turn off (B-05)', async () => {
+  const fake = new WebSocket(`ws://127.0.0.1:${stack.bridgePort}`);
+  await new Promise((resolve, reject) => {
+    fake.once('open', resolve);
+    fake.once('error', reject);
+  });
+  fake.send(JSON.stringify({
+    type: 'hello', role: 'extension', token: stack.secret, protocolVersion: 4, browser: 'chrome',
+    instanceId: 'e2e-second-build', label: 'Second build', extensionId: 'b'.repeat(32), extensionVersion: '0.8.0',
+  }));
+  try {
+    await until(async () => ((await state()).connectedProfiles ?? []).length === 2, { what: 'the second build to be reported' });
+    await until(() => panel(`(document.getElementById('connection-panel')?.innerText ?? '').includes('Two copies of BrowserZap')`), {
+      what: 'the duplicate-build warning',
+    });
+    const text = await panel(`document.getElementById('connection-panel').innerText`);
+    assert.match(text, /this build|another build|Chrome Web Store build/);
+    assert.match(text, /0\.8\.0/, 'the other build is named by version');
+    assert.match(text, /chrome:\/\/extensions/, 'it says where to turn one off');
+  } finally {
+    fake.close();
+  }
+  await until(async () => ((await state()).connectedProfiles ?? []).length === 1, { what: 'the warning to clear' });
+  await until(() => panel(`!(document.getElementById('connection-panel')?.innerText ?? '').includes('Two copies of BrowserZap')`), {
+    what: 'the warning gone',
+  });
 });

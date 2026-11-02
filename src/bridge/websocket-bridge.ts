@@ -9,7 +9,9 @@
  * The user should never notice a delay when they start their agent.
  */
 
-import { AGENT_ACTIONS, type AgentMessage, type ExtensionMessage, type PanelEventMessage, type PanelResponseMessage } from '../types/protocol';
+import {
+  AGENT_ACTIONS, type AgentMessage, type ExtensionMessage, type PanelEventMessage, type PanelResponseMessage, type ProfileSummary,
+} from '../types/protocol';
 import type { NativeHello } from './native-messaging';
 
 const VALID_AGENT_ACTIONS: ReadonlySet<string> = new Set(AGENT_ACTIONS);
@@ -43,6 +45,8 @@ export interface BridgeCallbacks {
   onNativeHost?: (available: boolean) => void;
   /** The native host handed over the install token and port. Persist both. */
   onNativeCredentials?: (token: string, port: number) => void;
+  /** The connected profiles/builds changed (B-05). Additive: an older bridge never sends it. */
+  onProfiles?: (profiles: ProfileSummary[]) => void;
 }
 
 export interface BridgeOptions {
@@ -272,6 +276,9 @@ export class WebSocketBridge {
       // build) and says so in browser_status instead of refusing the
       // connection. The store updates the extension on its own schedule.
       extensionVersion: chrome.runtime.getManifest().version,
+      // Which build this is: a store build and a developer build may both run in
+      // one profile, and the panel must be able to say so (B-05).
+      extensionId: chrome.runtime.id,
       browser: this.identity.browser,
       instanceId: this.identity.instanceId,
       label: this.identity.label || undefined,
@@ -372,7 +379,15 @@ export class WebSocketBridge {
           this.profileInfo = p && typeof p.id === 'string'
             ? { id: p.id, label: String(p.label ?? ''), connected: Number(parsed.data?.profiles) || 1 }
             : null;
+          // The list travels with the handshake as well, so a reconnect does not
+          // wait for the next change to know about a second build (B-05).
+          if (Array.isArray(parsed.data?.profilesList)) this.callbacks.onProfiles?.(parsed.data.profilesList as ProfileSummary[]);
           this.setStatus('connected');
+          return;
+        }
+        // The set of connected profiles/builds changed (additive, 0.8; B-05).
+        if (parsed?.type === 'event' && parsed?.event === 'profiles' && Array.isArray(parsed.data?.profiles)) {
+          this.callbacks.onProfiles?.(parsed.data.profiles as ProfileSummary[]);
           return;
         }
         // Bridge-originated event signalling we're being rejected. Stash the

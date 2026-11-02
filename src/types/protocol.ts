@@ -148,6 +148,8 @@ export interface HelloMessage {
   instanceId?: string;
   /** Extension only: the name the person gave this Chrome profile (protocol 4). */
   label?: string;
+  /** Extension only: this build's Chrome extension id (B-05; additive, 0.8). */
+  extensionId?: string;
   session?: string;
   name?: string;
 }
@@ -156,6 +158,26 @@ export interface HelloMessage {
 export interface ProfileUpdateMessage {
   type: 'profile_update';
   label: string;
+}
+
+/** One connected Chrome profile, as the bridge describes it to every extension (B-05). */
+export interface ProfileSummary {
+  id: string;
+  label: string;
+  browser: string;
+  connectedAt: string;
+  selected?: boolean;
+  /** What the build said in its hello; null for an older build. */
+  extensionVersion: string | null;
+  /** The Chrome extension id; null for an older build. */
+  extensionId: string | null;
+}
+
+/** Bridge → extensions: the connected profiles changed (connect, disconnect, rename). */
+export interface ProfilesEvent {
+  type: 'event';
+  event: 'profiles';
+  data: { profiles: ProfileSummary[] };
 }
 
 // ─── Union Types ─────────────────────────────────────────────────────────────
@@ -340,6 +362,8 @@ export interface ExtensionState {
   recording?: RecordingState | null;
   /** This Chrome profile's name, and how many profiles the bridge had when it accepted us (protocol 4). */
   profile?: { label: string; connected: number } | null;
+  /** Every connected profile/build as the bridge last reported them; the panel warns on two builds (B-05). */
+  connectedProfiles?: ProfileSummary[];
   /** Tabs the person shared with their agent from the side panel (service-worker.ts, sharedTabs). */
   sharedTabs?: number[];
   /** Comment mode: the tab it is on, and the batch waiting to be sent (docs/COMMENT_MODE.md). */
