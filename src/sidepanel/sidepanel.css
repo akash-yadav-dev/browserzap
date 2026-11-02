@@ -99,6 +99,7 @@
 
 @layer components {
   .panel { @apply mx-2 my-2 rounded-xl bg-bg-1 p-3; box-shadow: var(--bz-ring); }
+  .chat-alert { @apply flex flex-col gap-1.5 rounded-xl p-2.5 text-[12px]; }
   .panel-title { @apply m-0 text-[11px] font-bold uppercase tracking-wider text-fg-2; }
   .hint { @apply m-0 text-[11px] text-fg-2; }
   .btn { @apply cursor-pointer rounded-lg border border-line bg-bg-1 px-2.5 py-1 text-[12px] font-medium text-fg-0 transition-colors hover:bg-bg-2 disabled:opacity-50; }
@@ -112,15 +113,34 @@
   .pill-bad { @apply bg-danger/15 text-danger; }
   .pill-muted { @apply bg-bg-3 text-fg-2; }
   .meta { @apply text-[11px] text-fg-1; }
-  .workspace-nav {
-    @apply mx-2 mb-2 grid grid-cols-3 gap-1 rounded-xl border border-line bg-bg-2 p-1;
-  }
+  .icon-btn { @apply inline-flex size-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-fg-2 transition-colors hover:bg-bg-2 hover:text-fg-0; }
+  .icon-btn[aria-expanded="true"] { @apply bg-bg-2 text-fg-0; }
+  /* The one place the panel asks the person to do something about the connection. */
+  .notice { @apply mx-2 mt-2 rounded-xl border border-warn/40 bg-warn/10 p-2.5 text-[12px]; }
+  .notice-muted { @apply border-line bg-bg-1; }
+  .notice-bad {@apply border-danger/40 bg-danger/10 text-danger; }
+  .workspace-nav { @apply flex gap-4 border-b border-line bg-bg-1 px-3; }
   .workspace-tab {
-    @apply cursor-pointer rounded-lg border border-transparent px-2 py-2 text-[12px] font-medium text-fg-2 transition-colors hover:text-fg-0;
+    @apply -mb-px cursor-pointer border-0 border-b-2 border-solid border-transparent bg-transparent px-0 py-2 text-[12px] font-medium text-fg-2 transition-colors hover:text-fg-0;
   }
-  .workspace-tab[aria-selected="true"] {
-    @apply border-line bg-bg-1 text-fg-0;
-    box-shadow: var(--bz-ring);
+  .workspace-tab[aria-selected="true"] { @apply border-ink text-fg-0; }
+  .starter {
+    @apply w-full cursor-pointer rounded-xl border border-line bg-bg-1 px-3 py-2 text-left text-[12px] text-fg-1 transition-colors hover:border-fg-2/40 hover:text-fg-0;
   }
+  /* Chat-style activity: the agent's steps on the left, the person's and the system's centred. */
+  .msg-group { @apply mt-2 flex flex-col gap-1; }
+  .msg-author { @apply flex items-center gap-1.5 text-[11px] font-semibold text-fg-1; }
+  .msg { @apply flex max-w-[92%] items-start gap-2 rounded-2xl rounded-tl-md bg-bg-1 px-3 py-1.5 text-[12px]; box-shadow: var(--bz-ring); }
+  .msg-system { @apply mx-auto my-1 max-w-[92%] text-center text-[11px] text-fg-2; }
+  .msg-user { @apply ml-auto flex max-w-[85%] rounded-2xl rounded-tr-md bg-ink px-3 py-1.5 text-[12px] text-ink-fg; }
+  .composer { @apply flex flex-col gap-2 rounded-2xl border border-line bg-bg-1 p-2; box-shadow: var(--bz-ring); }
+  .chip {
+    @apply inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-line bg-bg-1 px-2.5 py-1 text-[12px] font-medium text-fg-1 transition-colors hover:bg-bg-2 hover:text-fg-0;
+  }
+  .chip[aria-pressed="true"] { @apply border-ink bg-ink text-ink-fg; }
+  .session-card { @apply flex flex-col gap-2 rounded-2xl bg-bg-1 p-2.5; box-shadow: var(--bz-ring); }
+  .segmented { @apply inline-flex rounded-lg bg-bg-2 p-0.5; }
+  .segmented .mode-btn { @apply cursor-pointer rounded-md border-0 bg-transparent px-2 py-0.5 text-[11px] font-medium text-fg-2; }
+  .segmented .mode-btn.active { @apply bg-bg-1 text-fg-0; box-shadow: var(--bz-ring); }
   .workspace-pane { @apply mt-0; }
 }

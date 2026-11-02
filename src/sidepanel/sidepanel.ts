@@ -32,6 +32,18 @@ const licenceRemoveBtn = document.getElementById('licence-remove-btn')!;
 const licenceStatus = document.getElementById('licence-status')!;
 const deviceIdEl = document.getElementById('device-id')!;
 const workspaceTabs = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-workspace-tab]'));
+const settingsBtn = document.getElementById('settings-btn')!;
+const settingsSheet = document.getElementById('settings-sheet')!;
+const connectionPanel = document.getElementById('connection-panel')!;
+const statusCommand = document.getElementById('status-command')!;
+const statusCommandText = document.getElementById('status-command-text')!;
+const statusCopyBtn = document.getElementById('status-copy-btn')!;
+const activityEmpty = document.getElementById('activity-empty')!;
+const starterCopied = document.getElementById('starter-copied')!;
+const workspaceEl = document.getElementById('workspace')!;
+const composerCommentBtn = document.getElementById('composer-comment-btn')!;
+const composerCommentLabel = document.getElementById('composer-comment-label')!;
+const composerRecordBtn = document.getElementById('composer-record-btn')!;
 
 type Workspace = 'workflows' | 'comments' | 'activity';
 
@@ -69,12 +81,12 @@ workspaceTablist?.addEventListener('keydown', (event) => {
 
 // ─── Styles (Tailwind utilities; see sidepanel.css) ──────────────────────────
 
-const BADGE = { on: 'pill pill-ok', off: 'pill pill-muted' };
-const DOT_BASE = 'mt-1 inline-block size-2 shrink-0 rounded-full';
+const BADGE = { on: 'truncate text-ok', off: 'truncate' };
+const DOT_BASE = 'inline-block size-1.5 shrink-0 rounded-full';
 /** .status-dot and connected/disconnected are test hooks; the colour comes from the utility. */
 const DOT = { on: `status-dot connected ${DOT_BASE} bg-ok`, off: `status-dot disconnected ${DOT_BASE} bg-fg-2` };
-const LOG_DOT: Record<string, string> = { success: 'bg-ok', error: 'bg-danger', pending: 'bg-warn' };
-const modeClass = (active: boolean) => (active ? 'active border-accent bg-accent/15 text-accent' : '');
+const LOG_DOT: Record<string, string> = { success: 'bg-ok', error: 'bg-danger', pending: 'bg-warn animate-pulse motion-reduce:animate-none' };
+const modeClass = (active: boolean) => (active ? 'active' : '');
 
 // ─── State ───────────────────────────────────────────────────────────────────
 
@@ -160,8 +172,44 @@ reconnectBtn.addEventListener('click', async () => {
   await sendToBackground('connect', { port });
 });
 
+/** Entries at or before this time are hidden; the log itself lives in the service worker. */
+let logClearedAt = 0;
+
 clearLogBtn.addEventListener('click', () => {
-  actionLog.innerHTML = '<div class="hint py-2">Log cleared</div>';
+  logClearedAt = Date.now();
+  logSignature = '';
+  renderLog(currentState?.actionLog ?? []);
+});
+
+settingsBtn.addEventListener('click', () => {
+  const open = settingsSheet.hidden;
+  settingsSheet.hidden = !open;
+  settingsBtn.setAttribute('aria-expanded', String(open));
+});
+
+statusCopyBtn.addEventListener('click', async () => {
+  await navigator.clipboard.writeText(statusCommandText.textContent ?? '').catch(() => {});
+  statusCopyBtn.textContent = 'Copied';
+  setTimeout(() => { statusCopyBtn.textContent = 'Copy'; }, 1500);
+});
+
+// Starter prompts are for the person's agent, not for us: copy, never send.
+activityEmpty.addEventListener('click', async (event) => {
+  const starter = (event.target as HTMLElement).closest<HTMLButtonElement>('.starter');
+  if (!starter) return;
+  await navigator.clipboard.writeText(starter.dataset.prompt ?? '').catch(() => {});
+  starterCopied.textContent = 'Copied. Paste it into your agent.';
+  setTimeout(() => { starterCopied.textContent = ''; }, 2500);
+});
+
+composerCommentBtn.addEventListener('click', () => {
+  activateWorkspace('comments');
+  document.getElementById('cm-toggle-btn')!.click();
+});
+
+composerRecordBtn.addEventListener('click', () => {
+  activateWorkspace('workflows');
+  document.getElementById('wf-record-btn')!.click();
 });
 
 // Delegate clicks on session controls
@@ -244,17 +292,19 @@ function render(): void {
       : 'Update both parts: npm install -g browserzap@latest, browserzap setup, reload the extension, then browserzap restart-bridge';
   } else if (currentState.connected) {
     const count = agentSessions(currentState.sessions).length;
-    statusBadge.textContent = count > 0 ? `${count} agent${count > 1 ? 's' : ''}` : 'online';
+    // With several Chrome profiles connected, say which one this is.
+    const profile = currentState.profile;
+    const named = profile?.label && (profile.connected > 1 || !/^Profile \d+$/.test(profile.label)) ? ` · ${profile.label}` : '';
+    statusBadge.textContent = (count > 0 ? `${count} agent${count > 1 ? 's' : ''} working` : 'Connected') + named;
     statusBadge.className = BADGE.on;
+    statusBadge.title = profile && profile.connected > 1
+      ? `${profile.connected} Chrome profiles are connected; agents choose one with browser_select_profile.`
+      : '';
     statusDot.className = DOT.on;
     statusMessage.textContent = count > 0
       ? `${count} agent session${count > 1 ? 's' : ''} active`
       : 'Bridge connected, waiting for an agent';
-    // With several Chrome profiles connected, say which one this is.
-    const profile = currentState.profile;
-    statusHint.textContent = profile && profile.connected > 1
-      ? `This profile: ${profile.label}. ${profile.connected} Chrome profiles are connected; agents choose one with browser_select_profile.`
-      : profile && profile.label && !/^Profile \d+$/.test(profile.label) ? `This profile: ${profile.label}` : '';
+    statusHint.textContent = '';
   } else if (currentState.conflictReason) {
     statusBadge.textContent = 'conflict';
     statusBadge.className = BADGE.off;
@@ -270,15 +320,26 @@ function render(): void {
       statusMessage.textContent = 'Another BrowserZap bridge is using the port and will not pair with this install';
       statusHint.textContent = 'Run: browserzap restart-bridge, then press Reconnect under Settings';
     } else {
-      statusMessage.innerHTML = `Waiting for the bridge on port <strong>${portDisplay.textContent}</strong>`;
-      statusHint.textContent = 'The extension retries automatically';
+      statusMessage.innerHTML = `Waiting for the bridge on port <strong>${escapeHtml(portDisplay.textContent ?? '')}</strong>`;
+      statusHint.textContent = 'It starts with your agent. Open Claude Code, Codex or Cursor; this panel connects by itself.';
     }
   }
 
-  // Banner for conflict / authorization detail
+  // One notice, only when the person has something to do or wait for.
+  const healthy = currentState.connected && !needsPairing && !currentState.versionError;
+  connectionPanel.hidden = healthy;
+  const waiting = !needsPairing && !currentState.versionError && !currentState.conflictReason && !currentState.nativeError;
+  connectionPanel.classList.toggle('notice-muted', waiting);
+  // "Run: browserzap restart-bridge, then …" → a command the person can copy.
+  const command = /Run: ([^,]+?)(?:,| then|$)/.exec(statusHint.textContent ?? '')?.[1]?.trim() ?? '';
+  statusCommand.hidden = !command;
+  statusCommandText.textContent = command;
+
+  // The banner adds detail only; never repeat what the notice already says.
   const bannerText = currentState.authorizationError ?? currentState.versionError ?? currentState.conflictReason ?? '';
-  (conflictBanner as HTMLElement).hidden = bannerText.length === 0;
-  conflictBanner.textContent = bannerText;
+  const repeated = bannerText === statusMessage.textContent;
+  (conflictBanner as HTMLElement).hidden = bannerText.length === 0 || repeated;
+  conflictBanner.textContent = repeated ? '' : bannerText;
 
   // Sessions
   // The built-in workflow runner is not an agent: show it only when it needs the person.
@@ -296,61 +357,57 @@ function render(): void {
 const PANEL_SESSION = 'panel';
 const agentSessions = (sessions: AgentSession[]) => sessions.filter((s) => s.id !== PANEL_SESSION);
 
+let sessionsSignature = '';
+
 function renderSessions(sessions: AgentSession[]): void {
-  if (sessions.length === 0) {
-    if (currentState?.connected) {
-      sessionsContainer.innerHTML = '<div class="hint mx-3 my-1">Waiting for agent sessions…</div>';
-    } else {
-      sessionsContainer.innerHTML = '';
-    }
-    return;
-  }
+  // State updates arrive many times a second while an agent works. Rebuild only
+  // when something visible changed, so a half-typed hand-off note survives.
+  const signature = JSON.stringify(sessions.map((s) => [s.id, s.name, s.controlMode, s.pendingUserAction ?? '', (s.approvals ?? []).map((a) => a.id)]));
+  if (signature === sessionsSignature) return;
+  sessionsSignature = signature;
 
   sessionsContainer.innerHTML = sessions.map((session) => {
     // Session ids and names come from the agent: escape everything.
     const sid = escapeHtml(session.id);
     const userActionHtml = session.pendingUserAction ? `
-      <div class="user-action-alert mt-1 flex flex-col gap-1.5 rounded-md border border-warn/40 bg-warn/10 p-2">
-        <h3 class="m-0 text-[12px] font-bold">Action needed</h3>
-        <p>${escapeHtml(session.pendingUserAction)}</p>
-        <textarea data-session="${sid}" placeholder="Describe what you did (optional)" rows="2"></textarea>
+      <div class="user-action-alert chat-alert border border-warn/40 bg-warn/10">
+        <h3 class="m-0 text-[12px] font-semibold">Your turn</h3>
+        <p class="m-0">${escapeHtml(session.pendingUserAction)}</p>
+        <textarea data-session="${sid}" placeholder="Tell the agent what you did (optional)" rows="2"></textarea>
         <button class="btn btn-primary w-full user-done-btn" data-session="${sid}">
-          Hand back to AI
+          Done, hand back to the agent
         </button>
       </div>
     ` : '';
 
     const approvalsHtml = (session.approvals ?? []).map((approval) => `
-      <div class="user-action-alert approval-alert mt-1 flex flex-col gap-1.5 rounded-md border border-accent/40 bg-accent/10 p-2">
-        <h3 class="m-0 text-[12px] font-bold">Approve this action?</h3>
-        <p>${escapeHtml(approval.summary)}</p>
+      <div class="user-action-alert approval-alert chat-alert border border-accent/40 bg-accent/10">
+        <h3 class="m-0 text-[12px] font-semibold">Approve this step?</h3>
+        <p class="m-0">${escapeHtml(approval.summary)}</p>
         <p class="meta m-0">${escapeHtml(approval.risk.replace(/_/g, ' '))} · ${escapeHtml(approval.origin)}</p>
         <div class="flex gap-1.5">
-          <button class="btn btn-primary approval-btn" data-session="${sid}" data-approval="${escapeHtml(approval.id)}" data-decision="approve">Approve once</button>
-          <button class="btn btn-ghost approval-btn" data-session="${sid}" data-approval="${escapeHtml(approval.id)}" data-decision="deny">Deny</button>
+          <button class="btn btn-primary approval-btn flex-1" data-session="${sid}" data-approval="${escapeHtml(approval.id)}" data-decision="approve">Approve once</button>
+          <button class="btn approval-btn flex-1" data-session="${sid}" data-approval="${escapeHtml(approval.id)}" data-decision="deny">Deny</button>
         </div>
       </div>
     `).join('');
 
+    const working = session.controlMode !== 'user';
     return `
-      <section class="session-card panel flex flex-col gap-2">
+      <section class="session-card">
         <div class="flex items-center justify-between gap-2">
-          <span class="font-semibold">${escapeHtml(session.name)}</span>
-          <span class="font-mono text-[10px] text-fg-2">${sid}</span>
-        </div>
-        <div class="flex gap-1">
-          <button class="mode-btn btn flex-1 ${modeClass(session.controlMode === 'collaborative')}"
-                  data-session="${sid}" data-mode="collaborative" title="Both user and AI">
-            <span>Collab</span>
-          </button>
-          <button class="mode-btn btn flex-1 ${modeClass(session.controlMode === 'ai')}"
-                  data-session="${sid}" data-mode="ai" title="AI has full control">
-            <span>AI</span>
-          </button>
-          <button class="mode-btn btn flex-1 ${modeClass(session.controlMode === 'user')}"
-                  data-session="${sid}" data-mode="user" title="User has control">
-            <span>User</span>
-          </button>
+          <span class="flex min-w-0 items-center gap-1.5">
+            <span class="inline-block size-1.5 shrink-0 rounded-full ${working ? 'bg-ok animate-pulse motion-reduce:animate-none' : 'bg-fg-2'}"></span>
+            <span class="truncate text-[12px] font-semibold" title="${sid}">${escapeHtml(session.name)}</span>
+          </span>
+          <span class="segmented" role="group" aria-label="Who controls this tab">
+            <button class="mode-btn ${modeClass(session.controlMode === 'collaborative')}"
+                    data-session="${sid}" data-mode="collaborative" title="You and the agent both act in the tab">Shared</button>
+            <button class="mode-btn ${modeClass(session.controlMode === 'ai')}"
+                    data-session="${sid}" data-mode="ai" title="The agent acts; your input in the tab is not expected">Agent</button>
+            <button class="mode-btn ${modeClass(session.controlMode === 'user')}"
+                    data-session="${sid}" data-mode="user" title="Take over: the agent waits until you hand back">Me</button>
+          </span>
         </div>
         ${approvalsHtml}
         ${userActionHtml}
@@ -359,36 +416,54 @@ function renderSessions(sessions: AgentSession[]): void {
   }).join('');
 }
 
+let logSignature = '';
+const timeOf = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
 function renderLog(entries: ActionLogEntry[]): void {
-  if (entries.length === 0) {
-    actionLog.innerHTML = '<div class="hint py-2">Waiting for an agent</div>';
-    return;
-  }
+  const recent = entries.filter((e) => e.timestamp > logClearedAt).slice(-60);
+  activityEmpty.hidden = recent.length > 0;
+  clearLogBtn.hidden = recent.length === 0;
 
-  const recent = entries.slice(-50);
-  actionLog.innerHTML = recent.map((entry) => {
-    const time = new Date(entry.timestamp).toLocaleTimeString('en-US', {
-      hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit',
-    });
-    const sessionLabel = entry.session
-      ? `<span class="font-mono text-fg-2">${entry.session.slice(0, 4)}</span>`
+  const last = recent[recent.length - 1];
+  const signature = `${recent.length}:${last?.timestamp ?? 0}:${last?.status ?? ''}`;
+  if (signature === logSignature) return;
+  logSignature = signature;
+
+  // Follow new steps only when the person is already at the bottom.
+  const pinned = workspaceEl.scrollHeight - workspaceEl.scrollTop - workspaceEl.clientHeight < 48;
+  const names = new Map((currentState?.sessions ?? []).map((s) => [s.id, s.name]));
+
+  let html = '';
+  let group: string | null = null;
+  for (const entry of recent) {
+    const details = entry.details
+      ? `<div class="truncate text-[11px] text-fg-2" title="${escapeHtml(entry.details)}">${escapeHtml(entry.details)}</div>`
       : '';
+    const time = escapeHtml(timeOf(entry.timestamp));
+    if (entry.source === 'ai') {
+      const key = entry.session ?? 'agent';
+      if (key !== group) {
+        if (group !== null) html += '</div>';
+        const who = escapeHtml(names.get(key) ?? (entry.session ? `Agent ${entry.session.slice(0, 4)}` : 'Agent'));
+        html += `<div class="msg-group"><div class="msg-author"><img src="logo.svg" width="14" height="14" alt="" class="size-3.5">${who}<span class="font-normal text-fg-2">${time}</span></div>`;
+        group = key;
+      }
+      html += `
+        <div class="log-entry log-source ai msg" title="${time}">
+          <span class="log-status ${entry.status} mt-1.5 size-1.5 shrink-0 rounded-full ${LOG_DOT[entry.status] ?? 'bg-fg-2'}"></span>
+          <div class="min-w-0 flex-1"><div class="break-words">${escapeHtml(entry.action)}</div>${details}</div>
+        </div>`;
+      continue;
+    }
+    if (group !== null) { html += '</div>'; group = null; }
+    html += entry.source === 'user'
+      ? `<div class="log-entry log-source user log-status ${entry.status} msg-user mt-2" title="${time}"><div class="min-w-0"><div class="break-words">${escapeHtml(entry.action)}</div>${entry.details ? `<div class="truncate text-[11px] opacity-70">${escapeHtml(entry.details)}</div>` : ''}</div></div>`
+      : `<div class="log-entry log-source system log-status ${entry.status} msg-system ${entry.status === 'error' ? 'text-danger' : ''}" title="${time}">${escapeHtml(entry.action)}${entry.details ? ` · ${escapeHtml(entry.details)}` : ''}</div>`;
+  }
+  if (group !== null) html += '</div>';
+  actionLog.innerHTML = html;
 
-    return `
-      <div class="log-entry flex items-start gap-1.5 border-b border-line py-1 text-[11px]">
-        <div class="log-status ${entry.status} mt-1 size-1.5 shrink-0 rounded-full ${LOG_DOT[entry.status] ?? 'bg-fg-2'}"></div>
-        <span class="log-source ${entry.source} text-[9px] font-bold uppercase text-fg-2">${entry.source}</span>
-        ${sessionLabel}
-        <div class="min-w-0 flex-1">
-          <div>${escapeHtml(entry.action)}</div>
-          ${entry.details ? `<div class="truncate text-fg-2" title="${escapeHtml(entry.details)}">${escapeHtml(entry.details)}</div>` : ''}
-        </div>
-        <span class="font-mono text-[10px] text-fg-2">${time}</span>
-      </div>
-    `;
-  }).join('');
-
-  actionLog.scrollTop = actionLog.scrollHeight;
+  if (pinned) workspaceEl.scrollTop = workspaceEl.scrollHeight;
 }
 
 /** Escapes for both text and attribute contexts (quotes included). */
@@ -767,6 +842,8 @@ function renderComments(): void {
   const on = state.activeTabId !== null;
   cmToggle.textContent = on ? 'Finish commenting' : 'Comment on this page';
   cmToggle.classList.toggle('btn-primary', on);
+  composerCommentBtn.setAttribute('aria-pressed', String(on));
+  composerCommentLabel.textContent = on ? 'Finish commenting' : 'Comment';
   (cmFooter as HTMLElement).hidden = state.comments.length === 0;
   cmSend.textContent = `Send ${state.comments.length} comment${state.comments.length === 1 ? '' : 's'} to agent`;
   cmSend.disabled = !currentState?.connected;
