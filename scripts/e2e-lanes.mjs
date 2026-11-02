@@ -11,10 +11,8 @@ export const FAST = new Set([
   'scenarios.e2e.mjs',
   'clickable.e2e.mjs',
   'duplicates.e2e.mjs',
-  'resolver.e2e.mjs',
-  'wait-kinds.e2e.mjs',
-  'dialogs.e2e.mjs',
+  'resolvers.e2e.mjs',
+  'misc.e2e.mjs',
   'comment-mode.e2e.mjs',
   'upload.e2e.mjs',
-  'devlog.e2e.mjs',
 ]);
