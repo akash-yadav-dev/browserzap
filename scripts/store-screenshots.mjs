@@ -38,39 +38,42 @@ const base = stack.fixtures.base;
 const bg = (type, data = {}) => stack.panelEval(`chrome.runtime.sendMessage(${JSON.stringify({ source: 'sidepanel', type, ...data })})`);
 const panel = (expression) => stack.panelEval(expression);
 
+/** The demo site is fictional: show its domain in the panel instead of the local test server's address. */
+async function demoDomain() {
+  const local = new URL(base).host;
+  await panel(`(() => {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      n.nodeValue = n.nodeValue.split('http://${local}').join('https://northwind.example').split('${local}').join('northwind.example')
+        .replace(new RegExp('northwind[.]example/store-demo[.]html([?]shot=[a-z]+)?', 'g'), 'northwind.example/start');
+    }
+  })()`);
+}
+
 async function capture(slide, pageFragment) {
   // Let animations (cursor glide, pulses) settle before the picture.
   await sleep(900);
+  await demoDomain();
   fs.writeFileSync(path.join(FRAMES, `${slide.file}-page.png`), await stack.screenshot(pageFragment, { ...SHOT.page, scale: 2 }));
   fs.writeFileSync(path.join(FRAMES, `${slide.file}-panel.png`), await stack.screenshot('sidepanel', { ...SHOT.panel, scale: 2 }));
-}
-
-/** Type into the panel's message box the way a person does, then send. */
-async function sendFromPanel(text) {
-  await panel(`(() => {
-    const box = document.getElementById('message-input');
-    box.value = ${JSON.stringify(text)};
-    box.dispatchEvent(new Event('input', { bubbles: true }));
-  })()`);
-  await until(() => panel(`!document.getElementById('message-send-btn').disabled`), { what: 'send enabled' });
-  await panel(`document.getElementById('message-send-btn').click()`);
-  await until(() => panel(`document.getElementById('message-input').value === ''`), { what: 'message sent' });
 }
 
 try {
   const mcp = startMcp({ home: stack.home, port: stack.bridgePort });
   await until(() => mcp.stderr().includes('session_registered'), { what: 'MCP session' });
   await mcp.call('browser_set_session_name', { name: 'Claude Code' });
+  // Start the conversation clean: setup and pairing lines are not the story.
+  await until(() => panel(`!!document.getElementById('clear-log-btn')`), { what: 'clear button' });
+  await panel(`document.getElementById('clear-log-btn').click()`);
 
-  // 1 — the conversation: the person asks, the agent works.
-  await sendFromPanel('Sign us up for the Northwind trial. Ask me before you create the workspace.');
+  // 1 — the agent works; the panel shows each step in plain words.
   const nav = await mcp.call('browser_navigate', { url: `${base}/store-demo.html` });
   if (!nav.ok) throw new Error(nav.summary);
   await mcp.call('page_inspect', {});
   await mcp.call('field_fill', { target: { label: 'Full name' }, value: 'Maya Chen' });
   await mcp.call('field_fill', { target: { label: 'Work email' }, value: 'maya@northwind.example' });
   await mcp.call('field_fill', { target: { label: 'Company' }, value: 'Northwind Studio' });
-  await mcp.call('select_option', { target: { label: 'Team size' }, option: '11–50' });
+  await mcp.call('select_option', { target: { label: 'Team size' }, option: { label: '11–50' } });
   await mcp.call('element_click', { target: { name: 'I agree to the Terms and Privacy Policy' } });
   await capture(SLIDES[0], 'store-demo.html');
 
@@ -106,18 +109,15 @@ try {
   };
   await note('#create', 'Make this button full width on mobile');
   await note('h1', 'Headline should say "Start your free trial"');
-  await panel(`(() => {
-    const box = document.getElementById('message-input');
-    box.value = 'Fix these two before the launch';
-    box.dispatchEvent(new Event('input', { bubbles: true }));
-  })()`);
   await capture(SLIDES[3], 'shot=notes');
   await bg('comment_stop');
   await bg('comment_clear');
-  await panel(`(() => { const b = document.getElementById('message-input'); b.value = ''; b.dispatchEvent(new Event('input', { bubbles: true })); })()`);
 
   // 5 — saved workflows, one of them just run.
-  const save = (definition) => bg('panel', { op: 'save', args: { definition, overwrite: true } });
+  const save = async (definition) => {
+    const reply = await bg('panel', { op: 'save', args: { definition, overwrite: true } });
+    if (!reply.ok) throw new Error(`save ${definition.name}: ${JSON.stringify(reply.error)}`);
+  };
   await save({
     name: 'trial-signup', description: 'Create a Northwind trial workspace for a new teammate',
     params: { name: { description: 'Full name', default: 'Maya Chen' }, email: { description: 'Work email', default: 'maya@northwind.example' } },
@@ -125,7 +125,7 @@ try {
       { tool: 'browser_navigate', args: { url: `${base}/store-demo.html?shot=run` } },
       { tool: 'field_fill', args: { target: { label: 'Full name' }, value: '{{name}}' } },
       { tool: 'field_fill', args: { target: { label: 'Work email' }, value: '{{email}}' } },
-      { tool: 'select_option', args: { target: { label: 'Team size' }, option: '11–50' } },
+      { tool: 'select_option', args: { target: { label: 'Team size' }, option: { label: '11–50' } } },
     ],
   });
   await save({
@@ -142,6 +142,7 @@ try {
   await panel(`document.getElementById('workspace-tab-workflows').click()`);
   await panel(`document.getElementById('wf-refresh-btn').click()`);
   await until(() => panel(`/last run ok/i.test(document.getElementById('wf-list').innerText)`), { what: 'last run shown' });
+  await panel(`document.querySelector('.wf-dismiss')?.click()`);
   await capture(SLIDES[4], 'shot=run');
 
   // Lay out each slide and render it at exactly 1280×800.

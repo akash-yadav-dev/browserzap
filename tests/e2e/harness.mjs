@@ -394,7 +394,8 @@ async function launch(cleanup) {
     try {
       await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false }, sessionId);
       await sleep(250);
-      const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' }, sessionId);
+      // Clip to the emulated size: when it exceeds the real window, an unclipped 2x capture tiles.
+      const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width, height, scale: 1 } }, sessionId);
       await cdp.send('Emulation.clearDeviceMetricsOverride', {}, sessionId).catch(() => {});
       return Buffer.from(data, 'base64');
     } finally {

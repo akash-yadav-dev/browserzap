@@ -56,7 +56,9 @@ function describe(action: string, details?: string): { text: string; detail: str
 }
 
 /** Noise the person does not need in a conversation: the built-in runner coming and going. */
-const isNoise = (e: ActionLogEntry) => e.session === PANEL_SESSION || /"BrowserZap workflows"/.test(e.action);
+const isNoise = (e: ActionLogEntry) => e.session === PANEL_SESSION
+  || /"(BrowserZap workflows|native host|version check)"/.test(e.action)
+  || /^(Pairing token (saved|cleared)|Bridge credentials received)/.test(e.action);
 
 type Item =
   | { kind: 'agent'; at: number; who: string; key: string; entries: ActionLogEntry[] }
