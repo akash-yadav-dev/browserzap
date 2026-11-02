@@ -53,6 +53,11 @@ const tabsWith = (marker) => stack.panelEval(
   `chrome.tabs.query({}).then((ts) => ts.filter((t) => (t.url || t.pendingUrl || '').includes(${JSON.stringify(marker)})).length)`,
 );
 
+/** Agent sessions still registered (the built-in panel runner is always there). */
+const agentSessionCount = () => stack.panelEval(
+  `chrome.runtime.sendMessage({ source: 'sidepanel', type: 'get_state' }).then((s) => s.sessions.filter((x) => x.name !== 'BrowserZap workflows').length)`,
+);
+
 /** The "agent finished" note, read inside its closed shadow root (K-10). */
 const finishedNote = (fragment) => stack.overlays(fragment, ({ tree }) => {
   let found = null;
@@ -256,7 +261,7 @@ e2e("closing the side panel on the agent's tab hands it back: out of the group, 
   assert.match(JSON.stringify(next), /closed the BrowserZap side panel/);
 
   await mcp.stop();
-  await sleep(1500);
+  await until(async () => (await agentSessionCount()) === 0, { what: 'the session to end' });
   assert.equal(await tabsWith('st=panel1'), 1, "the session's end never closes a tab the person took back");
   await stack.closePage('st=panel1');
 });
@@ -284,7 +289,7 @@ e2e("a tab the person shares is the agent's next tab instead of a new one, and i
   await until(() => stack.panelEval(`document.getElementById('action-log').innerText.includes('pong')`), { what: 'the reply in the chat' });
 
   await mcp.stop();
-  await sleep(1500);
+  await until(async () => (await agentSessionCount()) === 0, { what: 'the session to end' });
   assert.equal(await tabsWith('st=share1'), 1, "a shared tab is the person's: kept when the session ends");
   await stack.closePage('st=share1');
 });
@@ -306,7 +311,7 @@ e2e('an agent already working can switch to a tab the person shares later', asyn
   } finally {
     await mcp.stop();
   }
-  await sleep(1500);
+  await until(async () => (await agentSessionCount()) === 0, { what: 'the session to end' });
   assert.equal(await tabsWith('st=share2'), 1, 'the shared tab is kept');
   assert.equal(await tabsWith('st=own1'), 0, "the agent's own tab closes as before");
   await stack.closePage('st=share2');

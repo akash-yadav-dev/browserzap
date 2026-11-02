@@ -12,7 +12,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { startStack, until, sleep, ROOT } from './harness.mjs';
+import { startStack, until, ROOT } from './harness.mjs';
 import { attachFailureBundle } from './bundle.mjs';
 
 const require = createRequire(import.meta.url);
@@ -194,7 +194,8 @@ e2e('teach by demonstration: real clicks and typing become a workflow that repla
     n.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('reset-button')?.click(); })()`);
   await stack.userInput('teach=1', [{ click: '#submit-registration' }]);
   await until(() => page('submit-result.html', `document.readyState === 'complete'`), { what: 'submit navigation' });
-  await sleep(500);
+  // The navigation is recorded only once the tab reports it finished loading.
+  await until(async () => ((await state()).recording?.steps?.length ?? 0) >= 5, { what: 'the recorded steps' });
   await bg('record_stop');
 
   const rec = (await state()).recording;
@@ -228,7 +229,7 @@ e2e('teach by demonstration: Enter in a field records the value first, then the 
   await until(() => page('enter=1', `!!document.getElementById('nickname') && document.readyState === 'complete'`), { what: 'tab' });
   await bg('record_start', { tabId });
   await stack.userInput('enter=1', [{ click: '#nickname' }, { type: 'nick' }, { key: 'Enter' }]);
-  await sleep(600);
+  await until(async () => ((await state()).recording?.steps?.length ?? 0) >= 3, { what: 'the recorded steps' });
   await bg('record_stop');
   const steps = (await state()).recording.steps;
   assert.deepEqual(steps.slice(1, 3).map((s) => s.tool), ['field_fill', 'browser_press_key']);
