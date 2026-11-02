@@ -387,6 +387,25 @@ Found in the owner's real Chrome; parked by the owner to keep moving. Everything
 | F13 | The roadmap's version labels no longer matched what shipped | ROADMAP_1.0.md: the old headings are marked "after launch" |
 | F14 | `release.yml` published npm before the store zip existed and checked no package boundary | `store-package.yml`, the boundary check and the `npm-release` environment (WP10) |
 
+## 2d. 0.8.0 (internal) — bugs fixed (2026-11-02)
+
+**Internal only:** built and installed from the checkout; never published to npm, the Chrome Web Store or the
+website. Branch `fix/0.8-bugs` off `release/0.8`; one commit per bug, no tag. The scope log is
+[releases/0.8-internal-scope.md](releases/0.8-internal-scope.md) §3 (owner log, not committed).
+
+| # | Fix | Test | Result |
+|---|---|---|---|
+| B-01 | The on-page Approve/Deny card picks the first spot beside or below the marked element that covers no other input or control; a very tight page gets the least-covered spot. Trusted clicks, `tabIndex -1`, agent step-aside unchanged. | `scenarios.e2e.mjs` — "the approval card never covers nearby form fields"; fixture `approval-space.html` | E2E pending a free-memory run (see below) |
+| B-02 | After a click that started a request, a bounded poll (`NAVIGATION_FOLLOW_MS`, 1.2 s, in `limits.ts` + `limits.js`) keeps watching for a late navigation; `navigated` is reported truthfully. | `scenarios.e2e.mjs` — "a background form submit that navigates late is reported as navigated"; fixture `late-submit.html` | E2E pending a free-memory run |
+| B-03 | Every tab whose side panel page is open is badged **ON** in the toolbar before an agent connects. Chosen over a tab group: no tab moves, and the group stays the session's own. | `panel.e2e.mjs` — "every tab whose side panel is open is marked with ON" | E2E pending a free-memory run |
+| B-04 | Two real MCP clients drive two tabs concurrently: navigate, fill, `chat_reply`, approval and click stay in their own session/tab; each tab's panel shows only its own agent. | `concurrent-agents.e2e.mjs` (new) | E2E pending a free-memory run |
+| B-05 | Two different extension ids connected at once make the panel warn and say to turn one off in `chrome://extensions`. Unnamed profiles get a never-reused number (`Profile 1`, `Profile 2`, …). | `bridge.test.mjs` (default names, build announcement) and `panel.e2e.mjs` (the panel warning) | Unit tests pass; E2E pending |
+| B-08 | The first-visit guide explains Chrome's "BrowserZap started debugging this browser" bar and that **Cancel** stops the agent. | `panel.e2e.mjs` — first workspace test reads `#activity-empty` | E2E pending a free-memory run |
+
+`npm run verify` (lint, typecheck, 322 unit/integration tests) is green on the branch. The E2E files above were written
+but not run: the machine had ~1.3 GB free, below the 3 GB rule; they must be run one file at a time before the branch
+is considered done (memory rule in the task; shared lock `D:\projects\bz-wt\.e2e-lock`).
+
 ## 3. Pending work, in priority order
 
 **The locked plan to 1.0.0 is [ROADMAP_1.0.md](ROADMAP_1.0.md)** (2026-10-29), with 0.7.0 replaced by the public launch
