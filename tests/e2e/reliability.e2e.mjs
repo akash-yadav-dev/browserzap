@@ -17,6 +17,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { startStack, startMcp, until, sleep, ROOT } from './harness.mjs';
+import { attachFailureBundle } from './bundle.mjs';
 
 let stack;
 let mcp;
@@ -51,6 +52,7 @@ function e2e(name, fn) {
       t.skip(skipReason);
       return;
     }
+    attachFailureBundle(t, () => stack, { mcp: () => mcp });
     await fn(t);
   });
 }

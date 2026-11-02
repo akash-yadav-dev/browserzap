@@ -8,10 +8,12 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { startStack, sleep, ROOT } from './harness.mjs';
+import { attachFailureBundle } from './bundle.mjs';
 
 test('npm run check:chrome passes every check against a paired browser', async (t) => {
   const stack = await startStack();
   if (stack.skip) return t.skip(stack.skip);
+  attachFailureBundle(t, () => stack);
   let acting = true;
   try {
     const child = spawn(process.execPath, [path.join(ROOT, 'scripts', 'real-chrome-check.mjs')], {

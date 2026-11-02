@@ -10,6 +10,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { startStack, startMcp, until } from './harness.mjs';
+import { attachFailureBundle } from './bundle.mjs';
 
 const OTHER_TABS = 50;
 
@@ -45,6 +46,7 @@ test(`${OTHER_TABS} open tabs the agent never touches do not slow it down, and s
     t.skip(skipReason);
     return;
   }
+  attachFailureBundle(t, () => stack);
   // The person's own tabs, opened before the agent starts.
   await stack.panelEval(`Promise.all(Array.from({ length: ${OTHER_TABS} }, (_, i) =>
     chrome.tabs.create({ url: ${JSON.stringify(`${base}/about.html`)} + '?mine=' + i, active: false })))`);

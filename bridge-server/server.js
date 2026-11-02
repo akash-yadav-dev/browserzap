@@ -137,10 +137,13 @@ function isLoopbackAddress(address) {
  *                                  decision, not a convenience.
  * @param {string} [options.secret] Expected pairing secret. Defaults to the on-disk secret.
  * @param {(msg: string) => void} [options.log]
+ * @param {object} [options.limits] Test seam only: timer values to use instead of `limits.js`. The E2E
+ *                                  harness shortens the session grace period; no shipped build passes this.
  */
 function createBridgeServer(options = {}) {
   const port = options.port ?? DEFAULT_PORT;
   const host = options.host ?? BIND_HOST;
+  const limits = options.limits ?? LIMITS;
   const expectedSecret = options.secret ?? getOrCreateSecret();
   const log = options.log ?? ((msg) => process.stderr.write(`[browserzap-bridge] ${msg}\n`));
 
@@ -538,11 +541,11 @@ function createBridgeServer(options = {}) {
         // The connection dropped without a goodbye: the agent may come back with
         // the same session id (a restart, a blip), so its tabs wait
         // SESSION_GRACE_MS before the session ends (D-38).
-        log(`Agent "${session.name}" disconnected (session: ${sessionId}); ending it in ${LIMITS.SESSION_GRACE_MS / 1000} s unless it reconnects`);
+        log(`Agent "${session.name}" disconnected (session: ${sessionId}); ending it in ${limits.SESSION_GRACE_MS / 1000} s unless it reconnects`);
         session.ws = null;
         session.graceTimer = setTimeout(() => {
           if (agentSessions.get(sessionId) === session && !session.ws) endAgentSession(sessionId);
-        }, LIMITS.SESSION_GRACE_MS);
+        }, limits.SESSION_GRACE_MS);
       }
     });
 

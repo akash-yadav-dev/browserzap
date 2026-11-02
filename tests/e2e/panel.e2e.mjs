@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { startStack, until, sleep, ROOT } from './harness.mjs';
+import { attachFailureBundle } from './bundle.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -36,6 +37,7 @@ function e2e(name, fn) {
       t.skip(skipReason);
       return;
     }
+    attachFailureBundle(t, () => stack, { });
     await fn(t);
   });
 }

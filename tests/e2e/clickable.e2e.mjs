@@ -13,6 +13,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { startStack, startMcp, until } from './harness.mjs';
+import { attachFailureBundle } from './bundle.mjs';
 
 let stack;
 let mcp;
@@ -41,6 +42,7 @@ function e2e(name, fn) {
       t.skip(skipReason);
       return;
     }
+    attachFailureBundle(t, () => stack, { mcp: () => mcp });
     await fn(t);
   });
 }

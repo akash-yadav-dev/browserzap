@@ -27,7 +27,27 @@ const require = createRequire(import.meta.url);
 const { WebSocket } = require('ws');
 
 export const ROOT = path.resolve(import.meta.dirname, '..', '..');
-const EXTENSION_DIR = path.join(ROOT, 'extension');
+
+/**
+ * Which build the lanes run (T2): the normal build keeps production timers;
+ * `extension-e2e/` is the same code compiled with the three long timers at
+ * 2–3 s (`npm run build:e2e`). The runner sets this from `--e2e-limits` /
+ * `--real-timers`; nothing in a shipped build can switch it at runtime.
+ */
+export const E2E_LIMITS = process.env.BROWSERZAP_E2E_LIMITS === '1';
+const EXTENSION_DIR = E2E_LIMITS ? path.join(ROOT, 'extension-e2e') : path.join(ROOT, 'extension');
+
+/** The timer values this lane actually runs with (the E2E build's overrides, else production). */
+export const E2E_LIMIT_OVERRIDES = Object.freeze({
+  DEBUGGER_IDLE_MS: 2_500,
+  TAB_TRIM_IDLE_MS: 3_000,
+  SESSION_GRACE_MS: 2_000,
+});
+
+const { LIMITS: PRODUCTION_LIMITS } = require('../../bridge-server/limits.js');
+export const EFFECTIVE_LIMITS = E2E_LIMITS ? { ...PRODUCTION_LIMITS, ...E2E_LIMIT_OVERRIDES } : PRODUCTION_LIMITS;
+/** What to hand `createBridgeServer` in this lane: production values, or only the grace period shortened. */
+const bridgeLimits = () => (E2E_LIMITS ? { ...PRODUCTION_LIMITS, SESSION_GRACE_MS: E2E_LIMIT_OVERRIDES.SESSION_GRACE_MS } : undefined);
 
 // ─── Chromium discovery ──────────────────────────────────────────────────────
 
@@ -96,6 +116,7 @@ class Cdp {
     this.ws = ws;
     this.nextId = 1;
     this.pending = new Map();
+    this.eventHandlers = new Set();
     ws.on('message', (data) => {
       const msg = JSON.parse(data.toString());
       if (msg.id && this.pending.has(msg.id)) {
@@ -103,8 +124,16 @@ class Cdp {
         this.pending.delete(msg.id);
         if (msg.error) reject(new Error(`${msg.error.message} (${msg.error.code})`));
         else resolve(msg.result);
+        return;
       }
+      if (msg.method) for (const handler of this.eventHandlers) handler(msg);
     });
+  }
+
+  /** Listen to protocol events (console, exceptions, target attach/detach). */
+  onEvent(handler) {
+    this.eventHandlers.add(handler);
+    return () => this.eventHandlers.delete(handler);
   }
 
   static async connect(url) {
@@ -171,6 +200,14 @@ export function startMcp({ home, port, env = {}, nodeArgs = [] }) {
   });
 
   const timings = [];
+  /** The last 25 result envelopes, for a failure bundle. */
+  const history = [];
+  /** Values that must never appear in this client's stderr (T7 redaction scan). */
+  const redactions = new Set();
+  try {
+    const secret = fs.readFileSync(path.join(home, 'bridge-secret'), 'utf8').trim();
+    if (secret) redactions.add(secret);
+  } catch { /* the secret is written before this client starts; absent only in unit tests */ }
 
   function request(method, params, timeout = 60000) {
     const id = nextId++;
@@ -187,8 +224,20 @@ export function startMcp({ home, port, env = {}, nodeArgs = [] }) {
     if (response.error) throw new Error(`${name}: ${response.error.message}`);
     const content = response.result.content;
     const envelope = JSON.parse(content.at(-1).text);
-    timings.push({ tool: name, ms: Date.now() - started, ok: envelope.ok, code: envelope.error?.code });
+    const timing = { tool: name, ms: Date.now() - started, ok: envelope.ok, code: envelope.error?.code };
+    timings.push(timing);
+    history.push({ tool: name, at: new Date().toISOString(), ...timing, envelope });
+    if (history.length > 25) history.shift();
     return Object.assign(envelope, { _content: content });
+  }
+
+  /** Register a value a test typed or paired with, so the log scan can prove it never leaked. */
+  function noLeak(value) {
+    if (typeof value === 'string' && value) redactions.add(value);
+  }
+
+  function redactionFailures() {
+    return [...redactions].filter((value) => stderr.includes(value));
   }
 
   async function stop() {
@@ -197,9 +246,18 @@ export function startMcp({ home, port, env = {}, nodeArgs = [] }) {
       child.once('exit', resolve);
       setTimeout(() => { try { child.kill(); } catch { /* gone */ } resolve(); }, 3000);
     });
+    const leaks = redactionFailures();
+    if (leaks.length) {
+      try {
+        fs.mkdirSync(path.join(ROOT, 'artifacts'), { recursive: true });
+        fs.appendFileSync(path.join(ROOT, 'artifacts', 'e2e-redactions.json'),
+          `${JSON.stringify({ at: new Date().toISOString(), leaks: leaks.map((v) => `<${v.length} chars>`) })}\n`);
+      } catch { /* report is best effort */ }
+      process.stderr.write(`[e2e] MCP stderr contained ${leaks.length} value(s) that must never be logged\n`);
+    }
   }
 
-  return { child, request, call, stop, timings, stderr: () => stderr };
+  return { child, request, call, stop, timings, history, noLeak, redactionFailures, stderr: () => stderr };
 }
 
 // ─── The whole stack ─────────────────────────────────────────────────────────
@@ -219,7 +277,11 @@ async function launch(cleanup) {
   const chromium = findChromium();
   if (!chromium) return { skip: 'No Chromium with --load-extension support found (set BROWSERZAP_E2E_CHROME).' };
   if (!fs.existsSync(path.join(EXTENSION_DIR, 'manifest.json'))) {
-    return { skip: 'extension/ is not built. Run "npm run build" first.' };
+    return {
+      skip: E2E_LIMITS
+        ? 'extension-e2e/ is not built. Run "npm run build:e2e" first (or use npm run test:e2e:real-timers).'
+        : 'extension/ is not built. Run "npm run build" first.',
+    };
   }
 
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-e2e-'));
@@ -244,8 +306,14 @@ async function launch(cleanup) {
 
   process.env.BROWSERZAP_HOME = home;
   const { createBridgeServer } = require(path.join(ROOT, 'bridge-server', 'server.js'));
-  let bridge = createBridgeServer({ port: bridgePort, secret, log: process.env.BROWSERZAP_E2E_DEBUG ? (m) => process.stderr.write(`[bridge] ${m}
-`) : () => {} });
+  // Value-free ring buffer: a failure bundle carries the last 500 bridge lines.
+  const bridgeLog = [];
+  const bridgeLogger = (message) => {
+    bridgeLog.push(message);
+    if (bridgeLog.length > 500) bridgeLog.shift();
+    if (process.env.BROWSERZAP_E2E_DEBUG) process.stderr.write(`[bridge] ${message}\n`);
+  };
+  let bridge = createBridgeServer({ port: bridgePort, secret, log: bridgeLogger, limits: bridgeLimits() });
   await bridge.ready;
   cleanup.push(() => bridge.close());
 
@@ -286,6 +354,60 @@ async function launch(cleanup) {
 
   cleanup.push(() => cdp.close());
 
+  // ─── Console / exception guard (T7) ───────────────────────────────────────
+  // Every target the stack owns is watched. An error from an extension target
+  // (service worker or side panel) is a defect; errors inside fixture pages are
+  // opt-in, because some fixtures log them on purpose.
+  const consoleEntries = [];
+  /** @type {Map<string, string>} CDP session id → target URL. */
+  const watched = new Map();
+  const describeTarget = (sessionId) => watched.get(sessionId) ?? '';
+  async function watchSession(sessionId, url) {
+    watched.set(sessionId, url);
+    await cdp.send('Runtime.enable', {}, sessionId).catch(() => {});
+    await cdp.send('Log.enable', {}, sessionId).catch(() => {});
+  }
+  async function watchTarget(targetId, url) {
+    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+    await watchSession(sessionId, url);
+    return sessionId;
+  }
+  cdp.onEvent((msg) => {
+    if (msg.method === 'Target.attachedToTarget') {
+      const { sessionId, targetInfo } = msg.params;
+      if (watched.has(sessionId)) return;
+      watchSession(sessionId, targetInfo?.url ?? '').catch(() => {});
+    } else if (msg.method === 'Target.detachedFromTarget') {
+      watched.delete(msg.params.sessionId);
+    } else if (msg.method === 'Runtime.exceptionThrown') {
+      const details = msg.params.exceptionDetails ?? {};
+      consoleEntries.push({
+        kind: 'exception',
+        level: 'error',
+        target: describeTarget(msg.sessionId),
+        text: details.exception?.description ?? details.text ?? 'uncaught exception',
+      });
+    } else if (msg.method === 'Runtime.consoleAPICalled' && (msg.params.type === 'error' || msg.params.type === 'assert')) {
+      consoleEntries.push({
+        kind: 'console',
+        level: msg.params.type,
+        target: describeTarget(msg.sessionId),
+        text: (msg.params.args ?? []).map((arg) => arg.value ?? arg.description ?? '').join(' '),
+      });
+    } else if (msg.method === 'Log.entryAdded' && msg.params.entry?.level === 'error') {
+      consoleEntries.push({
+        kind: 'log',
+        level: 'error',
+        target: msg.params.entry.url ?? describeTarget(msg.sessionId),
+        text: msg.params.entry.text ?? '',
+      });
+    }
+  });
+  await cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }).catch(() => {});
+  for (const target of (await cdp.send('Target.getTargets')).targetInfos) {
+    if (target.type === 'page' || target.type === 'service_worker') watchTarget(target.targetId, target.url).catch(() => {});
+  }
+
   // Identify BrowserZap by asking each extension service worker for its manifest
   // name. Chromium ships component extensions with service workers of its own,
   // so "the first service worker" is not necessarily ours.
@@ -305,6 +427,13 @@ async function launch(cleanup) {
     }
     return null;
   }, { timeout: 15000, what: `the ${manifest.name} extension to load (is extension/manifest.json valid?)` });
+
+  // Watch the extension's service worker from here on: its errors are defects.
+  for (const target of (await cdp.send('Target.getTargets')).targetInfos) {
+    if (target.type === 'service_worker' && target.url.startsWith(`chrome-extension://${extensionId}`)) {
+      await watchTarget(target.targetId, target.url).catch(() => {});
+    }
+  }
 
   // Open the side panel page as a tab and pair through its UI.
   const panelUrl = `chrome-extension://${extensionId}/sidepanel.html`;
@@ -331,6 +460,7 @@ async function launch(cleanup) {
     if (attempt === 5) throw new Error('The BrowserZap side panel page never loaded.');
     await sleep(1000);
   }
+  await watchSession(panelSession, panelUrl);
 
   // The page's script attaches the button handlers and then renders state; the
   // static HTML says "offline" until it has run. Clicking earlier does nothing.
@@ -532,13 +662,92 @@ async function launch(cleanup) {
   async function restartBridge() {
     await bridge.close();
     await sleep(300);
-    bridge = createBridgeServer({ port: bridgePort, secret, log: process.env.BROWSERZAP_E2E_DEBUG ? (m) => process.stderr.write(`[bridge] ${m}
-`) : () => {} });
+    bridge = createBridgeServer({ port: bridgePort, secret, log: bridgeLogger, limits: bridgeLimits() });
     await bridge.ready;
   }
 
   async function stopBridge() {
     await bridge.close();
+  }
+
+  /** Errors logged by extension targets (opt-in for fixture pages, which log on purpose). */
+  function consoleErrors({ includePages = false } = {}) {
+    if (includePages) return [...consoleEntries];
+    return consoleEntries.filter((entry) => String(entry.target).startsWith('chrome-extension://'));
+  }
+  const clearConsoleErrors = () => { consoleEntries.length = 0; };
+
+  /** Suspend the MV3 service worker the way Chrome does after 30 s idle (T7). */
+  async function suspendServiceWorker() {
+    await cdp.send('ServiceWorker.enable').catch(() => {});
+    await cdp.send('ServiceWorker.stopAllWorkers');
+  }
+
+  /** Run a page or panel read at one viewport width, restoring the default afterwards. */
+  async function withViewport(fragment, width, height, run) {
+    const { targetInfos } = await cdp.send('Target.getTargets');
+    const target = fragment === 'sidepanel'
+      ? targetInfos.find((t) => t.url.startsWith(panelUrl))
+      : targetInfos.find((t) => t.type === 'page' && t.url.includes(fragment));
+    if (!target) throw new Error(`no page matching ${fragment}`);
+    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
+    try {
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
+      await sleep(200);
+      return await run(sessionId);
+    } finally {
+      await cdp.send('Emulation.clearDeviceMetricsOverride', {}, sessionId).catch(() => {});
+      await cdp.send('Target.detachFromTarget', { sessionId }).catch(() => {});
+    }
+  }
+
+  /** Evaluate an expression in a page/panel at one viewport width. */
+  async function layout(fragment, width, expression, height = 900) {
+    return withViewport(fragment, width, height, async (sessionId) => {
+      const { result, exceptionDetails } = await cdp.send('Runtime.evaluate', {
+        expression, awaitPromise: true, returnByValue: true,
+      }, sessionId);
+      if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+      return result.value;
+    });
+  }
+
+  /**
+   * Everything a failed test needs to be understood without a re-run, in one
+   * folder (T1): MCP stderr, the bridge ring buffer, both screenshots, the
+   * overlay tree, the result envelopes and the timings.
+   */
+  async function dumpFailure({ mcp, fragment = '', name = 'failure' } = {}) {
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const slug = String(name).replace(/[^a-z0-9._-]+/gi, '-').slice(0, 60) || 'failure';
+    const dir = path.join(ROOT, 'artifacts', 'e2e-failures', `${stamp}-${slug}`);
+    fs.mkdirSync(dir, { recursive: true });
+    const write = (file, body) => {
+      try {
+        if (Buffer.isBuffer(body)) fs.writeFileSync(path.join(dir, file), body);
+        else fs.writeFileSync(path.join(dir, file), typeof body === 'string' ? body : `${JSON.stringify(body, null, 2)}\n`);
+      } catch { /* a bundle must never hide the failure */ }
+    };
+    write('test.json', {
+      name, fragment, when: new Date().toISOString(),
+      build: E2E_LIMITS ? 'extension-e2e' : 'extension',
+      limits: E2E_LIMITS ? E2E_LIMIT_OVERRIDES : 'production',
+      chromium, extensionId, bridgePort,
+    });
+    write('mcp-stderr.log', mcp?.stderr?.() ?? '');
+    write('bridge.log', `${bridgeLog.join('\n')}\n`);
+    write('envelopes.json', mcp?.history ?? []);
+    write('timings.json', mcp?.timings ?? []);
+    write('console.json', consoleEntries);
+    if (fragment) {
+      try { write('page.png', await screenshot(fragment, { width: 1280, height: 900 })); } catch { /* page gone */ }
+      try { write('overlays.json', await overlays(fragment, ({ tree }) => tree)); } catch { /* no overlays */ }
+    }
+    try { write('panel.png', await screenshot('sidepanel', { width: 420, height: 900 })); } catch { /* panel gone */ }
+    const panelText = await panelEval('document.body.innerText').catch(() => null);
+    const pageUrl = fragment ? await pageEval(fragment, 'location.href').catch(() => null) : null;
+    write('state.json', { pageUrl, panelText });
+    return dir;
   }
 
   async function stop() {
@@ -547,8 +756,30 @@ async function launch(cleanup) {
     try { fixtures.child.kill(); } catch { /* gone */ }
     await bridge.close().catch(() => {});
     await sleep(500);
-    try { fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* Windows file locks */ }
+
+    // Orphan scan (T7): a process this stack started must be gone; a temp folder
+    // Windows still holds open is reported but cannot fail an otherwise good run.
+    const alive = (pid) => {
+      if (!pid) return false;
+      try { process.kill(pid, 0); return true; } catch { return false; }
+    };
+    const leftovers = [];
+    for (const [label, pid] of [['chromium', browser.pid], ['fixtures', fixtures.child.pid]]) {
+      if (alive(pid)) {
+        await until(() => !alive(pid), { timeout: 2000, interval: 100, what: `${label} to exit` }).catch(() => leftovers.push(label));
+      }
+    }
+    try { fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { leftovers.push('temp-dir'); }
+    if (leftovers.length) {
+      try {
+        fs.mkdirSync(path.join(ROOT, 'artifacts'), { recursive: true });
+        fs.appendFileSync(path.join(ROOT, 'artifacts', 'e2e-cleanup.json'), `${JSON.stringify({ at: new Date().toISOString(), leftovers })}\n`);
+      } catch { /* report is best effort */ }
+      if (leftovers.some((item) => item !== 'temp-dir')) process.stderr.write(`[e2e] leftovers after stop: ${leftovers.join(', ')}\n`);
+    }
+    stackLeftovers = leftovers;
   }
+  let stackLeftovers = [];
 
   return {
     chromium,
@@ -568,5 +799,12 @@ async function launch(cleanup) {
     restartBridge,
     stopBridge,
     stop,
+    consoleErrors,
+    clearConsoleErrors,
+    suspendServiceWorker,
+    withViewport,
+    layout,
+    dumpFailure,
+    leftovers: () => stackLeftovers,
   };
 }

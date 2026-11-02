@@ -12,6 +12,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { startStack, startMcp, until } from './harness.mjs';
+import { attachFailureBundle } from './bundle.mjs';
 
 const require = (await import('node:module')).createRequire(import.meta.url);
 const { LIMITS } = require('../../bridge-server/limits.js');
@@ -39,6 +40,7 @@ function e2e(name, fn) {
       t.skip(skipReason);
       return;
     }
+    attachFailureBundle(t, () => stack, { });
     await fn(t);
   });
 }

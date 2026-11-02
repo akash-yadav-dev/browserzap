@@ -11,6 +11,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { startStack, startMcp, until } from './harness.mjs';
+import { attachFailureBundle } from './bundle.mjs';
 
 let stack;
 let base;
@@ -44,6 +45,7 @@ test('a click on a "Choose file" control opens no file dialog and points to file
     t.skip(skipReason);
     return;
   }
+  attachFailureBundle(t, () => stack);
   assert.equal((await call('browser_navigate', { url: `${base}/upload.html` })).ok, true);
   // In front, as in real use: a trusted click is what makes Chrome ask for a file.
   assert.equal((await call('screenshot_capture', {})).ok, true);
