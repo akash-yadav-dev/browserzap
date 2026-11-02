@@ -91,8 +91,8 @@ e2e('workspace tabs keep the panel focused and remain keyboard accessible', asyn
 
   // Point at page replaces the old Comment tab: two workspaces only.
   assert.equal(await panel(`document.querySelectorAll('[data-workspace-tab]').length`), 2);
-  // The message box is held back for 0.8 (src/sidepanel/features.ts): Point at page is the way to leave notes.
-  assert.equal(await panel(`!!document.getElementById('message-input')`), false);
+  // The message box is on in the internal 0.8 builds (src/sidepanel/features.ts), next to Point at page.
+  assert.equal(await panel(`!!document.getElementById('message-input')`), true);
   assert.equal(await panel(`!!document.getElementById('composer-comment-btn')`), true);
 
   await panel(`document.getElementById('workspace-tab-workflows').click()`);

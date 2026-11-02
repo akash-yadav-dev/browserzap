@@ -455,6 +455,11 @@ async function createSession(sessionId: string, name: string): Promise<void> {
   sessions.set(sessionId, session);
   persistSessions();
   addLog({ source: 'system', session: sessionId, action: `Agent "${name}" connected`, status: 'success' });
+  // Panels the person already has open belong to the agent that arrives, when it is the only one.
+  if (sessionId !== 'panel' && [...sessions.values()].filter((s) => s.id !== 'panel').length === 1) {
+    // One after the other, so the workspace limit is checked against each join.
+    void (async () => { for (const tabId of [...panelTabs]) await autoJoinOnPanelOpen(tabId); })();
+  }
 }
 
 /** Storage key of the session→tab-group map; the "obc_" name came from the original project (audit AU-29). */
@@ -463,15 +468,45 @@ const LEGACY_SESSIONS_KEY = 'obc_sessions';
 
 interface StoredSession { tabGroupId: number | null; mainTabId?: number | null; workspaceGroups?: number[] }
 
-/** Persist session→tabGroup mapping so we can reclaim groups after service worker restart */
+/** Most saved session entries kept (oldest dropped first); a session that ended is removed at once. */
+const MAX_SAVED_SESSIONS = 20;
+/** One write at a time, so two saves never race and drop each other's entries. */
+let persisting: Promise<void> = Promise.resolve();
+
+/**
+ * Persist session→tabGroup mapping so the same session takes its group and tab
+ * back after a service-worker restart or an extension reload. Entries of
+ * sessions that have not come back yet are kept: before, the first session to
+ * register after a restart (often the built-in workflow runner) rewrote the map
+ * with only itself, and an agent that came back a moment later lost its group
+ * and opened a duplicate tab. An entry goes only when its session ends.
+ */
 function persistSessions(): void {
-  const data: Record<string, StoredSession> = {};
-  for (const [id, session] of sessions) {
-    data[id] = { tabGroupId: session.tabGroupId, mainTabId: session.mainTabId, workspaceGroups: session.workspaceGroups ?? [] };
-  }
-  chrome.storage.local.set({ [SESSIONS_KEY]: data })
-    .then(() => chrome.storage.local.remove(LEGACY_SESSIONS_KEY))
-    .catch(() => {});
+  persisting = persisting.then(async () => {
+    const stored = await chrome.storage.local.get([SESSIONS_KEY, LEGACY_SESSIONS_KEY]).catch(() => ({} as Record<string, unknown>));
+    const data: Record<string, StoredSession> = {
+      ...((stored[LEGACY_SESSIONS_KEY] ?? {}) as Record<string, StoredSession>),
+      ...((stored[SESSIONS_KEY] ?? {}) as Record<string, StoredSession>),
+    };
+    for (const [id, session] of sessions) {
+      delete data[id]; // re-added last: the most recent entries survive the cap
+      data[id] = { tabGroupId: session.tabGroupId, mainTabId: session.mainTabId, workspaceGroups: session.workspaceGroups ?? [] };
+    }
+    const ids = Object.keys(data);
+    for (const id of ids.slice(0, Math.max(0, ids.length - MAX_SAVED_SESSIONS))) delete data[id];
+    await chrome.storage.local.set({ [SESSIONS_KEY]: data });
+    await chrome.storage.local.remove(LEGACY_SESSIONS_KEY);
+  }).catch(() => {});
+}
+
+/** The session ended for good: its saved group must not be reclaimed by anyone later. */
+function forgetSavedSession(sessionId: string): void {
+  persisting = persisting.then(async () => {
+    const stored = await chrome.storage.local.get(SESSIONS_KEY);
+    const data = { ...((stored[SESSIONS_KEY] ?? {}) as Record<string, StoredSession>) };
+    delete data[sessionId];
+    await chrome.storage.local.set({ [SESSIONS_KEY]: data });
+  }).catch(() => {});
 }
 
 /**
@@ -485,6 +520,7 @@ function persistSessions(): void {
  * is ungrouped, kept, and told so with the "the agent finished" note (K-10).
  */
 async function cleanupSession(sessionId: string, session: AgentSession): Promise<void> {
+  forgetSavedSession(sessionId);
   // Decide the hand-off tab before anything is taken down: the engine reports a
   // boolean ("did the person type on this page"), never a value.
   const handoffOpen = Boolean(session.pause && !session.pause.done);
@@ -1148,6 +1184,13 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
 
   if (message.action === 'list_tabs') {
     const tabs = await sessionTabs(session);
+    // Labels are kept in memory; after a service-worker restart, read them back from Chrome.
+    for (const groupId of session.workspaceGroups ?? []) {
+      if (!workspaceTitles.has(groupId)) {
+        const group = await chrome.tabGroups.get(groupId).catch(() => null);
+        if (group?.title) workspaceTitles.set(groupId, group.title);
+      }
+    }
     const offered = (await Promise.all([...sharedTabs].filter((id) => !ownedBySession(id)).map((id) => chrome.tabs.get(id).catch(() => null))))
       .filter((t): t is chrome.tabs.Tab => t !== null && t.id !== undefined);
     const extra = offered.length ? ` The person shared ${offered.length} more tab(s) with you: browser_switch_tab to use one.` : '';

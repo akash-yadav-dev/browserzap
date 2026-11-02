@@ -325,6 +325,34 @@ e2e('sharing a tab with the one agent at work moves it there: told once, its own
   await stack.closePage('st=share2');
 });
 
+e2e("after BrowserZap's service worker restarts, the same agent takes back its own tab and group: no duplicate tab", async () => {
+  const mcp = await connect();
+  try {
+    assert.equal((await mcp.call('browser_navigate', { url: `${base}/index.html?st=reclaim` })).ok, true);
+    const before = (await mcp.call('browser_list_tabs', {})).tabs;
+    assert.equal(before.length, 1);
+    const groupBefore = await stack.panelEval(`chrome.tabs.get(${before[0].id}).then((t) => t.groupId)`);
+
+    // What an extension reload or Chrome's idle shutdown does to the background worker.
+    await stack.suspendServiceWorker();
+    await until(() => stack.panelEval(`chrome.runtime.sendMessage({ source: 'sidepanel', type: 'get_state' }).then((s) => !!s && s.sessions.some((x) => x.name !== 'BrowserZap workflows'))`), {
+      timeout: 20000, what: 'the agent session to come back',
+    });
+
+    const after = await until(async () => {
+      const r = await mcp.call('browser_list_tabs', {});
+      return r.ok && r.tabs.length === 1 ? r.tabs : null;
+    }, { timeout: 15000, what: 'the agent to see its tab again' });
+    assert.equal(after[0].id, before[0].id, 'the same tab, not a new one');
+    assert.equal(await stack.panelEval(`chrome.tabs.get(${after[0].id}).then((t) => t.groupId)`), groupBefore, 'the same group');
+    const nav = await mcp.call('browser_navigate', { url: `${base}/about.html?st=reclaim2` });
+    assert.equal(nav.ok, true, JSON.stringify(nav.error ?? nav.summary));
+    assert.equal(await tabsWith('st=reclaim'), 1, 'navigating reused the tab instead of opening a duplicate');
+  } finally {
+    await mcp.stop();
+  }
+});
+
 e2e('K-7: a hand-off the person was typing in is kept, not closed', async () => {
   const mcp = await connect();
   assert.equal((await mcp.call('browser_navigate', { url: `${base}/form.html?st=typed` })).ok, true);

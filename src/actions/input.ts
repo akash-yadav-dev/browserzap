@@ -17,6 +17,22 @@ const attachedTabs = new Set<number>();
 /** Tabs where the user pressed "Cancel" on Chrome's debugging bar. Never re-attach silently. */
 const userDetachedTabs = new Set<number>();
 
+/**
+ * The debugger already on this tab may be BrowserZap's own, left over from a
+ * service worker Chrome stopped. Chrome does not say who attached, but only the
+ * extension that attached may detach: if detaching works it was ours, and we
+ * attach again cleanly. Anyone else's attachment (DevTools, another extension)
+ * makes detach fail, and the caller refuses as before.
+ */
+function reclaimOwnAttachment(tabId: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    chrome.debugger.detach({ tabId }, () => {
+      if (chrome.runtime.lastError) { resolve(false); return; }
+      chrome.debugger.attach({ tabId }, '1.3', () => resolve(!chrome.runtime.lastError));
+    });
+  });
+}
+
 export async function ensureDebuggerAttached(tabId: number): Promise<void> {
   if (attachedTabs.has(tabId)) return;
   if (userDetachedTabs.has(tabId)) {
@@ -29,7 +45,18 @@ export async function ensureDebuggerAttached(tabId: number): Promise<void> {
     chrome.debugger.attach({ tabId }, '1.3', () => {
       const err = chrome.runtime.lastError;
       if (err && !err.message?.includes('Already attached')) {
-        reject(new ActionFailure('PERMISSION_REQUIRED', `Could not attach to the tab: ${err.message}`));
+        // Chrome stops the service worker when idle (and on an extension reload) but keeps
+        // its debugger attachment: the new worker does not know it and is refused with
+        // "Another debugger is already attached". When that debugger is BrowserZap's
+        // own, take it back; anyone else's (DevTools, another extension) is still refused.
+        void reclaimOwnAttachment(tabId).then((ours) => {
+          if (!ours) {
+            reject(new ActionFailure('PERMISSION_REQUIRED', `Could not attach to the tab: ${err.message}`));
+            return;
+          }
+          attachedTabs.add(tabId);
+          resolve();
+        });
         return;
       }
       attachedTabs.add(tabId);

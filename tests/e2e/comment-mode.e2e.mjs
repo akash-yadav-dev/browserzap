@@ -186,3 +186,23 @@ e2e('closing the side panel ends Comment mode on its tab, and a reload does not 
   assert.doesNotMatch(await overlayText(), /Comment mode/, 'not armed again after a reload');
   assert.equal((await comments()).activeTabId, null);
 });
+
+e2e('a message typed in the side panel reaches the agent through feedback_get (internal 0.8 chat)', async () => {
+  // The panel page the harness drives is the side panel; type the way a person does, then Send.
+  await stack.panelEval(`(() => {
+    const box = document.getElementById('message-input');
+    box.value = 'Please check the pricing page next';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await until(() => stack.panelEval(`!document.getElementById('message-send-btn').disabled`), { what: 'Send enabled' });
+  await stack.panelEval(`document.getElementById('message-send-btn').click()`);
+  await until(() => stack.panelEval(`document.getElementById('message-input').value === ''`), { what: 'the message to be sent' });
+  // Shown on the person's side of the conversation.
+  await until(() => stack.panelEval(`document.getElementById('action-log').innerText.includes('Please check the pricing page next')`), { what: 'the message in the chat' });
+
+  const got = await call('feedback_get');
+  assert.equal(got.envelope.ok, true);
+  const entry = got.envelope.batch.comments.at(-1);
+  assert.equal(entry.kind, 'message');
+  assert.equal(entry.text, 'Please check the pricing page next');
+});
