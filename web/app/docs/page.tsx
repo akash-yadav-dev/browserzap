@@ -5,7 +5,7 @@ import { SITE } from '@/lib/site';
 export const metadata: Metadata = {
   title: { absolute: 'Getting started: connect your AI agent to Chrome — BrowserZap' },
   description:
-    'Install BrowserZap from the Chrome Web Store, add the companion program from npm and give Claude Code, Codex or Cursor your own Chrome. About five minutes on Windows.',
+    'Install BrowserZap from the Chrome Web Store, add the companion from npm, and give Claude Code, Codex or Cursor your own Chrome. Five minutes on Windows.',
   alternates: { canonical: 'https://browserzap.com/docs' },
 };
 

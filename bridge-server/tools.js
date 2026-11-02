@@ -829,4 +829,16 @@ function validateArguments(tool, args) {
   return check(tool.inputSchema, args ?? {}, 'arguments');
 }
 
-module.exports = { MCP_TOOLS, TOOL_TO_ACTION, INTERNAL_ACTIONS, PAGE_TOOLS, LOCAL_TOOLS, validateArguments, check };
+/**
+ * Tools held back for internal testing (0.8). They are offered only when
+ * BROWSERZAP_EXPERIMENTAL lists their feature, e.g. BROWSERZAP_EXPERIMENTAL=chat.
+ * A hidden tool is also refused if called (mcp-server.js looks tools up here).
+ */
+const EXPERIMENTAL_TOOLS = Object.freeze({ chat_reply: 'chat' });
+const enabledExperiments = new Set(String(process.env.BROWSERZAP_EXPERIMENTAL ?? '').split(',').map((s) => s.trim()).filter(Boolean));
+for (let i = MCP_TOOLS.length - 1; i >= 0; i--) {
+  const feature = EXPERIMENTAL_TOOLS[MCP_TOOLS[i].name];
+  if (feature && !enabledExperiments.has(feature)) MCP_TOOLS.splice(i, 1);
+}
+
+module.exports = { EXPERIMENTAL_TOOLS, MCP_TOOLS, TOOL_TO_ACTION, INTERNAL_ACTIONS, PAGE_TOOLS, LOCAL_TOOLS, validateArguments, check };

@@ -8,6 +8,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { ActionLogEntry, AgentSession } from '../types/protocol';
 import { copyText } from './api';
+import { CHAT_ENABLED } from './features';
 import { PANEL_SESSION } from './Header';
 
 export interface SentMessage { at: number; text: string; tab: number | null }
@@ -172,7 +173,9 @@ function Welcome() {
         {[
           ['Ask your agent', 'In your agent, start a request with “Use BrowserZap to…”.'],
           ['Watch it work', 'Each step appears here. Anything risky, like submitting or paying, waits for your Approve.'],
-          ['Talk to it any time', 'Type below, or point at something on the page. The agent reads it on its next step.'],
+          CHAT_ENABLED
+            ? ['Talk to it any time', 'Type below, or point at something on the page. The agent reads it on its next step.']
+            : ['Show it what you mean', 'Point at something on the page and leave a note. The agent reads it on its next step.'],
         ].map(([title, text], i) => (
           <li key={title} class="flex gap-2.5">
             <span class="flex size-5 shrink-0 items-center justify-center rounded-full bg-bg-3 text-[11px] font-semibold text-fg-1">{i + 1}</span>

@@ -18,16 +18,14 @@ BrowserZap is public: free, and installed from the Chrome Web Store.
   extension on its own; to update now, open `chrome://extensions` and press **Update**.
 - **A new side panel, built to be understood on first sight** (Preact, still compiled locally with Tailwind):
   - **Chat** shows what the agent does in this tab as a conversation, and a first-visit guide in three steps with
-    prompts to copy. **Workflows** holds saved tasks. The Comment tab is gone: **Point at page** in the message box
-    does the same.
-  - **A message box that reaches your agent.** What you type is stored like a comment batch; every tool result tells
-    the agent a message is waiting until it calls `feedback_get`.
+    prompts to copy. **Workflows** holds saved tasks. The Comment tab is gone: **Point at page** at the bottom of the
+    panel does the same.
+  - **Notes reach the agent sooner.** Every tool result now tells the agent that notes are waiting until it calls
+    `feedback_get` (it used to be `browser_status` only).
   - **Take over / Hand back** replaces the Collab/AI/User switch. Approvals and "Your turn" hand-offs sit at the
     bottom, always in reach; a decision waiting in another tab says so with a **Show** button.
   - A half-typed hand-off note is no longer wiped while the agent works, and the conversation stops jumping to the
     bottom while you read further up.
-- **Your agent can answer you in the panel.** New tool `chat_reply`: the agent's message appears in the chat as its
-  own bubble. With the message box this is a two-way channel on the page you are looking at.
 - **Give your agent the tab you are on.** **Let the agent use this tab** in that tab's panel: the agent's next request
   works there instead of opening a new tab, and an agent already working sees it in `browser_list_tabs` (role
   `shared-available`) and can `browser_switch_tab` to it. An agent never takes a tab nobody shared. A shared tab stays
@@ -35,8 +33,7 @@ BrowserZap is public: free, and installed from the Chrome Web Store.
 - **Chrome's "BrowserZap started debugging this browser" bar no longer flickers between steps.** BrowserZap now lets go
   of a tab after 5 minutes without an agent action (was 60 s), and still at once when the session ends, when you take
   over, hand off or close the panel.
-- **The panel says "Connecting…" while Chrome wakes BrowserZap up**, instead of "offline", and the message box can be
-  typed in at any time; only Send waits for the connection.
+- **The panel says "Connecting…" while Chrome wakes BrowserZap up**, instead of "offline".
 - **The side panel belongs to one tab.** It opens where you click the toolbar icon (and is available on the agent's
   tabs) and hides when you switch to another tab. The toolbar badge reads **ON** only on tabs BrowserZap controls, or
   the number of decisions waiting there.

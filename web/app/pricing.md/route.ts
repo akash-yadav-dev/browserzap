@@ -23,6 +23,7 @@ Updated ${SITE.lastUpdated}. Currency: USD. ${SITE.name} is proprietary software
   - Several Chrome profiles
   - Up to 10 saved workflows, replayed from the side panel, the agent or the terminal
   - In-place waits and retries that understand the page (0.6)
+  - A side panel per tab, in plain words; share the tab you are on; close the panel to take it back (0.7)
   - File upload with per-file approval; download awareness
 - Limits: no batch runs, no background runs, no saved run history or reports
 

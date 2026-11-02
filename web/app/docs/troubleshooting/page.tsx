@@ -59,7 +59,7 @@ export default function Troubleshooting() {
           </tr>
           <tr>
             <td>A bar says <em>&quot;BrowserZap&quot; started debugging this browser</em></td>
-            <td>Expected while an agent can act; it goes away when the agent ends or after a minute idle. Press Stop to end control.</td>
+            <td>Expected while an agent can act; it goes away when the agent ends, when you take over or close the panel, or after 5 minutes idle. Press Stop to end control.</td>
           </tr>
           <tr>
             <td>A step stops with &quot;needs you&quot;</td>

@@ -7,6 +7,7 @@
 import { useRef, useState } from 'preact/hooks';
 import type { AgentSession, CommentItem, CommentState, ControlMode } from '../types/protocol';
 import { panelTab, sendToBackground } from './api';
+import { CHAT_ENABLED } from './features';
 import { IconClose, IconPin, IconRecord, IconSend } from './icons';
 
 const waitingIn = (s: AgentSession) => (s.approvals ?? []).length + (s.pendingUserAction ? 1 : 0);
@@ -170,7 +171,7 @@ export function Composer({ connected, agents, comments, recording, onSent, onRec
   const say = (t: string, error = false) => setMessage(t ? { text: t, error } : null);
   const pointing = comments.activeTabId !== null;
   const notes = comments.comments;
-  const canSend = connected && !busy && (text.trim().length > 0 || notes.length > 0);
+  const canSend = connected && !busy && ((CHAT_ENABLED && text.trim().length > 0) || notes.length > 0);
 
   const togglePointing = async () => {
     if (pointing) {
@@ -187,7 +188,7 @@ export function Composer({ connected, agents, comments, recording, onSent, onRec
     if (!canSend) return;
     setBusy(true);
     try {
-      if (text.trim()) {
+      if (CHAT_ENABLED && text.trim()) {
         const tab = await panelTab();
         const page = tab?.url ? { url: tab.url, title: tab.title ?? '' } : null;
         const reply = await sendToBackground<{ ok: boolean; error?: string }>('send_message', { text, page });
@@ -213,14 +214,17 @@ export function Composer({ connected, agents, comments, recording, onSent, onRec
       <div class="composer">
         {notes.length > 0 && <PageNotes comments={notes} say={say} />}
         {/* Always typeable: a draft is kept while the panel reconnects; only Send waits for the connection. */}
-        <textarea id="message-input" class="composer-input" rows={2} placeholder={placeholder} value={text} maxLength={2000}
+        {CHAT_ENABLED && <textarea id="message-input" class="composer-input" rows={2} placeholder={placeholder} value={text} maxLength={2000}
           onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
               e.preventDefault();
               void send();
             }
-          }} />
+          }} />}
+        {!CHAT_ENABLED && notes.length === 0 && (
+          <span class="px-1 text-[12px] text-fg-2">Point at something on the page to leave your agent a note, or teach it a task.</span>
+        )}
         <div class="flex items-center justify-between gap-1.5">
           <div class="flex items-center gap-1.5">
             <button id="composer-comment-btn" class="chip" type="button" aria-pressed={pointing ? 'true' : 'false'}
@@ -232,15 +236,22 @@ export function Composer({ connected, agents, comments, recording, onSent, onRec
               <IconRecord /><span>{recording ? 'Recording…' : 'Record'}</span>
             </button>
           </div>
-          <button id="message-send-btn" class="send-btn" type="button" disabled={!canSend} title="Send (Enter)" aria-label="Send" onClick={send}>
-            <IconSend />
-          </button>
+          {CHAT_ENABLED ? (
+            <button id="message-send-btn" class="send-btn" type="button" disabled={!canSend} title="Send (Enter)" aria-label="Send" onClick={send}>
+              <IconSend />
+            </button>
+          ) : notes.length > 0 && (
+            <button id="cm-send-btn" class="btn btn-primary" type="button" disabled={!canSend} onClick={send}>
+              Send {notes.length} note{notes.length === 1 ? '' : 's'}
+            </button>
+          )}
         </div>
       </div>
       <p id="cm-message" class={`hint mt-1.5 px-1 ${message?.error ? 'text-danger' : ''}`} role="status">
-        {message?.text ?? (connected
-          ? 'Your agent sees this the next time it uses the browser, and can answer here.'
-          : 'Connecting to BrowserZap… you can type now and send when it is ready.')}
+        {message?.text ?? (!connected
+          ? 'Connecting to BrowserZap…'
+          : CHAT_ENABLED ? 'Your agent sees this the next time it uses the browser, and can answer here.'
+          : 'Your agent reads your notes the next time it uses the browser.')}
       </p>
     </footer>
   );

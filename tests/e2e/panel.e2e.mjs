@@ -80,9 +80,11 @@ e2e('workspace tabs keep the panel focused and remain keyboard accessible', asyn
   assert.equal(await panel(`document.getElementById('log-panel').hidden`), false);
   assert.equal(await panel(`document.getElementById('workflows-panel').hidden`), true);
 
-  // The message box and "Point at page" replace the old Comment tab: two workspaces only.
+  // Point at page replaces the old Comment tab: two workspaces only.
   assert.equal(await panel(`document.querySelectorAll('[data-workspace-tab]').length`), 2);
-  assert.equal(await panel(`!!document.getElementById('message-input')`), true);
+  // The message box is held back for 0.8 (src/sidepanel/features.ts): Point at page is the way to leave notes.
+  assert.equal(await panel(`!!document.getElementById('message-input')`), false);
+  assert.equal(await panel(`!!document.getElementById('composer-comment-btn')`), true);
 
   await panel(`document.getElementById('workspace-tab-workflows').click()`);
   await until(() => panel(`document.getElementById('workflows-panel').hidden === false`), { what: 'Workflows shown' });

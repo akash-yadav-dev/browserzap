@@ -358,8 +358,9 @@ Found in the owner's real Chrome; parked by the owner to keep moving. Everything
 - **Store state:** approved and **Unlisted**; the published build is **0.5.0** and **0.7.0 is uploaded at launch**. The
   store is not public until the owner says so.
 - **Side panel (added to the launch 2026-11-02, owner request):** rebuilt in **Preact** — Chat (the agent's steps as a
-  conversation, a three-step first-visit guide) and Workflows; a **message box** whose text reaches the agent through
-  `feedback_get` (every tool result says one is waiting); **Point at page** replaces the Comment tab; **Take over /
+  conversation, a three-step first-visit guide) and Workflows; every tool result says notes are waiting until
+  `feedback_get`; **Point at page** replaces the Comment tab; the message box and `chat_reply` are built but held for
+  0.8 (internal, `features.ts` / `BROWSERZAP_EXPERIMENTAL=chat`); **share a tab** with the agent; **Take over /
   Hand back**; approvals and hand-offs docked at the bottom. **The panel belongs to one tab** (`panel-scope.ts`), the
   toolbar badge is per tab (**ON** or a count), and **closing the panel hands the tab back**: Comment mode ends (it
   used to re-arm on every reload), a recording is dropped, and an agent session releases the tab (ungrouped, kept,
