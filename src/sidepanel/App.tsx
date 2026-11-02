@@ -56,7 +56,7 @@ export function App() {
   const log = (state?.actionLog ?? []).filter((e) => !e.session || PANEL_TAB === null || hereIds.has(e.session));
 
   const port = 9334;
-  const connection = connectionOf(state, port, agents.length);
+  const connection = connectionOf(state, port, agents.length, agents.filter(inThisTab).length);
   const detail = state?.authorizationError ?? state?.conflictReason ?? '';
 
   const activate = (id: Workspace, focus = false) => {

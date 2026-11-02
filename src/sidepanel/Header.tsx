@@ -40,7 +40,7 @@ export interface Connection {
   notice: { message: string; hint: string; command: string; tone: 'muted' | 'warn' | 'bad'; pairing: boolean; fallback: boolean } | null;
 }
 
-export function connectionOf(state: ExtensionState | null, port: number, agents: number): Connection {
+export function connectionOf(state: ExtensionState | null, port: number, agents: number, here = agents): Connection {
   // No state yet: the service worker is waking up (Chrome stops it when idle). Not "offline".
   if (!state) return { label: 'Connecting…', ok: false, notice: null };
   const needsPairing = !state.paired || Boolean(state.authorizationError);
@@ -78,7 +78,8 @@ export function connectionOf(state: ExtensionState | null, port: number, agents:
   if (state.connected) {
     const profile = state.profile;
     const named = profile?.label && (profile.connected > 1 || !/^Profile \d+$/.test(profile.label)) ? ` · ${profile.label}` : '';
-    const label = (agents > 0 ? `${agents} agent${agents > 1 ? 's' : ''} working` : 'Connected') + named;
+    const who = `${agents} agent${agents > 1 ? 's' : ''}`;
+    const label = (agents > 0 ? (here > 0 ? `${who} working` : `${who} in another tab`) : 'Connected') + named;
     const duplicates = duplicateBuilds(state);
     if (duplicates) {
       return {

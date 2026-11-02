@@ -1455,6 +1455,34 @@ async function panelClosed(tabId: number): Promise<void> {
   await releaseTabToPerson(tabId);
 }
 
+/**
+ * The person shared a tab. With exactly one agent connected (and not already
+ * there), that agent moves to it now: the tab joins its group and becomes its
+ * session tab, its other tabs stay its own. Its next page action is stopped
+ * once with the reason (tabNotice), so it never acts somewhere it did not
+ * expect (D-21). With several agents the tab is offered to all of them
+ * (browser_list_tabs shows it), and whoever switches first takes it.
+ */
+async function giveTabToAgent(tabId: number): Promise<boolean> {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab) return false;
+  const agents = [...sessions.values()].filter((s) => s.id !== 'panel');
+  if (agents.length !== 1 || agents[0].ownedTabIds.has(tabId)) {
+    for (const s of agents) noteForAgent(s.id, `The person shared tab ${tabId} ("${tab.title ?? ''}") with you: call browser_switch_tab with that tabId to work in it.`);
+    addLog({ source: 'system', action: 'Tab shared with your agent', status: 'success' });
+    return false;
+  }
+  const session = agents[0];
+  const previous = session.activeTabId;
+  await adoptTab(session, tabId);
+  session.activeTabId = tabId;
+  session.tabNotice = `The person gave you the tab they are looking at: "${tab.title ?? ''}" (${tab.url ?? ''}). Your next action works there; call page_inspect first.`
+    + (previous !== null && previous !== tabId ? ` Your previous tab ${previous} is still yours (browser_switch_tab to go back).` : '');
+  persistSessions();
+  addLog({ source: 'system', session: session.id, action: `${session.name} now works in this tab`, status: 'success' });
+  return true;
+}
+
 async function releaseTabToPerson(tabId: number): Promise<void> {
   let released = sharedTabs.delete(tabId);
   if (released) persistShared();
@@ -1652,16 +1680,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (!Number.isInteger(tabId)) { sendResponse({ ok: false }); break; }
       if (message.share === false) {
         sharedTabs.delete(tabId);
-      } else {
-        sharedTabs.add(tabId);
-        // An agent already working elsewhere hears about it on its next call.
-        for (const s of sessions.values()) if (s.id !== 'panel') noteForAgent(s.id, `The person shared tab ${tabId} with you: call browser_switch_tab with that tabId to work in it.`);
-        addLog({ source: 'system', action: 'Tab shared with your agent', status: 'success' });
+        persistShared();
+        broadcastState();
+        sendResponse({ ok: true });
+        break;
       }
+      sharedTabs.add(tabId);
       persistShared();
-      broadcastState();
-      sendResponse({ ok: true });
-      break;
+      void giveTabToAgent(tabId).then((moved) => {
+        broadcastState();
+        sendResponse({ ok: true, moved });
+      });
+      return true;
     }
 
     case 'send_message': {

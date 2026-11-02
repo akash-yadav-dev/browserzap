@@ -17,7 +17,7 @@ const waitingIn = (s: AgentSession) => (s.approvals ?? []).length + (s.pendingUs
  * never takes a tab nobody shared; a shared tab is kept, not closed, when the
  * agent's session ends (service-worker.ts, sharedTabs).
  */
-function ShareTab({ tabId, shared, connected }: { tabId: number; shared: boolean; connected: boolean }) {
+function ShareTab({ tabId, shared, connected, agentName }: { tabId: number; shared: boolean; connected: boolean; agentName: string | null }) {
   const toggle = () => sendToBackground('share_tab', { tabId, share: !shared });
   return shared ? (
     <div id="share-tab" class="notice notice-muted m-0 flex items-center justify-between gap-2">
@@ -26,8 +26,8 @@ function ShareTab({ tabId, shared, connected }: { tabId: number; shared: boolean
     </div>
   ) : (
     <div id="share-tab" class="flex items-center justify-between gap-2 rounded-xl border border-dashed border-line px-3 py-2 text-[12px]">
-      <span class="text-fg-1">Want your agent to work in this tab?</span>
-      <button class="btn btn-primary shrink-0" disabled={!connected} onClick={toggle}>Let the agent use this tab</button>
+      <span class="text-fg-1">{agentName ? <>Move <strong>{agentName}</strong> to this tab? Its other tab stays open.</> : 'Want your agent to work in this tab?'}</span>
+      <button class="btn btn-primary shrink-0" disabled={!connected} onClick={toggle}>{agentName ? 'Work here' : 'Let the agent use this tab'}</button>
     </div>
   );
 }
@@ -35,19 +35,20 @@ function ShareTab({ tabId, shared, connected }: { tabId: number; shared: boolean
 export function Sessions({ sessions, elsewhere, tabId, shared, connected }: {
   sessions: AgentSession[]; elsewhere: AgentSession[]; tabId: number | null; shared: boolean; connected: boolean;
 }) {
-  const waitingElsewhere = elsewhere.filter((s) => waitingIn(s) > 0);
   // Offered only on the panel of a real tab that no agent works in yet.
   const offer = tabId !== null && sessions.every((s) => s.id === 'panel');
-  if (sessions.length === 0 && waitingElsewhere.length === 0 && !offer) return null;
+  if (sessions.length === 0 && elsewhere.length === 0 && !offer) return null;
+  const show = (s: AgentSession) => s.activeTabId !== null && chrome.tabs.update(s.activeTabId, { active: true }).catch(() => {});
   return (
     <div id="sessions-container" class="flex shrink-0 flex-col gap-2 px-2 pt-2">
-      {offer && <ShareTab tabId={tabId} shared={shared} connected={connected} />}
-      {waitingElsewhere.map((s) => (
-        <div key={`away-${s.id}`} class="notice m-0 flex items-center justify-between gap-2">
-          <span><strong>{s.name}</strong> needs you in another tab.</span>
-          <button class="btn" onClick={() => s.activeTabId !== null && chrome.tabs.update(s.activeTabId, { active: true }).catch(() => {})}>Show</button>
+      {/* Agents busy in other tabs are named here, so this panel never looks idle while one works. */}
+      {elsewhere.map((s) => (
+        <div key={`away-${s.id}`} class={`away-agent notice m-0 flex items-center justify-between gap-2 ${waitingIn(s) > 0 ? '' : 'notice-muted'}`}>
+          <span><strong>{s.name}</strong> {waitingIn(s) > 0 ? 'needs you in another tab.' : 'is working in another tab.'}</span>
+          <button class="btn shrink-0" onClick={() => show(s)}>Show</button>
         </div>
       ))}
+      {offer && <ShareTab tabId={tabId} shared={shared} connected={connected} agentName={elsewhere.length === 1 ? elsewhere[0].name : null} />}
       {sessions.map((s) => <SessionCard key={s.id} session={s} />)}
     </div>
   );
