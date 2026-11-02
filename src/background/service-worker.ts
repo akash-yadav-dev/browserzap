@@ -96,6 +96,7 @@ function getState(): ExtensionState {
       ownedTabIds: new Set<number>(),
       // The side panel shows a session only in the panels of its own tabs.
       tabIds: [...sessions.get(rest.id)!.ownedTabIds],
+      workspaceGroups: sessions.get(rest.id)!.workspaceGroups ?? [],
     })),
     actionLog,
     sharedTabs: [...sharedTabs],
@@ -407,6 +408,7 @@ async function createSession(sessionId: string, name: string): Promise<void> {
   let activeTabId: number | null = null;
   let mainTabId: number | null = null;
   const ownedTabIds = new Set<number>();
+  const workspaceGroups: number[] = [];
 
   try {
     const stored = await chrome.storage.local.get([SESSIONS_KEY, LEGACY_SESSIONS_KEY]);
@@ -422,6 +424,13 @@ async function createSession(sessionId: string, name: string): Promise<void> {
         mainTabId = saved.mainTabId != null && ownedTabIds.has(saved.mainTabId) ? saved.mainTabId : groupTabs[0].id ?? null;
         activeTabId = mainTabId;
       }
+    }
+    // Workspaces the person joined survive a service-worker restart with their tabs.
+    for (const groupId of saved?.workspaceGroups ?? []) {
+      const tabs = await chrome.tabs.query({ groupId }).catch(() => []);
+      if (tabs.length === 0) continue;
+      workspaceGroups.push(groupId);
+      for (const t of tabs) if (t.id) ownedTabIds.add(t.id);
     }
   } catch {
     // Storage read failed — no reclaim
@@ -440,6 +449,7 @@ async function createSession(sessionId: string, name: string): Promise<void> {
     ownedTabIds,
     mainTabId,
     tabLastUsed: {},
+    workspaceGroups,
   };
 
   sessions.set(sessionId, session);
@@ -451,13 +461,13 @@ async function createSession(sessionId: string, name: string): Promise<void> {
 const SESSIONS_KEY = 'bz_sessions';
 const LEGACY_SESSIONS_KEY = 'obc_sessions';
 
-interface StoredSession { tabGroupId: number | null; mainTabId?: number | null }
+interface StoredSession { tabGroupId: number | null; mainTabId?: number | null; workspaceGroups?: number[] }
 
 /** Persist session→tabGroup mapping so we can reclaim groups after service worker restart */
 function persistSessions(): void {
   const data: Record<string, StoredSession> = {};
   for (const [id, session] of sessions) {
-    data[id] = { tabGroupId: session.tabGroupId, mainTabId: session.mainTabId };
+    data[id] = { tabGroupId: session.tabGroupId, mainTabId: session.mainTabId, workspaceGroups: session.workspaceGroups ?? [] };
   }
   chrome.storage.local.set({ [SESSIONS_KEY]: data })
     .then(() => chrome.storage.local.remove(LEGACY_SESSIONS_KEY))
@@ -554,6 +564,7 @@ function pickColor(index: number): typeof TAB_GROUP_COLORS[number] {
 }
 
 function tabBelongs(session: AgentSession, tab: chrome.tabs.Tab): boolean {
+  if (tab.groupId !== undefined && tab.groupId !== -1 && (session.workspaceGroups ?? []).includes(tab.groupId)) return true;
   return session.tabGroupId !== null
     ? tab.groupId === session.tabGroupId
     : tab.id !== undefined && session.ownedTabIds.has(tab.id);
@@ -651,12 +662,21 @@ const remindedTabs = new Set<number>();
 /** Sessions whose connection dropped, waiting SESSION_GRACE_MS for the same session to come back. */
 const orphanTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-/** The tabs of this session that still exist and still belong to it. */
+/** The tabs of this session that still exist and still belong to it: its own group and its workspaces. */
 async function sessionTabs(session: AgentSession): Promise<chrome.tabs.Tab[]> {
   const tabs = session.tabGroupId !== null
     ? await chrome.tabs.query({ groupId: session.tabGroupId }).catch(() => [])
     : (await Promise.all([...session.ownedTabIds].map((id) => chrome.tabs.get(id).catch(() => null))))
       .filter((t): t is chrome.tabs.Tab => t !== null);
+  const live: number[] = [];
+  for (const groupId of session.workspaceGroups ?? []) {
+    const inGroup = await chrome.tabs.query({ groupId }).catch(() => []);
+    // Chrome deletes a group with its last tab: forget it.
+    if (inGroup.length === 0) continue;
+    live.push(groupId);
+    for (const t of inGroup) if (!tabs.some((x) => x.id === t.id)) tabs.push(t);
+  }
+  session.workspaceGroups = live;
   return tabs.filter((t) => t.id !== undefined);
 }
 
@@ -674,7 +694,8 @@ function noteForAgent(sessionId: string, note: string): void {
  * looking at it, and closing it would move the window to another tab).
  */
 async function trimSessionTabs(session: AgentSession, keep: number): Promise<number> {
-  const tabs = await sessionTabs(session);
+  // Tabs the person shared or joined are theirs: never counted, never trimmed.
+  const tabs = (await sessionTabs(session)).filter((t) => !sharedTabs.has(t.id!));
   if (tabs.length <= keep) return 0;
   const candidates = tabs
     .filter((t) => t.id !== session.mainTabId && t.id !== session.activeTabId && !t.active)
@@ -1135,7 +1156,10 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
         tabs: [
           ...tabs.map((t) => ({
             id: t.id, url: t.url, title: t.title, active: t.id === session.activeTabId,
-            role: t.id === session.mainTabId ? 'main' : sharedTabs.has(t.id!) ? 'shared' : 'helper',
+            role: t.id === session.mainTabId ? 'main'
+              : (session.workspaceGroups ?? []).includes(t.groupId ?? -1) ? 'workspace'
+              : sharedTabs.has(t.id!) ? 'shared' : 'helper',
+            ...((session.workspaceGroups ?? []).includes(t.groupId ?? -1) ? { workspace: workspaceTitles.get(t.groupId!) ?? null } : {}),
           })),
           ...offered.map((t) => ({ id: t.id, url: t.url, title: t.title, active: false, role: 'shared-available' })),
         ],
@@ -1432,6 +1456,7 @@ chrome.runtime.onConnect.addListener((port) => {
   const tabId = Number(match[1]);
   clearTimeout(panelReleases.get(tabId));
   panelReleases.delete(tabId);
+  void autoJoinOnPanelOpen(tabId);
   // The panel is open on this tab: mark the tab at once, agent or no agent (B-03).
   if (!panelTabs.has(tabId)) {
     panelTabs.add(tabId);
@@ -1463,6 +1488,55 @@ async function panelClosed(tabId: number): Promise<void> {
  * expect (D-21). With several agents the tab is offered to all of them
  * (browser_list_tabs shows it), and whoever switches first takes it.
  */
+/** Most tab groups one agent session works in: its own plus three workspaces. */
+const MAX_WORKSPACES_PER_SESSION = 4;
+/** Workspace group id → its label, for browser_list_tabs. */
+const workspaceTitles = new Map<number, string>();
+
+/**
+ * The person opened BrowserZap on a tab (or picked an agent for it): the tab
+ * becomes a new workspace of that agent session — its own labelled tab group,
+ * "<session> · <site>". The agent is told on its next call and can switch to it;
+ * nothing moves under it. The tab is the person's: kept, never trimmed, when the
+ * session ends, and closing its panel hands it back (releaseTabToPerson).
+ * Returns the workspace label, or null when it cannot join.
+ */
+async function joinTabToSession(tabId: number, session: AgentSession): Promise<string | null> {
+  if ([...sessions.values()].some((s) => s.ownedTabIds.has(tabId))) return null;
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab || !isSafeUrl(tab.url ?? '')) return null;
+  await sessionTabs(session); // forgets workspaces whose group is gone
+  if (1 + (session.workspaceGroups ?? []).length >= MAX_WORKSPACES_PER_SESSION) return null;
+  const site = (() => { try { return new URL(tab.url ?? '').host; } catch { return 'tab'; } })();
+  const title = `${session.name} · ${site}`.slice(0, 60);
+  sharedTabs.add(tabId);
+  persistShared();
+  session.ownedTabIds.add(tabId);
+  session.tabLastUsed[tabId] = Date.now();
+  try {
+    const groupId = await chrome.tabs.group({ tabIds: [tabId] });
+    await chrome.tabGroups.update(groupId, { title, color: pickColor(sessions.size + (session.workspaceGroups ?? []).length + 1), collapsed: false });
+    session.workspaceGroups = [...(session.workspaceGroups ?? []), groupId];
+    workspaceTitles.set(groupId, title);
+  } catch {
+    // Tab groups unavailable — ownedTabIds still isolates it.
+  }
+  persistSessions();
+  noteForAgent(session.id, `The person opened BrowserZap on tab ${tabId} ("${tab.title ?? ''}", ${site}) and added it to your session ` +
+    `as workspace "${title}". browser_list_tabs lists it; call browser_switch_tab with that tabId to work there.`);
+  addLog({ source: 'system', session: session.id, action: `This tab joined ${session.name} as "${title}"`, status: 'success' });
+  broadcastState();
+  return title;
+}
+
+/** Opening the panel on a tab joins it to the agent when exactly one agent is connected. */
+async function autoJoinOnPanelOpen(tabId: number): Promise<void> {
+  if ([...sessions.values()].some((s) => s.ownedTabIds.has(tabId))) return;
+  const agents = [...sessions.values()].filter((s) => s.id !== 'panel');
+  if (agents.length !== 1) return; // none: nothing to join; several: the panel asks which one
+  await joinTabToSession(tabId, agents[0]);
+}
+
 async function giveTabToAgent(tabId: number): Promise<boolean> {
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   if (!tab) return false;
@@ -1673,6 +1747,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case 'comment_send':
       commentMode?.send().then(sendResponse);
       return true;
+
+    case 'join_tab': {
+      // The panel asked which agent this tab is for (several are connected). Only the person can do this.
+      const tabId = Number(message.tabId);
+      const session = sessions.get(String(message.sessionId ?? ''));
+      if (!Number.isInteger(tabId) || !session || session.id === 'panel') { sendResponse({ ok: false }); break; }
+      void joinTabToSession(tabId, session).then((title) => sendResponse({ ok: title !== null, title }));
+      return true;
+    }
 
     case 'share_tab': {
       // "Let the agent use this tab" in that tab's side panel. Only the person can do this.

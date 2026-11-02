@@ -335,6 +335,12 @@ export interface AgentSession {
   tabNotice?: string | null;
   /** The session's tabs, as sent to the side panel (ownedTabIds does not survive messaging). */
   tabIds?: number[];
+  /**
+   * Extra tab groups ("workspaces") this session works in besides its own: one per
+   * tab the person joined to it by opening the side panel there. Each is labelled
+   * "<session> · <site>", and its tabs are the person's (kept when the session ends).
+   */
+  workspaceGroups?: number[];
 }
 
 /** Overall extension state broadcast to the side panel */

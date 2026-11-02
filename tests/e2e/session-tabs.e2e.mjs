@@ -304,13 +304,8 @@ e2e('sharing a tab with the one agent at work moves it there: told once, its own
     const refused = await mcp.call('browser_switch_tab', { tabId });
     assert.equal(refused.error?.code, 'PERMISSION_REQUIRED', 'never a tab nobody shared');
 
-    // The panel of that tab names the agent working elsewhere and offers to move it here.
-    const panelTab = await stack.panelEval(`chrome.tabs.create({ url: chrome.runtime.getURL('sidepanel.html?tab=${tabId}'), active: false }).then((t) => t.id)`);
-    await until(() => stack.pageEval(`?tab=${tabId}`, `/is working in another tab/.test(document.getElementById('sessions-container')?.innerText ?? '')`), {
-      what: 'the panel to say the agent works in another tab',
-    });
-    assert.match(await stack.pageEval(`?tab=${tabId}`, `document.getElementById('status-badge').textContent`), /in another tab/);
-
+    // (Opening this tab's panel would join it as a workspace: concurrent-agents.e2e.mjs. Here the
+    // person shares it without a panel, so the one agent at work moves to it.)
     const reply = await stack.panelEval(`chrome.runtime.sendMessage({ source: 'sidepanel', type: 'share_tab', tabId: ${tabId}, share: true })`);
     assert.equal(reply.moved, true, 'the only agent is moved to the shared tab');
     assert.notEqual(await stack.panelEval(`chrome.tabs.get(${tabId}).then((t) => t.groupId)`), -1, 'the tab joined the agent group');
@@ -321,7 +316,6 @@ e2e('sharing a tab with the one agent at work moves it there: told once, its own
     // … then it works there, and its first tab is still its own.
     assert.match((await mcp.call('page_inspect', {})).page.url, /st=share2/);
     assert.ok((await mcp.call('browser_list_tabs', {})).tabs.some((t) => t.id === ownTab), 'its previous tab is still in the session');
-    await stack.panelEval(`chrome.tabs.remove(${panelTab})`);
   } finally {
     await mcp.stop();
   }

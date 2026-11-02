@@ -2,6 +2,16 @@
 
 ## 0.8.0 (internal)
 
+- **One agent, several tab groups (workspaces).** Opening the BrowserZap panel on a tab, with one agent connected,
+  adds that tab to the agent's session as a new workspace: its own Chrome tab group labelled "<agent> · <site>", up to
+  4 groups per agent. The agent is told and switches to it with `browser_switch_tab`; `browser_list_tabs` marks it
+  `role: "workspace"` with its label. Workspace tabs are the person's: never trimmed, kept when the agent ends, and
+  handed back when their panel closes.
+- **Several agents at once.** With more than one agent connected, the panel asks which agent a tab is for. Each agent
+  sees and acts only in its own groups; another agent's workspace is refused (`PERMISSION_REQUIRED`).
+- **Sharing a tab with the one agent at work moves it there** ("Work here"): the agent is told once, then works there;
+  its own tab stays. Panels on other tabs name an agent busy elsewhere, with Show.
+
 **Internal only.** Built and installed from the checkout for the owner's own use; never published to npm, the
 Chrome Web Store or the website. The next public release is 1.0.0.
 

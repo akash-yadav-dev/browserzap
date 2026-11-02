@@ -11,7 +11,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { startStack, startMcp, until } from './harness.mjs';
+import { startStack, startMcp, until, sleep } from './harness.mjs';
 
 let stack;
 let base;
@@ -172,4 +172,89 @@ e2e('two sessions in two tabs never mix: every call, page, approval and panel st
     await a.stop();
     await b.stop();
   }
+});
+
+// ─── Workspaces: one agent, several tab groups; several agents, each its own (0.8) ───
+
+const openPanelOn = async (tabId) => {
+  const panelTab = await stack.panelEval(`chrome.tabs.create({ url: chrome.runtime.getURL('sidepanel.html?tab=${tabId}'), active: false }).then((t) => t.id)`);
+  await until(() => stack.pageEval(`?tab=${tabId}`, `!!document.getElementById('action-log')`), { what: `the panel of tab ${tabId}` });
+  return panelTab;
+};
+const personTab = async (marker) => {
+  const id = await stack.panelEval(`chrome.tabs.create({ url: ${JSON.stringify(`${base}/index.html?${marker}`)}, active: false }).then((t) => t.id)`);
+  await until(async () => (await stack.panelEval(`chrome.tabs.get(${id}).then((t) => t.status)`)) === 'complete', { what: marker });
+  return id;
+};
+const groupOf = (tabId) => stack.panelEval(`chrome.tabs.get(${tabId}).then((t) => t.groupId)`);
+const groupTitle = (groupId) => stack.panelEval(`chrome.tabGroups.get(${groupId}).then((g) => g.title)`);
+
+e2e('one agent, several workspaces: opening the panel on two more tabs gives the agent two more labelled groups', async () => {
+  const agent = await connect();
+  const panels = [];
+  try {
+    await agent.call('browser_set_session_name', { name: 'Solo' });
+    assert.equal((await agent.call('browser_navigate', { url: `${base}/index.html?ws=own` })).ok, true);
+    const ownGroup = await groupOf((await agent.call('browser_list_tabs', {})).tabs[0].id);
+
+    const first = await personTab('ws=one');
+    const second = await personTab('ws=two');
+    panels.push(await openPanelOn(first), await openPanelOn(second));
+    await until(async () => (await groupOf(first)) !== -1 && (await groupOf(second)) !== -1, { what: 'both tabs to join a group' });
+
+    const groups = new Set([ownGroup, await groupOf(first), await groupOf(second)]);
+    assert.equal(groups.size, 3, 'each joined tab is its own group, apart from the agent\'s own');
+    assert.match(await groupTitle(await groupOf(first)), /^Solo · /, 'labelled with the agent and the site');
+
+    const list = await agent.call('browser_list_tabs', {});
+    assert.match(list.summary, /3 tab/);
+    const joined = list.tabs.filter((t) => t.role === 'workspace');
+    assert.equal(joined.length, 2, JSON.stringify(list.tabs));
+    assert.ok(joined.every((t) => /^Solo · /.test(t.workspace)));
+    // The agent is told, then works in a workspace by switching to it.
+    assert.match(JSON.stringify(list), /added it to your session as workspace/);
+    assert.equal((await agent.call('browser_switch_tab', { tabId: first })).ok, true);
+    assert.match((await agent.call('page_inspect', {})).page.url, /ws=one/);
+  } finally {
+    for (const p of panels) await stack.panelEval(`chrome.tabs.remove(${p}).catch(() => {})`).catch(() => {});
+    await agent.stop();
+  }
+  // Joined tabs are the person's: kept when the agent ends; the agent's own tab closes.
+  await sleep(1500);
+  assert.equal(await stack.panelEval(`chrome.tabs.query({}).then((ts) => ts.filter((t) => /ws=(one|two)/.test(t.url ?? '')).length)`), 2);
+  await stack.panelEval(`chrome.tabs.query({}).then((ts) => chrome.tabs.remove(ts.filter((t) => /ws=/.test(t.url ?? '')).map((t) => t.id)))`).catch(() => {});
+});
+
+e2e('several agents: the panel asks which one a tab is for, and the other can never take it', async () => {
+  const a = await connect();
+  const b = await connect();
+  const panels = [];
+  try {
+    await a.call('browser_set_session_name', { name: 'Agent A' });
+    await b.call('browser_set_session_name', { name: 'Agent B' });
+    await Promise.all([
+      a.call('browser_navigate', { url: `${base}/index.html?ws=a` }),
+      b.call('browser_navigate', { url: `${base}/index.html?ws=b` }),
+    ]);
+    const tab = await personTab('ws=pick');
+    panels.push(await openPanelOn(tab));
+    // Nothing joins on its own when two agents are connected.
+    await until(() => stack.pageEval(`?tab=${tab}`, `document.querySelectorAll('#pick-agent .join-agent').length === 2`), { what: 'the agent picker' });
+    assert.equal(await groupOf(tab), -1, 'not joined until the person picks');
+
+    const sessionB = (await stack.panelEval(`chrome.runtime.sendMessage({ source: 'sidepanel', type: 'get_state' })`)).sessions.find((s) => s.name === 'Agent B').id;
+    await stack.pageEval(`?tab=${tab}`, `document.querySelector('.join-agent[data-session="${sessionB}"]').click()`);
+    await until(async () => (await groupOf(tab)) !== -1, { what: 'the tab to join Agent B' });
+    assert.match(await groupTitle(await groupOf(tab)), /^Agent B · /);
+
+    assert.ok((await b.call('browser_list_tabs', {})).tabs.some((t) => t.id === tab && t.role === 'workspace'));
+    assert.equal((await a.call('browser_list_tabs', {})).tabs.some((t) => t.id === tab), false, 'Agent A does not see it');
+    const taken = await a.call('browser_switch_tab', { tabId: tab });
+    assert.equal(taken.error?.code, 'PERMISSION_REQUIRED', 'Agent A can never take Agent B\'s workspace');
+  } finally {
+    for (const p of panels) await stack.panelEval(`chrome.tabs.remove(${p}).catch(() => {})`).catch(() => {});
+    await a.stop();
+    await b.stop();
+  }
+  await stack.panelEval(`chrome.tabs.query({}).then((ts) => chrome.tabs.remove(ts.filter((t) => /ws=/.test(t.url ?? '')).map((t) => t.id)))`).catch(() => {});
 });

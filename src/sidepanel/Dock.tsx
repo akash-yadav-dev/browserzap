@@ -32,6 +32,20 @@ function ShareTab({ tabId, shared, connected, agentName }: { tabId: number; shar
   );
 }
 
+/** Several agents are connected: the person says which one this tab is for. It becomes that agent's workspace. */
+function PickAgent({ tabId, agents }: { tabId: number; agents: AgentSession[] }) {
+  return (
+    <div id="pick-agent" class="flex flex-col gap-1.5 rounded-xl border border-dashed border-line px-3 py-2 text-[12px]">
+      <span class="text-fg-1">Which agent should work in this tab? It gets its own tab group.</span>
+      <div class="flex flex-wrap gap-1.5">
+        {agents.map((s) => (
+          <button key={s.id} class="btn join-agent" data-session={s.id} onClick={() => sendToBackground('join_tab', { tabId, sessionId: s.id })}>{s.name}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function Sessions({ sessions, elsewhere, tabId, shared, connected }: {
   sessions: AgentSession[]; elsewhere: AgentSession[]; tabId: number | null; shared: boolean; connected: boolean;
 }) {
@@ -48,7 +62,8 @@ export function Sessions({ sessions, elsewhere, tabId, shared, connected }: {
           <button class="btn shrink-0" onClick={() => show(s)}>Show</button>
         </div>
       ))}
-      {offer && <ShareTab tabId={tabId} shared={shared} connected={connected} agentName={elsewhere.length === 1 ? elsewhere[0].name : null} />}
+      {offer && elsewhere.length > 1 && <PickAgent tabId={tabId} agents={elsewhere} />}
+      {offer && elsewhere.length <= 1 && <ShareTab tabId={tabId} shared={shared} connected={connected} agentName={elsewhere.length === 1 ? elsewhere[0].name : null} />}
       {sessions.map((s) => <SessionCard key={s.id} session={s} />)}
     </div>
   );
