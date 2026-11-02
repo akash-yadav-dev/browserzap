@@ -3,17 +3,22 @@
 All automated tests use Playwright's Chromium in a throwaway profile. This is how to try BrowserZap in **your everyday
 Chrome**, with your profile and logins. Windows commands; run them in the project folder (`D:\projects\Browsio`).
 
+> **Developer path only.** Users install the extension from the Chrome Web Store and the companion program from npm;
+> nothing below is needed for that. This page is the maintainer's check of a **source checkout**, with `npm run build`
+> and *Load unpacked*, and `browserzap setup --dev` so the helper accepts the unpacked build (ADR-013).
+
 ## 1. Build and load (once, then after every update)
 
 ```cmd
-npm ci                 :: first time only
-npm run build          :: writes the extension to .\extension
-npx browserzap setup   :: once: register the native messaging host (no admin rights)
+npm ci                       :: first time only
+npm run build                :: writes the extension to .\extension
+npx browserzap setup --dev   :: once: register the native messaging host and accept this unpacked build
 ```
 
 `setup` writes the host manifest and the HKCU value and prints the extension id
-(`gienkaoaimdjmcjdejjanmbkpfakmkno`). From a checkout without a global install, use
-`node bridge-server\index.js setup`.
+(`gienkaoaimdjmcjdejjanmbkpfakmkno`). Without `--dev` the helper accepts only the Chrome Web Store
+extension, and this unpacked build is refused. From a checkout without a global install, use
+`node bridge-server\index.js setup --dev`.
 
 1. Open `chrome://extensions`, switch on **Developer mode** (top right).
 2. **Load unpacked** → choose `D:\projects\Browsio\extension`.

@@ -383,7 +383,7 @@ async function launch(cleanup) {
    * Screenshot a page (first URL containing `fragment`) or the side panel
    * (`fragment === 'sidepanel'`) at a fixed viewport, for the demo report.
    */
-  async function screenshot(fragment, { width = 1280, height = 800 } = {}) {
+  async function screenshot(fragment, { width = 1280, height = 800, scale = 1 } = {}) {
     const { targetInfos } = await cdp.send('Target.getTargets');
     const target = fragment === 'sidepanel'
       ? targetInfos.find((t) => t.url.startsWith(panelUrl))
@@ -392,7 +392,7 @@ async function launch(cleanup) {
     await cdp.send('Target.activateTarget', { targetId: target.targetId });
     const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
     try {
-      await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false }, sessionId);
       await sleep(250);
       const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' }, sessionId);
       await cdp.send('Emulation.clearDeviceMetricsOverride', {}, sessionId).catch(() => {});

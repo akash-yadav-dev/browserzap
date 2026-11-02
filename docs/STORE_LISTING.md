@@ -45,7 +45,7 @@ PRIVATE BY DESIGN
 • What the agent reads on a page goes to the AI app you connected, under that app's terms.
 
 SETUP (about two minutes)
-BrowserZap needs its free companion program, installed with Node.js 22 or newer:
+Install BrowserZap from this page — Chrome keeps it updated. It needs its free companion program, installed with Node.js 22 or newer:
   npm install -g browserzap
   browserzap setup
 Setup registers the companion with Chrome for your Windows user (no administrator rights) and, if you agree, adds BrowserZap to Claude Code, Codex or Cursor. Open the BrowserZap side panel: it turns green when it is connected. Step-by-step guide: https://browserzap.com/docs
@@ -100,14 +100,30 @@ computer):
 ## Before submitting
 
 - [x] Website live with `/privacy` (docs/DOMAIN_AND_HOSTING.md) — returns 200 (checked 2026-10-29).
-- [ ] Developer account (one-time $5 fee, 2-step verification) with the Google account that will own the listing.
+- [x] Developer account (one-time $5 fee, 2-step verification) with the Google account that will own the listing — the
+  item `bbnmhaonicbmljhbahimpgfafbjoijpe` was approved on 2026-10-29.
 - [ ] Back up `%USERPROFILE%.browserzap-extensionkey.pem` and the licence signing key first.
 - [ ] browserzap.com verified in Google Search Console with the same Google account as the developer dashboard.
-- [ ] Screenshot(s) and promo tile.
-- [ ] Upload `browserzap-extension-<version>.zip` from the GitHub release (or `npm run build && npm run package:store`): `extension/` without the manifest `key`, which the store refuses. Upload as **Unlisted** first; then set `STORE_EXTENSION_ID` (docs/RELEASE.md §3b) and release a patch before going public.
-- [ ] Version in `src/manifest.json` = `package.json`.
-- [ ] Expect a longer review: `debugger` and all-sites access are sensitive permissions, and a new developer account
-  gets extra scrutiny (Chrome Web Store review process documentation).
+- [ ] Screenshot(s) and promo tile: the plan is 3+ screenshots at 1280×800 and the 440×280 tile.
+- [x] Upload `browserzap-extension-<version>.zip` (from the `store-package.yml` artifact, or `npm run build && npm run
+  package:store`): `extension/` without the manifest `key`, which the store refuses. Done as **Unlisted** first — the
+  published build is **0.5.0**.
+- [x] Version in `src/manifest.json` = `package.json` (`npm run release:check` fails otherwise); both are **0.7.0**.
+- [ ] Expect a longer review: `debugger` and all-sites access are sensitive permissions, and the first submission of a
+  new developer account got extra scrutiny. Permissions are unchanged since 0.5.0, so the 0.7.0 update should be
+  quicker.
+
+## Launch record
+
+| Item | Value |
+|---|---|
+| Launch version | **0.7.0**, free — the public launch (owner decision 2026-11-02) |
+| Published build until launch | **0.5.0** (uploaded 2026-10-29; approved and Unlisted) |
+| What is uploaded at launch | `browserzap-extension-0.7.0.zip` from the `store-package.yml` artifact, with its `.sha256` |
+| Visibility change | **Unlisted → Public** in the same submission that carries 0.7.0. An Unlisted item installs from its direct link, so this is only a visibility change, not a new upload |
+| Install path | The store is the **only** user install path for the extension; npm (`browserzap`) ships the bridge, the native helper and the MCP server only. `browserzap setup` prints this listing's link |
+| Description | The text above is current for 0.7.0: it promises no store-only feature and no Pro, and it names the companion program as the npm install |
+| Still the owner's | The listing images, the support mailbox on the listing (it must receive mail), the Public switch, and the upload itself |
 
 ## Still open (T-09, second half)
 

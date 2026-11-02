@@ -1,15 +1,25 @@
 # Release and rollback — BrowserZap
 
-**Status:** applies from 0.3.0. Plan M19: known limitations and the release/rollback procedure.
+**Status:** applies from 0.3.0; store-first ordering from 0.7.0. Plan M19: known limitations and the
+release/rollback procedure.
 **Gate:** a release is ready when `npm run release:check` passes on the exact commit that will be tagged.
 
-BrowserZap is released as the public npm package **`browserzap`** (from 0.4.0) plus a git tag. Users install it with
-`npm install -g browserzap` and run `browserzap setup`, which copies the bundled extension to
-`%USERPROFILE%\BrowserZap\extension` for *Load unpacked* until the Chrome Web Store listing exists. The package
-ships the minified extension without source maps. Publishing needs the owner's npm two-factor approval (§3a).
+BrowserZap ships as two public artefacts:
+
+- the **Chrome Web Store extension** — item `bbnmhaonicbmljhbahimpgfafbjoijpe`, the only user install path for the
+  extension;
+- the public npm package **`browserzap`** (from 0.4.0) — the bridge, the native messaging helper and the MCP server.
+  It ships **no** `extension/` folder and no source maps.
+
+Users install the extension from the store, run `npm install -g browserzap`, then `browserzap setup`. A source checkout
+is the developer path: `npm run build` writes `extension/`, loaded with *Load unpacked*, and `setup --dev` lets the
+helper accept it.
+
+Publishing to npm needs the owner's approval at the `npm-release` environment (§3a).
 
 | You want to… | Read |
 |---|---|
+| know the order a release goes in | §0 |
 | cut a release | §1 → §4 |
 | upgrade an existing install | §5 |
 | remove BrowserZap | §6 |
@@ -17,12 +27,38 @@ ships the minified extension without source maps. Publishing needs the owner's n
 
 ---
 
+## 0. The order a release goes in
+
+The store is reviewed and the npm tag is not, so the store comes first:
+
+| Step | Who | What | Gate |
+|---|---|---|---|
+| 1 | anyone | Merge the PR to `main`. Nothing publishes on a merge. | CI green |
+| 2 | CI | `store-package.yml` builds `browserzap-extension-<version>.zip` plus its `.sha256` from that commit and uploads them as a workflow artifact | Artifact present; the job summary prints the version, the commit, the zip size and its sha256 |
+| 3 | owner | Download the artifact (or `npm run build && npm run package:store` and compare the sha256), upload it in the dashboard (Package → Upload new package) and submit for review | Google review passes and the store shows the version Published |
+| 4 | owner | Tag `v<version>` on the merge commit and push the tag | `release.yml` checks, then waits |
+| 5 | owner | Approve the `npm-release` GitHub environment — **only when the store shows that version Published** | npm publishes |
+| 6 | CI | The GitHub release is created from the same commit and attaches the same zip and `.sha256` | `npm view browserzap version` matches; `npm pack browserzap@<version>` has no `extension/` |
+
+**Never tag npm ahead of the store.** The protocol rule (F9): a protocol bump published to npm before the matching
+store extension is live would disconnect every store user (close code `4005`) until Chrome updates them, which takes a
+review cycle. So:
+
+- the protocol only changes in a release whose store build is already live;
+- the bridge must accept the **previous** store build for one release — a missing or older `extensionVersion` in
+  `hello` is reported as a notice, never refused (WP5; `browser_status` says which version is connected);
+- a bridge-only release that changes nothing in `src/` may skip steps 2–3, but it must not change the protocol.
+
+Uploading to the store can later be automated with the Chrome Web Store API from `store-package.yml`, in a protected
+environment with OAuth secrets and a human approval. That is a future option only: publishing stays a dashboard action
+today.
+
 ## 1. The version lives in four places
 
 | Where | Field | Notes |
 |---|---|---|
 | `package.json` | `version` | the package version and the `npm pack` filename |
-| `src/manifest.json` | `version` | the extension version Chrome shows as `BrowserZap v0.3.0` |
+| `src/manifest.json` | `version` | the extension version Chrome shows as `BrowserZap v0.7.0`, and the version the store publishes |
 | `bridge-server/server.js` | `PROTOCOL_VERSION` | the wire protocol the bridge speaks |
 | `src/bridge/websocket-bridge.ts` | `PROTOCOL_VERSION` | must equal the bridge's; checked by `tests/contract.test.mjs` and `release:check` |
 
@@ -37,7 +73,7 @@ behaviour, not a bug. Cosmetic changes, new tools answered by the MCP server, an
 
 ```cmd
 :: version bump — package.json and src/manifest.json in the same commit
-npm version 0.3.1 --no-git-tag-version
+npm version 0.7.1 --no-git-tag-version
 node -e "const fs=require('fs');const m=JSON.parse(fs.readFileSync('src/manifest.json','utf8'));m.version=require('./package.json').version;fs.writeFileSync('src/manifest.json',JSON.stringify(m,null,2)+'\n')"
 npm run release:check
 ```
@@ -56,19 +92,21 @@ It runs, in order:
 
 1. the version and protocol agreement checks (§1);
 2. `npm run verify` — lint (8 security invariants), typecheck, unit/integration tests;
-3. `npm run build` — webpack, the side-panel CSS, and the in-place sync of `extension/`;
-4. the package check — `npm pack --dry-run` content assertions from `tests/release-package.test.mjs`.
+3. `npm run build` — webpack, the side-panel CSS, and the in-place sync of `extension/` (for developers, the E2E
+   harness and `npm run package:store`; it is not in the npm tarball);
+4. the package check — `npm pack --dry-run` content assertions from `tests/release-package.test.mjs`, including the
+   boundary assertion: **no path may start with `extension/`** and no `*.map` may ship.
 
 It prints the version and protocol on success:
 
 ```
-[release-check] PASS — 0.3.0 (protocol 4) is ready to tag: git tag -a v0.3.0 -m "BrowserZap 0.3.0"
+[release-check] PASS — 0.7.0 (protocol 4) is ready to tag: git tag -a v0.7.0 -m "BrowserZap 0.7.0"
 ```
 
-The package contains **only** `bridge-server/`, the built `extension/`, `README.md`, `LICENSE`, `LICENSE-UPSTREAM` and
-`THIRD_PARTY_NOTICES.md` (plus `package.json`). It never contains `pro/`, `tests/`, `docs/`, `src/`, `scripts/`,
-`reports/`, `.commandcode/`, workflows, run reports, screenshots, logs, `.env` files, `*.pem` keys or lockfiles. That
-allow-list is `package.json` → `files`, and the test fails if it widens.
+The package contains **only** `bridge-server/`, `README.md`, `CHANGELOG.md`, `LICENSE`, `LICENSE-UPSTREAM` and
+`THIRD_PARTY_NOTICES.md` (plus `package.json`). It never contains `extension/`, `pro/`, `tests/`, `docs/`, `src/`,
+`scripts/`, `reports/`, `.commandcode/`, workflows, run reports, screenshots, logs, `.env` files, `*.pem` keys or
+lockfiles. That allow-list is `package.json` → `files`, and the test fails if it widens.
 
 Real-browser suites are not part of `release:check` (they need a browser and take minutes). Run them once before the
 tag when the release touches clicking, tabs, waiting or targeting:
@@ -84,8 +122,8 @@ npm run demo
 
 ```cmd
 npm pack
-:: browserzap-0.3.0.tgz
-npm pack --dry-run --json          :: the exact file list
+:: browserzap-0.7.0.tgz
+npm pack --dry-run --json          :: the exact file list: no extension/, no *.map
 ```
 
 Install the tarball into a scratch folder before tagging; this catches a missing file that the allow-list test cannot:
@@ -93,33 +131,51 @@ Install the tarball into a scratch folder before tagging; this catches a missing
 ```cmd
 mkdir %TEMP%\bz-release && cd %TEMP%\bz-release
 npm init -y
-npm i <path>\browserzap-0.3.0.tgz
+npm i <path>\browserzap-0.7.0.tgz
 node node_modules\browserzap\bridge-server\index.js --help
-node node_modules\browserzap\bridge-server\index.js --extension     :: copies the bundled extension under your profile
-node node_modules\browserzap\bridge-server\index.js --uninstall     :: removes it again
+node node_modules\browserzap\bridge-server\index.js --extension   :: exits 1 and prints the store link (the package has no extension)
+node node_modules\browserzap\bridge-server\index.js --uninstall   :: removes a developer copy, if one exists
 ```
 
-`--extension` and `--uninstall` respect the real profile; the automated tests run the same commands against a sandbox
-home (`tests/install.test.mjs`), so nothing in your profile is touched by `npm test`.
+Run `setup` and `doctor` from that install with a sandbox config dir and `--no-registry` — never against the real
+registry:
 
 ```cmd
-git tag -a v0.3.0 -m "BrowserZap 0.3.0"
-git push origin v0.3.0
+node node_modules\browserzap\bridge-server\index.js setup --no-registry
+node node_modules\browserzap\bridge-server\index.js doctor
 ```
 
-Tag the commit that passed `release:check`. Tags carry no attribution line — the tag message is the product and version.
+`setup` must print the store link and no *Load unpacked* line; `doctor` must not crash on the extension check and must
+name the store extension id. `--extension` and `--uninstall` respect the real profile; the automated tests run the same
+commands against a sandbox home (`tests/install.test.mjs`), so nothing in your profile is touched by `npm test`.
+
+**The store upload comes first.** Upload and submit the build from §3b, and tag only once the store shows that version
+Published (§0). A release that changes nothing in `src/` may skip the store step, but it must not change the protocol.
+
+```cmd
+git tag -a v0.7.0 -m "BrowserZap 0.7.0"
+git push origin v0.7.0
+```
+
+Tag the commit that passed `release:check`, and the same commit the store zip was built from. Nothing publishes on a
+merge; only the tag does. Tags carry no attribution line — the tag message is the product and version.
 
 ---
 
 ## 3a. Publish to npm
 
-From the tagged commit, in the owner's own terminal (npm asks for the two-factor code there; Claude Code's shell
-cannot answer it):
+The tag starts `release.yml`, which runs the checks, adds a **"Check the npm package boundary"** step (`npm pack
+--dry-run --json` fails on any `extension/` path, any `*.map`, or a missing `bridge-server/index.js`), and then stops at
+the protected **`npm-release`** environment. The owner approves it — the approval text says *"Approve only when the
+Chrome Web Store shows version X Published"* — and the publish job runs.
+
+Approve it in the GitHub UI once the store shows the version. By hand, from the tagged commit, in the owner's own
+terminal (npm asks for the two-factor code there; Claude Code's shell cannot answer it):
 
 ```cmd
 cd /d D:\projects\Browsio
 npm run release:check
-npm publish --dry-run          :: read the file list: no .map, no pro/, no docs/
+npm publish --dry-run          :: read the file list: no extension/, no .map, no pro/, no docs/
 npm publish
 ```
 
@@ -132,38 +188,40 @@ Without it the workflow's publish step fails with `E404 Not Found - PUT https://
 unauthenticated publish, not a package problem) and the GitHub release is not created. Publish by hand as above, then
 re-run the failed workflow (`gh run rerun <id>`): it skips the already-published version and creates the release with
 the extension zip. This is what happened for 0.4.0. **Since 0.5.0 Trusted Publishing is set up and validated**: the
-tag push publishes (`_npmUser` is GitHub Actions); the by-hand path above is only the fallback.
+tag push publishes (`_npmUser` is GitHub Actions); the by-hand path above is only the fallback. Since 0.7.0 the
+trusted publisher must accept the `npm-release` environment too — check that setting whenever the workflow changes.
 
 The registry has a new version within a minute; the npmjs.com package page and a local `npm view` can show the old
 one for a few minutes longer (caches). Check with `npm view browserzap version --prefer-online`.
 
 ## 3b. Chrome Web Store package
 
-`release.yml` attaches `browserzap-extension-<version>.zip` to the GitHub release; build the same file locally with
-`npm run build && npm run package:store`. It is `extension/` **without the manifest `key`**: the store signs the
-extension itself and refuses an upload whose manifest has one. The unpacked build keeps the key, which is what gives
-Load-unpacked users the stable id `gienkaoaimdjmcjdejjanmbkpfakmkno`.
+`store-package.yml` builds `browserzap-extension-<version>.zip` and its `.sha256` on every push to `main` (and on
+`workflow_dispatch`), as a workflow artifact named with the version and short commit; the job summary prints the
+version, the commit, the zip size and the sha256. Build the same file locally with `npm run build && npm run
+package:store` and compare the hash.
 
-The store build therefore may get **its own id**, and it did: **`bbnmhaonicbmljhbahimpgfafbjoijpe`** (assigned 2026-10-29, set in `STORE_EXTENSION_ID`). The native host only starts for ids in
-`bridge-server/extension-id.js` → `ALLOWED_EXTENSION_IDS`, so after the first upload:
+The zip is `extension/` **without the manifest `key`**: the store signs the extension itself and refuses an upload whose
+manifest has one. The unpacked build keeps the key, which is what gives a developer's *Load unpacked* copy the stable
+id `gienkaoaimdjmcjdejjanmbkpfakmkno`.
 
-1. Developer dashboard → the item → copy its id (32 letters a–p).
-2. Set `STORE_EXTENSION_ID` in `bridge-server/extension-id.js` to it (a `fix/…` branch, a patch release).
-3. Users run `browserzap setup` once more; `browserzap doctor` checks that both ids are allowed.
+The store build therefore has **its own id**: **`bbnmhaonicbmljhbahimpgfafbjoijpe`** (assigned 2026-10-29), set in
+`bridge-server/extension-id.js`. In production the native host only starts for that id. The unpacked id is accepted
+only after `browserzap setup --dev`, which saves the choice in the config dir; a plain `setup` sets it back to
+store-only (ADR-013).
 
-Until that release, a store-installed extension cannot start the helper (`doctor`: "Host allows this extension id").
-Upload the first store build as **Unlisted** so nobody installs it before step 3 has shipped.
-
-Each later release: upload the zip from the GitHub release in the dashboard (Package → Upload new package) and submit
-for review. Store review applies to every update; npm users have the release at once.
+**Every release that changes `src/`:** Upload the zip in the dashboard (Package → Upload new package) and submit for
+review **before** the tag (§0). Store review applies to every update; the npm tag waits for it. The store build can lag
+the npm package by a review cycle, which is why the bridge reports the connected extension's version and warns when it
+is older instead of refusing the connection, and why the protocol is never bumped ahead of the store (§0).
 
 ## 4. Release notes: state the limitations
 
 Every release note repeats the current limitations rather than implying universal support. The full list is
 [`docs/SUPPORT_MATRIX.md`](SUPPORT_MATRIX.md); the ones that change what a user can expect:
 
-- **Windows only** so far, Chrome only (Firefox removed). macOS, Linux, Edge, Brave and remote operation are untested
-  and unsupported.
+- **Windows 10/11 and Google Chrome** are the supported configuration. Microsoft Edge and WSL work but are not claimed;
+  macOS and Linux are tested in CI only. No Firefox, no remote operation.
 - `chrome://` and Web Store pages are out of scope (`UNSUPPORTED_PAGE`).
 - Clicks in a background tab are dispatched inside the page (`clickVia: "dom"`); sites that check `isTrusted` need the
   tab in front.
@@ -175,17 +233,29 @@ Every release note repeats the current limitations rather than implying universa
 
 ## 5. Upgrade an existing install
 
+Chrome updates the extension from the Chrome Web Store by itself; nothing is copied for a user. The companion program
+is the npm package:
+
 ```cmd
-:: from a checkout
-git pull && npm ci && npm run build
-node bridge-server/index.js --extension     :: syncs the copy Chrome loads ("Updating extension: 0.3.0 → 0.3.1")
-npm run bridge:restart                      :: replaces a bridge still running the old code; keeps the terminal open
-:: from the package
-npm i -g browserzap@0.3.1
-browserzap --extension
+npm i -g browserzap@latest
+browserzap setup            :: re-registers the helper for the new Node path and keeps your extension choice
 ```
 
-Then reload: `chrome://extensions` → the BrowserZap card → reload ↻.
+An MCP client that starts an updated BrowserZap replaces a stale bridge by itself.
+
+From a checkout (**developer path only**):
+
+```cmd
+git pull && npm ci && npm run build
+node bridge-server/index.js --extension     :: syncs the developer copy Chrome loads, then reload the card
+node bridge-server/index.js setup --dev     :: keeps that copy accepted by the helper
+npm run bridge:restart                      :: replaces a bridge still running the old code
+```
+
+**A store build can lag the npm package by a review cycle.** Nothing breaks: `hello` carries the extension version,
+`browser_status` shows it, and the result carries a notice when the extension is older than the bridge expects. The
+bridge accepts the previous store build for one release (§0). Chrome updates on its own; a user who does not want to
+wait opens `chrome://extensions` and presses **Update**.
 
 **What an upgrade keeps.** Everything in the config folder — the pairing token, `workflows/`, `runs/`,
 `screenshots/`, `logs/` and the licence — because the upgrade only replaces code. An install from before the
@@ -201,20 +271,28 @@ it by itself. See [`docs/TROUBLESHOOTING.md`](TROUBLESHOOTING.md) §16a.
 
 ## 6. Uninstall
 
+A store install is removed in two places, because Chrome does not let a program unload an extension:
+
+1. **Chrome:** `chrome://extensions` → BrowserZap → **Remove**.
+2. **npm:** `npm uninstall -g browserzap` removes the companion program.
+3. Before step 2, `browserzap uninstall --purge` also removes the config folder: pairing token, `workflows/`,
+   `runs/`, `screenshots/`, `logs/` and the licence. **This cannot be undone** — copy the folder first if you may come
+   back.
+
 ```cmd
-node bridge-server/index.js --uninstall            :: the installed extension copy only
+node bridge-server/index.js --uninstall            :: the host registration, and a developer's extension copy
 node bridge-server/index.js --uninstall --purge    :: also the config folder
 ```
 
-- `--uninstall` removes `<home>\BrowserZap\extension` (the copy `--extension` created) and the now-empty
-  `BrowserZap` folder, and prints every path it removed. Your data stays.
+- `--uninstall` removes the native messaging host registration (manifest, launcher and the HKCU value) and, if a
+  developer left one, `<home>\BrowserZap\extension`, then prints every path it removed. Your data stays.
 - `--uninstall --purge` also removes the config folder: pairing token, `workflows/`, `runs/`, `screenshots/`, `logs/`
-  and the licence. **This cannot be undone** — copy the folder first if you may come back.
+  and the licence. **This cannot be undone.**
 - Both are non-interactive, can be repeated, and refuse to delete anything that is not BrowserZap's: a drive root, a
   folder containing your home or working directory, or a folder holding no BrowserZap data (a wrong
   `BROWSERZAP_HOME`). Nothing outside BrowserZap's own folders is ever touched.
-- Chrome keeps the extension it already loaded; the command cannot unload it. Remove it in
-  `chrome://extensions` (Developer mode → BrowserZap → Remove).
+- Chrome keeps the extension it already loaded; the command cannot unload the store extension. Remove it in
+  `chrome://extensions`.
 
 ---
 
@@ -224,43 +302,48 @@ Do this when a release breaks install, pairing, the tool contract or a workflow 
 respect to data: the config folder layout is version-independent, and a downgrade never deletes workflows, reports,
 screenshots or the licence.
 
+A rollback has two halves that move separately, and the npm half is the fast one.
+
+**The npm half, at once:**
+
 ```cmd
-git fetch --tags
-git tag --list "v*" --sort=-v:refname        :: newest first
+npm i -g browserzap@<previous version>
+browserzap setup            :: re-registers the helper; keeps your store/dev extension choice
 ```
 
-Work in a separate folder so the broken checkout is left as it is (the same pattern as any feature branch):
+**The store half, as a submission:** the dashboard can roll back to the previous package, but that is a new submission
+Google reviews like any update, so store users keep the newer extension until it passes. Use the dashboard's rollback
+to the previous package, or build the old zip from the previous tag and upload it:
 
 ```cmd
-git worktree add ..\Browsio-rollback v0.3.0
+git worktree add ..\Browsio-rollback v<previous>
 cd ..\Browsio-rollback
-npm ci
-npm run verify
-npm run build
-node bridge-server/index.js --extension       :: downgrades the copy Chrome loads ("Updating extension: 0.3.1 → 0.3.0")
-npm run bridge:restart                        :: the important step: see below
+npm ci && npm run build && npm run package:store
 ```
 
-Then reload the extension (`chrome://extensions` → reload ↻) and check:
-
-```cmd
-npm run health
-node bridge-server/index.js --license-status
-```
+That is why a rollback must never lower the protocol: a bridge that expects an older protocol than the extension on
+users' machines refuses it with close code `4005` (`Version mismatch: this bridge speaks protocol N`).
 
 **The stale bridge is the usual cause of a failed rollback.** Rebuilding changes the files, not the running process:
-an updated bridge keeps serving the new protocol, and the rolled-back extension is refused with
-`Version mismatch: this bridge speaks protocol N`. `npm run bridge:restart` asks whatever listens on
-`127.0.0.1:<port>` for its protocol; a bridge that speaks another version is stopped **only if it is a `node`
-process**, and the current one is started in that terminal. A current bridge is left alone, and anything that is not a
-BrowserZap bridge is never touched (`--force` overrides, for a bridge that no longer answers). Keep the terminal open.
+an updated bridge keeps serving the new protocol, and the rolled-back extension is refused. `npm run bridge:restart`
+asks whatever listens on `127.0.0.1:<port>` for its protocol; a bridge that speaks another version is stopped **only if
+it is a `node` process**, and the current one is started in that terminal. A current bridge is left alone, and anything
+that is not a BrowserZap bridge is never touched (`--force` overrides, for a bridge that no longer answers). Keep the
+terminal open. If the MCP client started the bridge, restart the client instead: it replaces an outdated bridge itself
+and logs `bridge_outdated`, then `bridge_replaced`, to `<config dir>%LOCALAPPDATA%…\logs\bridge-<date>.log`.
 
-If the MCP client started the bridge, restart the client instead: it replaces an outdated bridge itself and logs
-`bridge_outdated`, then `bridge_replaced`, to `<config dir>%LOCALAPPDATA%…\logs\bridge-<date>.log`.
+For a developer copy, also sync the old build and reload the card:
+
+```cmd
+node bridge-server/index.js --extension       :: downgrades the copy Chrome loads ("Updating extension: X → Y")
+node bridge-server/index.js setup --dev
+npm run health
+```
 
 Three things a rollback does **not** do:
 
-1. it does not unload or reinstall the extension for you — reload the card;
+1. it does not unload or reinstall the extension for you — a store install follows the store, a developer copy needs
+   the reload ↻ icon on its card;
 2. it does not change the pairing token, so no re-pairing is needed (and if a rollback predates the rename, the
    `Browsio` → `BrowserZap` migration still applies once);
 3. it does not delete data written by the newer version. Workflows, run reports and session logs are plain JSON/JSONL

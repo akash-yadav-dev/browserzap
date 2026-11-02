@@ -12,12 +12,12 @@ export const SITE = {
   description:
     'MCP browser automation for Claude Code, Codex, Cursor or any AI agent — in your own Chrome, with approval before risky actions and replayable workflows. Free on npm.',
   longDescription:
-    'BrowserZap lets an AI agent (Claude Code, Codex CLI, Cursor or any MCP client) work in the Chrome you already use, with your logins and under your approval. It targets one exact element and refuses ambiguity, asks before anything that submits, sends, deletes or pays, hands passwords and one-time codes to you, and records a task once so it can be replayed with new values. A Chrome extension, a loopback bridge and an MCP server run locally: there is no BrowserZap server and no telemetry. Version 0.6 adds a resolver engine that waits for what a step is blocked on and retries that step in place, learned per-step timing, recorded step expectations and re-runs that resume at the failed step.',
-  version: '0.6.1',
+    'BrowserZap lets an AI agent (Claude Code, Codex CLI, Cursor or any MCP client) work in the Chrome you already use, with your logins and under your approval. It targets one exact element and refuses ambiguity, asks before anything that submits, sends, deletes or pays, hands passwords and one-time codes to you, and records a task once so it can be replayed with new values. A Chrome extension, a loopback bridge and an MCP server run locally: there is no BrowserZap server and no telemetry. Version 0.6 added a resolver engine that waits for what a step is blocked on and retries that step in place, learned per-step timing, recorded step expectations and re-runs that resume at the failed step. Version 0.7 installs the extension from the Chrome Web Store (npm ships the companion program only), gives each tab its own side panel, lets you hand the agent the tab you are on, and hands a tab back the moment you close its panel.',
+  version: '0.7.0',
   released: true,
-  previousVersion: '0.6.0',
-  releasedAt: '2026-10-30',
-  lastUpdated: '2026-10-30',
+  previousVersion: '0.6.1',
+  releasedAt: '2026-11-02',
+  lastUpdated: '2026-11-02',
   npm: 'browserzap',
   npmUrl: 'https://www.npmjs.com/package/browserzap',
   storeUrl: 'https://chromewebstore.google.com/detail/bbnmhaonicbmljhbahimpgfafbjoijpe',
@@ -25,16 +25,16 @@ export const SITE = {
   securityContact: 'security@browserzap.com',
   social: { x: 'https://x.com/akashyadav_dev', handle: '@akashyadav_dev' },
   author: { name: 'Akash Yadav', url: 'https://x.com/akashyadav_dev' },
-  platforms: 'Windows 10/11 and Google Chrome; Microsoft Edge and WSL supported; macOS tested in CI',
+  platforms: 'Windows 10/11 and Google Chrome; Microsoft Edge and WSL work but are not claimed; macOS and Linux are in CI',
   node: 'Node.js 22 or newer',
   tools: 34,
-  tests: 139,
+  tests: 149,
   license: 'Proprietary, free to start',
 } as const;
 
 /** What the banner, hero chip and llms.txt say about availability. */
 export const availability = SITE.released
-  ? `Version ${SITE.version} is out on npm`
+  ? `Version ${SITE.version} is out`
   : `Version ${SITE.version} is in final testing · ${SITE.previousVersion} is on npm`;
 
 /** A shorter form for the hero chip, where the banner already carries the full line. */
@@ -48,7 +48,7 @@ export interface DocLink {
 }
 
 export const DOCS: DocLink[] = [
-  { href: '/docs', label: 'Getting started', description: 'Requirements, install, load the extension, connect an agent, first prompts, updating.' },
+  { href: '/docs', label: 'Getting started', description: 'Requirements, install from the Chrome Web Store, the companion program, connect an agent, first prompts, updating.' },
   { href: '/docs/how-it-works', label: 'How it works', description: 'The extension, the local bridge and the MCP server; sessions, tabs, approvals, hand-offs, Stop, slow sites.' },
   { href: '/docs/tools', label: 'Tools', description: 'Every MCP tool, target matching, the result envelope and all error codes.' },
   { href: '/docs/comment-mode', label: 'Comment mode', description: 'Point at elements on any page, write notes, and send them to a coding agent with components, source files and screenshots.' },
@@ -107,7 +107,11 @@ export const FAQS: Faq[] = [
   },
   {
     q: 'Is it in the Chrome Web Store?',
-    a: 'The listing is in review. Until then, browserzap setup copies the extension to a folder you load with Load unpacked; once the listing is live, Chrome keeps it updated for you.',
+    a: 'Yes. Install BrowserZap from the Chrome Web Store and Chrome keeps it updated. The companion program (the local bridge and the MCP server) is on npm: npm install -g browserzap, then browserzap setup.',
+  },
+  {
+    q: 'What changed in 0.7?',
+    a: 'The extension now comes from the Chrome Web Store only. The npm package ships the companion program and no longer bundles the extension, browserzap setup prints the store link, and the bridge reports which extension version it is connected to and warns when the store build is older.',
   },
 ];
 
@@ -172,8 +176,28 @@ export const USE_CASES: UseCase[] = [
   },
 ];
 
-/** What 0.6.0 added, in product language. */
+/** What 0.7.0 added, in product language. Shipped and tested only; nothing planned. */
 export const WHATS_NEW = [
+  {
+    title: 'From the Chrome Web Store',
+    body: 'Install the extension from the Chrome Web Store and Chrome keeps it updated. npm brings the small companion program that connects your agent.',
+  },
+  {
+    title: 'One side panel per tab',
+    body: 'The panel opens on the tab where you click BrowserZap and stays with it. It shows what your agent did there in plain words, and the toolbar says ON only on tabs BrowserZap controls.',
+  },
+  {
+    title: 'Give it the tab you are on',
+    body: 'Press Let the agent use this tab, and its next request works there instead of opening a new one. A tab you share stays yours: it is kept, not closed, when the agent is done.',
+  },
+  {
+    title: 'Close the panel, get the tab back',
+    body: 'Closing the panel ends Comment mode and a recording on that tab, and an agent there lets go of it. The page stays exactly as it is, and the agent is told.',
+  },
+];
+
+/** What 0.6.0 added, in product language (kept for llms-full.txt). */
+export const WHATS_NEW_0_6 = [
   {
     title: 'Waits for the real blocker',
     body: 'A step that fails or changes nothing finds out what is blocking it — a slow request, a spinner, a disabled control, a late target — waits for exactly that, then retries the same step.',

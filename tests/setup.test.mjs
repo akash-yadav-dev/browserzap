@@ -37,7 +37,15 @@ const {
   launcherTargets,
   blockingPolicy,
 } = require('../bridge-server/setup.js');
-const { EXTENSION_ID, STORE_EXTENSION_ID } = require('../bridge-server/extension-id.js');
+const {
+  EXTENSION_ID,
+  STORE_EXTENSION_ID,
+  DEV_FLAG_FILENAME,
+  allowedOrigins,
+  allowedExtensionIds,
+  devExtensionAllowed,
+  setDevExtensionAllowed,
+} = require('../bridge-server/extension-id.js');
 const { createBridgeServer } = require('../bridge-server/server.js');
 
 const CLI = path.join(repo, 'bridge-server', 'index.js');
@@ -104,7 +112,7 @@ async function freePort() {
 
 // ─── Host manifest and launcher ─────────────────────────────────────────────
 
-test('the host manifest names the launcher, allows only the BrowserZap builds, and uses stdio', () => {
+test('the host manifest names the launcher, allows only the store build by default, and uses stdio', () => {
   const box = makeSandbox();
   try {
     const written = writeNativeHost({ dir: box.config, platform: 'win32', nodePath: 'C:\\Program Files\\nodejs\\node.exe' });
@@ -112,8 +120,14 @@ test('the host manifest names the launcher, allows only the BrowserZap builds, a
     assert.equal(manifest.name, 'com.browserzap.bridge');
     assert.equal(manifest.type, 'stdio');
     assert.equal(manifest.path, launcherPath(box.config, 'win32'));
-    // The unpacked build and the Chrome Web Store build, and nothing else.
-    assert.deepEqual(manifest.allowed_origins, [`chrome-extension://${EXTENSION_ID}/`, `chrome-extension://${STORE_EXTENSION_ID}/`]);
+    // D4: in production the helper accepts the Chrome Web Store build, and
+    // nothing else. The unpacked id needs `setup --dev` (the next test).
+    assert.deepEqual(manifest.allowed_origins, [`chrome-extension://${STORE_EXTENSION_ID}/`]);
+    assert.equal(
+      manifest.allowed_origins.includes(`chrome-extension://${EXTENSION_ID}/`),
+      false,
+      'the unpacked build is not allowed until the developer asks for it',
+    );
     assert.equal(fs.existsSync(manifest.path), true, 'the launcher the manifest names exists');
 
     const launcher = fs.readFileSync(manifest.path, 'utf8');
@@ -121,6 +135,38 @@ test('the host manifest names the launcher, allows only the BrowserZap builds, a
     assert.match(launcher, /"C:\\Program Files\\nodejs\\node.exe"/, 'the node path is quoted');
     assert.match(launcher, /bridge-server[\\/]native-host\.js/);
     assert.match(launcher, /%\*/, "Chrome's origin and --parent-window arguments are forwarded");
+  } finally {
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
+});
+
+test('the saved --dev flag is the only thing that lets the unpacked build in, and it fails closed', () => {
+  const box = makeSandbox();
+  try {
+    assert.equal(DEV_FLAG_FILENAME, 'allow-dev-extension');
+    assert.equal(devExtensionAllowed(box.config), false, 'no flag file means store only');
+    assert.deepEqual(allowedExtensionIds({ dir: box.config }), [STORE_EXTENSION_ID]);
+
+    // A flag file that cannot be read as a decision is the same as no flag.
+    writeFile(path.join(box.config, DEV_FLAG_FILENAME), 'not a decision');
+    assert.equal(devExtensionAllowed(box.config), false, 'an unreadable flag fails closed');
+    assert.deepEqual(allowedExtensionIds({ dir: box.config }), [STORE_EXTENSION_ID]);
+
+    setDevExtensionAllowed(box.config, true);
+    assert.equal(devExtensionAllowed(box.config), true, 'the choice is saved, not taken from the environment');
+    assert.deepEqual(
+      [...allowedExtensionIds({ dir: box.config })].sort(),
+      [EXTENSION_ID, STORE_EXTENSION_ID].sort(),
+      'both builds are allowed in developer mode',
+    );
+
+    const written = writeNativeHost({ dir: box.config, platform: 'win32', nodePath: 'C:\\Program Files\\nodejs\\node.exe' });
+    const manifest = JSON.parse(fs.readFileSync(written.manifestPaths[0], 'utf8'));
+    assert.deepEqual([...manifest.allowed_origins].sort(), allowedOrigins([EXTENSION_ID, STORE_EXTENSION_ID]).sort());
+
+    setDevExtensionAllowed(box.config, false);
+    assert.equal(devExtensionAllowed(box.config), false, 'a plain setup switches a developer back to store only');
+    assert.deepEqual(allowedExtensionIds({ dir: box.config }), [STORE_EXTENSION_ID]);
   } finally {
     fs.rmSync(box.root, { recursive: true, force: true });
   }
@@ -320,7 +366,8 @@ test('setup writes the host into the sandbox, and uninstall removes it again', (
   try {
     const setup = runCli(box, ['setup', '--no-registry', '--no-clients']);
     assert.equal(setup.status, 0, setup.stderr);
-    assert.match(setup.stdout, new RegExp(`Extension id: ${EXTENSION_ID}`));
+    assert.match(setup.stdout, /Extension mode: store only/, 'the default is the store build only (D4)');
+    assert.match(setup.stdout, new RegExp(`Install the extension: https://chromewebstore\\.google\\.com/detail/${STORE_EXTENSION_ID}`));
     assert.match(setup.stdout, /browserzap doctor/);
     if (process.platform === 'win32') assert.match(setup.stdout, /skipped \(--no-registry\)/);
     const hostFile = manifestTargets({ dir: box.config, home: box.home })[0];
@@ -333,6 +380,33 @@ test('setup writes the host into the sandbox, and uninstall removes it again', (
     assert.match(uninstall.stdout, /native messaging host/);
     assert.equal(fs.existsSync(hostFile), false);
     assert.equal(fs.existsSync(launcherPath(box.config)), false);
+  } finally {
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
+});
+
+test('setup --dev saves the developer mode, and a plain setup switches it back', () => {
+  const box = makeSandbox();
+  try {
+    const dev = runCli(box, ['setup', '--dev', '--no-registry', '--no-clients']);
+    assert.equal(dev.status, 0, dev.stderr);
+    assert.match(dev.stdout, /Extension mode: store \+ developer build \(setup --dev\)/);
+    assert.equal(devExtensionAllowed(box.config), true, 'the choice is saved for the native host and for doctor');
+
+    const hostFile = manifestTargets({ dir: box.config, home: box.home })[0];
+    const manifest = JSON.parse(fs.readFileSync(hostFile, 'utf8'));
+    assert.deepEqual(
+      [...manifest.allowed_origins].sort(),
+      [`chrome-extension://${EXTENSION_ID}/`, `chrome-extension://${STORE_EXTENSION_ID}/`].sort(),
+      'the host Chrome reads allows both builds after --dev',
+    );
+
+    const plain = runCli(box, ['setup', '--no-registry', '--no-clients']);
+    assert.equal(plain.status, 0, plain.stderr);
+    assert.match(plain.stdout, /Extension mode: store only/, 'a plain setup says what it did');
+    assert.equal(devExtensionAllowed(box.config), false);
+    const after = JSON.parse(fs.readFileSync(hostFile, 'utf8'));
+    assert.deepEqual(after.allowed_origins, [`chrome-extension://${STORE_EXTENSION_ID}/`], 'and the unpacked id is gone again');
   } finally {
     fs.rmSync(box.root, { recursive: true, force: true });
   }
@@ -392,13 +466,76 @@ test('doctor passes every setup check against a sandbox manifest and a live brid
   const beforeHome = process.env.BROWSERZAP_HOME;
   process.env.BROWSERZAP_HOME = box.config;
   try {
-    const code = await doctor({ extensionManifest: SOURCE_MANIFEST,
+    const { code, text } = await doctorOutput({ extensionManifest: SOURCE_MANIFEST,
       dir: box.config,
       platform: 'win32',
       port,
       run: () => ({ status: 0, stdout: `REG_SZ    ${hostManifestPath(box.config)}`, stderr: '' }),
     });
-    assert.equal(code, 0);
+    assert.equal(code, 0, text);
+    // A checkout has a manifest key to compare; the mode is still named.
+    assert.match(text, /PASS\s+Extension id matches its manifest key/);
+    assert.match(text, /PASS\s+Allowed extensions\s+store only/, 'the default mode is store only (D4)');
+  } finally {
+    if (beforeHome === undefined) delete process.env.BROWSERZAP_HOME;
+    else process.env.BROWSERZAP_HOME = beforeHome;
+    await bridge.close();
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
+});
+
+test('doctor passes on an npm install, naming the store id instead of a manifest key (F1)', async () => {
+  const box = makeSandbox();
+  const secret = 'a'.repeat(64);
+  writeFile(path.join(box.config, 'bridge-secret'), `${secret}\n`);
+  registerNativeHost({ dir: box.config, platform: 'linux', home: box.home, register: false });
+
+  const bridge = createBridgeServer({ port: 0, secret, log: () => {} });
+  await bridge.ready;
+  const port = bridge.wss.address().port;
+  const beforeHome = process.env.BROWSERZAP_HOME;
+  process.env.BROWSERZAP_HOME = box.config;
+  try {
+    // `null` is what extensionManifestPath() returns when the package has
+    // neither extension/manifest.json nor src/manifest.json — an npm install.
+    const { code, text } = await doctorOutput({
+      extensionManifest: null, dir: box.config, platform: 'linux', home: box.home, port, register: false,
+    });
+    assert.equal(code, 0, text);
+    assert.match(text, /PASS\s+Store extension id/, 'the store build is the id that matters now');
+    assert.match(text, new RegExp(`PASS\\s+Allowed extensions\\s+store only \\(${STORE_EXTENSION_ID}\\)`));
+    assert.match(text, /All checks passed/, 'no check fails just because nothing is bundled (F1)');
+  } finally {
+    if (beforeHome === undefined) delete process.env.BROWSERZAP_HOME;
+    else process.env.BROWSERZAP_HOME = beforeHome;
+    await bridge.close();
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
+});
+
+test('doctor names the extension mode, and the saved --dev flag changes it', async () => {
+  const box = makeSandbox();
+  const secret = 'b'.repeat(64);
+  writeFile(path.join(box.config, 'bridge-secret'), `${secret}\n`);
+  registerNativeHost({ dir: box.config, platform: 'linux', home: box.home, register: false });
+
+  const bridge = createBridgeServer({ port: 0, secret, log: () => {} });
+  await bridge.ready;
+  const port = bridge.wss.address().port;
+  const beforeHome = process.env.BROWSERZAP_HOME;
+  process.env.BROWSERZAP_HOME = box.config;
+  const options = { extensionManifest: null, dir: box.config, platform: 'linux', home: box.home, port, register: false };
+  try {
+    const storeOnly = await doctorOutput(options);
+    assert.equal(storeOnly.code, 0, storeOnly.text);
+    assert.match(storeOnly.text, new RegExp(`PASS\\s+Allowed extensions\\s+store only \\(${STORE_EXTENSION_ID}\\)`));
+
+    setDevExtensionAllowed(box.config, true);
+    // The host manifest has to be rewritten, or the check finds the store-only list.
+    registerNativeHost({ dir: box.config, platform: 'linux', home: box.home, register: false });
+    const dev = await doctorOutput(options);
+    assert.equal(dev.code, 0, dev.text);
+    assert.match(dev.text, /PASS\s+Allowed extensions\s+store \+ developer build \(setup --dev\)/);
   } finally {
     if (beforeHome === undefined) delete process.env.BROWSERZAP_HOME;
     else process.env.BROWSERZAP_HOME = beforeHome;

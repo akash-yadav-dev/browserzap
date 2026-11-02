@@ -22,11 +22,11 @@
  * closes or after a bounded wait with no request.
  */
 
-const { getOrCreateSecret } = require('./secret');
+const { getOrCreateSecret, configDir } = require('./secret');
 const { DEFAULT_PORT, PROTOCOL_VERSION, fileLogger } = require('./server');
 const { ensureBridge } = require('./ensure-bridge');
 const { helloProbe } = require('./probe');
-const { HOST_NAME, allowedOrigins } = require('./extension-id');
+const { HOST_NAME, allowedOrigins, allowedExtensionIds } = require('./extension-id');
 
 /** Inbound frames above this are rejected before parsing. Chrome's own host→Chrome cap is 1 MiB. */
 const MAX_MESSAGE_BYTES = 1024 * 1024;
@@ -139,11 +139,29 @@ async function handleRequest(request, options = {}) {
   return { type: 'hello', port, token, protocolVersion: PROTOCOL_VERSION };
 }
 
+/**
+ * Whether Chrome's reported caller origin may start this helper.
+ *
+ * Defense in depth: allowed_origins in the host manifest is the real control.
+ * Chrome may pass no origin at all, and anything that is not a
+ * chrome-extension:// origin is not ours to judge here. The set of extension
+ * ids comes from `dir` (store id only, plus the unpacked id after
+ * `browserzap setup --dev`), so it is the same answer `setup` wrote.
+ */
+function isAllowedOrigin(origin, { dir } = {}) {
+  if (typeof origin !== 'string' || !origin.startsWith('chrome-extension://')) return true;
+  try {
+    return allowedOrigins(allowedExtensionIds({ dir })).includes(origin);
+  } catch {
+    return false; // a config dir we cannot read allows nothing beyond the manifest
+  }
+}
+
 function main() {
   // Defense in depth: allowed_origins is the real control, but refuse a caller
   // that is not the BrowserZap extension if Chrome tells us who it is.
   const origin = process.argv[2];
-  if (typeof origin === 'string' && origin.startsWith('chrome-extension://') && !allowedOrigins().includes(origin)) {
+  if (!isAllowedOrigin(origin, { dir: configDir() })) {
     logLine('wrong_origin');
     process.exit(1);
   }
@@ -204,4 +222,5 @@ module.exports = {
   decodeMessage,
   handleRequest,
   configuredPort,
+  isAllowedOrigin,
 };

@@ -45,6 +45,7 @@ import type {
 import { isSafeUrl } from '../utils/url-utils';
 import { createWorkflowPanel } from './workflow-panel';
 import { createCommentMode } from './comment-mode';
+import { initPanelScope, enablePanelFor, drawTabBadges } from './panel-scope';
 import { createApprovals, notify, waitFor } from './approvals';
 import { getInstanceId } from '../utils/instance-id';
 
@@ -79,8 +80,11 @@ function getState(): ExtensionState {
       ...rest,
       approvals: approvalsFor(rest.id),
       ownedTabIds: new Set<number>(),
+      // The side panel shows a session only in the panels of its own tabs.
+      tabIds: [...sessions.get(rest.id)!.ownedTabIds],
     })),
     actionLog,
+    sharedTabs: [...sharedTabs],
     profile: bridge.status === 'connected' && bridge.profileInfo
       ? { label: bridge.profileInfo.label, connected: bridge.profileInfo.connected }
       : null,
@@ -484,7 +488,8 @@ async function cleanupSession(sessionId: string, session: AgentSession): Promise
   for (const tab of tabs) {
     if (tab.id === undefined) continue;
     inGroup.add(tab.id);
-    if (tab.id === handoffTabId && keepHandoffTab) keep.push(tab.id);
+    // A tab the person shared, or a hand-off they were typing in, is theirs: kept, not closed.
+    if ((tab.id === handoffTabId && keepHandoffTab) || sharedTabs.has(tab.id)) keep.push(tab.id);
     else close.push(tab.id);
   }
   // Tabs the person dragged out of the group are no longer the session's to
@@ -561,6 +566,15 @@ async function getSessionTab(session: AgentSession): Promise<number | null> {
     }
   }
 
+  // The person shared a tab: use it rather than opening another.
+  const shared = await freeSharedTab();
+  if (shared?.id !== undefined) {
+    await adoptTab(session, shared.id);
+    session.activeTabId = shared.id;
+    addLog({ source: 'system', session: session.id, action: `${session.name} is using the tab you shared`, status: 'success' });
+    return shared.id;
+  }
+
   // No tab exists — create one on demand
   const tab = await chrome.tabs.create({ url: 'about:blank', active: false });
   if (!tab.id) return null;
@@ -577,6 +591,34 @@ async function getSessionTab(session: AgentSession): Promise<number | null> {
 // has been idle for TAB_TRIM_IDLE_MS it keeps at most MAX_IDLE_TABS; when it
 // ends, its tabs close. Trims never take the main tab, the tab the agent is
 // on, or a tab the person is looking at.
+
+/**
+ * Tabs the person gave to their agent from the side panel ("Let the agent use
+ * this tab"). A session takes one when it needs a tab (instead of opening a new
+ * one) or when it switches to it; it never takes a tab nobody shared. Such a tab
+ * stays the person's: when the session ends it is ungrouped and kept, never
+ * closed. Ids only, for this browser session (chrome.storage.session).
+ */
+const sharedTabs = new Set<number>();
+const SHARED_KEY = 'bz_shared_tabs';
+chrome.storage.session.get(SHARED_KEY).then((s) => {
+  if (Array.isArray(s[SHARED_KEY])) for (const id of s[SHARED_KEY]) if (Number.isInteger(id)) sharedTabs.add(id);
+}).catch(() => {});
+function persistShared(): void {
+  chrome.storage.session.set({ [SHARED_KEY]: [...sharedTabs] }).catch(() => {});
+}
+const ownedBySession = (tabId: number) => [...sessions.values()].some((s) => s.ownedTabIds.has(tabId));
+
+/** A shared tab no session holds yet, the most recently shared first. */
+async function freeSharedTab(): Promise<chrome.tabs.Tab | null> {
+  for (const id of [...sharedTabs].reverse()) {
+    if (ownedBySession(id)) continue;
+    const tab = await chrome.tabs.get(id).catch(() => null);
+    if (tab) return tab;
+    sharedTabs.delete(id);
+  }
+  return null;
+}
 
 /** Per-session idle trim timers (kept off the session: the session is broadcast to the side panel). */
 const trimTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -666,6 +708,8 @@ async function helperReminder(session: AgentSession): Promise<void> {
 
 async function adoptTab(session: AgentSession, tabId: number): Promise<void> {
   session.ownedTabIds.add(tabId);
+  // The person can open the panel on a tab the agent works in, to approve or take over.
+  enablePanelFor(tabId);
   session.tabLastUsed[tabId] = Date.now();
   if (session.mainTabId === null) {
     session.mainTabId = tabId;
@@ -697,7 +741,7 @@ async function adoptTab(session: AgentSession, tabId: number): Promise<void> {
 
 // ─── Approvals (consequential actions): src/background/approvals.ts ───────────
 
-const { approvals, approvalsFor, makeApprover, decideApproval, pendingCount } = createApprovals({ addLog, broadcastState });
+const { approvals, approvalsFor, makeApprover, decideApproval } = createApprovals({ addLog, broadcastState });
 
 /**
  * The toolbar badge: visible while a person's answer is waiting for them — an
@@ -705,10 +749,16 @@ const { approvals, approvalsFor, makeApprover, decideApproval, pendingCount } = 
  * (K-8). Cleared the moment nothing waits.
  */
 function updateBadge(): void {
-  const waiting = pendingCount() + [...sessions.values()].filter((s) => s.pause && !s.pause.done).length;
-  const text = waiting === 0 ? '' : waiting > 9 ? '9+' : String(waiting);
-  chrome.action.setBadgeText({ text }).catch(() => {});
-  if (text) chrome.action.setBadgeBackgroundColor({ color: '#d9480f' }).catch(() => {});
+  // Per tab (panel-scope.ts): "ON" on every tab a session controls, the number of
+  // decisions waiting on the tabs of a session that needs the person.
+  const tabs = new Map<number, number>();
+  for (const session of sessions.values()) {
+    const waiting = approvalsFor(session.id).length + (session.pause && !session.pause.done ? 1 : 0);
+    for (const tabId of session.ownedTabIds) tabs.set(tabId, (tabs.get(tabId) ?? 0) + waiting);
+  }
+  drawTabBadges(tabs);
+  // The global badge is not used: a number with no tab would not say where to look.
+  chrome.action.setBadgeText({ text: '' }).catch(() => {});
 }
 
 // ─── Pause / resume (human handoff) ──────────────────────────────────────────
@@ -1003,6 +1053,19 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
     return;
   }
 
+  // The agent writes to the person in the side panel's chat (chat_reply). Its own
+  // words, shown only here; allowed while the person has control.
+  if (message.action === 'say') {
+    const text = typeof params.message === 'string' ? params.message.trim().slice(0, 2000) : '';
+    if (!text) {
+      reply(sessionId, failed(message.id, 'INVALID_ARGUMENT', 'The message is empty.'));
+      return;
+    }
+    addLog({ source: 'ai', session: sessionId, action: 'message', details: text, status: 'success' });
+    reply(sessionId, completed(message.id, 'Shown to the person in the BrowserZap side panel.', {}));
+    return;
+  }
+
   if (session.controlMode === 'user' && message.action !== 'pause') {
     reply(sessionId, failed(message.id, 'USER_ACTION_REQUIRED',
       'The user currently has control of this session.', {
@@ -1040,12 +1103,18 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
 
   if (message.action === 'list_tabs') {
     const tabs = await sessionTabs(session);
-    reply(sessionId, completed(message.id, `${tabs.length} tab(s) in this session.`, {
+    const offered = (await Promise.all([...sharedTabs].filter((id) => !ownedBySession(id)).map((id) => chrome.tabs.get(id).catch(() => null))))
+      .filter((t): t is chrome.tabs.Tab => t !== null && t.id !== undefined);
+    const extra = offered.length ? ` The person shared ${offered.length} more tab(s) with you: browser_switch_tab to use one.` : '';
+    reply(sessionId, completed(message.id, `${tabs.length} tab(s) in this session.${extra}`, {
       payload: {
-        tabs: tabs.map((t) => ({
-          id: t.id, url: t.url, title: t.title, active: t.id === session.activeTabId,
-          role: t.id === session.mainTabId ? 'main' : 'helper',
-        })),
+        tabs: [
+          ...tabs.map((t) => ({
+            id: t.id, url: t.url, title: t.title, active: t.id === session.activeTabId,
+            role: t.id === session.mainTabId ? 'main' : sharedTabs.has(t.id!) ? 'shared' : 'helper',
+          })),
+          ...offered.map((t) => ({ id: t.id, url: t.url, title: t.title, active: false, role: 'shared-available' })),
+        ],
       },
     }));
     return;
@@ -1092,10 +1161,12 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
   if (message.action === 'switch_tab') {
     const tabId = Number(params.tabId);
     const tab = await chrome.tabs.get(tabId).catch(() => null);
-    if (!tab || !tabBelongs(session, tab)) {
-      reply(sessionId, failed(message.id, 'PERMISSION_REQUIRED', 'That tab does not belong to this session.'));
+    const takeShared = tab !== null && sharedTabs.has(tabId) && !ownedBySession(tabId);
+    if (!tab || (!tabBelongs(session, tab) && !takeShared)) {
+      reply(sessionId, failed(message.id, 'PERMISSION_REQUIRED', 'That tab does not belong to this session. The person can share a tab with you from its BrowserZap side panel.'));
       return;
     }
+    if (takeShared) await adoptTab(session, tabId);
     session.activeTabId = tabId;
     session.tabNotice = null;
     await chrome.tabs.update(tabId, { active: true });
@@ -1243,6 +1314,7 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  if (sharedTabs.delete(tabId)) persistShared();
   workflowPanel?.onTabRemoved(tabId);
   commentMode?.tabGone(tabId);
   markDetached(tabId);
@@ -1309,6 +1381,74 @@ chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== 'sidepanel-keepalive') return;
   port.onDisconnect.addListener(() => {});
 });
+
+// ─── Closing the side panel hands the tab back ───────────────────────────────
+//
+// A tab's panel (panel-scope.ts) holds a `sidepanel-tab:<id>` port for as long
+// as it is open. When the person closes it on the tab in front of them, nothing
+// of ours may keep running there: Comment mode ends (it would come back on the
+// next reload), a recording is dropped, and an agent session lets go of the tab
+// — out of its group, so the session's end never closes it — with every overlay
+// gone and the debugger detached. The page itself is left exactly as it is.
+
+/** A panel reload reconnects within this; only a panel that stays closed releases its tab. */
+const PANEL_RELEASE_GRACE_MS = 1_000;
+const panelReleases = new Map<number, ReturnType<typeof setTimeout>>();
+
+chrome.runtime.onConnect.addListener((port) => {
+  const match = /^sidepanel-tab:(\d+)$/.exec(port.name);
+  if (!match) return;
+  const tabId = Number(match[1]);
+  clearTimeout(panelReleases.get(tabId));
+  panelReleases.delete(tabId);
+  port.onDisconnect.addListener(() => {
+    panelReleases.set(tabId, setTimeout(() => {
+      panelReleases.delete(tabId);
+      void panelClosed(tabId);
+    }, PANEL_RELEASE_GRACE_MS));
+  });
+});
+
+async function panelClosed(tabId: number): Promise<void> {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  // Closed with the tab (tabs.onRemoved cleans up), or only hidden because the
+  // person switched to another tab: there is nothing to hand back.
+  if (!tab?.active) return;
+  await releaseTabToPerson(tabId);
+}
+
+async function releaseTabToPerson(tabId: number): Promise<void> {
+  let released = sharedTabs.delete(tabId);
+  if (released) persistShared();
+  if (commentMode?.view().activeTabId === tabId) {
+    await commentMode.stop();
+    released = true;
+  }
+  if (workflowPanel?.state().recording?.tabId === tabId) {
+    workflowPanel.discardRecording();
+    released = true;
+  }
+  for (const session of sessions.values()) {
+    if (!session.ownedTabIds.has(tabId)) continue;
+    session.ownedTabIds.delete(tabId);
+    delete session.tabLastUsed[tabId];
+    remindedTabs.delete(tabId);
+    if (session.mainTabId === tabId) session.mainTabId = null;
+    if (session.activeTabId === tabId) {
+      session.activeTabId = null;
+      // The agent's next page action fails once with this, so it never acts on a tab it lost (D-21).
+      session.tabNotice = 'The person closed the BrowserZap side panel on that tab and took it back. Open a new tab with browser_new_tab, or ask the person.';
+    }
+    await chrome.tabs.ungroup(tabId).catch(() => {});
+    released = true;
+  }
+  if (!released) return;
+  clearAgentOverlays(tabId);
+  void detachDebugger(tabId);
+  persistSessions();
+  addLog({ source: 'system', action: 'Side panel closed: the tab is yours again', status: 'success' });
+  broadcastState();
+}
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // The page engine reports the person's own actions while recording; only
@@ -1468,6 +1608,31 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       commentMode?.send().then(sendResponse);
       return true;
 
+    case 'share_tab': {
+      // "Let the agent use this tab" in that tab's side panel. Only the person can do this.
+      const tabId = Number(message.tabId);
+      if (!Number.isInteger(tabId)) { sendResponse({ ok: false }); break; }
+      if (message.share === false) {
+        sharedTabs.delete(tabId);
+      } else {
+        sharedTabs.add(tabId);
+        // An agent already working elsewhere hears about it on its next call.
+        for (const s of sessions.values()) if (s.id !== 'panel') noteForAgent(s.id, `The person shared tab ${tabId} with you: call browser_switch_tab with that tabId to work in it.`);
+        addLog({ source: 'system', action: 'Tab shared with your agent', status: 'success' });
+      }
+      persistShared();
+      broadcastState();
+      sendResponse({ ok: true });
+      break;
+    }
+
+    case 'send_message': {
+      // The side panel's message box: the page the person is looking at gives the agent context.
+      const page = message.page && typeof message.page.url === 'string' ? { url: String(message.page.url), title: String(message.page.title ?? '') } : null;
+      commentMode?.sendMessage(String(message.text ?? ''), page).then(sendResponse);
+      return true;
+    }
+
     case 'record_start':
       workflowPanel?.startRecording(Number(message.tabId)).then(sendResponse);
       return true;
@@ -1534,7 +1699,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 // ─── Extension Icon → Open Side Panel ────────────────────────────────────────
 
-chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+initPanelScope();
 
 // ─── Startup ─────────────────────────────────────────────────────────────────
 

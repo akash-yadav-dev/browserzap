@@ -96,10 +96,14 @@ function componentOf(c) {
   };
 }
 
-function pageOf(p) {
+function pageOf(p, { optional = false } = {}) {
   const page = p && typeof p === 'object' ? p : {};
   const url = str(page.url, 2000);
-  if (!url || !/^https?:\/\//i.test(url)) throw new FeedbackError('Every comment needs the http(s) page it was made on.');
+  if (!url || !/^https?:\/\//i.test(url)) {
+    // A message typed in the side panel may come from a tab with no web page (chrome://, a new tab).
+    if (optional) return null;
+    throw new FeedbackError('Every comment needs the http(s) page it was made on.');
+  }
   return {
     url,
     title: str(page.title, 200),
@@ -140,11 +144,14 @@ function saveBatch(batch, { now = new Date() } = {}) {
     const n = Number.isInteger(c.n) && c.n > 0 && c.n < 1000 ? c.n : index + 1;
     const shot = imageData(c.screenshot, `The screenshot of comment ${n}`);
     const attachments = Array.isArray(c.attachments) ? c.attachments.slice(0, MAX_ATTACHMENTS) : [];
+    // kind "message": typed in the side panel's message box, not pinned to an element.
+    const message = c.kind === 'message';
     const entry = {
       n,
+      kind: message ? 'message' : 'comment',
       text,
-      page: pageOf(c.page),
-      element: elementOf(c.info),
+      page: pageOf(c.page, { optional: message }),
+      element: message ? null : elementOf(c.info),
       component: componentOf(c.component),
       screenshot: null,
       attachments: [],
@@ -199,7 +206,7 @@ function list({ includeDelivered = false } = {}) {
       id: b.id,
       createdAt: b.createdAt,
       count: b.comments.length,
-      pages: [...new Set(b.comments.map((c) => c.page.url))].slice(0, 5),
+      pages: [...new Set(b.comments.map((c) => c.page?.url).filter(Boolean))].slice(0, 5),
       delivered: b.delivered,
     }));
 }

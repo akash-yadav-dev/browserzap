@@ -23,7 +23,7 @@ export default function CommentMode() {
 
       <h2>Use it</h2>
       <ol>
-        <li>Open the page, then in the side panel press <strong>Comments → Comment on this page</strong>.</li>
+        <li>Open the page, then in its side panel press <strong>Point at page</strong>.</li>
         <li>
           Hover to see what you would pick (the element is outlined with its role and name). Click it: a small card
           opens next to it. The page itself does not receive that click.

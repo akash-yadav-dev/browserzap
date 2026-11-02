@@ -21,3 +21,10 @@ web/out/
 
 # Chrome Web Store package (npm run package:store)
 browserzap-extension-*.zip
+browserzap-extension-*.zip.sha256
+
+# Teaser video (video/): generated assets and rendered cuts stay local.
+# Source, fonts and the logo are committed; the 14 MB GLB and the MP4s are not.
+video/out/
+video/public/assets/
+video/public/audio/

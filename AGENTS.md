@@ -92,8 +92,11 @@ node bridge-server/index.js --uninstall [--purge]
 ## Styling
 
 The side panel uses **Tailwind v4, compiled at build time** (`src/sidepanel/sidepanel.css` is the Tailwind source;
-`npm run build:css` writes `dist/chrome/sidepanel.css`). Style with utility classes in `sidepanel.html` /
-`sidepanel.ts`; add an `@apply` component class only for a pattern repeated many times. Never load a CDN in an
+`npm run build:css` writes `dist/chrome/sidepanel.css`). The panel is **Preact** (`src/sidepanel/*.tsx`, entry
+`main.tsx`, bundled by webpack; no Next.js, no runtime CDN). Style with utility classes in the components; add an
+`@apply` component class only for a pattern repeated many times. Pass ARIA booleans as `'true'`/`'false'` strings
+(Preact writes `aria-selected={true}` as an empty attribute), and keep fields the harness fills (`#port-input`,
+`#token-input`) uncontrolled: read them when the button is pressed. Never load a CDN in an
 extension page (MV3 CSP, lint INV-3). Plain classes such as `.status-dot`, `.approval-btn`, `.wf-start` are
 JavaScript and test hooks: keep them.
 
@@ -143,8 +146,19 @@ JavaScript and test hooks: keep them.
   `click_no_effect`: reversible, `noObservableChange`, **and `requestsStarted === 0`**. A consequential step, a step
   that needed approval and a sensitive fill are never retried. Every `retry_step` resolver must be `retry_reversible`;
   `tests/resolvers.test.mjs` pins the rule, so do not widen it.
+- **The side panel belongs to one tab (panel-scope.ts).** It is off by default and enabled per tab
+  (`sidepanel.html?tab=<id>`): where the person clicks the icon and on tabs a session adopts. The panel holds a
+  `sidepanel-tab:<id>` port from page load; when it drops and the tab is still in front, `releaseTabToPerson` ends
+  Comment mode and a recording there and takes the tab out of every session (ungrouped, kept, `tabNotice`). A tab
+  switch hides the panel and releases nothing. Tests open the panel as a page without `?tab`, which shows every session.
 - **Test streams.** In tests, do not `close()` a second `readline` on a child's stdout; it pauses the
   shared stream. Use a `data` listener.
+- **The npm package has no `extension/`, and the store owns the protocol clock.** The Chrome Web Store
+  (`bbnmhaonicbmljhbahimpgfafbjoijpe`) ships the extension; `npm run build` writes `extension/` only for developers, the
+  E2E suite and `npm run package:store`. Native messaging accepts the unpacked id `gienkaoaimdjmcjdejjanmbkpfakmkno`
+  only after `browserzap setup --dev` (a saved flag; a plain `setup` restores store-only and says so), and the protocol
+  is never bumped on npm ahead of the store — the bridge must accept the previous store build for one release
+  (ADR-013, docs/RELEASE.md §0).
 
 ## Ground rules
 

@@ -10,6 +10,8 @@
  *   - typed values never reach the stderr log
  *   - MCP cancellation reaches the extension and produces no response
  *   - BROWSERZAP_ALLOWED_ORIGINS is attached to page actions only
+ *   - the extension's hello carries `extensionVersion`, a missing one is an
+ *     older build and never a reason to refuse (WP5)
  *
  * Browser behaviour itself is covered by tests/e2e (npm run test:e2e).
  */
@@ -200,6 +202,69 @@ test('screenshots are returned as an image and saved, not inlined in the envelop
   assert.equal(result.content[0].mimeType, 'image/jpeg');
   assert.equal(envelope.screenshot, undefined, 'base64 is not duplicated into the text envelope');
   assert.ok(fs.existsSync(envelope.screenshotPath));
+});
+
+// ─── The extension's version in hello (WP5, F4) ─────────────────────────────
+
+test('the bridge knows which extension builds are older than it expects', () => {
+  const { MIN_EXTENSION_VERSION, compareVersions, isOlderThan } = require('../bridge-server/extension-version.js');
+  assert.equal(MIN_EXTENSION_VERSION, '0.7.0');
+  assert.equal(compareVersions('0.6.1', '0.7.0'), -1);
+  assert.equal(compareVersions('0.7.0', '0.7.0'), 0);
+  assert.equal(compareVersions('0.7.1', '0.7.0'), 1);
+  assert.equal(compareVersions('0.10.0', '0.9.9'), 1, 'compared as numbers, not as strings');
+  assert.equal(isOlderThan('0.6.1', MIN_EXTENSION_VERSION), true);
+  assert.equal(isOlderThan(MIN_EXTENSION_VERSION, MIN_EXTENSION_VERSION), false);
+  assert.equal(isOlderThan(null, MIN_EXTENSION_VERSION), false, 'unknown is not the same as old');
+});
+
+test('a hello with extensionVersion is accepted and stored per profile', async (t) => {
+  const stack = await startStack({ extension: false });
+  t.after(() => stack.stop());
+  await stack.connectExtension({ extensionVersion: '0.7.0', instanceId: 'fake-store' });
+
+  const profiles = await stack.call('browser_list_profiles', {});
+  assert.equal(profiles.envelope.ok, true);
+  assert.equal(profiles.envelope.profiles.length, 1);
+  assert.equal(profiles.envelope.profiles[0].extensionVersion, '0.7.0', 'stored under exactly this field name');
+
+  const { envelope } = await stack.call('browser_status', {});
+  assert.equal(envelope.ok, true);
+  assert.equal(envelope.evidence.extensionVersion, '0.7.0');
+  assert.equal(envelope.notice, undefined, 'a current build needs no notice');
+});
+
+test('a hello without extensionVersion is accepted as an older build, never refused', async (t) => {
+  // The default fake extension is a pre-0.7.0 build: it sends no version.
+  const stack = await startStack();
+  t.after(() => stack.stop());
+
+  const profiles = await stack.call('browser_list_profiles', {});
+  assert.equal(profiles.envelope.ok, true, 'an older store build still connects');
+  assert.equal(profiles.envelope.profiles[0].extensionVersion, null, 'unknown is reported as null, not invented');
+
+  const { envelope } = await stack.call('browser_status', {});
+  assert.equal(envelope.ok, true, 'browser_status still succeeds');
+  assert.equal(envelope.evidence.extensionVersion, null);
+  assert.match(envelope.notice, /older than/i, 'and says the store build is behind');
+  assert.match(envelope.notice, /chrome:\/\/extensions/, 'with the one step that updates it');
+
+  // A later connection from a 0.6.1 build is named in the notice as well.
+  await stack.connectExtension({ extensionVersion: '0.6.1' });
+  const older = await stack.call('browser_status', {});
+  assert.equal(older.envelope.ok, true);
+  assert.match(older.envelope.notice, /0\.6\.1/, 'the notice names the version it found');
+  assert.match(older.envelope.notice, /0\.7\.0/, 'and the version it expects');
+});
+
+test('the hello field is named exactly extensionVersion', async (t) => {
+  const stack = await startStack({ extension: false });
+  t.after(() => stack.stop());
+  // Near-misses are not read as the version: the name is part of the contract.
+  await stack.connectExtension({ version: '0.7.0', extension_version: '0.7.0', buildVersion: '0.7.0' });
+
+  const { envelope } = await stack.call('browser_list_profiles', {});
+  assert.equal(envelope.profiles[0].extensionVersion, null, 'only "extensionVersion" carries the version');
 });
 
 test('time limits are the same in the bridge and the extension', () => {

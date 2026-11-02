@@ -1,8 +1,12 @@
 # BrowserZap — development
 
 This is the developer guide: building from source, the scripts, the security invariants, the repository layout and
-the documents. The user guide (install from npm, use, update) is the repository's [`README.md`](../README.md), which
-is also the npm package page.
+the documents. The user guide (install from the Chrome Web Store plus npm, use, update) is the repository's
+[`README.md`](../README.md), which is also the npm package page.
+
+**Users install the extension from the Chrome Web Store; this guide is the developer path.** The npm package contains
+no `extension/`: `npm run build` writes it for your checkout, the E2E harness and `npm run package:store`, and
+`browserzap setup --dev` is what lets the native host accept the unpacked build (ADR-013).
 
 ---
 
@@ -70,19 +74,21 @@ npm ci
 
 :: 2. Verify your environment — this is the command to trust
 npm run verify          :: lint + typecheck + tests
-npm run build           :: produces extension/
+npm run build           :: produces extension/ (for your checkout, the E2E suite and package:store)
 
-:: 3. One-time setup: register the native messaging host
-npx browserzap setup
+:: 3. One-time setup: register the native messaging host. --dev also accepts this checkout's
+::    unpacked build; without it the host accepts only the Chrome Web Store extension.
+npx browserzap setup --dev
 ```
 
 From a checkout without a global install, the same command is
-`node bridge-server/index.js setup`. Setup writes the host manifest under your own profile and
+`node bridge-server/index.js setup --dev`. Setup writes the host manifest under your own profile and
 registers it for the current Chrome user (**no administrator rights**). It also detects Claude
 Code, Codex CLI and Cursor and offers the BrowserZap MCP entry — it shows the exact change and
 only writes after a `y`, or with `--yes`.
 
-**4. Load the extension** — Chrome does not allow this to be scripted:
+**4. Load the extension — developer path.** Users install the extension from the Chrome Web Store; from a checkout,
+Chrome does not allow this step to be scripted:
 1. Open `chrome://extensions`
 2. Enable **Developer mode**
 3. Click **Load unpacked** and select this repository's `extension` folder
@@ -152,10 +158,14 @@ prompt injection, and deliberately unsupported controls.
 
 ### Upgrading and uninstalling
 
+**Developer copy.** A store install needs none of this: Chrome updates the extension itself, and `npm i -g
+browserzap@latest` plus `browserzap setup` updates the companion program.
+
 ```cmd
 :: upgrade from a checkout
 git pull && npm ci && npm run build
-node bridge-server/index.js --extension   :: refresh the copy Chrome loads ("Updating extension: 0.3.0 → 0.3.1")
+node bridge-server/index.js --extension   :: refresh the copy Chrome loads ("Updating extension: 0.7.0 → 0.7.1")
+node bridge-server/index.js setup --dev   :: keeps the unpacked build accepted by the helper
 npm run bridge:restart                    :: replace a bridge still running the code from before the update
 :: then reload the BrowserZap card in chrome://extensions
 ```
@@ -165,14 +175,14 @@ licence — is untouched, so nothing needs re-pairing. An install from before th
 `Browsio` config folder is renamed to `BrowserZap` once, on first use.
 
 ```cmd
-npx browserzap uninstall          :: remove the host registration + installed extension copy, keep your data
+npx browserzap uninstall          :: remove the host registration + a developer's extension copy, keep your data
 npx browserzap uninstall --purge  :: also remove the config folder (cannot be undone)
 ```
 
 Both are non-interactive, print every path they removed, and refuse anything that is not one of BrowserZap's own
 folders. The `--uninstall` flags on `bridge-server/index.js` are the same command. Chrome keeps a loaded
-extension until you remove it in `chrome://extensions`. Full procedure, including how to roll back to a
-previous release: [`docs/RELEASE.md`](RELEASE.md).
+extension until you remove it in `chrome://extensions` — a store install is removed there. Full procedure, including
+how to roll back to a previous release: [`docs/RELEASE.md`](RELEASE.md).
 
 ---
 
@@ -233,12 +243,12 @@ keys and payments: [`docs/PRO.md`](PRO.md). Decision record: [ADR-006](ADR/ADR-0
 | `npm run audit` | `npm audit --audit-level=high` |
 | `npm run license:scan` | fails on copyleft / restricted / unlicensed dependencies |
 | `npm run bridge` | start the standalone bridge |
-| `npx browserzap setup` | one-time setup: native messaging host + registry key, and optionally the MCP entry in Claude Code / Codex CLI / Cursor (`--yes`, `--no-clients`, `--no-registry`) |
-| `npx browserzap doctor` | check host manifest, allowed origin, launcher, HKCU value, extension id and bridge reachability |
-| `npx browserzap uninstall [--purge]` | remove the host registration, the installed extension copy, and (with `--purge`) the config folder |
+| `npx browserzap setup [--dev]` | one-time setup: native messaging host + registry key, and optionally the MCP entry in Claude Code / Codex CLI / Cursor (`--yes`, `--no-clients`, `--no-registry`). `--dev` also accepts this checkout's unpacked build; a plain `setup` goes back to store-only |
+| `npx browserzap doctor` | check host manifest, allowed origin, launcher, HKCU value, extension id and bridge reachability; works on an npm install with no bundled extension |
+| `npx browserzap uninstall [--purge]` | remove the host registration, a developer's extension copy, and (with `--purge`) the config folder |
 | `npm run bridge -- --print-token` | fallback only: print the pairing token when native messaging is unavailable |
 | `npm run bridge:restart` | replace a bridge left running from before an update (fixes "version mismatch") |
-| `node bridge-server/index.js --extension` | copy the built extension under your profile and print the path for *Load unpacked* |
+| `node bridge-server/index.js --extension` | **developer:** copy the built extension under your profile and print the path for *Load unpacked*; on an npm install it exits 1 with the store link |
 | `node bridge-server/index.js --uninstall` | remove that copy (`--purge` also removes the config folder) |
 | `node bridge-server/index.js --license-status` | plan, licence status and expiry (`--license <token>` activates, `--license-remove` removes) |
 | `node pro/scripts/issue-license.mjs --id <id> --days 31` | seller side: issue a Pro licence (needs the private signing key; see docs/PRO.md §4) |

@@ -3,16 +3,21 @@
  * the native host lets in. The store refuses a manifest `key`, so the store zip
  * must drop it while the unpacked build keeps it; the zip must open with
  * manifest.json at its root and the files byte-for-byte intact.
+ *
+ * Since 0.7.0 the package also writes `<zip>.sha256`, and the extension ids are
+ * store-only unless a developer ran `setup --dev` (WP4/WP10, D4).
  */
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { storeManifest, storeFiles, zip } from '../scripts/package-store.mjs';
+import { storeManifest, storeFiles, zip, sha256Line } from '../scripts/package-store.mjs';
 
 const require = createRequire(import.meta.url);
 const ids = require('../bridge-server/extension-id.js');
@@ -93,13 +98,93 @@ test('the same build gives the same zip bytes', () => {
   assert.deepEqual(zip(files), zip(files));
 });
 
-test('the native host lets in the unpacked build and, once set, the store build', () => {
-  assert.equal(ids.ALLOWED_EXTENSION_IDS[0], ids.EXTENSION_ID);
-  if (ids.STORE_EXTENSION_ID) {
+test('the native host lets in the store build only, and the unpacked build after setup --dev', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bz-extension-ids-'));
+  try {
+    assert.equal(ids.STORE_EXTENSION_ID, 'bbnmhaonicbmljhbahimpgfafbjoijpe');
     assert.match(ids.STORE_EXTENSION_ID, /^[a-p]{32}$/);
-    assert.deepEqual(ids.ALLOWED_EXTENSION_IDS, [ids.EXTENSION_ID, ids.STORE_EXTENSION_ID]);
-  } else {
-    assert.deepEqual(ids.ALLOWED_EXTENSION_IDS, [ids.EXTENSION_ID]);
+    assert.equal(ids.DEV_FLAG_FILENAME, 'allow-dev-extension');
+
+    // D4: in production the helper accepts the Chrome Web Store build only.
+    assert.equal(ids.devExtensionAllowed(dir), false, 'no saved flag means store only');
+    assert.deepEqual(ids.allowedExtensionIds({ dir }), [ids.STORE_EXTENSION_ID]);
+    assert.deepEqual(ids.allowedOrigins(ids.allowedExtensionIds({ dir })), [`chrome-extension://${ids.STORE_EXTENSION_ID}/`]);
+
+    // The saved flag is what adds the unpacked build back, for a developer.
+    ids.setDevExtensionAllowed(dir, true);
+    assert.equal(ids.devExtensionAllowed(dir), true);
+    assert.deepEqual(
+      [...ids.allowedExtensionIds({ dir })].sort(),
+      [ids.EXTENSION_ID, ids.STORE_EXTENSION_ID].sort(),
+      'a developer gets both builds',
+    );
+
+    // allowedOrigins stays pure: the manifest writer and doctor pass ids in.
+    assert.deepEqual(ids.allowedOrigins(['aaaa', 'bbbb']), ['chrome-extension://aaaa/', 'chrome-extension://bbbb/']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
-  assert.deepEqual(ids.allowedOrigins(['aaaa', 'bbbb']), ['chrome-extension://aaaa/', 'chrome-extension://bbbb/']);
+});
+
+// ─── The sha256 the release publishes next to the zip (WP10) ─────────────────
+
+test('a store build hashes to the sha256 line written next to the zip', () => {
+  const dir = fakeExtension(
+    { manifest_version: 3, name: 'BrowserZap', version: '9.9.9', key: 'abc' },
+    { 'background.js': 'console.log(1)' },
+  );
+  try {
+    const bytes = zip(storeFiles(dir, '9.9.9'));
+    assert.deepEqual(zip(storeFiles(dir, '9.9.9')), bytes, 'the same build gives the same bytes, so the same hash');
+
+    const line = sha256Line(bytes, 'browserzap-extension-9.9.9.zip');
+    assert.match(line, /^[0-9a-f]{64} {2}browserzap-extension-9\.9\.9\.zip\n$/, 'sha256sum format: hex, two spaces, the file name');
+    assert.equal(line.split('  ')[0], crypto.createHash('sha256').update(bytes).digest('hex'), 'the hash is the hash of the zip');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('package:store writes the zip and its .sha256, and prints the hash', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bz-store-run-'));
+  try {
+    // A stand-in release root: the real script, its package.json and a build.
+    fs.mkdirSync(path.join(root, 'scripts'));
+    fs.copyFileSync(path.join(repo, 'scripts', 'package-store.mjs'), path.join(root, 'scripts', 'package-store.mjs'));
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'browserzap', version: '9.9.9' }));
+    const extension = path.join(root, 'extension');
+    fs.mkdirSync(extension);
+    fs.writeFileSync(path.join(extension, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'BrowserZap', version: '9.9.9', key: 'abc' }));
+    fs.writeFileSync(path.join(extension, 'background.js'), 'console.log(1)');
+
+    const run = () => spawnSync(process.execPath, [path.join(root, 'scripts', 'package-store.mjs')], {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: 120_000,
+      windowsHide: true,
+    });
+
+    const first = run();
+    assert.equal(first.error, undefined, `the script did not finish: ${first.error?.message}`);
+    assert.equal(first.status, 0, first.stderr);
+
+    const zipFile = path.join(root, 'browserzap-extension-9.9.9.zip');
+    const shaFile = `${zipFile}.sha256`;
+    assert.equal(fs.existsSync(zipFile), true);
+    assert.equal(fs.existsSync(shaFile), true, 'the .sha256 sits next to the zip, never inside it');
+
+    const bytes = fs.readFileSync(zipFile);
+    const hex = crypto.createHash('sha256').update(bytes).digest('hex');
+    assert.equal(fs.readFileSync(shaFile, 'utf8'), `${hex}  browserzap-extension-9.9.9.zip\n`);
+    assert.match(first.stdout, new RegExp(hex), 'the success message prints the hash for the job summary');
+
+    // A second build of the same commit must agree, or the artifact the owner
+    // downloads from CI would not be the one this release builds.
+    const second = run();
+    assert.equal(second.status, 0, second.stderr);
+    assert.deepEqual(fs.readFileSync(zipFile), bytes, 'the zip is reproducible');
+    assert.equal(fs.readFileSync(shaFile, 'utf8'), `${hex}  browserzap-extension-9.9.9.zip\n`);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

@@ -442,8 +442,11 @@ e2e('a pending approval asks on the page: a script cannot press it, the person c
   const targeted = await call('element_click', { target: { name: 'Approve once' } });
   assert.equal(targeted.error?.code, 'TARGET_NOT_FOUND', 'the card is out of the agent\'s reach');
 
-  // The toolbar badge shows there is something to answer (side panel closed).
-  assert.equal(await stack.panelEval(`chrome.action.getBadgeText({})`), '1');
+  // The toolbar badge shows there is something to answer, on the agent's tab only (panel-scope.ts).
+  const formTab = await stack.panelEval(`chrome.tabs.query({ url: '*://*/form.html*' }).then((t) => t[0].id)`);
+  const badge = () => stack.panelEval(`chrome.action.getBadgeText({ tabId: ${formTab} })`);
+  assert.equal(await badge(), '1');
+  assert.equal(await stack.panelEval(`chrome.action.getBadgeText({})`), '', 'no global badge');
 
   // A script pressing the real Approve button: isTrusted is false, so nothing happens.
   await stack.overlays('form.html', ({ call: callNode }) => callNode(card.approve.backendNodeId, 'function () { this.click(); }'));
@@ -461,8 +464,9 @@ e2e('a pending approval asks on the page: a script cannot press it, the person c
   });
   assert.equal(done.ok, true, done.summary);
   assert.equal(await page('submit-result.html', 'location.pathname'), '/submit-result.html');
-  await until(async () => (await stack.panelEval(`chrome.action.getBadgeText({})`)) === '', {
-    what: 'the toolbar badge to clear',
+  // Decided: the tab keeps its "ON" mark while the agent works there, without a count.
+  await until(async () => (await badge()) === 'ON', {
+    what: 'the toolbar badge to stop counting',
   });
 });
 

@@ -93,6 +93,7 @@ notes.push(`syntax-checked ${jsFiles.length} file(s)`);
 const codeFiles = [
   ...listFiles(path.join(root, 'bridge-server'), '.js'),
   ...listFiles(path.join(root, 'src'), '.ts'),
+  ...listFiles(path.join(root, 'src'), '.tsx'),
 ];
 for (const file of codeFiles) {
   const content = stripComments(read(file));
@@ -177,7 +178,7 @@ if (JSON.stringify(actual) !== JSON.stringify([...expectedPermissions].sort())) 
 // It verifies nothing, stores nothing and reaches no network — the token goes
 // straight to the bridge, which is the only component that reads it.
 const LICENCE_UI_DIR = 'src/sidepanel/';
-for (const file of listFiles(path.join(root, 'src'), '.ts')) {
+for (const file of [...listFiles(path.join(root, 'src'), '.ts'), ...listFiles(path.join(root, 'src'), '.tsx')]) {
   const content = stripComments(read(file));
   const isBridgeClient = rel(file) === 'src/bridge/websocket-bridge.ts';
   const isLicenceUi = rel(file).startsWith(LICENCE_UI_DIR);

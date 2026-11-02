@@ -6,11 +6,13 @@
  * BROWSERZAP_HOME / LOCALAPPDATA and a sandbox HOME (USERPROFILE), so the real
  * profile of whoever runs the tests is never read, written or deleted.
  *
- * The child runs from a stand-in package root — its own copy of bridge-server/
- * and extension/, exactly what an installed package has — so nothing in the
- * working tree is created or removed by this file. It sits inside the
- * repository only so `require('ws')` resolves against the repository's
- * node_modules.
+ * Two stand-in package roots, both inside the repository only so `require('ws')`
+ * resolves against its node_modules:
+ *   - `packageRoot` is a source-checkout shape: bridge-server/, package.json and
+ *     a built extension/ — the developer path (Load unpacked).
+ *   - `npmRoot` is the npm tarball shape since 0.7.0: bridge-server/,
+ *     package.json and the trust preload, with no extension/ and no src/.
+ *     There the extension comes from the Chrome Web Store (WP1/WP2, D3).
  */
 
 import test from 'node:test';
@@ -19,14 +21,22 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 
+const require = createRequire(import.meta.url);
 const repo = path.resolve(import.meta.dirname, '..');
+const { createBridgeServer } = require('../bridge-server/server.js');
+
 const packageRoot = fs.mkdtempSync(path.join(repo, '.install-test-'));
 const cli = path.join(packageRoot, 'bridge-server', 'index.js');
 const bundledExtension = path.join(packageRoot, 'extension');
 /** Preload for this root's own bridge modules, so the test key is trusted by the process that verifies it. */
 const trustTestKey = path.join(packageRoot, 'trust-test-key.cjs');
+
+/** The same package without the extension: what `npm i -g browserzap` installs. */
+const npmRoot = fs.mkdtempSync(path.join(repo, '.install-test-npm-'));
+const npmCli = path.join(npmRoot, 'bridge-server', 'index.js');
 
 fs.cpSync(path.join(repo, 'bridge-server'), path.join(packageRoot, 'bridge-server'), { recursive: true });
 // bridge-server reads its version from ../package.json, exactly as in the packed package.
@@ -53,8 +63,14 @@ if (fs.existsSync(realBuild)) {
 
 const bundledManifest = JSON.parse(fs.readFileSync(path.join(bundledExtension, 'manifest.json'), 'utf8'));
 
+// ─── The npm-shaped root (no extension/, no src/) ────────────────────────────
+fs.cpSync(path.join(repo, 'bridge-server'), path.join(npmRoot, 'bridge-server'), { recursive: true });
+fs.copyFileSync(path.join(repo, 'package.json'), path.join(npmRoot, 'package.json'));
+fs.copyFileSync(trustTestKey, path.join(npmRoot, 'trust-test-key.cjs'));
+
 test.after(() => {
   fs.rmSync(packageRoot, { recursive: true, force: true });
+  fs.rmSync(npmRoot, { recursive: true, force: true });
 });
 
 // ─── Sandboxes ───────────────────────────────────────────────────────────────
@@ -86,8 +102,8 @@ function makeSandbox() {
   };
 }
 
-function runCli(box, argv, { preload = false, env = {} } = {}) {
-  const args = preload ? ['-r', trustTestKey, cli, ...argv] : [cli, ...argv];
+function runCli(box, argv, { preload = false, env = {}, cli: cliPath = cli } = {}) {
+  const args = preload ? ['-r', trustTestKey, cliPath, ...argv] : [cliPath, ...argv];
   const result = spawnSync(process.execPath, args, {
     cwd: repo,
     env: { ...box.env, ...env },
@@ -98,6 +114,31 @@ function runCli(box, argv, { preload = false, env = {} } = {}) {
   assert.equal(result.error, undefined, `child did not exit on its own: ${result.error?.message}`);
   return result;
 }
+
+/**
+ * The same run, without blocking this process: a bridge created in this test
+ * file answers on the event loop, so `spawnSync` would freeze it and make
+ * doctor's handshake time out (tests/install.test.mjs, npm-install doctor).
+ */
+function runCliAsync(box, argv, { env = {}, cli: cliPath = cli } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [cliPath, ...argv], {
+      cwd: repo,
+      env: { ...box.env, ...env },
+      windowsHide: true,
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    child.on('error', reject);
+    child.on('close', (status) => resolve({ status, stdout, stderr }));
+  });
+}
+
+/** The Chrome Web Store listing the CLI must point an npm user at. */
+const STORE_ID = require('../bridge-server/extension-id.js').STORE_EXTENSION_ID;
+const STORE_URL = `https://chromewebstore.google.com/detail/${STORE_ID}`;
 
 function cleanup(box) {
   fs.rmSync(box.root, { recursive: true, force: true });
@@ -212,6 +253,65 @@ test('upgrading the extension replaces an older copy, drops its stale files and 
     assert.equal(pairingToken(box), token, 'upgrading the extension never touches the pairing secret');
     assert.equal(fs.readFileSync(path.join(box.config, 'workflows', 'keep.json'), 'utf8'), '{"name":"keep"}');
   } finally {
+    cleanup(box);
+  }
+});
+
+// ─── An npm install: no extension/ in the package (0.7.0, D3) ────────────────
+
+test('--extension on an npm install points at the Chrome Web Store and copies nothing', () => {
+  const box = makeSandbox();
+  try {
+    const result = runCli(box, ['--extension'], { cli: npmCli });
+    assert.equal(result.status, 1, 'there is no bundled extension to plant');
+    const said = `${result.stdout}\n${result.stderr}`;
+    assert.match(said, /chromewebstore\.google\.com/, 'the message says where the extension comes from now');
+    assert.match(said, /bbnmhaonicbmljhbahimpgfafbjoijpe/, 'and it names the store listing');
+    assert.equal(fs.existsSync(box.extension), false, 'no copy is planted under the profile');
+    assert.equal(fs.existsSync(path.join(box.home, 'BrowserZap')), false, 'not even the folder is created');
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('setup on an npm install links the store and prints no Load unpacked line', () => {
+  const box = makeSandbox();
+  try {
+    const result = runCli(box, ['setup', '--no-registry', '--no-clients'], { cli: npmCli });
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(result.stdout.includes(`Install the extension: ${STORE_URL}`), `setup must link the store:\n${result.stdout}`);
+    assert.match(result.stdout, /Extension mode: store only/, 'the default is the store build only (D4)');
+    assert.doesNotMatch(result.stdout, /Load unpacked/, 'an npm user has no folder to load');
+    assert.doesNotMatch(result.stdout, /in review/, 'the listing is published, not in review');
+    assert.equal(fs.existsSync(box.extension), false, 'setup plants no copy on an npm install');
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('doctor passes on an npm install: the extension checks name the store build', async () => {
+  const box = makeSandbox();
+  const secret = crypto.randomBytes(32).toString('hex');
+  writeFile(path.join(box.config, 'bridge-secret'), `${secret}\n`);
+  const setup = runCli(box, ['setup', '--no-registry', '--no-clients'], { cli: npmCli });
+  assert.equal(setup.status, 0, setup.stderr);
+
+  const bridge = createBridgeServer({ port: 0, secret, log: () => {} });
+  await bridge.ready;
+  const port = bridge.wss.address().port;
+  try {
+    // No extension/manifest.json and no src/manifest.json in this root (F1).
+    assert.equal(fs.existsSync(path.join(npmRoot, 'extension')), false);
+    assert.equal(fs.existsSync(path.join(npmRoot, 'src')), false);
+
+    const result = await runCliAsync(box, ['doctor', '--no-registry', '--port', String(port)], { cli: npmCli });
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    assert.match(result.stdout, /PASS\s+Store extension id/, 'the store id is the check, not a manifest key');
+    assert.match(result.stdout, new RegExp(`PASS\\s+Allowed extensions\\s+store only \\(${STORE_ID}\\)`));
+    assert.match(result.stdout, /All checks passed/, 'no check fails because the package has no extension');
+    assert.doesNotMatch(result.stderr, /doctor failed/, 'and it never crashes');
+  } finally {
+    await bridge.close();
     cleanup(box);
   }
 });

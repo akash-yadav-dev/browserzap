@@ -1,8 +1,10 @@
 # Security — Threat Model — BrowserZap
 
-**Status:** Phase 1 in progress · Phase 0 audit complete · **nothing is released.** The extension has
-**not** yet been loaded in a browser and **no end-to-end test has been run.** Everything below
-describes design intent and the audited state of the code; no path has been exercised end-to-end.
+**Status:** released. The extension ships through the Chrome Web Store and the bridge/MCP server through npm;
+0.7.0 is the current release. The audit below is kept as the design record: it was written before release, and the
+implementation has since been exercised end to end (unit/integration suite, real-Chromium E2E, and
+`npm run check:chrome` in the owner's Chrome). Where a paragraph below says "not yet", read it as the audited state
+at the time of writing.
 
 **What BrowserZap is.** A local-first bridge that lets an MCP-connected AI agent act on the browser tab
 the user already has open — same Chrome profile, same cookies, same session. BrowserZap is a derivative

@@ -99,10 +99,10 @@ export default function HomePage() {
               <aside className="border-t border-line bg-soft p-5 lg:border-t-0 lg:border-l" aria-label="BrowserZap side panel (illustration)">
                 <p className="flex items-center gap-2 text-[13px] font-semibold"><span className="size-2 rounded-full bg-ok" aria-hidden="true"></span>BrowserZap · 1 agent</p>
                 <div data-panel="inspect click slow" className="mt-4 space-y-2 text-[13px]">
-                  <p className="eyebrow">Activity</p>
-                  <p className="rounded-lg bg-surface px-3 py-2 ringed">page_inspect · 14 controls</p>
-                  <p data-panel="click" className="rounded-lg bg-surface px-3 py-2 ringed">element_click · verified ✓</p>
-                  <p data-panel="slow" className="rounded-lg bg-surface px-3 py-2 ringed">element_click · waiting 28 s…</p>
+                  <p className="eyebrow">Chat</p>
+                  <p className="rounded-lg bg-surface px-3 py-2 ringed">Read the page</p>
+                  <p data-panel="click" className="rounded-lg bg-surface px-3 py-2 ringed">Clicked “Add to cart” · verified ✓</p>
+                  <p data-panel="slow" className="rounded-lg bg-surface px-3 py-2 ringed">Waiting for the page · 28 s…</p>
                 </div>
                 <div data-panel="approve" className="mt-4">
                   <div className="rounded-xl bg-surface p-4 ringed">
@@ -212,12 +212,12 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* What's new in 0.6.0 */}
+      {/* What's new in 0.7.0 */}
       <section className="border-y border-line bg-surface">
         <div className="wrap py-24 sm:py-28">
           <p className="eyebrow text-center">New in {SITE.version}</p>
-          <h2 className="display mx-auto mt-3 max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Retries that understand the page</h2>
-          <p className="lede mx-auto mt-5 max-w-xl text-center">0.6 adds a resolver engine: a replay waits for the actual blocker, retries the same step, learns each step and resumes where it failed.</p>
+          <h2 className="display mx-auto mt-3 max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Your agent, beside the page</h2>
+          <p className="lede mx-auto mt-5 max-w-xl text-center">0.7 is the public launch: install from the Chrome Web Store, and watch your agent in a side panel that belongs to the tab you are on.</p>
           <div className="mx-auto mt-12 grid max-w-4xl gap-4 sm:grid-cols-2">
             {WHATS_NEW.map((item) => (
               <div className="bento" key={item.title}>

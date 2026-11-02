@@ -342,6 +342,19 @@ const MCP_TOOLS = [
     },
   },
   {
+    name: 'chat_reply',
+    description:
+      'Write to the person in the BrowserZap side panel chat, as your message. Use it to answer a message they sent ' +
+      '(read with feedback_get) or to say what you are about to do. Plain text, shown only on this computer; never put ' +
+      'passwords or other secrets in it.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['message'],
+      properties: { message: { type: 'string', minLength: 1, maxLength: 2000 } },
+    },
+  },
+  {
     name: 'browser_set_session_name',
     description: 'Name this session; the name appears on the Chrome tab group so the user knows what it is doing.',
     inputSchema: {
@@ -680,6 +693,7 @@ const ANNOTATIONS = {
   screenshot_capture: ['Screenshot', READ],
   browser_press_key: ['Press key', { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }],
   browser_scroll: ['Scroll', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }],
+  chat_reply: ['Reply in the side panel', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }],
   task_pause: ['Hand over to the user', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }],
   task_resume: ['Wait for the user', LOCAL_READ],
   browser_new_tab: ['New tab', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }],
@@ -736,6 +750,7 @@ const TOOL_TO_ACTION = {
   browser_scroll: 'scroll',
   task_pause: 'pause',
   task_resume: 'resume',
+  chat_reply: 'say',
   browser_new_tab: 'new_tab',
   browser_list_tabs: 'list_tabs',
   browser_switch_tab: 'switch_tab',
@@ -814,4 +829,16 @@ function validateArguments(tool, args) {
   return check(tool.inputSchema, args ?? {}, 'arguments');
 }
 
-module.exports = { MCP_TOOLS, TOOL_TO_ACTION, INTERNAL_ACTIONS, PAGE_TOOLS, LOCAL_TOOLS, validateArguments, check };
+/**
+ * Tools held back for internal testing (0.8). They are offered only when
+ * BROWSERZAP_EXPERIMENTAL lists their feature, e.g. BROWSERZAP_EXPERIMENTAL=chat.
+ * A hidden tool is also refused if called (mcp-server.js looks tools up here).
+ */
+const EXPERIMENTAL_TOOLS = Object.freeze({ chat_reply: 'chat' });
+const enabledExperiments = new Set(String(process.env.BROWSERZAP_EXPERIMENTAL ?? '').split(',').map((s) => s.trim()).filter(Boolean));
+for (let i = MCP_TOOLS.length - 1; i >= 0; i--) {
+  const feature = EXPERIMENTAL_TOOLS[MCP_TOOLS[i].name];
+  if (feature && !enabledExperiments.has(feature)) MCP_TOOLS.splice(i, 1);
+}
+
+module.exports = { EXPERIMENTAL_TOOLS, MCP_TOOLS, TOOL_TO_ACTION, INTERNAL_ACTIONS, PAGE_TOOLS, LOCAL_TOOLS, validateArguments, check };

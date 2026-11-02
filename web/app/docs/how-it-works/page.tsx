@@ -91,7 +91,7 @@ export default function HowItWorks() {
       </p>
       <h3>Stop</h3>
       <p>
-        The pill at the top of the page and the switch in the side panel take the tab back at once. Neither can be
+        The pill at the top of the page and <strong>Take over</strong> in the side panel take the tab back at once, and so does closing the panel. Neither can be
         pressed by the agent: both act only on your real clicks.
       </p>
 
@@ -116,7 +116,7 @@ export default function HowItWorks() {
       <p>
         BrowserZap uses Chrome&apos;s debugger interface to click and type the way a person does, so Chrome shows
         that bar while it is attached. It is attached only to tabs an agent acts on, and lets go when the session
-        ends, when you press Stop or are handed a step, and after a minute without agent actions. Pressing{' '}
+        ends, when you press Stop or are handed a step, and after 5 minutes without agent actions. Pressing{' '}
         <em>Cancel</em> on the bar stops BrowserZap in that tab until you hand control back.
       </p>
 

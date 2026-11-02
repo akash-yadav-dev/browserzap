@@ -13,6 +13,24 @@ export default function Changelog() {
       <p className="eyebrow">Docs</p>
       <h1>Changelog</h1>
 
+      <h2>0.7.0 · public launch</h2>
+      <ul>
+        <li><strong>The extension comes from the <a href="https://chromewebstore.google.com/detail/bbnmhaonicbmljhbahimpgfafbjoijpe" rel="noopener noreferrer">Chrome Web Store</a></strong>, and Chrome keeps it updated. There is no folder to load and no Developer mode.</li>
+        <li><strong>The npm package no longer includes the extension</strong>: <code>npm install -g browserzap</code> brings the bridge, the native helper and the MCP server. <code>browserzap setup</code> prints the store link when the extension is missing.</li>
+        <li><strong>The helper accepts only the store extension</strong> unless you run <code>browserzap setup --dev</code>, which remembers the choice for a developer&apos;s unpacked build.</li>
+        <li><strong><code>browserzap doctor</code> works on an npm install</strong> with no bundled extension: it names the store id and passes.</li>
+        <li><strong>The bridge reports which extension it is talking to</strong>: a store build older than the bridge gets a notice, never a refused connection.</li>
+        <li><strong>A new side panel.</strong> Chat shows what your agent does in this tab in plain words; Workflows holds saved tasks. A first visit explains it in three steps.</li>
+        <li><strong>One panel per tab.</strong> It opens where you click BrowserZap and hides on other tabs. The toolbar shows <strong>ON</strong> only on tabs BrowserZap controls, or a count when a decision waits.</li>
+        <li><strong>Let the agent use this tab.</strong> Share the tab you are on; the agent&apos;s next request works there, and the tab is kept when it is done. An agent never takes a tab you did not share.</li>
+        <li><strong>Closing the panel hands the tab back</strong>: Comment mode and a recording end there, and an agent lets go of the tab, which stays as it is.</li>
+        <li><strong>Point at page</strong> replaces the Comment tab, and every result now tells the agent your notes are waiting. <strong>Take over / Hand back</strong> replaces the Collab, AI and User switch.</li>
+        <li>Chrome&apos;s debugging bar stays put during a task: BrowserZap lets go after 5 idle minutes, and at once when the agent ends.</li>
+        <li>An existing file on the page&apos;s upload input is detected instead of asking for a second approval.</li>
+        <li>Comment screenshots include the surrounding page instead of a tight cut-out.</li>
+        <li>No new tools and no new permission; approvals, hand-off and Stop stay free.</li>
+      </ul>
+
       <h2>0.6.1 · 30 October 2026</h2>
       <ul>
         <li><strong>No tabs left behind</strong>: when the agent&apos;s session ends, every tab still in the BrowserZap group closes, including the one on screen. A tab you drag out of the group stays yours.</li>

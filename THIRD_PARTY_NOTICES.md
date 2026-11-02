@@ -78,6 +78,7 @@ No copyleft, source-available-restricted or non-commercial licences are present 
 | Package | Licence | Purpose |
 |---|---|---|
 | `ws` | MIT | WebSocket transport for the local bridge |
+| `preact` | MIT | Side-panel UI, bundled into the extension's `sidepanel.js` (Copyright (c) 2015-present Jason Miller) |
 
 ### Build-time only (not redistributed)
 
@@ -85,9 +86,8 @@ No copyleft, source-available-restricted or non-commercial licences are present 
 `copy-webpack-plugin`, `@types/chrome` and their transitive dependencies — including all
 packages listed above as Apache-2.0, BSD and CC-BY-4.0.
 
-The extension bundle emitted by webpack contains first-party source plus the webpack
-runtime only; verified from the production build log (`cacheable modules 85.7 KiB`, all
-`./src/...`).
+The extension bundle emitted by webpack contains first-party source, the webpack runtime and,
+since 0.7.0, `preact` in the side panel's `sidepanel.js` (MIT; listed above).
 
 ---
 

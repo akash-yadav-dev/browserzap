@@ -10,7 +10,8 @@
  * The Chrome Web Store signs its own build and does not accept a manifest
  * `key`, so the store build may get a different id. Fill in
  * STORE_EXTENSION_ID from the developer dashboard after the first upload; the
- * native host then lets both builds in (docs/RELEASE.md §3b).
+ * native host then lets both builds in, once `setup --dev` allows the unpacked
+ * one (docs/RELEASE.md §3b).
  *
  * Everything that has to name the extension — the native messaging host
  * manifest's allowed_origins, `browserzap doctor`, the tests — reads the id
@@ -18,11 +19,20 @@
  * changed key fails `doctor` and the tests instead of silently breaking native
  * messaging.
  *
+ * The store build is the only build a user has (D3), so the store id is the
+ * only one allowed by default. `browserzap setup --dev` saves
+ * `{ "allowDevExtension": true }` in the config dir (next to the pairing
+ * secret, user-only permissions) and the unpacked id is allowed on top of it.
+ * Chrome starts the native host itself, so an env var in the user's shell can
+ * never carry that choice (F2): the file can.
+ *
  * Derived from the manifest key in src/manifest.json. Chrome computes:
  *   id = SHA-256(SPKI DER public key), first 16 bytes, each hex nibble 0-f → a-p
  */
 
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 
 /** chrome-extension://gienkaoaimdjmcjdejjanmbkpfakmkno/ */
 const EXTENSION_ID = 'gienkaoaimdjmcjdejjanmbkpfakmkno';
@@ -36,6 +46,9 @@ const ALLOWED_EXTENSION_IDS = Object.freeze([EXTENSION_ID, STORE_EXTENSION_ID].f
 /** Name Chrome uses for the native messaging host; also the registry key's leaf. */
 const HOST_NAME = 'com.browserzap.bridge';
 
+/** Written by `browserzap setup --dev` in the config dir; its absence means store only. */
+const DEV_FLAG_FILENAME = 'allow-dev-extension';
+
 function extensionOrigin(id = EXTENSION_ID) {
   return `chrome-extension://${id}/`;
 }
@@ -43,6 +56,52 @@ function extensionOrigin(id = EXTENSION_ID) {
 /** allowed_origins for the native host manifest, one per allowed build. */
 function allowedOrigins(ids = ALLOWED_EXTENSION_IDS) {
   return ids.map((id) => extensionOrigin(id));
+}
+
+/**
+ * Whether the saved dev flag in `dir` allows the unpacked developer build.
+ *
+ * Fail closed: a missing, unreadable or malformed file means store only (D4).
+ */
+function devExtensionAllowed(dir) {
+  if (typeof dir !== 'string' || !dir) return false;
+  try {
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, DEV_FLAG_FILENAME), 'utf8'));
+    return saved?.allowDevExtension === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Save (or clear) the dev flag. `setup` calls this before it writes the host
+ * manifest, so the manifest and the host's own check read the same answer.
+ */
+function setDevExtensionAllowed(dir, allowed) {
+  if (typeof dir !== 'string' || !dir) return false;
+  const file = path.join(dir, DEV_FLAG_FILENAME);
+  if (!allowed) {
+    try { fs.rmSync(file, { force: true }); } catch { /* already gone */ }
+    return false;
+  }
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, '{"allowDevExtension":true}\n', { mode: 0o600 });
+  fs.renameSync(tmp, file);
+  return true;
+}
+
+/**
+ * Every extension id the native host may let in: the store id, plus the
+ * unpacked id when `setup --dev` saved the flag.
+ *
+ * `dir` defaults to the config dir, resolved lazily so importing this module
+ * never reads the filesystem or triggers the legacy-folder check.
+ */
+function allowedExtensionIds({ dir } = {}) {
+  const configDir = dir === undefined ? require('./secret').configDir() : dir;
+  const ids = devExtensionAllowed(configDir) ? [EXTENSION_ID, STORE_EXTENSION_ID] : [STORE_EXTENSION_ID];
+  return ids.filter(Boolean);
 }
 
 /**
@@ -72,7 +131,11 @@ module.exports = {
   STORE_EXTENSION_ID,
   ALLOWED_EXTENSION_IDS,
   HOST_NAME,
+  DEV_FLAG_FILENAME,
   extensionOrigin,
   allowedOrigins,
+  devExtensionAllowed,
+  setDevExtensionAllowed,
+  allowedExtensionIds,
   extensionIdFromKey,
 };

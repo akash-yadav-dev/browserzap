@@ -1,0 +1,232 @@
+/** Header (who we are, connection in one line), the settings sheet and the one connection notice. */
+
+import { useEffect, useRef, useState } from 'preact/hooks';
+import type { ExtensionState } from '../types/protocol';
+import { copyText, panelRequest, sendToBackground } from './api';
+import { IconSettings } from './icons';
+
+export interface PlanInfo { plan: 'free' | 'pro'; status: string; licenseId: string | null; expiresAt: string | null; notice: string | null; reason: string | null }
+export interface DeviceInfo { short: string; createdAt: string | null }
+
+/** The built-in workflow runner (bridge-server/panel.js) is not an agent. */
+export const PANEL_SESSION = 'panel';
+
+export interface Connection {
+  /** Short word under the name; "offline" is also a test hook (harness.mjs). */
+  label: string;
+  ok: boolean;
+  /** Something for the person to read or do; null when all is well. */
+  notice: { message: string; hint: string; command: string; tone: 'muted' | 'warn' | 'bad'; pairing: boolean; fallback: boolean } | null;
+}
+
+export function connectionOf(state: ExtensionState | null, port: number, agents: number): Connection {
+  // No state yet: the service worker is waking up (Chrome stops it when idle). Not "offline".
+  if (!state) return { label: 'Connecting…', ok: false, notice: null };
+  const needsPairing = !state.paired || Boolean(state.authorizationError);
+  if (needsPairing) {
+    // The native host is the normal path: one setup command, no token.
+    const hostMissing = state.nativeHost === false;
+    return {
+      label: state.paired ? 'token rejected' : 'not paired',
+      ok: false,
+      notice: {
+        message: state.authorizationError ? 'The bridge rejected the saved pairing token' : 'Finish setup to connect your agent',
+        hint: hostMissing ? '' : state.nativeHost === null ? 'Starting the BrowserZap helper…' : 'The bridge only accepts authenticated connections from this machine.',
+        command: hostMissing ? 'npm install -g browserzap && browserzap setup' : '',
+        tone: 'warn',
+        pairing: true,
+        fallback: hostMissing || Boolean(state.authorizationError),
+      },
+    };
+  }
+  if (state.versionError) {
+    // "this bridge speaks protocol 2, the client sent 3": an older bridge still runs from before an update.
+    const spoken = /bridge speaks protocol (\d+), the client sent (\d+)/.exec(state.versionError);
+    const oldBridge = spoken && Number(spoken[1]) < Number(spoken[2]);
+    return {
+      label: 'update needed',
+      ok: false,
+      notice: {
+        message: state.versionError,
+        hint: oldBridge ? 'An older BrowserZap bridge is still running.' : 'Update both parts, reload the extension, then restart the bridge.',
+        command: oldBridge ? 'browserzap restart-bridge' : 'npm install -g browserzap@latest && browserzap setup',
+        tone: 'bad', pairing: false, fallback: false,
+      },
+    };
+  }
+  if (state.connected) {
+    const profile = state.profile;
+    const named = profile?.label && (profile.connected > 1 || !/^Profile \d+$/.test(profile.label)) ? ` · ${profile.label}` : '';
+    return { label: (agents > 0 ? `${agents} agent${agents > 1 ? 's' : ''} working` : 'Connected') + named, ok: true, notice: null };
+  }
+  if (state.conflictReason) {
+    return {
+      label: 'conflict', ok: false,
+      notice: { message: state.conflictReason, hint: 'Close the other browser, or turn off its BrowserZap extension, to use this one.', command: '', tone: 'bad', pairing: false, fallback: false },
+    };
+  }
+  if (state.nativeError === 'bridge_foreign') {
+    // D-39: a bridge from another install (or a leftover) holds the port and rejects this one.
+    return {
+      label: 'offline', ok: false,
+      notice: { message: 'Another BrowserZap bridge is using the port and will not pair with this install', hint: 'Restart it, then press Reconnect in Settings.', command: 'browserzap restart-bridge', tone: 'bad', pairing: false, fallback: false },
+    };
+  }
+  return {
+    label: 'offline', ok: false,
+    notice: { message: port === 9334 ? 'Waiting for your agent' : `Waiting for your agent (bridge port ${port})`, hint: 'The bridge starts with your agent. Open Claude Code, Codex or Cursor; this panel connects by itself.', command: '', tone: 'muted', pairing: false, fallback: false },
+  };
+}
+
+export function Header({ connection, plan, device, onPlanChanged }: {
+  connection: Connection; plan: PlanInfo | null; device: DeviceInfo | null; onPlanChanged: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const isPro = plan?.plan === 'pro';
+  return (
+    <>
+      <header id="header" class="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-bg-1 px-3 py-2">
+        <div class="flex min-w-0 items-center gap-2">
+          <img src="logo.svg" width={20} height={20} alt="" class="size-5 shrink-0" />
+          <div class="flex min-w-0 flex-col leading-tight">
+            <span class="text-[13px] font-semibold tracking-[-0.01em]">BrowserZap</span>
+            <span class="flex min-w-0 items-center gap-1.5 text-[11px] text-fg-2">
+              <span class={`status-dot ${connection.ok ? 'connected bg-ok' : 'disconnected bg-fg-2'} inline-block size-1.5 shrink-0 rounded-full`} />
+              <span id="status-badge" class={`truncate ${connection.ok ? 'text-ok' : ''}`}>{connection.label}</span>
+            </span>
+          </div>
+        </div>
+        <div class="flex shrink-0 items-center gap-1">
+          {isPro && <span id="plan-badge" class="pill pill-ok">pro</span>}
+          <button id="settings-btn" class="icon-btn" type="button" title="Settings" aria-label="Settings"
+            aria-expanded={open ? 'true' : 'false'} aria-controls="settings-sheet" onClick={() => setOpen(!open)}>
+            <IconSettings />
+          </button>
+        </div>
+      </header>
+      <Settings open={open} plan={plan} device={device} onPlanChanged={onPlanChanged} />
+    </>
+  );
+}
+
+function Settings({ open, plan, device, onPlanChanged }: { open: boolean; plan: PlanInfo | null; device: DeviceInfo | null; onPlanChanged: () => void }) {
+  const token = useRef<HTMLInputElement>(null);
+  const licence = useRef<HTMLInputElement>(null);
+  // Uncontrolled fields, read when a button is pressed: what is in the box is what is saved.
+  const port = useRef<HTMLInputElement>(null);
+  const profile = useRef<HTMLInputElement>(null);
+  const [paired, setPaired] = useState(false);
+  const [licenceError, setLicenceError] = useState('');
+
+  useEffect(() => {
+    chrome.storage.local.get(['bridgePort', 'bridgeToken', 'bz_profile_label']).then((s) => {
+      if (typeof s.bridgePort === 'number' && port.current) port.current.value = String(s.bridgePort);
+      // Indicate a token is configured without ever rendering its value.
+      if (typeof s.bridgeToken === 'string' && s.bridgeToken) setPaired(true);
+      if (typeof s.bz_profile_label === 'string' && profile.current) profile.current.value = s.bz_profile_label;
+    }).catch(() => {});
+  }, []);
+
+  const isPro = plan?.plan === 'pro';
+  const planLine = isPro
+    ? `Pro${plan?.expiresAt ? ` until ${new Date(plan.expiresAt).toLocaleDateString()}` : ' — no expiry'}${plan?.licenseId ? ` · ${plan.licenseId}` : ''}.`
+    : 'Free plan — every browser tool and every safety control. Pro (bulk runs, history, reports) is coming soon.';
+
+  const reconnect = async (p: number) => {
+    await sendToBackground('disconnect');
+    await sendToBackground('connect', { port: p });
+  };
+
+  // Always in the DOM (hidden when closed): the E2E harness pairs through these fields.
+  return (
+    <section id="settings-sheet" class="shrink-0 border-b border-line bg-bg-1 px-3 py-3" hidden={!open}>
+      <div class="flex flex-col gap-3">
+        <div class="flex flex-col gap-1">
+          <label for="profile-input" class="meta">Name this Chrome profile</label>
+          <div class="flex gap-1.5">
+            <input ref={profile} type="text" id="profile-input" placeholder="e.g. Work" maxLength={40} autocomplete="off" />
+            <button id="save-profile-btn" class="btn" onClick={() => sendToBackground('set_profile_label', { label: profile.current?.value ?? '' })}>Save</button>
+          </div>
+          <p class="hint">With BrowserZap in several Chrome profiles, the name tells your agent which account is which.</p>
+        </div>
+        <div class="flex flex-col gap-1">
+          <label for="licence-input" class="meta">Plan</label>
+          <p id="licence-status" class="hint">{[planLine, plan?.notice, plan?.reason, licenceError].filter(Boolean).join(' ')}</p>
+          <div class="flex gap-1.5">
+            <input ref={licence} type="password" id="licence-input" placeholder="paste a licence to activate Pro" autocomplete="off" spellcheck={false} />
+            <button id="licence-save-btn" class="btn" onClick={async () => {
+              const value = licence.current?.value.trim() ?? '';
+              if (!value) return;
+              const reply = await panelRequest('licence_activate', { token: value });
+              // Never mirror the token back into the DOM once it has been handed over.
+              if (licence.current) licence.current.value = '';
+              setLicenceError(reply.ok ? '' : reply.error?.message ?? 'That licence was not accepted.');
+              onPlanChanged();
+            }}>Activate</button>
+          </div>
+          {isPro && <button id="licence-remove-btn" class="btn btn-ghost w-full" onClick={async () => { await panelRequest('licence_remove'); onPlanChanged(); }}>Remove licence</button>}
+          <p class="hint">Device <code id="device-id">{device?.short ?? '…'}</code></p>
+        </div>
+        <details>
+          <summary class="cursor-pointer text-[12px] text-fg-1">Advanced</summary>
+          <div class="mt-2 flex flex-col gap-3">
+            <div class="flex flex-col gap-1">
+              <label for="token-input" class="meta">Pairing token</label>
+              <div class="flex gap-1.5">
+                <input ref={token} type="password" id="token-input" placeholder={paired ? 'paired — paste a new token to replace' : 'paste token'} autocomplete="off" spellcheck={false} />
+                <button id="save-token-btn" class="btn" onClick={async () => {
+                  const value = token.current?.value.trim() ?? '';
+                  await sendToBackground('set_token', { token: value });
+                  if (token.current) token.current.value = '';
+                  setPaired(Boolean(value));
+                }}>Save</button>
+              </div>
+              <p class="hint">Only needed when setup cannot run. Stored in this browser profile; never logged.</p>
+            </div>
+            <div class="flex flex-col gap-1">
+              <label for="port-input" class="meta">Bridge port</label>
+              <div class="flex gap-1.5">
+                <input ref={port} type="number" id="port-input" min={1024} max={65535} defaultValue="9334" />
+                <button id="save-port-btn" class="btn" onClick={async () => {
+                  const p = parseInt(port.current?.value ?? '', 10);
+                  if (p >= 1024 && p <= 65535) {
+                    await chrome.storage.local.set({ bridgePort: p });
+                    await reconnect(p);
+                  }
+                }}>Save</button>
+              </div>
+            </div>
+            <button id="reconnect-btn" class="btn w-full" onClick={() => reconnect(parseInt(port.current?.value ?? '9334', 10))}>Reconnect</button>
+          </div>
+        </details>
+      </div>
+    </section>
+  );
+}
+
+export function ConnectionNotice({ connection, detail }: { connection: Connection; detail: string }) {
+  const [copied, setCopied] = useState(false);
+  const n = connection.notice;
+  if (!n) return null;
+  const tone = n.tone === 'muted' ? 'notice-muted' : n.tone === 'bad' ? 'notice-bad' : '';
+  return (
+    <section id="connection-panel" class={`notice ${tone} shrink-0`}>
+      <div id="connection-status" class="flex flex-col gap-1">
+        <span id="status-message" class="font-medium">{n.message}</span>
+        {n.hint && <span id="status-hint" class="hint">{n.hint}</span>}
+        {n.command && (
+          <div id="status-command" class="mt-1 flex items-center gap-1.5">
+            <code class="min-w-0 flex-1 truncate py-1">{n.command}</code>
+            <button class="btn" type="button" onClick={async () => { await copyText(n.command); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
+              {copied ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+        )}
+        {n.pairing && n.fallback && (
+          <p id="pairing-fallback" class="hint m-0">If setup cannot run on this machine, run <code>browserzap --print-token</code> and paste it under Settings → Advanced.</p>
+        )}
+        {detail && detail !== n.message && <p id="conflict-banner" class="hint m-0">{detail}</p>}
+      </div>
+    </section>
+  );
+}

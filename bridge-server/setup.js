@@ -25,12 +25,20 @@ const { configDir } = require('./secret');
 const { isListening, helloProbe } = require('./probe');
 const { DEFAULT_PORT } = require('./server');
 const { readSecret } = require('./secret');
-const { EXTENSION_ID, STORE_EXTENSION_ID, HOST_NAME, allowedOrigins, extensionIdFromKey } = require('./extension-id');
+const {
+  EXTENSION_ID,
+  STORE_EXTENSION_ID,
+  HOST_NAME,
+  allowedOrigins,
+  allowedExtensionIds,
+  setDevExtensionAllowed,
+  extensionIdFromKey,
+} = require('./extension-id');
 
 const HOST_DIR_NAME = 'native-host';
 const NATIVE_HOST_SCRIPT = path.join(__dirname, 'native-host.js');
 const MCP_ENTRY = path.join(__dirname, 'index.js');
-/** The Chrome Web Store listing (STORE_EXTENSION_ID); it opens once the listing is published. */
+/** The Chrome Web Store listing (STORE_EXTENSION_ID): the only install path for a user (D3). */
 const STORE_URL = `https://chromewebstore.google.com/detail/${STORE_EXTENSION_ID}`;
 
 /** HKCU only: no administrator rights, and the key is per-user by design. */
@@ -97,7 +105,8 @@ function hostManifest({ dir = configDir(), platform = process.platform, nodePath
     description: 'BrowserZap bridge helper: starts the local bridge and hands this extension its pairing token.',
     path: launcherPath(dir, platform),
     type: 'stdio',
-    allowed_origins: allowedOrigins(),
+    // Store id only, unless `setup --dev` saved the developer build (D4).
+    allowed_origins: allowedOrigins(allowedExtensionIds({ dir })),
   };
 }
 
@@ -356,10 +365,17 @@ function write(line = '') {
   process.stdout.write(`${line}\n`);
 }
 
-/** A file the extension may be loaded from, for the doctor's id check. */
+/**
+ * A file the extension may be loaded from, for the doctor's id check, or null.
+ *
+ * An npm install ships no extension at all (D3), so "no manifest" is a normal
+ * answer and never a path to a file that is not there (F1).
+ */
 function extensionManifestPath(root = path.join(__dirname, '..')) {
   const built = path.join(root, 'extension', 'manifest.json');
-  return fs.existsSync(built) ? built : path.join(root, 'src', 'manifest.json');
+  if (fs.existsSync(built)) return built;
+  const source = path.join(root, 'src', 'manifest.json');
+  return fs.existsSync(source) ? source : null;
 }
 
 /**
@@ -395,12 +411,16 @@ async function doctor({
   );
 
   const allowed = Array.isArray(manifest?.allowed_origins) ? manifest.allowed_origins : [];
-  const expected = allowedOrigins();
+  const expectedIds = allowedExtensionIds({ dir });
+  const expected = allowedOrigins(expectedIds);
+  const mode = expectedIds.length > 1
+    ? 'store + developer build (setup --dev)'
+    : `store only (${STORE_EXTENSION_ID})`;
   record(
-    expected.length > 1 ? 'Host allows the unpacked and store extension ids' : 'Host allows this extension id',
+    'Allowed extensions',
     expected.every((origin) => allowed.includes(origin)),
-    allowed.length ? allowed.join(', ') : 'no allowed_origins',
-    `Run: browserzap setup (expected ${expected.join(', ')})`,
+    `${mode}: ${allowed.length ? allowed.join(', ') : 'no allowed_origins'}`,
+    'Run: browserzap setup',
   );
 
   const launcher = manifest?.path;
@@ -460,17 +480,23 @@ async function doctor({
   }
 
   const extManifestFile = extensionManifest;
-  let extKey = null;
-  try {
-    extKey = JSON.parse(fs.readFileSync(extManifestFile, 'utf8')).key ?? null;
-  } catch { /* no manifest yet */ }
-  const derivedId = extensionIdFromKey(extKey);
-  record(
-    'Extension id matches its manifest key',
-    derivedId === EXTENSION_ID,
-    derivedId ? `${derivedId} (${extManifestFile})` : `no key in ${extManifestFile}`,
-    'The key in src/manifest.json changed. The native host manifest must be updated and setup re-run.',
-  );
+  if (!extManifestFile) {
+    // An npm install ships no extension: the store build is the one users have,
+    // and the host manifest already allows it. Nothing to derive.
+    record('Store extension id', true, `${STORE_EXTENSION_ID} (allowed by the native host)`);
+  } else {
+    let extKey = null;
+    try {
+      extKey = JSON.parse(fs.readFileSync(extManifestFile, 'utf8')).key ?? null;
+    } catch { /* no manifest yet */ }
+    const derivedId = extensionIdFromKey(extKey);
+    record(
+      'Extension id matches its manifest key',
+      derivedId === EXTENSION_ID,
+      derivedId ? `${derivedId} (${extManifestFile})` : `no key in ${extManifestFile}`,
+      'The key in src/manifest.json changed. The native host manifest must be updated and setup re-run.',
+    );
+  }
 
   const secret = readSecret();
   const listening = await isListening(port);
@@ -497,6 +523,24 @@ async function doctor({
       ? 'Replace it: browserzap restart-bridge (stops the BrowserZap bridge on that port; the side panel starts the right one).'
       : 'Open the BrowserZap side panel; the background service starts the bridge through the native host.',
   );
+
+  // The version the connected extension reports (F4). Informational: an older
+  // store build still works, and Chrome updates it on its own.
+  let extensionVersion = 'not available';
+  if (probe.ok) {
+    try {
+      const listed = await require('./probe').listProfiles({
+        port,
+        token: secret,
+        session: 'doctor-profiles',
+        name: 'doctor',
+        timeoutMs: 2000,
+      });
+      const profile = listed.ok ? (listed.profiles.find((p) => p.selected) ?? listed.profiles[0]) : null;
+      extensionVersion = profile ? (profile.extensionVersion ?? 'not reported (older than 0.7.0)') : 'not available';
+    } catch { /* informational only */ }
+  }
+  record('Extension version', true, extensionVersion);
 
   let width = 0;
   for (const r of results) width = Math.max(width, r.name.length);
@@ -560,18 +604,25 @@ function wslCommand({ nodePath = process.execPath, serverPath = MCP_ENTRY, globa
  * `browserzap setup`. `args` is everything after the command word.
  * Returns the process exit code.
  */
-async function setupCommand(args = [], { extensionPath = null } = {}) {
+async function setupCommand(args = [], { extensionPath = null, dir = configDir() } = {}) {
   const yes = args.includes('--yes') || args.includes('-y');
   const skipClients = args.includes('--no-clients');
   const register = !args.includes('--no-registry');
+  const dev = args.includes('--dev');
 
-  const result = registerNativeHost({ register });
+  // Saved before the host is registered: the manifest's allowed_origins must
+  // name the ids this run enables (D4). A plain `setup` switches a developer
+  // machine back to store only, and says so below.
+  setDevExtensionAllowed(dir, dev);
+
+  const result = registerNativeHost({ dir, register });
   write('BrowserZap setup');
   if (fromNpxCache()) {
     write('  Warning: this copy runs from the npx cache, which npm may clear; Chrome and your agent would then');
     write('  lose BrowserZap. Install it once with `npm install -g browserzap`, then run `browserzap setup`.');
   }
   write(`  Extension id: ${EXTENSION_ID}`);
+  write(`  Extension mode: ${dev ? 'store + developer build (setup --dev)' : 'store only'}`);
   write(`  Host manifest: ${result.manifestPaths[0]}`);
   write(`  Launcher:      ${result.launcher}`);
   if (result.registryKey && register) {
@@ -625,11 +676,17 @@ async function setupCommand(args = [], { extensionPath = null } = {}) {
   }
 
   write('Next:');
-  write(`  1. Add the extension: ${STORE_URL}`);
-  write('     (Chrome Web Store; the listing is in review. Until it opens there:');
-  write(`      chrome://extensions → Developer mode → Load unpacked → ${extensionPath ?? 'the extension/ folder of this package'})`);
+  write(`  1. Install the extension: ${STORE_URL}`);
+  write('     (Chrome keeps it updated.)');
+  if (extensionPath) {
+    // A source checkout only: the store is the install path for a user (D3).
+    write(`     Developer build: chrome://extensions → Developer mode → Load unpacked → ${extensionPath}`);
+  }
   write('  2. Open the BrowserZap side panel. It connects automatically; no token to paste.');
   write('  3. Open your MCP client and start work. `browserzap doctor` re-checks this setup.');
+  if (!dev && extensionPath) {
+    write('  (To connect an unpacked build instead, run: browserzap setup --dev)');
+  }
   return result.ok || !result.registryKey ? 0 : 1;
 }
 
@@ -650,6 +707,7 @@ function confirm(question) {
 }
 
 module.exports = {
+  STORE_URL,
   launcherTargets,
   blockingPolicy,
   fromNpxCache,
@@ -674,6 +732,7 @@ module.exports = {
   defaultRegistryRunner,
   planMcpClients,
   applyMcpPlan,
+  extensionManifestPath,
   doctor,
   setupCommand,
 };

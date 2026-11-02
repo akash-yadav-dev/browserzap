@@ -1,9 +1,8 @@
 # Troubleshooting — BrowserZap
 
-**Status:** Phase 1 in progress · Phase 0 audit complete · **nothing is released.** The extension has
-**not** yet been loaded in a browser and **no end-to-end test has been run.** This guide therefore
-describes intended behaviour and known failure modes; it is **not** a record of problems observed on
-a running system, because the system has not been run end-to-end.
+**Status:** released — 0.7.0 is the public launch. The extension is installed from the Chrome Web Store
+(`bbnmhaonicbmljhbahimpgfafbjoijpe`) and the companion program from npm. This guide collects problems seen on a
+running system, in the test suites and in the owner's own Chrome, plus the failure modes the code is built to report.
 
 BrowserZap is a local-first bridge that lets an MCP-connected AI agent act on the browser tab you
 already have open — same Chrome profile, same cookies, same session. The client leg is **stdio**; the
@@ -17,6 +16,11 @@ pairing token.
 
 ## 1. Quick checks first
 
+- **Check the install order first.** The extension is installed from the Chrome Web Store
+  (<https://chromewebstore.google.com/detail/bbnmhaonicbmljhbahimpgfafbjoijpe>); the companion program from npm
+  (`npm install -g browserzap`), then `browserzap setup`. The npm package ships no extension: *Load unpacked* is a
+  **developer path** from a source checkout, and the helper accepts that build only after
+  `browserzap setup --dev` (ADR-013).
 - **Run the setup check:** `npx browserzap doctor` (or `node bridge-server\index.js doctor`). It
   checks the native messaging host manifest, `allowed_origins`, the launcher, the HKCU registry
   value, the extension id derived from `src/manifest.json`, and whether an authenticated bridge
@@ -106,8 +110,9 @@ the extension still speaks protocol 4. Setup writes under your own profile and H
   pointed at the **wrong port.**
 - **Fix:**
   1. Confirm the bridge is running (see §1, §14).
-  2. Confirm the extension is loaded: `chrome://extensions` → **Developer mode** → **Load unpacked**
-     and point it at the built extension.
+  2. Confirm the extension is installed: `chrome://extensions` lists BrowserZap — install it from the
+     Chrome Web Store. A developer's unpacked build is loaded with **Load unpacked** from the
+     checkout's `extension/` folder, after `browserzap setup --dev`.
   3. Confirm the port matches the single expected listener, **`127.0.0.1:9334`.**
 
 ---
@@ -191,8 +196,8 @@ BrowserZap wrote them. The `--uninstall` flags on `bridge-server\index.js` are t
 
 The manual steps below are the same thing by hand.
 
-1. **Remove the extension:** `chrome://extensions` → Developer mode → remove the unpacked BrowserZap
-   extension.
+1. **Remove the extension:** `chrome://extensions` → BrowserZap → **Remove** (a developer's unpacked
+   copy is removed the same way).
 2. **Delete the bridge-secret file:**
    - Windows: `%LOCALAPPDATA%\BrowserZap\bridge-secret`
    - otherwise: `$XDG_CONFIG_HOME/BrowserZap/bridge-secret`
@@ -258,15 +263,17 @@ and the log together usually identify a native messaging failure without opening
 
 ## 15. Environment reminder
 
-The only supported configuration today is **Windows 11 (build 26200) x64**, **Chrome 155.0.8059.80**
-(extension loaded unpacked), **Node.js v24.14.1 / npm 11.11.0** (declared engine: node >= 20).
-**macOS, Linux, Firefox, Edge, Brave, any Chrome below 155, and remote/hosted operation are not
-supported.** If you are outside this matrix, problems are outside scope — see
+The supported configuration is **Windows 10/11 x64** with **Chrome 155.0.8059.80** (extension installed from the
+Chrome Web Store), **Node.js v24.14.1 / npm 11.11.0** (declared engine: node >= 22). Microsoft Edge and WSL work but
+are not claimed; **macOS and Linux are CI only**, and **Firefox, Brave, any Chrome below 155 and remote/hosted
+operation are not supported.** If you are outside this matrix, problems are outside scope — see
 `docs/SUPPORT_MATRIX.md`.
 
 ---
 
 ## 16. "Failed to load extension … Manifest file is missing or unreadable"
+
+**Developer path only** (a store install cannot show this).
 
 - **Cause:** Chrome reloaded the unpacked extension while its folder was missing. Builds before
   v0.2.0 deleted `extension/` at the start of `npm run build`; a Chrome restart or a reload click in
@@ -391,13 +398,15 @@ package is missing; install it next to BrowserZap (see [PRO.md](PRO.md) §5).
 
 | What you see / want | Do |
 |---|---|
+| Install BrowserZap again | The extension from the Chrome Web Store (<https://chromewebstore.google.com/detail/bbnmhaonicbmljhbahimpgfafbjoijpe>), then `npm install -g browserzap` and `browserzap setup` |
 | After an update the extension is refused with "this bridge speaks protocol N" | A bridge from before the update is still running: `npm run bridge:restart` (§16a) |
-| An old file (`content.js`, a renamed bundle) is still in the extension folder after an update | `--extension` syncs the folder: it copies the new files and removes files the new version does not have. Run it again, then reload the card |
-| Stop using BrowserZap but keep the data | `npx browserzap uninstall` — removes the native messaging host registration and `<home>\BrowserZap\extension`, prints what it removed, keeps the config folder |
+| The extension is older than the companion program | Chrome updates store extensions on its own; open `chrome://extensions` and press **Update**. `browser_status` shows the connected version and says when it lags |
+| An old file (`content.js`, a renamed bundle) is still in the extension folder after an update | **Developer path:** `--extension` syncs the folder: it copies the new files and removes files the new version does not have. Run it again, then reload the card |
+| Stop using BrowserZap but keep the data | Remove the extension in `chrome://extensions`, then `npx browserzap uninstall` — it removes the native messaging host registration and any developer copy under `<home>\BrowserZap\extension`, prints what it removed, and keeps the config folder |
 | Remove everything | `npx browserzap uninstall --purge` — also removes the config folder (secret, workflows, runs, screenshots, logs, licence). **Not reversible** |
 | `--uninstall` refused | It only deletes BrowserZap's own folders and says why: *"holds no BrowserZap data"* means `BROWSERZAP_HOME` points at a folder BrowserZap did not create; *"contains the home directory"* means the path is an ancestor of your profile. **Nothing was deleted** — fix the path or delete by hand |
-| Chrome still lists the extension after `--uninstall` | A program cannot unload a loaded extension: `chrome://extensions` → Developer mode → BrowserZap → **Remove** |
-| A release broke something; go back one version | [RELEASE.md](RELEASE.md) §7: worktree at the previous tag, `npm ci`, `npm run build`, `--extension`, **`npm run bridge:restart`**, reload the card. Your data is not touched |
+| Chrome still lists the extension after `--uninstall` | A program cannot unload a loaded extension: `chrome://extensions` → BrowserZap → **Remove** |
+| A release broke something; go back one version | `npm i -g browserzap@<previous>` and `browserzap setup`; the extension follows the store, so the store half is the dashboard's rollback to the previous package plus Google's review ([RELEASE.md](RELEASE.md) §7). Your data is not touched |
 
 **What survives an upgrade:** the whole config folder — pairing token (so nothing needs re-pairing), `workflows\`,
 `runs\`, `screenshots\`, `logs\` and the licence. An install from before the rename keeps working: the old `Browsio`

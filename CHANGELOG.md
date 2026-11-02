@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.7.0 — public launch
+
+BrowserZap is public: free, and installed from the Chrome Web Store.
+
+- **The extension comes from the Chrome Web Store:**
+  <https://chromewebstore.google.com/detail/bbnmhaonicbmljhbahimpgfafbjoijpe>. Chrome keeps it updated. There is no
+  folder to load and no Developer mode.
+- **The npm package no longer includes the extension.** `npm install -g browserzap` brings the bridge, the native
+  messaging helper and the MCP server — not `extension/`. `browserzap setup` prints the store link when the extension
+  is missing, and `--extension` (a developer option) now says so instead of installing nothing.
+- **The helper accepts only the store extension by default.** `browserzap setup --dev` adds a developer's unpacked
+  build to the allowed ids and remembers the choice; a plain `setup` goes back to store-only and says so.
+- **`browserzap doctor` works on an npm install** with no bundled extension: it names the store id and passes.
+- **The bridge knows which extension it is talking to.** `hello` carries the extension's version, `browser_status`
+  shows it, and a store build older than the bridge gets a notice — never a refused connection. Chrome updates the
+  extension on its own; to update now, open `chrome://extensions` and press **Update**.
+- **A new side panel, built to be understood on first sight** (Preact, still compiled locally with Tailwind):
+  - **Chat** shows what the agent does in this tab as a conversation, and a first-visit guide in three steps with
+    prompts to copy. **Workflows** holds saved tasks. The Comment tab is gone: **Point at page** at the bottom of the
+    panel does the same.
+  - **Notes reach the agent sooner.** Every tool result now tells the agent that notes are waiting until it calls
+    `feedback_get` (it used to be `browser_status` only).
+  - **Take over / Hand back** replaces the Collab/AI/User switch. Approvals and "Your turn" hand-offs sit at the
+    bottom, always in reach; a decision waiting in another tab says so with a **Show** button.
+  - A half-typed hand-off note is no longer wiped while the agent works, and the conversation stops jumping to the
+    bottom while you read further up.
+- **Give your agent the tab you are on.** **Let the agent use this tab** in that tab's panel: the agent's next request
+  works there instead of opening a new tab, and an agent already working sees it in `browser_list_tabs` (role
+  `shared-available`) and can `browser_switch_tab` to it. An agent never takes a tab nobody shared. A shared tab stays
+  yours: when the session ends it is kept, not closed.
+- **Chrome's "BrowserZap started debugging this browser" bar no longer flickers between steps.** BrowserZap now lets go
+  of a tab after 5 minutes without an agent action (was 60 s), and still at once when the session ends, when you take
+  over, hand off or close the panel.
+- **The panel says "Connecting…" while Chrome wakes BrowserZap up**, instead of "offline".
+- **The side panel belongs to one tab.** It opens where you click the toolbar icon (and is available on the agent's
+  tabs) and hides when you switch to another tab. The toolbar badge reads **ON** only on tabs BrowserZap controls, or
+  the number of decisions waiting there.
+- **Closing the side panel hands the tab back.** Comment mode ends (it used to come back on every reload), a recording
+  is dropped, and an agent working there lets go of the tab: it leaves the group, stays open as it is, its overlays go
+  and the debugger detaches. The agent's next page action is told the person took the tab back.
+- **An existing upload is detected** (#65): `file_upload` reports the file already on the input instead of asking for
+  a second approval, and tells the agent to ask before replacing it.
+- **Comment screenshots show context** (#66): each element crop now includes the surrounding page instead of a tight
+  cut-out.
+- No new tools and no new permission; the protocol stays 4, and approvals, hand-off and Stop stay free.
+
 ## 0.6.1 (2026-10-30)
 
 The changes from three real-Chrome runs in the owner's own browser (docs/REVIEW_LATER.md, K-7…K-10). Checked in the

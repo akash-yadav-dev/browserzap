@@ -55,11 +55,11 @@ export default function Troubleshooting() {
           </tr>
           <tr>
             <td>Chrome says <em>Disable developer mode extensions</em></td>
-            <td>Expected while the extension is loaded unpacked: choose <strong>Keep</strong>. The Web Store version will not show it.</td>
+            <td>Only a developer build loaded unpacked shows this: choose <strong>Keep</strong>. The Chrome Web Store version does not. To use a developer build, run <code>browserzap setup --dev</code>.</td>
           </tr>
           <tr>
             <td>A bar says <em>&quot;BrowserZap&quot; started debugging this browser</em></td>
-            <td>Expected while an agent can act; it goes away when the agent ends or after a minute idle. Press Stop to end control.</td>
+            <td>Expected while an agent can act; it goes away when the agent ends, when you take over or close the panel, or after 5 minutes idle. Press Stop to end control.</td>
           </tr>
           <tr>
             <td>A step stops with &quot;needs you&quot;</td>
