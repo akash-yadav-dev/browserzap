@@ -9,7 +9,7 @@
  *
  * Derived from Open Browser Control (MIT, Copyright (c) 2026 smankoo) at commit
  * 4e6c262. Changes from upstream are marked "// BROWSERZAP:" and are summarised in
- * docs/PHASE_1_REPORT.md:
+ * docs/archive/PHASE_1_REPORT.md:
  *
  *   - the listener binds 127.0.0.1 only and refuses to run otherwise (SEC-01)
  *   - every connection must authenticate with the per-install secret before it

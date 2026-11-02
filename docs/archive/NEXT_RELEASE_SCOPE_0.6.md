@@ -1,7 +1,7 @@
 # Next release (0.6.0) — resolver engine (D-37)
 
 **Written:** 2026-10-30, after 0.5.5 shipped (tag `v0.5.5`). **Locked scope:** 0.6.0 is the resolver engine and
-the real-Chrome verification it needs, as promised in [ROADMAP_1.0.md](ROADMAP_1.0.md). The full design — blockers,
+the real-Chrome verification it needs, as promised in [ROADMAP_1.0.md](../ROADMAP_1.0.md). The full design — blockers,
 resolvers, condition hierarchy, wait budgets, in-place retry safety, step profile, step expectations and resume — is
 §3 of [NEXT_RELEASE_SCOPE_0.5.md](NEXT_RELEASE_SCOPE_0.5.md); it is carried forward here unchanged except for the three
 decisions below.

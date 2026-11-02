@@ -3,7 +3,7 @@
  *
  * The bridge WebSocket is the only network listener in the system. Upstream
  * shipped it bound to 0.0.0.0 with no authentication at all (finding SEC-01 in
- * docs/REPOSITORY_AUDIT.md), which let any local or LAN process drive the
+ * docs/archive/REPOSITORY_AUDIT.md), which let any local or LAN process drive the
  * user's logged-in browser.
  *
  * BrowserZap closes that by requiring a shared secret on the first frame of every

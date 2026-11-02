@@ -257,7 +257,7 @@ function createRunRegistry({ execute, onFinish = () => {}, now = Date.now }) {
 /**
  * The part of a finished batch an agent needs: counts and, per set that did not
  * complete, where and why. Everything else is in the report. Kept well under
- * 700 bytes per set (docs/NEXT_RELEASE_SCOPE.md P0-5).
+ * 700 bytes per set (docs/archive/NEXT_RELEASE_SCOPE.md P0-5).
  */
 function compactBatch(result) {
   const ev = result?.evidence ?? {};

@@ -3,7 +3,7 @@
 **Status:** Proposed — **pending owner approval** (blocking decision B1)
 **Date:** 2026-10-16
 **Deciders:** project owner, lead engineer
-**Evidence:** `docs/REPOSITORY_AUDIT.md`, `docs/DEPENDENCY_AND_LICENSE_AUDIT.md`
+**Evidence:** `docs/archive/REPOSITORY_AUDIT.md`, `docs/DEPENDENCY_AND_LICENSE_AUDIT.md`
 
 ---
 

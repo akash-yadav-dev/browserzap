@@ -3,7 +3,7 @@
 **Living document.** Last updated **2026-11-02** · version **0.7.0** — the **public launch** release, free (owner
 decision 2026-11-02; §2c). Until it ships, npm `latest` is **0.6.1** (released 2026-10-30, tag `v0.6.1`; 0.6.0 the
 same day) and the Chrome Web Store item carries the **0.5.0** build · protocol 4. Update this file whenever a phase,
-gate or decision changes. Earlier detail: [PHASE_2_7_REPORT.md](PHASE_2_7_REPORT.md) (2026-10-19).
+gate or decision changes. Earlier detail: [archive/PHASE_2_7_REPORT.md](archive/PHASE_2_7_REPORT.md) (2026-10-19).
 
 ---
 
@@ -16,8 +16,8 @@ gate or decision changes. Earlier detail: [PHASE_2_7_REPORT.md](PHASE_2_7_REPORT
 
 | Phase (plan §5) | Status | Evidence |
 |---|---|---|
-| 0 Audit & baseline | Done, except the upstream benchmark (M18) | PHASE_0_REPORT.md |
-| 1 Fork, setup, health | Done | PHASE_1_REPORT.md; `npm run health` (8 checks) |
+| 0 Audit & baseline | Done, except the upstream benchmark (M18) | archive/PHASE_0_REPORT.md |
+| 1 Fork, setup, health | Done | archive/PHASE_1_REPORT.md; `npm run health` (8 checks) |
 | 2 Stable tool contract | Done | TOOL_CONTRACT.md: 26 tools, 22 error codes (protocol 4 added Chrome profiles) |
 | 3 Deterministic engine | Done | `src/engine/page-engine.ts`; 30 scenario + 13 stress + 9 duplicate-content E2E tests |
 | 4 AI fallback / Stagehand | **Not started** (decision §5.1) | ADR-004 |
@@ -32,7 +32,7 @@ upgrade, uninstall tested) and M19 (release/rollback docs) met 2026-10-23**; M10
 ## 2a. Released in 0.5.5 (2026-10-30; ROADMAP_1.0.md)
 
 > **Released 2026-10-30 as 0.5.5** after the owner's real-Chrome check (14/14 checks and Comment mode passed; uploads
-> and downloads parked as K-1…K-3, docs/REVIEW_LATER.md). The Chrome Web Store build (`bbnmhaonicbmljhbahimpgfafbjoijpe`)
+> and downloads parked as K-1…K-3, docs/archive/REVIEW_LATER.md). The Chrome Web Store build (`bbnmhaonicbmljhbahimpgfafbjoijpe`)
 > is still in review; no new package was uploaded during review. History of the lock that held this work back:
 >
 > **(Was) Locked: built, not tested by the owner. Not released.** Owner decision 2026-10-29: the Chrome Web Store account is
@@ -390,7 +390,7 @@ Found in the owner's real Chrome; parked by the owner to keep moving. Everything
 ## 3. Pending work, in priority order
 
 **The locked plan to 1.0.0 is [ROADMAP_1.0.md](ROADMAP_1.0.md)** (2026-10-29), with 0.7.0 replaced by the public launch
-(§2c). The 0.5.0 scope is [NEXT_RELEASE_SCOPE_0.5.md](NEXT_RELEASE_SCOPE_0.5.md). **0.5.0 shipped 2026-10-29 with D-35, D-36 and D-38**; D-37 (resolver engine) and the step profile, step expectations and resume-at-the-failed-step items (§4, rows 3–6) move to **0.6.0**. The 0.4.0 scope is [NEXT_RELEASE_SCOPE.md](NEXT_RELEASE_SCOPE.md). **0.6.0 is implemented (2026-10-30):** resolver engine only, replay only — scope and branches in [NEXT_RELEASE_SCOPE_0.6.md](NEXT_RELEASE_SCOPE_0.6.md).
+(§2c). The 0.5.0 scope is [archive/NEXT_RELEASE_SCOPE_0.5.md](archive/NEXT_RELEASE_SCOPE_0.5.md). **0.5.0 shipped 2026-10-29 with D-35, D-36 and D-38**; D-37 (resolver engine) and the step profile, step expectations and resume-at-the-failed-step items (§4, rows 3–6) move to **0.6.0**. The 0.4.0 scope is [archive/NEXT_RELEASE_SCOPE.md](archive/NEXT_RELEASE_SCOPE.md). **0.6.0 is implemented (2026-10-30):** resolver engine only, replay only — scope and branches in [archive/NEXT_RELEASE_SCOPE_0.6.md](archive/NEXT_RELEASE_SCOPE_0.6.md).
 
 | # | Item | Why it matters | Effort |
 |---|---|---|---|

@@ -5,7 +5,7 @@ const CopyPlugin = require('copy-webpack-plugin');
  * BrowserZap builds one extension: Chrome MV3.
  *
  * Upstream also emitted a Firefox bundle. BrowserZap dropped Firefox for the MVP
- * (decision recorded in docs/PHASE_1_REPORT.md) so every permission and policy
+ * (decision recorded in docs/archive/PHASE_1_REPORT.md) so every permission and policy
  * change only has to be reasoned about once.
  */
 
