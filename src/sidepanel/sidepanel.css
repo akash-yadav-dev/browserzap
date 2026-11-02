@@ -132,6 +132,7 @@
   .msg-group { @apply mt-2 flex flex-col gap-1; }
   .msg-author { @apply flex items-center gap-1.5 text-[11px] font-semibold text-fg-1; }
   .msg { @apply flex max-w-[92%] items-start gap-2 rounded-2xl rounded-tl-md bg-bg-1 px-3 py-1.5 text-[12px]; box-shadow: var(--bz-ring); }
+  .msg-agent { @apply max-w-[92%] self-start rounded-2xl rounded-tl-md border border-accent/30 bg-accent/10 px-3 py-1.5 text-[13px]; }
   .msg-system { @apply mx-auto my-1 max-w-[92%] text-center text-[11px] text-fg-2; }
   .msg-user { @apply ml-auto flex max-w-[85%] rounded-2xl rounded-tr-md bg-ink px-3 py-1.5 text-[12px] text-ink-fg; }
   .composer { @apply flex flex-col gap-2 rounded-2xl border border-line bg-bg-1 p-2; box-shadow: var(--bz-ring); }

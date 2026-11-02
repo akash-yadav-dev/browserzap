@@ -131,6 +131,10 @@ export function Chat({ log, sent, sessions, scroller, hidden }: {
                 {item.who}<span class="font-normal text-fg-2">{timeOf(item.at)}</span>
               </div>
               {item.entries.map((e, k) => {
+                // The agent talking to the person (chat_reply): a speech bubble, not a step.
+                if (e.action === 'message') {
+                  return <div key={`${e.timestamp}-${k}`} class="log-entry log-source ai msg-agent whitespace-pre-wrap break-words" title={timeOf(e.timestamp)}>{e.details}</div>;
+                }
                 const { text, detail } = describe(e.action, e.details);
                 return (
                   <div key={`${e.timestamp}-${k}`} class="log-entry log-source ai msg" title={`${timeOf(e.timestamp)} · ${e.action}`}>

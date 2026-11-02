@@ -26,6 +26,17 @@ BrowserZap is public: free, and installed from the Chrome Web Store.
     bottom, always in reach; a decision waiting in another tab says so with a **Show** button.
   - A half-typed hand-off note is no longer wiped while the agent works, and the conversation stops jumping to the
     bottom while you read further up.
+- **Your agent can answer you in the panel.** New tool `chat_reply`: the agent's message appears in the chat as its
+  own bubble. With the message box this is a two-way channel on the page you are looking at.
+- **Give your agent the tab you are on.** **Let the agent use this tab** in that tab's panel: the agent's next request
+  works there instead of opening a new tab, and an agent already working sees it in `browser_list_tabs` (role
+  `shared-available`) and can `browser_switch_tab` to it. An agent never takes a tab nobody shared. A shared tab stays
+  yours: when the session ends it is kept, not closed.
+- **Chrome's "BrowserZap started debugging this browser" bar no longer flickers between steps.** BrowserZap now lets go
+  of a tab after 5 minutes without an agent action (was 60 s), and still at once when the session ends, when you take
+  over, hand off or close the panel.
+- **The panel says "Connecting…" while Chrome wakes BrowserZap up**, instead of "offline", and the message box can be
+  typed in at any time; only Send waits for the connection.
 - **The side panel belongs to one tab.** It opens where you click the toolbar icon (and is available on the agent's
   tabs) and hides when you switch to another tab. The toolbar badge reads **ON** only on tabs BrowserZap controls, or
   the number of decisions waiting there.

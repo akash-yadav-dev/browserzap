@@ -262,6 +262,55 @@ e2e("closing the side panel on the agent's tab hands it back: out of the group, 
   await stack.closePage('st=panel1');
 });
 
+e2e("a tab the person shares is the agent's next tab instead of a new one, and it stays when the session ends", async () => {
+  const tabId = await stack.panelEval(`chrome.tabs.create({ url: ${JSON.stringify(`${base}/index.html?st=share1`)}, active: true }).then((t) => t.id)`);
+  await until(async () => (await stack.panelEval(`chrome.tabs.get(${tabId}).then((t) => t.status)`)) === 'complete', { what: "the person's tab" });
+  const bg = (type, data = {}) => stack.panelEval(`chrome.runtime.sendMessage(${JSON.stringify({ source: 'sidepanel', type, ...data })})`);
+  assert.equal((await bg('share_tab', { tabId, share: true })).ok, true);
+
+  const tabCount = () => stack.panelEval(`chrome.tabs.query({}).then((ts) => ts.length)`);
+  const before = await tabCount();
+  const mcp = await connect();
+  const seen = await mcp.call('page_inspect', {});
+  assert.equal(seen.ok, true, seen.summary);
+  assert.match(seen.page.url, /st=share1/, 'the agent works in the shared tab');
+  assert.equal(await tabCount(), before, 'no new tab was opened');
+  assert.notEqual(await stack.panelEval(`chrome.tabs.get(${tabId}).then((t) => t.groupId)`), -1, 'it joins the session group while the agent works');
+
+  // The agent can also speak in the panel's chat.
+  const said = await mcp.call('chat_reply', { message: 'pong' });
+  assert.equal(said.ok, true, said.summary);
+  await until(() => stack.panelEval(`document.getElementById('action-log').innerText.includes('pong')`), { what: 'the reply in the chat' });
+
+  await mcp.stop();
+  await sleep(1500);
+  assert.equal(await tabsWith('st=share1'), 1, "a shared tab is the person's: kept when the session ends");
+  await stack.closePage('st=share1');
+});
+
+e2e('an agent already working can switch to a tab the person shares later', async () => {
+  const mcp = await connect();
+  try {
+    assert.equal((await mcp.call('browser_navigate', { url: `${base}/index.html?st=own1` })).ok, true);
+    const tabId = await stack.panelEval(`chrome.tabs.create({ url: ${JSON.stringify(`${base}/about.html?st=share2`)}, active: false }).then((t) => t.id)`);
+    const refused = await mcp.call('browser_switch_tab', { tabId });
+    assert.equal(refused.error?.code, 'PERMISSION_REQUIRED', 'never a tab nobody shared');
+
+    await stack.panelEval(`chrome.runtime.sendMessage({ source: 'sidepanel', type: 'share_tab', tabId: ${tabId}, share: true })`);
+    const list = await mcp.call('browser_list_tabs', {});
+    assert.ok(list.tabs.some((t) => t.id === tabId && t.role === 'shared-available'), JSON.stringify(list.tabs));
+    const switched = await mcp.call('browser_switch_tab', { tabId });
+    assert.equal(switched.ok, true, switched.summary);
+    assert.match((await mcp.call('page_inspect', {})).page.url, /st=share2/);
+  } finally {
+    await mcp.stop();
+  }
+  await sleep(1500);
+  assert.equal(await tabsWith('st=share2'), 1, 'the shared tab is kept');
+  assert.equal(await tabsWith('st=own1'), 0, "the agent's own tab closes as before");
+  await stack.closePage('st=share2');
+});
+
 e2e('K-7: a hand-off the person was typing in is kept, not closed', async () => {
   const mcp = await connect();
   assert.equal((await mcp.call('browser_navigate', { url: `${base}/form.html?st=typed` })).ok, true);

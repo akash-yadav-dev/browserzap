@@ -27,7 +27,7 @@ export const SITE = {
   author: { name: 'Akash Yadav', url: 'https://x.com/akashyadav_dev' },
   platforms: 'Windows 10/11 and Google Chrome; Microsoft Edge and WSL work but are not claimed; macOS and Linux are in CI',
   node: 'Node.js 22 or newer',
-  tools: 34,
+  tools: 35,
   tests: 149,
   license: 'Proprietary, free to start',
 } as const;

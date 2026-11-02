@@ -20,7 +20,7 @@ export const AGENT_ACTIONS = [
   'status', 'inspect', 'navigate', 'click', 'fill', 'select_option', 'wait_for',
   'screenshot', 'press_key', 'scroll', 'pause', 'resume',
   'new_tab', 'list_tabs', 'switch_tab', 'close_tab', 'notify', 'upload',
-  'console', 'network',
+  'console', 'network', 'say',
 ] as const;
 
 export type AgentActionName = typeof AGENT_ACTIONS[number];
@@ -340,6 +340,8 @@ export interface ExtensionState {
   recording?: RecordingState | null;
   /** This Chrome profile's name, and how many profiles the bridge had when it accepted us (protocol 4). */
   profile?: { label: string; connected: number } | null;
+  /** Tabs the person shared with their agent from the side panel (service-worker.ts, sharedTabs). */
+  sharedTabs?: number[];
   /** Comment mode: the tab it is on, and the batch waiting to be sent (docs/COMMENT_MODE.md). */
   comments?: CommentState;
 }

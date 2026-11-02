@@ -11,11 +11,36 @@ import { IconClose, IconPin, IconRecord, IconSend } from './icons';
 
 const waitingIn = (s: AgentSession) => (s.approvals ?? []).length + (s.pendingUserAction ? 1 : 0);
 
-export function Sessions({ sessions, elsewhere }: { sessions: AgentSession[]; elsewhere: AgentSession[] }) {
+/**
+ * The person gives this tab to their agent (or takes the offer back). An agent
+ * never takes a tab nobody shared; a shared tab is kept, not closed, when the
+ * agent's session ends (service-worker.ts, sharedTabs).
+ */
+function ShareTab({ tabId, shared, connected }: { tabId: number; shared: boolean; connected: boolean }) {
+  const toggle = () => sendToBackground('share_tab', { tabId, share: !shared });
+  return shared ? (
+    <div id="share-tab" class="notice notice-muted m-0 flex items-center justify-between gap-2">
+      <span><strong>Shared with your agent.</strong> Its next request works in this tab.</span>
+      <button class="btn shrink-0" onClick={toggle}>Stop sharing</button>
+    </div>
+  ) : (
+    <div id="share-tab" class="flex items-center justify-between gap-2 rounded-xl border border-dashed border-line px-3 py-2 text-[12px]">
+      <span class="text-fg-1">Want your agent to work in this tab?</span>
+      <button class="btn btn-primary shrink-0" disabled={!connected} onClick={toggle}>Let the agent use this tab</button>
+    </div>
+  );
+}
+
+export function Sessions({ sessions, elsewhere, tabId, shared, connected }: {
+  sessions: AgentSession[]; elsewhere: AgentSession[]; tabId: number | null; shared: boolean; connected: boolean;
+}) {
   const waitingElsewhere = elsewhere.filter((s) => waitingIn(s) > 0);
-  if (sessions.length === 0 && waitingElsewhere.length === 0) return null;
+  // Offered only on the panel of a real tab that no agent works in yet.
+  const offer = tabId !== null && sessions.every((s) => s.id === 'panel');
+  if (sessions.length === 0 && waitingElsewhere.length === 0 && !offer) return null;
   return (
     <div id="sessions-container" class="flex shrink-0 flex-col gap-2 px-2 pt-2">
+      {offer && <ShareTab tabId={tabId} shared={shared} connected={connected} />}
       {waitingElsewhere.map((s) => (
         <div key={`away-${s.id}`} class="notice m-0 flex items-center justify-between gap-2">
           <span><strong>{s.name}</strong> needs you in another tab.</span>
@@ -181,16 +206,14 @@ export function Composer({ connected, agents, comments, recording, onSent, onRec
     }
   };
 
-  const placeholder = !connected ? 'Connect an agent to send it messages'
-    : notes.length ? 'Add a message to your notes (optional)'
-    : 'Message your agent…';
+  const placeholder = notes.length ? 'Add a message to your notes (optional)' : 'Message your agent…';
 
   return (
     <footer id="composer" class="shrink-0 p-2">
       <div class="composer">
         {notes.length > 0 && <PageNotes comments={notes} say={say} />}
+        {/* Always typeable: a draft is kept while the panel reconnects; only Send waits for the connection. */}
         <textarea id="message-input" class="composer-input" rows={2} placeholder={placeholder} value={text} maxLength={2000}
-          disabled={!connected}
           onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
@@ -215,7 +238,9 @@ export function Composer({ connected, agents, comments, recording, onSent, onRec
         </div>
       </div>
       <p id="cm-message" class={`hint mt-1.5 px-1 ${message?.error ? 'text-danger' : ''}`} role="status">
-        {message?.text ?? (connected ? 'Your agent reads messages and notes on its next step.' : '')}
+        {message?.text ?? (connected
+          ? 'Your agent sees this the next time it uses the browser, and can answer here.'
+          : 'Connecting to BrowserZap… you can type now and send when it is ready.')}
       </p>
     </footer>
   );

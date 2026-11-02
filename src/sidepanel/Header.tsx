@@ -20,7 +20,8 @@ export interface Connection {
 }
 
 export function connectionOf(state: ExtensionState | null, port: number, agents: number): Connection {
-  if (!state) return { label: 'offline', ok: false, notice: null };
+  // No state yet: the service worker is waking up (Chrome stops it when idle). Not "offline".
+  if (!state) return { label: 'Connecting…', ok: false, notice: null };
   const needsPairing = !state.paired || Boolean(state.authorizationError);
   if (needsPairing) {
     // The native host is the normal path: one setup command, no token.

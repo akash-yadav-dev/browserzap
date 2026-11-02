@@ -98,7 +98,8 @@ export function App() {
         <Chat log={log} sent={sent} sessions={here} scroller={scroller} hidden={workspace !== 'activity'} />
         <Workflows state={state} library={library} hidden={workspace !== 'workflows'} notice={recordError} />
       </main>
-      <Sessions sessions={here} elsewhere={elsewhere} />
+      <Sessions sessions={here} elsewhere={elsewhere} tabId={PANEL_TAB} connected={Boolean(state?.connected)}
+        shared={PANEL_TAB !== null && (state?.sharedTabs ?? []).includes(PANEL_TAB)} />
       <Composer connected={Boolean(state?.connected)} agents={agents.length} comments={state?.comments ?? { activeTabId: null, comments: [] }}
         recording={Boolean(state?.recording && !state.recording.stopped)} onSent={addSent} onRecord={onRecord} />
     </div>
