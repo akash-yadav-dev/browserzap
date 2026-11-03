@@ -258,3 +258,38 @@ e2e('several agents: the panel asks which one a tab is for, and the other can ne
   }
   await stack.panelEval(`chrome.tabs.query({}).then((ts) => chrome.tabs.remove(ts.filter((t) => /ws=/.test(t.url ?? '')).map((t) => t.id)))`).catch(() => {});
 });
+
+e2e('chat: a message from a tab reaches only its agent, which listens, answers in that tab, and the panel says it is listening', async () => {
+  const a = await connect();
+  const b = await connect();
+  const panels = [];
+  try {
+    await Promise.all([
+      a.call('browser_navigate', { url: `${base}/index.html?chat=alpha` }),
+      b.call('browser_navigate', { url: `${base}/index.html?chat=bravo` }),
+    ]);
+    const tabA = await ownTab(a, 'chat=alpha');
+    const tabB = await ownTab(b, 'chat=bravo');
+    panels.push(await openPanel(tabA), await openPanel(tabB));
+
+    const waiting = a.call('feedback_wait', { waitMs: 20000 });
+    await until(() => stack.pageEval(`?tab=${tabA}`, `!!document.getElementById('listening-hint')`), { what: 'the listening hint in tab A' });
+    assert.equal(await stack.pageEval(`?tab=${tabB}`, `!!document.getElementById('listening-hint')`), false, 'B is not listening');
+
+    await stack.pageEval(`?tab=${tabA}`, `chrome.runtime.sendMessage({ source: 'sidepanel', type: 'send_message', text: 'Is the footer right?', tabId: ${tabA}, page: null })`);
+    const heard = await waiting;
+    assert.equal(heard.ok, true, heard.summary);
+    assert.equal(heard.batch.comments[0].text, 'Is the footer right?');
+    const other = await b.call('feedback_wait', { waitMs: 1000 });
+    assert.equal(other.batch, null, "agent B never gets agent A's message");
+
+    assert.equal((await a.call('chat_reply', { message: 'Yes, the footer is right.' })).ok, true);
+    await until(() => stack.pageEval(`?tab=${tabA}`, `document.getElementById('action-log').innerText.includes('Yes, the footer is right.')`), { what: 'the reply in tab A' });
+    assert.equal(await stack.pageEval(`?tab=${tabB}`, `document.getElementById('action-log').innerText.includes('Yes, the footer is right.')`), false);
+    await until(() => stack.pageEval(`?tab=${tabA}`, `!document.getElementById('listening-hint')`), { what: 'the listening hint to go' });
+  } finally {
+    for (const p of panels) await stack.panelEval(`chrome.tabs.remove(${p}).catch(() => {})`).catch(() => {});
+    await a.stop();
+    await b.stop();
+  }
+});
