@@ -64,6 +64,10 @@ Full browser suite and unit tests: see docs/releases/0.8.0-internal.md.
   session ends (`forgetSavedSession`). A debugger attachment left by the previous worker is taken back
   (`reclaimOwnAttachment`: only our own attachment can be detached) instead of failing with "Another debugger is
   already attached".
+- **The bridge comes back by itself (B-10).** After an extension reload, a paired extension now asks the native
+  helper to start the bridge when its connection fails, instead of waiting for an agent or a manual
+  `browserzap --bridge`. The helper runs ensure-bridge, the extension reconnects, and it stops asking while the
+  connection is healthy.
 - **Debugger hold on the action's tab.** The no-detach-mid-action hold now covers the tab an action actually runs on
   (a session's first tab, or one switched to mid-call), not only the session tab at the start of the call.
 
