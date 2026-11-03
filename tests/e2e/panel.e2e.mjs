@@ -325,6 +325,20 @@ e2e('the side panel renders the library (screenshot for review)', async () => {
   fs.writeFileSync(path.join(out, 'library.png'), await stack.screenshot('sidepanel', { width: 420, height: 900 }));
 });
 
+e2e('Settings: sections for this browser, plan, help and advanced; the profile name says what agents see (screenshot for review)', async () => {
+  await panel(`document.getElementById('settings-btn').click()`);
+  await until(() => panel(`!document.getElementById('settings-sheet').hidden`), { what: 'the settings sheet' });
+  const text = await panel(`document.getElementById('settings-sheet').innerText`);
+  for (const heading of ['THIS BROWSER', 'PLAN', 'HELP', 'Advanced']) assert.ok(text.includes(heading), `${heading} section: ${text}`);
+  assert.match(text, /Every feature is free/);
+  assert.match(text, /Agents see this profile as/);
+  const out = path.join(ROOT, 'artifacts', 'panel');
+  fs.mkdirSync(out, { recursive: true });
+  fs.writeFileSync(path.join(out, 'settings.png'), await stack.screenshot('sidepanel', { width: 420, height: 900 }));
+  await panel(`document.querySelector('[aria-label="Close settings"]').click()`);
+  assert.equal(await panel(`document.getElementById('settings-sheet').hidden`), true);
+});
+
 // ─── Tabs whose panel is open (0.8, B-03) ─────────────────────────────────────
 
 e2e('every tab whose side panel is open is marked with ON, before any agent connects (B-03)', async () => {
