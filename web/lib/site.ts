@@ -17,10 +17,13 @@ export const SITE = {
   released: true,
   previousVersion: '0.6.1',
   releasedAt: '2026-11-02',
-  lastUpdated: '2026-11-02',
+  lastUpdated: '2026-11-03',
   npm: 'browserzap',
   npmUrl: 'https://www.npmjs.com/package/browserzap',
   storeUrl: 'https://chromewebstore.google.com/detail/bbnmhaonicbmljhbahimpgfafbjoijpe',
+  /** The early-access promise, word for word, wherever pricing is mentioned. */
+  earlyAccess:
+    'BrowserZap is in early access, and every feature is free. Later, some advanced workflow features may move to a paid Pro plan; safety controls (approvals, hand-offs, Stop) stay free forever, any change is announced here first, and the early-access list gets a founder discount.',
   contact: 'hello@browserzap.com',
   securityContact: 'security@browserzap.com',
   social: { x: 'https://x.com/akashyadav_dev', handle: '@akashyadav_dev' },
@@ -39,6 +42,11 @@ export const availability = SITE.released
 
 /** A shorter form for the hero chip, where the banner already carries the full line. */
 export const releaseChip = SITE.released ? `Version ${SITE.version}` : `${SITE.version} in final testing`;
+
+/** The Chrome Web Store link, tagged so the store dashboard shows which button sent the install. */
+export function storeLink(placement: string): string {
+  return `${SITE.storeUrl}?utm_source=browserzap.com&utm_medium=website&utm_campaign=${encodeURIComponent(placement)}`;
+}
 
 export interface DocLink {
   href: string;
@@ -103,7 +111,7 @@ export const FAQS: Faq[] = [
   },
   {
     q: 'Is BrowserZap free?',
-    a: 'The core is free on npm, including approvals, hand-offs, Stop, exact targeting, up to 10 workflows, Comment mode, console/network and file tools. Pro — many rows, reports and history — is planned and not on sale yet.',
+    a: 'Yes. BrowserZap is in early access and every feature it has today is free: the Chrome extension, the companion program on npm, approvals, hand-offs, Stop, exact targeting, workflows, Comment mode, console/network and file tools. Later, some advanced workflow features may become part of a paid Pro plan. Safety controls stay free forever, any change is announced on this site first, and people on the early-access list get a founder discount.',
   },
   {
     q: 'Is it in the Chrome Web Store?',

@@ -38,6 +38,35 @@ npm run deploy:site                                   :: build + upload site/dis
 Then in **Workers & Pages → browserzap → Custom domains**: add `browserzap.com` and `www.browserzap.com`. Cloudflare
 creates the DNS records and certificates by itself.
 
+### 2a. Early-access list and roadmap votes (2026-11-03)
+
+The site is the Next.js static export in `web/` plus a small API in `web/functions/api/` (Cloudflare Pages Functions)
+backed by the D1 database `browserzap-site` (binding `DB`, `web/wrangler.toml`; tables in `web/db/schema.sql`).
+
+| Endpoint | What it does |
+|---|---|
+| `POST /api/notify` | Joins the Pro early-access list: email, voted feature ids, optional note, source page |
+| `GET /api/ideas` | Public roadmap: `planned` and `approved` ideas with vote counts |
+| `POST /api/ideas` | Suggests an idea; stored `pending`, never shown until approved |
+| `POST /api/vote` | One vote per idea per visitor |
+
+Guards: writes need an `Origin` of browserzap.com (or a `browserzap.pages.dev` preview) and a JSON body under 4 KB;
+a hidden honeypot field; per-visitor rate limits (5 sign-ups an hour, 5 suggestions a day, 60 votes an hour). Visitors
+are identified by a salted SHA-256 of the IP (Pages secret `VOTER_SALT`); no IP is stored.
+
+**There is no admin page.** The data is read and moderated only with the owner's Cloudflare login:
+
+```cmd
+npm run site:data                       :: sign-ups, votes, pending suggestions, ideas by votes
+npm run site:data -- signups            :: every sign-up
+npm run site:data -- pending            :: suggestions waiting for review
+npm run site:data -- approve 12         :: show suggestion 12 on /ideas  (reject 12 hides it)
+```
+
+Every "Add to Chrome" button links to the store with `utm_source=browserzap.com&utm_campaign=<placement>` and fires
+a Minilytics goal (`store_click`, `pro_notify`, `idea_vote`, `idea_suggest`). Deploy with `npm run deploy:site`
+(`web/`: `next build` then `wrangler pages deploy`, which uploads `out/` and `functions/` together).
+
 Send `www` to the main address: **Rules → Redirect Rules → Create** → *When* hostname equals `www.browserzap.com`,
 *Then* dynamic redirect to `concat("https://browserzap.com", http.request.uri.path)`, status 301, preserve query string.
 

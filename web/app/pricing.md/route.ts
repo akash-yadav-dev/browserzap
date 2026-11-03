@@ -6,9 +6,11 @@ export const dynamic = 'force-static';
 export function GET() {
   const body = `# Pricing — ${SITE.name}
 
-Updated ${SITE.lastUpdated}. Currency: USD. ${SITE.name} is proprietary software; the core is free to use. ${availability}.
+Updated ${SITE.lastUpdated}. Currency: USD. ${SITE.name} is proprietary software. ${availability}.
 
-## Free
+${SITE.earlyAccess} Vote on the Pro roadmap and join the early-access list: ${SITE.url}/ideas
+
+## Early access (free, now)
 
 - Price: $0
 - Requirements: Windows 10/11, Google Chrome, ${SITE.node}
