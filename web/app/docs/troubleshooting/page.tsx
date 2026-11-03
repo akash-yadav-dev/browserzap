@@ -105,7 +105,7 @@ export default function Troubleshooting() {
       <h2>Start over</h2>
       <pre>
         <code>{`browserzap uninstall --purge   # removes the helper and all BrowserZap data
-npm install -g browserzap
+npm install -g browserzap@latest
 browserzap setup`}</code>
       </pre>
     </DocsPage>

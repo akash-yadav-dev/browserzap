@@ -6,9 +6,11 @@ export const dynamic = 'force-static';
 export function GET() {
   const body = `# Pricing — ${SITE.name}
 
-Updated ${SITE.lastUpdated}. Currency: USD. ${SITE.name} is proprietary software; the core is free to use. ${availability}.
+Updated ${SITE.lastUpdated}. Currency: USD. ${SITE.name} is proprietary software. ${availability}.
 
-## Free
+${SITE.earlyAccess} Vote on the Pro roadmap and join the early-access list: ${SITE.url}/ideas
+
+## Early access (free, now)
 
 - Price: $0
 - Requirements: Windows 10/11, Google Chrome, ${SITE.node}
@@ -43,7 +45,7 @@ Updated ${SITE.lastUpdated}. Currency: USD. ${SITE.name} is proprietary software
 
 - There is no per-seat pricing and no cloud browser. The software runs on the person's computer.
 - A licence is verified offline; BrowserZap does not call a licence server during a run.
-- The extension is installed from the Chrome Web Store; the companion program (bridge and MCP server) is on npm: \`npm install -g browserzap\`, then \`browserzap setup\`. The npm package does not contain the extension.
+- The extension is installed from the Chrome Web Store; the companion program (bridge and MCP server) is on npm: \`npm install -g browserzap@latest\`, then \`browserzap setup\`. The npm package does not contain the extension.
 - Pricing and plans can change. The source of truth is ${SITE.url}/#pricing.
 
 ## Links

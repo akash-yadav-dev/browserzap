@@ -43,7 +43,7 @@ export function GET() {
     '',
     '## Facts',
     '',
-    `- ${availability} — free. Install the extension from the Chrome Web Store (${SITE.storeUrl}) and the companion program from npm (npm install -g browserzap, then browserzap setup).`,
+    `- ${availability} — free. Install the extension from the Chrome Web Store (${SITE.storeUrl}) and the companion program from npm (npm install -g browserzap@latest, then browserzap setup).`,
     `- Platforms: ${SITE.platforms}. ${SITE.node}.`,
     `- ${SITE.tools} task-level MCP tools, for example page_inspect, element_click, field_fill, wait_for_state and workflow_run. There is no tool that runs arbitrary JavaScript.`,
     '- Never types passwords, card numbers or one-time codes; CAPTCHAs and sign-ins are handed to the person.',

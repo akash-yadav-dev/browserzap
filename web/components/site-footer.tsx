@@ -7,6 +7,7 @@ const PRODUCT = [
   { href: '/docs', label: 'Docs' },
   { href: '/benchmarks', label: 'Benchmarks' },
   { href: '/#pricing', label: 'Pricing' },
+  { href: '/ideas', label: 'Roadmap and ideas' },
 ];
 
 const TRUST = [

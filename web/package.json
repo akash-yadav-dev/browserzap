@@ -7,7 +7,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "seo:check": "node scripts/seo-check.mjs"
+    "seo:check": "node scripts/seo-check.mjs",
+    "data": "node scripts/site-data.mjs",
+    "deploy": "next build && wrangler pages deploy --branch main"
   },
   "dependencies": {
     "next": "^15.5.0",
