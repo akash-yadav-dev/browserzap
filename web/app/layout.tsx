@@ -66,7 +66,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </a>
         <div className="border-b border-line bg-soft px-4 py-2 text-center text-[13px]">
           <p className="text-muted">
-            <span className="font-medium text-fg">{availability}</span> for Windows · free on the Chrome Web Store and npm ·{' '}
+            <span className="font-medium text-fg">{availability}</span> · Chrome on Windows (Edge works too; macOS and Linux in testing) · free during early access ·{' '}
             <a href="/compare">Compare tools</a> · <a href="/docs">Get started</a>
           </p>
         </div>

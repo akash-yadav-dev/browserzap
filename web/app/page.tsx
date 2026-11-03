@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { JsonLd } from '@/components/json-ld';
 import { faqSchema, softwareApplicationSchema } from '@/lib/schema';
 import { NotifyForm } from '@/components/notify-form';
+import { ProductDemo } from '@/components/product-demo';
 import { COMPETITORS, FAQS, releaseChip, SITE, storeLink, USE_CASES, WHATS_NEW, vsPath } from '@/lib/site';
 
 export const metadata: Metadata = {
@@ -24,11 +25,29 @@ export default function HomePage() {
           <p className="lede mx-auto mt-6 max-w-2xl">Claude Code, Codex, Cursor or any MCP client works in your own signed-in tab — with exact clicks, your approval before anything that submits, sends, pays or deletes, and workflows you record once and replay.</p>
           <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
             <a href={storeLink('hero')} className="btn-primary" data-ml-goal="store_click" data-ml-goal-place="hero" rel="noopener">Add to Chrome, free <span aria-hidden="true">→</span></a>
-            <a href="/docs" className="btn-ghost" data-ml-goal="signup_click">Setup guide</a>
             <a href="#demo" className="btn-ghost">See it work</a>
           </div>
-          <p className="mt-6 font-mono text-[13px] text-muted">then: npm install -g browserzap &amp;&amp; browserzap setup</p>
-          <p className="mt-2 text-[13px] text-muted">Works with Claude Code, Codex CLI, Cursor, Claude Desktop, Windsurf, Gemini CLI and Cline. Runs on your computer: no cloud browser, no copied cookies, no telemetry.</p>
+          <p className="mt-4 text-[14px] text-muted">
+            New here? <a href="/docs" className="font-medium text-brand no-underline hover:underline" data-ml-goal="signup_click">Read the two-minute setup guide →</a>
+          </p>
+          <div className="mx-auto mt-10 w-fit max-w-full text-left">
+            <p className="text-[12.5px] text-muted">After adding the extension, run once in a terminal:</p>
+            <pre className="ring-card mt-2 overflow-x-auto px-4 py-2.5 font-mono text-[13.5px]"><code><span className="text-muted select-none">$ </span>npm install -g browserzap &amp;&amp; browserzap setup</code></pre>
+          </div>
+          <div className="mt-8">
+            <p className="text-[12.5px] text-muted">Works with any MCP client</p>
+            <ul className="mx-auto mt-3 flex max-w-3xl flex-wrap justify-center gap-2 text-[13px]">
+              {['Claude Code', 'Codex CLI', 'Cursor', 'Claude Desktop', 'Windsurf', 'Gemini CLI', 'Cline'].map((client) => (
+                <li key={client} className="chip">{client}</li>
+              ))}
+            </ul>
+            <p className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1 text-[13px] text-muted">
+              <span><span className="text-ok" aria-hidden="true">✓</span> Runs on your computer</span>
+              <span><span className="text-ok" aria-hidden="true">✓</span> No cloud browser</span>
+              <span><span className="text-ok" aria-hidden="true">✓</span> No copied cookies</span>
+              <span><span className="text-ok" aria-hidden="true">✓</span> No telemetry</span>
+            </p>
+          </div>
         </div>
       </section>
 
@@ -37,110 +56,21 @@ export default function HomePage() {
         <div className="ring-card mx-auto max-w-3xl p-6 sm:p-8">
           <h2 id="what-is" className="text-[20px] font-semibold tracking-[-0.01em]">What is BrowserZap?</h2>
           <p className="mt-3 text-muted">BrowserZap is an MCP server plus a Chrome extension that lets an AI agent work in the browser you already use. It targets one exact element, refuses ambiguity, asks before anything that submits, sends, deletes or pays, and hands passwords and one-time codes to you. Everything runs on your computer.</p>
-          <p className="mt-4 text-[14px]"><a href="/use-cases">What people use it for</a> <span className="text-muted">·</span> <a href="/docs/how-it-works">How it works</a> <span className="text-muted">·</span> <a href="/compare">How it compares</a></p>
+          <div className="mt-6 grid gap-2 sm:grid-cols-3">
+            {[
+              { href: '/use-cases', label: 'What people use it for' },
+              { href: '/docs/how-it-works', label: 'How it works' },
+              { href: '/compare', label: 'How it compares' },
+            ].map((link) => (
+              <a key={link.href} href={link.href} className="flex items-center justify-between rounded-xl border border-line bg-canvas px-4 py-3 text-[14px] font-medium no-underline hover:border-brand-line hover:bg-brand-soft">
+                {link.label}<span className="text-brand" aria-hidden="true">→</span>
+              </a>
+            ))}
+          </div>
         </div>
       </section>
 
-      {/* Product demo (CSS-only tabs) */}
-      <section id="demo" className="wrap pb-24 sm:pb-32" aria-labelledby="demo-title">
-        <h2 id="demo-title" className="sr-only">BrowserZap in action</h2>
-        <div className="demo">
-          <input type="radio" name="demo" id="d-inspect" className="sr-only" defaultChecked />
-          <input type="radio" name="demo" id="d-click" className="sr-only" />
-          <input type="radio" name="demo" id="d-approve" className="sr-only" />
-          <input type="radio" name="demo" id="d-slow" className="sr-only" />
-          <input type="radio" name="demo" id="d-replay" className="sr-only" />
-
-          <div className="demo-tabs mx-auto mb-6 flex w-fit max-w-full flex-wrap justify-center gap-1 rounded-2xl bg-soft p-1.5" role="presentation">
-            <label htmlFor="d-inspect">Inspect</label>
-            <label htmlFor="d-click">Click</label>
-            <label htmlFor="d-approve">Approve</label>
-            <label htmlFor="d-slow">Slow site</label>
-            <label htmlFor="d-replay">Replay</label>
-          </div>
-
-          <div className="ring-card overflow-hidden">
-            {/* window chrome */}
-            <div className="flex items-center gap-3 border-b border-line px-4 py-3">
-              <div className="flex gap-1.5" aria-hidden="true"><span className="size-2.5 rounded-full bg-line"></span><span className="size-2.5 rounded-full bg-line"></span><span className="size-2.5 rounded-full bg-line"></span></div>
-              <div className="mx-auto flex items-center gap-2 rounded-lg bg-soft px-3 py-1 font-mono text-[12px] text-muted"><span aria-hidden="true">🔒</span>shop.example/running/trail-shoes</div>
-              <span className="hidden rounded-md bg-brand-soft px-2 py-0.5 text-[11px] font-medium text-brand sm:inline">BrowserZap · Claude Code</span>
-            </div>
-
-            <div className="grid lg:grid-cols-[1fr_300px]">
-              {/* the page the agent works on */}
-              <div className="p-5 sm:p-7">
-                <p className="text-[13px] text-muted">Running › Trail shoes</p>
-                <p className="mt-1 text-[20px] font-semibold tracking-[-0.01em]">Trail shoes</p>
-                <div className="loading-row mt-3 items-center gap-2 rounded-lg bg-soft px-3 py-2 text-[13px] text-muted"><span className="size-2 animate-pulse rounded-full bg-warn"></span>Loading your orders…</div>
-                <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                  <div className="rounded-xl border border-line p-3">
-                    <div className="aspect-[4/3] rounded-lg bg-soft"></div>
-                    <p className="mt-3 text-[14px] font-medium">Trail Runner 1</p><p className="text-[13px] text-muted">$79.00</p>
-                    <span className="mt-3 block rounded-lg border border-line py-1.5 text-center text-[13px]">Add to cart</span>
-                  </div>
-                  <div className="rounded-xl border border-line p-3">
-                    <div className="aspect-[4/3] rounded-lg bg-soft"></div>
-                    <p className="mt-3 text-[14px] font-medium">Trail Runner 2</p><p className="text-[13px] text-muted">$89.00</p>
-                    <span className="target-2 mt-3 block rounded-lg border border-line py-1.5 text-center text-[13px] transition-shadow">Add to cart</span>
-                  </div>
-                  <div className="rounded-xl border border-line p-3">
-                    <div className="aspect-[4/3] rounded-lg bg-soft"></div>
-                    <p className="mt-3 text-[14px] font-medium">Trail Runner 3</p><p className="text-[13px] text-muted">$99.00</p>
-                    <span className="mt-3 block rounded-lg border border-line py-1.5 text-center text-[13px]">Add to cart</span>
-                  </div>
-                </div>
-                <div className="mt-4 flex items-center justify-between rounded-xl border border-line px-4 py-3 text-[14px]">
-                  <span><span className="text-muted">Cart</span> · <span data-panel="inspect slow">empty</span><span data-panel="click approve replay">Trail Runner 2 · $89.00</span></span>
-                  <span className="target-buy rounded-lg bg-primary px-3 py-1.5 text-[13px] text-primary-fg transition-shadow">Place order</span>
-                </div>
-              </div>
-
-              {/* BrowserZap side panel */}
-              <aside className="border-t border-line bg-soft p-5 lg:border-t-0 lg:border-l" aria-label="BrowserZap side panel (illustration)">
-                <p className="flex items-center gap-2 text-[13px] font-semibold"><span className="size-2 rounded-full bg-ok" aria-hidden="true"></span>BrowserZap · 1 agent</p>
-                <div data-panel="inspect click slow" className="mt-4 space-y-2 text-[13px]">
-                  <p className="eyebrow">Chat</p>
-                  <p className="rounded-lg bg-surface px-3 py-2 ringed">Read the page</p>
-                  <p data-panel="click" className="rounded-lg bg-surface px-3 py-2 ringed">Clicked “Add to cart” · verified ✓</p>
-                  <p data-panel="slow" className="rounded-lg bg-surface px-3 py-2 ringed">Waiting for the page · 28 s…</p>
-                </div>
-                <div data-panel="approve" className="mt-4">
-                  <div className="rounded-xl bg-surface p-4 ringed">
-                    <p className="text-[12px] font-semibold uppercase tracking-wide text-warn">Needs your approval</p>
-                    <p className="mt-2 text-[14px] font-medium">Click "Place order"</p>
-                    <p className="mt-1 text-[12px] text-muted">financial · shop.example · this button only</p>
-                    <div className="mt-3 grid grid-cols-2 gap-2 text-[13px]">
-                      <span className="rounded-lg bg-primary py-1.5 text-center text-primary-fg">Approve once</span>
-                      <span className="rounded-lg border border-line py-1.5 text-center">Deny</span>
-                    </div>
-                  </div>
-                </div>
-                <div data-panel="replay" className="mt-4 text-[13px]">
-                  <p className="eyebrow">Workflow · Reorder shoes</p>
-                  <ol className="mt-2 space-y-1.5">
-                    <li className="flex justify-between rounded-lg bg-surface px-3 py-2 ringed"><span>1 · Open the shop</span><span className="text-ok">✓</span></li>
-                    <li className="flex justify-between rounded-lg bg-surface px-3 py-2 ringed"><span>2 · Add {'{{model}}'}</span><span className="text-ok">✓</span></li>
-                    <li className="flex justify-between rounded-lg bg-surface px-3 py-2 ringed"><span>3 · Fill {'{{size}}'}</span><span className="text-ok">✓</span></li>
-                    <li className="flex justify-between rounded-lg bg-surface px-3 py-2 ringed"><span>4 · Place order</span><span className="text-warn">approve</span></li>
-                  </ol>
-                </div>
-              </aside>
-            </div>
-
-            {/* what the agent sees */}
-            <div className="border-t border-line bg-canvas px-5 py-4 font-mono text-[12.5px] leading-6 sm:px-7">
-              <p className="eyebrow mb-2 font-sans">Your agent</p>
-              <div data-panel="inspect"><span className="text-muted">→ page_inspect</span><br />3 × button "Add to cart", each named by its card: <span className="text-brand">within "Trail Runner 1"</span>, <span className="text-brand">"Trail Runner 2"</span>, <span className="text-brand">"Trail Runner 3"</span> · ~1 KiB</div>
-              <div data-panel="click"><span className="text-muted">{'→ element_click { name: "Add to cart", within: "Trail Runner 2" }'}</span><br /><span className="text-ok">ok</span> · Clicked button "Add to cart" in "Trail Runner 2"; the page changed. No guess: without <span className="text-brand">within</span> it would have answered TARGET_AMBIGUOUS with the three candidates.</div>
-              <div data-panel="approve"><span className="text-muted">{'→ element_click { name: "Place order" }'}</span><br /><span className="text-warn">needs_user</span> · USER_CONFIRMATION_REQUIRED: "Place order" is a financial action. Nothing was clicked. Ask the user to approve it in the side panel.</div>
-              <div data-panel="slow"><span className="text-muted">{'→ element_click { name: "Open order", timeoutMs: 60000 }'}</span><br /><span className="text-ok">ok</span> · waited 28 412 ms · <span className="text-brand">likelyCause: server_slow</span> (still waiting for shop.example/api/orders) · progress sent every 5 s</div>
-              <div data-panel="replay"><span className="text-muted">{'→ workflow_run { name: "reorder-shoes", paramSets: [ …10 people ] }'}</span><br />8 completed · 2 need attention: <span className="text-brand">#5</span> stopped at step 3 field_fill "Size" (TARGET_NOT_FOUND, likely not_on_page) → rerun with startAt: 2</div>
-            </div>
-          </div>
-          <p className="mt-4 text-center text-[13px] text-muted">An illustration of real BrowserZap results. Click the tabs.</p>
-        </div>
-      </section>
+      <ProductDemo />
 
       {/* Stats */}
       <section className="wrap pb-24 sm:pb-32" aria-label="Measured results">

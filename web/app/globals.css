@@ -121,7 +121,7 @@
 @utility bento { @apply rounded-3xl bg-soft p-7 sm:p-8; }
 @utility btn { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-5 text-[15px] font-medium no-underline transition duration-150; }
 @utility btn-primary { @apply btn bg-primary text-primary-fg hover:opacity-90; }
-@utility btn-ghost { @apply btn text-fg hover:bg-soft; }
+@utility btn-ghost { @apply btn border border-line bg-surface text-fg hover:bg-soft; }
 /* The header CTA is one step smaller than a page-level button. */
 @utility btn-nav { @apply btn min-h-9 rounded-lg px-3.5 text-[14px] bg-primary text-primary-fg hover:opacity-90; }
 @utility chip { @apply inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[13px]; box-shadow: var(--bz-ring); background: var(--bz-surface); }
@@ -166,19 +166,20 @@
   .demo-tabs label { @apply flex cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-[14px] text-muted transition-colors; }
   .demo-tabs label:hover { @apply text-fg; }
   .demo [data-panel] { display: none; }
-  .demo:has(#d-inspect:checked) [data-panel~="inspect"],
   .demo:has(#d-click:checked) [data-panel~="click"],
   .demo:has(#d-approve:checked) [data-panel~="approve"],
-  .demo:has(#d-slow:checked) [data-panel~="slow"],
-  .demo:has(#d-replay:checked) [data-panel~="replay"] { display: block; }
-  .demo:has(#d-inspect:checked) label[for="d-inspect"],
+  .demo:has(#d-handoff:checked) [data-panel~="handoff"],
+  .demo:has(#d-point:checked) [data-panel~="point"],
+  .demo:has(#d-replay:checked) [data-panel~="replay"] { display: revert; }
   .demo:has(#d-click:checked) label[for="d-click"],
   .demo:has(#d-approve:checked) label[for="d-approve"],
-  .demo:has(#d-slow:checked) label[for="d-slow"],
+  .demo:has(#d-handoff:checked) label[for="d-handoff"],
+  .demo:has(#d-point:checked) label[for="d-point"],
   .demo:has(#d-replay:checked) label[for="d-replay"] { color: var(--bz-fg); background: var(--bz-surface); box-shadow: var(--bz-ring); }
   .demo:has(input:focus-visible) .demo-tabs { outline: 2px solid var(--bz-brand); outline-offset: 4px; border-radius: 16px; }
-  .demo:has(#d-click:checked) .target-2,
-  .demo:has(#d-approve:checked) .target-buy { box-shadow: 0 0 0 2px var(--bz-brand); }
-  .demo:has(#d-slow:checked) .loading-row { display: flex; }
-  .loading-row { display: none; }
+  /* The element each step acts on: accent ring for the agent's target, amber while it waits for the person. */
+  .demo:has(#d-click:checked) .demo-target-add { box-shadow: 0 0 0 2px var(--bz-brand); background: var(--bz-brand-soft); }
+  .demo:has(#d-approve:checked) .demo-target-buy, .demo:has(#d-replay:checked) .demo-target-buy { box-shadow: 0 0 0 3px var(--bz-warn); }
+  .demo-target-pass { border-color: var(--bz-brand); box-shadow: 0 0 0 3px var(--bz-brand-line); }
+  .demo:has(#d-point:checked) .demo-mark-title, .demo:has(#d-point:checked) .demo-mark-price { outline: 2px dashed var(--bz-brand); outline-offset: 2px; background: var(--bz-brand-soft); }
 }
