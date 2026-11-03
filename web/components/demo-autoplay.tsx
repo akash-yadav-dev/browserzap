@@ -11,8 +11,8 @@ const TICK_MS = 100;
  * Plays the CSS-only demo tabs in a loop. The current scene's progress is a tint filling its tab
  * (--demo-progress on .demo, drawn in globals.css). It only moves the radio inputs the tabs already use, so
  * without script the demo still works by clicking. Pauses while the pointer is over the demo window (not the
- * tabs or caption), while the tabs have keyboard focus, and while off screen;
- * a tab chosen by the person stops it; no autoplay for visitors who prefer reduced motion.
+ * tabs or caption), while the tabs have keyboard focus, and while off screen. A tab the person picks restarts
+ * from that scene. No autoplay for visitors who prefer reduced motion.
  */
 export function DemoAutoplay() {
   const ref = useRef<HTMLSpanElement>(null);
@@ -28,10 +28,10 @@ export function DemoAutoplay() {
     const inputs = Array.from(demo.querySelectorAll<HTMLInputElement>('input[name="demo"]'));
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) setPlaying(true);
 
-    // A tab the person picks stops the loop on that scene.
+    // A tab the person picks plays its own scene from the start (its fill from 0, its motion again), then the
+    // loop carries on from there.
     const onChange = (event: Event) => {
       if (event.isTrusted) {
-        setPlaying(false);
         elapsed.current = 0;
         setProgress(0);
       }

@@ -28,7 +28,7 @@ function Pin({ n }: { n: number }) {
 }
 
 function Shoe({ src, alt }: { src: string; alt: string }) {
-  return <img src={src} alt={alt} width={480} height={360} loading="lazy" decoding="async" className="aspect-[4/3] w-full rounded-lg bg-soft object-cover" />;
+  return <img src={src} alt={alt} width={480} height={360} loading="eager" decoding="async" className="aspect-[4/3] w-full rounded-lg bg-soft object-cover" />;
 }
 
 function Step({ state, children }: { state: 'ok' | 'wait' | 'idle'; children: React.ReactNode }) {
