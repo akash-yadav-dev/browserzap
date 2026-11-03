@@ -115,7 +115,7 @@ export const FAQS: Faq[] = [
   },
   {
     q: 'Is it in the Chrome Web Store?',
-    a: 'Yes. Install BrowserZap from the Chrome Web Store and Chrome keeps it updated. The companion program (the local bridge and the MCP server) is on npm: npm install -g browserzap, then browserzap setup.',
+    a: 'Yes. Install BrowserZap from the Chrome Web Store and Chrome keeps it updated. The companion program (the local bridge and the MCP server) is on npm: npm install -g browserzap@latest, then browserzap setup.',
   },
   {
     q: 'What changed in 0.7?',

@@ -10,7 +10,8 @@ const TICK_MS = 100;
 /**
  * Plays the CSS-only demo tabs in a loop. The current scene's progress is a tint filling its tab
  * (--demo-progress on .demo, drawn in globals.css). It only moves the radio inputs the tabs already use, so
- * without script the demo still works by clicking. Pauses on hover, on keyboard focus and while off screen;
+ * without script the demo still works by clicking. Pauses while the pointer is over the demo window (not the
+ * tabs or caption), while the tabs have keyboard focus, and while off screen;
  * a tab chosen by the person stops it; no autoplay for visitors who prefer reduced motion.
  */
 export function DemoAutoplay() {
@@ -36,21 +37,24 @@ export function DemoAutoplay() {
       }
     };
     inputs.forEach((input) => input.addEventListener('change', onChange));
+    // Only the demo window itself pauses on hover; the tabs and caption around it do not.
+    const win = demo.querySelector('.demo-window');
     const enter = () => { hovered.current = true; };
     const leave = () => { hovered.current = false; };
-    demo.addEventListener('mouseenter', enter);
-    demo.addEventListener('mouseleave', leave);
-    demo.addEventListener('focusin', enter);
-    demo.addEventListener('focusout', leave);
+    win?.addEventListener('mouseenter', enter);
+    win?.addEventListener('mouseleave', leave);
+    // Keyboard focus on the tabs (the radios sit just before them) pauses too, for people who cannot hover.
+    const focusIn = (event: Event) => { if ((event.target as HTMLElement).matches?.(':focus-visible')) hovered.current = true; };
+    const focusOut = () => { hovered.current = false; };
+    inputs.forEach((input) => { input.addEventListener('focus', focusIn); input.addEventListener('blur', focusOut); });
     const observer = new IntersectionObserver(([entry]) => { visible.current = entry.isIntersecting; }, { threshold: 0.1 });
     observer.observe(demo);
 
     return () => {
       inputs.forEach((input) => input.removeEventListener('change', onChange));
-      demo.removeEventListener('mouseenter', enter);
-      demo.removeEventListener('mouseleave', leave);
-      demo.removeEventListener('focusin', enter);
-      demo.removeEventListener('focusout', leave);
+      win?.removeEventListener('mouseenter', enter);
+      win?.removeEventListener('mouseleave', leave);
+      inputs.forEach((input) => { input.removeEventListener('focus', focusIn); input.removeEventListener('blur', focusOut); });
       observer.disconnect();
     };
   }, []);

@@ -40,7 +40,7 @@ export default function HomePage() {
       <section className="wrap pb-20 text-center sm:pb-24" aria-label="Get started">
           <div className="mx-auto w-full max-w-sm text-left">
             <p className="text-[12.5px] text-muted">After adding the extension, run once in a terminal:</p>
-            <div className="mt-2"><CopyCommand lines={['npm install -g browserzap', 'browserzap setup']} place="hero" /></div>
+            <div className="mt-2"><CopyCommand lines={['npm install -g browserzap@latest', 'browserzap setup']} place="hero" /></div>
           </div>
           <div className="mt-8">
             <p className="text-[12.5px] text-muted">Works with any MCP client</p>
@@ -288,7 +288,7 @@ export default function HomePage() {
         <div className="rounded-[32px] bg-soft px-6 py-16 text-center sm:py-20">
           <h2 className="display mx-auto max-w-2xl text-[40px] leading-[1.06] sm:text-[56px]">Show it once. Let it run.</h2>
           <p className="lede mx-auto mt-5 max-w-xl">Two minutes on Windows. Add the extension from the Chrome Web Store, install the companion, run setup, and ask your agent to open a page.</p>
-          <div className="mx-auto mt-7 w-full max-w-sm"><CopyCommand lines={['npm install -g browserzap', 'browserzap setup']} place="closing" /></div>
+          <div className="mx-auto mt-7 w-full max-w-sm"><CopyCommand lines={['npm install -g browserzap@latest', 'browserzap setup']} place="closing" /></div>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <a className="btn-primary" href={storeLink('closing')} data-ml-goal="store_click" data-ml-goal-place="closing" rel="noopener">Add to Chrome, free</a>
             <a className="btn-ghost" href="/docs" data-ml-goal="signup_click">Read the getting-started guide</a>

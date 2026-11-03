@@ -53,7 +53,7 @@ export function ProductDemo() {
           {TABS.map((tab) => <p key={tab.id} data-panel={tab.id}>{tab.caption}</p>)}
         </div>
 
-        <div className="ring-card overflow-hidden">
+        <div className="demo-window ring-card overflow-hidden">
           {/* Browser chrome */}
           <div className="flex items-center gap-3 border-b border-line bg-soft px-4 py-2.5">
             <div className="flex gap-1.5" aria-hidden="true"><span className="size-2.5 rounded-full bg-line"></span><span className="size-2.5 rounded-full bg-line"></span><span className="size-2.5 rounded-full bg-line"></span></div>

@@ -45,7 +45,7 @@ ${SITE.earlyAccess} Vote on the Pro roadmap and join the early-access list: ${SI
 
 - There is no per-seat pricing and no cloud browser. The software runs on the person's computer.
 - A licence is verified offline; BrowserZap does not call a licence server during a run.
-- The extension is installed from the Chrome Web Store; the companion program (bridge and MCP server) is on npm: \`npm install -g browserzap\`, then \`browserzap setup\`. The npm package does not contain the extension.
+- The extension is installed from the Chrome Web Store; the companion program (bridge and MCP server) is on npm: \`npm install -g browserzap@latest\`, then \`browserzap setup\`. The npm package does not contain the extension.
 - Pricing and plans can change. The source of truth is ${SITE.url}/#pricing.
 
 ## Links
