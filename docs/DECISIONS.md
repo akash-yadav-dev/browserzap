@@ -40,7 +40,8 @@ is on hold with the rest of Pro (D-0.8-1).
 ## D-0.8-4 · Profile names are stored per install, on disk (2026-11-03)
 
 `bridge-server/profile-labels.js` keeps `install id → label` in `<config dir>/profiles.json`. An unnamed profile gets
-"Profile N" once and keeps it across reconnects and bridge restarts; a rename or a clear changes only that install.
+"Profile N" once and keeps it across reconnects and bridge restarts; a named install takes no number (clearing
+its name gives it the next one); a rename or a clear changes only that install.
 
 - The old counter lived in the bridge process, so every bridge restart (now automatic, B-10) renumbered profiles in
   connect order. Do not go back to an in-memory counter.

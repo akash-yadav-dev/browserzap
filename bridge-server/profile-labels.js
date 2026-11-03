@@ -48,8 +48,8 @@ function createProfileLabels(file = null) {
     connect(id, sentLabel) {
       const entry = entries[id];
       if (sentLabel) {
-        // A named install still reserves a number, so clearing the name later gives back its own.
-        entries[id] = { ...entry, label: sentLabel, custom: true, number: entry?.number ?? nextNumber(), seen: Date.now() };
+        // A named install takes no number: "Profile N" counts unnamed ones. It keeps one it already had.
+        entries[id] = { ...entry, label: sentLabel, custom: true, seen: Date.now() };
       } else if (entry) {
         entry.seen = Date.now();
       } else {
@@ -61,7 +61,7 @@ function createProfileLabels(file = null) {
     },
     /** The person renamed this install; no other entry changes. */
     rename(id, label) {
-      entries[id] = { ...entries[id], label, custom: true, number: entries[id]?.number ?? nextNumber(), seen: Date.now() };
+      entries[id] = { ...entries[id], label, custom: true, seen: Date.now() };
       save();
       return label;
     },

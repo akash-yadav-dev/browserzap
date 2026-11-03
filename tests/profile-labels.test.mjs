@@ -34,11 +34,11 @@ test('renaming one profile never changes another', () => {
   assert.equal(labels.get('install-b'), 'Profile 2');
 });
 
-test('clearing a name gives the install back its own number', () => {
+test('a named profile takes no number; clearing its name gives it the next one, and an unnamed one keeps its own', () => {
   const labels = createProfileLabels(tempFile());
-  labels.connect('install-a');
-  labels.connect('install-b', 'Personal');
-  assert.equal(labels.reset('install-b'), 'Profile 2');
+  assert.equal(labels.connect('install-named', 'Work'), 'Work');
+  assert.equal(labels.connect('install-a'), 'Profile 1', 'the only unnamed profile is Profile 1');
+  assert.equal(labels.reset('install-named'), 'Profile 2');
   assert.equal(labels.reset('install-a'), 'Profile 1');
 });
 
