@@ -49,6 +49,11 @@ import { createCommentMode } from './comment-mode';
 import { initPanelScope, enablePanelFor, drawTabBadges } from './panel-scope';
 import { createApprovals, notify, waitFor } from './approvals';
 import { getInstanceId } from '../utils/instance-id';
+import {
+  appendTranscript, clearTranscript, closeTranscript, noteTabUrl, pruneTranscripts, readTranscript, reopenTranscript,
+  replaceTranscriptTab, setHistoryDays,
+} from './transcripts';
+import { normalizeEntry, type TranscriptEntry } from '../utils/transcript';
 
 // ─── State ───────────────────────────────────────────────────────────────────
 
@@ -76,6 +81,49 @@ let nativeHostAvailable: boolean | null = null;
 
 const RESUME_MAX_WAIT_MS = 20_000;
 
+/**
+ * What the agent is doing right now, for the one-line status in the side panel
+ * ("● Claude is working: Clicking “Submit”"). Set when an action arrives, cleared
+ * when it answers, so the panel never spins while nothing is happening. The text
+ * never contains a typed value (redactParams rules).
+ */
+let activity: { sessionId: string; text: string; since: number } | null = null;
+
+/** A short present-tense description of an action, or null when it is not worth showing. */
+function describeActivity(action: string, params: Record<string, unknown> | undefined): string | null {
+  const target = params?.target as Record<string, unknown> | undefined;
+  const name = target ? String(target.name ?? target.label ?? target.ref ?? target.text ?? target.role ?? '') : '';
+  const what = name ? ` “${name.slice(0, 40)}”` : '';
+  const words: Record<string, string> = {
+    inspect: 'Reading the page',
+    click: `Clicking${what}`,
+    fill: `Typing${what}`,
+    select_option: `Choosing${what}`,
+    wait_for: 'Waiting for the page',
+    navigate: 'Opening a page',
+    screenshot: 'Taking a screenshot',
+    upload: `Attaching a file${what}`,
+    press_key: 'Pressing a key',
+    scroll: 'Scrolling',
+    new_tab: 'Opening a tab',
+    close_tab: 'Closing a tab',
+    say: 'Answering you',
+  };
+  return (words[action] ?? null)?.slice(0, 80) || null;
+}
+
+function setActivity(sessionId: string, text: string): void {
+  if (activity && activity.sessionId === sessionId && activity.text === text) return;
+  activity = { sessionId, text, since: Date.now() };
+  broadcastState();
+}
+
+function clearActivity(sessionId: string): void {
+  if (activity?.sessionId !== sessionId) return;
+  activity = null;
+  broadcastState();
+}
+
 /** The bridge's built-in session that runs workflows from the side panel (ADR-008). */
 const PANEL_SESSION_ID = 'panel';
 
@@ -99,6 +147,7 @@ function getState(): ExtensionState {
       workspaceGroups: sessions.get(rest.id)!.workspaceGroups ?? [],
     })),
     actionLog,
+    activity,
     sharedTabs: [...sharedTabs],
     profile: bridge.status === 'connected' && bridge.profileInfo
       ? { label: bridge.profileInfo.label, connected: bridge.profileInfo.connected }
@@ -115,6 +164,20 @@ function getState(): ExtensionState {
   };
 }
 
+/** Addresses an agent is opening a tab at right now: such a tab never takes a closed tab's conversation. */
+const agentTabUrls = new Set<string>();
+
+/** The transcript entry for a log line: the same thing the panel shows, stored per tab (utils/transcript). */
+function transcriptEntryOf(entry: ActionLogEntry): TranscriptEntry | null {
+  const kind = entry.source === 'ai' ? (entry.action === 'message' ? 'agent' : 'step') : 'system';
+  return normalizeEntry({ t: entry.timestamp, kind, action: entry.action, details: entry.details, session: entry.session, status: entry.status });
+}
+
+/** The built-in runner and housekeeping are not a conversation worth keeping. */
+const keepOutOfHistory = (entry: ActionLogEntry) => entry.session === PANEL_SESSION_ID
+  || /"(BrowserZap workflows|native host|version check)"/.test(entry.action)
+  || /^(Pairing token (saved|cleared)|Bridge credentials received)/.test(entry.action);
+
 function addLog(entry: Omit<ActionLogEntry, 'timestamp'>): ActionLogEntry {
   // The agent's own steps belong to the tab it acts in; notices about the session itself show in all its panels.
   const owner = entry.source === 'ai' && entry.session ? sessions.get(entry.session) : undefined;
@@ -123,6 +186,11 @@ function addLog(entry: Omit<ActionLogEntry, 'timestamp'>): ActionLogEntry {
   actionLog.push(full);
   if (actionLog.length > 200) {
     actionLog.splice(0, actionLog.length - 100);
+  }
+  // Kept per tab so closing the panel (or Chrome) does not lose the conversation (D-0.8-7).
+  if (full.tabId != null && !keepOutOfHistory(full)) {
+    const kept = transcriptEntryOf(full);
+    if (kept) void appendTranscript(full.tabId, kept);
   }
   broadcastState();
   return full;
@@ -681,12 +749,62 @@ function persistShared(): void {
 }
 const ownedBySession = (tabId: number) => [...sessions.values()].some((s) => s.ownedTabIds.has(tabId));
 
+/**
+ * The agent each tab last belonged to (B-14). Closing a panel hands the tab back
+ * to the person, which ungroups it; reopening the panel gives it to the same
+ * agent again, even when several agents are connected, and a message typed before
+ * that still reaches it. Kept on disk so a restarted service worker remembers too.
+ */
+const TAB_OWNERS_KEY = 'bz_tab_owners';
+const tabOwners = new Map<number, string>();
+chrome.storage.local.get(TAB_OWNERS_KEY).then((stored) => {
+  const data = stored[TAB_OWNERS_KEY];
+  if (!data || typeof data !== 'object') return;
+  for (const [tab, session] of Object.entries(data as Record<string, unknown>)) {
+    const id = Number(tab);
+    if (Number.isInteger(id) && typeof session === 'string' && session !== PANEL_SESSION_ID) tabOwners.set(id, session);
+  }
+}).catch(() => {});
+
+function rememberOwner(tabId: number, sessionId: string): void {
+  if (!Number.isInteger(tabId) || sessionId === PANEL_SESSION_ID || tabOwners.get(tabId) === sessionId) return;
+  tabOwners.set(tabId, sessionId);
+  while (tabOwners.size > 60) {
+    const oldest = tabOwners.keys().next().value;
+    if (oldest === undefined) break;
+    tabOwners.delete(oldest);
+  }
+  const data: Record<string, string> = {};
+  for (const [tab, owner] of tabOwners) data[tab] = owner;
+  chrome.storage.local.set({ [TAB_OWNERS_KEY]: data }).catch(() => {});
+}
+
 /** The agent a message from this tab's panel is for; it answers there (chat_reply). */
 function chatOwner(tabId: number): AgentSession | undefined {
   if (!Number.isInteger(tabId)) return undefined;
-  const owner = [...sessions.values()].find((s) => s.id !== PANEL_SESSION_ID && s.ownedTabIds.has(tabId));
+  const agents = [...sessions.values()].filter((s) => s.id !== PANEL_SESSION_ID);
+  const owner = agents.find((s) => s.ownedTabIds.has(tabId))
+    // Not in an agent's group right now (panel closed and reopened, or never joined): the agent that had this tab,
+    // and failing that the only connected one. Its reply still lands here (session.chatTabId).
+    ?? agents.find((s) => s.id === tabOwners.get(tabId))
+    ?? (agents.length === 1 ? agents[0] : undefined);
   if (owner) owner.chatTabId = tabId;
   return owner;
+}
+
+/**
+ * Writing to the agent from a tab is asking it to work there (B-16): join the tab to that agent first, so the
+ * message is addressed to it, its group comes back and its next steps happen in this tab. The agent's active tab
+ * does not move (joinTabToSession adds a workspace and tells it, D-21).
+ */
+async function adoptChatTab(tabId: number): Promise<AgentSession | undefined> {
+  if (!Number.isInteger(tabId)) return undefined;
+  const owner = chatOwner(tabId);
+  if (owner?.ownedTabIds.has(tabId)) return owner;
+  const agents = [...sessions.values()].filter((s) => s.id !== PANEL_SESSION_ID);
+  const target = agents.find((s) => s.id === tabOwners.get(tabId)) ?? (agents.length === 1 ? agents[0] : undefined);
+  if (target && !target.ownedTabIds.has(tabId)) await joinTabToSession(tabId, target);
+  return chatOwner(tabId);
 }
 
 /** A shared tab no session holds yet, the most recently shared first. */
@@ -798,6 +916,7 @@ async function helperReminder(session: AgentSession): Promise<void> {
 
 async function adoptTab(session: AgentSession, tabId: number): Promise<void> {
   session.ownedTabIds.add(tabId);
+  rememberOwner(tabId, session.id);
   // The person can open the panel on a tab the agent works in, to approve or take over.
   enablePanelFor(tabId);
   session.tabLastUsed[tabId] = Date.now();
@@ -1057,6 +1176,9 @@ async function handleBridgeMessage(message: AgentMessage): Promise<void> {
     const session = sessions.get(message.session);
     if (session) {
       if (typeof message.listening === 'boolean') session.listening = message.listening;
+      // The tab the agent last read a message from: its replies (chat_reply) are shown there, even when no agent
+      // owned that tab when the person wrote (mcp-server.js updateChatTab).
+      if (Number.isInteger(message.chatTabId) && Number(message.chatTabId) >= 0) session.chatTabId = Number(message.chatTabId);
       if (message.name) {
         session.name = message.name;
         if (session.tabGroupId !== null) {
@@ -1093,11 +1215,14 @@ async function handleBridgeMessage(message: AgentMessage): Promise<void> {
   clearTimeout(trimTimers.get(sessionId));
   if (heldTab !== null) session.tabLastUsed[heldTab] = Date.now();
   await helperReminder(session);
+  const doing = describeActivity(message.action, message.params);
+  if (doing) setActivity(sessionId, doing);
   try {
     await routeAction(message, session, controller.signal);
   } catch (err) {
     reply(sessionId, failed(message.id, 'INTERNAL', err instanceof Error ? err.message : String(err)));
   } finally {
+    clearActivity(sessionId);
     inflight.delete(message.id);
     if (heldTab !== null) releaseDebugger(heldTab);
     if (session.activeTabId !== null) session.tabLastUsed[session.activeTabId] = Date.now();
@@ -1183,7 +1308,9 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
     }
     // Make room first: at the limit, the least recently used helper goes (D-38).
     const closed = await trimSessionTabs(session, LIMITS.MAX_SESSION_TABS - 1);
-    const tab = await chrome.tabs.create({ url: requestedUrl, active: false });
+    // An agent's new tab at an address is not a closed tab coming back (tabs.onCreated, reopenTranscript).
+    agentTabUrls.add(requestedUrl);
+    const tab = await chrome.tabs.create({ url: requestedUrl, active: false }).finally(() => agentTabUrls.delete(requestedUrl));
     if (tab.id) await adoptTab(session, tab.id);
     session.activeTabId = tab.id ?? null;
     session.tabNotice = null;
@@ -1414,6 +1541,7 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
 });
 
 chrome.tabs.onUpdated.addListener((tabId, info) => {
+  if (info.url) noteTabUrl(tabId, info.url);
   workflowPanel?.onTabUpdated(tabId, info);
   // A login redirect is the normal end of a password hand-off: the document is
   // replaced, and everything drawn on the old one is gone. While the hand-off
@@ -1427,6 +1555,8 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  // Its conversation waits for the tab to come back (Ctrl+Shift+T, restore at start), never for a new tab (D-0.8-9).
+  void closeTranscript(tabId);
   if (sharedTabs.delete(tabId)) persistShared();
   if (panelTabs.delete(tabId)) updateBadge();
   workflowPanel?.onTabRemoved(tabId);
@@ -1451,6 +1581,9 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 // window.open) is a helper of that session: Chrome puts it in the same group,
 // and it closes with the session like any other helper (D-38).
 chrome.tabs.onCreated.addListener((tab) => {
+  // A tab nobody opened from a page and no agent opened, already at an address: a closed tab coming back.
+  const at = tab.pendingUrl ?? tab.url;
+  if (tab.id !== undefined && tab.openerTabId === undefined && !(at && agentTabUrls.has(at))) void reopenTranscript(tab.id, at);
   if (tab.id === undefined || tab.openerTabId === undefined) return;
   for (const session of sessions.values()) {
     if (!session.ownedTabIds.has(tab.openerTabId) || session.ownedTabIds.has(tab.id)) continue;
@@ -1465,6 +1598,8 @@ chrome.tabs.onCreated.addListener((tab) => {
     return;
   }
 });
+
+chrome.tabs.onReplaced.addListener((added, removed) => { void replaceTranscriptTab(added, removed); });
 
 // ─── Side Panel Communication ────────────────────────────────────────────────
 
@@ -1572,6 +1707,7 @@ async function joinTabToSession(tabId: number, session: AgentSession): Promise<s
   persistShared();
   session.ownedTabIds.add(tabId);
   session.tabLastUsed[tabId] = Date.now();
+  rememberOwner(tabId, session.id);
   try {
     const groupId = await chrome.tabs.group({ tabIds: [tabId] });
     await chrome.tabGroups.update(groupId, { title, color: pickColor(sessions.size + (session.workspaceGroups ?? []).length + 1), collapsed: false });
@@ -1590,8 +1726,14 @@ async function joinTabToSession(tabId: number, session: AgentSession): Promise<s
 
 /** Opening the panel on a tab joins it to the agent when exactly one agent is connected. */
 async function autoJoinOnPanelOpen(tabId: number): Promise<void> {
-  if ([...sessions.values()].some((s) => s.ownedTabIds.has(tabId))) return;
-  const agents = [...sessions.values()].filter((s) => s.id !== 'panel');
+  if (ownedBySession(tabId)) return;
+  const agents = [...sessions.values()].filter((s) => s.id !== PANEL_SESSION_ID);
+  // The tab was this agent's before the panel closed: give it back, whatever else is connected (B-14).
+  const remembered = agents.find((s) => s.id === tabOwners.get(tabId));
+  if (remembered) {
+    await joinTabToSession(tabId, remembered);
+    return;
+  }
   if (agents.length !== 1) return; // none: nothing to join; several: the panel asks which one
   await joinTabToSession(tabId, agents[0]);
 }
@@ -1599,13 +1741,29 @@ async function autoJoinOnPanelOpen(tabId: number): Promise<void> {
 async function giveTabToAgent(tabId: number): Promise<boolean> {
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   if (!tab) return false;
-  const agents = [...sessions.values()].filter((s) => s.id !== 'panel');
-  if (agents.length !== 1 || agents[0].ownedTabIds.has(tabId)) {
+  const agents = [...sessions.values()].filter((s) => s.id !== PANEL_SESSION_ID);
+  const remind = () => {
     for (const s of agents) noteForAgent(s.id, `The person shared tab ${tabId} ("${tab.title ?? ''}") with you: call browser_switch_tab with that tabId to work in it.`);
+  };
+  if (agents.some((s) => s.ownedTabIds.has(tabId))) {
+    remind();
     addLog({ source: 'system', action: 'Tab shared with your agent', status: 'success' });
     return false;
   }
-  const session = agents[0];
+  // Several agents and no history for this tab: the panel asks which one (PickAgent). Say what is true — the tab is
+  // shared and the next agent action can use it — instead of claiming one agent already has it (B-15).
+  const remembered = agents.find((s) => s.id === tabOwners.get(tabId));
+  if (agents.length > 1 && !remembered) {
+    remind();
+    addLog({ source: 'system', action: 'Tab shared: the next agent action can use it', status: 'success' });
+    return false;
+  }
+  const session = remembered ?? agents[0];
+  if (!session) {
+    remind();
+    addLog({ source: 'system', action: 'Tab shared: the next agent action can use it', status: 'success' });
+    return false;
+  }
   const previous = session.activeTabId;
   await adoptTab(session, tabId);
   session.activeTabId = tabId;
@@ -1805,11 +1963,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     case 'comment_send': {
       // Notes (and a question typed with them) go to the agent that owns the panel's tab.
-      const owner = chatOwner(Number(message.tabId));
-      const question = typeof message.text === 'string' && message.text.trim()
+      const tabId = Number(message.tabId);
+      const typed = typeof message.text === 'string' ? message.text.trim().slice(0, 2000) : '';
+      const question = typed
         ? { text: message.text, page: message.page && typeof message.page.url === 'string' ? { url: String(message.page.url), title: String(message.page.title ?? '') } : null }
         : null;
-      commentMode?.send(owner?.id ?? null, question).then(sendResponse);
+      void (async () => {
+        const owner = await adoptChatTab(tabId);
+        const reply = await commentMode?.send(owner?.id ?? null, question, Number.isInteger(tabId) ? tabId : null);
+        if (reply?.ok && typed && Number.isInteger(tabId)) void appendTranscript(tabId, { t: Date.now(), kind: 'person', text: typed, session: owner?.id });
+        sendResponse(reply);
+      })();
       return true;
     }
 
@@ -1846,10 +2010,30 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // The side panel's message box: the page the person is looking at gives the agent context, and the
       // message is addressed to the agent that owns the panel's tab (any agent when none does).
       const page = message.page && typeof message.page.url === 'string' ? { url: String(message.page.url), title: String(message.page.title ?? '') } : null;
-      const owner = chatOwner(Number(message.tabId));
-      commentMode?.sendMessage(String(message.text ?? ''), page, owner?.id ?? null).then(sendResponse);
+      const tabId = Number(message.tabId);
+      const typed = String(message.text ?? '').trim().slice(0, 2000);
+      void (async () => {
+        // Writing here is asking the agent to work here: the tab joins its session before the message is addressed.
+        const owner = await adoptChatTab(tabId);
+        const reply = await commentMode?.sendMessage(String(message.text ?? ''), page, owner?.id ?? null, Number.isInteger(tabId) ? tabId : null);
+        // The person's own words belong in the tab's conversation too, not only in the panel that typed them.
+        if (reply?.ok && typed && Number.isInteger(tabId)) void appendTranscript(tabId, { t: Date.now(), kind: 'person', text: typed, session: owner?.id });
+        sendResponse(reply);
+      })();
       return true;
     }
+
+    case 'get_transcript':
+      readTranscript(Number(message.tabId)).then((entries) => sendResponse(entries));
+      return true;
+
+    case 'clear_transcript':
+      clearTranscript(Number(message.tabId)).then(() => sendResponse({ ok: true }));
+      return true;
+
+    case 'set_history_days':
+      setHistoryDays(Number(message.days)).then(() => sendResponse({ ok: true }));
+      return true;
 
     case 'record_start':
       workflowPanel?.startRecording(Number(message.tabId)).then(sendResponse);
@@ -1920,6 +2104,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 initPanelScope();
 
 // ─── Startup ─────────────────────────────────────────────────────────────────
+
+// Conversation history (background/transcripts.ts): prune on start and once a day, so a retention change or a
+// long absence is honoured even when no panel is open.
+chrome.alarms.create('bz-history-prune', { periodInMinutes: 24 * 60 });
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === 'bz-history-prune') void pruneTranscripts();
+});
+void pruneTranscripts();
 
 Promise.all([
   chrome.storage.local.get(['bridgePort', 'bridgeToken', 'bz_profile_label']),

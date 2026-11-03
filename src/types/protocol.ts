@@ -77,6 +77,11 @@ export interface SessionUpdateMessage {
   name?: string;
   /** The agent is waiting in feedback_wait for the person's next message (shown in the side panel). */
   listening?: boolean;
+  /**
+   * The tab the agent last read a message from: its replies show there, even when the person wrote from a tab no
+   * session owned (bridge-server/mcp-server.js `updateChatTab`).
+   */
+  chatTabId?: number;
 }
 
 // ─── Extension → Agent Events ────────────────────────────────────────────────
@@ -355,6 +360,11 @@ export interface ExtensionState {
   connected: boolean;
   sessions: AgentSession[];
   actionLog: ActionLogEntry[];
+  /**
+   * What an agent is doing right now, for the one-line status under the chat. Set
+   * when an action arrives and cleared when it answers; null when nothing runs.
+   */
+  activity?: { sessionId: string; text: string; since: number } | null;
   /** Populated when the bridge rejected us because another browser is
    *  already connected. The side panel shows this with guidance to close
    *  the other browser. */

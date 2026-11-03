@@ -36,6 +36,7 @@ const { getOrCreateSecret, secretMatches, secretPath, configDir } = require('./s
 const pairing = require('./pairing');
 const { version: BRIDGE_VERSION } = require('../package.json');
 const { createPanelRunner } = require('./panel');
+const feedback = require('./feedback');
 const { createProfileLabels } = require('./profile-labels');
 const { LIMITS } = require('./limits');
 
@@ -109,7 +110,7 @@ function isValidMessage(msg) {
   }
   if (msg.type === 'cancel' && (typeof msg.id !== 'string' || !msg.id)) return false;
   if (msg.type === 'session_start' && typeof msg.name !== 'string') return false;
-  if (msg.type === 'session_update' && typeof msg.name !== 'string' && typeof msg.listening !== 'boolean') return false;
+  if (msg.type === 'session_update' && typeof msg.name !== 'string' && typeof msg.listening !== 'boolean' && !Number.isInteger(msg.chatTabId)) return false;
   return true;
 }
 
@@ -222,6 +223,19 @@ function createBridgeServer(options = {}) {
       return true;
     },
     toExtension: (msg, profile) => sendTo(profileSocket(profile), msg),
+    // Whether a named session still has a live socket: a message addressed to an agent that has gone is stored
+    // as "any agent" instead of being unreadable for ever (feedback.releaseOrphans).
+    isSessionLive: (id) => {
+      const session = agentSessions.get(id);
+      return Boolean(session && (session.builtIn || session.ws));
+    },
+    // A message was stored: tell the agent it is for (or every agent, when unaddressed) so a feedback_wait returns at
+    // once. Only a nudge; the agent still reads the batch from the folder, and an older MCP server ignores the event.
+    onFeedback: (session) => {
+      for (const [id, s] of agentSessions) {
+        if (!s.builtIn && s.ws && (!session || id === session)) safeSend(s.ws, { type: 'event', event: 'feedback_new' });
+      }
+    },
     log: (event, fields) => log(`panel ${event}${fields ? ` ${JSON.stringify(fields)}` : ''}`),
   });
   if (panel) agentSessions.set(panel.session, { ws: panel.socket, name: panel.sessionName, profile: null, builtIn: true });
@@ -496,7 +510,9 @@ function createBridgeServer(options = {}) {
         const session = agentSessions.get(sessionId);
         const name = sanitizeSessionName(msg.name);
         const listening = typeof msg.listening === 'boolean' ? msg.listening : undefined;
-        if (!session || (!name && listening === undefined)) return;
+        // The tab a reply belongs to when the agent read a message from a tab no session owned (updateChatTab).
+        const chatTabId = Number.isInteger(msg.chatTabId) && msg.chatTabId >= 0 ? msg.chatTabId : undefined;
+        if (!session || (!name && listening === undefined && chatTabId === undefined)) return;
         if (name) {
           session.name = name;
           log(`Agent "${session.name}" renamed (session: ${sessionId})`);
@@ -505,6 +521,7 @@ function createBridgeServer(options = {}) {
         for (const key of Object.keys(msg)) if (!['type', 'session'].includes(key)) delete msg[key];
         if (name) msg.name = name;
         if (listening !== undefined) msg.listening = listening;
+        if (chatTabId !== undefined) msg.chatTabId = chatTabId;
       }
       // The bridge, not the agent, decides which session a message belongs to.
       msg.session = sessionId;
@@ -627,6 +644,9 @@ function createBridgeServer(options = {}) {
     agentSessions.delete(sessionId);
     if (session.ws) socketToSession.delete(session.ws);
     log(`Agent "${session.name}" ended (session: ${sessionId})`);
+    // Anything the person sent to this agent and it never read is given back to "any agent" (feedback.releaseOrphans).
+    const released = feedback.releaseOrphans({ session: sessionId, liveSessionIds: new Set(agentSessions.keys()) });
+    if (released) log(`Released ${released} unread message(s) from "${session.name}"`);
     sendTo(profileSocket(session.profile), { type: 'session_end', session: sessionId });
   }
 
@@ -666,6 +686,15 @@ function createBridgeServer(options = {}) {
   }
 
   // ─── Lifecycle ─────────────────────────────────────────────────────────────
+
+  // A killed bridge leaves messages addressed to sessions that no longer exist. No agent is live at start, so
+  // every undelivered stamp is released and the next agent to ask can read it (feedback.releaseOrphans).
+  try {
+    const swept = feedback.releaseOrphans({ liveSessionIds: new Set() });
+    if (swept) log(`Released ${swept} unread message(s) left by a previous run`);
+  } catch (err) {
+    log(`Could not release old messages: ${err.message}`);
+  }
 
   // Resolves once the listener is bound (or fails), so callers/tests do not race.
   const ready = new Promise((resolve, reject) => {

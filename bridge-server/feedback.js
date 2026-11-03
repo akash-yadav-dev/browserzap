@@ -176,7 +176,9 @@ function saveBatch(batch, { now = new Date() } = {}) {
   for (const [name, data] of files) writePrivate(path.join(dir, name), data);
   // The agent session this batch is for (the owner of the panel's tab); null means any agent may read it.
   const session = typeof batch.session === 'string' && /^[\w-]{1,64}$/.test(batch.session) ? batch.session : null;
-  const record = { id, createdAt: now.toISOString(), session, delivered: false, deliveredAt: null, comments: stored };
+  // The tab the person wrote from: whoever reads the batch answers there, even when no agent owned the tab.
+  const tabId = Number.isInteger(batch.tabId) && batch.tabId >= 0 ? batch.tabId : null;
+  const record = { id, createdAt: now.toISOString(), session, tabId, delivered: false, deliveredAt: null, comments: stored };
   writePrivate(path.join(dir, 'batch.json'), JSON.stringify(record, null, 2));
   prune({ now: now.getTime() });
   return { id, dir, count: stored.length };
@@ -237,6 +239,26 @@ function get(id, { session = null, oldest = false } = {}) {
   };
 }
 
+/**
+ * A message addressed to an agent that has gone must not stay unreadable. Every
+ * undelivered batch stamped with a session that is not live loses the stamp
+ * (null = any agent may read it). Called when an agent session ends, and once at
+ * bridge start, which sweeps whatever a killed bridge left behind.
+ */
+function releaseOrphans({ session = null, liveSessionIds = new Set() } = {}) {
+  let released = 0;
+  for (const id of batchIds()) {
+    const batch = readBatch(id);
+    if (!batch || batch.delivered || !batch.session) continue;
+    if (session && batch.session !== session) continue;
+    if (liveSessionIds.has(batch.session)) continue;
+    batch.session = null;
+    writePrivate(path.join(feedbackDir(), id, 'batch.json'), JSON.stringify(batch, null, 2));
+    released++;
+  }
+  return released;
+}
+
 function markDelivered(id, { now = new Date() } = {}) {
   const batch = readBatch(id);
   if (!batch || batch.delivered) return false;
@@ -268,4 +290,4 @@ function prune({ now = Date.now(), days = keepDays() } = {}) {
   return removed;
 }
 
-module.exports = { saveBatch, list, get, markDelivered, pendingCount, prune, feedbackDir, FeedbackError, MAX_COMMENTS };
+module.exports = { saveBatch, list, get, markDelivered, pendingCount, releaseOrphans, prune, feedbackDir, FeedbackError, MAX_COMMENTS };

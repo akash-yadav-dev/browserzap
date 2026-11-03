@@ -164,13 +164,16 @@ function Settings({ open, onClose, connection, profileLabel, plan, device, onPla
   const [paired, setPaired] = useState(false);
   const [licenceError, setLicenceError] = useState('');
   const [nameNote, setNameNote] = useState('');
+  const [historyDays, setHistoryDays] = useState(7);
 
   useEffect(() => {
-    chrome.storage.local.get(['bridgePort', 'bridgeToken', 'bz_profile_label']).then((s) => {
+    chrome.storage.local.get(['bridgePort', 'bridgeToken', 'bz_profile_label', 'bz_history_days']).then((s) => {
       if (typeof s.bridgePort === 'number' && port.current) port.current.value = String(s.bridgePort);
       // Indicate a token is configured without ever rendering its value.
       if (typeof s.bridgeToken === 'string' && s.bridgeToken) setPaired(true);
       if (typeof s.bz_profile_label === 'string' && profile.current) profile.current.value = s.bz_profile_label;
+      const days = Number(s.bz_history_days);
+      if (Number.isFinite(days) && days >= 0) setHistoryDays(days);
     }).catch(() => {});
   }, []);
 
@@ -214,6 +217,19 @@ function Settings({ open, onClose, connection, profileLabel, plan, device, onPla
               ? `Agents see this profile as “${profileLabel}”. A name tells them which account is which when BrowserZap runs in several Chrome profiles.`
               : 'A name tells your agent which account is which when BrowserZap runs in several Chrome profiles.')}
           </p>
+        </div>
+        <div class="flex flex-col gap-1">
+          <label for="history-days" class="meta">Chat history</label>
+          <select id="history-days" value={String(historyDays)} onChange={(e) => {
+            const days = Number((e.target as HTMLSelectElement).value);
+            setHistoryDays(days);
+            void sendToBackground('set_history_days', { days });
+          }}>
+            <option value="7">Keep 7 days</option>
+            <option value="30">Keep 30 days</option>
+            <option value="0">Don't keep</option>
+          </select>
+          <p class="hint">Your conversation with the agent is kept on this computer, compressed, one file per tab. Never uploaded, and never a form value.</p>
         </div>
       </Section>
 

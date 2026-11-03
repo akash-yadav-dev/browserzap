@@ -161,6 +161,12 @@ function connectToBridge() {
       }
       return;
     }
+    // The person sent a message or notes from the side panel: a waiting feedback_wait reads it now (feedbackWait).
+    if (msg.type === 'event' && msg.event === 'feedback_new') {
+      if (feedbackWaiters.size) log('feedback_nudged', { waiting: feedbackWaiters.size });
+      feedbackWaiters.forEach((wake) => wake());
+      return;
+    }
     // The person pressed Stop on the page (or took control in the side panel):
     // a background batch stops with the step in flight.
     if (msg.type === 'event' && msg.event === 'user_handoff') {
@@ -224,10 +230,23 @@ function updateSessionName(name) {
   }
 }
 
+/** Running feedback_wait calls, woken by the bridge's feedback_new event; the folder poll stays as the fallback. */
+const feedbackWaiters = new Set();
+
 /** The side panel shows "listening" while feedback_wait runs. */
 function updateListening(listening) {
   if (sessionStarted && ws?.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify({ type: 'session_update', session: SESSION_ID, listening }));
+  }
+}
+
+/**
+ * The tab the last batch came from: the extension shows this session's replies there. Needed when the person
+ * writes from a tab no agent owned — the batch is unaddressed, but the answer still belongs in that tab.
+ */
+function updateChatTab(tabId) {
+  if (sessionStarted && ws?.readyState === WebSocket.OPEN && Number.isInteger(tabId) && tabId >= 0) {
+    ws.send(JSON.stringify({ type: 'session_update', session: SESSION_ID, chatTabId: tabId }));
   }
 }
 
@@ -746,6 +765,8 @@ function feedbackTool(traceId, toolName, args, options = {}) {
     };
   }
   if (args.markDelivered !== false) feedback.markDelivered(batch.id);
+  // Whoever read it answers in the tab it was written from (a reply with no tab would show in no panel at all).
+  if (Number.isInteger(batch.tabId)) updateChatTab(batch.tabId);
   const extra = [];
   let bytes = 0;
   if (args.images !== false) {
@@ -767,13 +788,13 @@ function feedbackTool(traceId, toolName, args, options = {}) {
   const pinned = batch.comments.length - messages;
   const what = [messages ? `${messages} message(s)` : '', pinned ? `${pinned} comment(s)` : ''].filter(Boolean).join(' and ');
   const where = pages.length === 0 ? '' : ` on ${pages.length === 1 ? pages[0] : `${pages.length} pages`}`;
-  return {
-    env: okEnvelope(traceId,
-      `${what} from the person${where}.`,
-      { batch },
-      {}),
-    extra,
-  };
+  const env = okEnvelope(traceId, `${what} from the person${where}.`, { batch }, {});
+  // The person reads the side panel, not the agent's terminal: an answer written anywhere else never reaches them.
+  if (messages) {
+    env.nextAction = 'The person is waiting in the BrowserZap side panel: put your answer there with chat_reply (Markdown is '
+      + 'shown). Text you write in your own chat is not shown to them.';
+  }
+  return { env, extra };
 }
 
 /**
@@ -787,6 +808,8 @@ async function feedbackWait(requestId, traceId, args, progress) {
   let cancelled = false;
   let wake = null;
   inflightByRequest.set(requestId, { cancel() { cancelled = true; wake?.(); } });
+  const nudge = () => wake?.();
+  feedbackWaiters.add(nudge);
   updateListening(true);
   progress.heartbeat(() => 'Listening for the person in the BrowserZap side panel');
   try {
@@ -809,6 +832,7 @@ async function feedbackWait(requestId, traceId, args, progress) {
     return { env, extra: [] };
   } finally {
     inflightByRequest.delete(requestId);
+    feedbackWaiters.delete(nudge);
     updateListening(false);
   }
 }

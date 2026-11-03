@@ -6,7 +6,8 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AgentSession } from '../types/protocol';
-import { PANEL_TAB, useExtensionState } from './api';
+import type { TranscriptEntry } from '../utils/transcript';
+import { PANEL_TAB, sendToBackground, useExtensionState } from './api';
 import { Chat, type SentMessage } from './Chat';
 import { Composer, Sessions } from './Dock';
 import { ConnectionNotice, Header, PANEL_SESSION, connectionOf } from './Header';
@@ -22,13 +23,13 @@ const TABS: Array<{ id: Workspace; label: string; panel: string }> = [
 const SENT_KEY = `bz_sent_${PANEL_TAB ?? 'any'}`;
 const MAX_SENT = 50;
 
-function useSentMessages(): [SentMessage[], (text: string) => void] {
+function useSentMessages(): [SentMessage[], (text: string, info?: { live?: boolean; agent?: string; batchId?: string }) => void] {
   const [sent, setSent] = useState<SentMessage[]>([]);
   useEffect(() => {
     chrome.storage.session.get(SENT_KEY).then((s) => { if (Array.isArray(s[SENT_KEY])) setSent(s[SENT_KEY]); }).catch(() => {});
   }, []);
-  const add = (text: string) => setSent((prev) => {
-    const next = [...prev, { at: Date.now(), text, tab: PANEL_TAB }].slice(-MAX_SENT);
+  const add = (text: string, info?: { live?: boolean; agent?: string; batchId?: string }) => setSent((prev) => {
+    const next = [...prev, { at: Date.now(), text, tab: PANEL_TAB, ...info }].slice(-MAX_SENT);
     chrome.storage.session.set({ [SENT_KEY]: next }).catch(() => {});
     return next;
   });
@@ -59,6 +60,20 @@ export function App() {
   const [workspace, setWorkspace] = useState<Workspace>('activity');
   const [recordError, setRecordError] = useState('');
   const [sent, addSent] = useSentMessages();
+  // This tab's stored conversation, so closing and reopening the panel (or Chrome) shows it again (D-0.8-7).
+  const [history, setHistory] = useState<TranscriptEntry[]>([]);
+  useEffect(() => {
+    if (PANEL_TAB === null) return;
+    let live = true;
+    sendToBackground<TranscriptEntry[]>('get_transcript', { tabId: PANEL_TAB })
+      .then((entries) => { if (live && Array.isArray(entries)) setHistory(entries); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, []);
+  const clearConversation = () => {
+    setHistory([]);
+    if (PANEL_TAB !== null) void sendToBackground('clear_transcript', { tabId: PANEL_TAB });
+  };
   const scroller = useRef<HTMLElement>(null);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
@@ -70,11 +85,31 @@ export function App() {
   const here = [...agents.filter(inThisTab), ...runner];
   const elsewhere = agents.filter((s) => !inThisTab(s));
   const hereIds = new Set(here.map((s) => s.id));
-  // This panel's conversation: its agents' entries from this tab group (workspace), plus events that belong to no session.
+  // This panel's conversation: entries that happened in its tab group, plus events that belong to no tab. A reply
+  // from an agent that answered a message written here counts even when it does not own the tab (B-15).
   const groupTabs = useGroupTabs(state);
+  const inGroup = (tabId: number | undefined) => tabId !== undefined && PANEL_TAB !== null
+    && (tabId === PANEL_TAB || groupTabs === null || groupTabs.has(tabId));
   const log = (state?.actionLog ?? []).filter((e) => !e.session || PANEL_TAB === null
-    || (hereIds.has(e.session) && (e.tabId === undefined || groupTabs === null || groupTabs.has(e.tabId))));
+    || inGroup(e.tabId) || (e.tabId === undefined && hereIds.has(e.session)));
   const listening = here.find((s) => s.listening)?.name ?? null;
+
+  // What the agent is doing right now (service-worker.ts, activity) — the one-line status under the chat.
+  const activity = state?.activity ?? null;
+  const workingSession = activity ? here.find((s) => s.id === activity.sessionId) : undefined;
+  const working = workingSession && activity ? { name: workingSession.name, text: activity.text } : null;
+  const agentName = agents.filter(inThisTab)[0]?.name ?? null;
+  // The last message's fate, until an answer lands: honest about whether an agent was there to take it.
+  const lastSent = sent.length > 0 ? sent[sent.length - 1] : null;
+  const answered = lastSent ? log.some((e) => e.source === 'ai' && e.action === 'message' && e.timestamp > lastSent.at) : false;
+  const recent = lastSent ? Date.now() - lastSent.at < 15 * 60_000 : false;
+  const sentStatus = lastSent && recent && !answered
+    ? { text: lastSent.live === false
+      ? (agents.length > 0
+        ? 'Saved for your agent. It reads this when it next works in this tab.'
+        : 'Saved. No agent is connected right now; the next one reads it.')
+      : `Sent to ${lastSent.agent ?? 'your agent'}. It reads this on its next step.` }
+    : null;
 
   const port = 9334;
   const connection = connectionOf(state, port, agents.length, agents.filter(inThisTab).length);
@@ -116,13 +151,14 @@ export function App() {
         ))}
       </nav>
       <main id="workspace" ref={scroller} class="min-h-0 flex-1 overflow-y-auto">
-        <Chat log={log} sent={sent} sessions={here} scroller={scroller} hidden={workspace !== 'activity'} />
+        <Chat log={log} sent={sent} history={history} sessions={here} scroller={scroller} hidden={workspace !== 'activity'} onClear={clearConversation} />
         <Workflows state={state} library={library} hidden={workspace !== 'workflows'} notice={recordError} />
       </main>
-      <Sessions sessions={here} elsewhere={elsewhere} tabId={PANEL_TAB} connected={Boolean(state?.connected)}
+      <Sessions sessions={here} elsewhere={elsewhere} tabId={PANEL_TAB} connected={Boolean(state?.connected)} activity={activity}
         shared={PANEL_TAB !== null && (state?.sharedTabs ?? []).includes(PANEL_TAB)} />
-      <Composer connected={Boolean(state?.connected)} agents={agents.length} listening={listening} comments={state?.comments ?? { activeTabId: null, comments: [] }}
-        recording={Boolean(state?.recording && !state.recording.stopped)} onSent={addSent} onRecord={onRecord} />
+      <Composer connected={Boolean(state?.connected)} listening={listening} comments={state?.comments ?? { activeTabId: null, comments: [] }}
+        recording={Boolean(state?.recording && !state.recording.stopped)} onSent={addSent} onRecord={onRecord}
+        agentName={agentName} working={working} sentStatus={sentStatus} />
     </div>
   );
 }

@@ -301,6 +301,8 @@ e2e('sharing a tab with the one agent at work moves it there: told once, its own
     assert.equal((await mcp.call('browser_navigate', { url: `${base}/index.html?st=own1` })).ok, true);
     const ownTab = (await mcp.call('browser_list_tabs', {})).tabs[0].id;
     const tabId = await stack.panelEval(`chrome.tabs.create({ url: ${JSON.stringify(`${base}/about.html?st=share2`)}, active: false }).then((t) => t.id)`);
+    // Loaded before it is shared: under production timers an unloaded tab was read with an empty url (flake, 0.8.0).
+    await until(async () => (await stack.panelEval(`chrome.tabs.get(${tabId}).then((t) => t.status)`)) === 'complete', { what: 'the tab to load' });
     const refused = await mcp.call('browser_switch_tab', { tabId });
     assert.equal(refused.error?.code, 'PERMISSION_REQUIRED', 'never a tab nobody shared');
 
