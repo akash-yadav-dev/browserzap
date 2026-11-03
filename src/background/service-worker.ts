@@ -116,7 +116,9 @@ function getState(): ExtensionState {
 }
 
 function addLog(entry: Omit<ActionLogEntry, 'timestamp'>): ActionLogEntry {
-  const full = { ...entry, timestamp: Date.now() };
+  const owner = entry.session ? sessions.get(entry.session) : undefined;
+  const tabId = entry.tabId ?? owner?.activeTabId ?? undefined;
+  const full = { ...entry, ...(tabId != null ? { tabId } : {}), timestamp: Date.now() };
   actionLog.push(full);
   if (actionLog.length > 200) {
     actionLog.splice(0, actionLog.length - 100);
@@ -678,6 +680,14 @@ function persistShared(): void {
 }
 const ownedBySession = (tabId: number) => [...sessions.values()].some((s) => s.ownedTabIds.has(tabId));
 
+/** The agent a message from this tab's panel is for; it answers there (chat_reply). */
+function chatOwner(tabId: number): AgentSession | undefined {
+  if (!Number.isInteger(tabId)) return undefined;
+  const owner = [...sessions.values()].find((s) => s.id !== PANEL_SESSION_ID && s.ownedTabIds.has(tabId));
+  if (owner) owner.chatTabId = tabId;
+  return owner;
+}
+
 /** A shared tab no session holds yet, the most recently shared first. */
 async function freeSharedTab(): Promise<chrome.tabs.Tab | null> {
   for (const id of [...sharedTabs].reverse()) {
@@ -1045,11 +1055,14 @@ async function handleBridgeMessage(message: AgentMessage): Promise<void> {
   if (message.type === 'session_update') {
     const session = sessions.get(message.session);
     if (session) {
-      session.name = message.name;
-      if (session.tabGroupId !== null) {
-        chrome.tabGroups.update(session.tabGroupId, { title: message.name }).catch(() => {});
+      if (typeof message.listening === 'boolean') session.listening = message.listening;
+      if (message.name) {
+        session.name = message.name;
+        if (session.tabGroupId !== null) {
+          chrome.tabGroups.update(session.tabGroupId, { title: message.name }).catch(() => {});
+        }
+        addLog({ source: 'system', session: message.session, action: `Session renamed to "${message.name}"`, status: 'success' });
       }
-      addLog({ source: 'system', session: message.session, action: `Session renamed to "${message.name}"`, status: 'success' });
       broadcastState();
     }
     return;
@@ -1142,7 +1155,8 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
       reply(sessionId, failed(message.id, 'INVALID_ARGUMENT', 'The message is empty.'));
       return;
     }
-    addLog({ source: 'ai', session: sessionId, action: 'message', details: text, status: 'success' });
+    // Shown where the person last wrote from, so the answer lands in that tab group's conversation.
+    addLog({ source: 'ai', session: sessionId, tabId: session.chatTabId ?? undefined, action: 'message', details: text, status: 'success' });
     reply(sessionId, completed(message.id, 'Shown to the person in the BrowserZap side panel.', {}));
     return;
   }
@@ -1787,9 +1801,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       commentMode?.clear().then(() => sendResponse({ ok: true }));
       return true;
 
-    case 'comment_send':
-      commentMode?.send().then(sendResponse);
+    case 'comment_send': {
+      // Notes (and a question typed with them) go to the agent that owns the panel's tab.
+      const owner = chatOwner(Number(message.tabId));
+      const question = typeof message.text === 'string' && message.text.trim()
+        ? { text: message.text, page: message.page && typeof message.page.url === 'string' ? { url: String(message.page.url), title: String(message.page.title ?? '') } : null }
+        : null;
+      commentMode?.send(owner?.id ?? null, question).then(sendResponse);
       return true;
+    }
 
     case 'join_tab': {
       // The panel asked which agent this tab is for (several are connected). Only the person can do this.
@@ -1821,9 +1841,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     case 'send_message': {
-      // The side panel's message box: the page the person is looking at gives the agent context.
+      // The side panel's message box: the page the person is looking at gives the agent context, and the
+      // message is addressed to the agent that owns the panel's tab (any agent when none does).
       const page = message.page && typeof message.page.url === 'string' ? { url: String(message.page.url), title: String(message.page.title ?? '') } : null;
-      commentMode?.sendMessage(String(message.text ?? ''), page).then(sendResponse);
+      const owner = chatOwner(Number(message.tabId));
+      commentMode?.sendMessage(String(message.text ?? ''), page, owner?.id ?? null).then(sendResponse);
       return true;
     }
 

@@ -73,7 +73,10 @@ export interface SessionEndMessage {
 export interface SessionUpdateMessage {
   type: 'session_update';
   session: string;
-  name: string;
+  /** A new name for the session; absent when only `listening` changes. */
+  name?: string;
+  /** The agent is waiting in feedback_wait for the person's next message (shown in the side panel). */
+  listening?: boolean;
 }
 
 // ─── Extension → Agent Events ────────────────────────────────────────────────
@@ -341,6 +344,10 @@ export interface AgentSession {
    * "<session> · <site>", and its tabs are the person's (kept when the session ends).
    */
   workspaceGroups?: number[];
+  /** True while the agent waits in feedback_wait for the person's next message. */
+  listening?: boolean;
+  /** The tab the person last wrote to this agent from: its replies (chat_reply) are shown there. */
+  chatTabId?: number | null;
 }
 
 /** Overall extension state broadcast to the side panel */
@@ -407,6 +414,8 @@ export interface ActionLogEntry {
   timestamp: number;
   source: 'ai' | 'user' | 'system';
   session?: string;
+  /** The tab it happened in; a panel shows only entries from its own tab group (workspace). */
+  tabId?: number;
   action: string;
   details?: string;
   status: 'pending' | 'success' | 'error';

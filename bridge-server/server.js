@@ -109,6 +109,7 @@ function isValidMessage(msg) {
   }
   if (msg.type === 'cancel' && (typeof msg.id !== 'string' || !msg.id)) return false;
   if (msg.type === 'session_start' && typeof msg.name !== 'string') return false;
+  if (msg.type === 'session_update' && typeof msg.name !== 'string' && typeof msg.listening !== 'boolean') return false;
   return true;
 }
 
@@ -494,13 +495,16 @@ function createBridgeServer(options = {}) {
       if (msg.type === 'session_update') {
         const session = agentSessions.get(sessionId);
         const name = sanitizeSessionName(msg.name);
-        if (session && name) {
+        const listening = typeof msg.listening === 'boolean' ? msg.listening : undefined;
+        if (!session || (!name && listening === undefined)) return;
+        if (name) {
           session.name = name;
-          msg.name = name;
           log(`Agent "${session.name}" renamed (session: ${sessionId})`);
-        } else {
-          return;
         }
+        // Only these fields reach the extension.
+        for (const key of Object.keys(msg)) if (!['type', 'session'].includes(key)) delete msg[key];
+        if (name) msg.name = name;
+        if (listening !== undefined) msg.listening = listening;
       }
       // The bridge, not the agent, decides which session a message belongs to.
       msg.session = sessionId;

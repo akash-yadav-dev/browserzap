@@ -122,9 +122,20 @@ function callDeadlineMs(tool, args = {}) {
   return Math.max(CALL_DEADLINE_MS, waits + DEADLINE_MARGIN_MS);
 }
 
+/**
+ * feedback_wait (the chat listener): how long one call waits for the person by default and at most, and how often
+ * it looks. A bounded poll of the local feedback folder (ADR-007); progress keeps the client from timing out.
+ */
+const FEEDBACK_WAIT_DEFAULT_MS = 60_000;
+const FEEDBACK_WAIT_MAX_MS = 300_000;
+const FEEDBACK_POLL_MS = 500;
+
 module.exports = {
   LIMITS,
   CALL_DEADLINE_MS,
+  FEEDBACK_WAIT_DEFAULT_MS,
+  FEEDBACK_WAIT_MAX_MS,
+  FEEDBACK_POLL_MS,
   STATUS_DEADLINE_MS,
   RUN_DEADLINE_MS,
   MAX_STEP_RESOLVE_MS,

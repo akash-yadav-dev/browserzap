@@ -30,7 +30,7 @@ const path = require('path');
 const { getOrCreateSecret, configDir } = require('./secret');
 const { BIND_HOST, DEFAULT_PORT, PROTOCOL_VERSION, sanitizeSessionName } = require('./server');
 const { ensureBridge: ensureBridgeListening } = require('./ensure-bridge');
-const { LIMITS, CALL_DEADLINE_MS, STATUS_DEADLINE_MS } = require('./limits');
+const { LIMITS, CALL_DEADLINE_MS, STATUS_DEADLINE_MS, FEEDBACK_WAIT_DEFAULT_MS, FEEDBACK_WAIT_MAX_MS, FEEDBACK_POLL_MS } = require('./limits');
 const chromeLauncher = require('./chrome-launcher');
 const { MIN_EXTENSION_VERSION, isOlderThan } = require('./extension-version');
 const { MCP_TOOLS, LOCAL_TOOLS, validateArguments } = require('./tools');
@@ -221,6 +221,13 @@ function ensureSession(timeoutMs = 3000) {
 function updateSessionName(name) {
   if (sessionStarted && ws?.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify({ type: 'session_update', session: SESSION_ID, name }));
+  }
+}
+
+/** The side panel shows "listening" while feedback_wait runs. */
+function updateListening(listening) {
+  if (sessionStarted && ws?.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: 'session_update', session: SESSION_ID, listening }));
   }
 }
 
@@ -486,7 +493,7 @@ async function callToolWith(progress, requestId, toolName, args) {
     // The person can message the agent from the side panel at any time; the
     // agent learns of it on its next call. browser_status says it itself.
     if (toolName !== 'browser_status' && !toolName.startsWith('feedback_') && typeof env.summary === 'string') {
-      const waiting = feedback.pendingCount();
+      const waiting = feedback.pendingCount({ session: SESSION_ID });
       if (waiting) env.summary = `${env.summary} ${unreadFeedbackNote(waiting)}`;
     }
     log('tool_call', {
@@ -523,6 +530,11 @@ async function callToolWith(progress, requestId, toolName, args) {
 
   if (toolName === 'feedback_list' || toolName === 'feedback_get') {
     const { env, extra } = feedbackTool(traceId, toolName, args);
+    return finish(env, extra);
+  }
+
+  if (toolName === 'feedback_wait') {
+    const { env, extra } = await feedbackWait(requestId, traceId, args, progress);
     return finish(env, extra);
   }
 
@@ -713,9 +725,9 @@ const FEEDBACK_INLINE_IMAGES = 12;
 const FEEDBACK_INLINE_BYTES = 6 * 1024 * 1024;
 const MIME_BY_EXT = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
 
-function feedbackTool(traceId, toolName, args) {
+function feedbackTool(traceId, toolName, args, options = {}) {
   if (toolName === 'feedback_list') {
-    const batches = feedback.list({ includeDelivered: args.includeDelivered === true });
+    const batches = feedback.list({ includeDelivered: args.includeDelivered === true, session: SESSION_ID });
     const pending = batches.filter((b) => !b.delivered).length;
     return {
       env: okEnvelope(traceId, batches.length
@@ -724,7 +736,7 @@ function feedbackTool(traceId, toolName, args) {
       extra: [],
     };
   }
-  const batch = feedback.get(args.id);
+  const batch = feedback.get(args.id, { session: SESSION_ID, oldest: options.oldest === true });
   if (!batch) {
     return {
       env: args.id
@@ -762,6 +774,43 @@ function feedbackTool(traceId, toolName, args) {
       {}),
     extra,
   };
+}
+
+/**
+ * feedback_wait, the chat listener: returns the person's next message or note batch for this session (oldest
+ * first, like feedback_get), or says nothing came within waitMs. A bounded poll of the local folder; the panel
+ * shows "listening" meanwhile; a cancelled request stops at once.
+ */
+async function feedbackWait(requestId, traceId, args, progress) {
+  const waitMs = Math.min(Math.max(Number.isInteger(args.waitMs) ? args.waitMs : FEEDBACK_WAIT_DEFAULT_MS, 1000), FEEDBACK_WAIT_MAX_MS);
+  const deadline = Date.now() + waitMs;
+  let cancelled = false;
+  let wake = null;
+  inflightByRequest.set(requestId, { cancel() { cancelled = true; wake?.(); } });
+  updateListening(true);
+  progress.heartbeat(() => 'Listening for the person in the BrowserZap side panel');
+  try {
+    while (!cancelled) {
+      if (feedback.pendingCount({ session: SESSION_ID }) > 0) {
+        return feedbackTool(traceId, 'feedback_get', { images: args.images }, { oldest: true });
+      }
+      const left = deadline - Date.now();
+      if (left <= 0) break;
+      await new Promise((resolve) => {
+        wake = resolve;
+        setTimeout(resolve, Math.min(FEEDBACK_POLL_MS, left));
+      });
+    }
+    const seconds = Math.round(waitMs / 1000);
+    const env = okEnvelope(traceId,
+      cancelled ? 'Stopped listening.' : `No message from the person in ${seconds} s.`,
+      { batch: null, timedOut: !cancelled });
+    if (!cancelled) env.nextAction = 'Call feedback_wait again to keep listening, or stop when the person is done.';
+    return { env, extra: [] };
+  } finally {
+    inflightByRequest.delete(requestId);
+    updateListening(false);
+  }
 }
 
 // ─── Workflows and plan (docs/WORKFLOWS.md, docs/PRO.md) ─────────────────────
@@ -1219,7 +1268,7 @@ async function statusTool(traceId, args) {
     env.evidence = { ...evidence, extension: 'connected' };
     const notice = extensionVersionNotice(evidence.extensionVersion);
     if (notice) env.notice = notice;
-    const waiting = feedback.pendingCount();
+    const waiting = feedback.pendingCount({ session: SESSION_ID });
     if (waiting && typeof env.summary === 'string') {
       env.summary = `${env.summary} ${unreadFeedbackNote(waiting)}`;
     }
