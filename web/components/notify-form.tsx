@@ -48,7 +48,7 @@ export function NotifyForm({ source, features = [], compact = false }: { source:
 
   if (state === 'done') {
     return (
-      <p className="ring-card rounded-2xl p-4 text-[14px]" role="status">
+      <p className="note-ok" role="status">
         You are on the early-access list. We will write once, when Pro is ready, with your founder discount.
       </p>
     );
@@ -56,7 +56,7 @@ export function NotifyForm({ source, features = [], compact = false }: { source:
 
   return (
     <form onSubmit={submit} className="space-y-3 text-left" aria-label="Early-access list">
-      <div className={compact ? 'flex flex-col gap-2 sm:flex-row' : 'flex flex-col gap-2'}>
+      <div className="flex flex-col gap-2">
         <label htmlFor={`email-${source}`} className="sr-only">Email address</label>
         <input
           id={`email-${source}`}
@@ -88,7 +88,7 @@ export function NotifyForm({ source, features = [], compact = false }: { source:
           {state === 'sending' ? 'Joining…' : 'Join the early-access list'}
         </button>
       </div>
-      {state === 'error' && <p className="text-[13px] text-red-600 dark:text-red-400" role="alert">{message}</p>}
+      {state === 'error' && <p className="note-bad" role="alert">{message}</p>}
       <p className="text-[12px] text-muted">One email when Pro launches, with your founder discount. No newsletter; ask and we delete it. <a href="/privacy#early-access">Privacy</a></p>
     </form>
   );

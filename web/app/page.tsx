@@ -19,7 +19,7 @@ export default function HomePage() {
       <section className="relative overflow-hidden">
         <div className="dot-grid pointer-events-none absolute inset-x-0 top-0 h-[520px]" aria-hidden="true"></div>
         <div className="wrap relative pt-20 pb-14 text-center sm:pt-28">
-          <p className="chip mx-auto"><span className="size-1.5 rounded-full bg-ok" aria-hidden="true"></span>{releaseChip} · Early access: every feature free · Windows &amp; Chrome</p>
+          <p className="chip mx-auto"><span className="size-1.5 rounded-full bg-ok" aria-hidden="true"></span>{releaseChip} · <span className="badge-ok">Early access · every feature free</span> · Windows &amp; Chrome</p>
           <h1 className="display mx-auto mt-7 max-w-4xl text-[44px] leading-[1.04] sm:text-[68px]">MCP browser automation in the Chrome <span className="rounded-md bg-mark px-1">you already use</span></h1>
           <p className="lede mx-auto mt-6 max-w-2xl">Claude Code, Codex, Cursor or any MCP client works in your own signed-in tab — with exact clicks, your approval before anything that submits, sends, pays or deletes, and workflows you record once and replay.</p>
           <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
@@ -178,7 +178,7 @@ export default function HomePage() {
             <div className="ring-card mt-6 p-4 text-[13px]"><p className="eyebrow">Recording · 4 steps</p><p className="mt-2">Open · Search · Fill {'{{email}}'} · Save</p></div>
           </div>
           <div className="bento">
-            <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Batches that don't stop <span className="eyebrow ml-1">Pro</span></h3>
+            <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Batches that don't stop <span className="badge-brand ml-1.5">Pro · planned</span></h3>
             <p className="mt-1.5 text-muted">Fifty people or rows in one run. A failure is reported with its step and cause, and the rest carry on.</p>
             <div className="ring-card mt-6 p-4 font-mono text-[12px] leading-6">✓ #1 · ✓ #2 · ✓ #3 · ✓ #4<br /><span className="text-warn">✗ #5</span> step 3 "Email" · not_on_page</div>
           </div>
@@ -216,7 +216,7 @@ export default function HomePage() {
       {/* What's new in 0.7.0 */}
       <section className="border-y border-line bg-surface">
         <div className="wrap py-24 sm:py-28">
-          <p className="eyebrow text-center">New in {SITE.version}</p>
+          <p className="text-center"><span className="badge-ok">New in {SITE.version}</span></p>
           <h2 className="display mx-auto mt-3 max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Your agent, beside the page</h2>
           <p className="lede mx-auto mt-5 max-w-xl text-center">0.7 is the public launch: install from the Chrome Web Store, and watch your agent in a side panel that belongs to the tab you are on.</p>
           <div className="mx-auto mt-12 grid max-w-4xl gap-4 sm:grid-cols-2">
@@ -284,18 +284,18 @@ export default function HomePage() {
           <p className="lede mx-auto mt-5 max-w-2xl text-center">{SITE.earlyAccess}</p>
           <div className="mx-auto mt-14 grid max-w-4xl gap-4 md:grid-cols-2">
             <div className="rounded-3xl border border-line p-8">
-              <p className="text-[15px] font-semibold">Early access <span className="eyebrow ml-1">now</span></p>
+              <p className="text-[15px] font-semibold">Early access <span className="badge-ok ml-1.5">Free now</span></p>
               <p className="mt-2 font-serif text-[44px] leading-none tracking-[-0.03em]">$0</p>
               <p className="mt-2 text-[14px] text-muted">Every feature, no account, no card</p>
-              <ul className="mt-6 space-y-2.5 text-[14px]"><li>✓ Every live browser tool for your agent</li><li>✓ Approvals, hand-offs and Stop, free forever</li><li>✓ Exact targeting, slow-site waits and in-place retries</li><li>✓ Up to 10 recorded workflows, replayed from the panel, agent or terminal</li><li>✓ Comment mode, console and network</li><li>✓ File uploads approved; downloads tracked</li><li>✓ Several Chrome profiles</li></ul>
+              <ul className="mt-6 space-y-2.5 text-[14px]"><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Every live browser tool for your agent</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Approvals, hand-offs and Stop, free forever</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Exact targeting, slow-site waits and in-place retries</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Up to 10 recorded workflows, replayed from the panel, agent or terminal</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Comment mode, console and network</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>File uploads approved; downloads tracked</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Several Chrome profiles</li></ul>
               <a href={storeLink('pricing')} className="btn-primary mt-7 w-full" data-ml-goal="store_click" data-ml-goal-place="pricing" rel="noopener">Add to Chrome, free</a>
             </div>
-            <div className="ring-card rounded-3xl p-8">
-              <p className="text-[15px] font-semibold">Pro <span className="eyebrow ml-1">planned</span></p>
+            <div className="card-accent p-8">
+              <p className="text-[15px] font-semibold">Pro <span className="badge-brand ml-1.5">Planned</span></p>
               <p className="mt-2 font-serif text-[36px] leading-none tracking-[-0.03em]">For automation at scale</p>
               <p className="mt-2 text-[14px] text-muted">Not on sale. Shaped by what early users vote for</p>
-              <ul className="mt-6 space-y-2.5 text-[14px]"><li>○ Many rows, unattended, with a report of what needs you</li><li>○ Background and scheduled runs</li><li>○ Run history and reports</li><li>○ Workflow export, site lists and more</li></ul>
-              <p className="mt-4 text-[14px]"><a href="/ideas">Vote on the roadmap →</a></p>
+              <ul className="mt-6 space-y-2.5 text-[14px]"><li><span className="mr-1.5 text-brand" aria-hidden="true">◆</span>Many rows, unattended, with a report of what needs you</li><li><span className="mr-1.5 text-brand" aria-hidden="true">◆</span>Background and scheduled runs</li><li><span className="mr-1.5 text-brand" aria-hidden="true">◆</span>Run history and reports</li><li><span className="mr-1.5 text-brand" aria-hidden="true">◆</span>Workflow export, site lists and more</li></ul>
+              <p className="mt-4 text-[14px]"><a href="/ideas" className="font-medium text-brand">Vote on the roadmap →</a></p>
               <div className="mt-5"><NotifyForm source="pricing" compact /></div>
             </div>
           </div>

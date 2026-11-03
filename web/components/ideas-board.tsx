@@ -77,7 +77,7 @@ export function IdeasBoard() {
                 onClick={() => vote(idea)}
                 aria-pressed={idea.mine}
                 aria-label={`${idea.mine ? 'Remove your vote for' : 'Vote for'} ${idea.title} (${idea.votes} ${idea.votes === 1 ? 'vote' : 'votes'})`}
-                className={`flex w-14 shrink-0 flex-col items-center rounded-xl border px-2 py-1.5 text-[13px] font-semibold ${idea.mine ? 'border-fg bg-fg text-canvas' : 'border-line hover:bg-soft'}`}
+                className={`flex w-14 shrink-0 flex-col items-center rounded-xl border px-2 py-1.5 text-[13px] font-semibold ${idea.mine ? 'border-transparent bg-brand text-white dark:text-canvas' : 'border-line text-brand hover:bg-brand-soft'}`}
                 data-ml-goal="idea_vote"
               >
                 <span aria-hidden="true">▲</span>
@@ -86,7 +86,7 @@ export function IdeasBoard() {
               <div>
                 <p className="font-medium">
                   {idea.title}
-                  {idea.status === 'approved' && <span className="eyebrow ml-2">suggested</span>}
+                  {idea.status === 'approved' && <span className="badge-warn ml-2">Suggested</span>}
                 </p>
                 {idea.detail && <p className="mt-1 text-[14px] text-muted">{idea.detail}</p>}
               </div>
@@ -96,7 +96,7 @@ export function IdeasBoard() {
       </section>
 
       <aside className="space-y-10">
-        <section aria-labelledby="join" className="ring-card rounded-3xl p-6">
+        <section aria-labelledby="join" className="card-accent p-6">
           <h2 id="join" className="text-[18px] font-semibold">Get Pro first, with a founder discount</h2>
           <p className="mt-1 mb-4 text-[14px] text-muted">{mine.length ? `Your ${mine.length} vote${mine.length > 1 ? 's go' : ' goes'} with your sign-up, so we know what you need.` : 'Vote first and we will know what you need.'}</p>
           <NotifyForm source="ideas" features={mine} />
@@ -106,7 +106,7 @@ export function IdeasBoard() {
           <h2 id="suggest" className="text-[18px] font-semibold">Suggest a feature</h2>
           <p className="mt-1 text-[14px] text-muted">Suggestions appear here after a quick review. Bugs are better sent to <a href="mailto:hello@browserzap.com">hello@browserzap.com</a>.</p>
           {suggested === 'done' ? (
-            <p className="mt-4 text-[14px]" role="status">Thank you. It will show up here once it is reviewed.</p>
+            <p className="note-ok mt-4" role="status">Thank you. It will show up here once it is reviewed.</p>
           ) : (
             <form onSubmit={suggest} className="mt-4 space-y-2">
               <label htmlFor="idea-title" className="sr-only">Feature</label>
@@ -117,7 +117,7 @@ export function IdeasBoard() {
               <button type="submit" className="btn-ghost ring-card w-full" disabled={suggested === 'sending'} data-ml-goal="idea_suggest">
                 {suggested === 'sending' ? 'Sending…' : 'Send suggestion'}
               </button>
-              {suggested === 'error' && <p className="text-[13px] text-red-600 dark:text-red-400" role="alert">That did not go through. Please try again later.</p>}
+              {suggested === 'error' && <p className="note-bad" role="alert">That did not go through. Please try again later.</p>}
             </form>
           )}
         </section>

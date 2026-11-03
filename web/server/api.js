@@ -11,10 +11,14 @@ export function json(data, status = 200) {
   });
 }
 
-/** Same-site browsers only: a JSON POST from browserzap.com (or a pages.dev preview of this project). */
-export function sameSite(request) {
+/**
+ * Same-site browsers only: a JSON POST from browserzap.com (or a pages.dev preview of this project).
+ * `wrangler pages dev --binding ALLOW_LOCAL_ORIGIN=1` also accepts http://localhost and 127.0.0.1; production never sets it.
+ */
+export function sameSite(request, env = {}) {
   const origin = request.headers.get('origin') || '';
   if (ALLOWED_ORIGINS.has(origin)) return true;
+  if (env.ALLOW_LOCAL_ORIGIN === '1' && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin)) return true;
   return /^https:\/\/([a-z0-9-]+\.)?browserzap\.pages\.dev$/.test(origin);
 }
 

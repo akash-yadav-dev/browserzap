@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 export default function IdeasPage() {
   return (
     <main id="main" className="wrap py-20 sm:py-28">
-      <p className="eyebrow">Early access</p>
+      <p><span className="badge-ok">Early access · every feature free</span></p>
       <h1 className="display mt-3 max-w-3xl text-[40px] leading-[1.06] sm:text-[56px]">Help decide what comes next</h1>
       <p className="lede mt-5 max-w-2xl">{SITE.earlyAccess}</p>
       <div className="mt-14">

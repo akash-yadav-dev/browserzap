@@ -6,7 +6,7 @@ import { clean, json, readJson, sameSite, underLimit, voterId } from '../../serv
 const EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/;
 
 export async function onRequestPost({ request, env }) {
-  if (!sameSite(request)) return json({ ok: false, error: 'forbidden' }, 403);
+  if (!sameSite(request, env)) return json({ ok: false, error: 'forbidden' }, 403);
   const body = await readJson(request);
   if (!body) return json({ ok: false, error: 'bad_request' }, 400);
   if (clean(body.company, 100)) return json({ ok: true }); // honeypot: pretend it worked

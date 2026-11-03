@@ -52,6 +52,14 @@
   --color-ok: var(--bz-ok);
   --color-warn: var(--bz-warn);
   --color-mark: var(--bz-mark);
+  --color-brand-line: var(--bz-brand-line);
+  --color-ok-soft: var(--bz-ok-soft);
+  --color-ok-line: var(--bz-ok-line);
+  --color-warn-soft: var(--bz-warn-soft);
+  --color-warn-line: var(--bz-warn-line);
+  --color-bad: var(--bz-bad);
+  --color-bad-soft: var(--bz-bad-soft);
+  --color-bad-line: var(--bz-bad-line);
 }
 
 @layer base {
@@ -69,6 +77,11 @@
     --bz-ok: #15803d;
     --bz-warn: #b45309;
     --bz-mark: #fff1c2;
+    /* Semantic tints: a soft fill and a hairline border for each meaning (accent, positive, warning, negative). */
+    --bz-brand-line: #cdd6fb;
+    --bz-ok-soft: #edf8f1; --bz-ok-line: #c3e6cf;
+    --bz-warn-soft: #fdf5e8; --bz-warn-line: #f1d9ad;
+    --bz-bad: #b42318; --bz-bad-soft: #fdf1f0; --bz-bad-line: #f5c7c2;
     --bz-ring: 0 0 0 1px #0000000f, 0 1px 2px -1px #0000000f, 0 2px 4px 0 #0000000a;
     color-scheme: light;
   }
@@ -78,12 +91,16 @@
       --bz-canvas: #0d0d0d; --bz-surface: #171717; --bz-soft: #141414; --bz-fg: #fafafa; --bz-muted: #a1a1a1;
       --bz-line: #ffffff1a; --bz-primary: #ededed; --bz-primary-fg: #171717; --bz-brand: #8ea2ff; --bz-brand-soft: #1b2142;
       --bz-ok: #4ade80; --bz-warn: #fbbf24; --bz-mark: #fff4d126; --bz-ring: 0 0 0 1px #ffffff14; color-scheme: dark;
+      --bz-brand-line: #2e3a78; --bz-ok-soft: #0f2418; --bz-ok-line: #1f4a30; --bz-warn-soft: #261c0a; --bz-warn-line: #574015;
+      --bz-bad: #f87171; --bz-bad-soft: #2a1313; --bz-bad-line: #5a2424;
     }
   }
   :root.dark {
     --bz-canvas: #0d0d0d; --bz-surface: #171717; --bz-soft: #141414; --bz-fg: #fafafa; --bz-muted: #a1a1a1;
     --bz-line: #ffffff1a; --bz-primary: #ededed; --bz-primary-fg: #171717; --bz-brand: #8ea2ff; --bz-brand-soft: #1b2142;
     --bz-ok: #4ade80; --bz-warn: #fbbf24; --bz-mark: #fff4d126; --bz-ring: 0 0 0 1px #ffffff14; color-scheme: dark;
+    --bz-brand-line: #2e3a78; --bz-ok-soft: #0f2418; --bz-ok-line: #1f4a30; --bz-warn-soft: #261c0a; --bz-warn-line: #574015;
+    --bz-bad: #f87171; --bz-bad-soft: #2a1313; --bz-bad-line: #5a2424;
   }
 
   html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
@@ -108,6 +125,20 @@
 /* The header CTA is one step smaller than a page-level button. */
 @utility btn-nav { @apply btn min-h-9 rounded-lg px-3.5 text-[14px] bg-primary text-primary-fg hover:opacity-90; }
 @utility chip { @apply inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[13px]; box-shadow: var(--bz-ring); background: var(--bz-surface); }
+
+/* Colour only where it carries meaning, always as a tint (soft fill + hairline + strong text), never a gradient:
+   accent (brand) = Pro, links to act on, your own vote; positive (ok) = free / available now;
+   warning = planned or waiting for review; negative (bad) = errors. Buttons keep one primary and one ghost style. */
+@utility badge { @apply inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 align-middle text-[11.5px] font-medium leading-5 tracking-normal normal-case; }
+@utility badge-ok { @apply badge border-ok-line bg-ok-soft text-ok; }
+@utility badge-brand { @apply badge border-brand-line bg-brand-soft text-brand; }
+@utility badge-warn { @apply badge border-warn-line bg-warn-soft text-warn; }
+@utility badge-bad { @apply badge border-bad-line bg-bad-soft text-bad; }
+/* A card tinted with the accent: Pro and the early-access list. */
+@utility card-accent { @apply rounded-3xl border border-brand-line bg-brand-soft; }
+/* Inline messages under a form. */
+@utility note-ok { @apply rounded-xl border border-ok-line bg-ok-soft px-4 py-3 text-[14px] text-fg; }
+@utility note-bad { @apply rounded-xl border border-bad-line bg-bad-soft px-3 py-2 text-[13px] text-bad; }
 @utility dot-grid {
   background-image: radial-gradient(var(--bz-line) 1px, transparent 1px);
   background-size: 22px 22px;
