@@ -1718,7 +1718,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       Promise.all([chrome.storage.local.set({ bz_profile_label: label }), getInstanceId(), chrome.storage.local.get(['bridgeToken'])])
         .then(([, instanceId, stored]) => {
           bridge.setIdentity({ browser: 'chrome', instanceId, token: typeof stored.bridgeToken === 'string' ? stored.bridgeToken : '', label: label || undefined });
-          if (label) bridge.send({ type: 'profile_update', label });
+          bridge.send({ type: 'profile_update', label });
           if (bridge.profileInfo && label) bridge.profileInfo.label = label;
           addLog({ source: 'user', action: label ? `Profile named "${label}"` : 'Profile name cleared', status: 'success' });
           broadcastState();

@@ -36,6 +36,7 @@ const { getOrCreateSecret, secretMatches, secretPath, configDir } = require('./s
 const pairing = require('./pairing');
 const { version: BRIDGE_VERSION } = require('../package.json');
 const { createPanelRunner } = require('./panel');
+const { createProfileLabels } = require('./profile-labels');
 const { LIMITS } = require('./limits');
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -170,13 +171,11 @@ function createBridgeServer(options = {}) {
   /** @type {Map<WebSocket, string>} */
   const socketToProfile = new Map();
   let anonymousProfiles = 0;
-  /**
-   * Number given to the next unnamed profile. Never reused: dropping a profile
-   * from `profiles` must not make a later one "Profile 2" again (B-05).
-   */
-  let nextProfileNumber = 0;
-  /** Default names already given, by instance id, so a reconnect keeps its name. */
-  const defaultLabels = new Map();
+  // Names per install id, kept on disk so a restart never renumbers profiles (B-05, 0.8 public).
+  // Tests that pass their own secret keep names in memory unless they name a file.
+  const labels = createProfileLabels(options.profileLabelsFile !== undefined
+    ? options.profileLabelsFile
+    : (options.secret ? null : path.join(configDir(), 'profiles.json')));
 
   /**
    * Agent sessions. `profile` is the browser profile the session acts in: set
@@ -457,9 +456,10 @@ function createBridgeServer(options = {}) {
         if (msg.type === 'profile_update') {
           const label = sanitizeSessionName(msg.label);
           const p = profiles.get(fromProfile);
-          if (p && label) {
-            p.label = label;
-            log(`Profile renamed to "${label}"`);
+          if (p) {
+            // An empty name gives this install back its own "Profile N"; no other profile changes.
+            p.label = label ? labels.rename(fromProfile, label) : labels.reset(fromProfile);
+            log(`Profile renamed to "${p.label}"`);
             broadcastProfiles();
           }
           return;
@@ -591,11 +591,7 @@ function createBridgeServer(options = {}) {
       log('Browser profile reconnected (replacing old connection)');
       existing.ws.close(CLOSE_REPLACED, 'Replaced by new extension connection');
     }
-    // Never reuse a default number: after "Profile 2" disconnects, the next
-    // unnamed profile must not also be "Profile 2" (B-05). The same install
-    // reconnecting keeps the name it was given.
-    const label = sanitizeSessionName(hello.label) ?? existing?.label ?? defaultLabels.get(id) ?? `Profile ${++nextProfileNumber}`;
-    if (!defaultLabels.has(id)) defaultLabels.set(id, label);
+    const label = labels.connect(id, sanitizeSessionName(hello.label));
     profiles.set(id, {
       ws, browser, label, connectedAt: Date.now(),
       extensionVersion: extensionVersion ?? existing?.extensionVersion ?? null,
