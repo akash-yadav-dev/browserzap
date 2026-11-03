@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { JsonLd } from '@/components/json-ld';
 import { faqSchema, softwareApplicationSchema } from '@/lib/schema';
 import { NotifyForm } from '@/components/notify-form';
+import { CopyCommand } from '@/components/copy-command';
 import { ProductDemo } from '@/components/product-demo';
 import { COMPETITORS, FAQS, releaseChip, SITE, storeLink, USE_CASES, WHATS_NEW, vsPath } from '@/lib/site';
 
@@ -19,20 +20,27 @@ export default function HomePage() {
       {/* Hero */}
       <section className="relative overflow-hidden">
         <div className="dot-grid pointer-events-none absolute inset-x-0 top-0 h-[520px]" aria-hidden="true"></div>
-        <div className="wrap relative pt-20 pb-14 text-center sm:pt-28">
+        <div className="wrap relative pt-10 pb-8 text-center sm:pt-12">
           <p className="chip mx-auto"><span className="size-1.5 rounded-full bg-ok" aria-hidden="true"></span>{releaseChip} · <span className="badge-ok">Early access · every feature free</span> · Windows &amp; Chrome</p>
-          <h1 className="display mx-auto mt-7 max-w-4xl text-[44px] leading-[1.04] sm:text-[68px]">MCP browser automation in the Chrome <span className="rounded-md bg-mark px-1">you already use</span></h1>
-          <p className="lede mx-auto mt-6 max-w-2xl">Claude Code, Codex, Cursor or any MCP client works in your own signed-in tab — with exact clicks, your approval before anything that submits, sends, pays or deletes, and workflows you record once and replay.</p>
-          <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
-            <a href={storeLink('hero')} className="btn-primary" data-ml-goal="store_click" data-ml-goal-place="hero" rel="noopener">Add to Chrome, free <span aria-hidden="true">→</span></a>
-            <a href="#demo" className="btn-ghost">See it work</a>
+          <h1 className="display mx-auto mt-5 max-w-4xl text-[40px] leading-[1.04] sm:text-[58px]">MCP browser automation in the Chrome <span className="rounded-md bg-mark px-1">you already use</span></h1>
+          <p className="lede mx-auto mt-4 max-w-2xl">Your AI agent works in your own signed-in Chrome, with exact clicks and your approval before anything risky.</p>
+          <div className="mx-auto mt-7 flex max-w-sm flex-col gap-3 sm:max-w-none sm:flex-row sm:justify-center">
+            <a href={storeLink('hero')} className="btn-primary w-full sm:w-auto" data-ml-goal="store_click" data-ml-goal-place="hero" rel="noopener">Add to Chrome, free <span aria-hidden="true">→</span></a>
+            <a href="#demo" className="btn-ghost w-full sm:w-auto">See it work</a>
           </div>
-          <p className="mt-4 text-[14px] text-muted">
+          <p className="mt-3 text-[14px] text-muted">
             New here? <a href="/docs" className="font-medium text-brand no-underline hover:underline" data-ml-goal="signup_click">Read the two-minute setup guide →</a>
           </p>
-          <div className="mx-auto mt-10 w-fit max-w-full text-left">
+        </div>
+      </section>
+
+      <ProductDemo />
+
+      {/* Get started: clients, the one command, what stays local */}
+      <section className="wrap pb-20 text-center sm:pb-24" aria-label="Get started">
+          <div className="mx-auto w-full max-w-sm text-left">
             <p className="text-[12.5px] text-muted">After adding the extension, run once in a terminal:</p>
-            <pre className="ring-card mt-2 overflow-x-auto px-4 py-2.5 font-mono text-[13.5px]"><code><span className="text-muted select-none">$ </span>npm install -g browserzap &amp;&amp; browserzap setup</code></pre>
+            <div className="mt-2"><CopyCommand lines={['npm install -g browserzap', 'browserzap setup']} place="hero" /></div>
           </div>
           <div className="mt-8">
             <p className="text-[12.5px] text-muted">Works with any MCP client</p>
@@ -48,11 +56,20 @@ export default function HomePage() {
               <span><span className="text-ok" aria-hidden="true">✓</span> No telemetry</span>
             </p>
           </div>
+      </section>
+
+      {/* Stats */}
+      <section className="wrap pb-24 sm:pb-32" aria-label="Measured results">
+        <div className="ring-card mx-auto grid max-w-4xl divide-line px-4 py-8 text-center sm:grid-cols-3 sm:divide-x">
+          <div className="py-4"><p className="font-serif text-[52px] leading-none tracking-[-0.04em]">0</p><p className="mt-3 text-[14px] text-muted">wrong clicks in 20 look-alike picks</p></div>
+          <div className="py-4"><p className="font-serif text-[52px] leading-none tracking-[-0.04em]">~1 KiB</p><p className="mt-3 text-[14px] text-muted">per decision, vs 55–106 KiB snapshots</p></div>
+          <div className="py-4"><p className="font-serif text-[52px] leading-none tracking-[-0.04em]">{SITE.tests}</p><p className="mt-3 text-[14px] text-muted">real-browser tests on every change</p></div>
         </div>
+        <p className="mt-5 text-center text-[13px] text-muted">From our published comparison with simulated agents. <a href="/benchmarks">Method and limits</a></p>
       </section>
 
       {/* What it is — the short answer AI assistants can quote */}
-      <section className="wrap pb-16" aria-labelledby="what-is">
+      <section className="wrap pb-24 sm:pb-32" aria-labelledby="what-is">
         <div className="ring-card mx-auto max-w-3xl p-6 sm:p-8">
           <h2 id="what-is" className="text-[20px] font-semibold tracking-[-0.01em]">What is BrowserZap?</h2>
           <p className="mt-3 text-muted">BrowserZap is an MCP server plus a Chrome extension that lets an AI agent work in the browser you already use. It targets one exact element, refuses ambiguity, asks before anything that submits, sends, deletes or pays, and hands passwords and one-time codes to you. Everything runs on your computer.</p>
@@ -68,18 +85,6 @@ export default function HomePage() {
             ))}
           </div>
         </div>
-      </section>
-
-      <ProductDemo />
-
-      {/* Stats */}
-      <section className="wrap pb-24 sm:pb-32" aria-label="Measured results">
-        <div className="ring-card mx-auto grid max-w-4xl divide-line px-4 py-8 text-center sm:grid-cols-3 sm:divide-x">
-          <div className="py-4"><p className="font-serif text-[52px] leading-none tracking-[-0.04em]">0</p><p className="mt-3 text-[14px] text-muted">wrong clicks in 20 look-alike picks</p></div>
-          <div className="py-4"><p className="font-serif text-[52px] leading-none tracking-[-0.04em]">~1 KiB</p><p className="mt-3 text-[14px] text-muted">per decision, vs 55–106 KiB snapshots</p></div>
-          <div className="py-4"><p className="font-serif text-[52px] leading-none tracking-[-0.04em]">{SITE.tests}</p><p className="mt-3 text-[14px] text-muted">real-browser tests on every change</p></div>
-        </div>
-        <p className="mt-5 text-center text-[13px] text-muted">From our published comparison with simulated agents. <a href="/benchmarks">Method and limits</a></p>
       </section>
 
       {/* Features */}
@@ -213,20 +218,23 @@ export default function HomePage() {
           <h2 className="display mx-auto max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Early access: everything is free</h2>
           <p className="lede mx-auto mt-5 max-w-2xl text-center">{SITE.earlyAccess}</p>
           <div className="mx-auto mt-14 grid max-w-4xl gap-4 md:grid-cols-2">
-            <div className="rounded-3xl border border-line p-8">
+            <div className="flex flex-col rounded-3xl border border-line p-8">
               <p className="text-[15px] font-semibold">Early access <span className="badge-ok ml-1.5">Free now</span></p>
               <p className="mt-2 font-serif text-[44px] leading-none tracking-[-0.03em]">$0</p>
               <p className="mt-2 text-[14px] text-muted">Every feature, no account, no card</p>
               <ul className="mt-6 space-y-2.5 text-[14px]"><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Every live browser tool for your agent</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Approvals, hand-offs and Stop, free forever</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Exact targeting, slow-site waits and in-place retries</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Up to 10 recorded workflows, replayed from the panel, agent or terminal</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Comment mode, console and network</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>File uploads approved; downloads tracked</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Several Chrome profiles</li></ul>
-              <a href={storeLink('pricing')} className="btn-primary mt-7 w-full" data-ml-goal="store_click" data-ml-goal-place="pricing" rel="noopener">Add to Chrome, free</a>
+              <div className="mt-auto space-y-3 pt-8">
+                <a href={storeLink('pricing')} className="btn-primary w-full" data-ml-goal="store_click" data-ml-goal-place="pricing" rel="noopener">Add to Chrome, free</a>
+                <p className="text-[12px] text-muted">Then run one command in a terminal. About two minutes, no account and no card. <a href="/docs">Setup guide</a></p>
+              </div>
             </div>
-            <div className="card-accent p-8">
+            <div className="card-accent flex flex-col p-8">
               <p className="text-[15px] font-semibold">Pro <span className="badge-brand ml-1.5">Planned</span></p>
               <p className="mt-2 font-serif text-[36px] leading-none tracking-[-0.03em]">For automation at scale</p>
               <p className="mt-2 text-[14px] text-muted">Not on sale. Shaped by what early users vote for</p>
               <ul className="mt-6 space-y-2.5 text-[14px]"><li><span className="mr-1.5 text-brand" aria-hidden="true">◆</span>Many rows, unattended, with a report of what needs you</li><li><span className="mr-1.5 text-brand" aria-hidden="true">◆</span>Background and scheduled runs</li><li><span className="mr-1.5 text-brand" aria-hidden="true">◆</span>Run history and reports</li><li><span className="mr-1.5 text-brand" aria-hidden="true">◆</span>Workflow export, site lists and more</li></ul>
               <p className="mt-4 text-[14px]"><a href="/ideas" className="font-medium text-brand">Vote on the roadmap →</a></p>
-              <div className="mt-5"><NotifyForm source="pricing" compact /></div>
+              <div className="mt-auto pt-6"><NotifyForm source="pricing" compact /></div>
             </div>
           </div>
           <p className="mx-auto mt-6 max-w-xl text-center text-[13px] text-muted">Pro is not on sale and nothing you use today is taken away without notice here first. Safety controls are never paid features. BrowserZap is proprietary software, free during early access.</p>
@@ -280,7 +288,7 @@ export default function HomePage() {
         <div className="rounded-[32px] bg-soft px-6 py-16 text-center sm:py-20">
           <h2 className="display mx-auto max-w-2xl text-[40px] leading-[1.06] sm:text-[56px]">Show it once. Let it run.</h2>
           <p className="lede mx-auto mt-5 max-w-xl">Two minutes on Windows. Add the extension from the Chrome Web Store, install the companion, run setup, and ask your agent to open a page.</p>
-          <pre className="ring-card mx-auto mt-7 w-fit max-w-full overflow-x-auto px-5 py-3 text-left font-mono text-[14px]"><code>npm install -g browserzap{'\n'}browserzap setup</code></pre>
+          <div className="mx-auto mt-7 w-full max-w-sm"><CopyCommand lines={['npm install -g browserzap', 'browserzap setup']} place="closing" /></div>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <a className="btn-primary" href={storeLink('closing')} data-ml-goal="store_click" data-ml-goal-place="closing" rel="noopener">Add to Chrome, free</a>
             <a className="btn-ghost" href="/docs" data-ml-goal="signup_click">Read the getting-started guide</a>
