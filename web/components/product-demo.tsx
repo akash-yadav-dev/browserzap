@@ -49,7 +49,7 @@ export function ProductDemo() {
           {TABS.map((tab) => <label key={tab.id} htmlFor={`d-${tab.id}`}>{tab.label}</label>)}
         </div>
         <DemoAutoplay />
-        <div className="mx-auto mb-5 min-h-12 max-w-2xl text-center text-[14px] text-muted">
+        <div className="mx-auto mt-3 mb-5 min-h-12 max-w-2xl text-center text-[14px] text-muted">
           {TABS.map((tab) => <p key={tab.id} data-panel={tab.id}>{tab.caption}</p>)}
         </div>
 

@@ -165,6 +165,14 @@
 @layer components {
   .demo-tabs label { @apply flex cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-[14px] text-muted transition-colors; }
   .demo-tabs label:hover { @apply text-fg; }
+  /* The playing scene's progress: a tint filling the active tab from the left (set by DemoAutoplay). */
+  .demo-tabs label { position: relative; isolation: isolate; overflow: hidden; }
+  .demo-tabs label::before { content: ''; position: absolute; inset: 0; z-index: -1; width: 0; background: var(--bz-brand-soft); transition: width 0.1s linear; }
+  .demo:has(#d-click:checked) label[for="d-click"]::before,
+  .demo:has(#d-approve:checked) label[for="d-approve"]::before,
+  .demo:has(#d-handoff:checked) label[for="d-handoff"]::before,
+  .demo:has(#d-point:checked) label[for="d-point"]::before,
+  .demo:has(#d-replay:checked) label[for="d-replay"]::before { width: calc(var(--demo-progress, 0) * 100%); }
   .demo [data-panel] { display: none; }
   .demo:has(#d-click:checked) [data-panel~="click"],
   .demo:has(#d-approve:checked) [data-panel~="approve"],

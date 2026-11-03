@@ -8,13 +8,13 @@ const SCENE_MS = 4500;
 const TICK_MS = 100;
 
 /**
- * Plays the CSS-only demo tabs in a loop: one scene every SCENE_MS, a progress bar for the current one.
- * It only moves the radio inputs the tabs already use, so without script the demo still works by clicking.
- * Pauses on hover and while off screen; a tab chosen by the person stops it until Play; no autoplay for
- * visitors who prefer reduced motion.
+ * Plays the CSS-only demo tabs in a loop. The current scene's progress is a tint filling its tab
+ * (--demo-progress on .demo, drawn in globals.css). It only moves the radio inputs the tabs already use, so
+ * without script the demo still works by clicking. Pauses on hover, on keyboard focus and while off screen;
+ * a tab chosen by the person stops it; no autoplay for visitors who prefer reduced motion.
  */
 export function DemoAutoplay() {
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLSpanElement>(null);
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
   const hovered = useRef(false);
@@ -40,6 +40,8 @@ export function DemoAutoplay() {
     const leave = () => { hovered.current = false; };
     demo.addEventListener('mouseenter', enter);
     demo.addEventListener('mouseleave', leave);
+    demo.addEventListener('focusin', enter);
+    demo.addEventListener('focusout', leave);
     const observer = new IntersectionObserver(([entry]) => { visible.current = entry.isIntersecting; }, { threshold: 0.1 });
     observer.observe(demo);
 
@@ -47,6 +49,8 @@ export function DemoAutoplay() {
       inputs.forEach((input) => input.removeEventListener('change', onChange));
       demo.removeEventListener('mouseenter', enter);
       demo.removeEventListener('mouseleave', leave);
+      demo.removeEventListener('focusin', enter);
+      demo.removeEventListener('focusout', leave);
       observer.disconnect();
     };
   }, []);
@@ -69,19 +73,10 @@ export function DemoAutoplay() {
     return () => window.clearInterval(timer);
   }, [playing]);
 
-  return (
-    <div ref={ref} className="mx-auto mb-3 flex w-full max-w-md items-center gap-3">
-      <div className="h-1 flex-1 overflow-hidden rounded-full bg-soft" aria-hidden="true">
-        <div className="h-full rounded-full bg-brand transition-[width] duration-100 ease-linear" style={{ width: `${playing ? progress * 100 : 0}%` }} />
-      </div>
-      <button
-        type="button"
-        onClick={() => setPlaying((value) => !value)}
-        className="rounded-full border border-line bg-surface px-3 py-0.5 text-[12px] font-medium text-muted hover:text-fg"
-        aria-label={playing ? 'Pause the demo' : 'Play the demo'}
-      >
-        {playing ? '❚❚ Pause' : '▶ Play'}
-      </button>
-    </div>
-  );
+  useEffect(() => {
+    const demo = ref.current?.closest<HTMLElement>('.demo');
+    demo?.style.setProperty('--demo-progress', String(playing ? progress : 0));
+  }, [playing, progress]);
+
+  return <span ref={ref} hidden />;
 }
