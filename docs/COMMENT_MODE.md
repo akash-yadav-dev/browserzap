@@ -65,6 +65,12 @@ content (≤ 12 images, ≤ 6 MB) besides their local paths:
 - **One conversation at a time.** An agent conversation works one step at a time: it can serve several tab groups in
   turn, but not think about two at once. For truly parallel work run several agent sessions (several Claude Code or
   Codex windows); BrowserZap keeps their tabs and messages apart.
+- **Nothing is lost when an agent goes away.** A message addressed to an agent that has ended is released to "any
+  agent" (bridge side, and again when the bridge starts), so the next agent for that tab reads it. The panel says
+  whether it was handed to a connected agent ("Sent to X — it reads this on its next step") or saved for later.
+- **The conversation stays with the tab.** What you typed and what the agent answered are kept on this computer, one
+  gzipped entry list per tab, 7 days by default (Settings → Chat history: 7 days, 30 days, or off). Close the panel
+  or restart Chrome and the tab's chat comes back; Clear conversation removes it (docs/DECISIONS.md D-0.8-7).
 
 ## Component detection
 

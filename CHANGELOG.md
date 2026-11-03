@@ -19,6 +19,20 @@ access; nothing that keeps you safe (approvals, hand-off, Stop) will ever be pai
   write; the panel shows when it is listening. It replies in the tab you wrote from (`chat_reply`).
 - **Each message goes to the agent working in that tab**, never to another agent you have open.
 - **Each tab group's panel shows its own conversation**, not everything the agent did elsewhere.
+- **A message is never lost because the agent went away.** If the agent you wrote to has ended, the message is handed
+  to the next agent for that tab instead of sitting unread. The panel tells you which happened: "Sent to … — it reads
+  this on its next step", or "Saved. No agent is connected to this tab right now; the next one reads it."
+- **You can see it working.** The panel shows a one-line status ("● Claude is working: Clicking “Submit”") while a
+  call is in flight, and flips to a reply in the same tab as soon as the agent answers.
+- **The conversation stays with the tab.** Close the panel, switch tabs, or restart Chrome and the tab's chat is still
+  there, stored on your computer and compressed (Settings → Chat history: 7 days, 30 days, or off). Clear conversation
+  really clears it.
+- **And only with that tab.** Close a tab and its chat goes with it; reopen the tab (Ctrl+Shift+T) or let Chrome
+  restore it and the chat comes back. A new tab on the same site starts a fresh conversation.
+- **Answers arrive as soon as you send.** A listening agent is told the moment you press Send, instead of noticing on
+  its next check.
+- **A calmer conversation.** Connection messages stay in the header, and a long run of agent steps folds to its last
+  two, with the earlier ones a click away.
 
 **Free during early access**
 - **No limit on saved workflows** (0.7.0 kept 10).

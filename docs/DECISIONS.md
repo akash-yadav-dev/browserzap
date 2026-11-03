@@ -57,3 +57,76 @@ public 0.7.0 user. Feature folders (M1–M8, `docs/design/FEATURE_MODULES.md`) m
 
 `web/lib/site.ts` (`version`, `tools`) describes what users can install. It changes to 0.8.0 only after the Chrome Web
 Store shows 0.8.0 Published; `npm run release:public` fails until it does, on purpose.
+
+## D-0.8-7 · The conversation is kept per tab, compressed, and never addressed to a dead agent (2026-11-03, owner)
+
+Two rules from the first real-Chrome chat test:
+
+- **A message whose agent has gone is released, never stranded.** `feedback.js` `releaseOrphans()` clears the
+  `session` stamp of any **undelivered** batch whose session is not live; the bridge calls it when a session ends and
+  once at start (a killed bridge leaves stamps), and `feedback_submit` stores "any agent" when the named session has
+  no live socket. Evidence: the owner's message `cna you respond in 1 word, ping` was stored as
+  `"session": "bd327608"` seconds after that session disconnected, and every later agent ignored it.
+  Do not "fix" this by removing `forSession` — with two agents connected that filter is what keeps their messages
+  apart. Delivered batches keep their stamp.
+- **The tab keeps its conversation.** `chrome.storage.local`, one key per tab (`bz_tx_<tabId>`), value
+  `{ v, tabId, updatedAt, gz }` where `gz` is base64(gzip(JSON entries)) — `src/utils/transcript.ts` for the codec,
+  `src/background/transcripts.ts` for the store. 200 entries per tab, 96 KB compressed per tab, 4 MB total, retention
+  `bz_history_days` (7 by default, 30 offered, 0 = off, pruned on start and daily). Keys are tab ids, not group ids:
+  the group dies with its session, the tab is what the panel is scoped to.
+  - History holds what the chat shows: the person's words, `chat_reply` text and action labels. Never a form value,
+    never a password, never an attachment — the redaction rules of the action log apply unchanged.
+  - Local only. Nothing is uploaded; the bridge's own session log keeps lengths for replies (`session-log.js`), and
+    this store belongs to the extension.
+  - "Clear conversation" removes the stored transcript for that tab, not just the view.
+
+## D-0.8-8 · A reopened panel takes its tab back, and an answer goes where the question was written (2026-11-03, owner)
+
+From the second real-Chrome session (B-14, B-15):
+
+- **The tab remembers its agent.** `bz_tab_owners` (`chrome.storage.local`, last 60 tabs) maps a tab to the session
+  that last owned it. Closing a panel still hands the tab back to the person (ungrouped, kept) — that is K-7 and stays.
+  Reopening the panel rejoins **that** agent (its group comes back, a session card appears), even when several agents
+  are connected; only if that agent has gone does it fall back to the single connected one, or ask which one.
+  Do not go back to "only join when exactly one agent is connected": that is what left the tab ownerless.
+- **A message knows its tab.** A batch carries `tabId` besides `session`. Whoever reads it (an addressed agent, any
+  agent for an unaddressed batch, or the listener) is told with `session_update { chatTabId }`, so `chat_reply` is
+  shown in the tab the person wrote from. Without it a reply had `tabId: undefined` and appeared in no panel at all.
+- **The panel must not claim what is not true.** "Shared with your agent" only when a session actually took the tab;
+  with several agents and no history the log says "Tab shared: the next agent action can use it", and the composer
+  says "Saved for your agent…" rather than "no agent is connected" when agents are connected but none owns this tab.
+- **Writing to the agent from a tab joins the tab to it (B-16).** `send_message`/`comment_send` call `adoptChatTab`
+  first: the tab joins the agent's session (workspace + group, the agent is told) before the message is addressed.
+  A person who types in a tab's panel is asking that agent to work there; they must not have to press "Let the agent
+  use this tab" as well. The agent's *active* tab does not move (D-21) — joining adds a workspace. The share button
+  stays for the other case: letting the agent use the tab before asking it anything.
+
+## D-0.8-9 · A conversation lives with its tab, and a waiting agent is woken at once (2026-11-03, owner)
+
+From the third real-Chrome session (B-17…B-20):
+
+- **History belongs to the tab, not the site.** A panel shows the conversation of *this* tab only. When the tab
+  closes, `bz_tx_<tabId>` moves to `bz_txc_<closedAt>_<tabId>` with the tab's last address (`url`) and is shown for
+  no tab id. It comes back only when **that tab** comes back: reopened (Ctrl+Shift+T — a tab created with no opener,
+  already at the same address, within 24 h) or restored when Chrome starts (any age within the retention). A new
+  tab that merely opens the same site — the new-tab page first, then the address — starts fresh, and so does a tab an
+  agent opens (`agentTabUrls`) or a site opens (it has an opener). Chrome reuses tab ids after a restart, so on the
+  first wake of each browser session (`bz_tx_boot` absent from `storage.session`) every record whose tab is not still
+  there at the same address is treated as closed first. Matching is on the address without its fragment
+  (`restoreKey`, `pickClosed` in `src/utils/transcript.ts`). No `sessions` permission: it would mean a new store
+  review for a heuristic that already covers both restore paths. Do not key history on the URL alone — that is
+  exactly the "five days ago in a brand-new tab" bug the owner reported.
+- **The bridge nudges a waiting listener.** When the panel stores a message (`feedback_submit`), the bridge sends
+  `{ type: 'event', event: 'feedback_new' }` to the addressed agent (or every agent for an unaddressed one), and a
+  running `feedback_wait` reads it immediately. The 500 ms folder poll stays as the fallback, so an older bridge or
+  MCP server still works, only slower. The event carries no content: the agent reads the batch from the folder as
+  before.
+- **The conversation is a conversation.** Connection plumbing (paired, connected, native host, agent connected,
+  renamed, helper tabs closed) is not shown in the chat — the header already says it; problems (conflict, rejected
+  token, protocol mismatch) still are. A run of agent steps shows its last two, with "N earlier steps" one click
+  away; a failed step is never folded.
+- **Same build everywhere.** The MCP server Command Code and Claude Code start and the native host both run
+  `%APPDATA%\npm\node_modules\browserzap`. A checkout change does not reach them until that copy is reinstalled from
+  the checkout (`npm pack` → `npm install -g browserzap-<v>.tgz`) and the bridge restarted (`npm run bridge:restart`).
+  The extension reloaded from the checkout and an older global bridge disagree (B-17); check both before reading a
+  chat bug as a code bug.

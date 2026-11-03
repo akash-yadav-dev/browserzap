@@ -11,7 +11,8 @@ Keep this file current: every pull request that changes what a user sees updates
 | Description | rewritten sections: the side panel, approvals, Stop/Take over, the debugging bar, setup | describes the 0.7 panel: one panel per tab, Point at page, share a tab, closing the panel hands the tab back |
 | `sidePanel` justification | updated | the panel is per tab now |
 | `storage` justification | updated | also keeps the ids of tabs the person shared with their agent (session storage) |
-| Description (0.8.0) | adds workspaces and several agents to ONE PANEL PER TAB; new TALK TO YOUR AGENT section (chat, listening); workflows unlimited during early access; the approval card wording | all shipped and tested in 0.8.0 |
+| Description (0.8.0) | adds workspaces and several agents to ONE PANEL PER TAB; new TALK TO YOUR AGENT section (chat, listening, delivery status, conversation kept per tab with 7/30-day retention); workflows unlimited during early access; the approval card wording | all shipped and tested in 0.8.0 |
+| `storage` justification (0.8.0) | also keeps the tab's own chat history on this computer (gzipped, 7 days by default, never uploaded) | |
 | Images | **regenerate**: the cursor (gold), the panel and Settings changed in 0.8.0 (`scripts/store-screenshots.mjs`) | |
 | Permissions | **none added** (same set as 0.7.0) | shortens review |
 
@@ -56,6 +57,9 @@ YOU STAY IN CONTROL
 TALK TO YOUR AGENT
 • Type to your agent in the side panel of any tab it works in. It reads your message on its next step, or answers right away when you ask it to listen to you in BrowserZap; the panel shows when it is listening.
 • Each message goes to the agent working in that tab, and its reply appears there.
+• The panel says what happened to your message ("Sent to Claude — it reads this on its next step", or "Saved, no agent connected") and shows what the agent is doing while it works.
+• The conversation stays with the tab: close the panel or restart Chrome and it is still there. It is kept on your computer, compressed, for 7 days by default (30 available), and Clear conversation removes it.
+• Each tab has its own conversation: reopen a closed tab and its chat comes back; a new tab on the same site starts fresh.
 
 POINT AT THE PAGE
 • Press Point at page, click anything, and write a note: "make this button bigger", "this total is wrong". Add a question in the message box and it goes with your notes. Your agent gets each note with the element, a screenshot of it, and on a development build the component and source file it comes from.
