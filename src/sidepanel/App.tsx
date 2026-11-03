@@ -35,6 +35,24 @@ function useSentMessages(): [SentMessage[], (text: string) => void] {
   return [sent, add];
 }
 
+/**
+ * The tabs in this panel's tab group (its workspace), refreshed with every state change; null when the panel is not
+ * scoped to one tab. An ungrouped tab is a group of one.
+ */
+function useGroupTabs(state: unknown): Set<number> | null {
+  const [tabs, setTabs] = useState<Set<number> | null>(PANEL_TAB === null ? null : new Set([PANEL_TAB]));
+  useEffect(() => {
+    if (PANEL_TAB === null) return;
+    let live = true;
+    chrome.tabs.get(PANEL_TAB)
+      .then((tab) => (tab.groupId >= 0 ? chrome.tabs.query({ groupId: tab.groupId }) : [tab]))
+      .then((list) => { if (live) setTabs(new Set(list.map((t) => t.id).filter((id): id is number => id !== undefined))); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [state]);
+  return tabs;
+}
+
 export function App() {
   const state = useExtensionState();
   const library = useLibrary(state);
@@ -52,8 +70,11 @@ export function App() {
   const here = [...agents.filter(inThisTab), ...runner];
   const elsewhere = agents.filter((s) => !inThisTab(s));
   const hereIds = new Set(here.map((s) => s.id));
-  // This panel's conversation: the agents in this tab, plus events that belong to no session.
-  const log = (state?.actionLog ?? []).filter((e) => !e.session || PANEL_TAB === null || hereIds.has(e.session));
+  // This panel's conversation: its agents' entries from this tab group (workspace), plus events that belong to no session.
+  const groupTabs = useGroupTabs(state);
+  const log = (state?.actionLog ?? []).filter((e) => !e.session || PANEL_TAB === null
+    || (hereIds.has(e.session) && (e.tabId === undefined || groupTabs === null || groupTabs.has(e.tabId))));
+  const listening = here.find((s) => s.listening)?.name ?? null;
 
   const port = 9334;
   const connection = connectionOf(state, port, agents.length, agents.filter(inThisTab).length);
@@ -83,7 +104,7 @@ export function App() {
 
   return (
     <div id="app-shell" class="flex h-screen flex-col">
-      <Header connection={connection} plan={library.plan} device={library.device} onPlanChanged={() => library.refresh()} />
+      <Header connection={connection} plan={library.plan} device={library.device} profileLabel={state?.profile?.label ?? null} onPlanChanged={() => library.refresh()} />
       <ConnectionNotice connection={connection} detail={detail} />
       <nav class="workspace-nav shrink-0" role="tablist" aria-label="BrowserZap workspace" onKeyDown={onTabKey}>
         {TABS.map((t) => (
@@ -100,7 +121,7 @@ export function App() {
       </main>
       <Sessions sessions={here} elsewhere={elsewhere} tabId={PANEL_TAB} connected={Boolean(state?.connected)}
         shared={PANEL_TAB !== null && (state?.sharedTabs ?? []).includes(PANEL_TAB)} />
-      <Composer connected={Boolean(state?.connected)} agents={agents.length} comments={state?.comments ?? { activeTabId: null, comments: [] }}
+      <Composer connected={Boolean(state?.connected)} agents={agents.length} listening={listening} comments={state?.comments ?? { activeTabId: null, comments: [] }}
         recording={Boolean(state?.recording && !state.recording.stopped)} onSent={addSent} onRecord={onRecord} />
     </div>
   );

@@ -131,13 +131,19 @@ function createParts(root: ShadowRoot): Parts {
     font: '700 11.5px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
     'letter-spacing': '0.06em',
     'text-transform': 'uppercase',
-  }, 'Approve this action?');
+  }, 'Your agent wants to do this');
 
   const summary = element({ 'overflow-wrap': 'anywhere' });
   const risk = element({
     opacity: '0.7',
     font: '500 11px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
   });
+
+  // People pressed the page's own button instead (0.8 scope): say who presses it.
+  const how = element({
+    opacity: '0.85',
+    font: '500 11.5px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
+  }, 'Press Approve once here — the agent then presses the button itself.');
 
   const row = element({
     display: 'flex',
@@ -149,7 +155,7 @@ function createParts(root: ShadowRoot): Parts {
   const approve = button(colours, 'Approve once', true);
   const deny = button(colours, 'Deny', false);
   row.append(approve, deny);
-  card.append(heading, summary, risk, row);
+  card.append(heading, summary, risk, how, row);
 
   if (!reducedMotion()) {
     card.animate(

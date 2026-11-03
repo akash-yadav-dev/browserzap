@@ -461,7 +461,8 @@ e2e('a pending approval asks on the page: a script cannot press it, the person c
   assert.ok(first.approvalId);
 
   const card = await until(() => approvalCard('form.html'), { what: 'the on-page approval card' });
-  assert.match(card.text, /Approve this action/);
+  assert.match(card.text, /Your agent wants to do this/);
+  assert.match(card.text, /Press Approve once here/);
   assert.match(card.text, /Approve once/);
   assert.match(card.text, /Deny/);
   assert.match(card.text, /Submit Registration/, 'the card names what is being asked about');

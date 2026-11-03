@@ -177,8 +177,8 @@ function PageNotes({ comments, say }: { comments: CommentItem[]; say: (text: str
   );
 }
 
-export function Composer({ connected, agents, comments, recording, onSent, onRecord }: {
-  connected: boolean; agents: number; comments: CommentState; recording: boolean;
+export function Composer({ connected, agents, listening, comments, recording, onSent, onRecord }: {
+  connected: boolean; agents: number; listening: string | null; comments: CommentState; recording: boolean;
   onSent: (text: string) => void; onRecord: () => void;
 }) {
   const [text, setText] = useState('');
@@ -204,19 +204,21 @@ export function Composer({ connected, agents, comments, recording, onSent, onRec
     if (!canSend) return;
     setBusy(true);
     try {
-      if (CHAT_ENABLED && text.trim()) {
-        const tab = await panelTab();
-        const page = tab?.url ? { url: tab.url, title: tab.title ?? '' } : null;
-        const reply = await sendToBackground<{ ok: boolean; error?: string }>('send_message', { text, page });
-        if (!reply?.ok) return say(reply?.error ?? 'Could not send the message.', true);
-        onSent(text.trim());
-        setText('');
-      }
+      const tab = await panelTab();
+      const page = tab?.url ? { url: tab.url, title: tab.title ?? '' } : null;
+      const typed = CHAT_ENABLED ? text.trim() : '';
+      // Addressed to the agent that owns this tab; a question typed with notes goes with them in one batch.
       if (notes.length) {
-        const reply = await sendToBackground<{ ok: boolean; error?: string }>('comment_send');
+        const reply = await sendToBackground<{ ok: boolean; error?: string }>('comment_send', { tabId: tab?.id, text: typed, page });
         if (!reply?.ok) return say(reply?.error ?? 'Could not send the notes.', true);
+        if (typed) onSent(typed);
         onSent(`Sent ${notes.length} note${notes.length === 1 ? '' : 's'} on the page.`);
+      } else if (typed) {
+        const reply = await sendToBackground<{ ok: boolean; error?: string }>('send_message', { text: typed, page, tabId: tab?.id });
+        if (!reply?.ok) return say(reply?.error ?? 'Could not send the message.', true);
+        onSent(typed);
       }
+      if (typed) setText('');
       say(agents > 0 ? '' : 'Sent. No agent is connected right now; it will be read when one asks.');
     } finally {
       setBusy(false);
@@ -266,7 +268,8 @@ export function Composer({ connected, agents, comments, recording, onSent, onRec
       <p id="cm-message" class={`hint mt-1.5 px-1 ${message?.error ? 'text-danger' : ''}`} role="status">
         {message?.text ?? (!connected
           ? 'Connecting to BrowserZap…'
-          : CHAT_ENABLED ? 'Your agent sees this the next time it uses the browser, and can answer here.'
+          : listening ? <span id="listening-hint" class="text-ok">● {listening} is listening and answers here.</span>
+          : CHAT_ENABLED ? 'Your agent reads this when it next acts. To get answers right away, ask it to listen to you in BrowserZap.'
           : 'Your agent reads your notes the next time it uses the browser.')}
       </p>
     </footer>

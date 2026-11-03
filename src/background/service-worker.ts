@@ -116,7 +116,8 @@ function getState(): ExtensionState {
 }
 
 function addLog(entry: Omit<ActionLogEntry, 'timestamp'>): ActionLogEntry {
-  const owner = entry.session ? sessions.get(entry.session) : undefined;
+  // The agent's own steps belong to the tab it acts in; notices about the session itself show in all its panels.
+  const owner = entry.source === 'ai' && entry.session ? sessions.get(entry.session) : undefined;
   const tabId = entry.tabId ?? owner?.activeTabId ?? undefined;
   const full = { ...entry, ...(tabId != null ? { tabId } : {}), timestamp: Date.now() };
   actionLog.push(full);
@@ -1306,6 +1307,7 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
   const logEntry = addLog({
     source: 'ai',
     session: sessionId,
+    tabId,
     action: message.action,
     details: redactParams(message.action, params),
     status: 'pending',
