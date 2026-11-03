@@ -3,9 +3,17 @@
  *
  * Mirrored in bridge-server/limits.js; tests/contract.test.mjs fails if the
  * two disagree. Change both together (docs/ADR/ADR-007-waiting-and-timeouts.md).
+ *
+ * `__BROWSERZAP_E2E__` is substituted at compile time by webpack
+ * (webpack.config.js): `npm run build:e2e` compiles `extension-e2e/` with the
+ * three long timers at 2–3 s so the E2E lane can prove the same state
+ * transitions without waiting out production values. A normal build gets
+ * `false`, so there is no runtime switch in a shipped extension.
  */
 
-export const LIMITS = {
+declare const __BROWSERZAP_E2E__: boolean;
+
+export const PRODUCTION_LIMITS = {
   /** Longest wait any one call may ask for (timeoutMs). */
   MAX_WAIT_MS: 120000,
   /** click / fill / select: how long to wait for the target when no timeoutMs is given. */
@@ -18,6 +26,13 @@ export const LIMITS = {
   APPROVAL_HOLD_MS: 20000,
   /** A click or key press without `expect` watches this long for the page to react. */
   DEFAULT_SETTLE_MS: 1500,
+  /**
+   * After a click started a request, how long to keep watching for a navigation
+   * once the page has settled. A form POST in a background tab can navigate a
+   * moment after the visible change, and the evidence must not say `navigated:
+   * false` (B-02). A bounded poll, never a fixed sleep.
+   */
+  NAVIGATION_FOLLOW_MS: 1200,
   /** Before acting, the page must have had no tracked request in flight for this long. */
   SETTLE_QUIET_MS: 500,
   /** How long that settle waits for a busy page (it costs nothing on a quiet one). */
@@ -47,3 +62,13 @@ export const LIMITS = {
    */
   CHROME_LAUNCH_WAIT_MS: 20000,
 } as const;
+
+/** The E2E build's timers: short enough to run per commit, same transitions. */
+export const E2E_LIMITS = {
+  ...PRODUCTION_LIMITS,
+  DEBUGGER_IDLE_MS: 2_500,
+  TAB_TRIM_IDLE_MS: 3_000,
+  SESSION_GRACE_MS: 2_000,
+} as const;
+
+export const LIMITS = __BROWSERZAP_E2E__ ? E2E_LIMITS : PRODUCTION_LIMITS;

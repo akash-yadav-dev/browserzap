@@ -9,7 +9,9 @@
  * The user should never notice a delay when they start their agent.
  */
 
-import { AGENT_ACTIONS, type AgentMessage, type ExtensionMessage, type PanelEventMessage, type PanelResponseMessage } from '../types/protocol';
+import {
+  AGENT_ACTIONS, type AgentMessage, type ExtensionMessage, type PanelEventMessage, type PanelResponseMessage, type ProfileSummary,
+} from '../types/protocol';
 import type { NativeHello } from './native-messaging';
 
 const VALID_AGENT_ACTIONS: ReadonlySet<string> = new Set(AGENT_ACTIONS);
@@ -43,13 +45,16 @@ export interface BridgeCallbacks {
   onNativeHost?: (available: boolean) => void;
   /** The native host handed over the install token and port. Persist both. */
   onNativeCredentials?: (token: string, port: number) => void;
+  /** The connected profiles/builds changed (B-05). Additive: an older bridge never sends it. */
+  onProfiles?: (profiles: ProfileSummary[]) => void;
 }
 
 export interface BridgeOptions {
   /**
-   * Ask the native messaging host for credentials. Called only while no token
-   * is stored, so a paired install never starts the helper. Resolves null when
-   * native messaging is unavailable, which keeps the ADR-009 fallback intact.
+   * Ask the native messaging host for credentials. Called while no token is
+   * stored, and after a failed connect on a paired install so the helper can
+   * start the bridge again (B-10). Resolves null when native messaging is
+   * unavailable, which keeps the ADR-009 fallback intact.
    */
   nativeHello?: () => Promise<NativeHello | null>;
 }
@@ -88,6 +93,11 @@ const POLL_INTERVAL = 2000;
 // host fails in milliseconds; a registered one starts the bridge, so asking on
 // every 2 s poll would spawn a process every 2 s. Bounded and cheap.
 const NATIVE_RETRY_MS = 30_000;
+
+// A paired install also asks the helper after a failed connect, so an extension
+// reload or a bridge that died comes back without an agent (B-10). A little
+// tighter than the unpaired retry: the person is waiting to use the panel.
+const HELPER_RESTART_RETRY_MS = 10_000;
 
 // A socket that is still CONNECTING after this long is abandoned. Chrome can
 // hold a new WebSocket in CONNECTING while the previous one to the same
@@ -142,6 +152,8 @@ export class WebSocketBridge {
   private nativeAttemptInFlight = false;
   /** One native re-fetch of the token after the bridge rejected a stored one. */
   private nativeRecoveryUsed = false;
+  /** A paired install whose connect failed: ask the helper to start a bridge (B-10). */
+  private helperRestartWanted = false;
 
   constructor(callbacks: BridgeCallbacks, identity: BridgeIdentity, port?: number, options: BridgeOptions = {}) {
     this.callbacks = callbacks;
@@ -272,6 +284,9 @@ export class WebSocketBridge {
       // build) and says so in browser_status instead of refusing the
       // connection. The store updates the extension on its own schedule.
       extensionVersion: chrome.runtime.getManifest().version,
+      // Which build this is: a store build and a developer build may both run in
+      // one profile, and the panel must be able to say so (B-05).
+      extensionId: chrome.runtime.id,
       browser: this.identity.browser,
       instanceId: this.identity.instanceId,
       label: this.identity.label || undefined,
@@ -292,8 +307,14 @@ export class WebSocketBridge {
     // A fresh install has no token. Ask the native host once (then at most
     // every NATIVE_RETRY_MS) before falling back to polling + auto-pair. This
     // is the path that removes the pasted token and the first-run window.
-    if (this.nativeHello && !this.identity.token && !this.nativeAttemptInFlight
-      && Date.now() - this.lastNativeAttempt >= NATIVE_RETRY_MS) {
+    //
+    // A paired install asks the helper too, but only after a connect failed:
+    // the helper runs ensure-bridge, so an extension reload or a bridge that
+    // died is brought back without an agent having to start one (B-10).
+    const unpaired = !this.identity.token;
+    const retryMs = unpaired ? NATIVE_RETRY_MS : HELPER_RESTART_RETRY_MS;
+    if (this.nativeHello && (unpaired || this.helperRestartWanted) && !this.nativeAttemptInFlight
+      && Date.now() - this.lastNativeAttempt >= retryMs) {
       void this.tryNativeCredentials();
       return;
     }
@@ -372,7 +393,16 @@ export class WebSocketBridge {
           this.profileInfo = p && typeof p.id === 'string'
             ? { id: p.id, label: String(p.label ?? ''), connected: Number(parsed.data?.profiles) || 1 }
             : null;
+          // The list travels with the handshake as well, so a reconnect does not
+          // wait for the next change to know about a second build (B-05).
+          if (Array.isArray(parsed.data?.profilesList)) this.callbacks.onProfiles?.(parsed.data.profilesList as ProfileSummary[]);
+          this.helperRestartWanted = false;
           this.setStatus('connected');
+          return;
+        }
+        // The set of connected profiles/builds changed (additive, 0.8; B-05).
+        if (parsed?.type === 'event' && parsed?.event === 'profiles' && Array.isArray(parsed.data?.profiles)) {
+          this.callbacks.onProfiles?.(parsed.data.profiles as ProfileSummary[]);
           return;
         }
         // Bridge-originated event signalling we're being rejected. Stash the
@@ -471,6 +501,9 @@ export class WebSocketBridge {
       }
       this.pendingRejectionReason = null;
       this.setStatus('disconnected');
+      // Nothing may be listening (an extension reload, a bridge that stopped):
+      // the next poll asks the helper to start it, then reconnects (B-10).
+      this.helperRestartWanted = true;
       // Agent went away. Start polling again so we reconnect fast when it's back.
       this.startPolling();
     };

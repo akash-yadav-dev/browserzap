@@ -1,13 +1,22 @@
 /**
- * page_console and page_network in real Chromium: what a page logged and
- * requested reaches the agent, filtered and bounded, with no headers or bodies.
+ * Small, quiet suites that share one stack: what a page logged and requested
+ * (devlog), a "Choose file" click that must not open a dialog (dialogs), and
+ * the real-Chrome checker run against the test browser (real-chrome-check).
  *
- *   npm run build && npm run test:e2e
+ * Each was its own file before, paying a full Chromium + bridge + fixture
+ * boot for one to three cases. They do not kill the browser, restart the
+ * bridge or leave a dialog open, so one stack serves all of them. devlog runs
+ * first: its page_network buffer must not hold another test's requests.
+ *
+ *   npm run build:e2e && npm run test:e2e
  */
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { startStack, startMcp, until } from './harness.mjs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { startStack, startMcp, until, ROOT } from './harness.mjs';
+import { attachFailureBundle } from './bundle.mjs';
 
 let stack;
 let base;
@@ -37,6 +46,7 @@ function e2e(name, fn) {
       t.skip(skipReason);
       return;
     }
+    attachFailureBundle(t, () => stack, { mcp: () => mcp });
     await fn(t);
   });
 }
@@ -45,6 +55,8 @@ async function call(name, args = {}) {
   const response = await mcp.request('tools/call', { name, arguments: args });
   return JSON.parse(response.result.content.at(-1).text);
 }
+
+// ─── page_console and page_network ───────────────────────────────────────────
 
 e2e('page_network: the page\'s requests with status, failures filtered, query kept only for its own origin', async () => {
   assert.equal((await call('browser_navigate', { url: `${base}/devlog.html` })).ok, true);
@@ -99,4 +111,67 @@ e2e('page_console: logs, warnings, errors and uncaught exceptions, replayed from
   await call('element_click', { target: { role: 'button', name: 'Reload data' } });
   await until(async () => (await call('page_console', { level: 'error' })).total > errors.total, { what: 'new failed-load messages' });
   assert.equal((await call('page_console', {})).evidence.captureStarted, false, 'capture stays on');
+});
+
+// ─── A file-picker dialog never opens ────────────────────────────────────────
+
+e2e('a click on a "Choose file" control opens no file dialog and points to file_upload', async () => {
+  assert.equal((await call('browser_navigate', { url: `${base}/upload.html` })).ok, true);
+  // In front, as in real use: a trusted click is what makes Chrome ask for a file.
+  assert.equal((await call('screenshot_capture', {})).ok, true);
+  const click = await call('element_click', { target: { label: 'Resume' } });
+  assert.equal(click.ok, true, click.summary);
+  assert.equal(click.evidence.clickVia, 'trusted');
+  assert.match(click.summary, /It asked for a file; no file dialog was opened\.$/);
+  assert.doesNotMatch(click.summary, /may have had no effect/);
+  assert.deepEqual(click.evidence.fileChooser, { multiple: false });
+  assert.match(click.nextAction, /file_upload/);
+  // Not stuck: the next actions go through at once, and an ordinary click reports nothing about files.
+  assert.equal((await call('page_inspect', {})).ok, true);
+  const plain = await call('element_click', { target: { label: 'Your name' } });
+  assert.equal(plain.ok, true, plain.summary);
+  assert.equal(plain.evidence.fileChooser, undefined);
+});
+
+// ─── The real-Chrome checker against the test Chromium ───────────────────────
+
+e2e('npm run check:chrome passes every check against a paired browser', async () => {
+  let acting = true;
+  try {
+    const child = spawn(process.execPath, [path.join(ROOT, 'scripts', 'real-chrome-check.mjs')], {
+      env: {
+        ...process.env,
+        // A test must never open the user's real Chrome (docs/AUTO_LAUNCH.md).
+        BROWSERZAP_AUTO_LAUNCH: '0',
+        BROWSERZAP_HOME: stack.home,
+        BROWSERZAP_BRIDGE_PORT: String(stack.bridgePort),
+        CHECK_ATTACH_TIMEOUT_MS: '20000',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    let out = '';
+    child.stdout.on('data', (d) => { out += d; });
+    // The checklist asks the person for two things: hand control back when the
+    // page asks for the password ("Your turn" / "Hand back to AI"), and approve
+    // the submit once. Play that person in the side panel's own buttons.
+    const person = (async () => {
+      while (acting) {
+        await stack.panelEval(`(() => {
+          const done = document.querySelector('.user-done-btn');
+          if (done) { done.click(); return; }
+          const approve = document.querySelector('.approval-btn[data-decision="approve"]');
+          if (approve) approve.click();
+        })()`).catch(() => {});
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+    })();
+    const code = await new Promise((resolve) => child.on('exit', resolve));
+    acting = false;
+    await person;
+    assert.equal(code, 0, out);
+    assert.match(out, /9\/9 checks passed/);
+  } finally {
+    acting = false;
+  }
 });

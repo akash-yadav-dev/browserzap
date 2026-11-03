@@ -75,6 +75,7 @@ npm ci
 :: 2. Verify your environment — this is the command to trust
 npm run verify          :: lint + typecheck + tests
 npm run build           :: produces extension/ (for your checkout, the E2E suite and package:store)
+npm run build:e2e       :: produces extension-e2e/ (the test build; the three long timers at 2–3 s)
 
 :: 3. One-time setup: register the native messaging host. --dev also accepts this checkout's
 ::    unpacked build; without it the host accepts only the Chrome Web Store extension.
@@ -224,8 +225,8 @@ keys and payments: [`docs/PRO.md`](PRO.md). Decision record: [ADR-006](ADR/ADR-0
 | `npm run build` | webpack → sync `extension/` in place (Chrome never sees it missing) |
 | `npm run verify` | lint + typecheck + tests (run this before every commit) |
 | `npm run release:check` | version + protocol agreement, verify, build, package check — the release gate (`docs/RELEASE.md`) |
-| `npm test` | 230 tests: bridge auth/bounds, secret, MCP stdio, tool contract, limits, action client, Chrome auto-launch (discovery, decisions, MCP-level), licences, workflows (retries, run history, pacing, step-group recovery, optional steps, failure screenshots), background runs and CSV parameter sets, the free/Pro gate, session log, screenshots, stale-bridge replacement, native messaging framing and setup, install/upgrade/uninstall, release-package contents, the clickable-region and site-error rules and the injected/streaming request filter |
-| `npm run test:e2e` | 109 tests in real Chromium: 43 plan scenarios, 13 stress, 5 workflow, 9 duplicate-content, 6 slow-site, 9 slow-server, 9 side-panel, 7 clickable-target, 5 reliability (site error, settle, pacing, step-group recovery, real-site names and busy bars), 2 unattended (background batch, re-run failed), 1 real-Chrome-checker (needs `npm run build`) |
+| `npm test` | 321 tests: bridge auth/bounds, secret, MCP stdio, tool contract, limits, action client, Chrome auto-launch (discovery, decisions, MCP-level), licences, workflows (retries, run history, pacing, step-group recovery, optional steps, failure screenshots), background runs and CSV parameter sets, the free/Pro gate, session log, screenshots, stale-bridge replacement, native messaging framing and setup, install/upgrade/uninstall, release-package contents, the clickable-region and site-error rules and the injected/streaming request filter |
+| `npm run test:e2e` | 158 tests in seventeen files in real Chromium: 45 plan scenarios, 15 side-panel (library, teach, Run for many, layout/axe/keyboard/service-worker), 14 resolver wait kinds and replay rules, 13 stress, 11 session tabs, 9 duplicate-content, 9 slow-server, 7 clickable-target, 6 slow-site, 5 reliability, 5 workflow, 4 misc (console/network, file dialog, real-Chrome checker), 4 unattended, 4 upload, 3 Comment mode, 3 debugger detach and 1 many-tabs. Needs `npm run build:e2e`; the fast and real-timer lanes are in `docs/TESTING.md` |
 | `npm run compare:duplicates` | look-alike targeting vs Playwright MCP + Chrome DevTools MCP; writes `artifacts/duplicates-<label>.json` |
 | `npm run test:clients` | Claude Code / Codex CLI drive BrowserZap over MCP (spends a few model calls) |
 | `npm run demo` | headed walkthrough; writes screenshots + `demo.json` to `artifacts/demo/` |
@@ -290,12 +291,12 @@ BrowserZap/
 
 | Document | Purpose |
 |---|---|
-| [`docs/IMPLEMENTATION_PLAN.html`](IMPLEMENTATION_PLAN.html) | Source-of-truth implementation plan |
-| [`docs/REPOSITORY_AUDIT.md`](REPOSITORY_AUDIT.md) | What upstream actually is — 9 findings, verified from files |
-| [`docs/PHASE_0_REPORT.md`](PHASE_0_REPORT.md) | Audit phase, raw command output |
-| [`docs/PHASE_1_REPORT.md`](PHASE_1_REPORT.md) | Fork hardening, reproducible build |
+| [`docs/archive/IMPLEMENTATION_PLAN.html`](archive/IMPLEMENTATION_PLAN.html) | Source-of-truth implementation plan |
+| [`docs/archive/REPOSITORY_AUDIT.md`](archive/REPOSITORY_AUDIT.md) | What upstream actually is — 9 findings, verified from files |
+| [`docs/archive/PHASE_0_REPORT.md`](archive/PHASE_0_REPORT.md) | Audit phase, raw command output |
+| [`docs/archive/PHASE_1_REPORT.md`](archive/PHASE_1_REPORT.md) | Fork hardening, reproducible build |
 | [`docs/STATUS.md`](STATUS.md) | **Current status**: what is done, what is pending, decisions needed (living document) |
-| [`docs/PHASE_2_7_REPORT.md`](PHASE_2_7_REPORT.md) | Phases 2–7: contract, engine, policy, browser verification (historical) |
+| [`docs/archive/PHASE_2_7_REPORT.md`](archive/PHASE_2_7_REPORT.md) | Phases 2–7: contract, engine, policy, browser verification (historical) |
 | [`docs/WORKFLOWS.md`](WORKFLOWS.md) | Record and replay workflows: tools, safety rules, file format |
 | [`docs/PRO.md`](PRO.md) | Free vs Pro, licences, issuing, signing keys, payments, packaging |
 | [`docs/TARGETING_COMPARISON.md`](TARGETING_COMPARISON.md) | Duplicate-heavy pages: BrowserZap vs Playwright MCP vs Chrome DevTools MCP, method and results |

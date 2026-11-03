@@ -74,6 +74,7 @@ function listFiles(dir, extension, out = []) {
 const jsFiles = [
   ...listFiles(path.join(root, 'bridge-server'), '.js'),
   ...listFiles(path.join(root, 'scripts'), '.mjs'),
+  ...listFiles(path.join(root, 'scripts'), '.cjs'),
   ...listFiles(path.join(root, 'pro'), '.js'),
   ...listFiles(path.join(root, 'pro'), '.mjs'),
 ];

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Approval card placement — BrowserZap fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+<style>
+  /* A page that fits the viewport exactly: the target cannot be scrolled to the
+     middle, so the space below it is small and a card placed "above" lands on
+     the fields (B-01). */
+  html, body { height: 100%; overflow: hidden !important; margin: 0 !important; }
+</style>
+</head>
+<body>
+
+<p class="purpose">Placement fixture for the on-page approval card. The form sits at the bottom of a page that cannot
+scroll, and two inputs are directly above the submit button: a card drawn above the button would cover them. The
+button's name is consequential, so the agent must ask first.</p>
+
+<div style="height: calc(100vh - 310px)"></div>
+
+<form id="delivery-form" action="submit-result.html" method="get" novalidate style="margin: 0; padding: 0 24px">
+  <div class="field">
+    <label for="delivery-time">Preferred delivery time</label>
+    <input type="text" id="delivery-time" name="deliveryTime" value="09:00" autocomplete="off">
+  </div>
+  <div class="field">
+    <label for="delivery-instructions">Delivery instructions</label>
+    <input type="text" id="delivery-instructions" name="instructions" value="Leave at the door" autocomplete="off">
+  </div>
+  <p style="margin: 8px 0 0">
+    <button type="submit" id="submit-delivery">Submit delivery time</button>
+  </p>
+</form>
+
+</body>
+</html>

@@ -4,8 +4,12 @@
 
 ## 1. Branches
 
-- `main` is the only long-lived branch. It must always pass the full verification below.
-- **Every phase, feature or fix gets its own branch off the latest `main`.** Nothing is committed straight to `main`.
+- `main` holds what is public (or about to be). It must always pass the full verification below.
+- **`release/<minor>`** (e.g. `release/0.8`) collects an internal release (docs/RELEASE_CHECKLIST.md). Work for it
+  branches off `release/<minor>` and merges back into it; it reaches `main` in one pull request when the release goes
+  public. These two are the only long-lived branches.
+- **Every phase, feature or fix gets its own branch** off `main` (public work) or off `release/<minor>` (internal
+  work). Nothing is committed straight to `main` or a release branch.
 
 | Kind | Name |
 |---|---|
@@ -14,6 +18,20 @@
 | Docs only | `docs/<short-name>` |
 
 - One branch, one purpose. Unrelated changes found along the way get their own branch.
+
+### Keeping branches and folders from piling up (owner rule 2026-11-02)
+
+- **A merged branch is deleted, on GitHub and locally.** GitHub does it on merge ("Automatically delete head
+  branches" is on); locally run `git fetch --prune` and `git branch -d <branch>` (never `-D` on a branch that is not
+  merged).
+- **One worktree per active branch, removed when the branch merges:** `git worktree remove <folder>` (without
+  `--force`: git refuses when something is not saved). Agents put worktrees under `D:/projects/bz-wt/<name>`, never
+  next to the repository.
+- **Batch pushes for an internal release.** Every push to a branch with an open pull request runs CI and spends the
+  owner's free minutes. Commit locally while working; push and open the pull request once, when the branch is
+  verified locally; push fixes in one go. An internal release is pushed together, not branch by branch.
+- **Before deleting anything in bulk, keep a bundle:** `git bundle create D:/projects/browserzap-backups/<date>.bundle --all`
+  (restores any branch with `git fetch <bundle> <branch>:<branch>`).
 - Commits are small, reviewable steps with plain messages ("Wait for late targets by polling…"), authored by the
   repository owner. **No AI or agent attribution** in commits, PR titles or PR bodies.
 
@@ -22,7 +40,8 @@
 ```cmd
 npm run verify                 :: lint (8 invariants) + typecheck + unit/integration tests
 npm run build
-npm run test:e2e               :: real Chromium: scenarios, stress, workflows, duplicates, slow sites
+npm run build:e2e              :: the test build (three long timers at 2–3 s; never shipped)
+npm run test:e2e               :: real Chromium: scenarios, stress, workflows, duplicates, slow sites (docs/TESTING.md)
 npm run demo                   :: headed: required after any change to clicking, keys, tabs or waiting
 npm run audit && npm run license:scan
 ```

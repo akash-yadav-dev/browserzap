@@ -3,10 +3,12 @@
  */
 
 import type { Candidate, Expectation } from '../types/engine';
+import { LIMITS } from '../types/limits';
 import type { ActionContext } from './context';
 import { Navigating, engine } from './engine-client';
 import { MAX_POLL_MS, POLL_MS, poll } from './polling';
 import { networkState } from './network';
+import { ActionFailure } from './results';
 
 export interface Before {
   docId: string;
@@ -60,6 +62,39 @@ export function expectationMet(expect: Expectation, obs: Observation): boolean {
   if (expect.target && result.target !== true) return false;
   if (expect.targetGone && result.targetGone !== true) return false;
   return true;
+}
+
+/**
+ * A click that started a request can navigate a moment after the visible change
+ * has settled (a form POST in a background tab, B-02). Keep watching, as a
+ * bounded poll, so the evidence does not claim `navigated: false` about a page
+ * that moved. Never fails the action: this only sharpens what is reported.
+ */
+async function followNavigation(ctx: ActionContext, before: Before): Promise<{ navigated: boolean; obs: Observation | null }> {
+  let latest: Observation | null = null;
+  let navigated = false;
+  await poll<true>({ budgetMs: LIMITS.NAVIGATION_FOLLOW_MS, intervalMs: POLL_MS, maxIntervalMs: MAX_POLL_MS, signal: ctx.signal }, async () => {
+    try {
+      const obs = await engine<Observation>(ctx.tabId, 'observe', { since: before.mutations }, 2000);
+      latest = obs;
+      if (obs.docId !== before.docId || obs.url !== before.url) {
+        navigated = true;
+        return { done: true, value: true };
+      }
+      return { done: false };
+    } catch (err) {
+      // The document went away: that is the navigation being watched for. Keep
+      // looking for the new document so the evidence can name its URL too. A tab
+      // that was really closed (or a cancelled call) is not evidence — pass it on.
+      if (err instanceof Navigating) {
+        navigated = true;
+        return { done: false };
+      }
+      if (err instanceof ActionFailure && (err.code === 'CANCELLED' || err.code === 'NO_ACTIVE_TAB')) throw err;
+      return { done: false };
+    }
+  });
+  return { navigated, obs: latest };
 }
 
 /**
@@ -121,6 +156,17 @@ export async function observeAfter(
     return changedNow && domChanged ? { done: false, retryInMs: POLL_MS } : { done: false };
   });
   if (outcome.value === true) return evidence(true);
+
+  // The page settled, but the click started a request: a form POST in a
+  // background tab often navigates just after the visible change (B-02).
+  if (!expect && !navigated && before.networkStarted !== undefined) {
+    const started = Math.max(0, networkState(ctx.tabId).started - before.networkStarted);
+    if (started > 0) {
+      const follow = await followNavigation(ctx, before);
+      if (follow.obs) last = follow.obs;
+      if (follow.navigated) navigated = true;
+    }
+  }
 
   return evidence(expect ? false : undefined);
 

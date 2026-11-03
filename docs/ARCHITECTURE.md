@@ -1,7 +1,7 @@
 # Architecture — BrowserZap
 
 **Status:** proposed (Phase 0 deliverable). Every claim about upstream behaviour is sourced from the
-audit in `docs/REPOSITORY_AUDIT.md`; anything not yet demonstrated is marked **UNVERIFIED**.
+audit in `docs/archive/REPOSITORY_AUDIT.md`; anything not yet demonstrated is marked **UNVERIFIED**.
 
 ---
 

@@ -3,7 +3,7 @@
 **Living document.** Last updated **2026-11-03** · version **0.7.0** — the **public launch** release, free (owner
 decision 2026-11-02; §2c). **Released:** the Chrome Web Store item is **Public with the 0.7.0 build** (published
 2026-11-02), tag `v0.7.0` on `70cb91e` (2026-11-03) publishes npm `latest` 0.7.0 and the GitHub release · protocol 4. Update this file whenever a phase,
-gate or decision changes. Earlier detail: [PHASE_2_7_REPORT.md](PHASE_2_7_REPORT.md) (2026-10-19).
+gate or decision changes. Earlier detail: [archive/PHASE_2_7_REPORT.md](archive/PHASE_2_7_REPORT.md) (2026-10-19).
 
 ---
 
@@ -12,12 +12,17 @@ gate or decision changes. Earlier detail: [PHASE_2_7_REPORT.md](PHASE_2_7_REPORT
 > launch-day order: [reports/browserzap-extension-npm-split-plan.html](reports/browserzap-extension-npm-split-plan.html).
 > What is in it: §2c. The roadmap's unstarted items move after the launch ([ROADMAP_1.0.md](ROADMAP_1.0.md) §0.7.0).
 
+> **0.8.0 (internal) built 2026-11-02** on `integration/0.8`, installed on the owner's machine from a locally packed
+> tarball, never published: workspaces and several agents, no duplicate tabs after a restart, chat (internal, Pro),
+> approval card placement, gold Lucide cursor, faster/sharper browser tests, cleanup. Notes:
+> [releases/0.8.0-internal.md](releases/0.8.0-internal.md); user-facing draft for the next public release: CHANGELOG.md.
+
 ## 1. Where the plan stands
 
 | Phase (plan §5) | Status | Evidence |
 |---|---|---|
-| 0 Audit & baseline | Done, except the upstream benchmark (M18) | PHASE_0_REPORT.md |
-| 1 Fork, setup, health | Done | PHASE_1_REPORT.md; `npm run health` (8 checks) |
+| 0 Audit & baseline | Done, except the upstream benchmark (M18) | archive/PHASE_0_REPORT.md |
+| 1 Fork, setup, health | Done | archive/PHASE_1_REPORT.md; `npm run health` (8 checks) |
 | 2 Stable tool contract | Done | TOOL_CONTRACT.md: 26 tools, 22 error codes (protocol 4 added Chrome profiles) |
 | 3 Deterministic engine | Done | `src/engine/page-engine.ts`; 30 scenario + 13 stress + 9 duplicate-content E2E tests |
 | 4 AI fallback / Stagehand | **Not started** (decision §5.1) | ADR-004 |
@@ -32,7 +37,7 @@ upgrade, uninstall tested) and M19 (release/rollback docs) met 2026-10-23**; M10
 ## 2a. Released in 0.5.5 (2026-10-30; ROADMAP_1.0.md)
 
 > **Released 2026-10-30 as 0.5.5** after the owner's real-Chrome check (14/14 checks and Comment mode passed; uploads
-> and downloads parked as K-1…K-3, docs/REVIEW_LATER.md). The Chrome Web Store build (`bbnmhaonicbmljhbahimpgfafbjoijpe`)
+> and downloads parked as K-1…K-3, docs/archive/REVIEW_LATER.md). The Chrome Web Store build (`bbnmhaonicbmljhbahimpgfafbjoijpe`)
 > is still in review; no new package was uploaded during review. History of the lock that held this work back:
 >
 > **(Was) Locked: built, not tested by the owner. Not released.** Owner decision 2026-10-29: the Chrome Web Store account is
@@ -387,10 +392,71 @@ Found in the owner's real Chrome; parked by the owner to keep moving. Everything
 | F13 | The roadmap's version labels no longer matched what shipped | ROADMAP_1.0.md: the old headings are marked "after launch" |
 | F14 | `release.yml` published npm before the store zip existed and checked no package boundary | `store-package.yml`, the boundary check and the `npm-release` environment (WP10) |
 
+## 2d. 0.8.0 (internal) — bugs fixed (2026-11-02)
+
+**Internal only:** built and installed from the checkout; never published to npm, the Chrome Web Store or the
+website. Branch `fix/0.8-bugs` off `release/0.8`; one commit per bug, no tag. The scope log is
+[releases/0.8-internal-scope.md](releases/0.8-internal-scope.md) §3 (owner log, not committed).
+
+| # | Fix | Test | Result |
+|---|---|---|---|
+| B-01 | The on-page Approve/Deny card picks the first spot beside or below the marked element that covers no other input or control; a very tight page gets the least-covered spot. Trusted clicks, `tabIndex -1`, agent step-aside unchanged. | `scenarios.e2e.mjs` — "the approval card never covers nearby form fields"; fixture `approval-space.html` | E2E pending a free-memory run (see below) |
+| B-02 | After a click that started a request, a bounded poll (`NAVIGATION_FOLLOW_MS`, 1.2 s, in `limits.ts` + `limits.js`) keeps watching for a late navigation; `navigated` is reported truthfully. | `scenarios.e2e.mjs` — "a background form submit that navigates late is reported as navigated"; fixture `late-submit.html` | E2E pending a free-memory run |
+| B-03 | Every tab whose side panel page is open is badged **ON** in the toolbar before an agent connects. Chosen over a tab group: no tab moves, and the group stays the session's own. | `panel.e2e.mjs` — "every tab whose side panel is open is marked with ON" | E2E pending a free-memory run |
+| B-04 | Two real MCP clients drive two tabs concurrently: navigate, fill, `chat_reply`, approval and click stay in their own session/tab; each tab's panel shows only its own agent. | `concurrent-agents.e2e.mjs` (new) | E2E pending a free-memory run |
+| B-05 | Two different extension ids connected at once make the panel warn and say to turn one off in `chrome://extensions`. Unnamed profiles get a never-reused number (`Profile 1`, `Profile 2`, …). | `bridge.test.mjs` (default names, build announcement) and `panel.e2e.mjs` (the panel warning) | Unit tests pass; E2E pending |
+| B-08 | The first-visit guide explains Chrome's "BrowserZap started debugging this browser" bar and that **Cancel** stops the agent. | `panel.e2e.mjs` — first workspace test reads `#activity-empty` | E2E pending a free-memory run |
+
+`npm run verify` (lint, typecheck, 322 unit/integration tests) is green on the branch. The E2E files above were written
+but not run: the machine had ~1.3 GB free, below the 3 GB rule; they must be run one file at a time before the branch
+is considered done (memory rule in the task; shared lock `D:\projects\bz-wt\.e2e-lock`).
+
+## 2e. 0.8.0 becomes the next public release (owner decision 2026-11-03)
+
+0.8.0 ships to the store and npm instead of staying internal (docs/DECISIONS.md D-0.8-5): it carries the fixes for the
+panel stuck on "Connecting…" and the bridge that did not return after an extension update, which hit every 0.7.0 user.
+Branch `release/0.8-public` (off `integration/0.8`, with `main` merged in). Feature folders (M1–M8) move to 0.9.
+
+| Done on the branch | Tests |
+|---|---|
+| Profile names stored per install (`profile-labels.js`): stable across restarts; a rename or clear changes only that install (D-0.8-4) | `profile-labels.test.mjs` |
+| `browserzap setup` prints the store id in store-only mode | — |
+| No cap on saved workflows during early access (D-0.8-1) | `workflows-mcp.test.mjs` |
+| Tabs, radios and options named "Approve"/"Delete" need no approval; buttons, links, consent checkboxes still do (D-0.8-3) | `scenarios.e2e.mjs`, `fixtures/site/choices.html` |
+| Chat: `chat_reply` ships; `feedback_wait` listens; messages addressed to the tab's agent; a question goes with its notes; replies in the tab written from; panel shows "listening" (D-0.8-2) | `chat-listener.test.mjs`, `concurrent-agents.e2e.mjs` |
+| Each tab group's panel shows its own conversation (log entries carry their tab) | `concurrent-agents.e2e.mjs` |
+| Approval card: "Press Approve once here — the agent then presses the button itself." | `scenarios.e2e.mjs` |
+| Settings redesigned: this browser, plan (early access), help, advanced | `panel.e2e.mjs` (screenshot `artifacts/panel/settings.png`) |
+| Release tooling: `release:changes`, `release:public`, `release:internal` | run by hand |
+| **B-11** a message whose agent had gone is released to the next agent (`feedback.releaseOrphans`, at session end and at bridge start); `feedback_submit` stores "any agent" when that session has no live socket | `feedback-orphans.test.mjs` |
+| **B-12** the panel says what happened to a message ("Sent to X — it reads this on its next step" / "Saved, no agent connected") and shows "● X is working: <action>" while a call is in flight (`ExtensionState.activity`) | `chat-history.e2e.mjs` |
+| **B-13** the conversation is kept per tab in `chrome.storage.local`, gzipped, 7 days by default (30 offered, off possible), pruned daily; Clear removes the stored copy | `transcript.test.mjs`, `chat-history.e2e.mjs` |
+| **B-14** closing and reopening a tab's panel gives the tab back to **the same agent** (its group rejoined), even with several agents connected; `bz_tab_owners` remembers the last owner on disk | `chat-history.e2e.mjs` (rejoin case) |
+| **B-15** a message written from a tab no agent owned is answered **in that tab**: the batch carries its `tabId`, `feedback_get` tells the extension (`session_update.chatTabId`), and the panel no longer says "shared with your agent" when none took the tab | `chat-listener.test.mjs`, `chat-history.e2e.mjs` |
+| **B-16** writing in a tab's panel **joins that tab to the agent** before the message is sent (`adoptChatTab`), so the person never has to press "Let the agent use this tab" as well; the agent's active tab does not move | `chat-history.e2e.mjs` (unowned-tab case) |
+| **B-17** "reply read but not shown": the extension had it; the global npm copy (12:22) that Command Code runs predated the bridge changes. Reinstall from the checkout + `bridge:restart` (D-0.8-9) | `chat-live.e2e.mjs` (open panel, reply in ~40 ms) |
+| **B-18** a running `feedback_wait` is woken by the bridge (`feedback_new`) the moment the panel stores a message; the 500 ms poll stays as fallback | `chat-listener.test.mjs` (< 250 ms) |
+| **B-19** the conversation hides connection plumbing and folds long step runs ("N earlier steps") | `chat-live.e2e.mjs` |
+| **B-20** history lives with the tab: closed → put aside, reopened/restored → back, new tab on the same site → fresh; ids reused after a restart are swept (D-0.8-9) | `transcript.test.mjs`, `chat-live.e2e.mjs` |
+| B-21 live style preview on a component — proposed `page_style` tool, **not in 0.8**, owner decision | — |
+
+Still to do before the store upload: the full browser lane and the real-timer lane on the release commit, the
+production-like check (docs/RELEASE_CHECKLIST.md), store screenshots (the panel changed again: status line, working
+indicator, Chat history row), then the owner's check in real Chrome. After the
+store publishes: `web/lib/site.ts` to 0.8.0 and 36 tools (`release:public` enforces it), tag `v0.8.0`.
+
 ## 3. Pending work, in priority order
 
+**Next for 0.9 (owner, 2026-11-03, after the real-Chrome chat test):** the chat shows what the agent is doing, so a
+person never wonders whether it works or is broken — B-22 message states (*Sent* → *Read by <agent>* → *Thinking…* →
+answered; *Waiting for an agent* when none listens), B-23 live progress lines per step with an elapsed timer, B-24
+short "On it" replies before the result (agent rule already in `feedback_get`'s `nextAction`), B-25 problems said
+plainly in the conversation (agent gone, listener stopped, bridge down), B-26 ended agents keep their name in old
+replies. Token streaming is not possible over MCP; these states give the same feedback. Also B-21, live style preview
+(`page_style`: apply / compare / remove a temporary stylesheet, `url()` refused) — design in the 0.8 working log.
+
 **The locked plan to 1.0.0 is [ROADMAP_1.0.md](ROADMAP_1.0.md)** (2026-10-29), with 0.7.0 replaced by the public launch
-(§2c). The 0.5.0 scope is [NEXT_RELEASE_SCOPE_0.5.md](NEXT_RELEASE_SCOPE_0.5.md). **0.5.0 shipped 2026-10-29 with D-35, D-36 and D-38**; D-37 (resolver engine) and the step profile, step expectations and resume-at-the-failed-step items (§4, rows 3–6) move to **0.6.0**. The 0.4.0 scope is [NEXT_RELEASE_SCOPE.md](NEXT_RELEASE_SCOPE.md). **0.6.0 is implemented (2026-10-30):** resolver engine only, replay only — scope and branches in [NEXT_RELEASE_SCOPE_0.6.md](NEXT_RELEASE_SCOPE_0.6.md).
+(§2c). The 0.5.0 scope is [archive/NEXT_RELEASE_SCOPE_0.5.md](archive/NEXT_RELEASE_SCOPE_0.5.md). **0.5.0 shipped 2026-10-29 with D-35, D-36 and D-38**; D-37 (resolver engine) and the step profile, step expectations and resume-at-the-failed-step items (§4, rows 3–6) move to **0.6.0**. The 0.4.0 scope is [archive/NEXT_RELEASE_SCOPE.md](archive/NEXT_RELEASE_SCOPE.md). **0.6.0 is implemented (2026-10-30):** resolver engine only, replay only — scope and branches in [archive/NEXT_RELEASE_SCOPE_0.6.md](archive/NEXT_RELEASE_SCOPE_0.6.md).
 
 | # | Item | Why it matters | Effort |
 |---|---|---|---|

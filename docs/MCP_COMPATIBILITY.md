@@ -38,7 +38,7 @@ their config formats are in `npm run config`, but they have not been driven end 
 
 ## Notes for client authors and power users
 
-- 34 tools cost about 7 k tokens in every request's tool list. A leaner profile is planned
+- 36 tools cost about 7 k tokens in every request's tool list. A leaner profile is planned
   (design/RECORD_ONCE_REPLAY_MANY.md §6).
 - Every page action is bounded. A call's own waits can be up to 120 s (`timeoutMs`); the MCP server waits for each
   call as long as those waits add up to, plus 15 s, and never less than 45 s (`bridge-server/limits.js`

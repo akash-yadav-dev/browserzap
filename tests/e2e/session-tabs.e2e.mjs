@@ -11,10 +11,8 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { startStack, startMcp, until, sleep } from './harness.mjs';
-
-const require = (await import('node:module')).createRequire(import.meta.url);
-const { LIMITS } = require('../../bridge-server/limits.js');
+import { startStack, startMcp, until, sleep, EFFECTIVE_LIMITS } from './harness.mjs';
+import { attachFailureBundle } from './bundle.mjs';
 
 let stack;
 let base;
@@ -39,6 +37,7 @@ function e2e(name, fn) {
       t.skip(skipReason);
       return;
     }
+    attachFailureBundle(t, () => stack, { });
     await fn(t);
   });
 }
@@ -52,6 +51,11 @@ async function connect() {
 /** How many open tabs have `marker` in their URL. */
 const tabsWith = (marker) => stack.panelEval(
   `chrome.tabs.query({}).then((ts) => ts.filter((t) => (t.url || t.pendingUrl || '').includes(${JSON.stringify(marker)})).length)`,
+);
+
+/** Agent sessions still registered (the built-in panel runner is always there). */
+const agentSessionCount = () => stack.panelEval(
+  `chrome.runtime.sendMessage({ source: 'sidepanel', type: 'get_state' }).then((s) => s.sessions.filter((x) => x.name !== 'BrowserZap workflows').length)`,
 );
 
 /** The "agent finished" note, read inside its closed shadow root (K-10). */
@@ -110,7 +114,7 @@ e2e('at 5 tabs a new helper closes the least recently used one; the main tab alw
   const mcp = await connect();
   try {
     assert.equal((await mcp.call('browser_navigate', { url: `${base}/index.html?st=main2` })).ok, true);
-    for (let i = 1; i <= LIMITS.MAX_SESSION_TABS - 1; i++) {
+    for (let i = 1; i <= EFFECTIVE_LIMITS.MAX_SESSION_TABS - 1; i++) {
       const r = await mcp.call('browser_new_tab', { url: `${base}/about.html?st=h2-${i}` });
       assert.equal(r.ok, true, r.summary);
     }
@@ -120,7 +124,7 @@ e2e('at 5 tabs a new helper closes the least recently used one; the main tab alw
     await until(async () => (await tabsWith('st=h2-1')) === 0, { what: 'the oldest helper to close' });
     assert.equal(await tabsWith('st=main2'), 1, 'the main tab stays');
     const list = await mcp.call('browser_list_tabs', {});
-    assert.equal(list.tabs.length, LIMITS.MAX_SESSION_TABS);
+    assert.equal(list.tabs.length, EFFECTIVE_LIMITS.MAX_SESSION_TABS);
   } finally {
     await mcp.stop();
   }
@@ -158,10 +162,11 @@ e2e('a dropped connection: the tabs wait SESSION_GRACE_MS for the agent, then cl
   assert.equal((await mcp.call('browser_navigate', { url: `${base}/index.html?st=drop` })).ok, true);
   // No goodbye: the process is killed, as when a client crashes or a remote session is lost.
   mcp.child.kill();
-  await sleep(5000);
+  // Halfway through the grace period (30 s in production, 2 s in the E2E build).
+  await sleep(Math.min(5000, EFFECTIVE_LIMITS.SESSION_GRACE_MS / 2));
   assert.equal(await tabsWith('st=drop'), 1, 'kept during the grace period');
   await until(async () => (await tabsWith('st=drop')) === 0, {
-    timeout: LIMITS.SESSION_GRACE_MS + 15000, interval: 1000, what: 'the tabs to close after the grace period',
+    timeout: EFFECTIVE_LIMITS.SESSION_GRACE_MS + 15000, interval: 1000, what: 'the tabs to close after the grace period',
   });
 });
 
@@ -171,7 +176,7 @@ e2e('a bridge restart within the grace period: the same session keeps its tab', 
     assert.equal((await mcp.call('browser_navigate', { url: `${base}/index.html?st=restart` })).ok, true);
     await stack.restartBridge();
     await until(() => mcp.stderr().split('session_registered').length > 2, { timeout: 20000, what: 'the MCP server to reconnect' });
-    await sleep(LIMITS.SESSION_GRACE_MS + 5000);
+    await sleep(EFFECTIVE_LIMITS.SESSION_GRACE_MS + 5000);
     assert.equal(await tabsWith('st=restart'), 1, 'the tab outlived the grace period because the session came back');
     const inspect = await until(async () => {
       const r = await mcp.call('page_inspect', {});
@@ -193,8 +198,8 @@ e2e('after a task (no action for TAB_TRIM_IDLE_MS) a session keeps at most 3 tab
     }
     await mcp.call('browser_close_tab', {}); // back on main; 4 tabs: main + h6-1..h6-3
     // Counted from the side panel: an agent call would count as activity and restart the idle countdown.
-    await until(async () => (await tabsWith('st=main6')) + (await tabsWith('st=h6-')) === LIMITS.MAX_IDLE_TABS, {
-      timeout: LIMITS.TAB_TRIM_IDLE_MS + 30000, interval: 5000, what: 'the idle trim',
+    await until(async () => (await tabsWith('st=main6')) + (await tabsWith('st=h6-')) === EFFECTIVE_LIMITS.MAX_IDLE_TABS, {
+      timeout: EFFECTIVE_LIMITS.TAB_TRIM_IDLE_MS + 30000, interval: 5000, what: 'the idle trim',
     });
     assert.equal(await tabsWith('st=main6'), 1, 'the main tab stays');
     assert.equal(await tabsWith('st=h6-1'), 0, 'the least recently used helper went first');
@@ -257,7 +262,7 @@ e2e("closing the side panel on the agent's tab hands it back: out of the group, 
   assert.match(JSON.stringify(next), /closed the BrowserZap side panel/);
 
   await mcp.stop();
-  await sleep(1500);
+  await until(async () => (await agentSessionCount()) === 0, { what: 'the session to end' });
   assert.equal(await tabsWith('st=panel1'), 1, "the session's end never closes a tab the person took back");
   await stack.closePage('st=panel1');
 });
@@ -285,32 +290,69 @@ e2e("a tab the person shares is the agent's next tab instead of a new one, and i
   await until(() => stack.panelEval(`document.getElementById('action-log').innerText.includes('pong')`), { what: 'the reply in the chat' });
 
   await mcp.stop();
-  await sleep(1500);
+  await until(async () => (await agentSessionCount()) === 0, { what: 'the session to end' });
   assert.equal(await tabsWith('st=share1'), 1, "a shared tab is the person's: kept when the session ends");
   await stack.closePage('st=share1');
 });
 
-e2e('an agent already working can switch to a tab the person shares later', async () => {
+e2e('sharing a tab with the one agent at work moves it there: told once, its own tab kept', async () => {
   const mcp = await connect();
   try {
     assert.equal((await mcp.call('browser_navigate', { url: `${base}/index.html?st=own1` })).ok, true);
+    const ownTab = (await mcp.call('browser_list_tabs', {})).tabs[0].id;
     const tabId = await stack.panelEval(`chrome.tabs.create({ url: ${JSON.stringify(`${base}/about.html?st=share2`)}, active: false }).then((t) => t.id)`);
+    // Loaded before it is shared: under production timers an unloaded tab was read with an empty url (flake, 0.8.0).
+    await until(async () => (await stack.panelEval(`chrome.tabs.get(${tabId}).then((t) => t.status)`)) === 'complete', { what: 'the tab to load' });
     const refused = await mcp.call('browser_switch_tab', { tabId });
     assert.equal(refused.error?.code, 'PERMISSION_REQUIRED', 'never a tab nobody shared');
 
-    await stack.panelEval(`chrome.runtime.sendMessage({ source: 'sidepanel', type: 'share_tab', tabId: ${tabId}, share: true })`);
-    const list = await mcp.call('browser_list_tabs', {});
-    assert.ok(list.tabs.some((t) => t.id === tabId && t.role === 'shared-available'), JSON.stringify(list.tabs));
-    const switched = await mcp.call('browser_switch_tab', { tabId });
-    assert.equal(switched.ok, true, switched.summary);
+    // (Opening this tab's panel would join it as a workspace: concurrent-agents.e2e.mjs. Here the
+    // person shares it without a panel, so the one agent at work moves to it.)
+    const reply = await stack.panelEval(`chrome.runtime.sendMessage({ source: 'sidepanel', type: 'share_tab', tabId: ${tabId}, share: true })`);
+    assert.equal(reply.moved, true, 'the only agent is moved to the shared tab');
+    assert.notEqual(await stack.panelEval(`chrome.tabs.get(${tabId}).then((t) => t.groupId)`), -1, 'the tab joined the agent group');
+    // Told once, so it never acts somewhere it did not expect (D-21) …
+    const told = await mcp.call('page_inspect', {});
+    assert.equal(told.ok, false);
+    assert.match(JSON.stringify(told), /gave you the tab/);
+    // … then it works there, and its first tab is still its own.
     assert.match((await mcp.call('page_inspect', {})).page.url, /st=share2/);
+    assert.ok((await mcp.call('browser_list_tabs', {})).tabs.some((t) => t.id === ownTab), 'its previous tab is still in the session');
   } finally {
     await mcp.stop();
   }
-  await sleep(1500);
+  await until(async () => (await agentSessionCount()) === 0, { what: 'the session to end' });
   assert.equal(await tabsWith('st=share2'), 1, 'the shared tab is kept');
   assert.equal(await tabsWith('st=own1'), 0, "the agent's own tab closes as before");
   await stack.closePage('st=share2');
+});
+
+e2e("after BrowserZap's service worker restarts, the same agent takes back its own tab and group: no duplicate tab", async () => {
+  const mcp = await connect();
+  try {
+    assert.equal((await mcp.call('browser_navigate', { url: `${base}/index.html?st=reclaim` })).ok, true);
+    const before = (await mcp.call('browser_list_tabs', {})).tabs;
+    assert.equal(before.length, 1);
+    const groupBefore = await stack.panelEval(`chrome.tabs.get(${before[0].id}).then((t) => t.groupId)`);
+
+    // What an extension reload or Chrome's idle shutdown does to the background worker.
+    await stack.suspendServiceWorker();
+    await until(() => stack.panelEval(`chrome.runtime.sendMessage({ source: 'sidepanel', type: 'get_state' }).then((s) => !!s && s.sessions.some((x) => x.name !== 'BrowserZap workflows'))`), {
+      timeout: 20000, what: 'the agent session to come back',
+    });
+
+    const after = await until(async () => {
+      const r = await mcp.call('browser_list_tabs', {});
+      return r.ok && r.tabs.length === 1 ? r.tabs : null;
+    }, { timeout: 15000, what: 'the agent to see its tab again' });
+    assert.equal(after[0].id, before[0].id, 'the same tab, not a new one');
+    assert.equal(await stack.panelEval(`chrome.tabs.get(${after[0].id}).then((t) => t.groupId)`), groupBefore, 'the same group');
+    const nav = await mcp.call('browser_navigate', { url: `${base}/about.html?st=reclaim2` });
+    assert.equal(nav.ok, true, JSON.stringify(nav.error ?? nav.summary));
+    assert.equal(await tabsWith('st=reclaim'), 1, 'navigating reused the tab instead of opening a duplicate');
+  } finally {
+    await mcp.stop();
+  }
 });
 
 e2e('K-7: a hand-off the person was typing in is kept, not closed', async () => {

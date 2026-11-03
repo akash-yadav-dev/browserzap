@@ -10,8 +10,19 @@ import type { ActionLogEntry, AgentSession } from '../types/protocol';
 import { copyText } from './api';
 import { CHAT_ENABLED } from './features';
 import { PANEL_SESSION } from './Header';
+import type { TranscriptEntry } from '../utils/transcript';
+import { Markdown } from './markdown';
 
-export interface SentMessage { at: number; text: string; tab: number | null }
+export interface SentMessage {
+  at: number;
+  text: string;
+  tab: number | null;
+  /** The bridge's answer: `live` means an agent was connected to this tab when it was sent. */
+  live?: boolean;
+  /** The agent it was addressed to, if one was working in this tab. */
+  agent?: string;
+  batchId?: string;
+}
 
 const STARTERS = [
   'Use BrowserZap to read this page and tell me what it is for.',
@@ -55,10 +66,18 @@ function describe(action: string, details?: string): { text: string; detail: str
   return { text, detail: known ? '' : details ?? '' };
 }
 
-/** Noise the person does not need in a conversation: the built-in runner coming and going. */
+/**
+ * Noise the person does not need in a conversation: the built-in runner coming and going, and connection
+ * plumbing the header already shows (its status badge and agent list). Problems (a conflict, a rejected token)
+ * still show here.
+ */
+const PLUMBING = /^(Connected to bridge|Disconnected from bridge|Paired with the bridge automatically|Bridge credentials received|Pairing token (saved|cleared)|Native messaging host (found|not registered)|Agent ".*" (connected|disconnected)|Agent reconnected|Session renamed to|Closed \d+ unused helper tab)/;
 const isNoise = (e: ActionLogEntry) => e.session === PANEL_SESSION
   || /"(BrowserZap workflows|native host|version check)"/.test(e.action)
-  || /^(Pairing token (saved|cleared)|Bridge credentials received)/.test(e.action);
+  || (e.source === 'system' && PLUMBING.test(e.action));
+
+/** Steps in a row beyond this fold into "N earlier steps": the latest step and the agent's words stay in view. */
+const STEPS_SHOWN = 2;
 
 type Item =
   | { kind: 'agent'; at: number; who: string; key: string; entries: ActionLogEntry[] }
@@ -89,12 +108,87 @@ function buildItems(log: ActionLogEntry[], sent: SentMessage[], names: Map<strin
   return items;
 }
 
-export function Chat({ log, sent, sessions, scroller, hidden }: {
-  log: ActionLogEntry[]; sent: SentMessage[]; sessions: AgentSession[]; scroller: { current: HTMLElement | null }; hidden: boolean;
+type Run = { kind: 'message'; entry: ActionLogEntry } | { kind: 'steps'; steps: ActionLogEntry[] };
+
+/** An agent's entries as runs: each reply on its own, the steps between replies together. */
+function runsOf(entries: ActionLogEntry[]): Run[] {
+  const runs: Run[] = [];
+  for (const e of entries) {
+    if (e.action === 'message') { runs.push({ kind: 'message', entry: e }); continue; }
+    const last = runs[runs.length - 1];
+    if (last?.kind === 'steps') last.steps.push(e);
+    else runs.push({ kind: 'steps', steps: [e] });
+  }
+  return runs;
+}
+
+function Step({ e }: { e: ActionLogEntry }) {
+  const { text, detail } = describe(e.action, e.details);
+  return (
+    <div class="log-entry log-source ai msg" title={`${timeOf(e.timestamp)} · ${e.action}`}>
+      <span class={`log-status ${e.status} mt-1.5 size-1.5 shrink-0 rounded-full ${LOG_DOT[e.status] ?? 'bg-fg-2'}`} />
+      <div class="min-w-0 flex-1">
+        <div class="break-words">{text}</div>
+        {detail && <div class="text-[11px] text-fg-2">{detail}</div>}
+      </div>
+    </div>
+  );
+}
+
+/** A run of steps: the last few, with the earlier ones one click away (a failed step is never folded away). */
+function StepRun({ steps }: { steps: ActionLogEntry[] }) {
+  const [open, setOpen] = useState(false);
+  const folded = open ? [] : steps.slice(0, -STEPS_SHOWN).filter((e) => e.status !== 'error');
+  const hidden = new Set(folded);
+  return (
+    <>
+      {folded.length > 1 && (
+        <button type="button" class="step-fold btn btn-ghost self-start px-1 text-[11px] text-fg-2" onClick={() => setOpen(true)}>
+          {folded.length} earlier steps
+        </button>
+      )}
+      {steps.filter((e) => folded.length <= 1 || !hidden.has(e)).map((e, k) => <Step key={`${e.timestamp}-${k}`} e={e} />)}
+    </>
+  );
+}
+
+/** The stored conversation as the log/sent lists the renderer already knows (background/transcripts.ts). */
+function restoredLog(history: TranscriptEntry[]): ActionLogEntry[] {
+  return history.filter((h) => h.kind !== 'person').map((h) => ({
+    timestamp: h.t,
+    source: h.kind === 'system' ? 'system' : 'ai',
+    session: h.session,
+    action: h.action ?? '',
+    details: h.details,
+    status: h.status ?? 'success',
+  }));
+}
+
+function restoredSent(history: TranscriptEntry[]): SentMessage[] {
+  return history.filter((h) => h.kind === 'person').map((h) => ({ at: h.t, text: h.text ?? '', tab: null }));
+}
+
+/** Live and stored lists overlap after a reload; the same moment and words are one item. */
+function dedupe<T>(list: T[], key: (item: T) => string): T[] {
+  const seen = new Set<string>();
+  return list.filter((item) => {
+    const k = key(item);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+export function Chat({ log, sent, history, sessions, scroller, hidden, onClear }: {
+  log: ActionLogEntry[]; sent: SentMessage[]; history: TranscriptEntry[]; sessions: AgentSession[];
+  scroller: { current: HTMLElement | null }; hidden: boolean; onClear: () => void;
 }) {
   const [clearedAt, setClearedAt] = useState(0);
   const names = new Map(sessions.map((s) => [s.id, s.name]));
-  const items = buildItems(log.filter((e) => e.timestamp > clearedAt).slice(-80), sent.filter((m) => m.at > clearedAt), names);
+  const allLog = dedupe([...restoredLog(history), ...log], (e) => `${e.timestamp}|${e.action}|${e.details ?? ''}`);
+  // The person's message is recorded both by the panel and by the background; a minute plus the text is enough.
+  const allSent = dedupe([...restoredSent(history), ...sent], (m) => `${Math.floor(m.at / 60_000)}|${m.text}`);
+  const items = buildItems(allLog.filter((e) => e.timestamp > clearedAt).slice(-80), allSent.filter((m) => m.at > clearedAt), names);
   const conversation = items.some((i) => i.kind !== 'system');
 
   // Follow new steps only when the person is already at the bottom.
@@ -133,29 +227,17 @@ export function Chat({ log, sent, sessions, scroller, hidden }: {
                 <img src="logo.svg" width={14} height={14} alt="" class="size-3.5" />
                 {item.who}<span class="font-normal text-fg-2">{timeOf(item.at)}</span>
               </div>
-              {item.entries.map((e, k) => {
+              {runsOf(item.entries).map((run, k) => (run.kind === 'message'
                 // The agent talking to the person (chat_reply): a speech bubble, not a step.
-                if (e.action === 'message') {
-                  return <div key={`${e.timestamp}-${k}`} class="log-entry log-source ai msg-agent whitespace-pre-wrap break-words" title={timeOf(e.timestamp)}>{e.details}</div>;
-                }
-                const { text, detail } = describe(e.action, e.details);
-                return (
-                  <div key={`${e.timestamp}-${k}`} class="log-entry log-source ai msg" title={`${timeOf(e.timestamp)} · ${e.action}`}>
-                    <span class={`log-status ${e.status} mt-1.5 size-1.5 shrink-0 rounded-full ${LOG_DOT[e.status] ?? 'bg-fg-2'}`} />
-                    <div class="min-w-0 flex-1">
-                      <div class="break-words">{text}</div>
-                      {detail && <div class="text-[11px] text-fg-2">{detail}</div>}
-                    </div>
-                  </div>
-                );
-              })}
+                ? <div key={`m-${run.entry.timestamp}-${k}`} class="log-entry log-source ai msg-agent break-words" title={timeOf(run.entry.timestamp)}><Markdown text={run.entry.details ?? ''} /></div>
+                : <StepRun key={`r-${run.steps[0].timestamp}-${k}`} steps={run.steps} />))}
             </div>
           );
         })}
       </div>
       {items.length > 0 && (
         <div class="mt-auto flex justify-center pb-2">
-          <button id="clear-log-btn" class="btn btn-ghost text-[11px]" onClick={() => setClearedAt(Date.now())}>Clear conversation</button>
+          <button id="clear-log-btn" class="btn btn-ghost text-[11px]" onClick={() => { setClearedAt(Date.now()); onClear(); }}>Clear conversation</button>
         </div>
       )}
     </section>
@@ -185,6 +267,10 @@ function Welcome() {
           </li>
         ))}
       </ol>
+      <p class="hint m-0 text-[12px]">
+        Chrome shows “BrowserZap started debugging this browser” while the agent works — that is Chrome telling you an
+        extension is connected, and pressing <strong>Cancel</strong> on that bar stops the agent.
+      </p>
       <div class="flex flex-col gap-1.5">
         <span class="meta">Try one (click to copy, then paste into your agent)</span>
         {STARTERS.map((prompt, i) => (

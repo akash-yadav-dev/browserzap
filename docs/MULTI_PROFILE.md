@@ -13,7 +13,12 @@ Before protocol 4 the bridge accepted one browser profile at a time and refused 
    folder, after `browserzap setup --dev`.)
 2. In each profile's BrowserZap side panel: paste the same pairing token (`npm run bridge -- --print-token`).
 3. In each side panel, open **Settings → Profile name** and name it, e.g. `Work` and `Personal`. Without a name
-   they are called `Profile 1`, `Profile 2`.
+   they are called `Profile 1`, `Profile 2`, …; a number is never reused while the bridge runs, so two connected
+   profiles cannot both be `Profile 2`.
+
+If the store build and a developer build of the extension are both running (two different extension ids), the side
+panel warns and says to turn one off in `chrome://extensions`: they can both answer, so clicks and approvals could
+otherwise go to the other one.
 
 `npm run health` lists the connected profiles. The side panel shows *"This profile: Work. 2 Chrome profiles are
 connected"*.

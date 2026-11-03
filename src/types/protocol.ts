@@ -73,7 +73,15 @@ export interface SessionEndMessage {
 export interface SessionUpdateMessage {
   type: 'session_update';
   session: string;
-  name: string;
+  /** A new name for the session; absent when only `listening` changes. */
+  name?: string;
+  /** The agent is waiting in feedback_wait for the person's next message (shown in the side panel). */
+  listening?: boolean;
+  /**
+   * The tab the agent last read a message from: its replies show there, even when the person wrote from a tab no
+   * session owned (bridge-server/mcp-server.js `updateChatTab`).
+   */
+  chatTabId?: number;
 }
 
 // ─── Extension → Agent Events ────────────────────────────────────────────────
@@ -148,6 +156,8 @@ export interface HelloMessage {
   instanceId?: string;
   /** Extension only: the name the person gave this Chrome profile (protocol 4). */
   label?: string;
+  /** Extension only: this build's Chrome extension id (B-05; additive, 0.8). */
+  extensionId?: string;
   session?: string;
   name?: string;
 }
@@ -156,6 +166,26 @@ export interface HelloMessage {
 export interface ProfileUpdateMessage {
   type: 'profile_update';
   label: string;
+}
+
+/** One connected Chrome profile, as the bridge describes it to every extension (B-05). */
+export interface ProfileSummary {
+  id: string;
+  label: string;
+  browser: string;
+  connectedAt: string;
+  selected?: boolean;
+  /** What the build said in its hello; null for an older build. */
+  extensionVersion: string | null;
+  /** The Chrome extension id; null for an older build. */
+  extensionId: string | null;
+}
+
+/** Bridge → extensions: the connected profiles changed (connect, disconnect, rename). */
+export interface ProfilesEvent {
+  type: 'event';
+  event: 'profiles';
+  data: { profiles: ProfileSummary[] };
 }
 
 // ─── Union Types ─────────────────────────────────────────────────────────────
@@ -313,6 +343,16 @@ export interface AgentSession {
   tabNotice?: string | null;
   /** The session's tabs, as sent to the side panel (ownedTabIds does not survive messaging). */
   tabIds?: number[];
+  /**
+   * Extra tab groups ("workspaces") this session works in besides its own: one per
+   * tab the person joined to it by opening the side panel there. Each is labelled
+   * "<session> · <site>", and its tabs are the person's (kept when the session ends).
+   */
+  workspaceGroups?: number[];
+  /** True while the agent waits in feedback_wait for the person's next message. */
+  listening?: boolean;
+  /** The tab the person last wrote to this agent from: its replies (chat_reply) are shown there. */
+  chatTabId?: number | null;
 }
 
 /** Overall extension state broadcast to the side panel */
@@ -320,6 +360,11 @@ export interface ExtensionState {
   connected: boolean;
   sessions: AgentSession[];
   actionLog: ActionLogEntry[];
+  /**
+   * What an agent is doing right now, for the one-line status under the chat. Set
+   * when an action arrives and cleared when it answers; null when nothing runs.
+   */
+  activity?: { sessionId: string; text: string; since: number } | null;
   /** Populated when the bridge rejected us because another browser is
    *  already connected. The side panel shows this with guidance to close
    *  the other browser. */
@@ -340,6 +385,8 @@ export interface ExtensionState {
   recording?: RecordingState | null;
   /** This Chrome profile's name, and how many profiles the bridge had when it accepted us (protocol 4). */
   profile?: { label: string; connected: number } | null;
+  /** Every connected profile/build as the bridge last reported them; the panel warns on two builds (B-05). */
+  connectedProfiles?: ProfileSummary[];
   /** Tabs the person shared with their agent from the side panel (service-worker.ts, sharedTabs). */
   sharedTabs?: number[];
   /** Comment mode: the tab it is on, and the batch waiting to be sent (docs/COMMENT_MODE.md). */
@@ -377,6 +424,8 @@ export interface ActionLogEntry {
   timestamp: number;
   source: 'ai' | 'user' | 'system';
   session?: string;
+  /** The tab it happened in; a panel shows only entries from its own tab group (workspace). */
+  tabId?: number;
   action: string;
   details?: string;
   status: 'pending' | 'success' | 'error';

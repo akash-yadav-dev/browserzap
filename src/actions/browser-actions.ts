@@ -2,7 +2,7 @@
  * BrowserZap action layer — the service-worker half of the tool contract
  * (docs/TOOL_CONTRACT.md).
  *
- * Each action follows the router in docs/IMPLEMENTATION_PLAN.html §3:
+ * Each action follows the router in docs/archive/IMPLEMENTATION_PLAN.html §3:
  *   validate → check page/policy → resolve target deterministically (page
  *   engine) → gate on verification pages, risk and sensitivity → execute one
  *   action → observe/verify the postcondition → return evidence.

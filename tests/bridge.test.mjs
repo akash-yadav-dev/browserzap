@@ -207,12 +207,14 @@ test('a valid extension handshake is acknowledged', async (t) => {
 // ─── Several Chrome profiles (protocol 4, docs/MULTI_PROFILE.md) ───────────
 
 /** Connect a fake extension for one Chrome profile; collects every message it receives. */
-async function profileExtension(port, instanceId, label) {
+async function profileExtension(port, instanceId, label, extra = {}) {
   const ws = connect(port);
   await new Promise((resolve) => ws.on('open', resolve));
   const received = [];
   ws.on('message', (d) => received.push(JSON.parse(d.toString())));
-  ws.send(JSON.stringify({ type: 'hello', role: 'extension', token: TEST_SECRET, protocolVersion: PROTOCOL_VERSION, browser: 'chrome', instanceId, label }));
+  ws.send(JSON.stringify({
+    type: 'hello', role: 'extension', token: TEST_SECRET, protocolVersion: PROTOCOL_VERSION, browser: 'chrome', instanceId, label, ...extra,
+  }));
   await waitFor(() => received.some((m) => m.event === 'connected'));
   return { ws, received, actions: () => received.filter((m) => m.type === 'action') };
 }
@@ -230,6 +232,16 @@ async function agentSocket(port, session) {
 async function waitFor(fn, ms = 3000) {
   for (const end = Date.now() + ms; Date.now() < end;) {
     if (fn()) return true;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  throw new Error('condition not met in time');
+}
+
+/** Wait for `fn` to return a value, and return it. */
+async function waitForValue(fn, ms = 3000) {
+  for (const end = Date.now() + ms; Date.now() < end;) {
+    const value = fn();
+    if (value) return value;
     await new Promise((r) => setTimeout(r, 20));
   }
   throw new Error('condition not met in time');
@@ -310,6 +322,55 @@ test('a profile renames itself with profile_update; agents cannot', async (t) =>
   assert.deepEqual(agent.received.find((m) => m.id === 'q').data.profiles.map((p) => p.label), ['Work laptop']);
   work.ws.close();
   agent.ws.close();
+});
+
+test('unnamed profiles get distinct default names, and a number is never reused (B-05)', async (t) => {
+  const { server, port } = await startBridge();
+  t.after(() => server.close());
+  const one = await profileExtension(port, 'instance-one');
+  const two = await profileExtension(port, 'instance-two');
+  const labelOf = (ext) => ext.received.find((m) => m.event === 'connected').data.profile.label;
+  assert.equal(labelOf(one), 'Profile 1');
+  assert.equal(labelOf(two), 'Profile 2');
+
+  // The second profile leaves. A new unnamed one must not become "Profile 2" too.
+  two.ws.close();
+  await waitFor(() => one.received.some((m) => m.event === 'profiles' && m.data.profiles.length === 1));
+  const three = await profileExtension(port, 'instance-three');
+  assert.equal(labelOf(three), 'Profile 3');
+  assert.equal(labelOf(one) === labelOf(three), false, 'default names stay unique');
+
+  // The same install coming back keeps its name; it is not given a new number.
+  one.ws.close();
+  await waitFor(() => three.received.some((m) => m.event === 'profiles' && m.data.profiles.length === 1));
+  const oneAgain = await profileExtension(port, 'instance-one');
+  assert.equal(labelOf(oneAgain), 'Profile 1');
+
+  for (const ws of [oneAgain.ws, three.ws]) ws.close();
+});
+
+test('two different builds are announced to every extension (B-05)', async (t) => {
+  const { server, port } = await startBridge();
+  t.after(() => server.close());
+  const store = await profileExtension(port, 'store-profile', 'Work', {
+    extensionId: 'a'.repeat(32), extensionVersion: '0.7.0',
+  });
+  const dev = await profileExtension(port, 'dev-profile', 'Work (dev)', {
+    extensionId: 'b'.repeat(32), extensionVersion: '0.8.0',
+  });
+
+  // The already-connected store build hears about the second build at once.
+  const firstEvent = await waitForValue(() => store.received.find((m) => m.event === 'profiles' && m.data.profiles.length === 2));
+  assert.deepEqual(firstEvent.data.profiles.map((p) => p.extensionId).sort(), ['a'.repeat(32), 'b'.repeat(32)]);
+  // The handshake carries the same list, so a reconnect knows immediately.
+  const handshake = dev.received.find((m) => m.event === 'connected');
+  assert.equal(handshake.data.profilesList.length, 2);
+  assert.equal(handshake.data.profilesList.find((p) => p.id === 'dev-profile').extensionVersion, '0.8.0');
+
+  store.ws.close();
+  const shrunk = await waitForValue(() => dev.received.find((m) => m.event === 'profiles' && m.data.profiles.length === 1));
+  assert.deepEqual(shrunk.data.profiles.map((p) => p.id), ['dev-profile']);
+  dev.ws.close();
 });
 
 test('the same extension install reconnecting replaces its own socket', async (t) => {

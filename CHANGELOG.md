@@ -1,5 +1,158 @@
 # Changelog
 
+## 0.8.0 — the connection fix and chat (draft until the store publishes it)
+
+Compared with the last public release (0.7.0). Only finished, tested work is listed. Everything is free during early
+access; nothing that keeps you safe (approvals, hand-off, Stop) will ever be paid.
+
+**It connects, and stays connected**
+- **The side panel no longer sticks on "Connecting…".** If the connection came up before the panel started listening,
+  0.7.0 could show "Connecting…" forever while everything underneath worked. The panel now always picks it up.
+- **The bridge comes back by itself after the extension reloads or updates.** Chrome updating BrowserZap no longer
+  leaves it waiting until your agent's next call or a manual `browserzap --bridge`.
+- **Profile names stay put.** An unnamed profile keeps its number ("Profile 1") across reconnects and restarts, and
+  renaming one profile never changes another.
+
+**Chat with your agent in the side panel**
+- **Type to your agent in any tab's panel**, or point at elements and ask about them in the same message.
+- **Your agent can listen** (`feedback_wait`): ask it to "listen to me in BrowserZap" and it answers as soon as you
+  write; the panel shows when it is listening. It replies in the tab you wrote from (`chat_reply`).
+- **Each message goes to the agent working in that tab**, never to another agent you have open.
+- **Each tab group's panel shows its own conversation**, not everything the agent did elsewhere.
+- **A message is never lost because the agent went away.** If the agent you wrote to has ended, the message is handed
+  to the next agent for that tab instead of sitting unread. The panel tells you which happened: "Sent to … — it reads
+  this on its next step", or "Saved. No agent is connected to this tab right now; the next one reads it."
+- **You can see it working.** The panel shows a one-line status ("● Claude is working: Clicking “Submit”") while a
+  call is in flight, and flips to a reply in the same tab as soon as the agent answers.
+- **The conversation stays with the tab.** Close the panel, switch tabs, or restart Chrome and the tab's chat is still
+  there, stored on your computer and compressed (Settings → Chat history: 7 days, 30 days, or off). Clear conversation
+  really clears it.
+- **And only with that tab.** Close a tab and its chat goes with it; reopen the tab (Ctrl+Shift+T) or let Chrome
+  restore it and the chat comes back. A new tab on the same site starts a fresh conversation.
+- **Answers arrive as soon as you send.** A listening agent is told the moment you press Send, instead of noticing on
+  its next check.
+- **A calmer conversation.** Connection messages stay in the header, and a long run of agent steps folds to its last
+  two, with the earlier ones a click away.
+
+**Free during early access**
+- **No limit on saved workflows** (0.7.0 kept 10).
+
+**Clearer approvals**
+- **The approval card says who presses the button:** "Press Approve once here — the agent then presses the button
+  itself."
+- **Picking a tab, radio button or option no longer asks for approval** because its label says "Approve" or "Delete";
+  buttons, links and consent checkboxes still do.
+
+**Settings, redesigned**
+- Clear sections for this browser (connection, version, the profile name agents see), the plan, help links, and the
+  advanced pairing options.
+
+**Also in this release**
+
+**Work with your agent in more than one tab**
+- **Open BrowserZap on any tab and it joins your agent.** With one agent connected, opening the side panel on a tab
+  gives the agent that tab as a new workspace: its own Chrome tab group labelled "<agent> · <site>", up to four per
+  agent. The agent is told and switches to it when it needs it; nothing moves under it.
+- **Several agents side by side.** Run two agents (two Claude Code or Codex windows) and each keeps to its own tab
+  groups. When you open the panel on a new tab, it asks which agent the tab is for. One agent can never act in
+  another's tabs.
+- **Your tabs stay yours.** Tabs you bring in from the panel are never closed or trimmed by the agent, and closing a
+  tab's panel hands that tab back as it is.
+- **No more duplicate tabs after a restart.** When Chrome restarts BrowserZap's background service (after a while
+  idle, or when the extension updates), your agent takes back its own tab and group instead of opening new ones.
+
+**Clearer on the page**
+- **The approval card never covers a form field.** Approve once / Deny sits beside or below the button it asks
+  about, on the button's row, clear of every input.
+- **A new agent cursor:** a gold arrow (Lucide's mouse pointer). While the agent types, the arrow steps aside and the
+  field's own blinking caret shows where the text goes, with the field's name beside it — never the value.
+- **Panels on other tabs say where your agent is** ("working in another tab", with Show), and every tab whose panel
+  is open is marked **ON** in the toolbar.
+- **Two copies of BrowserZap in one profile are called out** (for example the store version and a developer build),
+  with which one to turn off. Unnamed Chrome profiles get distinct names.
+- First visit explains Chrome's "BrowserZap started debugging this browser" bar, and that pressing Cancel stops the
+  agent. The status pills in Workflows are easier to read (higher contrast), and the panel uses Lucide icons.
+
+**More accurate results**
+- A click that submits a form now reports a navigation that happens a moment later, instead of "no change".
+- Chrome's debugging bar no longer flickers mid-task (BrowserZap lets go after 5 idle minutes, and at once when the
+  agent finishes).
+
+**For developers**
+- `browserzap setup` names the store extension id it registered in store-only mode.
+- `npm run release:changes`, `release:public` and `release:internal` (docs/RELEASE_CHECKLIST.md).
+
+## 0.8.0 (internal)
+
+**Internal only.** Built and installed from the checkout for the owner's own use (`browserzap-0.8.0.tgz`, packed
+locally); never published to npm, the Chrome Web Store or the website. Branch `integration/0.8` → `release/0.8`.
+Full browser suite and unit tests: see docs/releases/0.8.0-internal.md.
+
+### Tabs, workspaces and several agents
+- **Workspaces.** Opening the side panel on a tab with one agent connected adds the tab to that session as a new
+  workspace group "<agent> · <site>" (≤ 4 groups per session, `MAX_WORKSPACES_PER_SESSION`). Panels already open when
+  an agent connects join it too. The agent gets a note on its next call; `browser_list_tabs` returns
+  `role: "workspace"` and `workspace: "<label>"` (read back from Chrome after a restart). Workspace tabs are the
+  person's (`sharedTabs`): never trimmed, kept and ungrouped when the session ends, released when their panel closes.
+- **Several agents.** With more than one agent connected the panel shows a picker (`join_tab`); nothing joins on its
+  own. `tabBelongs` checks the session's group and its workspace groups; another session's tab is
+  `PERMISSION_REQUIRED`. Proven with two real MCP clients interleaving navigate, fill, chat, approval and click (B-04,
+  `concurrent-agents.e2e.mjs`).
+- **"Work here".** Sharing a tab when exactly one agent is connected moves that agent there (`giveTabToAgent`): the
+  tab joins its group, becomes its session tab, and the next page action is stopped once with the reason
+  (`tabNotice`, D-21). Panels on tabs without an agent name the agent busy elsewhere, with Show; the header says
+  "N agents in another tab".
+- **Reclaim after a restart.** The saved session map is merged, not overwritten (`persistSessions`), so the first
+  session to come back after a service-worker restart no longer erases the others; an entry is removed only when its
+  session ends (`forgetSavedSession`). A debugger attachment left by the previous worker is taken back
+  (`reclaimOwnAttachment`: only our own attachment can be detached) instead of failing with "Another debugger is
+  already attached".
+- **The bridge comes back by itself (B-10).** After an extension reload, a paired extension now asks the native
+  helper to start the bridge when its connection fails, instead of waiting for an agent or a manual
+  `browserzap --bridge`. The helper runs ensure-bridge, the extension reconnects, and it stops asking while the
+  connection is healthy.
+- **Debugger hold on the action's tab.** The no-detach-mid-action hold now covers the tab an action actually runs on
+  (a session's first tab, or one switched to mid-call), not only the session tab at the start of the call.
+
+### Side panel and page
+- **Chat (internal, Pro).** The message box is on in internal builds (`src/sidepanel/features.ts`); a message is a
+  feedback batch with `kind: "message"`; every tool result reminds the agent until `feedback_get`; `chat_reply`
+  answers in the panel (offered with `BROWSERZAP_EXPERIMENTAL=chat`). Before any public release it must be off or
+  gated by the licence.
+- **Approval card placement** (B-01): every candidate spot is first moved on screen, then judged by what it covers
+  (other controls and the marked element itself); if none is clear it slides along the same rows until it is; on a
+  page with no clear spot it takes the one that covers least. Rules unchanged: trusted clicks only, `tabIndex = -1`,
+  out of the agent's reach.
+- **Cursor:** Lucide `mouse-pointer-2`, gold (`#f5b335`) with a dark outline. The drawn I-beam caret is removed: a
+  typing step hides the arrow (decided by the step, not by focus) and shows only the field's name.
+- **Icons:** `lucide-preact` (ISC) for the panel's settings, send, pin, copy and close; brand marks unchanged.
+- **ON badge** on every tab whose panel is open (B-03); duplicate-build warning and never-reused profile numbers
+  (B-05); the debugging bar explained on first visit (B-08); darker text on the status pills (axe contrast).
+- The panel subscribes to state in a layout effect and connects its tab port at load, so a panel that has not painted
+  yet still receives updates and hands its tab back when closed.
+- Late navigation after a click that started a request is reported (B-02, `NAVIGATION_FOLLOW_MS`).
+
+### Tests and release tooling
+- **Browser suite: ~15 → ~12 minutes** for the full lane: compile-time E2E build (`build:e2e` → `extension-e2e/`,
+  short `DEBUGGER_IDLE_MS` / `TAB_TRIM_IDLE_MS` / `SESSION_GRACE_MS`; production values pinned by the contract test),
+  `expect` on clicks, `until()` instead of fixed sleeps, grouped files, lanes `test:e2e:fast`, `test:e2e`,
+  `test:e2e:real-timers`. The debugger idle case dropped from 5 min to ~5 s.
+- **New checks:** console/exception guard on BrowserZap's own pages and worker, panel layout at 320/420/600 px,
+  axe-core accessibility, keyboard flow, service-worker suspension, orphan-process and redaction scans, failure
+  bundles in `artifacts/e2e-failures/`, JSON timings.
+- **Build guard:** the E2E build compiles into `dist/chrome-e2e` with a marker the store packager refuses.
+- **Fixed traps:** the harness no longer attaches to web pages (it made every tab look "debugged" and held up new
+  tabs); `test:e2e` always runs every test — re-running only failures is `test:e2e:rerun-failed`, never a release
+  lane.
+- Store records per release (`docs/store/`, browser view `docs/store/index.html`) and the public/internal release
+  checklist (`docs/RELEASE_CHECKLIST.md`) — shipped with 0.7.0's records.
+
+### Cleanup
+- 13 finished worktrees and 46 merged local branches removed; 33 merged remote branches deleted (backup bundle first);
+  GitHub deletes head branches on merge. Finished plans and reports moved to `docs/archive/` (links updated).
+  Branch, worktree and push-batching rules in `docs/DEVELOPMENT_WORKFLOW.md`. Architecture plan:
+  `docs/design/FEATURE_MODULES.md`.
+
 ## 0.7.0 — public launch
 
 BrowserZap is public: free, and installed from the Chrome Web Store.
@@ -48,7 +201,7 @@ BrowserZap is public: free, and installed from the Chrome Web Store.
 
 ## 0.6.1 (2026-10-30)
 
-The changes from three real-Chrome runs in the owner's own browser (docs/REVIEW_LATER.md, K-7…K-10). Checked in the
+The changes from three real-Chrome runs in the owner's own browser (docs/archive/REVIEW_LATER.md, K-7…K-10). Checked in the
 owner's Chrome: `npm run check:chrome` 9/9, approval through the page card, the test tab closed at session end.
 
 - **No more tabs left behind.** The tab group is the contract: while the agent is connected its tabs stay open in the
@@ -104,7 +257,7 @@ A replay now waits for what the step is actually blocked on, and retries that st
 
 ## 0.5.5 (2026-10-30)
 
-Comment mode, debugging tools, files, Edge and WSL, a much better doctor, and the Chrome Web Store build. Known items to review are listed in docs/REVIEW_LATER.md (upload approval visibility, a file the person picks themselves, a download re-test, wider Comment screenshots, a calmer side panel).
+Comment mode, debugging tools, files, Edge and WSL, a much better doctor, and the Chrome Web Store build. Known items to review are listed in docs/archive/REVIEW_LATER.md (upload approval visibility, a file the person picks themselves, a download re-test, wider Comment screenshots, a calmer side panel).
 
 - No more stuck file dialogs: when the agent clicks a page's "Choose file" control, no Windows file picker opens; the result says the page asked for a file and to use `file_upload`. Your own clicks open the picker as usual. If Chrome is set to ask where to save each download, `browserzap doctor` and `browser_downloads` say so and how to turn it off (an extension cannot skip that dialog).
 - Messages for people who installed from npm: the side panel, the extension and the agent no longer point to source-only commands (`npm run health`, `npm run bridge:restart`, …) but to `browserzap doctor`, `browserzap restart-bridge`, `browserzap --print-token`. When a bridge from another install holds the port, the side panel now says so and shows the fix instead of staying grey.

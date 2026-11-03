@@ -174,7 +174,11 @@ function saveBatch(batch, { now = new Date() } = {}) {
 
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   for (const [name, data] of files) writePrivate(path.join(dir, name), data);
-  const record = { id, createdAt: now.toISOString(), delivered: false, deliveredAt: null, comments: stored };
+  // The agent session this batch is for (the owner of the panel's tab); null means any agent may read it.
+  const session = typeof batch.session === 'string' && /^[\w-]{1,64}$/.test(batch.session) ? batch.session : null;
+  // The tab the person wrote from: whoever reads the batch answers there, even when no agent owned the tab.
+  const tabId = Number.isInteger(batch.tabId) && batch.tabId >= 0 ? batch.tabId : null;
+  const record = { id, createdAt: now.toISOString(), session, tabId, delivered: false, deliveredAt: null, comments: stored };
   writePrivate(path.join(dir, 'batch.json'), JSON.stringify(record, null, 2));
   prune({ now: now.getTime() });
   return { id, dir, count: stored.length };
@@ -197,25 +201,32 @@ function batchIds() {
   }
 }
 
-/** Newest first: { id, createdAt, count, pages, delivered }. */
-function list({ includeDelivered = false } = {}) {
-  return batchIds().reverse()
+/** A batch addressed to another agent session is not this session's to read. */
+function forSession(batch, session) {
+  return !session || !batch.session || batch.session === session;
+}
+
+/** Newest first (oldest first with `oldest`): { id, createdAt, count, pages, delivered, session }. */
+function list({ includeDelivered = false, session = null, oldest = false } = {}) {
+  const ids = batchIds();
+  return (oldest ? ids : ids.reverse())
     .map((id) => readBatch(id))
-    .filter((b) => b && (includeDelivered || !b.delivered))
+    .filter((b) => b && (includeDelivered || !b.delivered) && forSession(b, session))
     .map((b) => ({
       id: b.id,
       createdAt: b.createdAt,
       count: b.comments.length,
       pages: [...new Set(b.comments.map((c) => c.page?.url).filter(Boolean))].slice(0, 5),
       delivered: b.delivered,
+      session: b.session ?? null,
     }));
 }
 
-/** One batch with absolute file paths, or the newest one not yet delivered. */
-function get(id) {
-  const chosen = id ?? list()[0]?.id;
+/** One batch with absolute file paths, or the newest (`oldest`: oldest) one not yet delivered to this session. */
+function get(id, { session = null, oldest = false } = {}) {
+  const chosen = id ?? list({ session, oldest })[0]?.id;
   const batch = chosen ? readBatch(chosen) : null;
-  if (!batch) return null;
+  if (!batch || !forSession(batch, session)) return null;
   const dir = path.join(feedbackDir(), batch.id);
   return {
     ...batch,
@@ -228,6 +239,26 @@ function get(id) {
   };
 }
 
+/**
+ * A message addressed to an agent that has gone must not stay unreadable. Every
+ * undelivered batch stamped with a session that is not live loses the stamp
+ * (null = any agent may read it). Called when an agent session ends, and once at
+ * bridge start, which sweeps whatever a killed bridge left behind.
+ */
+function releaseOrphans({ session = null, liveSessionIds = new Set() } = {}) {
+  let released = 0;
+  for (const id of batchIds()) {
+    const batch = readBatch(id);
+    if (!batch || batch.delivered || !batch.session) continue;
+    if (session && batch.session !== session) continue;
+    if (liveSessionIds.has(batch.session)) continue;
+    batch.session = null;
+    writePrivate(path.join(feedbackDir(), id, 'batch.json'), JSON.stringify(batch, null, 2));
+    released++;
+  }
+  return released;
+}
+
 function markDelivered(id, { now = new Date() } = {}) {
   const batch = readBatch(id);
   if (!batch || batch.delivered) return false;
@@ -237,8 +268,8 @@ function markDelivered(id, { now = new Date() } = {}) {
   return true;
 }
 
-function pendingCount() {
-  return list().length;
+function pendingCount({ session = null } = {}) {
+  return list({ session }).length;
 }
 
 /** Delete batches older than the retention, and the oldest beyond MAX_BATCHES. Never throws. */
@@ -259,4 +290,4 @@ function prune({ now = Date.now(), days = keepDays() } = {}) {
   return removed;
 }
 
-module.exports = { saveBatch, list, get, markDelivered, pendingCount, prune, feedbackDir, FeedbackError, MAX_COMMENTS };
+module.exports = { saveBatch, list, get, markDelivered, pendingCount, releaseOrphans, prune, feedbackDir, FeedbackError, MAX_COMMENTS };

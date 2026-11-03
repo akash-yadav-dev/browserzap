@@ -621,7 +621,7 @@ async function setupCommand(args = [], { extensionPath = null, dir = configDir()
     write('  Warning: this copy runs from the npx cache, which npm may clear; Chrome and your agent would then');
     write('  lose BrowserZap. Install it once with `npm install -g browserzap`, then run `browserzap setup`.');
   }
-  write(`  Extension id: ${EXTENSION_ID}`);
+  write(`  Extension id${dev ? 's' : ''}: ${dev ? `${STORE_EXTENSION_ID} (store), ${EXTENSION_ID} (developer build)` : STORE_EXTENSION_ID}`);
   write(`  Extension mode: ${dev ? 'store + developer build (setup --dev)' : 'store only'}`);
   write(`  Host manifest: ${result.manifestPaths[0]}`);
   write(`  Launcher:      ${result.launcher}`);

@@ -267,13 +267,34 @@ test('the hello field is named exactly extensionVersion', async (t) => {
   assert.equal(envelope.profiles[0].extensionVersion, null, 'only "extensionVersion" carries the version');
 });
 
-test('time limits are the same in the bridge and the extension', () => {
+test('production time limits are the same in the bridge and the extension', () => {
   const { LIMITS } = require('../bridge-server/limits.js');
   const source = fs.readFileSync(path.join(root, 'src', 'types', 'limits.ts'), 'utf8');
-  const block = source.match(/LIMITS = \{([\s\S]*?)\} as const/);
-  assert.ok(block, 'LIMITS must be declared in src/types/limits.ts');
+  const block = source.match(/PRODUCTION_LIMITS = \{([\s\S]*?)\} as const/);
+  assert.ok(block, 'PRODUCTION_LIMITS must be declared in src/types/limits.ts');
   const extension = Object.fromEntries([...block[1].matchAll(/([A-Z_]+):\s*([\d_]+)/g)].map((m) => [m[1], Number(m[2].replace(/_/g, ''))]));
   assert.deepEqual(extension, { ...LIMITS });
+
+  // Pinned so a test speed-up can never move a production behaviour. The E2E
+  // build may only override the three timers below (webpack `--env e2e`).
+  assert.equal(extension.DEFAULT_SETTLE_MS, 1500, 'the blind click settle is a safety behaviour, not a test knob');
+  assert.equal(extension.DEBUGGER_IDLE_MS, 300000);
+  assert.equal(extension.TAB_TRIM_IDLE_MS, 120000);
+  assert.equal(extension.SESSION_GRACE_MS, 30000);
+});
+
+test('the compile-time E2E build shortens exactly three timers, and nothing else', () => {
+  const source = fs.readFileSync(path.join(root, 'src', 'types', 'limits.ts'), 'utf8');
+  const block = source.match(/E2E_LIMITS = \{([\s\S]*?)\} as const/);
+  assert.ok(block, 'E2E_LIMITS must be declared in src/types/limits.ts');
+  assert.match(block[1], /\.\.\.PRODUCTION_LIMITS/, 'everything else comes from the production values');
+  const overrides = Object.fromEntries([...block[1].matchAll(/([A-Z_]+):\s*([\d_]+)/g)].map((m) => [m[1], Number(m[2].replace(/_/g, ''))]));
+  assert.deepEqual(overrides, { DEBUGGER_IDLE_MS: 2500, TAB_TRIM_IDLE_MS: 3000, SESSION_GRACE_MS: 2000 });
+  assert.match(source, /LIMITS = __BROWSERZAP_E2E__ \? E2E_LIMITS : PRODUCTION_LIMITS/, 'one compile-time choice, no runtime switch');
+
+  const webpackConfig = fs.readFileSync(path.join(root, 'webpack.config.js'), 'utf8');
+  assert.match(webpackConfig, /__BROWSERZAP_E2E__: JSON\.stringify\(e2e\)/, 'webpack defines the constant');
+  assert.match(webpackConfig, /Boolean\(env && env\.e2e\)/, 'only --env e2e turns it on');
 });
 
 test('one sensitive-field word list: the engine and the workflow store agree (AU-16)', () => {

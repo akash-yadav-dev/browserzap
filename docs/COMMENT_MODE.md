@@ -52,6 +52,26 @@ content (≤ 12 images, ≤ 6 MB) besides their local paths:
 
 `feedback_list { includeDelivered? }` lists batches newest first.
 
+## Messages, replies and listening (0.8.0)
+
+- **Type to your agent** in the side panel's message box. With notes on the page, the message goes with them in one
+  batch, so the agent reads the question and the elements it is about together.
+- **Each batch is addressed** to the agent that owns the panel's tab; another connected agent never receives it.
+  Sent from a tab no agent owns, it goes to whichever agent reads next (docs/DECISIONS.md D-0.8-2).
+- **The agent answers with `chat_reply`**, shown in the tab group the person last wrote from.
+- **`feedback_wait` listens**: it returns the next batch (oldest first) as soon as it arrives, or after `waitMs`
+  (≤ 300 s) says nothing came. The panel shows "<agent> is listening" meanwhile. Ask the agent to "listen to me in
+  BrowserZap" and it loops: wait, act or answer, wait again.
+- **One conversation at a time.** An agent conversation works one step at a time: it can serve several tab groups in
+  turn, but not think about two at once. For truly parallel work run several agent sessions (several Claude Code or
+  Codex windows); BrowserZap keeps their tabs and messages apart.
+- **Nothing is lost when an agent goes away.** A message addressed to an agent that has ended is released to "any
+  agent" (bridge side, and again when the bridge starts), so the next agent for that tab reads it. The panel says
+  whether it was handed to a connected agent ("Sent to X — it reads this on its next step") or saved for later.
+- **The conversation stays with the tab.** What you typed and what the agent answered are kept on this computer, one
+  gzipped entry list per tab, 7 days by default (Settings → Chat history: 7 days, 30 days, or off). Close the panel
+  or restart Chrome and the tab's chat comes back; Clear conversation removes it (docs/DECISIONS.md D-0.8-7).
+
 ## Component detection
 
 Read in the page's **main world** by one fixed, bundled function (`readComponent` in

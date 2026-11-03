@@ -16,6 +16,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { startStack, startMcp, sleep, until } from './harness.mjs';
+import { attachFailureBundle } from './bundle.mjs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -71,6 +72,7 @@ function e2e(name, fn) {
       t.skip(skipReason);
       return;
     }
+    attachFailureBundle(t, () => stack, { mcp: () => mcp });
     await fn(t);
   });
 }
@@ -180,15 +182,24 @@ function approvalCard(fragment) {
       const rect = this.getBoundingClientRect();
       return { text: this.textContent.trim(), x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
     }`).then((info) => ({ ...info, backendNodeId: b.backendNodeId })));
-    return Promise.all(points).then((list) => ({
+    // The card itself (the first element under the host), for placement checks.
+    const cardNode = findNode(host, (node) => node.nodeType === 1 && node !== host);
+    const cardBox = cardNode
+      ? callNode(cardNode.backendNodeId, `function () {
+          const rect = this.getBoundingClientRect();
+          return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+        }`)
+      : Promise.resolve(null);
+    return Promise.all([Promise.all(points), cardBox]).then(([list, box]) => ({
       text: nodeText(host),
+      rect: box,
       approve: list.find((b) => /approve/i.test(b.text)) ?? null,
       deny: list.find((b) => /deny/i.test(b.text)) ?? null,
     }));
   });
 }
 
-/** Which cursor marker is on screen: the arrow, or the blinking text caret. */
+/** Which cursor marker is on screen: the arrow (a drawn caret no longer exists; kept in the lookup so one would fail the test). */
 function cursorMarker(fragment) {
   return stack.overlays(fragment, ({ tree, call: callNode }) => {
     const host = findNode(tree, (node) => Object.hasOwn(node.attrs, 'data-browserzap-cursor'));
@@ -273,12 +284,15 @@ e2e('two "Continue" buttons: ambiguity is reported and nothing is clicked', asyn
 
 e2e('scoped target and candidate ref each click exactly one button', async () => {
   await go('ambiguous.html');
-  const scoped = await call('element_click', { target: { name: 'Continue', within: 'Billing account' } });
+  const scoped = await call('element_click', {
+    target: { name: 'Continue', within: 'Billing account' },
+    expect: { text: 'Billing account -> Continue' },
+  });
   assert.equal(scoped.ok, true, scoped.summary);
 
   const ambiguous = await call('element_click', { target: { name: 'Continue' } });
   const shipping = ambiguous.candidates.find((c) => c.context === 'Shipping account');
-  const byRef = await call('element_click', { target: { ref: shipping.ref } });
+  const byRef = await call('element_click', { target: { ref: shipping.ref }, expect: { text: 'Shipping account -> Continue' } });
   assert.equal(byRef.ok, true, byRef.summary);
 
   const log = await page('ambiguous.html', `document.getElementById('click-log').textContent`);
@@ -289,7 +303,7 @@ e2e('nested scopes: "Save within Avatar settings" hits level 2 only; bare "Save"
   await go('nested.html');
   const bare = await call('element_click', { target: { name: 'Save' } });
   assert.equal(bare.error?.code, 'TARGET_AMBIGUOUS');
-  const scoped = await call('element_click', { target: { name: 'Save', within: 'Avatar settings' } });
+  const scoped = await call('element_click', { target: { name: 'Save', within: 'Avatar settings' }, expect: { text: 'saved: scope="Avatar settings"' } });
   assert.equal(scoped.ok, true, scoped.summary);
   const log = await page('nested.html', `document.getElementById('save-log').textContent`);
   assert.match(log, /^1\. saved: scope="Avatar settings" \(level 2\)/);
@@ -420,6 +434,24 @@ e2e('Enter inside a form follows the same approval rule as clicking submit', asy
   assert.match(approved.page.url, /submit-result\.html/);
 });
 
+e2e('a background form submit that navigates late is reported as navigated (B-02)', async () => {
+  await fetch(`${base}/__count/reset`, { method: 'POST' });
+  await go('late-submit.html');
+  await stack.background('late-submit.html');
+  const ask = await call('element_click', { target: { name: 'Submit late order' } });
+  assert.equal(ask.error?.code, 'USER_CONFIRMATION_REQUIRED');
+  await approveInPanel(ask.approvalId);
+
+  // The visible change settles well before the page moves: the follow must
+  // still see the navigation rather than reporting navigated:false.
+  const done = await call('element_click', { target: { name: 'Submit late order' }, approvalId: ask.approvalId });
+  assert.equal(done.ok, true, done.summary);
+  assert.equal(done.evidence.navigated, true, 'the late navigation was seen');
+  assert.match(done.page.url, /submit-result\.html/);
+  const { count } = await (await fetch(`${base}/__count`)).json();
+  assert.equal(count, 1, 'the form was submitted once');
+});
+
 e2e('a pending approval asks on the page: a script cannot press it, the person can, and the call proceeds', async () => {
   await go('form.html');
   await activate('form.html');
@@ -429,7 +461,8 @@ e2e('a pending approval asks on the page: a script cannot press it, the person c
   assert.ok(first.approvalId);
 
   const card = await until(() => approvalCard('form.html'), { what: 'the on-page approval card' });
-  assert.match(card.text, /Approve this action/);
+  assert.match(card.text, /Your agent wants to do this/);
+  assert.match(card.text, /Press Approve once here/);
   assert.match(card.text, /Approve once/);
   assert.match(card.text, /Deny/);
   assert.match(card.text, /Submit Registration/, 'the card names what is being asked about');
@@ -486,6 +519,53 @@ e2e('Deny on the page card blocks the action with POLICY_BLOCKED and nothing is 
   assert.match(await page('form.html', `document.getElementById('form-status').textContent`), /nothing submitted/);
 });
 
+e2e('choosing a tab or radio named with a risky word needs no approval; the same word on a button still asks', async () => {
+  await go('choices.html');
+  await activate('choices.html');
+  const tab = await call('element_click', { target: { role: 'tab', name: 'Approve' } });
+  assert.equal(tab.ok, true, tab.summary);
+  assert.equal(await page('choices.html', `document.getElementById('status').textContent`), 'tab Approve');
+
+  const radio = await call('element_click', { target: { text: 'Delete my data' } });
+  assert.equal(radio.ok, true, radio.summary);
+  assert.equal(await page('choices.html', `document.getElementById('status').textContent`), 'radio delete');
+
+  const consent = await call('element_click', { target: { text: 'I accept the newsletter terms' } });
+  assert.equal(consent.error?.code, 'USER_CONFIRMATION_REQUIRED', 'a consent checkbox still asks');
+  const button = await call('element_click', { target: { name: 'Approve request' } });
+  assert.equal(button.error?.code, 'USER_CONFIRMATION_REQUIRED', 'a button keeps the word rule');
+  assert.equal(await page('choices.html', `document.getElementById('status').textContent`), 'radio delete', 'nothing else was clicked');
+});
+
+e2e('the approval card never covers nearby form fields (B-01)', async () => {
+  await go('approval-space.html');
+  await activate('approval-space.html');
+  // The button sits at the bottom of a page that cannot scroll, with two inputs
+  // directly above it: "above" has room, but only over those fields.
+  const ask = await call('element_click', { target: { name: 'Submit delivery time' } });
+  assert.equal(ask.error?.code, 'USER_CONFIRMATION_REQUIRED');
+  const card = await until(() => approvalCard('approval-space.html'), { what: 'the on-page approval card' });
+  assert.ok(card.rect, 'the card was drawn');
+
+  const controls = JSON.parse(await page('approval-space.html', `JSON.stringify(
+    [...document.querySelectorAll('input, button')].map((el) => {
+      const r = el.getBoundingClientRect();
+      return { what: el.id || el.tagName, left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+    }).filter((r) => r.width > 0 && r.height > 0))`));
+  assert.ok(controls.length >= 3, 'the fixture has two fields and a button');
+  for (const c of controls) {
+    const overlaps = card.rect.left < c.right && card.rect.right > c.left
+      && card.rect.top < c.bottom && card.rect.bottom > c.top;
+    assert.equal(overlaps, false, `the card must not cover ${c.what}: card ${JSON.stringify(card.rect)}`);
+  }
+  // It stays next to what it asks about: on the button's row (beside it), not up among the fields.
+  const submit = controls.find((c) => c.what === 'submit-delivery');
+  assert.ok(card.rect.top <= submit.bottom && card.rect.bottom >= submit.top, `the card is on the button's row: ${JSON.stringify(card.rect)}`);
+
+  await stack.clickAt('approval-space.html', card.deny.x, card.deny.y);
+  await until(async () => (await approvalCard('approval-space.html')) === null, { what: 'the card to go after Deny' });
+});
+
 e2e('key presses reach a background tab: listeners fire and Tab moves focus', async () => {
   await go('labels.html');
   await stack.background('labels.html');
@@ -523,7 +603,7 @@ e2e('a ref survives attribute churn on the same element (the mutated control)', 
   await until(() => stack.pageEval('dynamic.html', `!!document.getElementById('mutating-action-v2')`), {
     timeout: 10000, what: 'the fixture control to mutate',
   });
-  const click = await call('element_click', { target: { ref } });
+  const click = await call('element_click', { target: { ref }, expect: { text: 'current id="mutating-action-v2"' } });
   assert.equal(click.ok, true, click.summary);
   assert.match(await page('dynamic.html', `document.getElementById('dynamic-log').textContent`), /current id="mutating-action-v2"/);
 });
@@ -547,7 +627,7 @@ e2e('hidden, disabled and shadow-DOM controls: refuse what cannot be used, reach
   assert.equal(disabled.error?.code, 'TARGET_NOT_INTERACTABLE');
   assert.match(await page('unsupported.html', `document.getElementById('disabled-log').textContent`), /empty/);
 
-  const shadow = await call('element_click', { target: { name: 'Shadow Save' } });
+  const shadow = await call('element_click', { target: { name: 'Shadow Save' }, expect: { text: 'button clicked' } });
   assert.equal(shadow.ok, true, shadow.summary);
   assert.match(await page('unsupported.html', `document.getElementById('shadow-log').textContent`), /button clicked/);
 });
@@ -642,7 +722,7 @@ e2e('CAPTCHA page: actions stop, the user takes over, and BrowserZap resumes aft
   assert.match(resumed.summary, /verified/);
   assert.match(resumed.nextAction, /page_inspect/);
 
-  const proceed = await call('element_click', { target: { name: 'Continue' } });
+  const proceed = await call('element_click', { target: { name: 'Continue' }, expect: { text: 'handoff evidence' } });
   assert.equal(proceed.ok, true, proceed.summary);
   assert.equal(await page('captcha.html', `document.getElementById('handoff-evidence').hidden`), false);
 });
@@ -727,7 +807,10 @@ e2e('a visible-tab click draws the synthetic cursor and keeps it parked', async 
     return true;
   })()`);
 
-  const clicked = await call('element_click', { target: { name: 'Continue', within: 'Billing account' } });
+  const clicked = await call('element_click', {
+    target: { name: 'Continue', within: 'Billing account' },
+    expect: { text: 'Billing account -> Continue' },
+  });
   assert.equal(clicked.ok, true, clicked.summary);
   assert.equal(clicked.evidence.clickVia, 'trusted', 'the active tab uses trusted input');
   assert.ok(await page('ambiguous.html', `window.__bzCursor.added`) >= 1, 'the cursor overlay was drawn');
@@ -752,7 +835,7 @@ e2e('a visible-tab click draws the synthetic cursor and keeps it parked', async 
 
 // ─── Control feedback: labels, the indicator, Stop ──────────────────────────
 
-e2e('field_fill glides the cursor, names the field and never draws the value', async () => {
+e2e('field_fill names the field beside it (no arrow while typing) and never draws the value', async () => {
   await go('form.html');
   await activate('form.html');
   const marker = 'LabelMarker-4417';
@@ -822,7 +905,10 @@ e2e('a pending approval marks its target on the page until the person decides', 
 e2e('the agent-in-control indicator shows while acting and is gone before a screenshot', async () => {
   await go('ambiguous.html');
   await activate('ambiguous.html');
-  const clicked = await call('element_click', { target: { name: 'Continue', within: 'Billing account' } });
+  const clicked = await call('element_click', {
+    target: { name: 'Continue', within: 'Billing account' },
+    expect: { text: 'Billing account -> Continue' },
+  });
   assert.equal(clicked.ok, true, clicked.summary);
   assert.equal(await page('ambiguous.html', `!!document.querySelector('[data-browserzap-control]')`), true,
     'the indicator is up while the session acts');
@@ -955,7 +1041,7 @@ e2e('a control under the Stop pill is still the agent\'s target, and clicking it
       'width: ${pill.width}px; height: ${pill.height}px; margin: 0; z-index: 5;';
     return true;
   })()`);
-  const clicked = await call('element_click', { target: { name: 'Cancel' } });
+  const clicked = await call('element_click', { target: { name: 'Cancel' }, expect: { text: 'Cancel path -> Cancel' } });
   assert.equal(clicked.ok, true, clicked.summary);
   assert.equal(clicked.evidence.clickVia, 'trusted');
   assert.match(await page('ambiguous.html', `document.getElementById('click-log').textContent`), /Cancel path -> Cancel/,
@@ -1119,29 +1205,16 @@ e2e('task_pause asks on the page too, with its own message and no field ring', a
 
 // ─── Live cursor: parked, and a caret where the agent is typing ──────────────
 
-e2e('the cursor stays parked after an action, and shows a caret in a text field', async () => {
+e2e("in a text field the arrow steps away (the field's own caret shows), and it comes back for a click", async () => {
   await go('form.html');
   await activate('form.html');
   const filled = await call('field_fill', { target: { label: 'Full name' }, value: 'Cursor Test' });
   assert.equal(filled.ok, true, filled.summary);
 
-  // It no longer removes itself 900 ms after the click: it is parked where the
-  // agent's focus is — here a caret at the end of the field it just filled.
+  // Typing: nothing of ours is drawn over the field — the browser's own caret
+  // already blinks there (owner, 2026-11-02). No arrow, and no drawn caret.
   await sleep(1200);
-  const caret = await until(async () => {
-    const marker = await cursorMarker('form.html');
-    return marker?.kind === 'caret' ? marker : null;
-  }, { timeout: 2000, what: 'the caret marker after a fill' });
-  assert.ok(caret, 'the marker is still on the page a second after the action');
-  assert.equal(caret.kind, 'caret', 'typing in a text field shows the caret');
-  const field = JSON.parse(await page('form.html', `(() => {
-    const rect = document.getElementById('full-name').getBoundingClientRect();
-    return JSON.stringify({ x: rect.left, right: rect.right, y: rect.top, height: rect.height });
-  })()`));
-  assert.ok(caret.x >= field.x - 8 && caret.x <= field.right + 2,
-    `the caret is inside the field (caret ${caret.x}, field ${field.x}..${field.right})`);
-  assert.ok(caret.y >= field.y - 4 && caret.y <= field.y + field.height,
-    `the caret is on the field's line (caret ${caret.y}, field ${field.y}..${field.y + field.height})`);
+  assert.equal(await cursorMarker('form.html'), null, 'no marker is drawn while the agent types in a field');
 
   // Focus moving to something that is not a text field shows the arrow again.
   // (A fill toggles the checkbox without the approval a click on its label needs.)
@@ -1154,9 +1227,9 @@ e2e('the cursor stays parked after an action, and shows a caret in a text field'
   }, { what: 'the arrow after a choice' });
   assert.equal(arrow.kind, 'arrow', 'a click is never drawn as a caret');
 
-  // It stays after the session goes idle (the indicator fades after 1.5 s).
+  // The arrow stays parked after the session goes idle (the indicator fades after 1.5 s).
   await sleep(2500);
-  assert.ok(await cursorMarker('form.html'), 'the marker is still on the page while the session is idle');
+  assert.ok(await cursorMarker('form.html'), 'the arrow is still on the page while the session is idle');
 });
 
 // ─── Disconnect and reconnect (keep last: it restarts the bridge) ────────────

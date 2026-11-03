@@ -9,7 +9,7 @@
  *
  * Derived from Open Browser Control (MIT, Copyright (c) 2026 smankoo) at commit
  * 4e6c262. Changes from upstream are marked "// BROWSERZAP:" and are summarised in
- * docs/PHASE_1_REPORT.md:
+ * docs/archive/PHASE_1_REPORT.md:
  *
  *   - the listener binds 127.0.0.1 only and refuses to run otherwise (SEC-01)
  *   - every connection must authenticate with the per-install secret before it
@@ -36,6 +36,8 @@ const { getOrCreateSecret, secretMatches, secretPath, configDir } = require('./s
 const pairing = require('./pairing');
 const { version: BRIDGE_VERSION } = require('../package.json');
 const { createPanelRunner } = require('./panel');
+const feedback = require('./feedback');
+const { createProfileLabels } = require('./profile-labels');
 const { LIMITS } = require('./limits');
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -108,6 +110,7 @@ function isValidMessage(msg) {
   }
   if (msg.type === 'cancel' && (typeof msg.id !== 'string' || !msg.id)) return false;
   if (msg.type === 'session_start' && typeof msg.name !== 'string') return false;
+  if (msg.type === 'session_update' && typeof msg.name !== 'string' && typeof msg.listening !== 'boolean' && !Number.isInteger(msg.chatTabId)) return false;
   return true;
 }
 
@@ -137,10 +140,13 @@ function isLoopbackAddress(address) {
  *                                  decision, not a convenience.
  * @param {string} [options.secret] Expected pairing secret. Defaults to the on-disk secret.
  * @param {(msg: string) => void} [options.log]
+ * @param {object} [options.limits] Test seam only: timer values to use instead of `limits.js`. The E2E
+ *                                  harness shortens the session grace period; no shipped build passes this.
  */
 function createBridgeServer(options = {}) {
   const port = options.port ?? DEFAULT_PORT;
   const host = options.host ?? BIND_HOST;
+  const limits = options.limits ?? LIMITS;
   const expectedSecret = options.secret ?? getOrCreateSecret();
   const log = options.log ?? ((msg) => process.stderr.write(`[browserzap-bridge] ${msg}\n`));
 
@@ -159,12 +165,19 @@ function createBridgeServer(options = {}) {
    * once (multi-profile, docs/MULTI_PROFILE.md). The same install reconnecting
    * replaces its own socket. `extensionVersion` is what the extension reported
    * in its hello (WP5); null when it is older and reports nothing.
-   * @type {Map<string, { ws: WebSocket, browser: string, label: string, connectedAt: number, extensionVersion: string | null }>}
+   * `extensionId` is the Chrome extension id: two different ids connected at
+   * once mean two different builds (store + developer), not one profile each (B-05).
+   * @type {Map<string, { ws: WebSocket, browser: string, label: string, connectedAt: number, extensionVersion: string | null, extensionId: string | null }>}
    */
   const profiles = new Map();
   /** @type {Map<WebSocket, string>} */
   const socketToProfile = new Map();
   let anonymousProfiles = 0;
+  // Names per install id, kept on disk so a restart never renumbers profiles (B-05, 0.8 public).
+  // Tests that pass their own secret keep names in memory unless they name a file.
+  const labels = createProfileLabels(options.profileLabelsFile !== undefined
+    ? options.profileLabelsFile
+    : (options.secret ? null : path.join(configDir(), 'profiles.json')));
 
   /**
    * Agent sessions. `profile` is the browser profile the session acts in: set
@@ -184,9 +197,20 @@ function createBridgeServer(options = {}) {
   };
   const profileList = (selected) => [...profiles.entries()].map(([id, p]) => ({
     id, label: p.label, browser: p.browser, connectedAt: new Date(p.connectedAt).toISOString(), selected: id === selected,
-    // What the store build said in its hello; null for a build older than 0.7.0.
+    // What the build said in its hello; null for a build older than 0.7.0 / 0.8.0.
     extensionVersion: p.extensionVersion ?? null,
+    extensionId: p.extensionId ?? null,
   }));
+
+  /**
+   * The extension view of the connected profiles, sent on every change so each
+   * side panel can warn when two different builds run at once (B-05). An older
+   * extension ignores the event, which is why it is additive.
+   */
+  function broadcastProfiles() {
+    const data = { profiles: profileList(null) };
+    for (const p of profiles.values()) safeSend(p.ws, { type: 'event', event: 'profiles', data });
+  }
 
   // The side panel's workflow runner: a built-in session that drives the
   // extension like an agent would, so every step gets the same checks. A run
@@ -199,6 +223,19 @@ function createBridgeServer(options = {}) {
       return true;
     },
     toExtension: (msg, profile) => sendTo(profileSocket(profile), msg),
+    // Whether a named session still has a live socket: a message addressed to an agent that has gone is stored
+    // as "any agent" instead of being unreadable for ever (feedback.releaseOrphans).
+    isSessionLive: (id) => {
+      const session = agentSessions.get(id);
+      return Boolean(session && (session.builtIn || session.ws));
+    },
+    // A message was stored: tell the agent it is for (or every agent, when unaddressed) so a feedback_wait returns at
+    // once. Only a nudge; the agent still reads the batch from the folder, and an older MCP server ignores the event.
+    onFeedback: (session) => {
+      for (const [id, s] of agentSessions) {
+        if (!s.builtIn && s.ws && (!session || id === session)) safeSend(s.ws, { type: 'event', event: 'feedback_new' });
+      }
+    },
     log: (event, fields) => log(`panel ${event}${fields ? ` ${JSON.stringify(fields)}` : ''}`),
   });
   if (panel) agentSessions.set(panel.session, { ws: panel.socket, name: panel.sessionName, profile: null, builtIn: true });
@@ -434,9 +471,11 @@ function createBridgeServer(options = {}) {
         if (msg.type === 'profile_update') {
           const label = sanitizeSessionName(msg.label);
           const p = profiles.get(fromProfile);
-          if (p && label) {
-            p.label = label;
-            log(`Profile renamed to "${label}"`);
+          if (p) {
+            // An empty name gives this install back its own "Profile N"; no other profile changes.
+            p.label = label ? labels.rename(fromProfile, label) : labels.reset(fromProfile);
+            log(`Profile renamed to "${p.label}"`);
+            broadcastProfiles();
           }
           return;
         }
@@ -470,13 +509,19 @@ function createBridgeServer(options = {}) {
       if (msg.type === 'session_update') {
         const session = agentSessions.get(sessionId);
         const name = sanitizeSessionName(msg.name);
-        if (session && name) {
+        const listening = typeof msg.listening === 'boolean' ? msg.listening : undefined;
+        // The tab a reply belongs to when the agent read a message from a tab no session owned (updateChatTab).
+        const chatTabId = Number.isInteger(msg.chatTabId) && msg.chatTabId >= 0 ? msg.chatTabId : undefined;
+        if (!session || (!name && listening === undefined && chatTabId === undefined)) return;
+        if (name) {
           session.name = name;
-          msg.name = name;
           log(`Agent "${session.name}" renamed (session: ${sessionId})`);
-        } else {
-          return;
         }
+        // Only these fields reach the extension.
+        for (const key of Object.keys(msg)) if (!['type', 'session'].includes(key)) delete msg[key];
+        if (name) msg.name = name;
+        if (listening !== undefined) msg.listening = listening;
+        if (chatTabId !== undefined) msg.chatTabId = chatTabId;
       }
       // The bridge, not the agent, decides which session a message belongs to.
       msg.session = sessionId;
@@ -527,6 +572,7 @@ function createBridgeServer(options = {}) {
         if (profiles.get(profileId)?.ws === ws) {
           log(`Browser profile "${profiles.get(profileId).label}" disconnected`);
           profiles.delete(profileId);
+          broadcastProfiles();
         }
         return;
       }
@@ -538,11 +584,11 @@ function createBridgeServer(options = {}) {
         // The connection dropped without a goodbye: the agent may come back with
         // the same session id (a restart, a blip), so its tabs wait
         // SESSION_GRACE_MS before the session ends (D-38).
-        log(`Agent "${session.name}" disconnected (session: ${sessionId}); ending it in ${LIMITS.SESSION_GRACE_MS / 1000} s unless it reconnects`);
+        log(`Agent "${session.name}" disconnected (session: ${sessionId}); ending it in ${limits.SESSION_GRACE_MS / 1000} s unless it reconnects`);
         session.ws = null;
         session.graceTimer = setTimeout(() => {
           if (agentSessions.get(sessionId) === session && !session.ws) endAgentSession(sessionId);
-        }, LIMITS.SESSION_GRACE_MS);
+        }, limits.SESSION_GRACE_MS);
       }
     });
 
@@ -559,17 +605,27 @@ function createBridgeServer(options = {}) {
     // is accepted as it always was. A reconnect that omits it keeps the version
     // this profile reported before.
     const extensionVersion = typeof hello.extensionVersion === 'string' && hello.extensionVersion ? hello.extensionVersion.slice(0, 32) : null;
+    // Which build this is. Additive: a pre-0.8 extension sends nothing.
+    const extensionId = typeof hello.extensionId === 'string' && /^[a-p]{32}$/.test(hello.extensionId) ? hello.extensionId : null;
     const existing = profiles.get(id);
     if (existing && existing.ws !== ws && existing.ws.readyState === WebSocket.OPEN) {
       log('Browser profile reconnected (replacing old connection)');
       existing.ws.close(CLOSE_REPLACED, 'Replaced by new extension connection');
     }
-    const label = sanitizeSessionName(hello.label) ?? existing?.label ?? `Profile ${profiles.size + (existing ? 0 : 1)}`;
-    profiles.set(id, { ws, browser, label, connectedAt: Date.now(), extensionVersion: extensionVersion ?? existing?.extensionVersion ?? null });
+    const label = labels.connect(id, sanitizeSessionName(hello.label));
+    profiles.set(id, {
+      ws, browser, label, connectedAt: Date.now(),
+      extensionVersion: extensionVersion ?? existing?.extensionVersion ?? null,
+      extensionId: extensionId ?? existing?.extensionId ?? null,
+    });
     socketToProfile.set(ws, id);
     log(`Browser profile "${label}" connected (${browser}, ${id.slice(0, 8)}); ${profiles.size} connected`);
 
-    safeSend(ws, { type: 'event', event: 'connected', data: { protocolVersion: PROTOCOL_VERSION, profile: { id, label }, profiles: profiles.size } });
+    safeSend(ws, {
+      type: 'event', event: 'connected',
+      data: { protocolVersion: PROTOCOL_VERSION, profile: { id, label }, profiles: profiles.size, profilesList: profileList(id) },
+    });
+    broadcastProfiles();
 
     // The built-in panel session exists in every profile; agent sessions only in the one they act in.
     for (const [sessionId, session] of agentSessions) {
@@ -588,6 +644,9 @@ function createBridgeServer(options = {}) {
     agentSessions.delete(sessionId);
     if (session.ws) socketToSession.delete(session.ws);
     log(`Agent "${session.name}" ended (session: ${sessionId})`);
+    // Anything the person sent to this agent and it never read is given back to "any agent" (feedback.releaseOrphans).
+    const released = feedback.releaseOrphans({ session: sessionId, liveSessionIds: new Set(agentSessions.keys()) });
+    if (released) log(`Released ${released} unread message(s) from "${session.name}"`);
     sendTo(profileSocket(session.profile), { type: 'session_end', session: sessionId });
   }
 
@@ -627,6 +686,15 @@ function createBridgeServer(options = {}) {
   }
 
   // ─── Lifecycle ─────────────────────────────────────────────────────────────
+
+  // A killed bridge leaves messages addressed to sessions that no longer exist. No agent is live at start, so
+  // every undelivered stamp is released and the next agent to ask can read it (feedback.releaseOrphans).
+  try {
+    const swept = feedback.releaseOrphans({ liveSessionIds: new Set() });
+    if (swept) log(`Released ${swept} unread message(s) left by a previous run`);
+  } catch (err) {
+    log(`Could not release old messages: ${err.message}`);
+  }
 
   // Resolves once the listener is bound (or fails), so callers/tests do not race.
   const ready = new Promise((resolve, reject) => {

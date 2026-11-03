@@ -17,48 +17,68 @@ const waitingIn = (s: AgentSession) => (s.approvals ?? []).length + (s.pendingUs
  * never takes a tab nobody shared; a shared tab is kept, not closed, when the
  * agent's session ends (service-worker.ts, sharedTabs).
  */
-function ShareTab({ tabId, shared, connected }: { tabId: number; shared: boolean; connected: boolean }) {
+function ShareTab({ tabId, shared, connected, agentName }: { tabId: number; shared: boolean; connected: boolean; agentName: string | null }) {
   const toggle = () => sendToBackground('share_tab', { tabId, share: !shared });
   return shared ? (
     <div id="share-tab" class="notice notice-muted m-0 flex items-center justify-between gap-2">
-      <span><strong>Shared with your agent.</strong> Its next request works in this tab.</span>
+      <span><strong>Shared.</strong> {agentName ? <>Your agent can work in this tab on its next step.</> : <>The next agent action can work in this tab.</>}</span>
       <button class="btn shrink-0" onClick={toggle}>Stop sharing</button>
     </div>
   ) : (
     <div id="share-tab" class="flex items-center justify-between gap-2 rounded-xl border border-dashed border-line px-3 py-2 text-[12px]">
-      <span class="text-fg-1">Want your agent to work in this tab?</span>
-      <button class="btn btn-primary shrink-0" disabled={!connected} onClick={toggle}>Let the agent use this tab</button>
+      <span class="text-fg-1">{agentName ? <>Move <strong>{agentName}</strong> to this tab? Its other tab stays open.</> : 'Want your agent to work in this tab?'}</span>
+      <button class="btn btn-primary shrink-0" disabled={!connected} onClick={toggle}>{agentName ? 'Work here' : 'Let the agent use this tab'}</button>
     </div>
   );
 }
 
-export function Sessions({ sessions, elsewhere, tabId, shared, connected }: {
+/** Several agents are connected: the person says which one this tab is for. It becomes that agent's workspace. */
+function PickAgent({ tabId, agents }: { tabId: number; agents: AgentSession[] }) {
+  return (
+    <div id="pick-agent" class="flex flex-col gap-1.5 rounded-xl border border-dashed border-line px-3 py-2 text-[12px]">
+      <span class="text-fg-1">Which agent should work in this tab? It gets its own tab group.</span>
+      <div class="flex flex-wrap gap-1.5">
+        {agents.map((s) => (
+          <button key={s.id} class="btn join-agent" data-session={s.id} onClick={() => sendToBackground('join_tab', { tabId, sessionId: s.id })}>{s.name}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function Sessions({ sessions, elsewhere, tabId, shared, connected, activity }: {
   sessions: AgentSession[]; elsewhere: AgentSession[]; tabId: number | null; shared: boolean; connected: boolean;
+  /** What an agent is doing right now, for the one-line status in its card. */
+  activity?: { sessionId: string; text: string } | null;
 }) {
-  const waitingElsewhere = elsewhere.filter((s) => waitingIn(s) > 0);
   // Offered only on the panel of a real tab that no agent works in yet.
   const offer = tabId !== null && sessions.every((s) => s.id === 'panel');
-  if (sessions.length === 0 && waitingElsewhere.length === 0 && !offer) return null;
+  if (sessions.length === 0 && elsewhere.length === 0 && !offer) return null;
+  const show = (s: AgentSession) => s.activeTabId !== null && chrome.tabs.update(s.activeTabId, { active: true }).catch(() => {});
   return (
     <div id="sessions-container" class="flex shrink-0 flex-col gap-2 px-2 pt-2">
-      {offer && <ShareTab tabId={tabId} shared={shared} connected={connected} />}
-      {waitingElsewhere.map((s) => (
-        <div key={`away-${s.id}`} class="notice m-0 flex items-center justify-between gap-2">
-          <span><strong>{s.name}</strong> needs you in another tab.</span>
-          <button class="btn" onClick={() => s.activeTabId !== null && chrome.tabs.update(s.activeTabId, { active: true }).catch(() => {})}>Show</button>
+      {/* Agents busy in other tabs are named here, so this panel never looks idle while one works. */}
+      {elsewhere.map((s) => (
+        <div key={`away-${s.id}`} class={`away-agent notice m-0 flex items-center justify-between gap-2 ${waitingIn(s) > 0 ? '' : 'notice-muted'}`}>
+          <span><strong>{s.name}</strong> {waitingIn(s) > 0 ? 'needs you in another tab.' : 'is working in another tab.'}</span>
+          <button class="btn shrink-0" onClick={() => show(s)}>Show</button>
         </div>
       ))}
-      {sessions.map((s) => <SessionCard key={s.id} session={s} />)}
+      {offer && elsewhere.length > 1 && <PickAgent tabId={tabId} agents={elsewhere} />}
+      {offer && elsewhere.length <= 1 && <ShareTab tabId={tabId} shared={shared} connected={connected} agentName={elsewhere.length === 1 ? elsewhere[0].name : null} />}
+      {sessions.map((s) => <SessionCard key={s.id} session={s} activity={activity} />)}
     </div>
   );
 }
 
-function SessionCard({ session }: { session: AgentSession }) {
+function SessionCard({ session, activity }: { session: AgentSession; activity?: { sessionId: string; text: string } | null }) {
   const note = useRef<HTMLTextAreaElement>(null);
   const setMode = (mode: ControlMode, userMessage?: string) => sendToBackground('set_control_mode', { sessionId: session.id, data: mode, userMessage });
   const mine = session.controlMode === 'user';
   const waiting = waitingIn(session) > 0;
-  const status = waiting ? 'waiting for you' : mine ? 'you have control' : 'working';
+  // What it is doing right now, from the action in flight (service-worker.ts, activity).
+  const doing = activity?.sessionId === session.id ? activity.text : null;
+  const status = waiting ? 'waiting for you' : mine ? 'you have control' : doing ? `working: ${doing}` : 'working';
   return (
     <section class="session-card">
       <div class="flex items-center justify-between gap-2">
@@ -161,9 +181,15 @@ function PageNotes({ comments, say }: { comments: CommentItem[]; say: (text: str
   );
 }
 
-export function Composer({ connected, agents, comments, recording, onSent, onRecord }: {
-  connected: boolean; agents: number; comments: CommentState; recording: boolean;
-  onSent: (text: string) => void; onRecord: () => void;
+export function Composer({ connected, listening, comments, recording, onSent, onRecord, agentName, working, sentStatus }: {
+  connected: boolean; listening: string | null; comments: CommentState; recording: boolean;
+  onSent: (text: string, info?: { live?: boolean; agent?: string; batchId?: string }) => void; onRecord: () => void;
+  /** The agent that owns this tab, for "Sent to <name>". */
+  agentName: string | null;
+  /** What an agent is doing right now, if it is this tab's agent. */
+  working: { name: string; text: string } | null;
+  /** What happened to the last message ("Sent to …", "Saved, no agent connected"), until an answer arrives. */
+  sentStatus: { text: string } | null;
 }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -188,20 +214,22 @@ export function Composer({ connected, agents, comments, recording, onSent, onRec
     if (!canSend) return;
     setBusy(true);
     try {
-      if (CHAT_ENABLED && text.trim()) {
-        const tab = await panelTab();
-        const page = tab?.url ? { url: tab.url, title: tab.title ?? '' } : null;
-        const reply = await sendToBackground<{ ok: boolean; error?: string }>('send_message', { text, page });
-        if (!reply?.ok) return say(reply?.error ?? 'Could not send the message.', true);
-        onSent(text.trim());
-        setText('');
-      }
+      const tab = await panelTab();
+      const page = tab?.url ? { url: tab.url, title: tab.title ?? '' } : null;
+      const typed = CHAT_ENABLED ? text.trim() : '';
+      // Addressed to the agent that owns this tab; a question typed with notes goes with them in one batch.
       if (notes.length) {
-        const reply = await sendToBackground<{ ok: boolean; error?: string }>('comment_send');
+        const reply = await sendToBackground<{ ok: boolean; error?: string; batchId?: string; session?: string | null; live?: boolean }>('comment_send', { tabId: tab?.id, text: typed, page });
         if (!reply?.ok) return say(reply?.error ?? 'Could not send the notes.', true);
-        onSent(`Sent ${notes.length} note${notes.length === 1 ? '' : 's'} on the page.`);
+        if (typed) onSent(typed, { live: reply?.live, agent: agentName ?? undefined, batchId: reply?.batchId });
+        onSent(`Sent ${notes.length} note${notes.length === 1 ? '' : 's'} on the page.`, { live: reply?.live, agent: agentName ?? undefined });
+      } else if (typed) {
+        const reply = await sendToBackground<{ ok: boolean; error?: string; batchId?: string; session?: string | null; live?: boolean }>('send_message', { text: typed, page, tabId: tab?.id });
+        if (!reply?.ok) return say(reply?.error ?? 'Could not send the message.', true);
+        onSent(typed, { live: reply?.live, agent: agentName ?? undefined, batchId: reply?.batchId });
       }
-      say(agents > 0 ? '' : 'Sent. No agent is connected right now; it will be read when one asks.');
+      if (typed) setText('');
+      say('');
     } finally {
       setBusy(false);
     }
@@ -250,7 +278,10 @@ export function Composer({ connected, agents, comments, recording, onSent, onRec
       <p id="cm-message" class={`hint mt-1.5 px-1 ${message?.error ? 'text-danger' : ''}`} role="status">
         {message?.text ?? (!connected
           ? 'Connecting to BrowserZap…'
-          : CHAT_ENABLED ? 'Your agent sees this the next time it uses the browser, and can answer here.'
+          : working ? <span id="working-hint" class="text-ok">● {working.name} is working: {working.text}</span>
+          : listening ? <span id="listening-hint" class="text-ok">● {listening} is listening and answers here.</span>
+          : sentStatus ? <span id="sent-status" class="text-fg-1">{sentStatus.text}</span>
+          : CHAT_ENABLED ? 'Your agent reads this when it next acts. To get answers right away, ask it to listen to you in BrowserZap.'
           : 'Your agent reads your notes the next time it uses the browser.')}
       </p>
     </footer>

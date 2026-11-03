@@ -296,13 +296,23 @@ export function createCommentMode(deps: Deps) {
     persist();
   }
 
-  /** Send the whole batch to the local bridge, which stores it for the agent. */
-  async function send(): Promise<{ ok: boolean; batchId?: string; error?: string }> {
+  /**
+   * Send the whole batch to the local bridge, which stores it for the agent. `session` addresses it to the agent
+   * that owns the tab (null: any agent). A typed `question` goes first in the same batch, so the agent reads the
+   * question and the elements it is about together.
+   */
+  async function send(session: string | null = null, question: { text: string; page: { url: string; title?: string } | null } | null = null, tabId: number | null = null): Promise<{ ok: boolean; batchId?: string; session?: string | null; live?: boolean; error?: string }> {
     await load();
     if (!state.comments.length) return { ok: false, error: 'There are no comments to send.' };
+    const asked = question?.text.trim().slice(0, 2000);
+    const notes = state.comments.map(({ tabId: _tab, ...c }) => (asked ? { ...c, n: c.n + 1 } : c));
     const batch = {
       createdAt: Date.now(),
-      comments: state.comments.map(({ tabId: _tab, ...c }) => c),
+      session,
+      ...(Number.isInteger(tabId) && tabId !== null && tabId >= 0 ? { tabId } : {}),
+      comments: asked
+        ? [{ n: 1, kind: 'message', text: asked, page: question?.page && /^https?:\/\//i.test(question.page.url) ? question.page : null, createdAt: Date.now() }, ...notes]
+        : notes,
     };
     if (JSON.stringify(batch).length > MAX_BATCH_CHARS) {
       return { ok: false, error: 'This batch is too large to send at once (screenshots and images). Remove some images or send fewer comments.' };
@@ -317,7 +327,12 @@ export function createCommentMode(deps: Deps) {
     state = { activeTabId: null, comments: [] };
     persist();
     deps.log('Comments sent to the agent', `${count} comment(s)`);
-    return { ok: true, batchId: typeof reply.data?.batchId === 'string' ? reply.data.batchId : undefined };
+    return {
+      ok: true,
+      batchId: typeof reply.data?.batchId === 'string' ? reply.data.batchId : undefined,
+      session: typeof reply.data?.session === 'string' ? reply.data.session : null,
+      live: reply.data?.live === true,
+    };
   }
 
   /**
@@ -325,16 +340,25 @@ export function createCommentMode(deps: Deps) {
    * element, read by the agent with feedback_get like a comment. The text is
    * the person's own words to their agent; it is never logged.
    */
-  async function sendMessage(text: string, page: { url: string; title?: string } | null): Promise<{ ok: boolean; batchId?: string; error?: string }> {
+  async function sendMessage(text: string, page: { url: string; title?: string } | null, session: string | null = null, tabId: number | null = null): Promise<{ ok: boolean; batchId?: string; session?: string | null; live?: boolean; error?: string }> {
     const message = text.trim().slice(0, 2000);
     if (!message) return { ok: false, error: 'Type a message first.' };
     const batch = {
       createdAt: Date.now(),
+      session,
+      // The tab it was written from: an agent that picks up an unaddressed message still answers in that tab.
+      ...(Number.isInteger(tabId) && tabId !== null && tabId >= 0 ? { tabId } : {}),
       comments: [{ n: 1, kind: 'message', text: message, page: page && /^https?:\/\//i.test(page.url) ? page : null, createdAt: Date.now() }],
     };
     const reply = await deps.request('feedback_submit', { batch });
     if (!reply.ok) return { ok: false, error: reply.error?.message ?? 'The bridge did not accept the message.' };
-    return { ok: true, batchId: typeof reply.data?.batchId === 'string' ? reply.data.batchId : undefined };
+    return {
+      ok: true,
+      batchId: typeof reply.data?.batchId === 'string' ? reply.data.batchId : undefined,
+      // Which agent it was stored for, and whether that agent was connected: the panel says the truth either way.
+      session: typeof reply.data?.session === 'string' ? reply.data.session : null,
+      live: reply.data?.live === true,
+    };
   }
 
   /** The commented tab closed or navigated away: leave Comment mode there. */

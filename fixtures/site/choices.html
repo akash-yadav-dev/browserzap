@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Choices named with risky words — BrowserZap fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<p class="purpose">Tabs, radios and options whose labels use words such as "Approve" or "Delete". Picking one only
+selects it, so it needs no approval. The button with the same word, and the consent checkbox, still ask first.</p>
+
+<div role="tablist" aria-label="Review steps">
+  <button type="button" role="tab" id="tab-review" aria-selected="true">Review</button>
+  <button type="button" role="tab" id="tab-approve" aria-selected="false">Approve</button>
+</div>
+
+<fieldset>
+  <legend>When the trial ends</legend>
+  <input type="radio" name="end" id="end-keep" value="keep" checked><label for="end-keep">Keep my data</label>
+  <input type="radio" name="end" id="end-delete" value="delete"><label for="end-delete">Delete my data</label>
+</fieldset>
+
+<p><input type="checkbox" id="consent"><label for="consent">I accept the newsletter terms</label></p>
+
+<p><button type="button" id="approve-request">Approve request</button></p>
+<p id="status">nothing chosen</p>
+
+<script>
+  for (const tab of document.querySelectorAll('[role=tab]')) {
+    tab.addEventListener('click', () => {
+      for (const other of document.querySelectorAll('[role=tab]')) other.setAttribute('aria-selected', String(other === tab));
+      document.getElementById('status').textContent = `tab ${tab.textContent}`;
+    });
+  }
+  for (const radio of document.querySelectorAll('input[name=end]')) {
+    radio.addEventListener('change', () => { document.getElementById('status').textContent = `radio ${radio.value}`; });
+  }
+  document.getElementById('approve-request').addEventListener('click', () => { document.getElementById('status').textContent = 'request approved'; });
+</script>
+</body>
+</html>

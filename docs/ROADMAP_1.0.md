@@ -45,7 +45,7 @@ launch** (owner decision 2026-11-02, above); the headings under **Releases** kee
 | 0.5.3 WSL (interop command, setup hint, guard inside WSL) | **Done** — MCP initialize checked from a WSL2 distro; full session is the owner's test |
 | 0.5.4 `file_upload` (approval per file, hidden inputs, upload folder limit) | **Done** — E2E 3/3 |
 | 0.5.4 downloads (`browser_downloads`, click notes; Downloads folder watched by the MCP server, no new permission) | **Done** — PR #52; unit + MCP tests |
-| 0.6.0 resolver engine (D-37) | **Released** 2026-10-30 — six branches, 302 unit / 143 E2E cases plus the headed demo; audited the same day (docs/AUDIT_0.6.0.md), and the owner's decisions on the four open findings were implemented (`2c0d3cd`, `f01febc`). docs/NEXT_RELEASE_SCOPE_0.6.md |
+| 0.6.0 resolver engine (D-37) | **Released** 2026-10-30 — six branches, 302 unit / 143 E2E cases plus the headed demo; audited the same day (docs/archive/AUDIT_0.6.0.md), and the owner's decisions on the four open findings were implemented (`2c0d3cd`, `f01febc`). docs/archive/NEXT_RELEASE_SCOPE_0.6.md |
 | 0.6.1 the K-fixes (#64–#66 included) | **Released** 2026-10-30 — K-1, K-7…K-10 fixed; side-panel tabs, existing upload detected, Comment screenshot context merged and released with 0.7.0 |
 | **0.7.0 public launch** (the store ships the extension, npm the bridge only) | **The next release** (owner decision 2026-11-02) — scope in §0.7.0 above |
 | 0.6.1 / 0.7.0 / 0.8.0 as originally scoped (replay you can take with you, reach, Pro sales) | **After launch**, renumbered when each starts (D2) |
@@ -57,7 +57,7 @@ launch** (owner decision 2026-11-02, above); the headings under **Releases** kee
 | Item | Status |
 |---|---|
 | Record and replay workflows, waits, `SITE_ERROR`, step-group retry | **Shipped** (0.3.0–0.4.0), 118 E2E tests |
-| Resolver engine (D-37), step profile, step expectations, resume at the failed step | **Implemented** (0.6.0, 2026-10-30): `bridge-server/resolvers.js` + the wait kinds + in-place retry, the step profile, step expectations and resume at the failed step. See docs/AUDIT_0.6.0.md |
+| Resolver engine (D-37), step profile, step expectations, resume at the failed step | **Implemented** (0.6.0, 2026-10-30): `bridge-server/resolvers.js` + the wait kinds + in-place retry, the step profile, step expectations and resume at the failed step. See docs/archive/AUDIT_0.6.0.md |
 | Real-Chrome check of 0.5.0 | **Blocked on 2026-10-29:** a bridge with a different secret held port 9334, so the owner's extension could not pair (B9). Fixed in 0.5.1 |
 
 ## Releases
@@ -122,7 +122,7 @@ agent in one go.
 - Free (it drives adoption); approvals and hand-off unchanged.
 
 ### 0.6.0 — resolver engine (D-37) and real-Chrome verification
-- As designed in docs/NEXT_RELEASE_SCOPE_0.5.md §3: blockers and resolvers, evidence-based waits, in-place retry under
+- As designed in docs/archive/NEXT_RELEASE_SCOPE_0.5.md §3: blockers and resolvers, evidence-based waits, in-place retry under
   the safety rules, step profile, step expectations, resume at the failed step.
 - Verified in the owner's Chrome on a temporary fixture site with slow data, an error page and a closing dialog, plus
   one real site; `npm run check:chrome` extended with a replay case.

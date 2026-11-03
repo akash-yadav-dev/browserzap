@@ -67,7 +67,9 @@ test('call deadlines cover every wait the call asks for (AU-03)', () => {
   assert.equal(callDeadlineMs('page_inspect', {}), CALL_DEADLINE_MS);
   assert.equal(callDeadlineMs('browser_navigate', { timeoutMs: 90_000 }), 105_000);
   // target wait + approval hold + watching the result, plus margin
-  assert.equal(callDeadlineMs('element_click', { timeoutMs: 70_000 }), 70_000 + LIMITS.APPROVAL_HOLD_MS + 70_000 + 15_000);
-  assert.equal(callDeadlineMs('element_click', { timeoutMs: 10 ** 9 }), 2 * LIMITS.MAX_WAIT_MS + LIMITS.APPROVAL_HOLD_MS + 15_000);
+  assert.equal(callDeadlineMs('element_click', { timeoutMs: 70_000 }),
+    70_000 + LIMITS.APPROVAL_HOLD_MS + 70_000 + LIMITS.NAVIGATION_FOLLOW_MS + 15_000);
+  assert.equal(callDeadlineMs('element_click', { timeoutMs: 10 ** 9 }),
+    2 * LIMITS.MAX_WAIT_MS + LIMITS.APPROVAL_HOLD_MS + LIMITS.NAVIGATION_FOLLOW_MS + 15_000);
   assert.equal(callDeadlineMs('wait_for_state', { timeoutMs: 100_000 }), 115_000);
 });

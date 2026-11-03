@@ -44,6 +44,10 @@
   --bz-ok: #15803d;
   --bz-warn: #b45309;
   --bz-danger: #dc2626;
+  /* Text on the tinted status pills: darker, so 10px bold text keeps a 4.5:1 contrast (axe, panel.e2e.mjs). */
+  --bz-ok-ink: #14532d;
+  --bz-warn-ink: #7c2d12;
+  --bz-danger-ink: #991b1b;
   --bz-line: #e5e5e5;
   --bz-ring: 0 0 0 1px #0000000f, 0 1px 2px -1px #0000000f, 0 2px 4px 0 #0000000a;
   color-scheme: light;
@@ -64,6 +68,9 @@
     --bz-ok: #4ade80;
     --bz-warn: #fbbf24;
     --bz-danger: #f87171;
+    --bz-ok-ink: #4ade80;
+    --bz-warn-ink: #fbbf24;
+    --bz-danger-ink: #f87171;
     --bz-line: #ffffff1a;
     --bz-ring: 0 0 0 1px #ffffff14;
     color-scheme: dark;
@@ -110,9 +117,9 @@
   .btn-danger { @apply border-danger/40 bg-danger/10 text-danger hover:bg-danger/20; }
   .card { @apply flex flex-col gap-1.5 rounded-lg border border-line bg-bg-1 p-2.5; }
   .pill { @apply rounded-full px-2 py-px text-[10px] font-bold uppercase tracking-wide; }
-  .pill-ok { @apply bg-ok/15 text-ok; }
-  .pill-warn { @apply bg-warn/15 text-warn; }
-  .pill-bad { @apply bg-danger/15 text-danger; }
+  .pill-ok { @apply bg-ok/15; color: var(--bz-ok-ink); }
+  .pill-warn { @apply bg-warn/15; color: var(--bz-warn-ink); }
+  .pill-bad { @apply bg-danger/15; color: var(--bz-danger-ink); }
   .pill-muted { @apply bg-bg-3 text-fg-2; }
   .meta { @apply text-[11px] text-fg-1; }
   .icon-btn { @apply inline-flex size-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-fg-2 transition-colors hover:bg-bg-2 hover:text-fg-0; }

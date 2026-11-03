@@ -151,6 +151,8 @@ test('package:store writes the zip and its .sha256, and prints the hash', () => 
     // A stand-in release root: the real script, its package.json and a build.
     fs.mkdirSync(path.join(root, 'scripts'));
     fs.copyFileSync(path.join(repo, 'scripts', 'package-store.mjs'), path.join(root, 'scripts', 'package-store.mjs'));
+    // The E2E-build guard it requires (the marker name lives in one place).
+    fs.copyFileSync(path.join(repo, 'scripts', 'e2e-build.cjs'), path.join(root, 'scripts', 'e2e-build.cjs'));
     fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'browserzap', version: '9.9.9' }));
     const extension = path.join(root, 'extension');
     fs.mkdirSync(extension);
@@ -187,4 +189,43 @@ test('package:store writes the zip and its .sha256, and prints the hash', () => 
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+// ─── The E2E build can never become a store package (0.8, build guard) ───────
+
+test('a folder built with the E2E timers is refused by the store packager', () => {
+  const require = createRequire(import.meta.url);
+  const { E2E_MARKER_FILE } = require('../scripts/e2e-build.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bz-e2e-guard-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'BrowserZap', version: '9.9.9' }));
+    fs.writeFileSync(path.join(dir, 'background.js'), 'console.log(1)');
+    assert.doesNotThrow(() => storeFiles(dir, '9.9.9'), 'a production folder packages');
+    fs.writeFileSync(path.join(dir, E2E_MARKER_FILE), '{"e2e":true}\n');
+    assert.throws(() => storeFiles(dir, '9.9.9'), /E2E build/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the E2E webpack build writes to its own folder and emits the marker the packager refuses', () => {
+  const require = createRequire(import.meta.url);
+  const { E2E_DIST_DIR, E2E_MARKER_FILE } = require('../scripts/e2e-build.cjs');
+  const configure = require('../webpack.config.js');
+  const prod = configure({}, { mode: 'production' });
+  const e2e = configure({ e2e: true }, { mode: 'production' });
+  const slashes = (p) => p.split(path.sep).join('/');
+  assert.ok(slashes(prod.output.path).endsWith('/dist/chrome'), 'production stays in dist/chrome');
+  assert.ok(slashes(e2e.output.path).endsWith(E2E_DIST_DIR), `E2E build goes to ${E2E_DIST_DIR}`);
+
+  // Run every plugin of the E2E config against a stand-in compiler and collect what it emits.
+  const emitted = [];
+  const tap = (fn) => ({ tap: (_opts, cb) => fn(cb) });
+  const compilation = { hooks: { processAssets: tap((cb) => cb()) }, emitAsset: (name) => emitted.push(name) };
+  const compiler = { hooks: new Proxy({}, { get: (_t, hook) => (hook === 'thisCompilation' ? tap((cb) => cb(compilation)) : { tap() {}, tapAsync() {}, tapPromise() {} }) }) };
+  for (const plugin of e2e.plugins) {
+    if (plugin.constructor.name === 'E2EMarkerPlugin') plugin.apply(compiler);
+  }
+  assert.deepEqual(emitted, [E2E_MARKER_FILE], 'the marker name is the one package-store checks');
+  assert.ok(!prod.plugins.some((p) => p.constructor.name === 'E2EMarkerPlugin'), 'a production build carries no marker');
 });

@@ -73,9 +73,10 @@ function writeLastRuns(runs) {
  * @param {object} io
  * @param {(msg: object, socket: object, profile: string) => boolean} io.deliver  send an action for the panel session to that profile; false if it is not connected
  * @param {(msg: object, profile: string) => void} io.toExtension                  send a panel_event / cancel to that profile's extension
+ * @param {(session: string | null) => void} [io.onFeedback]                       a batch was saved for this session (null: any)
  * @param {(event: string, fields?: object) => void} [io.log]
  */
-function createPanelRunner({ deliver, toExtension, log = () => {} }) {
+function createPanelRunner({ deliver, toExtension, isSessionLive = () => true, onFeedback = () => {}, log = () => {} }) {
   const service = createWorkflowService({ log });
   const sessionLog = createSessionLog({ session: PANEL_SESSION, client: () => 'side panel' });
   let current = null;
@@ -438,9 +439,14 @@ function createPanelRunner({ deliver, toExtension, log = () => {} }) {
           return { ok: true, data: {} };
         case 'feedback_submit': {
           // Comment mode (docs/COMMENT_MODE.md): stored on this device for the agent's feedback_get.
-          const saved = feedback.saveBatch(args.batch);
-          log('feedback_saved', { batch: saved.id, comments: saved.count });
-          return { ok: true, data: { batchId: saved.id, count: saved.count } };
+          // Addressed to an agent that has gone? Then "any agent" (session null), never an id nobody can read.
+          const asked = args.batch && typeof args.batch.session === 'string' ? args.batch.session : null;
+          const live = asked ? isSessionLive(asked) : false;
+          const saved = feedback.saveBatch(live ? args.batch : { ...args.batch, session: null });
+          log('feedback_saved', { batch: saved.id, comments: saved.count, live });
+          // Wake a waiting feedback_wait now instead of on its next poll.
+          onFeedback(live ? asked : null);
+          return { ok: true, data: { batchId: saved.id, count: saved.count, session: live ? asked : null, live } };
         }
         default:
           return { ok: false, error: { code: 'INVALID_ARGUMENT', message: `Unknown panel request "${op}".` } };

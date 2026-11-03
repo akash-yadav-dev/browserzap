@@ -543,6 +543,22 @@ const MCP_TOOLS = [
     },
   },
   {
+    name: 'feedback_wait',
+    description:
+      'Listen for the person: wait until they send a message or notes from the BrowserZap side panel, then return it ' +
+      'exactly like feedback_get (oldest first, marked delivered). Waits up to waitMs (default 60000, at most 300000) ' +
+      'and says so if nothing came; the panel shows that you are listening meanwhile. Use it when the person asks you ' +
+      'to listen to them in BrowserZap: wait, act or answer with chat_reply, then call feedback_wait again.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        waitMs: { type: 'integer', minimum: 1000, maximum: 300000 },
+        images: { type: 'boolean', description: 'Include the screenshots inline (default true).' },
+      },
+    },
+  },
+  {
     name: 'page_console',
     description:
       'Console messages of the session tab, for debugging: console.* calls, uncaught exceptions and the browser\'s own ' +
@@ -709,6 +725,7 @@ const ANNOTATIONS = {
   file_upload: ['Attach a file', { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }],
   feedback_list: ['List page comments', LOCAL_READ],
   feedback_get: ['Read page comments', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }],
+  feedback_wait: ['Listen for the person', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }],
   page_console: ['Read console', READ],
   page_network: ['Read network requests', READ],
   workflow_list: ['List workflows', LOCAL_READ],
@@ -728,7 +745,7 @@ for (const tool of MCP_TOOLS) {
 /** Tools handled entirely in the MCP server (no extension action). */
 const LOCAL_TOOLS = new Set([
   'browser_set_session_name', 'browser_list_profiles', 'browser_select_profile',
-  'feedback_list', 'feedback_get', 'browser_downloads',
+  'feedback_list', 'feedback_get', 'feedback_wait', 'browser_downloads',
   'workflow_record', 'workflow_save', 'workflow_list', 'workflow_get', 'workflow_run',
   'workflow_delete', 'workflow_history', 'workflow_reports', 'workflow_status',
 ]);
@@ -830,11 +847,11 @@ function validateArguments(tool, args) {
 }
 
 /**
- * Tools held back for internal testing (0.8). They are offered only when
- * BROWSERZAP_EXPERIMENTAL lists their feature, e.g. BROWSERZAP_EXPERIMENTAL=chat.
- * A hidden tool is also refused if called (mcp-server.js looks tools up here).
+ * Tools held back for internal testing. They are offered only when BROWSERZAP_EXPERIMENTAL lists their feature,
+ * e.g. BROWSERZAP_EXPERIMENTAL=chat. A hidden tool is also refused if called (mcp-server.js looks tools up here).
+ * Empty since 0.8.0: chat_reply and feedback_wait ship (docs/DECISIONS.md D-0.8-2).
  */
-const EXPERIMENTAL_TOOLS = Object.freeze({ chat_reply: 'chat' });
+const EXPERIMENTAL_TOOLS = Object.freeze({});
 const enabledExperiments = new Set(String(process.env.BROWSERZAP_EXPERIMENTAL ?? '').split(',').map((s) => s.trim()).filter(Boolean));
 for (let i = MCP_TOOLS.length - 1; i >= 0; i--) {
   const feature = EXPERIMENTAL_TOOLS[MCP_TOOLS[i].name];

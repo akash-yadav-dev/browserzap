@@ -2,9 +2,8 @@
  * BrowserZap — plan and entitlements (docs/ADR/ADR-006-free-pro-boundary.md).
  *
  * The free core is everything that keeps an agent safe and useful on its own:
- * every browser tool, approvals, handoff, honest errors and basic workflows.
- * Pro adds workflow history, bulk runs, run reports and more than
- * FREE_LIMITS.workflows saved workflows. Nothing here ever gates a safety check.
+ * every browser tool, approvals, handoff, honest errors and workflows.
+ * Pro adds workflow history, bulk runs and run reports. Nothing here ever gates a safety check.
  *
  * A licence is a signed token issued by the licence service after payment:
  *
@@ -36,15 +35,18 @@ const LICENSE_FILENAME = 'license';
 const GRACE_DAYS = 14;
 const DAY_S = 24 * 60 * 60;
 
-/** Limits that apply without a licence. */
-const FREE_LIMITS = Object.freeze({ workflows: 10 });
+/**
+ * Limits that apply without a licence. Early access (owner decision 2026-11-03, docs/DECISIONS.md D-0.8-1): no
+ * limit on saved workflows; the site promises every shipped feature free. A cap returns only with notice on the site.
+ */
+const FREE_LIMITS = Object.freeze({});
 
 /** Every Pro feature, with the text shown when it is missing. */
 const PRO_FEATURES = Object.freeze({
   'workflow.history': 'keeps every saved version of a workflow and can run or restore an older one',
   'workflow.bulk': 'runs one workflow over many parameter sets in a single call',
   'workflow.reports': 'keeps a local report of every workflow run',
-  'workflow.unlimited': `saves more than ${FREE_LIMITS.workflows} workflows`,
+  'workflow.unlimited': 'saves any number of workflows',
 });
 
 const PLAN_FEATURES = Object.freeze({

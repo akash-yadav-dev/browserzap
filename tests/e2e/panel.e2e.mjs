@@ -12,9 +12,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { startStack, until, sleep, ROOT } from './harness.mjs';
+import { startStack, until, ROOT } from './harness.mjs';
+import { attachFailureBundle, assertNoConsoleErrors } from './bundle.mjs';
 
 const require = createRequire(import.meta.url);
+const { WebSocket } = require('ws');
 
 let stack;
 let base;
@@ -36,6 +38,7 @@ function e2e(name, fn) {
       t.skip(skipReason);
       return;
     }
+    attachFailureBundle(t, () => stack, { });
     await fn(t);
   });
 }
@@ -80,10 +83,16 @@ e2e('workspace tabs keep the panel focused and remain keyboard accessible', asyn
   assert.equal(await panel(`document.getElementById('log-panel').hidden`), false);
   assert.equal(await panel(`document.getElementById('workflows-panel').hidden`), true);
 
+  // First visit explains Chrome's own debugging bar, and that Cancel stops the agent (B-08).
+  const welcome = await panel(`document.getElementById('activity-empty')?.innerText ?? ''`);
+  assert.match(welcome, /started debugging this browser/i);
+  assert.match(welcome, /Cancel/);
+  assert.match(welcome, /stops? the agent/i);
+
   // Point at page replaces the old Comment tab: two workspaces only.
   assert.equal(await panel(`document.querySelectorAll('[data-workspace-tab]').length`), 2);
-  // The message box is held back for 0.8 (src/sidepanel/features.ts): Point at page is the way to leave notes.
-  assert.equal(await panel(`!!document.getElementById('message-input')`), false);
+  // The message box is on in the internal 0.8 builds (src/sidepanel/features.ts), next to Point at page.
+  assert.equal(await panel(`!!document.getElementById('message-input')`), true);
   assert.equal(await panel(`!!document.getElementById('composer-comment-btn')`), true);
 
   await panel(`document.getElementById('workspace-tab-workflows').click()`);
@@ -192,7 +201,8 @@ e2e('teach by demonstration: real clicks and typing become a workflow that repla
     n.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('reset-button')?.click(); })()`);
   await stack.userInput('teach=1', [{ click: '#submit-registration' }]);
   await until(() => page('submit-result.html', `document.readyState === 'complete'`), { what: 'submit navigation' });
-  await sleep(500);
+  // The navigation is recorded only once the tab reports it finished loading.
+  await until(async () => ((await state()).recording?.steps?.length ?? 0) >= 5, { what: 'the recorded steps' });
   await bg('record_stop');
 
   const rec = (await state()).recording;
@@ -226,7 +236,7 @@ e2e('teach by demonstration: Enter in a field records the value first, then the 
   await until(() => page('enter=1', `!!document.getElementById('nickname') && document.readyState === 'complete'`), { what: 'tab' });
   await bg('record_start', { tabId });
   await stack.userInput('enter=1', [{ click: '#nickname' }, { type: 'nick' }, { key: 'Enter' }]);
-  await sleep(600);
+  await until(async () => ((await state()).recording?.steps?.length ?? 0) >= 3, { what: 'the recorded steps' });
   await bg('record_stop');
   const steps = (await state()).recording.steps;
   assert.deepEqual(steps.slice(1, 3).map((s) => s.tool), ['field_fill', 'browser_press_key']);
@@ -313,4 +323,140 @@ e2e('the side panel renders the library (screenshot for review)', async () => {
   const out = path.join(ROOT, 'artifacts', 'panel');
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, 'library.png'), await stack.screenshot('sidepanel', { width: 420, height: 900 }));
+});
+
+e2e('Settings: sections for this browser, plan, help and advanced; the profile name says what agents see (screenshot for review)', async () => {
+  await panel(`document.getElementById('settings-btn').click()`);
+  await until(() => panel(`!document.getElementById('settings-sheet').hidden`), { what: 'the settings sheet' });
+  const text = await panel(`document.getElementById('settings-sheet').innerText`);
+  for (const heading of ['THIS BROWSER', 'PLAN', 'HELP', 'Advanced']) assert.ok(text.includes(heading), `${heading} section: ${text}`);
+  assert.match(text, /Every feature is free/);
+  assert.match(text, /Agents see this profile as/);
+  const out = path.join(ROOT, 'artifacts', 'panel');
+  fs.mkdirSync(out, { recursive: true });
+  fs.writeFileSync(path.join(out, 'settings.png'), await stack.screenshot('sidepanel', { width: 420, height: 900 }));
+  await panel(`document.querySelector('[aria-label="Close settings"]').click()`);
+  assert.equal(await panel(`document.getElementById('settings-sheet').hidden`), true);
+});
+
+// ─── Tabs whose panel is open (0.8, B-03) ─────────────────────────────────────
+
+e2e('every tab whose side panel is open is marked with ON, before any agent connects (B-03)', async () => {
+  const tabId = await panel(`chrome.tabs.create({ url: ${JSON.stringify(`${base}/index.html?panelmark=1`)}, active: true }).then((t) => t.id)`);
+  await until(() => page('panelmark=1', `document.readyState === 'complete'`), { what: 'the marked tab' });
+  assert.equal(await panel(`chrome.action.getBadgeText({ tabId: ${tabId} })`), '', 'no mark before its panel exists');
+
+  const panelTab = await panel(`chrome.tabs.create({ url: chrome.runtime.getURL('sidepanel.html?tab=${tabId}'), active: false }).then((t) => t.id)`);
+  await until(async () => (await panel(`chrome.action.getBadgeText({ tabId: ${tabId} })`)) === 'ON', { what: 'ON on the tab whose panel is open' });
+  // The marking is a badge, not a group: the tab does not move.
+  assert.equal(await panel(`chrome.tabs.get(${tabId}).then((t) => t.groupId)`), -1, 'the tab was not put in a group');
+
+  // Opening the panel on a second tab marks that one too.
+  const secondId = await panel(`chrome.tabs.create({ url: ${JSON.stringify(`${base}/index.html?panelmark=2`)}, active: false }).then((t) => t.id)`);
+  await until(() => page('panelmark=2', `document.readyState === 'complete'`), { what: 'the second tab' });
+  const secondPanel = await panel(`chrome.tabs.create({ url: chrome.runtime.getURL('sidepanel.html?tab=${secondId}'), active: false }).then((t) => t.id)`);
+  await until(async () => (await panel(`chrome.action.getBadgeText({ tabId: ${secondId} })`)) === 'ON', { what: 'ON on the second tab' });
+  assert.equal(await panel(`chrome.action.getBadgeText({ tabId: ${tabId} })`), 'ON', 'the first tab keeps its mark');
+
+  // Closing a panel takes its mark away; the other tab keeps hers.
+  await panel(`chrome.tabs.remove(${panelTab})`);
+  await until(async () => (await panel(`chrome.action.getBadgeText({ tabId: ${tabId} })`)) === '', { what: 'the mark to clear', timeout: 5000 });
+  assert.equal(await panel(`chrome.action.getBadgeText({ tabId: ${secondId} })`), 'ON');
+
+  await panel(`chrome.tabs.remove([${secondPanel}, ${secondId}, ${tabId}])`);
+});
+
+// ─── Two copies of the extension (0.8, B-05) ──────────────────────────────────
+
+e2e('the panel warns when two BrowserZap builds are connected, and names the one to turn off (B-05)', async () => {
+  const fake = new WebSocket(`ws://127.0.0.1:${stack.bridgePort}`);
+  await new Promise((resolve, reject) => {
+    fake.once('open', resolve);
+    fake.once('error', reject);
+  });
+  fake.send(JSON.stringify({
+    type: 'hello', role: 'extension', token: stack.secret, protocolVersion: 4, browser: 'chrome',
+    instanceId: 'e2e-second-build', label: 'Second build', extensionId: 'b'.repeat(32), extensionVersion: '0.8.0',
+  }));
+  try {
+    await until(async () => ((await state()).connectedProfiles ?? []).length === 2, { what: 'the second build to be reported' });
+    await until(() => panel(`(document.getElementById('connection-panel')?.innerText ?? '').includes('Two copies of BrowserZap')`), {
+      what: 'the duplicate-build warning',
+    });
+    const text = await panel(`document.getElementById('connection-panel').innerText`);
+    assert.match(text, /this build|another build|Chrome Web Store build/);
+    assert.match(text, /0\.8\.0/, 'the other build is named by version');
+    assert.match(text, /chrome:\/\/extensions/, 'it says where to turn one off');
+  } finally {
+    fake.close();
+  }
+  await until(async () => ((await state()).connectedProfiles ?? []).length === 1, { what: 'the warning to clear' });
+  await until(() => panel(`!(document.getElementById('connection-panel')?.innerText ?? '').includes('Two copies of BrowserZap')`), {
+    what: 'the warning gone',
+  });
+});
+
+// ─── Layout, accessibility and keyboard (T7) ─────────────────────────────────
+
+e2e('the side panel fits 320, 420 and 600 px: no horizontal overflow, both workspace tabs in view', async () => {
+  for (const width of [320, 420, 600]) {
+    const info = await stack.layout('sidepanel', width, `(() => {
+      const box = (id) => { const el = document.getElementById(id); if (!el) return null;
+        const r = el.getBoundingClientRect(); return { id, left: r.left, right: r.right }; };
+      return {
+        width: window.innerWidth,
+        scrollWidth: document.documentElement.scrollWidth,
+        bodyScrollWidth: document.body.scrollWidth,
+        tabs: ['workspace-tab-activity', 'workspace-tab-workflows'].map(box).filter(Boolean),
+      };
+    })()`);
+    assert.ok(info.width <= width + 1, `viewport was ${info.width}px, asked for ${width}px`);
+    assert.ok(info.scrollWidth <= width + 1, `the panel overflows horizontally at ${width}px (scrollWidth ${info.scrollWidth})`);
+    assert.ok(info.bodyScrollWidth <= width + 1, `the body overflows at ${width}px (scrollWidth ${info.bodyScrollWidth})`);
+    assert.equal(info.tabs.length, 2, 'both workspace tabs are in the DOM');
+    for (const tab of info.tabs) {
+      assert.ok(tab.left >= -1 && tab.right <= width + 1, `${tab.id} is outside the ${width}px viewport (${tab.left}..${tab.right})`);
+    }
+  }
+});
+
+e2e('the side panel has no serious accessibility violations (axe-core from a local file, no CDN)', async () => {
+  const axeSource = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+  await stack.layout('sidepanel', 420, `${axeSource}\n;'injected'`);
+  const violations = await stack.layout('sidepanel', 420, `axe.run(document, {
+    runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] },
+  }).then((r) => r.violations
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.map((n) => ({ target: n.target.join(' '), why: n.any.map((a) => a.message).join('; ').slice(0, 160) })) })))`);
+  assert.deepEqual(violations, [], `serious violations: ${JSON.stringify(violations)}`);
+});
+
+e2e('keyboard: a workspace tab takes focus and Enter switches the panel', async () => {
+  await panel(`document.getElementById('workspace-tab-activity').click()`);
+  await until(() => panel(`document.getElementById('log-panel').hidden === false`), { what: 'Activity shown' });
+  await panel(`document.getElementById('workspace-tab-workflows').focus()`);
+  await stack.userInput('sidepanel.html', [{ key: 'Enter' }]);
+  await until(() => panel(`document.getElementById('workflows-panel').hidden === false`), {
+    what: 'Workflows opened from the keyboard',
+  });
+  assert.equal(await panel(`document.getElementById('workspace-tab-workflows').getAttribute('aria-selected')`), 'true');
+});
+
+e2e('the service worker may be suspended mid-session: the next panel message is answered', async () => {
+  await stack.suspendServiceWorker();
+  const state = await until(
+    () => panel(`chrome.runtime.sendMessage({ source: 'sidepanel', type: 'get_state' }).then((s) => (s && typeof s.connected === 'boolean' ? s : null))`),
+    { timeout: 15000, what: 'the restarted service worker to answer' },
+  );
+  assert.equal(typeof state.connected, 'boolean');
+  assert.ok(Array.isArray(state.sessions), 'the panel still gets the session list');
+});
+
+e2e('the extension logs no unexpected errors while the panel is used', async () => {
+  stack.clearConsoleErrors();
+  await panel(`document.getElementById('wf-refresh-btn').click()`);
+  await until(() => panel(`document.querySelectorAll('.wf-open').length >= 3`), { what: 'library' });
+  // A bridge that is briefly away logs a failed fetch in the panel; that is
+  // the honest "not connected" state, not a defect.
+  assertNoConsoleErrors(assert, stack, { allow: [/Failed to fetch/i, /net::ERR_/i] });
 });

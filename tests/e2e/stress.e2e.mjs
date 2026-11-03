@@ -13,6 +13,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { startStack, startMcp, sleep, until } from './harness.mjs';
+import { attachFailureBundle } from './bundle.mjs';
 
 let stack;
 let mcp;
@@ -42,6 +43,7 @@ function e2e(name, fn) {
       t.skip(skipReason);
       return;
     }
+    attachFailureBundle(t, () => stack, { mcp: () => mcp });
     await fn(t);
   });
 }
@@ -53,6 +55,16 @@ const go = async (file) => {
   assert.equal(result.ok, true, `navigate ${file}: ${result.summary}`);
   return result;
 };
+
+/** Wait for a page the person closed to leave the target list, instead of a fixed pause. */
+const pageGone = (fragment) => until(async () => {
+  try {
+    await page(fragment, '1');
+    return false;
+  } catch {
+    return true;
+  }
+}, { what: `the ${fragment} page to close` });
 
 async function panelDecide(approvalId, decision) {
   const selector = `.approval-btn[data-decision="${decision}"][data-approval="${approvalId}"]`;
@@ -248,7 +260,7 @@ e2e('approval spam shows one prompt; a denied approval blocks the action and not
 e2e('the user closes the session tab: a clear error, then recovery with a new tab', async () => {
   await go('about.html');
   await stack.closePage('about.html');
-  await sleep(300);
+  await pageGone('about.html');
   const lost = await call('page_inspect', {});
   assert.equal(lost.ok, false);
   assert.equal(lost.error.code, 'NO_ACTIVE_TAB', `lost tab → ${lost.error.code}`);
@@ -268,7 +280,7 @@ e2e('the user closes the session tab: a clear error, then recovery with a new ta
   assert.equal(tabs.tabs.length, 1, `session has ${tabs.tabs.length} tabs: ${JSON.stringify(tabs.tabs.map((t) => t.url))}`);
   // Navigation is an explicit choice of page, so it works right after a loss too.
   await stack.closePage('index.html');
-  await sleep(300);
+  await pageGone('index.html');
   const nav = await call('browser_navigate', { url: `${base}/about.html` });
   assert.equal(nav.ok, true, nav.summary);
   const after = await call('page_inspect', { includeText: false });

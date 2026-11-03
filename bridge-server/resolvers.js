@@ -12,7 +12,7 @@ const { LIMITS } = require('./limits');
  * step — so every wait and every retry still goes through the normal tool path
  * and extension policy.
  *
- * Design: docs/NEXT_RELEASE_SCOPE_0.6.md (§3 of the 0.5 doc);
+ * Design: docs/archive/NEXT_RELEASE_SCOPE_0.6.md (§3 of the 0.5 doc);
  * the wait kinds it relies on: docs/ADR/ADR-007-waiting-and-timeouts.md.
  *
  * Adding a resolver is one entry here plus a fixture that fails without it.
