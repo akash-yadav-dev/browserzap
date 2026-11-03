@@ -518,6 +518,24 @@ e2e('Deny on the page card blocks the action with POLICY_BLOCKED and nothing is 
   assert.match(await page('form.html', `document.getElementById('form-status').textContent`), /nothing submitted/);
 });
 
+e2e('choosing a tab or radio named with a risky word needs no approval; the same word on a button still asks', async () => {
+  await go('choices.html');
+  await activate('choices.html');
+  const tab = await call('element_click', { target: { role: 'tab', name: 'Approve' } });
+  assert.equal(tab.ok, true, tab.summary);
+  assert.equal(await page('choices.html', `document.getElementById('status').textContent`), 'tab Approve');
+
+  const radio = await call('element_click', { target: { text: 'Delete my data' } });
+  assert.equal(radio.ok, true, radio.summary);
+  assert.equal(await page('choices.html', `document.getElementById('status').textContent`), 'radio delete');
+
+  const consent = await call('element_click', { target: { text: 'I accept the newsletter terms' } });
+  assert.equal(consent.error?.code, 'USER_CONFIRMATION_REQUIRED', 'a consent checkbox still asks');
+  const button = await call('element_click', { target: { name: 'Approve request' } });
+  assert.equal(button.error?.code, 'USER_CONFIRMATION_REQUIRED', 'a button keeps the word rule');
+  assert.equal(await page('choices.html', `document.getElementById('status').textContent`), 'radio delete', 'nothing else was clicked');
+});
+
 e2e('the approval card never covers nearby form fields (B-01)', async () => {
   await go('approval-space.html');
   await activate('approval-space.html');

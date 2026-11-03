@@ -139,7 +139,7 @@ test('workflow_list, workflow_get and workflow_delete', async (t) => {
   await recordRegister(s);
   const listed = (await s.call('workflow_list')).envelope;
   assert.deepEqual(listed.workflows.map((w) => w.name), ['register']);
-  assert.deepEqual(listed.plan, { plan: 'free', limits: { workflows: 10 } });
+  assert.deepEqual(listed.plan, { plan: 'free', limits: {} });
   const got = (await s.call('workflow_get', { name: 'register' })).envelope;
   assert.equal(got.workflow.steps[2].args.expect.urlContains, '/submit-result.html');
   assert.equal((await s.call('workflow_delete', { name: 'register' })).envelope.ok, true);
@@ -171,17 +171,14 @@ test('free plan: Pro features answer FEATURE_REQUIRES_PRO and touch nothing', as
   assert.equal(status.evidence.plan.proPackage, true);
 });
 
-test(`free plan: the ${10}-workflow limit, and saving a new version of an existing one still works`, async (t) => {
+test('early access: the free plan saves more than 10 workflows, and saving a new version still works', async (t) => {
   const s = await stack();
   t.after(() => s.stop());
   const def = (name) => ({ name, steps: [{ tool: 'browser_navigate', args: { url: `${ORIGIN}/${name}.html` } }] });
-  for (let i = 1; i <= 10; i++) assert.equal((await s.call('workflow_save', def(`w${i}`))).envelope.ok, true);
-  const eleventh = (await s.call('workflow_save', def('w11'))).envelope;
-  assert.equal(eleventh.error.code, 'FEATURE_REQUIRES_PRO');
-  assert.match(eleventh.summary, /up to 10 workflows/);
+  for (let i = 1; i <= 12; i++) assert.equal((await s.call('workflow_save', def(`w${i}`))).envelope.ok, true, `workflow ${i}`);
   assert.equal((await s.call('workflow_save', { ...def('w1'), overwrite: true })).envelope.ok, true);
-  assert.equal((await s.call('workflow_delete', { name: 'w2' })).envelope.ok, true);
-  assert.equal((await s.call('workflow_save', def('w11'))).envelope.ok, true, 'room again after deleting one');
+  const status = (await s.call('browser_status')).envelope;
+  assert.deepEqual(status.evidence.plan.limits, {}, 'no limit is reported');
 });
 
 test('a running workflow can be cancelled: no response, and the session keeps working', async (t) => {

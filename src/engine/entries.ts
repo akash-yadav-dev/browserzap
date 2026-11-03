@@ -92,6 +92,9 @@ export function describe(entry: Entry): Candidate {
 
 export function riskOf(el: Element, role: string, name: string): Risk {
   if (isFormField(el) && TEXT_ROLES.has(role)) return 'reversible';
+  // Choosing a tab, option or radio only selects it: its label's words ("Approve", "Delete") name a choice, not
+  // an action. Buttons, links, checkboxes and switches keep the word rules (docs/DECISIONS.md D-0.8-3).
+  if (isSelectionControl(el, role)) return 'reversible';
   if (DESTRUCTIVE_RE.test(name)) return 'destructive';
   if (FINANCIAL_RE.test(name)) return 'financial';
   if (SIDE_EFFECT_RE.test(name)) return 'external_side_effect';
@@ -104,6 +107,19 @@ export function riskOf(el: Element, role: string, name: string): Risk {
     return form.method.toLowerCase() === 'post' ? 'external_side_effect' : 'reversible';
   }
   return 'reversible';
+}
+
+// Pure choices only. Checkboxes and switches keep the word rules: "I accept the terms", "Share my data" are consents.
+const SELECTION_ROLES = new Set(['tab', 'radio', 'option', 'menuitemradio']);
+
+/** A control whose click only selects one choice of several: its own role, or a <label> for a radio. */
+function isSelectionControl(el: Element, role: string): boolean {
+  if (SELECTION_ROLES.has(role)) return true;
+  if (el instanceof HTMLLabelElement) {
+    const control = el.control;
+    return control instanceof HTMLInputElement && control.type === 'radio';
+  }
+  return false;
 }
 
 // ─── Verification pages ──────────────────────────────────────────────────────
