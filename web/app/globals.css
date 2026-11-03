@@ -181,9 +181,9 @@
   .demo:has(#d-click:checked) .demo-target-add { box-shadow: 0 0 0 2px var(--bz-brand); background: var(--bz-brand-soft); }
   .demo:has(#d-approve:checked) .demo-target-buy, .demo:has(#d-replay:checked) .demo-target-buy { box-shadow: 0 0 0 3px var(--bz-warn); }
   /* Scene motion: each part replays when its scene is shown (display none -> revert restarts the animation). */
-  .demo-cursor { animation: demo-cursor 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) 0.15s both; }
-  .demo-pop, .demo li[data-panel] { animation: demo-pop 0.35s ease-out 0.9s both; }
-  .demo-result { animation: demo-in 0.4s ease 1.5s both; }
+  .demo-cursor { animation: demo-cursor 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) 0.05s both; }
+  .demo-pop, .demo li[data-panel] { animation: demo-pop 0.3s ease-out 0.5s both; }
+  .demo-result { animation: demo-in 0.3s ease 0.9s both; }
   @media (prefers-reduced-motion: reduce) { .demo-cursor, .demo-pop, .demo li[data-panel], .demo-result { animation: none; } }
   .demo-target-pass { border-color: var(--bz-brand); box-shadow: 0 0 0 3px var(--bz-brand-line); }
   .demo:has(#d-point:checked) .demo-mark-title, .demo:has(#d-point:checked) .demo-mark-price { outline: 2px dashed var(--bz-brand); outline-offset: 2px; background: var(--bz-brand-soft); }

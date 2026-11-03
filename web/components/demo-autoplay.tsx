@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-const SCENE_MS = 5000;
+// The first scene is shorter, so a visitor sees the demo move right away.
+const FIRST_SCENE_MS = 3500;
+const SCENE_MS = 4500;
 const TICK_MS = 100;
 
 /**
@@ -38,7 +40,7 @@ export function DemoAutoplay() {
     const leave = () => { hovered.current = false; };
     demo.addEventListener('mouseenter', enter);
     demo.addEventListener('mouseleave', leave);
-    const observer = new IntersectionObserver(([entry]) => { visible.current = entry.isIntersecting; }, { threshold: 0.35 });
+    const observer = new IntersectionObserver(([entry]) => { visible.current = entry.isIntersecting; }, { threshold: 0.1 });
     observer.observe(demo);
 
     return () => {
@@ -54,15 +56,15 @@ export function DemoAutoplay() {
     const timer = window.setInterval(() => {
       if (hovered.current || !visible.current || document.hidden) return;
       elapsed.current += TICK_MS;
-      if (elapsed.current >= SCENE_MS) {
+      const inputs = Array.from(ref.current?.closest('.demo')?.querySelectorAll<HTMLInputElement>('input[name="demo"]') ?? []);
+      const current = inputs.findIndex((input) => input.checked);
+      const sceneMs = current === 0 ? FIRST_SCENE_MS : SCENE_MS;
+      if (elapsed.current >= sceneMs) {
         elapsed.current = 0;
-        const demo = ref.current?.closest('.demo');
-        const inputs = Array.from(demo?.querySelectorAll<HTMLInputElement>('input[name="demo"]') ?? []);
-        const current = inputs.findIndex((input) => input.checked);
         const next = inputs[(current + 1) % inputs.length];
         if (next) next.checked = true;
       }
-      setProgress(elapsed.current / SCENE_MS);
+      setProgress(Math.min(1, elapsed.current / sceneMs));
     }, TICK_MS);
     return () => window.clearInterval(timer);
   }, [playing]);

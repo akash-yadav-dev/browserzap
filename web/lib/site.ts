@@ -107,7 +107,7 @@ export const FAQS: Faq[] = [
   },
   {
     q: 'What platforms does BrowserZap run on?',
-    a: 'Windows 10 or 11 with Google Chrome and Node.js 22 or newer. Microsoft Edge and agents running inside WSL work too; macOS and Linux are tested in CI and come next.',
+    a: 'Windows 10 or 11 with Google Chrome and Node.js 22 or newer. Microsoft Edge and agents running inside WSL work too. macOS and Linux pass our automated tests and are being tested on real machines; they will be listed here once that is done.',
   },
   {
     q: 'Is BrowserZap free?',
