@@ -1,13 +1,13 @@
 # BrowserZap — status
 
-**Living document.** Last updated **2026-11-02** · version **0.7.0** — the **public launch** release, free (owner
-decision 2026-11-02; §2c). Until it ships, npm `latest` is **0.6.1** (released 2026-10-30, tag `v0.6.1`; 0.6.0 the
-same day) and the Chrome Web Store item carries the **0.5.0** build · protocol 4. Update this file whenever a phase,
+**Living document.** Last updated **2026-11-03** · version **0.7.0** — the **public launch** release, free (owner
+decision 2026-11-02; §2c). **Released:** the Chrome Web Store item is **Public with the 0.7.0 build** (published
+2026-11-02), tag `v0.7.0` on `70cb91e` (2026-11-03) publishes npm `latest` 0.7.0 and the GitHub release · protocol 4. Update this file whenever a phase,
 gate or decision changes. Earlier detail: [PHASE_2_7_REPORT.md](PHASE_2_7_REPORT.md) (2026-10-19).
 
 ---
 
-> **0.7.0 public launch (owner decision 2026-11-02).** The store ships the extension (approved, Unlisted); npm ships the
+> **0.7.0 public launch (owner decision 2026-11-02).** The store ships the extension (**Public, 0.7.0 published 2026-11-02**); npm ships the
 > bridge only; the release pipeline goes store first and npm behind an approval. Brief, findings F1–F14 and the
 > launch-day order: [reports/browserzap-extension-npm-split-plan.html](reports/browserzap-extension-npm-split-plan.html).
 > What is in it: §2c. The roadmap's unstarted items move after the launch ([ROADMAP_1.0.md](ROADMAP_1.0.md) §0.7.0).
@@ -355,8 +355,8 @@ Found in the owner's real Chrome; parked by the owner to keep moving. Everything
   cross-origin iframes, structured extraction, Pro sales). Those are re-planned from public feedback after the launch.
 - **No migration:** there are no users yet, so there are no upgrade notes for 0.6.x and no deprecation campaign.
 - **Pro is not on sale.** Safety controls (approvals, hand-off, Stop) stay free, as always.
-- **Store state:** approved and **Unlisted**; the published build is **0.5.0** and **0.7.0 is uploaded at launch**. The
-  store is not public until the owner says so.
+- **Store state (2026-11-03):** **Public**, the published build is **0.7.0** (approved 2026-11-02, record
+  [store/0.7.0/LISTING.md](store/0.7.0/LISTING.md)). Then tag `v0.7.0`, npm 0.7.0 and the website.
 - **Side panel (added to the launch 2026-11-02, owner request):** rebuilt in **Preact** — Chat (the agent's steps as a
   conversation, a three-step first-visit guide) and Workflows; every tool result says notes are waiting until
   `feedback_get`; **Point at page** replaces the Comment tab; the message box and `chat_reply` are built but held for
@@ -406,7 +406,7 @@ Found in the owner's real Chrome; parked by the owner to keep moving. Everything
 | 9 | T-09: justification written (docs/STORE_LISTING.md, 2026-10-23); narrowing `<all_urls>` to optional per-site permissions still open | Store review | 1–2 days |
 | 9a | **browserzap.com is live** (2026-10-23): Cloudflare Pages project `browserzap`, apex + www connected with TLS. Still open: www → root redirect rule, Email Routing (hello@, security@, privacy@), DNSSEC, DMARC, Search Console verification + sitemap | Privacy-policy URL for the Web Store; early-access contact | 30 min (docs/DOMAIN_AND_HOSTING.md) |
 | 9b | Web Store images: one 1280×800 screenshot, a 440×280 promo tile | Required for the listing | 1 h |
-| 9c | **Store item approved (2026-11-02): `bbnmhaonicbmljhbahimpgfafbjoijpe`, Unlisted.** The published build is **0.5.0**; **0.7.0 is uploaded at launch** and set to Public in the same submission. In production the helper accepts the **store id only** — the unpacked build needs `setup --dev` (ADR-013). **Store package ready:** the release zip leaves out the manifest `key` (`npm run package:store`), built by `store-package.yml` with a `.sha256` (RELEASE.md §3b). Still open: the public listing (3+ screenshots, promo tile), the support mailbox, then the upload and review | The store is the only user install path; a store build with its own id must be able to start the helper | owner: 30 min; the review is Google's |
+| 9c | **Done 2026-11-02: store item `bbnmhaonicbmljhbahimpgfafbjoijpe` is Public with the 0.7.0 build.** In production the helper accepts the **store id only** — the unpacked build needs `setup --dev` (ADR-013). **Store package ready:** the release zip leaves out the manifest `key` (`npm run package:store`), built by `store-package.yml` with a `.sha256` (RELEASE.md §3b). Still open: the updated listing text in `docs/store/NEXT.md` | The store is the only user install path; a store build with its own id must be able to start the helper | owner: 30 min; the review is Google's |
 | 10 | ~~Side-panel workflow list~~ **Done in Phase 9** (+ teach by demonstration) | — | — |
 | 11 | Automatic licence refresh (ADR-006 *Later*) | Removes the monthly token paste | 1 day + privacy update |
 | 12 | Phase 4 AI fallback | Only if real usage shows ambiguity agents cannot resolve | defer |

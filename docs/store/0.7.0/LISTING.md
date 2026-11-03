@@ -132,8 +132,8 @@ computer):
 
 | Item | Value |
 |---|---|
-| Status | In review |
-| Decided on | |
-| Reviewer notes | |
-| Published on | |
-| Follow-up | After approval: tag `v0.7.0`, approve the `npm-release` environment, `npm run deploy:site`; then submit the `NEXT.md` listing text |
+| Status | **Approved and Published, Public** |
+| Decided on | 2026-11-02 (the store page shows version 0.7.0, "Updated November 2, 2026") |
+| Reviewer notes | None received |
+| Published on | 2026-11-02; confirmed on the public store page and in store search on 2026-11-03 |
+| Follow-up | Tag `v0.7.0` pushed on `70cb91e` (2026-11-03), npm and GitHub release through `release.yml`, `npm run deploy:site`. Still to do: submit the `NEXT.md` listing text (0.7 features only) |
