@@ -1,10 +1,39 @@
 # Changelog
 
-## Next public release — draft (changes since 0.7.0)
+## 0.8.0 — the connection fix and chat (draft until the store publishes it)
 
-Written for users, compared with the last public release (0.7.0). Only finished, tested work is listed; when the
-release is cut, this section becomes its notes. Items marked **Pro** need a licence; nothing that keeps you safe
-(approvals, hand-off, Stop) is ever Pro.
+Compared with the last public release (0.7.0). Only finished, tested work is listed. Everything is free during early
+access; nothing that keeps you safe (approvals, hand-off, Stop) will ever be paid.
+
+**It connects, and stays connected**
+- **The side panel no longer sticks on "Connecting…".** If the connection came up before the panel started listening,
+  0.7.0 could show "Connecting…" forever while everything underneath worked. The panel now always picks it up.
+- **The bridge comes back by itself after the extension reloads or updates.** Chrome updating BrowserZap no longer
+  leaves it waiting until your agent's next call or a manual `browserzap --bridge`.
+- **Profile names stay put.** An unnamed profile keeps its number ("Profile 1") across reconnects and restarts, and
+  renaming one profile never changes another.
+
+**Chat with your agent in the side panel**
+- **Type to your agent in any tab's panel**, or point at elements and ask about them in the same message.
+- **Your agent can listen** (`feedback_wait`): ask it to "listen to me in BrowserZap" and it answers as soon as you
+  write; the panel shows when it is listening. It replies in the tab you wrote from (`chat_reply`).
+- **Each message goes to the agent working in that tab**, never to another agent you have open.
+- **Each tab group's panel shows its own conversation**, not everything the agent did elsewhere.
+
+**Free during early access**
+- **No limit on saved workflows** (0.7.0 kept 10).
+
+**Clearer approvals**
+- **The approval card says who presses the button:** "Press Approve once here — the agent then presses the button
+  itself."
+- **Picking a tab, radio button or option no longer asks for approval** because its label says "Approve" or "Delete";
+  buttons, links and consent checkboxes still do.
+
+**Settings, redesigned**
+- Clear sections for this browser (connection, version, the profile name agents see), the plan, help links, and the
+  advanced pairing options.
+
+**Also in this release**
 
 **Work with your agent in more than one tab**
 - **Open BrowserZap on any tab and it joins your agent.** With one agent connected, opening the side panel on a tab
@@ -35,9 +64,9 @@ release is cut, this section becomes its notes. Items marked **Pro** need a lice
 - Chrome's debugging bar no longer flickers mid-task (BrowserZap lets go after 5 idle minutes, and at once when the
   agent finishes).
 
-**Pro — chat with your agent in the side panel** *(built; ships when Pro goes on sale)*
-- Type to your agent in any tab's panel, or point at an element and ask about it; the agent answers in that tab's
-  chat. The listener that lets the agent wait for your message is in progress.
+**For developers**
+- `browserzap setup` names the store extension id it registered in store-only mode.
+- `npm run release:changes`, `release:public` and `release:internal` (docs/RELEASE_CHECKLIST.md).
 
 ## 0.8.0 (internal)
 

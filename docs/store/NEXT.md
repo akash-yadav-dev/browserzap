@@ -1,6 +1,6 @@
 # Next Chrome Web Store submission — draft
 
-**For:** the first listing update after 0.7.0 is approved (a listing-only update, or together with the next package).
+**For:** the 0.8.0 package submission (extension version `0.8.0`; same permissions as 0.7.0, protocol 4).
 Keep this file current: every pull request that changes what a user sees updates it (docs/store/README.md, rule 4).
 
 ## What changes against 0.7.0's listing
@@ -11,8 +11,9 @@ Keep this file current: every pull request that changes what a user sees updates
 | Description | rewritten sections: the side panel, approvals, Stop/Take over, the debugging bar, setup | describes the 0.7 panel: one panel per tab, Point at page, share a tab, closing the panel hands the tab back |
 | `sidePanel` justification | updated | the panel is per tab now |
 | `storage` justification | updated | also keeps the ids of tabs the person shared with their agent (session storage) |
-| Description (0.8 work) | adds workspaces and several agents to ONE PANEL PER TAB | shipped in 0.8.0 (internal), public with the next release |
-| Images | **regenerate**: the cursor (gold) and the panel changed in 0.8.0 (`scripts/store-screenshots.mjs`) | |
+| Description (0.8.0) | adds workspaces and several agents to ONE PANEL PER TAB; new TALK TO YOUR AGENT section (chat, listening); workflows unlimited during early access; the approval card wording | all shipped and tested in 0.8.0 |
+| Images | **regenerate**: the cursor (gold), the panel and Settings changed in 0.8.0 (`scripts/store-screenshots.mjs`) | |
+| Permissions | **none added** (same set as 0.7.0) | shortens review |
 
 ## Store listing tab
 
@@ -47,18 +48,22 @@ EXACT, NOT APPROXIMATE
 • When something goes wrong it says why: the site is slow, the page is still loading, the element is not there, or the site showed its own error page.
 
 YOU STAY IN CONTROL
-• Submitting a form, sending, deleting, posting and paying wait for your Approve once, on a card next to the button and in the side panel.
+• Submitting a form, sending, deleting, posting and paying wait for your Approve once, on a card next to the button and in the side panel. You press Approve once; the agent then presses the button itself.
 • BrowserZap never types into password, one-time-code or card fields. When the agent reaches one, the page says "Your turn". You type, press Done, and the agent carries on. What you type is never seen or logged.
 • CAPTCHAs and sign-in checks are handed to you, never bypassed.
 • Stop on the page and Take over in the side panel give you the tab at once. The agent cannot press either.
 
+TALK TO YOUR AGENT
+• Type to your agent in the side panel of any tab it works in. It reads your message on its next step, or answers right away when you ask it to listen to you in BrowserZap; the panel shows when it is listening.
+• Each message goes to the agent working in that tab, and its reply appears there.
+
 POINT AT THE PAGE
-• Press Point at page, click anything, and write a note: "make this button bigger", "this total is wrong". Your agent gets your note with the element, a screenshot of it, and on a development build the component and source file it comes from.
+• Press Point at page, click anything, and write a note: "make this button bigger", "this total is wrong". Add a question in the message box and it goes with your notes. Your agent gets each note with the element, a screenshot of it, and on a development build the component and source file it comes from.
 
 RECORD ONCE, REPLAY MANY TIMES
 • Save a task as a workflow and run it again with new values, from your agent, the side panel or a terminal.
 • Replays wait for slow sites, notice a site's error page, retry a step only when that is safe, and stop at the first step that cannot be verified.
-• Free: up to 10 saved workflows. Pro (planned): one workflow over many rows, unattended, with a report of anything that needs your attention.
+• Free during early access, with no limit on saved workflows. Pro (planned): one workflow over many rows, unattended, with a report of anything that needs your attention.
 
 PRIVATE BY DESIGN
 • The extension talks only to the BrowserZap companion program on your own computer (127.0.0.1), over an authenticated connection. It makes no other network requests.
@@ -67,7 +72,7 @@ PRIVATE BY DESIGN
 
 SETUP (about two minutes)
 Install BrowserZap from this page — Chrome keeps it updated. It needs its free companion program, installed with Node.js 22 or newer:
-  npm install -g browserzap
+  npm install -g browserzap@latest
   browserzap setup
 Setup registers the companion with Chrome for your Windows user (no administrator rights) and, if you agree, adds BrowserZap to Claude Code, Codex or Cursor. Then click the BrowserZap icon on any tab: the panel says Connected. Step-by-step guide: https://browserzap.com/docs
 
@@ -91,7 +96,6 @@ Support: hello@browserzap.com · Privacy policy: https://browserzap.com/privacy
 
 Everything else in the privacy tab stays as in [0.7.0/LISTING.md](0.7.0/LISTING.md).
 
-## Not in this listing yet (internal, 0.8)
+## Not in this listing
 
-Two-way chat (a message box, the agent's answers in the panel, a listener), the release pipeline, faster tests. Add
-them here only when they ship publicly.
+Release tooling and faster tests (not user-visible). Feature folders (0.9).

@@ -411,6 +411,28 @@ website. Branch `fix/0.8-bugs` off `release/0.8`; one commit per bug, no tag. Th
 but not run: the machine had ~1.3 GB free, below the 3 GB rule; they must be run one file at a time before the branch
 is considered done (memory rule in the task; shared lock `D:\projects\bz-wt\.e2e-lock`).
 
+## 2e. 0.8.0 becomes the next public release (owner decision 2026-11-03)
+
+0.8.0 ships to the store and npm instead of staying internal (docs/DECISIONS.md D-0.8-5): it carries the fixes for the
+panel stuck on "Connecting…" and the bridge that did not return after an extension update, which hit every 0.7.0 user.
+Branch `release/0.8-public` (off `integration/0.8`, with `main` merged in). Feature folders (M1–M8) move to 0.9.
+
+| Done on the branch | Tests |
+|---|---|
+| Profile names stored per install (`profile-labels.js`): stable across restarts; a rename or clear changes only that install (D-0.8-4) | `profile-labels.test.mjs` |
+| `browserzap setup` prints the store id in store-only mode | — |
+| No cap on saved workflows during early access (D-0.8-1) | `workflows-mcp.test.mjs` |
+| Tabs, radios and options named "Approve"/"Delete" need no approval; buttons, links, consent checkboxes still do (D-0.8-3) | `scenarios.e2e.mjs`, `fixtures/site/choices.html` |
+| Chat: `chat_reply` ships; `feedback_wait` listens; messages addressed to the tab's agent; a question goes with its notes; replies in the tab written from; panel shows "listening" (D-0.8-2) | `chat-listener.test.mjs`, `concurrent-agents.e2e.mjs` |
+| Each tab group's panel shows its own conversation (log entries carry their tab) | `concurrent-agents.e2e.mjs` |
+| Approval card: "Press Approve once here — the agent then presses the button itself." | `scenarios.e2e.mjs` |
+| Settings redesigned: this browser, plan (early access), help, advanced | `panel.e2e.mjs` (screenshot `artifacts/panel/settings.png`) |
+| Release tooling: `release:changes`, `release:public`, `release:internal` | run by hand |
+
+Still to do before the store upload: the full browser lane and the real-timer lane on the release commit, the
+production-like check (docs/RELEASE_CHECKLIST.md), store screenshots, then the owner's check in real Chrome. After the
+store publishes: `web/lib/site.ts` to 0.8.0 and 36 tools (`release:public` enforces it), tag `v0.8.0`.
+
 ## 3. Pending work, in priority order
 
 **The locked plan to 1.0.0 is [ROADMAP_1.0.md](ROADMAP_1.0.md)** (2026-10-29), with 0.7.0 replaced by the public launch
