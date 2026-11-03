@@ -75,8 +75,9 @@
     "build:reports": "node scripts/build-reports.mjs",
     "build:brand": "node scripts/build-brand.mjs",
     "build:site": "npm --prefix web run build",
-    "deploy:site": "npm --prefix web run build && wrangler pages deploy web/out --project-name browserzap --branch main",
+    "deploy:site": "npm --prefix web run deploy",
     "bridge:restart": "node scripts/bridge-restart.mjs",
+    "site:data": "npm --prefix web run data --",
     "test:e2e:rerun-failed": "node scripts/run-tests.mjs tests/e2e .e2e.mjs --test-concurrency=1 --e2e-limits --rerun-failures"
   },
   "devDependencies": {

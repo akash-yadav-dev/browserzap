@@ -39,4 +39,4 @@ The release checklist that uses these files is [docs/RELEASE_CHECKLIST.md](../RE
 | Version | Submitted | Package sha256 | Visibility | Review |
 |---|---|---|---|---|
 | 0.5.0 | 2026-10-29 | (not recorded) | Unlisted | Approved 2026-10-29 |
-| [0.7.0](0.7.0/LISTING.md) | 2026-11-02 | `7f0534dd…27cd3` | **Public** | In review |
+| [0.7.0](0.7.0/LISTING.md) | 2026-11-02 | `7f0534dd…27cd3` | **Public** | Approved, published 2026-11-02 |

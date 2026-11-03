@@ -1,0 +1,10 @@
+# Cloudflare Pages project for browserzap.com: the static export in out/ plus the
+# early-access API in functions/. Deploy from web/: `npm run deploy`.
+name = "browserzap"
+pages_build_output_dir = "out"
+compatibility_date = "2026-09-15"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "browserzap-site"
+database_id = "c55a66e6-54fe-4dd0-802a-b227801cb1ac"

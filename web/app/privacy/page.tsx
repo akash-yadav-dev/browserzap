@@ -192,6 +192,18 @@ export default function PrivacyPolicyPage() {
           privacy policy. If you email us, we use your email only to reply.
         </p>
 
+        <h2 id="early-access">Early-access list and roadmap votes</h2>
+        <p>
+          If you join the early-access list, we store your email address, the roadmap features you voted
+          for, an optional note, the page you signed up from and the date, in a Cloudflare D1 database
+          only we can read. We use it to send you one email when Pro launches, with your founder
+          discount, and for nothing else; we never sell or share it. Roadmap votes and suggestions are
+          anonymous: to allow one vote per person and to stop abuse we keep a salted one-way hash of
+          your IP address, never the address itself. Write to{' '}
+          <a href="mailto:hello@browserzap.com?subject=Delete%20my%20early-access%20data">hello@browserzap.com</a>{' '}
+          and we delete your entry.
+        </p>
+
         <h2>Deleting your data</h2>
         <p>
           The site&apos;s analytics cookies are not tied to an account: clear <code>ml_vid</code> and{' '}

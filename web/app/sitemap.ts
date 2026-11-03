@@ -19,6 +19,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     })),
     ...DOCS.map((doc) => ({ path: doc.href, priority: 0.8, changeFrequency: 'weekly' as const })),
     { path: '/benchmarks', priority: 0.7, changeFrequency: 'monthly' },
+    { path: '/ideas', priority: 0.6, changeFrequency: 'weekly' },
     { path: '/security', priority: 0.6, changeFrequency: 'monthly' },
     { path: '/privacy', priority: 0.4, changeFrequency: 'yearly' },
     { path: '/terms', priority: 0.3, changeFrequency: 'yearly' },

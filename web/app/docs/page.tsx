@@ -42,7 +42,7 @@ export default function GettingStarted() {
         Then install the companion program — the local bridge and the MCP server — with Node.js 22 or newer:
       </p>
       <pre>
-        <code>{`npm install -g browserzap
+        <code>{`npm install -g browserzap@latest
 browserzap setup`}</code>
       </pre>
       <p>

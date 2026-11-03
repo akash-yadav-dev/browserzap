@@ -19,7 +19,7 @@ export function GET() {
     '2. Install the companion program (Node.js 22 or newer), then run setup once and restart the agent:',
     '',
     '```',
-    'npm install -g browserzap',
+    'npm install -g browserzap@latest',
     'browserzap setup',
     '```',
     '',

@@ -28,3 +28,7 @@ browserzap-extension-*.zip.sha256
 video/out/
 video/public/assets/
 video/public/audio/
+
+# Cloudflare wrangler local state
+.wrangler/
+web/tsconfig.tsbuildinfo

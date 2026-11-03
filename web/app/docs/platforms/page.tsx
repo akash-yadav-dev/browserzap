@@ -46,7 +46,7 @@ export default function Platforms() {
         starts it through Windows interop:
       </p>
       <ol>
-        <li>On Windows: <code>npm install -g browserzap</code>, then <code>browserzap setup</code>.</li>
+        <li>On Windows: <code>npm install -g browserzap@latest</code>, then <code>browserzap setup</code>.</li>
         <li>In WSL:</li>
       </ol>
       <pre>

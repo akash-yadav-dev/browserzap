@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Mark } from '@/components/mark';
+import { storeLink } from '@/lib/site';
 
 const LINKS = [
   { href: '/#demo', label: 'Product' },
@@ -10,6 +11,7 @@ const LINKS = [
   { href: '/docs', label: 'Docs' },
   { href: '/benchmarks', label: 'Benchmarks' },
   { href: '/#pricing', label: 'Pricing' },
+  { href: '/ideas', label: 'Roadmap' },
 ];
 
 /**
@@ -71,8 +73,8 @@ export function SiteHeader() {
           </button>
 
           {/* Desktop call to action. On a phone it moves into the menu below. */}
-          <a href="/docs" className="btn-nav ml-1 hidden md:inline-flex" data-ml-goal="signup_click">
-            Get started
+          <a href={storeLink('header')} className="btn-nav ml-1 hidden md:inline-flex" data-ml-goal="store_click" data-ml-goal-place="header" rel="noopener">
+            Add to Chrome
           </a>
 
           <button
@@ -109,8 +111,8 @@ export function SiteHeader() {
               {link.label}
             </a>
           ))}
-          <a href="/docs" onClick={() => setOpen(false)} className="btn-primary mt-2 w-full" data-ml-goal="signup_click">
-            Get started
+          <a href={storeLink('header-mobile')} onClick={() => setOpen(false)} className="btn-primary mt-2 w-full" data-ml-goal="store_click" data-ml-goal-place="header-mobile" rel="noopener">
+            Add to Chrome
           </a>
         </nav>
       </div>
