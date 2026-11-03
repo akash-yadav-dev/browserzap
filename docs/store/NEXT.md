@@ -13,7 +13,7 @@ Keep this file current: every pull request that changes what a user sees updates
 | `storage` justification | updated | also keeps the ids of tabs the person shared with their agent (session storage) |
 | Description (0.8.0) | adds workspaces and several agents to ONE PANEL PER TAB; new TALK TO YOUR AGENT section (chat, listening, delivery status, conversation kept per tab with 7/30-day retention); workflows unlimited during early access; the approval card wording | all shipped and tested in 0.8.0 |
 | `storage` justification (0.8.0) | also keeps the tab's own chat history on this computer (gzipped, 7 days by default, never uploaded) | |
-| Images | **regenerate**: the cursor (gold), the panel and Settings changed in 0.8.0 (`scripts/store-screenshots.mjs`) | |
+| Images | **regenerated** for 0.8.0: `artifacts/store/` (five 1280×800 screenshots and the promo tile) | the cursor (gold), the panel and Settings changed |
 | Permissions | **none added** (same set as 0.7.0) | shortens review |
 
 ## Store listing tab
@@ -56,10 +56,10 @@ YOU STAY IN CONTROL
 
 TALK TO YOUR AGENT
 • Type to your agent in the side panel of any tab it works in. It reads your message on its next step, or answers right away when you ask it to listen to you in BrowserZap; the panel shows when it is listening.
-• Each message goes to the agent working in that tab, and its reply appears there.
+• Each message goes to the agent working in that tab, and its reply appears there, formatted (lists, code, links).
 • The panel says what happened to your message ("Sent to Claude — it reads this on its next step", or "Saved, no agent connected") and shows what the agent is doing while it works.
 • The conversation stays with the tab: close the panel or restart Chrome and it is still there. It is kept on your computer, compressed, for 7 days by default (30 available), and Clear conversation removes it.
-• Each tab has its own conversation: reopen a closed tab and its chat comes back; a new tab on the same site starts fresh.
+• Each tab has its own conversation: reopen a closed tab (within a day) and its chat comes back; a new tab on the same site starts fresh.
 
 POINT AT THE PAGE
 • Press Point at page, click anything, and write a note: "make this button bigger", "this total is wrong". Add a question in the message box and it goes with your notes. Your agent gets each note with the element, a screenshot of it, and on a development build the component and source file it comes from.
@@ -96,7 +96,7 @@ Support: hello@browserzap.com · Privacy policy: https://browserzap.com/privacy
 | Permission | Justification for the reviewer |
 |---|---|
 | `sidePanel` | The control surface, one panel per tab: the agent's steps, approvals, hand-offs, take-over, notes on page elements and saved workflows. It is enabled only on the tab where the person opens it and on tabs an agent session works in. |
-| `storage` | Local settings: the pairing token, the bridge port, the profile name, recording state, and for the browser session only the ids of tabs the person shared with their agent. Never synced. |
+| `storage` | Local settings: the pairing token, the bridge port, the profile name, recording state, for the browser session only the ids of tabs the person shared with their agent, and each tab's own side-panel conversation with the agent (compressed, kept on this computer for 7 days by default, never uploaded). Never synced. |
 
 Everything else in the privacy tab stays as in [0.7.0/LISTING.md](0.7.0/LISTING.md).
 
