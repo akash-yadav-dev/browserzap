@@ -1335,7 +1335,9 @@ async function handleRequest(request) {
           'browser_new_tab only for a side trip (research, a comparison) and close it with browser_close_tab when done, ' +
           'which takes you back to the main tab. A session keeps at most 3 tabs between tasks; its tabs close when it ends. ' +
           'When the user mentions their BrowserZap feedback or comments, call feedback_get: it returns the notes they ' +
-          'made on page elements in Comment mode, with components, source files and screenshots. When debugging a page, ' +
+          'made on page elements in Comment mode, with components, source files and screenshots. The user can also type ' +
+          'to you in the side panel: answer with chat_reply. When they ask you to listen to them in BrowserZap, call ' +
+          'feedback_wait, act or answer, and call it again until they are done. When debugging a page, ' +
           'page_console and page_network show what it logged and requested. A click that downloads a file says so; ' +
           'browser_downloads lists and waits for downloads. file_upload always needs the user\'s approval per file.',
       });
