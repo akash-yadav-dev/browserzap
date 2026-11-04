@@ -54,6 +54,8 @@ import {
   replaceTranscriptTab, setHistoryDays,
 } from './transcripts';
 import { normalizeEntry, type TranscriptEntry } from '../utils/transcript';
+import { diffTabState, type TabChanges, type TabSnapshot } from './tab-changes';
+import { panelCloseAction } from './panel-release';
 
 // ─── State ───────────────────────────────────────────────────────────────────
 
@@ -619,6 +621,7 @@ async function cleanupSession(sessionId: string, session: AgentSession): Promise
   clearTimeout(trimTimers.get(sessionId));
   trimTimers.delete(sessionId);
   tabNotes.delete(sessionId);
+  tabSnapshots.delete(sessionId);
   const tabs = await sessionTabs(session);
   for (const tab of tabs) if (tab.id !== undefined && !owned.has(tab.id)) void detachDebugger(tab.id);
   const inGroup = new Set<number>();
@@ -741,6 +744,42 @@ async function getSessionTab(session: AgentSession): Promise<number | null> {
  */
 const sharedTabs = new Set<number>();
 const SHARED_KEY = 'bz_shared_tabs';
+
+/**
+ * The tab's state after each agent action, per session and tab (D-0.8-11):
+ * lets the next result say what the person changed while the agent was away.
+ * Counts and addresses only; never a field value.
+ */
+const tabSnapshots = new Map<string, Map<number, TabSnapshot>>();
+
+async function readTabSnapshot(tabId: number): Promise<TabSnapshot | null> {
+  try {
+    const snapshot = await runEngine<TabSnapshot & { ok: boolean }>(tabId, 'tabState');
+    if (!snapshot.ok) return null;
+    return {
+      url: snapshot.url,
+      title: snapshot.title,
+      docId: snapshot.docId,
+      filled: snapshot.filled,
+      empty: snapshot.empty,
+      scrollX: snapshot.scrollX,
+      scrollY: snapshot.scrollY,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function rememberTabSnapshot(sessionId: string, tabId: number, snapshot: TabSnapshot | null): void {
+  if (!snapshot) return;
+  const perTab = tabSnapshots.get(sessionId) ?? new Map<number, TabSnapshot>();
+  perTab.set(tabId, snapshot);
+  tabSnapshots.set(sessionId, perTab);
+}
+
+function forgetTabSnapshot(sessionId: string, tabId: number): void {
+  tabSnapshots.get(sessionId)?.delete(tabId);
+}
 chrome.storage.session.get(SHARED_KEY).then((s) => {
   if (Array.isArray(s[SHARED_KEY])) for (const id of s[SHARED_KEY]) if (Number.isInteger(id)) sharedTabs.add(id);
 }).catch(() => {});
@@ -1431,6 +1470,11 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
     return;
   }
 
+  // What the person changed here since the agent's last action, read before
+  // this one (D-0.8-11). Values are never part of it.
+  const previousSnapshot = tabSnapshots.get(sessionId)?.get(tabId) ?? null;
+  const preSnapshot = await readTabSnapshot(tabId);
+
   const logEntry = addLog({
     source: 'ai',
     session: sessionId,
@@ -1483,6 +1527,13 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
     broadcastState();
     return;
   }
+  // "Since you were last here": the person may have clicked, typed or
+  // navigated in this tab while the agent was away. It stays the agent's tab
+  // (no NO_ACTIVE_TAB for a moved focus), and the result says what changed so
+  // the agent can inspect before carrying on.
+  const changes = diffTabState(previousSnapshot, preSnapshot);
+  if (changes) attachTabChanges(result, changes);
+  rememberTabSnapshot(sessionId, tabId, await readTabSnapshot(tabId) ?? preSnapshot);
   // A refused sensitive fill is not the end of the agent's job: it is the
   // person's turn. Start the same hand-off task_pause uses, and tell the agent
   // exactly what to do next — never what was offered as the value.
@@ -1517,21 +1568,28 @@ async function handOffSensitive(session: AgentSession, tabId: number, result: Ac
   });
 }
 
+/** Put the "since you were last here" note on a result, with no field values. */
+function attachTabChanges(result: ActionResult, changes: TabChanges): void {
+  const data = result.data;
+  if (!data) return;
+  data.summary = `${String(data.summary ?? '')} ${changes.summary}`.trim();
+  data.evidence = {
+    ...((data.evidence as Record<string, unknown> | undefined) ?? {}),
+    tabChanges: changes,
+  };
+  if (!data.nextAction) {
+    data.nextAction = 'Call page_inspect before acting: the person changed this tab while you were away.';
+  }
+}
+
 // ─── Tab Tracking ────────────────────────────────────────────────────────────
 
 chrome.tabs.onActivated.addListener(async (activeInfo) => {
-  try {
-    const tab = await chrome.tabs.get(activeInfo.tabId);
-    for (const session of sessions.values()) {
-      if (session.tabGroupId !== null && tab.groupId === session.tabGroupId) {
-        if (session.activeTabId !== null && session.activeTabId !== activeInfo.tabId) {
-          session.tabNotice = `The session tab changed: another tab in this session's group (${tab.url || 'a new tab'}) became active.`;
-        }
-        session.activeTabId = activeInfo.tabId;
-        break;
-      }
-    }
-  } catch {}
+  // The person looking at another tab of the group does not take the agent's
+  // tab away (D-0.8-11). The session keeps acting on the tab it chose; what
+  // the person changed there is reported on the agent's next action as
+  // `tabChanges`, without a NO_ACTIVE_TAB failure.
+  //
   // A prompt that was drawn into a background tab is put on screen the moment
   // the person brings that tab forward.
   for (const session of sessions.values()) {
@@ -1565,6 +1623,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   remindedTabs.delete(tabId);
   for (const session of sessions.values()) {
     const owned = session.ownedTabIds.delete(tabId);
+    forgetTabSnapshot(session.id, tabId);
     delete session.tabLastUsed[tabId];
     if (session.activeTabId === tabId) {
       session.activeTabId = null;
@@ -1671,7 +1730,28 @@ async function panelClosed(tabId: number): Promise<void> {
   // Closed with the tab (tabs.onRemoved cleans up), or only hidden because the
   // person switched to another tab: there is nothing to hand back.
   if (!tab?.active) return;
-  await releaseTabToPerson(tabId);
+  // (a)/(c) An agent's own tab keeps its agent when the panel opens or closes.
+  // (b) A tab the person shared from the panel goes back to them, as before.
+  if (panelCloseAction({ shared: sharedTabs.has(tabId), owned: ownedBySession(tabId) }) === 'release-shared') {
+    await releaseTabToPerson(tabId);
+    return;
+  }
+  // Comment mode and a recording belong to the person's panel: they always end.
+  await endPersonModes(tabId);
+}
+
+/** End the person's in-page tools on a tab: Comment mode and a demo recording. */
+async function endPersonModes(tabId: number): Promise<boolean> {
+  let ended = false;
+  if (commentMode?.view().activeTabId === tabId) {
+    await commentMode.stop();
+    ended = true;
+  }
+  if (workflowPanel?.state().recording?.tabId === tabId) {
+    workflowPanel.discardRecording();
+    ended = true;
+  }
+  return ended;
 }
 
 /**
@@ -1777,14 +1857,7 @@ async function giveTabToAgent(tabId: number): Promise<boolean> {
 async function releaseTabToPerson(tabId: number): Promise<void> {
   let released = sharedTabs.delete(tabId);
   if (released) persistShared();
-  if (commentMode?.view().activeTabId === tabId) {
-    await commentMode.stop();
-    released = true;
-  }
-  if (workflowPanel?.state().recording?.tabId === tabId) {
-    workflowPanel.discardRecording();
-    released = true;
-  }
+  if (await endPersonModes(tabId)) released = true;
   for (const session of sessions.values()) {
     if (!session.ownedTabIds.has(tabId)) continue;
     session.ownedTabIds.delete(tabId);

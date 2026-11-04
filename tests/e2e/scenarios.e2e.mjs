@@ -108,7 +108,7 @@ async function activate(fragment) {
   assert.ok(tab, `the ${fragment} session tab is listed`);
   const switched = await call('browser_switch_tab', { tabId: tab.id });
   assert.equal(switched.ok, true, switched.summary);
-  await until(() => page(fragment, `document.visibilityState === 'visible'`), { what: `the ${fragment} tab in front` });
+  await until(() => stack.tabActive(fragment), { what: `the ${fragment} tab in front` });
   return tab;
 }
 
@@ -261,11 +261,10 @@ e2e('unique About link: click is verified by the destination', async () => {
   assert.equal(result.ok, true, result.summary);
   assert.equal(result.evidence.expectationMet, true);
   assert.equal(result.evidence.navigated, true);
-  // The session tab is created inactive, so this exercises the background-tab
-  // path even in headless Chromium (which still renders background pages).
-  // Trusted CDP input is not delivered to a real background tab; the in-page
-  // click is what makes the same click work in a visible browser.
-  assert.equal(result.evidence.clickVia, 'dom', 'background click uses the in-page path');
+  // The session tab is created inactive, so this exercises a background tab.
+  // Focus emulation (Emulation.setFocusEmulationEnabled) lets trusted CDP
+  // input land there without bringing the tab forward (F-3).
+  assert.equal(result.evidence.clickVia, 'trusted', 'a background click uses the trusted path');
   assert.equal(await page('about.html', `location.pathname`), '/about.html');
 });
 
@@ -424,12 +423,12 @@ e2e('Enter inside a form follows the same approval rule as clicking submit', asy
   const enter = await call('browser_press_key', { key: 'Enter' });
   assert.equal(enter.error?.code, 'USER_CONFIRMATION_REQUIRED');
   assert.match(await page('form.html', `document.getElementById('form-status').textContent`), /nothing submitted/);
-  // Once approved, Enter really submits — in a background tab too, where
-  // trusted key events are never delivered.
+  // Once approved, Enter really submits — in a background tab too, through
+  // the trusted path that focus emulation enables (F-3).
   await approveInPanel(enter.approvalId);
   const approved = await call('browser_press_key', { key: 'Enter', approvalId: enter.approvalId });
   assert.equal(approved.ok, true, approved.summary);
-  assert.equal(approved.evidence.input, 'dom');
+  assert.equal(approved.evidence.input, 'trusted');
   assert.equal(approved.evidence.navigated, true, 'the form was submitted');
   assert.match(approved.page.url, /submit-result\.html/);
 });
@@ -574,11 +573,13 @@ e2e('key presses reach a background tab: listeners fire and Tab moves focus', as
   assert.equal(fill.ok, true, fill.summary);
   const esc = await call('browser_press_key', { key: 'Escape' });
   assert.equal(esc.ok, true);
-  assert.equal(esc.evidence.input, 'dom');
+  assert.equal(esc.evidence.input, 'trusted');
   const tab = await call('browser_press_key', { key: 'Tab' });
-  assert.equal(tab.evidence.defaultAction, 'focus');
-  assert.deepEqual(JSON.parse(await page('labels.html', 'JSON.stringify(__keys)')), ['Escape', 'Tab'],
-    'the page itself received both key events');
+  assert.equal(tab.ok, true, tab.summary);
+  // Typing is key events too: the fill's "1" reaches the page's keydown
+  // listener, then Escape and Tab (F-1).
+  assert.deepEqual(JSON.parse(await page('labels.html', 'JSON.stringify(__keys)')), ['1', 'Escape', 'Tab'],
+    'the page itself received the typed key and both key presses');
   assert.equal(await page('labels.html', 'document.activeElement.id'), 'phone-work', 'focus moved to the next field');
 });
 
@@ -791,7 +792,7 @@ e2e('a visible-tab click draws the synthetic cursor and keeps it parked', async 
   assert.ok(sessionTab, 'the session tab is listed');
   const switched = await call('browser_switch_tab', { tabId: sessionTab.id });
   assert.equal(switched.ok, true, switched.summary);
-  await until(() => page('ambiguous.html', `document.visibilityState === 'visible'`), { what: 'active fixture tab' });
+  await until(() => stack.tabActive('ambiguous.html'), { what: 'active fixture tab' });
 
   // Watch the host element, not the closed shadow root: only the host is
   // observable from the page. It stays parked after the click; the session's end clears it.

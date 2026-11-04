@@ -12,6 +12,7 @@ import { trackTab, untrackTab } from './network';
 import { devlogDetached, startDevlog } from './devlog';
 import type { EngineFailure } from '../types/engine';
 import { LIMITS } from '../types/limits';
+import { MODIFIER_BITS, printableSpec } from '../input/key-spec';
 
 const attachedTabs = new Set<number>();
 /** Tabs where the user pressed "Cancel" on Chrome's debugging bar. Never re-attach silently. */
@@ -63,6 +64,12 @@ export async function ensureDebuggerAttached(tabId: number): Promise<void> {
       resolve();
     });
   });
+  // Trusted input only reaches the focused document. Focus emulation gives a
+  // background tab an active-looking document without bringing it to the front
+  // (F-3), so clicks, keys and typing work while the person keeps their view.
+  // Best effort: older Chrome builds may not support it, and the in-page
+  // fallback still works.
+  await cdp(tabId, 'Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
   // Watch the page's own requests so a slow step can say what it waited for
   // (network.ts). Best effort: without it, diagnosis just says less.
   trackTab(tabId);
@@ -171,13 +178,6 @@ export async function sendInput(tabId: number, method: string, params: Record<st
   await Promise.race([sent, sleep(INPUT_ACK_MS)]);
 }
 
-/** Whether input must go through the page: Chrome drops trusted CDP input to a background tab. */
-export async function inputViaPage(ctx: ActionContext, hidden: boolean | undefined): Promise<boolean> {
-  if (hidden) return true;
-  const tab = await chrome.tabs.get(ctx.tabId).catch(() => null);
-  return !tab?.active;
-}
-
 interface ClickOutcome {
   via: 'trusted' | 'dom';
   /** Control state right after an in-page click (synchronous, so already final). */
@@ -204,28 +204,36 @@ export function drawCursor(ctx: ActionContext, args: Record<string, unknown>): v
   engine(ctx.tabId, 'cursor', args, 1500).catch(() => {});
 }
 
-/** Click a resolved target, choosing a path that works for its tab state. */
-export async function clickResolved(ctx: ActionContext, resolved: ResolvedTarget, label = 'click'): Promise<ClickOutcome> {
-  // A background tab renders no frames, and Chrome does not route trusted CDP
-  // input to it. The demo proved this: the checkbox stayed unchecked and the
-  // page's click log stayed empty, while the result honestly said no change
-  // was observed. Dispatch the click inside the page at the exact resolved ref
-  // instead. Trusted input is kept for visible tabs, where it has better
-  // fidelity (and is what the E2E suite previously exercised by luck).
-  if (!resolved.point || await inputViaPage(ctx, resolved.hidden)) {
-    let result: { ok: boolean; method?: string; state?: Record<string, unknown> } | undefined;
-    try {
-      result = await engine<{ ok: boolean; method?: string; state?: Record<string, unknown> }>(ctx.tabId, 'click', { ref: resolved.ref });
-    } catch (err) {
-      // A link or submit can tear down the frame before executeScript replies.
-      // The click was dispatched; observeAfter verifies what happened next.
-      if (err instanceof Navigating) return { via: 'dom' };
-      throw err;
-    }
-    if (!result || result.ok !== true) throw fromEngine(result as unknown as EngineFailure);
-    return { via: 'dom', state: result.state };
+/** Click inside the page at the exact resolved ref: the debugger cannot attach. */
+async function clickInPage(ctx: ActionContext, resolved: ResolvedTarget): Promise<ClickOutcome> {
+  let result: { ok: boolean; method?: string; state?: Record<string, unknown> } | undefined;
+  try {
+    result = await engine<{ ok: boolean; method?: string; state?: Record<string, unknown> }>(ctx.tabId, 'click', { ref: resolved.ref });
+  } catch (err) {
+    // A link or submit can tear down the frame before executeScript replies.
+    // The click was dispatched; observeAfter verifies what happened next.
+    if (err instanceof Navigating) return { via: 'dom' };
+    throw err;
   }
-  await ensureDebuggerAttached(ctx.tabId);
+  if (!result || result.ok !== true) throw fromEngine(result as unknown as EngineFailure);
+  return { via: 'dom', state: result.state };
+}
+
+/**
+ * Click a resolved target. Trusted CDP input is the default even in a
+ * background tab: focus emulation (ensureDebuggerAttached) makes the tab's
+ * document active-looking without bringing it forward (F-3). Only when Chrome
+ * refuses the debugger does the click go through the page (D-14), and the
+ * result says `input: "dom"`.
+ */
+export async function clickResolved(ctx: ActionContext, resolved: ResolvedTarget, label = 'click'): Promise<ClickOutcome> {
+  if (!resolved.point) return clickInPage(ctx, resolved);
+  try {
+    await ensureDebuggerAttached(ctx.tabId);
+  } catch (err) {
+    if (err instanceof ActionFailure && err.code === 'PERMISSION_REQUIRED') return clickInPage(ctx, resolved);
+    throw err;
+  }
   // Draw the synthetic cursor before the trusted click, so the person watching
   // sees the arrow arrive and the ripple land. It is purely visual: the click
   // still goes through CDP at the same point, and the OS pointer never moves.
@@ -243,6 +251,11 @@ export async function clickResolved(ctx: ActionContext, resolved: ResolvedTarget
   return { via: 'trusted' };
 }
 
+/** A trusted click at a viewport point (used to place the caret in a rich editor). */
+export async function trustedClickPoint(tabId: number, point: { x: number; y: number }): Promise<void> {
+  await mouseClick(tabId, point);
+}
+
 async function mouseClick(tabId: number, point: { x: number; y: number }): Promise<void> {
   // Send all three events in one go. They are ordered on the debugger channel
   // and delivery is immediate; awaiting each acknowledgement separately meant
@@ -258,21 +271,62 @@ async function mouseClick(tabId: number, point: { x: number; y: number }): Promi
   await Promise.race([sent, sleep(INPUT_ACK_MS)]);
 }
 
-export const KEYS: Record<string, { code: string; keyCode: number; text?: string }> = {
-  Enter: { code: 'Enter', keyCode: 13, text: '\r' },
-  Tab: { code: 'Tab', keyCode: 9 },
-  Escape: { code: 'Escape', keyCode: 27 },
-  Backspace: { code: 'Backspace', keyCode: 8 },
-  Delete: { code: 'Delete', keyCode: 46 },
-  ArrowUp: { code: 'ArrowUp', keyCode: 38 },
-  ArrowDown: { code: 'ArrowDown', keyCode: 40 },
-  ArrowLeft: { code: 'ArrowLeft', keyCode: 37 },
-  ArrowRight: { code: 'ArrowRight', keyCode: 39 },
-  Home: { code: 'Home', keyCode: 36 },
-  End: { code: 'End', keyCode: 35 },
-  PageUp: { code: 'PageUp', keyCode: 33 },
-  PageDown: { code: 'PageDown', keyCode: 34 },
-  Space: { code: 'Space', keyCode: 32, text: ' ' },
-};
+/** Select the focused field's text (Ctrl+A): email/number inputs have no selection API. */
+export async function selectAllTrusted(tabId: number): Promise<void> {
+  const base = { key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, nativeVirtualKeyCode: 65, modifiers: MODIFIER_BITS.ctrl };
+  await Promise.all([
+    sendInput(tabId, 'Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base }),
+    sendInput(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...base }),
+  ]);
+}
 
-export const MODIFIER_BITS: Record<string, number> = { alt: 1, ctrl: 2, meta: 4, shift: 8 };
+/** Delete the current selection with a trusted Backspace (clearing a field or block). */
+export async function deleteSelectionTrusted(tabId: number): Promise<void> {
+  const base = { key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8, nativeVirtualKeyCode: 8 };
+  await Promise.all([
+    sendInput(tabId, 'Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base }),
+    sendInput(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...base }),
+  ]);
+}
+
+/** Values up to this many characters type one key event at a time. */
+export const TYPE_PER_CHAR_MAX = 200;
+/** Bound on how long typing waits for its last acknowledgement. */
+const TYPE_ACK_MS = 1500;
+
+/**
+ * Type into the focused field through Chrome's trusted input channel (F-1).
+ *
+ * Up to TYPE_PER_CHAR_MAX characters, each character is a rawKeyDown (no
+ * text), an Input.insertText and a keyUp, so key listeners (search-as-you-type,
+ * autocompletes, masks, counters, shortcuts) see it. Above that, one trusted
+ * Input.insertText carries the whole value: still Chrome's editing path, and
+ * far faster than 1 000 round trips. The value is never logged or returned.
+ */
+export async function typeTrusted(tabId: number, text: string): Promise<void> {
+  if (!text) return;
+  const chars = Array.from(text);
+  if (chars.length > TYPE_PER_CHAR_MAX) {
+    await sendInput(tabId, 'Input.insertText', { text });
+    return;
+  }
+  const pending: Array<Promise<unknown>> = [];
+  for (const ch of chars) {
+    // A tab or a newline inside a value is text, not a navigation key: sending
+    // Tab would move focus and lose the rest of the value. Insert it as-is.
+    if (ch === '\t' || ch === '\n' || ch === '\r') {
+      pending.push(cdp(tabId, 'Input.insertText', { text: ch }));
+      continue;
+    }
+    const geometry = printableSpec(ch);
+    const keyEvent = { key: ch, code: geometry.code, windowsVirtualKeyCode: geometry.keyCode, nativeVirtualKeyCode: geometry.keyCode };
+    pending.push(cdp(tabId, 'Input.dispatchKeyEvent', { type: 'rawKeyDown', ...keyEvent }));
+    pending.push(cdp(tabId, 'Input.insertText', { text: ch }));
+    pending.push(cdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...keyEvent }));
+  }
+  // Commands are ordered on the debugger channel; the last acknowledgement
+  // means the text is in. Bounded so a slow ack cannot hold the action.
+  const all = Promise.all(pending);
+  all.catch(() => {});
+  await Promise.race([all, sleep(TYPE_ACK_MS)]);
+}

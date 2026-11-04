@@ -136,6 +136,16 @@ export function pressKey(args: Record<string, unknown>) {
   if (proceed && (key === 'Enter' || key === 'Space')) target.dispatchEvent(new KeyboardEvent('keypress', init));
   let defaultAction = 'none';
   if (proceed && !init.altKey && !init.ctrlKey && !init.metaKey) defaultAction = keyDefault(key, target, Boolean(init.shiftKey));
+  // A printable key typed into an editable: the page's default action is to
+  // insert it, which a synthetic key event never does by itself. This is the
+  // in-page fallback only; the trusted path types through Chrome.
+  if (proceed && !init.altKey && !init.ctrlKey && !init.metaKey && defaultAction === 'none' && isEditable(target)) {
+    const insertion = key === 'Space' ? ' ' : (Array.from(key).length === 1 && !/[\u0000-\u001f\u007f]/.test(key) ? key : '');
+    if (insertion) {
+      const inserted = document.execCommand('insertText', false, insertion);
+      if (inserted) defaultAction = 'insertText';
+    }
+  }
   target.dispatchEvent(new KeyboardEvent('keyup', init));
   return { ok: true, method: 'dom', prevented: !proceed, defaultAction, mutations: state.mutations };
 }

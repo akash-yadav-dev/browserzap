@@ -223,7 +223,8 @@ e2e('teach by demonstration: real clicks and typing become a workflow that repla
 
   await runFromPanel('demo-registration', { full_name: 'Replay Person', email_address: 'replay@example.invalid' });
   await runStatus(['awaiting_approval']);
-  const filled = JSON.parse(await page('form.html', `JSON.stringify({ n: document.getElementById('full-name').value,
+  // Read the tab this test taught in: other library tests leave their own form.html tabs around.
+  const filled = JSON.parse(await page('teach=1', `JSON.stringify({ n: document.getElementById('full-name').value,
     e: document.getElementById('email').value, t: document.getElementById('terms').checked })`));
   assert.deepEqual(filled, { n: 'Replay Person', e: 'replay@example.invalid', t: true });
   await approveInPanel();

@@ -444,7 +444,7 @@ test('an execute_js action is dropped rather than forwarded', async (t) => {
 });
 
 test('the known-good action set still works', () => {
-  for (const action of ['inspect', 'click', 'fill', 'navigate', 'select_option', 'pause', 'resume']) {
+  for (const action of ['inspect', 'click', 'hover', 'fill', 'navigate', 'select_option', 'pause', 'resume']) {
     assert.equal(VALID_AGENT_ACTIONS.has(action), true, `${action} should remain allowed`);
   }
 });
@@ -452,7 +452,9 @@ test('the known-good action set still works', () => {
 test('upstream actions that bypassed the safe path are gone', () => {
   // Coordinate/first-text-match clicks, raw typing and raw DOM dumps (which
   // returned password values) were replaced by the task-level contract.
-  for (const action of ['type', 'get_dom', 'hover', 'request_user', 'execute_js']) {
+  // `hover` is back as a resolved, read-only target action (element_hover), not
+  // upstream's coordinate hover.
+  for (const action of ['type', 'get_dom', 'request_user', 'execute_js']) {
     assert.equal(VALID_AGENT_ACTIONS.has(action), false, `${action} must not be allowed`);
   }
 });

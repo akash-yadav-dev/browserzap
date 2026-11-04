@@ -1,0 +1,72 @@
+/**
+ * "Since you were last here" diffing (0.8.5, tab rule D-0.8-11).
+ *
+ * The note must describe what changed without ever carrying a field value.
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { register } from 'node:module';
+
+register('./helpers/ts-hooks.mjs', import.meta.url);
+const { diffTabState } = await import('../src/background/tab-changes.ts');
+
+const snapshot = (over = {}) => ({
+  url: 'https://example.test/new-story',
+  title: 'New story',
+  docId: 'doc-1',
+  filled: 1,
+  empty: 3,
+  scrollX: 0,
+  scrollY: 0,
+  ...over,
+});
+
+test('nothing changed means no note', () => {
+  assert.equal(diffTabState(snapshot(), snapshot()), null);
+  assert.equal(diffTabState(null, snapshot()), null);
+  assert.equal(diffTabState(snapshot(), null), null);
+});
+
+test('a navigation and a replaced document are named', () => {
+  const changed = diffTabState(
+    snapshot(),
+    snapshot({ url: 'https://example.test/p/abc', docId: 'doc-2', title: 'Draft' }),
+  );
+  assert.equal(changed.documentChanged, true);
+  assert.match(changed.summary, /navigated from/);
+  assert.match(changed.summary, /title changed/);
+  assert.equal(changed.urlBefore, 'https://example.test/new-story');
+  assert.equal(changed.urlAfter, 'https://example.test/p/abc');
+});
+
+test('a reload with the same address is reported as a document change', () => {
+  const changed = diffTabState(snapshot(), snapshot({ docId: 'doc-2' }));
+  assert.equal(changed.documentChanged, true);
+  assert.match(changed.summary, /reloaded/);
+});
+
+test('field counts move without values ever being read', () => {
+  const changed = diffTabState(
+    snapshot({ filled: 1, empty: 3 }),
+    snapshot({ filled: 3, empty: 1 }),
+  );
+  assert.equal(changed.fieldsChanged, 2);
+  assert.match(changed.summary, /2 field\(s\) changed/);
+  assert.equal('values' in changed, false);
+  assert.equal(JSON.stringify(changed).includes('secret'), false);
+});
+
+test('scrolling is reported only when it moved meaningfully', () => {
+  assert.equal(diffTabState(snapshot(), snapshot({ scrollY: 20 })), null);
+  const scrolled = diffTabState(snapshot(), snapshot({ scrollY: 400 }));
+  assert.equal(scrolled.scrollChanged, true);
+  assert.match(scrolled.summary, /scrolled/);
+});
+
+test('a fragment-only address change is not a navigation', () => {
+  assert.equal(
+    diffTabState(snapshot({ url: 'https://example.test/doc#one' }), snapshot({ url: 'https://example.test/doc#two' })),
+    null,
+  );
+});

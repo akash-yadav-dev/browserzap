@@ -606,6 +606,29 @@ async function launch(cleanup) {
   }
 
   /**
+   * Whether a page's tab is the active one. Chrome's own answer, not
+   * `document.visibilityState`: the extension's focus emulation (D-0.8-10)
+   * makes a background tab report "visible" on purpose.
+   */
+  async function tabActive(fragment) {
+    return panelEval(`chrome.tabs.query({}).then((tabs) => {
+      const tab = tabs.find((t) => (t.url || '').includes(${JSON.stringify(fragment)}));
+      return tab ? tab.active : null;
+    })`);
+  }
+
+  /** Bring a page's tab to the front, the way the person clicking it would. */
+  async function activate(fragment) {
+    const { targetInfos } = await cdp.send('Target.getTargets');
+    const target = targetInfos.find((t) => t.type === 'page' && t.url.includes(fragment));
+    if (!target) throw new Error(`no page matching ${fragment}`);
+    await cdp.send('Target.activateTarget', { targetId: target.targetId });
+    await until(() => tabActive(fragment), {
+      what: `the ${fragment} tab in the foreground`,
+    });
+  }
+
+  /**
    * Put a page back in the background by bringing the side panel's tab forward,
    * the way a person switching windows would. A hand-off brings the session tab
    * to the front on purpose, so tests of the background-tab path ask for this.
@@ -615,7 +638,7 @@ async function launch(cleanup) {
     const panelTarget = targetInfos.find((t) => t.url.startsWith(panelUrl));
     if (!panelTarget) throw new Error('the side panel tab is gone');
     await cdp.send('Target.activateTarget', { targetId: panelTarget.targetId });
-    await until(() => pageEval(fragment, `document.visibilityState === 'hidden'`), {
+    await until(async () => (await tabActive(fragment)) === false, {
       what: `the ${fragment} tab in the background`,
     });
   }
@@ -816,6 +839,8 @@ async function launch(cleanup) {
     pageEval,
     screenshot,
     closePage,
+    activate,
+    tabActive,
     background,
     userInput,
     overlays,

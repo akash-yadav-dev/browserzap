@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Medium-style editor — BrowserZap fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+<style>
+  #editor { min-height: 180px; border: 1px solid #bbb; padding: 14px; background: #fff; }
+  #editor [data-block] { min-height: 1.6em; margin: 0 0 8px; }
+  #editor [data-block="title"] { font-size: 24px; font-weight: 600; }
+  #save { margin-top: 10px; font-weight: 600; }
+  #save.bad { color: #b42318; }
+</style>
+</head>
+<body>
+<p class="purpose">A Medium-like editor: one contenteditable root holding several of the editor's own blocks. It keeps
+its <strong>own model</strong> in <code>window.__model</code> and treats a structural DOM change (a block removed or the
+block count changed) as foreign, exactly the class of change that made Medium show "Something is wrong and we cannot
+save your story". Typing at a caret only changes characters inside a block and is accepted.</p>
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+
+<div id="editor" contenteditable="true" role="textbox" aria-label="Title">
+  <div data-block="title">A draft title</div>
+  <div data-block="body">Existing body text.</div>
+</div>
+<div id="save" role="status" aria-live="polite">saved</div>
+
+<script>
+  'use strict';
+  var editor = document.getElementById('editor');
+  var save = document.getElementById('save');
+  var model = {
+    blocks: [],
+    corrupt: false,
+    saveCount: 0,
+    foreignMutations: 0,
+  };
+  window.__model = model;
+
+  function blocks() {
+    return Array.prototype.slice.call(editor.querySelectorAll('[data-block]'));
+  }
+
+  function refresh() {
+    model.blocks = blocks().map(function (block) {
+      return { kind: block.getAttribute('data-block'), text: block.textContent || '' };
+    });
+  }
+
+  function corrupt() {
+    if (model.corrupt) return;
+    model.corrupt = true;
+    model.foreignMutations += 1;
+    save.textContent = 'Something is wrong and we cannot save your story';
+    save.className = 'bad';
+  }
+
+  refresh();
+
+  // Medium's editor cannot map a foreign structure change. A character typed
+  // inside a block is fine; losing or replacing a block is not.
+  var expectedBlocks = blocks().length;
+  new MutationObserver(function (records) {
+    for (var i = 0; i < records.length; i++) {
+      var record = records[i];
+      if (record.type !== 'childList') continue;
+      if (record.removedNodes.length === 0 && record.addedNodes.length === 0) continue;
+      if (record.removedNodes.length) corrupt();
+      if (blocks().length !== expectedBlocks) corrupt();
+    }
+  }).observe(editor, { childList: true, subtree: true });
+
+  editor.addEventListener('input', function () {
+    refresh();
+    if (!model.corrupt) {
+      save.textContent = 'saving…';
+      setTimeout(function () {
+        if (model.corrupt) return;
+        model.saveCount += 1;
+        save.textContent = 'saved';
+        save.className = '';
+      }, 30);
+    }
+  });
+
+  window.__resetEditor = function () {
+    editor.innerHTML = '<div data-block="title">A draft title</div><div data-block="body">Existing body text.</div>';
+    expectedBlocks = blocks().length;
+    model.corrupt = false;
+    model.saveCount = 0;
+    model.foreignMutations = 0;
+    save.textContent = 'saved';
+    save.className = '';
+    refresh();
+  };
+</script>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — BrowserZap browser-automation fixture site.</p>
+</footer>
+</body>
+</html>

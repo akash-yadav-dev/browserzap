@@ -40,7 +40,8 @@ import {
 import { ActionFailure, completed, failed, fromEngine } from './results';
 import { MAX_POLL_MS, POLL_MS, poll, sleep, withTimeout } from './polling';
 import { Navigating, TARGET_POLL_START_MS, engine, engineSettled, untilTargetReady } from './engine-client';
-import { KEYS, MODIFIER_BITS, cdp, clickResolved, cursorLabel, drawCursor, ensureDebuggerAttached, inputViaPage, sendInput } from './input';
+import { cdp, clickResolved, cursorLabel, deleteSelectionTrusted, drawCursor, ensureDebuggerAttached, selectAllTrusted, sendInput, trustedClickPoint, typeTrusted } from './input';
+import { KEY_GRAMMAR, describeKey, isSubmitKey, parseKey } from '../input/key-spec';
 import { type FillApplied, type Observation, expectationMet, observeAfter } from './verify';
 import { doNavigate } from './navigation';
 import { waitCause, withDiagnosis } from './diagnosis';
@@ -380,6 +381,61 @@ function elementOf(r: { role: string; name: string; context?: string }): { role:
 const TRUE_WORDS = new Set(['true', 'yes', 'on', 'checked', '1']);
 const FALSE_WORDS = new Set(['false', 'no', 'off', 'unchecked', '0']);
 
+interface FillPrep extends ResolvedTarget {
+  kind: 'text' | 'toggle' | 'value';
+  fieldKind?: 'input' | 'textarea' | 'rich' | 'special';
+  mode?: 'insert' | 'replace' | 'append';
+  checked?: boolean;
+  focused?: boolean;
+  selectable?: boolean;
+  blockCount?: number;
+  preTextLength?: number;
+}
+
+interface FillReadback {
+  ok: true;
+  verified: boolean;
+  reformatted: boolean;
+  length: number;
+  mode?: string;
+  blockExists: boolean;
+  blockCount: number;
+  reason?: string;
+}
+
+/**
+ * Read the field back until the page has kept (or visibly changed) the text.
+ * Polled, never slept on (ADR-007): it returns after the value has stayed
+ * accepted for a moment, so an editor that reverts or reformats is caught
+ * (F-2). Values are compared inside the page and never returned.
+ */
+async function verifyTypedFill(ctx: ActionContext, prep: FillPrep, value: string): Promise<FillReadback> {
+  const budgetMs = Math.min(1500, LIMITS.DEFAULT_SETTLE_MS);
+  const stableMs = 150;
+  let latest: FillReadback = {
+    ok: true, verified: false, reformatted: false, length: 0, mode: prep.mode,
+    blockExists: true, blockCount: prep.blockCount ?? 0,
+  };
+  let acceptedAt: number | null = null;
+  await poll<true>({ budgetMs, intervalMs: 40, signal: ctx.signal }, async () => {
+    latest = await engine<FillReadback>(ctx.tabId, 'fillVerify', {
+      ref: prep.ref,
+      value,
+      preTextLength: prep.preTextLength,
+      mode: prep.mode,
+    });
+    const accepted = latest.verified || latest.reformatted;
+    if (!accepted) {
+      acceptedAt = null;
+      return { done: false };
+    }
+    if (acceptedAt === null) acceptedAt = Date.now();
+    if (Date.now() - acceptedAt >= stableMs) return { done: true, value: true };
+    return { done: false, retryInMs: 40 };
+  });
+  return latest;
+}
+
 async function doFill(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
   await checkPage(ctx);
   const value = String(params.value ?? '');
@@ -388,11 +444,11 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
   }
 
   const settledMs = await settleBeforeAction(ctx);
-  // The engine writes a text value in the same call when there is no
-  // verification page to gate on (`applied`); toggles ignore the value there.
-  // A failed prepare writes nothing, so polling for a late or not-yet-enabled field is safe.
-  const waited = await untilTargetReady<ResolvedTarget & { kind: 'text' | 'toggle'; checked?: boolean; focused?: boolean; applied?: FillApplied | EngineFailure }>(
-    ctx, 'fillPrepare', { target: params.target, value }, Math.max(0, targetWait(params) - settledMs),
+  // The prepare changes nothing except focus and selection (or reports a
+  // toggle / special input); the text is typed by this layer through Chrome.
+  // A failed prepare writes nothing, so polling for a late field is safe.
+  const waited = await untilTargetReady<FillPrep | EngineFailure>(
+    ctx, 'fillPrepare', { target: params.target }, Math.max(0, targetWait(params) - settledMs),
   );
   let prep = waited.result;
   const waitedForTargetMs = waited.waitedMs >= TARGET_POLL_START_MS ? waited.waitedMs : undefined;
@@ -402,7 +458,6 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
     const [role, ...rest] = prep.staleFingerprint.split('|');
     const retry = await engine<typeof prep>(ctx.tabId, 'fillPrepare', {
       target: { role, name: rest.join('|'), within: prep.staleContext || undefined },
-      value,
     });
     if (retry.ok) {
       prep = retry;
@@ -446,8 +501,7 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
   }
 
   // The person sees where the agent typed and that it happened: the field's
-  // own box and its name, never the value. Fire and forget — the field is
-  // already written, and the action must not wait for an animation.
+  // own box and its name, never the value.
   if (prep.point) {
     drawCursor(ctx, {
       phase: 'type',
@@ -457,23 +511,103 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
     });
   }
 
-  // The value travels to the page engine only to be written and compared
-  // locally; it is never echoed back, logged, or included in any result.
-  const verify = prep.applied ?? await engine<FillApplied | EngineFailure>(
-    ctx.tabId, 'fillApply', { ref: prep.ref, value },
-  );
-  if (!verify.ok) throw fromEngine(verify);
-  const v = verify;
-  const evidence = {
-    verified: v.verified, method: v.method, length: v.length, reResolvedStaleRef: reResolved || undefined,
-    waitedForTargetMs, waitedForSettleMs: settledMs || undefined, ...slow,
-  };
-  if (!v.verified) {
-    return failed(id, 'POSTCONDITION_NOT_MET', `${what} did not accept the value (it may reformat or restrict input).`, { evidence }, await pageState(ctx.tabId));
+  if (prep.kind === 'value') {
+    // Date, time, color and range controls: the value setter is the only path
+    // that works everywhere. Never a rich editor (that is B-27).
+    const verify = await engine<FillApplied | EngineFailure>(ctx.tabId, 'fillApply', { ref: prep.ref, value });
+    if (!verify.ok) throw fromEngine(verify);
+    const evidence = {
+      verified: verify.verified, method: verify.method, length: verify.length, fieldKind: 'special',
+      reResolvedStaleRef: reResolved || undefined, waitedForTargetMs, waitedForSettleMs: settledMs || undefined, ...slow,
+    };
+    if (!verify.verified) {
+      return failed(id, 'POSTCONDITION_NOT_MET', `${what} did not accept the value (it may restrict input).`, { evidence }, await pageState(ctx.tabId));
+    }
+    return completed(id, `Filled ${what} (${verify.length} characters) and verified it.`, {
+      evidence,
+      payload: { ref: prep.ref, element: elementOf(prep) },
+    }, await pageState(ctx.tabId));
   }
-  return completed(id, `Filled ${what} (${v.length} characters) and verified it.`, {
+
+  // ── Trusted typing (F-1) ──────────────────────────────────────────────────
+  const networkStarted = networkState(ctx.tabId).started;
+  const input: 'trusted' | 'dom' = 'trusted';
+
+  if (prep.fieldKind === 'rich') {
+    // Put the caret in the block with a trusted click, then select exactly that
+    // block's text (or collapse it at the end for a multi-block editor). The
+    // editing host is never selected: that replaced Medium's whole story.
+    try {
+      await ensureDebuggerAttached(ctx.tabId);
+    } catch (err) {
+      throw new ActionFailure('PERMISSION_REQUIRED',
+        `Chrome refused BrowserZap's debugger, so the text could not be typed into ${what}. ` +
+        'Trusted input is required for a rich-text editor; BrowserZap never rewrites an editor\'s DOM.',
+        { nextAction: 'Ask the user to allow BrowserZap to control this tab, or to update the extension.' });
+    }
+    if (!prep.point) {
+      throw new ActionFailure('TARGET_NOT_INTERACTABLE', `${what} has no visible position to place the caret.`);
+    }
+    await trustedClickPoint(ctx.tabId, prep.point);
+    const selected = await engine<{ ok: boolean; mode?: string; message?: string }>(ctx.tabId, 'fillSelect', { ref: prep.ref });
+    if (!selected.ok) throw fromEngine(selected as unknown as EngineFailure);
+  }
+
+  try {
+    await ensureDebuggerAttached(ctx.tabId);
+    // A non-selectable input (email, number) has no selection API: Ctrl+A in the
+    // focused field selects its text so typing replaces rather than appends.
+    if (prep.fieldKind === 'input' && prep.selectable === false) await selectAllTrusted(ctx.tabId);
+    if (value === '' && prep.mode !== 'append') await deleteSelectionTrusted(ctx.tabId);
+    else await typeTrusted(ctx.tabId, value);
+  } catch (err) {
+    if (err instanceof ActionFailure && err.code === 'PERMISSION_REQUIRED') {
+      throw new ActionFailure('PERMISSION_REQUIRED',
+        `Chrome refused BrowserZap's debugger, so the text could not be typed into ${what}.`,
+        { nextAction: 'Ask the user to allow BrowserZap to control this tab, or to update the extension.' });
+    }
+    throw err;
+  }
+
+  const readback = await verifyTypedFill(ctx, prep, value);
+  const requestsStarted = Math.max(0, networkState(ctx.tabId).started - networkStarted);
+  const evidence: Record<string, unknown> = {
+    verified: readback.verified || readback.reformatted,
+    method: 'trustedTyping',
+    input,
+    fieldKind: prep.fieldKind,
+    mode: prep.mode,
+    length: readback.length,
+    reResolvedStaleRef: reResolved || undefined,
+    waitedForTargetMs,
+    waitedForSettleMs: settledMs || undefined,
+    ...slow,
+  };
+  if (readback.reformatted) evidence.note = 'reformatted by the page';
+  if (prep.fieldKind === 'rich') {
+    evidence.blockExists = readback.blockExists;
+    evidence.blockCount = readback.blockCount;
+  }
+  if (requestsStarted) evidence.requestsStarted = requestsStarted;
+  if (readback.reason) evidence.reason = readback.reason;
+
+  if (!readback.verified && !readback.reformatted) {
+    const pageDid = requestsStarted
+      ? ' The page started a request after the text was typed.'
+      : ' No request followed.';
+    return failed(id, 'POSTCONDITION_NOT_MET', `The page did not keep the text in ${what}.${pageDid}`, {
+      evidence,
+      nextAction: 'Call page_inspect to see the editor\'s state; the text may have been rejected or replaced. Do not retry blindly.',
+    }, await pageState(ctx.tabId));
+  }
+
+  const appendNote = prep.mode === 'append'
+    ? ' The editor holds several blocks, so the text was appended at the end of the last block instead of replacing the document.'
+    : '';
+  const reformattedNote = readback.reformatted ? ' The page reformatted it.' : '';
+  return completed(id, `Filled ${what} (${readback.length} characters) and verified it.${appendNote}${reformattedNote}`, {
     evidence,
-    payload: { ref: prep.ref, element: elementOf(prep) },
+    payload: { ref: prep.ref, element: elementOf(prep), mode: prep.mode },
   }, await pageState(ctx.tabId));
 }
 
@@ -911,17 +1045,30 @@ async function doUpload(id: string, ctx: ActionContext, params: Params): Promise
   }, await pageState(ctx.tabId));
 }
 
+interface ScrollState {
+  ok: true;
+  x: number;
+  y: number;
+  atEnd: boolean;
+  point: { x: number; y: number };
+}
+
 async function doPressKey(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
+  const rawKey = String(params.key ?? '');
+  const explicit = Array.isArray(params.modifiers) ? (params.modifiers as string[]) : [];
+  // The grammar is checked before anything touches the page (F-4): a bad key
+  // is INVALID_ARGUMENT, never a half-sent chord.
+  const parsed = parseKey(rawKey, explicit);
+  if ('error' in parsed) {
+    throw new ActionFailure('INVALID_ARGUMENT', `Unsupported key "${rawKey}": ${parsed.error}. Allowed: ${KEY_GRAMMAR}.`);
+  }
+
   const page = await checkPage(ctx);
-  const key = String(params.key ?? '');
-  const spec = KEYS[key];
-  if (!spec) throw new ActionFailure('INVALID_ARGUMENT', `Unsupported key "${key}". Allowed: ${Object.keys(KEYS).join(', ')}.`);
   const settledMs = await settleBeforeAction(ctx);
-  const modifiers = Array.isArray(params.modifiers) ? (params.modifiers as string[]) : [];
-  const bits = modifiers.reduce((acc, m) => acc | (MODIFIER_BITS[m] ?? 0), 0);
+  const submit = isSubmitKey(parsed);
 
   // Enter inside a form submits it, so it gets the same policy as clicking
-  // that form's submit button.
+  // that form's submit button. Ctrl+Enter often sends: same rule.
   const context = await engine<{
     risk: Risk;
     docId: string;
@@ -931,35 +1078,41 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
     point?: { x: number; y: number };
     ref?: string;
     submits?: { role: string; name: string; fingerprint: string };
-  }>(ctx.tabId, 'keyContext', { key });
+  }>(ctx.tabId, 'keyContext', { key: submit ? 'Enter' : parsed.base });
   if (context.challenge) gateChallenge(ctx, { challenge: context.challenge, docId: context.docId });
   if (context.submits && CONFIRMATION_RISKS.has(context.risk)) {
     await requireApproval(ctx, {
       fingerprint: context.submits.fingerprint,
       origin: page.origin,
-      summary: `Press Enter, which submits ${context.submits.role} "${context.submits.name}"`,
+      summary: `Press ${describeKey(parsed)}, which submits ${context.submits.role} "${context.submits.name}"`,
       risk: context.risk,
     }, params.approvalId as string | undefined, context.ref);
   }
 
   const before = await engine<Observation>(ctx.tabId, 'observe', {});
-  const pressed = `${modifiers.length ? `${modifiers.join('+')}+` : ''}${key}`;
-  // Same trap as clicks (D-14): trusted key events never reach a background
-  // tab. Verified headed — the page saw no keydown, yet this reported success.
+  const pressed = describeKey(parsed);
   let input: 'trusted' | 'dom' = 'trusted';
   let keyResult: { prevented?: boolean; defaultAction?: string } = {};
-  if (await inputViaPage(ctx, context.hidden)) {
+
+  try {
+    await ensureDebuggerAttached(ctx.tabId);
+  } catch (err) {
+    if (!(err instanceof ActionFailure && err.code === 'PERMISSION_REQUIRED')) throw err;
     input = 'dom';
     try {
       keyResult = await engine<{ ok: true; prevented: boolean; defaultAction: string }>(ctx.tabId, 'pressKey', {
-        key, code: spec.code, keyCode: spec.keyCode, modifiers,
+        key: parsed.named ? parsed.base : parsed.base,
+        code: parsed.code,
+        keyCode: parsed.keyCode,
+        modifiers: parsed.modifiers,
       });
-    } catch (err) {
+    } catch (error) {
       // Enter on a link or form can tear the document down before the reply.
-      if (!(err instanceof Navigating)) throw err;
+      if (!(error instanceof Navigating)) throw error;
     }
-  } else {
-    await ensureDebuggerAttached(ctx.tabId);
+  }
+
+  if (input === 'trusted') {
     // Draw the arrow at the focused control before the key is delivered, so the
     // person sees what is about to be pressed. Same baseline rule as a click:
     // the glide is visual, so the change baseline moves with it.
@@ -967,17 +1120,30 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
       const moved = await engine<{ mutations?: number }>(ctx.tabId, 'cursor', { phase: 'move', point: context.point }, 1500).catch(() => null);
       if (moved && typeof moved.mutations === 'number') before.mutations = moved.mutations;
     }
-    const base = { key, code: spec.code, windowsVirtualKeyCode: spec.keyCode, nativeVirtualKeyCode: spec.keyCode, modifiers: bits };
-    // Sent in order on one channel; one bound covers both acknowledgements.
-    await Promise.all([
-      sendInput(ctx.tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', ...base, ...(spec.text && !bits ? { text: spec.text } : {}) }),
-      sendInput(ctx.tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...base }),
-    ]);
+    if (parsed.printable && parsed.modifiers.length === 0) {
+      // A printable key is typing: same trusted path as field_fill.
+      await typeTrusted(ctx.tabId, parsed.base);
+    } else {
+      const base = {
+        key: parsed.key,
+        code: parsed.code,
+        windowsVirtualKeyCode: parsed.keyCode,
+        nativeVirtualKeyCode: parsed.keyCode,
+        modifiers: parsed.bits,
+      };
+      const text = parsed.text && !parsed.bits ? parsed.text : undefined;
+      await Promise.all([
+        sendInput(ctx.tabId, 'Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...base, ...(text ? { text } : {}) }),
+        sendInput(ctx.tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...base }),
+      ]);
+    }
     if (context.point) drawCursor(ctx, { phase: 'press', point: context.point, label: `press ${pressed}` });
   }
+
   const acted = Boolean(keyResult.defaultAction && keyResult.defaultAction !== 'none');
   const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, url: before.url, acted }, undefined, LIMITS.DEFAULT_SETTLE_MS);
   evidence.input = input;
+  evidence.key = pressed;
   if (keyResult.defaultAction) evidence.defaultAction = keyResult.defaultAction;
   if (keyResult.prevented) evidence.pagePreventedDefault = true;
   if (settledMs > 0) evidence.waitedForSettleMs = settledMs;
@@ -989,8 +1155,8 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
     }, await pageState(ctx.tabId));
   }
   if (evidence.noObservableChange && input === 'dom') {
-    evidence.inputNote = 'The tab was in the background, so the key was dispatched inside the page. ' +
-      'If this site ignores untrusted key events, bring the tab to the front and retry.';
+    evidence.inputNote = 'The debugger could not attach, so the key was dispatched inside the page. ' +
+      'If this site ignores untrusted key events, allow BrowserZap to control the tab and retry.';
   }
   const summary = evidence.noObservableChange
     ? `Pressed ${pressed}, but no page change was observed.`
@@ -999,15 +1165,129 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
   return completed(id, summary, { evidence }, await pageState(ctx.tabId));
 }
 
+/**
+ * Hover one element with a trusted mouse move (F-5). Read-only: no approval.
+ * Reports what appeared — new controls a menu or hover-revealed row button
+ * brought in — plus whether the page changed at all.
+ */
+async function doHover(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
+  await checkPage(ctx);
+  await settleBeforeAction(ctx);
+  // The same resolution and refusal as element_click: ambiguous, hidden, disabled or covered targets are refused.
+  const { resolved } = await resolveTarget(ctx, params.target as Target, 'click', targetWait(params));
+  gateChallenge(ctx, resolved);
+
+  const before = await engine<Observation>(ctx.tabId, 'observe', {});
+  const beforeList = await engine<{ ok: true; items: Array<{ role: string; name: string }> }>(ctx.tabId, 'interactiveList', {});
+  if (resolved.point) {
+    drawCursor(ctx, {
+      phase: 'move',
+      point: resolved.point,
+      label: cursorLabel('hover', resolved.name, resolved.sensitive),
+      marker: 'arrow',
+    });
+  }
+
+  let input: 'trusted' | 'dom' = 'trusted';
+  try {
+    await ensureDebuggerAttached(ctx.tabId);
+    if (!resolved.point) throw new ActionFailure('TARGET_NOT_INTERACTABLE', 'The target has no visible position to hover.');
+    await sendInput(ctx.tabId, 'Input.dispatchMouseEvent', {
+      type: 'mouseMoved', x: resolved.point.x, y: resolved.point.y, buttons: 0,
+    });
+  } catch (err) {
+    if (!(err instanceof ActionFailure && err.code === 'PERMISSION_REQUIRED')) throw err;
+    input = 'dom';
+    const fallback = await engine<{ ok: boolean; message?: string }>(ctx.tabId, 'hover', { ref: resolved.ref });
+    if (!fallback.ok) throw fromEngine(fallback as unknown as EngineFailure);
+  }
+
+  const evidence = await observeAfter(
+    ctx,
+    { docId: before.docId, mutations: before.mutations, url: before.url },
+    undefined,
+    Math.min(900, LIMITS.DEFAULT_SETTLE_MS),
+  );
+  const afterList = await engine<{ ok: true; items: Array<{ role: string; name: string }> }>(ctx.tabId, 'interactiveList', {})
+    .catch(() => null);
+  const appeared = diffInteractive(beforeList.items, afterList?.items ?? []);
+  const targetState = await engine<Record<string, unknown>>(ctx.tabId, 'targetInfo', { ref: resolved.ref }).catch(() => null);
+  evidence.input = input;
+  if (appeared.length) evidence.appeared = appeared;
+  if (targetState && 'ok' in targetState) evidence.targetState = targetState;
+
+  const what = describeResolved(resolved);
+  const withNames = appeared.slice(0, 4).map((item) => `${item.role} "${item.name}"`).join(', ');
+  const summary = appeared.length
+    ? `Hovered ${what}; ${appeared.length} new control(s) appeared (${withNames}${appeared.length > 4 ? ', …' : ''}).`
+    : evidence.domChanged
+      ? `Hovered ${what}; the page changed.`
+      : `Hovered ${what}, but no visible change was observed.`;
+  return completed(id, summary, {
+    evidence,
+    payload: { ref: resolved.ref, element: elementOf(resolved) },
+  }, await pageState(ctx.tabId));
+}
+
+function diffInteractive(
+  before: Array<{ role: string; name: string }>,
+  after: Array<{ role: string; name: string }>,
+): Array<{ role: string; name: string }> {
+  const seen = new Set(before.map((item) => `${item.role}|${item.name}`));
+  const appeared: Array<{ role: string; name: string }> = [];
+  for (const item of after) {
+    const key = `${item.role}|${item.name}`;
+    if (seen.has(key)) continue;
+    appeared.push(item);
+    if (appeared.length >= 8) break;
+  }
+  return appeared;
+}
+
+/**
+ * Scroll with a trusted wheel event at the target (or the viewport centre), so
+ * infinite lists and wheel-driven widgets load more (F-6). The in-page
+ * `scrollBy` stays as the fallback when the debugger cannot attach.
+ */
 async function doScroll(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
   await checkPage(ctx);
   await settleBeforeAction(ctx);
-  const result = await engine<{ ok: true; moved: boolean; position: { x: number; y: number }; atEnd: boolean } | EngineFailure>(
-    ctx.tabId, 'scroll', { direction: params.direction, amount: params.amount, target: params.target },
-  );
-  if (!result.ok) throw fromEngine(result);
-  return completed(id, result.moved ? `Scrolled ${String(params.direction ?? 'down')}.` : 'Nothing moved — already at the edge.', {
-    evidence: { moved: result.moved, position: result.position, atEnd: result.atEnd },
+  const direction = String(params.direction ?? 'down');
+  const amount = Math.min(Math.max(Number(params.amount) || 600, 1), 5000);
+  const dx = direction === 'left' ? -amount : direction === 'right' ? amount : 0;
+  const dy = direction === 'up' ? -amount : direction === 'down' ? amount : 0;
+  const before = await engine<ScrollState | EngineFailure>(ctx.tabId, 'scrollState', { target: params.target });
+  if (!before.ok) throw fromEngine(before);
+
+  try {
+    await ensureDebuggerAttached(ctx.tabId);
+    await sendInput(ctx.tabId, 'Input.dispatchMouseEvent', {
+      type: 'mouseWheel', x: before.point.x, y: before.point.y, deltaX: dx, deltaY: dy,
+    });
+  } catch (err) {
+    if (!(err instanceof ActionFailure && err.code === 'PERMISSION_REQUIRED')) throw err;
+    const fallback = await engine<{ ok: true; moved: boolean; position: { x: number; y: number }; atEnd: boolean } | EngineFailure>(
+      ctx.tabId, 'scroll', { direction: params.direction, amount: params.amount, target: params.target },
+    );
+    if (!fallback.ok) throw fromEngine(fallback);
+    return completed(id, fallback.moved ? `Scrolled ${direction}.` : 'Nothing moved — already at the edge.', {
+      evidence: { moved: fallback.moved, position: fallback.position, atEnd: fallback.atEnd, input: 'dom' },
+    }, await pageState(ctx.tabId));
+  }
+
+  // The wheel is asynchronous: watch for the page to move (bounded, polled).
+  let position = { x: before.x, y: before.y };
+  let atEnd = before.atEnd;
+  await poll<true>({ budgetMs: 800, intervalMs: 50, signal: ctx.signal }, async () => {
+    const now = await engine<ScrollState>(ctx.tabId, 'scrollState', { target: params.target });
+    if (!now.ok) return { done: true, value: true };
+    position = { x: now.x, y: now.y };
+    atEnd = now.atEnd;
+    return { done: position.x !== before.x || position.y !== before.y, value: true };
+  });
+  const moved = position.x !== before.x || position.y !== before.y;
+  return completed(id, moved ? `Scrolled ${direction}.` : 'Nothing moved — already at the edge.', {
+    evidence: { moved, position, atEnd, input: 'trusted' },
   }, await pageState(ctx.tabId));
 }
 
@@ -1016,6 +1296,7 @@ async function doScroll(id: string, ctx: ActionContext, params: Params): Promise
 const HANDLERS: Record<string, (id: string, ctx: ActionContext, params: Params) => Promise<ActionResult>> = {
   inspect: doInspect,
   click: doClick,
+  hover: doHover,
   fill: doFill,
   select_option: doSelect,
   wait_for: doWaitFor,

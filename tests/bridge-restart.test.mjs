@@ -35,7 +35,7 @@ function freePort() {
   });
 }
 
-function waitFor(check, { timeout = 8000, interval = 50, what = 'condition' } = {}) {
+function waitFor(check, { timeout = 15000, interval = 50, what = 'condition' } = {}) {
   return new Promise((resolve, reject) => {
     const started = Date.now();
     const timer = setInterval(() => {

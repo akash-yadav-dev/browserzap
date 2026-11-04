@@ -86,7 +86,11 @@ test('argument validation rejects malformed input with a precise message', () =>
   assert.match(validateArguments(tool('element_click'), { target: { name: 7 } }), /must be a string/);
   assert.match(validateArguments(tool('element_click'), { target: { name: 'x' }, timeoutMs: 999999 }), /at most 120000/);
   assert.match(validateArguments(tool('browser_navigate'), { url: 'x'.repeat(3000) }), /longer than 2048/);
-  assert.match(validateArguments(tool('browser_press_key'), { key: 'F12' }), /must be one of/);
+  // The key grammar (named keys, one printable char, chords) is checked by the
+  // extension before it touches the page; the schema only bounds the string.
+  assert.equal(validateArguments(tool('browser_press_key'), { key: 'ctrl+alt+1' }), null);
+  assert.match(validateArguments(tool('browser_press_key'), { key: '' }), /must not be empty/);
+  assert.match(validateArguments(tool('browser_press_key'), { key: 'x'.repeat(33) }), /longer than 32/);
   assert.match(validateArguments(tool('field_fill'), { target: { name: 'x' } }), /value is required/);
   assert.match(validateArguments(tool('page_inspect'), { maxElements: 1.5 }), /must be an integer/);
   assert.match(validateArguments(tool('wait_for_state'), {}), /needs at least one of/);

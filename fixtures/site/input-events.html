@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Input events — BrowserZap fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+<style>
+  .row { margin: 0 0 14px; }
+  #suggestions { list-style: none; padding: 0; margin: 6px 0 0; border: 1px solid #bbb; background: #fff; }
+  #suggestions li { padding: 6px 10px; }
+  #phone-status, #counter { font-size: 13px; color: #555; }
+</style>
+</head>
+<body>
+<p class="purpose">Inputs that care about <strong>key events</strong>, not only the value: search-as-you-type
+suggestions, a character counter, a masked phone field, and a controlled input that reformats its own text. Every
+field reports its own model in <code>window.__state</code>.</p>
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+
+<div class="row">
+  <label for="search">Search</label>
+  <input id="search" type="search" autocomplete="off">
+  <ul id="suggestions" hidden></ul>
+  <div id="counter">0 characters</div>
+</div>
+
+<div class="row">
+  <label for="phone">Phone number</label>
+  <input id="phone" type="tel" autocomplete="off" inputmode="numeric">
+  <div id="phone-status">empty</div>
+</div>
+
+<div class="row">
+  <label for="controlled">Controlled field (the page uppercases it)</label>
+  <input id="controlled" type="text" autocomplete="off">
+</div>
+
+<script>
+  'use strict';
+  var state = {
+    keydowns: 0,
+    keyups: 0,
+    inputs: 0,
+    suggestions: [],
+    phone: '',
+    controlled: '',
+  };
+  window.__state = state;
+
+  var search = document.getElementById('search');
+  var list = document.getElementById('suggestions');
+  var counter = document.getElementById('counter');
+  var phone = document.getElementById('phone');
+  var phoneStatus = document.getElementById('phone-status');
+  var controlled = document.getElementById('controlled');
+
+  search.addEventListener('keydown', function () { state.keydowns += 1; });
+  search.addEventListener('keyup', function () { state.keyups += 1; });
+  search.addEventListener('input', function () {
+    state.inputs += 1;
+    var value = search.value;
+    counter.textContent = value.length + ' characters';
+    state.suggestions = value ? ['Suggestions for ' + value, value + ' one', value + ' two'] : [];
+    list.textContent = '';
+    state.suggestions.forEach(function (text) {
+      var li = document.createElement('li');
+      li.textContent = text;
+      list.appendChild(li);
+    });
+    list.hidden = state.suggestions.length === 0;
+  });
+
+  phone.addEventListener('input', function () {
+    var digits = phone.value.replace(/\D/g, '').slice(0, 10);
+    var formatted = digits;
+    if (digits.length > 6) formatted = '(' + digits.slice(0, 3) + ') ' + digits.slice(3, 6) + '-' + digits.slice(6);
+    else if (digits.length > 3) formatted = '(' + digits.slice(0, 3) + ') ' + digits.slice(3);
+    else if (digits.length > 0) formatted = '(' + digits;
+    if (phone.value !== formatted) phone.value = formatted;
+    state.phone = formatted;
+    phoneStatus.textContent = formatted || 'empty';
+  });
+
+  controlled.addEventListener('input', function () {
+    var upper = controlled.value.toUpperCase();
+    if (controlled.value !== upper) controlled.value = upper;
+    state.controlled = controlled.value;
+  });
+</script>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — BrowserZap browser-automation fixture site.</p>
+</footer>
+</body>
+</html>

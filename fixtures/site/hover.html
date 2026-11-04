@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hover — BrowserZap fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+<style>
+  nav { display: flex; gap: 8px; align-items: flex-start; }
+  .menu-wrap { position: relative; }
+  #menu { position: absolute; top: 100%; left: 0; background: #fff; border: 1px solid #bbb; padding: 6px 0; min-width: 160px; z-index: 2; }
+  #menu a { display: block; padding: 6px 12px; }
+  #row { display: flex; justify-content: space-between; padding: 10px; border: 1px solid #ddd; margin-top: 160px; }
+  #row-actions { visibility: hidden; }
+  #row:hover #row-actions, #row.force #row-actions { visibility: visible; }
+</style>
+</head>
+<body>
+<p class="purpose">Hover reveals controls: a navigation submenu and a row action button. The page records what its own
+pointer handlers saw in <code>window.__hover</code>.</p>
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+
+<nav>
+  <a href="index.html">Home</a>
+  <div class="menu-wrap">
+    <button id="menu-trigger" type="button" aria-haspopup="true" aria-expanded="false">Products</button>
+    <div id="menu" hidden>
+      <a href="index.html">Pricing</a>
+      <a href="index.html">Integrations</a>
+    </div>
+  </div>
+</nav>
+
+<div id="row">
+  <span>Invoice 0042</span>
+  <button id="row-actions" type="button">Open invoice</button>
+</div>
+
+<script>
+  'use strict';
+  var trigger = document.getElementById('menu-trigger');
+  var menu = document.getElementById('menu');
+  var row = document.getElementById('row');
+  var rowActions = document.getElementById('row-actions');
+  var hover = { menuOpened: 0, rowRevealed: 0 };
+  window.__hover = hover;
+
+  trigger.addEventListener('mouseenter', function () {
+    menu.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+    hover.menuOpened += 1;
+  });
+  trigger.parentElement.addEventListener('mouseleave', function () {
+    menu.hidden = true;
+    trigger.setAttribute('aria-expanded', 'false');
+  });
+  row.addEventListener('mouseenter', function () {
+    row.classList.add('force');
+    hover.rowRevealed += 1;
+  });
+  row.addEventListener('mouseleave', function () {
+    row.classList.remove('force');
+  });
+</script>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — BrowserZap browser-automation fixture site.</p>
+</footer>
+</body>
+</html>
