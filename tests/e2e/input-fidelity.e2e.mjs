@@ -90,6 +90,17 @@ e2e('field_fill types trusted key events: suggestions, counter and a controlled 
   assert.equal(await page('input-events.html', `window.__state.phone`), '(555) 123-4567');
 });
 
+e2e('a field the page swaps for a new one on focus is read back from the new one (Wikipedia search)', async () => {
+  await go('swap-on-focus.html');
+  await stack.background('swap-on-focus.html');
+
+  const filled = await call('field_fill', { target: { label: 'Search the site' }, value: 'model context' });
+  assert.equal(await page('swap-on-focus.html', `window.__swap.swapped`), 1);
+  assert.equal(await page('swap-on-focus.html', `window.__swap.value`), 'model context', 'the page kept the typed text');
+  assert.equal(filled.ok, true, filled.summary);
+  assert.equal(filled.evidence.verified, true);
+});
+
 e2e('a single-block rich editor is replaced, never a wider document', async () => {
   await go('editor-single.html');
   await stack.background('editor-single.html');

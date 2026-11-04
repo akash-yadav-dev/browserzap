@@ -251,13 +251,25 @@ export function fillSelect(args: Record<string, unknown>) {
  * ever returning the text. For a rich editor the target block must still be
  * connected and the host must still have its blocks.
  */
+/** The text field that has focus, if any: an input or textarea, or a contenteditable. */
+function focusedField(): Element | null {
+  const active = deepActiveElement();
+  if (active instanceof HTMLTextAreaElement) return active;
+  if (active instanceof HTMLInputElement) return editableOf(active) !== null ? active : null;
+  return (active as HTMLElement | null)?.isContentEditable ? active : null;
+}
+
 export function fillVerify(args: Record<string, unknown>) {
   const entry = resolveRef(String(args.ref));
-  if ('ok' in entry) {
+  // Some sites swap the field for a new element when it takes focus (Wikipedia's
+  // search, many comboboxes). The typing went to the caret, so read back the
+  // field that has focus now instead of reporting the swap as a failure.
+  const swapped = 'ok' in entry ? focusedField() : null;
+  if ('ok' in entry && !swapped) {
     return { ok: true, verified: false, reformatted: false, reason: 'detached', length: 0, mode: 'replace', blockExists: false, blockCount: 0 };
   }
   const wanted = String(args.value ?? '');
-  const el = entry.el;
+  const el = swapped ?? (entry as Entry).el;
 
   if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
     const actual = el.value;
