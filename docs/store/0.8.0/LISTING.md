@@ -146,8 +146,8 @@ computer):
 
 | Item | Value |
 |---|---|
-| Status | In review |
-| Decided on | |
-| Reviewer notes | |
-| Published on | |
-| Follow-up | After Published: tag `v0.8.0` on `88618c2`, approve `npm-release`, site to 0.8.0 and `npm run deploy:site`. Account: the public listing shows the trader address and phone (EU trader declaration, found 2026-11-03); owner to switch to non-trader or business details |
+| Status | **Approved and Published, Public** |
+| Decided on | 2026-11-04 (the store page shows version 0.8.0, "Updated November 4, 2026") |
+| Reviewer notes | None received |
+| Published on | 2026-11-04; confirmed on the public store page (logged out) |
+| Follow-up | Tag `v0.8.0` on `88618c2`, npm and GitHub release through `release.yml`, site to 0.8.0 and `npm run deploy:site`. Account: the public listing showed the trader address and phone (EU trader declaration, found 2026-11-03); the owner switched to non-trader the same day, confirmed logged out (only hello@browserzap.com shown) |
