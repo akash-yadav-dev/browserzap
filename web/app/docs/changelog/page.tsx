@@ -13,6 +13,20 @@ export default function Changelog() {
       <p className="eyebrow">Docs</p>
       <h1>Changelog</h1>
 
+      <h2>0.8.0 · 4 November 2026</h2>
+      <ul>
+        <li><strong>Chat with your agent in the side panel.</strong> Type to the agent working in that tab, or point at elements and ask about them in the same message. Ask it to listen to you in BrowserZap and it answers as soon as you send; replies are formatted (lists, code, links).</li>
+        <li><strong>Each message goes to the agent working in that tab</strong>, never to another agent you have open, and the panel says what happened to it: sent, or saved for the next agent when none is connected.</li>
+        <li><strong>You can see it working</strong>: a one-line status while a call runs, then the reply in the same tab.</li>
+        <li><strong>The conversation stays with the tab</strong>: close the panel or restart Chrome and it is still there, stored on your computer and compressed (7 days by default, 30 or off in Settings). Reopen a closed tab and the chat comes back; a new tab on the same site starts fresh. Clear conversation removes it.</li>
+        <li><strong>A calmer conversation</strong>: connection messages stay in the header, and a long run of agent steps folds to its last two.</li>
+        <li><strong>The panel no longer sticks on Connecting</strong>, and the bridge comes back by itself after the extension reloads or updates.</li>
+        <li><strong>Profile names stay put</strong> across reconnects and restarts.</li>
+        <li><strong>No limit on saved workflows</strong> during early access.</li>
+        <li><strong>Clearer approvals</strong>: the card says you press Approve once and the agent then presses the button; choosing a tab, radio button or option no longer asks for approval because of its label.</li>
+        <li><strong>Settings, redesigned</strong>, and two new tools for the chat (<code>feedback_wait</code>, <code>chat_reply</code>): 36 in all. No new permission.</li>
+      </ul>
+
       <h2>0.7.0 · public launch</h2>
       <ul>
         <li><strong>The extension comes from the <a href="https://chromewebstore.google.com/detail/bbnmhaonicbmljhbahimpgfafbjoijpe" rel="noopener noreferrer">Chrome Web Store</a></strong>, and Chrome keeps it updated. There is no folder to load and no Developer mode.</li>

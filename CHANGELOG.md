@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.8.0 — the connection fix and chat (draft until the store publishes it)
+## 0.8.0 — the connection fix and chat (2026-11-04)
 
 Compared with the last public release (0.7.0). Only finished, tested work is listed. Everything is free during early
 access; nothing that keeps you safe (approvals, hand-off, Stop) will ever be paid.
