@@ -204,13 +204,13 @@ e2e('one agent, several workspaces: opening the panel on two more tabs gives the
 
     const groups = new Set([ownGroup, await groupOf(first), await groupOf(second)]);
     assert.equal(groups.size, 3, 'each joined tab is its own group, apart from the agent\'s own');
-    assert.match(await groupTitle(await groupOf(first)), /^Solo · /, 'labelled with the agent and the site');
+    assert.match(await groupTitle(await groupOf(first)), /^BrowserZap · Solo · /, 'labelled with the agent and the site');
 
     const list = await agent.call('browser_list_tabs', {});
     assert.match(list.summary, /3 tab/);
     const joined = list.tabs.filter((t) => t.role === 'workspace');
     assert.equal(joined.length, 2, JSON.stringify(list.tabs));
-    assert.ok(joined.every((t) => /^Solo · /.test(t.workspace)));
+    assert.ok(joined.every((t) => /^BrowserZap · Solo · /.test(t.workspace)));
     // The agent is told, then works in a workspace by switching to it.
     assert.match(JSON.stringify(list), /added it to your session as workspace/);
     assert.equal((await agent.call('browser_switch_tab', { tabId: first })).ok, true);
@@ -245,7 +245,7 @@ e2e('several agents: the panel asks which one a tab is for, and the other can ne
     const sessionB = (await stack.panelEval(`chrome.runtime.sendMessage({ source: 'sidepanel', type: 'get_state' })`)).sessions.find((s) => s.name === 'Agent B').id;
     await stack.pageEval(`?tab=${tab}`, `document.querySelector('.join-agent[data-session="${sessionB}"]').click()`);
     await until(async () => (await groupOf(tab)) !== -1, { what: 'the tab to join Agent B' });
-    assert.match(await groupTitle(await groupOf(tab)), /^Agent B · /);
+    assert.match(await groupTitle(await groupOf(tab)), /^BrowserZap · Agent B · /);
 
     assert.ok((await b.call('browser_list_tabs', {})).tabs.some((t) => t.id === tab && t.role === 'workspace'));
     assert.equal((await a.call('browser_list_tabs', {})).tabs.some((t) => t.id === tab), false, 'Agent A does not see it');

@@ -38,6 +38,13 @@ as your keyboard does, and “verified” means the page kept the text.
   (address, title, whether fields were filled or emptied — never the values) and tells it to look at the page first.
 - **A tab you shared still comes back** when you close its panel. Opening or closing the panel on a tab the agent
   opened changes nothing.
+- **Tab groups say BrowserZap.** An agent's group is titled `BrowserZap · claude-code` (or the name the agent gave
+  its session), so its tabs are easy to tell apart from another extension's groups.
+
+**Updates**
+- **Store updates install without a Chrome restart.** BrowserZap's connection to the bridge kept Chrome from ever
+  installing a downloaded update until the browser restarted. It now reloads into the new version as soon as no agent
+  is working, no side panel is open and Comment mode is off. A developer (unpacked) copy still needs its reload button.
 - **No new permissions.** Same Chrome Web Store permissions as 0.8.0.
 
 ## 0.8.0 — the connection fix and chat (2026-11-04)

@@ -977,7 +977,7 @@ async function adoptTab(session: AgentSession, tabId: number): Promise<void> {
   try {
     session.tabGroupId = await chrome.tabs.group({ tabIds: [tabId] });
     await chrome.tabGroups.update(session.tabGroupId, {
-      title: session.name,
+      title: groupLabel(session.name),
       color: pickColor(sessions.size),
       collapsed: false,
     });
@@ -1221,7 +1221,7 @@ async function handleBridgeMessage(message: AgentMessage): Promise<void> {
       if (message.name) {
         session.name = message.name;
         if (session.tabGroupId !== null) {
-          chrome.tabGroups.update(session.tabGroupId, { title: message.name }).catch(() => {});
+          chrome.tabGroups.update(session.tabGroupId, { title: groupLabel(message.name) }).catch(() => {});
         }
         addLog({ source: 'system', session: message.session, action: `Session renamed to "${message.name}"`, status: 'success' });
       }
@@ -1680,7 +1680,31 @@ function broadcastState(): void {
       type: 'state_update',
       data: getState(),
     }).catch(() => {});
+    applyUpdateWhenIdle();
   }, 0);
+}
+
+// ─── Store updates ───────────────────────────────────────────────────────────
+
+/**
+ * Chrome downloads a store update but installs it only when the service worker
+ * goes idle, and the bridge WebSocket keeps ours alive for as long as Chrome
+ * runs: without this, an update waited for a browser restart. Reload into the
+ * new version as soon as nothing is in use (no agent session, no open side
+ * panel, no Comment mode); otherwise the next state change after that does it.
+ */
+let updateWaiting: string | null = null;
+
+chrome.runtime.onUpdateAvailable.addListener((details) => {
+  updateWaiting = details.version;
+  addLog({ source: 'system', action: `BrowserZap ${details.version} is ready; it installs when no agent is working`, status: 'pending' });
+  applyUpdateWhenIdle();
+});
+
+function applyUpdateWhenIdle(): void {
+  if (!updateWaiting) return;
+  if (sessions.size > 0 || panelTabs.size > 0 || commentMode?.view().activeTabId != null) return;
+  chrome.runtime.reload();
 }
 
 // The open side panel holds a port; that keeps the service worker alive while
@@ -1767,6 +1791,11 @@ const MAX_WORKSPACES_PER_SESSION = 4;
 /** Workspace group id → its label, for browser_list_tabs. */
 const workspaceTitles = new Map<number, string>();
 
+/** A session's tab-group title: branded, so the person can tell BrowserZap's tabs from another extension's. */
+function groupLabel(name: string): string {
+  return `BrowserZap · ${name}`.slice(0, 60);
+}
+
 /**
  * The person opened BrowserZap on a tab (or picked an agent for it): the tab
  * becomes a new workspace of that agent session — its own labelled tab group,
@@ -1782,7 +1811,7 @@ async function joinTabToSession(tabId: number, session: AgentSession): Promise<s
   await sessionTabs(session); // forgets workspaces whose group is gone
   if (1 + (session.workspaceGroups ?? []).length >= MAX_WORKSPACES_PER_SESSION) return null;
   const site = (() => { try { return new URL(tab.url ?? '').host; } catch { return 'tab'; } })();
-  const title = `${session.name} · ${site}`.slice(0, 60);
+  const title = groupLabel(`${session.name} · ${site}`);
   sharedTabs.add(tabId);
   persistShared();
   session.ownedTabIds.add(tabId);
