@@ -148,12 +148,12 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* What's new in 0.7.0 */}
+      {/* What's new in 0.8.0 */}
       <section className="border-y border-line bg-surface">
         <div className="wrap py-24 sm:py-28">
           <p className="text-center"><span className="badge-ok">New in {SITE.version}</span></p>
-          <h2 className="display mx-auto mt-3 max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Your agent, beside the page</h2>
-          <p className="lede mx-auto mt-5 max-w-xl text-center">0.7 is the public launch: install from the Chrome Web Store, and watch your agent in a side panel that belongs to the tab you are on.</p>
+          <h2 className="display mx-auto mt-3 max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Talk to your agent, beside the page</h2>
+          <p className="lede mx-auto mt-5 max-w-xl text-center">0.8 turns the side panel into a conversation: write to the agent working in that tab, and read its answer right there.</p>
           <div className="mx-auto mt-12 grid max-w-4xl gap-4 sm:grid-cols-2">
             {WHATS_NEW.map((item) => (
               <div className="bento" key={item.title}>
