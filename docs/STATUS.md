@@ -1,8 +1,9 @@
 # BrowserZap — status
 
-**Living document.** Last updated **2026-11-03** · version **0.7.0** — the **public launch** release, free (owner
-decision 2026-11-02; §2c). **Released:** the Chrome Web Store item is **Public with the 0.7.0 build** (published
-2026-11-02), tag `v0.7.0` on `70cb91e` (2026-11-03) publishes npm `latest` 0.7.0 and the GitHub release · protocol 4. Update this file whenever a phase,
+**Living document.** Last updated **2026-11-04** · version **0.8.0** — released, free (early access). **Released:**
+the Chrome Web Store item is **Public with the 0.8.0 build** (published 2026-11-04; record docs/store/0.8.0/LISTING.md),
+tag `v0.8.0` on `88618c2` (2026-11-04) published npm `latest` 0.8.0 (Trusted Publishing) and the GitHub release with
+the store zip; site browserzap.com on 0.8.0 (#77) · protocol 4. Previous public release: 0.7.0 (2026-11-02/03). Update this file whenever a phase,
 gate or decision changes. Earlier detail: [archive/PHASE_2_7_REPORT.md](archive/PHASE_2_7_REPORT.md) (2026-10-19).
 
 ---
