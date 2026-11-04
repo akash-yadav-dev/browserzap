@@ -1,6 +1,6 @@
 # BrowserZap tool contract
 
-**Protocol version 2** · **0.3.0** · plan §6 · implemented in `bridge-server/tools.js` (schemas + validation),
+**Protocol version 4** · **0.8.5** · plan §6 · implemented in `bridge-server/tools.js` (schemas + validation),
 `bridge-server/mcp-server.js` (envelope), `src/actions/browser-actions.ts` (policy + verification) and
 `src/engine/page-engine.ts` (matching). `tests/contract.test.mjs` and `tests/e2e/scenarios.e2e.mjs`
 pin this document down.
@@ -13,7 +13,8 @@ pin this document down.
 | `page_inspect` | Bounded semantic snapshot: interactive elements (role, accessible name, state, `context` = nearest section / form / fieldset / dialog / table row / card, `ref`), non-semantic **clickable regions** (`role: "clickable"`), headings, visible text. `within` lists one part of the page only (its controls and headings) | Never returns field values (only `filled`); ≤ 400 elements (clickable regions share that cap, ≤ 60 of them), ≤ 96 KiB of elements, ≤ 20 000 chars of text; labelled untrusted; flags verification pages; while a modal dialog is open, lists only its controls (`snapshot.modal`) |
 | `browser_navigate` | Go to an http(s) URL and wait until it is usable | Blocks other schemes and `user:pass@`; reports redirects and cross-origin hops; re-checks the origin allowlist after redirects; an HTTP 4xx/5xx page is `NAVIGATION_FAILED` with `httpStatus`; a 200 that is the site's own error page is `SITE_ERROR` (§4d) |
 | `element_click` | Click exactly one element, observe what changed | Refuses ambiguous / hidden / disabled / covered targets; consequential clicks need side-panel approval; optional `expect` postcondition; a click that lands on the site's own error page is `SITE_ERROR`, never "the page changed" (§4d); before acting, waits for the app to settle (§4a) |
-| `field_fill` | Replace a text field's content, or set a checkbox/radio | Refuses sensitive fields; value never logged or echoed; verified locally |
+| `element_hover` | Move the pointer over exactly one element with a trusted `mouseMoved` and report what appeared (a menu, tooltip, or controls a row reveals on hover) | Read-only, no approval; resolves and refuses exactly like `element_click`; `evidence.appeared` lists new visible controls (role + name), `targetState` the hovered control's state (§4e) |
+| `field_fill` | Replace a text field's content, or set a checkbox/radio. Text is typed through Chrome's trusted input channel at the caret (§4e) | Refuses sensitive fields; never rewrites an editor's DOM; a multi-block rich editor is appended to, never cleared (`mode: "append"`); read back after a bounded settle: `verified`, or `verified` with `note: "reformatted by the page"`, or `POSTCONDITION_NOT_MET`; value never logged or echoed |
 | `select_option` | Pick a `<select>` option by exact label or value | Ambiguous option labels are refused; selection verified |
 | `wait_for_state` | Wait for URL / text / element appear / disappear, an element to become usable, a spinner to go, the network to go quiet, or a specific request to answer | Bounded (≤ 120 s), cancellable, no fixed sleeps; several conditions must all hold at once; a failed wait on the site's own error page says `likelyCause: "site_error"`; the resolver kinds report `notReady` (what it was waiting on) and end early with `stalled: true` when the condition has not moved for 3 s and nothing is in flight |
 | `screenshot_capture` | JPEG of the viewport or one element | On demand only; brings the session tab to the front (Chrome does not render hidden tabs) |
@@ -21,8 +22,8 @@ pin this document down.
 | `file_upload` | Attach one local file (absolute `path`, ≤ 50 MB) to the page's `<input type="file">`, including one styled away behind its label; the page's own change handler sees it | Always needs approval naming the file and its size, per file and input; the MCP server checks the path first (absolute, existing regular file, `BROWSERZAP_UPLOAD_DIR` when set); attached with the debugger's DOM.setFileInputFiles and verified on the input; file content is never read |
 | `page_console` | Console messages of the session tab: `console.*` calls, uncaught exceptions and the browser's own messages (failed loads, CSP, deprecations), newest last; `level` (`all`/`error`/`warning`), `contains`, `limit` (≤ 200), `clear` | Read-only; the first call turns the debugger's Runtime domain on for that tab only (a signal some bot detection can notice, so never by default) and Chrome replays earlier messages; text ≤ 500 chars, labelled untrusted; never logged |
 | `page_network` | Requests the session tab made while BrowserZap was attached (every navigation attaches it): method, URL, type, status, duration, size, failure reason; `failedOnly`, `types`, `urlContains`, `limit` (≤ 200), `clear` | Read-only; headers, cookies and bodies are never read; the query string is kept for the page's own origin only (other origins: origin + path); ≤ 400 requests per tab in memory; never logged; injected long-polls/streams and telemetry beacons are left out (they are not the page working, see §4a) |
-| `browser_press_key` | One allowlisted key | Enter inside a form is treated as submitting it (same approval rule); Enter on a focused button or link is gated on that control. Evidence: `input` (`trusted`/`dom`), and on the in-page path `defaultAction` (`submit`, `activate`, `focus`, `scroll`, `closeDialog`, `delete`, `none`) |
-| `browser_scroll` | Bounded scroll of the page or an element | ≤ 5000 px |
+| `browser_press_key` | One key: a named key, one printable character, or a chord (`ctrl+b`, `ctrl+alt+1`, `ctrl+enter`, `meta+shift+t`) (§4e) | The grammar is validated before the page is touched (`INVALID_ARGUMENT`); Enter with or without modifiers inside a form is treated as submitting it (same approval rule); Enter on a focused button or link is gated on that control. Evidence: `input` (`trusted`/`dom`) and `key`; on the in-page path also `defaultAction` |
+| `browser_scroll` | Bounded scroll of the page or an element | Sends a trusted wheel at the target (or viewport centre) when the debugger is attached, so wheel-driven lists load more; `scrollBy` is the fallback (`input: "dom"`); ≤ 5000 px |
 | `chat_reply` | Write to the person in the side panel's chat, as the agent's own message (an answer to a message read with `feedback_get` / `feedback_wait`, or what it is about to do); shown in the tab group the person last wrote from | Shown only on this computer; the session log records its length, never the text; allowed while the person has control or a background run is going |
 | `task_pause` / `task_resume` | Hand the tab to the user; wait (≤ 20 s per call) for them to hand back | Agent is locked out while paused; a **Your turn** prompt with **Done** is drawn on the page as well as in the side panel; resume re-observes the page and never assumes success |
 | `browser_new_tab` / `browser_list_tabs` / `browser_switch_tab` / `browser_close_tab` | Tabs inside this session's tab group, plus its **workspaces** (0.8): tabs the person joined to the session by opening the side panel there, each in its own labelled group (`role: "workspace"`, `workspace: "<agent> · <site>"`). The first tab is the **main** tab; others are **helpers** (`role` in `browser_list_tabs` and `browser_new_tab`). Workspace tabs are never closed or trimmed by the session. `browser_close_tab { tabId? }` closes a helper (the current tab by default) and returns to the main tab; the main tab is refused (`INVALID_ARGUMENT`). At 5 tabs a new helper closes the least recently used one; after 2 min idle at most 3 remain; the session's tabs close when it ends (D-36, D-38) | A session cannot see, switch to or close another session's tabs, or a tab moved out of its group |
@@ -38,7 +39,7 @@ pin this document down.
 
 Browser tools are executed by the extension. `browser_status`, `browser_set_session_name`, `browser_downloads`, `feedback_*` and the `workflow_*` tools are
 answered by the MCP server (`LOCAL_TOOLS` in `tools.js`); workflow steps are then sent as ordinary browser tool calls.
-36 tools in all (0.8.0 adds `chat_reply` and `feedback_wait`). One extension action has no tool: `notify` (`INTERNAL_ACTIONS`), the "5 of 5 done" desktop
+37 tools in all (0.8.0 added `chat_reply` and `feedback_wait`; 0.8.5 adds `element_hover`). One extension action has no tool: `notify` (`INTERNAL_ACTIONS`), the "5 of 5 done" desktop
 notification a finished batch sends — counts only.
 
 Removed from upstream because they bypassed the safe path: coordinate/selector/first-text-match
@@ -348,6 +349,56 @@ Results:
 - `page_inspect` reports `snapshot.siteError` (null on an ordinary page) and says so in its summary.
 - A workflow step that meets `SITE_ERROR` is recovered by repeating a group of steps
   (docs/WORKFLOWS.md §4.7); none of this is a Pro feature.
+
+## 4e. Input fidelity (0.8.5, F-1…F-6)
+
+The page engine never writes text by rewriting a DOM node. Every text field is filled through Chrome's own editing
+path, the same events a person's keyboard produces, so React/Vue/Angular forms, autocompletes, masks, counters and rich
+editors see the change.
+
+**Fill modes (`field_fill`).**
+
+| Target | How it is filled | Evidence |
+|---|---|---|
+| `<input>` / `<textarea>` (text-like) | Focused and its text selected by the page engine; the value typed from the service worker with `Input.dispatchKeyEvent rawKeyDown` + `Input.insertText` + `keyUp` per character (≤ 200 characters), or one `Input.insertText` above that | `method: "trustedTyping"`, `input: "trusted"`, `length` |
+| `date`, `time`, `datetime-local`, `month`, `week`, `color`, `range` | The value setter plus `input`/`change` events (there is no caret to type at) | `method: "nativeSetter"`, `fieldKind: "special"` |
+| checkbox / radio | The unchanged toggle path (a trusted click) | `input: "trusted"`/`"dom"` |
+| single-block contenteditable | A trusted click places the caret; only that block's text is selected and typed over (an empty block is typed into) | `fieldKind: "rich"`, `mode: "replace"`/`"insert"`, `blockExists`, `blockCount` |
+| multi-block contenteditable host (Medium, Notion) | **Never selected.** The caret goes to the end of the last block and the text is appended | `fieldKind: "rich"`, `mode: "append"`, `blockExists`, `blockCount` |
+
+Sensitive fields are refused exactly as before (`USER_ACTION_REQUIRED`, with the field's kind and never a value). There
+is no `textContent` fallback: if trusted input cannot be delivered, the call fails with `PERMISSION_REQUIRED` or
+`POSTCONDITION_NOT_MET` instead of rewriting the page.
+
+**Honest verification.** After typing, the field is read back through a bounded poll (no fixed sleep). An exact match is
+`verified`; the same letters and digits with different presentation (a phone mask, uppercase in a controlled input,
+currency separators) is `verified` with `note: "reformatted by the page"`; anything else is `POSTCONDITION_NOT_MET`
+("the page did not keep the text") with `requestsStarted` saying whether the page reacted. For a rich editor the target
+block must still exist and the block count must have survived. The value is compared inside the page and is never
+returned.
+
+**Background tabs.** `Emulation.setFocusEmulationEnabled` is enabled when the debugger attaches, so clicks, keys and
+typing use the trusted path even when the tab is not in front; the person is not pulled to it. The in-page fallback
+(D-14) remains only for a tab where Chrome refuses the debugger, and the result says `input: "dom"`.
+
+**Key grammar (`browser_press_key`).** One named key (`Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `ArrowUp`,
+`ArrowDown`, `ArrowLeft`, `ArrowRight`, `Home`, `End`, `PageUp`, `PageDown`, `Space`), exactly one printable character,
+or either with modifiers joined by `+` (`ctrl`, `alt`, `shift`, `meta`). Examples: `b`, `1`, `+`, `ctrl+b`, `ctrl+k`,
+`ctrl+a`, `ctrl+alt+1`, `ctrl+enter`, `meta+shift+t`. Anything else (`abc`, `ctrl`, `ctrl+foo`) is `INVALID_ARGUMENT`
+before the page is touched. A printable key is typed through the same trusted path as a fill; a chord is a non-text
+`rawKeyDown` + `keyUp` with the modifier bits. `Enter` and `Ctrl+Enter` keep the existing approval rule when they would
+submit or send.
+
+**Hover (`element_hover`).** A trusted `Input.dispatchMouseEvent mouseMoved` at the resolved point (or the in-page
+`mouseover` fallback), then `evidence.appeared` lists the visible controls that were not there before. Read-only.
+
+**Scroll (`browser_scroll`).** A trusted `Input.dispatchMouseEvent mouseWheel` at the target's centre (or the viewport
+centre), then the page's position is polled until it moves; `scrollBy` is used only when the debugger cannot attach.
+`moved`, `position` and `atEnd` are reported as before.
+
+**Older extensions.** `element_hover` on an extension older than 0.8.5 comes back from the extension as
+`Unknown action: hover`; the MCP server turns that into `needs_user` naming the connected build and asking the person to
+update BrowserZap, never an unexplained failure.
 
 ## 5. Policy (enforced in the extension, not the MCP server)
 

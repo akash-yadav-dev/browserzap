@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.8.5 — typing that editors accept (2026-11-04)
+
+A blocker fix for text input. On Medium (and in Gmail, LinkedIn, X, Slack and Notion) the agent's typing could look
+right on screen while the editor itself rejected it — Medium showed “Something is wrong and we cannot save your
+story” and BrowserZap still said “verified”. Typing now goes through Chrome's own input channel, at the caret, exactly
+as your keyboard does, and “verified” means the page kept the text.
+
+**Typing**
+- **Rich editors accept what the agent types.** BrowserZap no longer rewrites an editor's page. It clicks where the
+  caret belongs and types there, so the editor sees the same events as a person's keyboard: Medium, Gmail, LinkedIn,
+  X, Slack, Notion and comment boxes work.
+- **A whole document is never cleared.** When the editor holds several blocks (Medium's story editor), the text is
+  added at the end of the last block, and the result says so. A single block is replaced only when that is what you
+  asked for.
+- **Every keystroke is real.** Search boxes show suggestions as the agent types, autocompletes open, phone and card
+  masks format, character counters count, and shortcuts work — because the page receives real key events, not a
+  silent value change.
+- **`verified` is honest.** BrowserZap reads the field back after a moment. If the page kept the text but reformatted
+  it (a phone mask, uppercase in a controlled field), the result says “reformatted by the page”. If it did not keep it,
+  the call fails with “the page did not keep the text” instead of pretending.
+- **Background tabs behave like the tab in front.** The agent types and clicks without bringing your tab forward, and
+  without you losing your place.
+
+**Keys, hover and scrolling**
+- **Any key, and shortcuts.** `browser_press_key` now takes letters, digits and chords such as `ctrl+b`, `ctrl+k`,
+  `ctrl+a`, `ctrl+alt+1` and `ctrl+enter`. A bad key is refused before anything happens. Enter and Ctrl+Enter keep the
+  same approval rule when they would submit or send.
+- **Hover.** New `element_hover`: menus, tooltips and buttons that appear only on hover can now be reached. It is
+  read-only, and it reports what appeared.
+- **Scrolling loads more.** `browser_scroll` sends a real mouse wheel, so infinite lists and wheel-driven widgets load
+  the next page. The old behaviour is the fallback.
+
+**Tabs**
+- **Your agent keeps its tab.** If you click, type or navigate in the agent's tab, or look at another tab in its
+  group, the agent carries on in its own tab instead of stopping. Its next result says what changed while it was away
+  (address, title, whether fields were filled or emptied — never the values) and tells it to look at the page first.
+- **A tab you shared still comes back** when you close its panel. Opening or closing the panel on a tab the agent
+  opened changes nothing.
+- **No new permissions.** Same Chrome Web Store permissions as 0.8.0.
+
 ## 0.8.0 — the connection fix and chat (2026-11-04)
 
 Compared with the last public release (0.7.0). Only finished, tested work is listed. Everything is free during early

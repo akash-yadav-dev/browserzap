@@ -1,12 +1,14 @@
 # Next Chrome Web Store submission — draft
 
-**For:** the 0.8.0 package submission (extension version `0.8.0`; same permissions as 0.7.0, protocol 4).
+**For:** the 0.8.5 package submission (extension version `0.8.5`; same permissions as 0.8.0, protocol 4).
 Keep this file current: every pull request that changes what a user sees updates it (docs/store/README.md, rule 4).
 
-## What changes against 0.7.0's listing
+## What changes against 0.8.0's listing
 
 | Field | Change | Why |
 |---|---|---|
+| Description (0.8.5) | one new line: typing now works in rich editors (Medium, Gmail, LinkedIn, X, Slack, Notion), hover reaches menus, a real wheel scrolls infinite lists; “verified” means the page kept the text; the agent keeps its tab and tells it what you changed | all shipped and tested in 0.8.5 |
+| Permissions (0.8.5) | **none added** (same set as 0.8.0) | shortens review |
 | Summary | unchanged | still accurate |
 | Description | rewritten sections: the side panel, approvals, Stop/Take over, the debugging bar, setup | describes the 0.7 panel: one panel per tab, Point at page, share a tab, closing the panel hands the tab back |
 | `sidePanel` justification | updated | the panel is per tab now |

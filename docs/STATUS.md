@@ -1,6 +1,6 @@
 # BrowserZap — status
 
-**Living document.** Last updated **2026-11-04** · version **0.8.0** — released, free (early access). **Released:**
+**Living document.** Last updated **2026-11-04** · version **0.8.5** in preparation (0.8.0 released), free (early access). **Released:**
 the Chrome Web Store item is **Public with the 0.8.0 build** (published 2026-11-04; record docs/store/0.8.0/LISTING.md),
 tag `v0.8.0` on `88618c2` (2026-11-04) published npm `latest` 0.8.0 (Trusted Publishing) and the GitHub release with
 the store zip; site browserzap.com on 0.8.0 (#77) · protocol 4. Previous public release: 0.7.0 (2026-11-02/03). Update this file whenever a phase,
@@ -445,6 +445,36 @@ Still to do before the store upload: the full browser lane and the real-timer la
 production-like check (docs/RELEASE_CHECKLIST.md), store screenshots (the panel changed again: status line, working
 indicator, Chat history row), then the owner's check in real Chrome. After the
 store publishes: `web/lib/site.ts` to 0.8.0 and 36 tools (`release:public` enforces it), tag `v0.8.0`.
+
+## 2f. 0.8.5 — input fidelity (2026-11-04, branch `fix/0.8.5-input-fidelity`)
+
+Blocker fix for a real Medium draft: `field_fill` selected the whole contenteditable editor root and replaced it with
+one text run, so Medium showed "Something is wrong and we cannot save your story" while BrowserZap said `verified`.
+The approved spec is [reports/browserzap-0.8.5-input-fidelity-plan.html](reports/browserzap-0.8.5-input-fidelity-plan.html);
+the findings are [releases/0.8-internal-scope.md](releases/0.8-internal-scope.md) §12 (B-27…B-29). Protocol stays 4;
+the bridge keeps accepting the 0.8.0 store build (a new action there answers "update BrowserZap").
+
+| Item | What landed | Tests |
+|---|---|---|
+| F-1 trusted typing | `field_fill` never writes the DOM: inputs/textareas are focused+selected by the engine and typed through CDP (`rawKeyDown` + `Input.insertText` + `keyUp` per character ≤ 200, one insert above); date/time/color/range keep the value setter; rich editors get a trusted click and a block-scoped selection; a multi-block host appends (`mode: "append"`); `textContent` fallback removed; sensitive refusal unchanged | `tests/fill-modes.test.mjs`, `tests/e2e/input-fidelity.e2e.mjs` (Medium-style, single block, controlled input, mask, counter, autocomplete) |
+| F-2 honest verification | bounded poll after typing: `verified`, `verified` + `note: "reformatted by the page"`, or `POSTCONDITION_NOT_MET`; rich block must still exist and the block count survive; `requestsStarted` says whether the page reacted | same E2E; `compactText`/`onlyReformatted` unit tests |
+| F-3 background tabs | `Emulation.setFocusEmulationEnabled { enabled: true }` on debugger attach; trusted clicks/keys/typing in a background tab; in-page fallback only when the debugger is refused (`input: "dom"`) | `scenarios.e2e.mjs` (background click, Enter submit, key listeners) |
+| F-4 key grammar | named keys, one printable character, chords (`ctrl+b`, `ctrl+alt+1`, `ctrl+enter`, `meta+shift+t`); validated before the page; Enter/Ctrl+Enter keep the approval rule | `tests/key-spec.test.mjs`, contract schema, E2E key test |
+| F-5 `element_hover` | trusted `mouseMoved`, resolved like a click, read-only; `evidence.appeared` (role + name) and `targetState`; older extensions get the "update BrowserZap" path | E2E hover (menu + row action); 37 tools in `TOOL_CONTRACT.md` |
+| F-6 wheel scroll | trusted `Input.dispatchMouseEvent mouseWheel` at the target or viewport centre; `scrollBy` fallback; `moved`/`position`/`atEnd` as before | E2E infinite list on wheel |
+| Tab rule (a) | the agent's own tab is not taken by person activity or another active group tab (no `NO_ACTIVE_TAB` for a moved focus); `evidence.tabChanges` (URL/title before/after, `documentChanged`, field-count changes, scroll — never values) and `page_inspect` next | `tests/tab-changes.test.mjs`, E2E rule (a) + tabChanges |
+| Tab rule (b)/(c) | closing the panel releases only a `sharedTabs` tab (`releaseTabToPerson`); an agent-owned tab keeps its agent; Comment mode/recording still end | `tests/panel-release.test.mjs` |
+
+Docs updated: DECISIONS D-0.8-10/D-0.8-11, AGENTS known traps, TOOL_CONTRACT §4e, CHANGELOG, docs/store/NEXT.md.
+
+**Verification (this machine, 2026-11-04):** `npm run verify` lint PASS, typecheck PASS, **368/368** unit tests;
+`npm run test:e2e` (E2E build) **189/189 in 21 files** (~19 min); `npm run build && npm run test:e2e:real-timers`
+**187/189**, with two load-related flakes that both pass when re-run alone under the same production timers —
+`concurrent-agents.e2e.mjs` 4/4 and the stress case "the user closes the session tab" (no bundle-level assertion;
+the same case passed in the E2E lane); `npm run demo` headed **14/14**; `npm run release:check` PASS (0.8.5,
+protocol 4, built manifests agree, package check 4/4). The owner still checks the real sites in their own Chrome:
+Medium title+body draft saves, Gmail compose, LinkedIn post, X post, Notion block, GitHub comment, Slack message box,
+a search box with suggestions, a masked phone field, a hover menu; Google Docs is expected unsupported for typing.
 
 ## 3. Pending work, in priority order
 
