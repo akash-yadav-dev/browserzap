@@ -111,3 +111,13 @@ test('describeKey is the spelling shown in results', () => {
   assert.equal(describeKey(ok('b')), 'b');
   assert.equal(describeKey(ok('ctrl+alt+1')), 'ctrl+alt+1');
 });
+
+test('putsText: keys that would type into a sensitive field are recognised (0.8.5 review)', async () => {
+  const { putsText } = await import('../src/input/key-spec.ts');
+  for (const raw of ['a', 'Z', '7', '@', 'Space', 'ctrl+v', 'meta+v']) {
+    assert.equal(putsText(ok(raw)), true, `${raw} puts text`);
+  }
+  for (const raw of ['Enter', 'Tab', 'Backspace', 'ArrowLeft', 'ctrl+a', 'ctrl+c', 'ctrl+b', 'ctrl+alt+v', 'Escape']) {
+    assert.equal(putsText(ok(raw)), false, `${raw} does not put text`);
+  }
+});

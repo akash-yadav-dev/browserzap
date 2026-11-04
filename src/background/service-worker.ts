@@ -1537,7 +1537,7 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
   // A refused sensitive fill is not the end of the agent's job: it is the
   // person's turn. Start the same hand-off task_pause uses, and tell the agent
   // exactly what to do next — never what was offered as the value.
-  if (!result.success && result.code === 'USER_ACTION_REQUIRED' && message.action === 'fill') {
+  if (!result.success && result.code === 'USER_ACTION_REQUIRED' && (message.action === 'fill' || message.action === 'press_key')) {
     await handOffSensitive(session, tabId, result);
   }
   logEntry.status = result.success ? 'success' : 'error';

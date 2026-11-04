@@ -41,7 +41,7 @@ import { ActionFailure, completed, failed, fromEngine } from './results';
 import { MAX_POLL_MS, POLL_MS, poll, sleep, withTimeout } from './polling';
 import { Navigating, TARGET_POLL_START_MS, engine, engineSettled, untilTargetReady } from './engine-client';
 import { cdp, clickResolved, cursorLabel, deleteSelectionTrusted, drawCursor, ensureDebuggerAttached, selectAllTrusted, sendInput, trustedClickPoint, typeTrusted } from './input';
-import { KEY_GRAMMAR, describeKey, isSubmitKey, parseKey } from '../input/key-spec';
+import { KEY_GRAMMAR, describeKey, isSubmitKey, parseKey, putsText } from '../input/key-spec';
 import { type FillApplied, type Observation, expectationMet, observeAfter } from './verify';
 import { doNavigate } from './navigation';
 import { waitCause, withDiagnosis } from './diagnosis';
@@ -1078,8 +1078,24 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
     point?: { x: number; y: number };
     ref?: string;
     submits?: { role: string; name: string; fingerprint: string };
+    sensitive?: string;
+    field?: { ref: string; role: string; name: string } | null;
   }>(ctx.tabId, 'keyContext', { key: submit ? 'Enter' : parsed.base });
   if (context.challenge) gateChallenge(ctx, { challenge: context.challenge, docId: context.docId });
+  // Same rule as field_fill: BrowserZap never types into a password, one-time-code or card field, so a key
+  // that would put text there (a character, Space, or a paste shortcut) is the person's to press.
+  if (context.sensitive && putsText(parsed)) {
+    throw new ActionFailure(
+      'USER_ACTION_REQUIRED',
+      `The focused field is a ${context.sensitive}. BrowserZap never types into it; ask the user to type it.`,
+      {
+        evidence: { sensitive: context.sensitive },
+        // The same hand-off as a refused field_fill starts from this (service worker, handOffSensitive).
+        payload: { target: context.field ?? undefined, sensitive: context.sensitive },
+        nextAction: 'Call task_pause with a message asking the user to type it, then task_resume.',
+      },
+    );
+  }
   if (context.submits && CONFIRMATION_RISKS.has(context.risk)) {
     await requireApproval(ctx, {
       fingerprint: context.submits.fingerprint,

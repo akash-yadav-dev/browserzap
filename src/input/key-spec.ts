@@ -189,6 +189,19 @@ export function isSubmitKey(parsed: ParsedKey): boolean {
   return parsed.named && parsed.base === 'Enter';
 }
 
+/**
+ * True when the key would put text into the focused field: a printable character or Space on its own, or a
+ * paste shortcut (Ctrl/Cmd+V). These are refused on password, one-time-code and card fields,
+ * exactly like field_fill.
+ */
+export function putsText(parsed: ParsedKey): boolean {
+  const plain = parsed.modifiers.length === 0;
+  if (plain && (parsed.printable || parsed.base === 'Space')) return true;
+  const base = parsed.base.toLowerCase();
+  const mods = new Set(parsed.modifiers);
+  return base === 'v' && (mods.has('ctrl') || mods.has('meta')) && !mods.has('alt');
+}
+
 /** Human spelling, used in results ("ctrl+enter"). */
 export function describeKey(parsed: ParsedKey): string {
   return [...parsed.modifiers, parsed.base].join('+');

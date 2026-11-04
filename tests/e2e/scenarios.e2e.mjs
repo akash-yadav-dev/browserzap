@@ -346,6 +346,23 @@ e2e('form fill: text, email, select and checkbox are filled and verified', async
   assert.deepEqual(state, { name: 'Robin Fixture', email: 'robin@example.invalid', plan: 'team', terms: true, nick: 'robin' });
 });
 
+e2e('keys that would type into a password field are refused too (0.8.5: printable keys)', async () => {
+  await go('form.html');
+  assert.equal((await call('element_click', { target: { label: 'Password' } })).ok, true);
+  for (const key of ['a', 'Space', 'ctrl+v']) {
+    const pressed = await call('browser_press_key', { key });
+    assert.equal(pressed.ok, false, `${key} must be refused on a password field`);
+    assert.equal(pressed.error.code, 'USER_ACTION_REQUIRED', key);
+    if (pressed.state === 'needs_user') {
+      await handBackInPanel();
+      assert.equal((await call('task_resume', { waitMs: 5000 })).ok, true);
+    }
+  }
+  assert.equal(await page('form.html', `document.getElementById('password').value`), '');
+  // Keys that do not type stay allowed there (moving the caret, leaving the field).
+  assert.equal((await call('browser_press_key', { key: 'Tab' })).ok, true);
+});
+
 e2e('sensitive fields are refused, stay empty, and the value appears in no log', async () => {
   await go('form.html');
   const marker = 'SensitiveMarker-7731';
