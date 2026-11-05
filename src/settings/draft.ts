@@ -16,6 +16,7 @@
 
 import { CATEGORIES, DEFAULT_PERMISSIONS, PERMISSIONS_KEY, normalizePermissions } from '../permissions/rules';
 import type { Permissions, SiteAllowance } from '../permissions/rules';
+import { STYLES_KEY, normalizeStyles, removeStyle, setStyleEnabled, type StyleStore } from '../styles/rules';
 
 export const HISTORY_DAYS_KEY = 'bz_history_days';
 export const PROFILE_LABEL_KEY = 'bz_profile_label';
@@ -25,20 +26,23 @@ export const HISTORY_DAYS_OPTIONS = [7, 30, 0] as const;
 export const DEFAULT_HISTORY_DAYS = 7;
 export const DEFAULT_PROFILE_LABEL = '';
 
-export const STORAGE_KEYS = [PERMISSIONS_KEY, HISTORY_DAYS_KEY, PROFILE_LABEL_KEY] as const;
+export const STORAGE_KEYS = [PERMISSIONS_KEY, HISTORY_DAYS_KEY, PROFILE_LABEL_KEY, STYLES_KEY] as const;
 
 export interface SettingsValues {
   permissions: Permissions;
   historyDays: number;
   profileLabel: string;
+  /** Style fixes: turning one off or removing it waits for Save too. */
+  styles: StyleStore;
 }
 
-export type SettingsSection = 'general' | 'permissions';
+export type SettingsSection = 'general' | 'permissions' | 'styles';
 
 export const DEFAULT_SETTINGS: SettingsValues = {
   permissions: DEFAULT_PERMISSIONS,
   historyDays: DEFAULT_HISTORY_DAYS,
   profileLabel: DEFAULT_PROFILE_LABEL,
+  styles: normalizeStyles(undefined),
 };
 
 export function normalizeHistoryDays(raw: unknown): number {
@@ -56,6 +60,7 @@ export function valuesFromStorage(stored: Record<string, unknown>): SettingsValu
     permissions: normalizePermissions(stored[PERMISSIONS_KEY]),
     historyDays: normalizeHistoryDays(stored[HISTORY_DAYS_KEY]),
     profileLabel: normalizeProfileLabel(stored[PROFILE_LABEL_KEY]),
+    styles: normalizeStyles(stored[STYLES_KEY]),
   };
 }
 
@@ -75,7 +80,13 @@ export function permissionsEqual(a: Permissions, b: Permissions): boolean {
 export function settingsEqual(a: SettingsValues, b: SettingsValues): boolean {
   return permissionsEqual(a.permissions, b.permissions)
     && a.historyDays === b.historyDays
-    && a.profileLabel.trim() === b.profileLabel.trim();
+    && a.profileLabel.trim() === b.profileLabel.trim()
+    && stylesEqual(a.styles, b.styles);
+}
+
+/** Both are normalized, so the same fixes in the same order serialize the same. */
+export function stylesEqual(a: StyleStore, b: StyleStore): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
 }
 
 export function isDirty(draft: SettingsValues, saved: SettingsValues): boolean {
@@ -86,6 +97,7 @@ export function dirtySections(draft: SettingsValues, saved: SettingsValues): Set
   const sections: SettingsSection[] = [];
   if (draft.historyDays !== saved.historyDays || draft.profileLabel.trim() !== saved.profileLabel.trim()) sections.push('general');
   if (!permissionsEqual(draft.permissions, saved.permissions)) sections.push('permissions');
+  if (!stylesEqual(draft.styles, saved.styles)) sections.push('styles');
   return sections;
 }
 
@@ -117,5 +129,23 @@ export function rebaseDraft(draft: SettingsValues, saved: SettingsValues, nextSa
     permissions: normalizePermissions({ categories, sites }),
     historyDays: draft.historyDays !== saved.historyDays ? draft.historyDays : nextSaved.historyDays,
     profileLabel: draft.profileLabel.trim() !== saved.profileLabel.trim() ? draft.profileLabel : nextSaved.profileLabel,
+    styles: rebaseStyles(draft.styles, saved.styles, nextSaved.styles),
   };
+}
+
+/**
+ * An agent can add a style fix while the page is open: it appears, while the
+ * person's pending switches and removals are kept.
+ */
+export function rebaseStyles(draft: StyleStore, saved: StyleStore, nextSaved: StyleStore): StyleStore {
+  const ids = (store: StyleStore) => new Map(Object.values(store.sites).flat().map((fix) => [fix.id, fix]));
+  const before = ids(saved);
+  const mine = ids(draft);
+  let next = nextSaved;
+  for (const [id, fix] of before) {
+    const pending = mine.get(id);
+    if (!pending) next = removeStyle(next, id);
+    else if (pending.enabled !== fix.enabled) next = setStyleEnabled(next, id, pending.enabled);
+  }
+  return next;
 }

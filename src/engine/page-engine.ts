@@ -44,13 +44,14 @@ import { fileInput } from './upload';
 import { removeStaleOverlays } from './overlay';
 import { resolve, snapshot } from './snapshot';
 import { resetMemos } from './state';
+import { styleSync } from './style-sheets';
 
 declare global {
   // eslint-disable-next-line no-var
   var __browserzapEngine: { version: number; run: (op: string, args: Record<string, unknown>) => unknown } | undefined;
 }
 
-const ENGINE_VERSION = 18;
+const ENGINE_VERSION = 19;
 
 const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   loadInfo,
@@ -59,6 +60,7 @@ const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   pageCheck,
   viewportAudit,
   viewportInfo,
+  styleSync,
   recordStart,
   recordStop,
   commentStart,

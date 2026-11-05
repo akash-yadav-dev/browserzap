@@ -18,7 +18,7 @@ import {
   formatRatio,
   horizontalOverflow,
   isLargeText,
-  isSmallTapTarget,
+  failingTapTargets,
   isSmallText,
   parseColor,
   type CheckName,
@@ -108,9 +108,33 @@ interface AuditOptions {
   images: boolean;
 }
 
+/**
+ * The width the page lays out to. On an emulated phone, Chrome zooms a page
+ * that is wider than the screen out to fit it, so innerWidth (the visual
+ * viewport) grows to the content width and an overflow would hide itself;
+ * the layout viewport stays at the device width.
+ */
+function layoutWidth(): number {
+  return document.documentElement?.clientWidth || innerWidth;
+}
+
+function layoutHeight(): number {
+  return document.documentElement?.clientHeight || innerHeight;
+}
+
+/** A link inside running text (WCAG 2.5.8's inline exception): inline, with other text beside it in its block. */
+function inSentence(el: Element): boolean {
+  if (el.tagName !== 'A' || getComputedStyle(el).display !== 'inline') return false;
+  const block = el.parentElement;
+  if (!block) return false;
+  const own = (el.textContent ?? '').trim().length;
+  const around = (block.textContent ?? '').trim().length;
+  return around > own + 8;
+}
+
 /** Read the page once and answer every requested check from that pass. */
 function auditPage(options: AuditOptions): Audit {
-  const innerWidthValue = innerWidth;
+  const innerWidthValue = layoutWidth();
   const scrollWidth = Math.max(
     document.documentElement?.scrollWidth ?? 0,
     document.body?.scrollWidth ?? 0,
@@ -165,10 +189,12 @@ function auditPage(options: AuditOptions): Audit {
   }
 
   const interactive = options.tapTargets ? collectInteractive().filter((entry) => isVisible(entry.el)) : [];
-  const smallTargets = interactive.filter((entry) => {
+  // Page coordinates, so targets far apart on a long page never count as neighbours.
+  const boxes = interactive.map((entry) => {
     const rect = entry.el.getBoundingClientRect();
-    return isSmallTapTarget(rect.width, rect.height);
+    return { x: rect.left + scrollX, y: rect.top + scrollY, width: rect.width, height: rect.height, inline: inSentence(entry.el) };
   });
+  const smallTargets = failingTapTargets(boxes).map((index) => interactive[index]);
 
   const images = options.images ? Array.from(document.querySelectorAll('img')).filter(isVisible) : [];
   const withoutAlt = images.filter((img) => !img.hasAttribute('alt'));
@@ -179,7 +205,7 @@ function auditPage(options: AuditOptions): Audit {
     overflowPx: Math.max(0, scrollWidth - innerWidthValue),
     scrollWidth,
     innerWidth: innerWidthValue,
-    innerHeight,
+    innerHeight: layoutHeight(),
     devicePixelRatio,
     wide: { count: wideCount, refs: wideRefs, truncated: wideCount > wideRefs.length },
     smallText: { count: smallTextCount, threshold: SMALL_TEXT_PX },
@@ -209,8 +235,10 @@ export function viewportInfo() {
   return {
     ok: true,
     url: location.href,
-    width: innerWidth,
-    height: innerHeight,
+    width: layoutWidth(),
+    height: layoutHeight(),
+    screenWidth: screen.width,
+    screenHeight: screen.height,
     devicePixelRatio,
   };
 }

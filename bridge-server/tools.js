@@ -303,10 +303,14 @@ const MCP_TOOLS = [
     name: 'style_apply',
     description:
       'Add CSS to the session tab as its own style sheet — try a layout or colour change without touching the site\'s ' +
-      'code. CSS only, never JavaScript. scope "tab" lasts until the tab closes; scope "site" is saved for this origin ' +
-      'and applied again on every page load of that site until removed. Selectors that target BrowserZap\'s own ' +
-      'overlays (data-browserzap-*) are refused, and a site is limited to 64 KB in total. Returns an id for ' +
-      'style_remove. Nothing leaves this computer.',
+      'code. It behaves like a rule added in DevTools: a sheet after all of the page\'s own, so it wins a tie in ' +
+      'specificity and otherwise follows the normal cascade (no !important is added; write it where you need it). ' +
+      'The result says, per rule, whether it matched anything and which properties did not change (they already had ' +
+      'that value, or a more specific page rule, the page\'s !important or an inline style wins). CSS only, never ' +
+      'JavaScript. scope "tab" lasts until the tab closes; scope "site" is saved for this origin and applied again on ' +
+      'every page load of that site until removed. Refused: selectors aimed at BrowserZap\'s overlays ' +
+      '(data-browserzap-*), and CSS that changes how the html element itself is shown. 64 KB per site. Returns an id ' +
+      'for style_remove. Nothing leaves this computer.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,

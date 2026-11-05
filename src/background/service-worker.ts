@@ -58,7 +58,7 @@ import { diffTabState, type TabChanges, type TabSnapshot } from './tab-changes';
 import { panelCloseAction } from './panel-release';
 import { applyStyles, forgetTabStyles, restyleTabs } from './styles';
 import { STYLES_KEY } from '../styles/rules';
-import { emulationDetached, resetViewport, viewportList } from '../actions/emulation';
+import { emulationDetached, reapplyZoom, resetViewport, viewportList } from '../actions/emulation';
 
 // ─── State ───────────────────────────────────────────────────────────────────
 
@@ -1645,6 +1645,8 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
   // replaced, and everything drawn on the old one is gone. While the hand-off
   // is still open the prompt is drawn again on the new document.
   if (info.status !== 'complete') return;
+  // A per-tab zoom does not survive a navigation in Chrome; the agent's view does (0.9).
+  void reapplyZoom(tabId).catch(() => {});
   // A saved site style fix is applied again on every page load of its origin
   // (0.9); a dynamically written style sheet cannot be registered as a
   // content script, so this is the one mechanism that needs no new permission.

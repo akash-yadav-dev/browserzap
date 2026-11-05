@@ -245,3 +245,4 @@ export function removeStyle(store: StyleStore, id: string): StyleStore {
   }
   return { version: 1, sites };
 }
+

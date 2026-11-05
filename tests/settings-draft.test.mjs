@@ -102,3 +102,25 @@ test('history and the profile name rebase independently', () => {
   assert.equal(rebased.profileLabel, 'Work', 'an unchanged field follows the saved value');
   assert.equal(settingsEqual(rebased, draft), true);
 });
+
+test('style fixes are part of the draft: off and remove wait for Save, a fix an agent adds meanwhile appears', async () => {
+  const { rebaseStyles, dirtySections, valuesFromStorage } = await import('../src/settings/draft.ts');
+  const { addSiteStyle, removeStyle, setStyleEnabled, normalizeStyles } = await import('../src/styles/rules.ts');
+  const one = addSiteStyle(normalizeStyles(undefined), 'https://a.example', { css: '.a{color:red}', label: 'one' });
+  const saved = one.store;
+  const id = one.fix.id;
+  const values = valuesFromStorage({ bz_styles: saved });
+  assert.deepEqual(dirtySections({ ...values, styles: setStyleEnabled(saved, id, false) }, values), ['styles']);
+
+  // The person turned "one" off (unsaved); an agent then adds "two".
+  const draft = setStyleEnabled(saved, id, false);
+  const two = addSiteStyle(saved, 'https://a.example', { css: '.b{color:blue}', label: 'two' });
+  const rebased = rebaseStyles(draft, saved, two.store);
+  const fixes = rebased.sites['https://a.example'];
+  assert.equal(fixes.find((f) => f.id === id).enabled, false, 'the pending Off is kept');
+  assert.ok(fixes.some((f) => f.id === two.fix.id && f.enabled), 'the new fix appears');
+
+  // A pending Remove stays removed.
+  const gone = rebaseStyles(removeStyle(saved, id), saved, two.store);
+  assert.ok(!gone.sites['https://a.example'].some((f) => f.id === id));
+});

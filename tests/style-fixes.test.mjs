@@ -139,3 +139,4 @@ test('tab fixes are kept per tab id, keep their origin, and nothing else', () =>
   assert.equal(odd['7'][0].origin, SITE, 'a tab fix stays with the site it was written for');
   for (const raw of [undefined, null, [], 'x']) assert.deepEqual(normalizeTabStyles(raw), {});
 });
+

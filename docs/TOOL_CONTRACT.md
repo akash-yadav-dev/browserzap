@@ -49,10 +49,12 @@ answered by the MCP server (`LOCAL_TOOLS` in `tools.js`); workflow steps are the
 `page_viewport`, `page_measure`, `page_check`, `style_apply`, `style_list` and `style_remove`). One extension action has no tool: `notify` (`INTERNAL_ACTIONS`), the "5 of 5 done" desktop
 notification a finished batch sends — counts only.
 
-**Style fixes are not a script.** `style_apply` inserts the text through `chrome.scripting.insertCSS` as a style sheet;
-nothing parses or runs it as code. The pure rules (`src/styles/rules.ts`, pinned by `tests/style-fixes.test.mjs`) enforce
-the cap and the overlay guard before anything reaches the page, and every overlay host re-asserts `display` and
-`visibility` inline, so a fix can never hide the Stop pill, an approval card or the hand-off prompt (D-0.9-1).
+**Style fixes are not a script.** `style_apply` hands the text to the page as a constructed style sheet
+(`CSSStyleSheet.replaceSync`, adopted by the document); nothing runs it as code. The pure rules (`src/styles/rules.ts`,
+pinned by `tests/style-fixes.test.mjs`) enforce the cap and the overlay guard before anything reaches the page; CSS that
+changes how `<html>` is shown is taken out at once and refused; and every overlay host pins its position, stacking and
+visibility inline with `!important`, so a fix can never hide the Stop pill, an approval card or the hand-off prompt
+(D-0.9-1).
 
 Removed from upstream because they bypassed the safe path: coordinate/selector/first-text-match
 `browser_click`, raw `browser_type`, `browser_get_dom` (returned password values), `browser_hover`,
@@ -420,12 +422,15 @@ and the actions are `style_apply` / `style_list` / `style_remove` in `src/action
 
 | Rule | What it means |
 |---|---|
-| CSS only | The text is inserted with `chrome.scripting.insertCSS`; nothing evaluates it. There is no `execute_js` path and there will not be one |
+| CSS only | The text becomes a constructed style sheet in `document.adoptedStyleSheets` (`src/engine/style-sheets.ts`); nothing evaluates it. There is no `execute_js` path and there will not be one |
+| Cascade | Like a DevTools rule (its "inspector-stylesheet"): the sheet comes after every sheet of the page, so a fix wins a tie in specificity and otherwise follows the normal cascade — inheritance, the page's `!important` and inline styles mean what they always mean. No `!important` is added. A page's Content-Security-Policy does not block it (CSSOM, not an inline `<style>`), and it needs no debugger |
+| Effect read-back | `style_apply` returns `rules: [{ selector, matched, unchanged }]`: how many elements each rule matched and which declared properties did not change on the first match (fix switched off and on, transitions held). The summary names misses; `nextAction` explains them. Selectors are the agent's own CSS; no page text is returned |
+| Root guard | CSS that changes how `<html>` is shown (display, visibility, opacity, content-visibility, transform, translate, scale, rotate, filter, clip-path, mask, zoom) is taken out at once and refused with `INVALID_ARGUMENT`, and not saved: the overlays live under `<html>`, and a selector check alone cannot catch `[lang]` or `:not(div)` |
 | Size | 64 KB per site in UTF-8 bytes across all its fixes, and at most 20 fixes per site (a tab has the same count cap) |
-| Overlay guard | A selector naming `data-browserzap-*` is refused, in any rule including inside `@media`. Every overlay host also re-asserts `display: block !important` / `visibility: visible !important` (`src/engine/overlay.ts`) |
+| Overlay guard | A selector naming `data-browserzap-*` is refused, in any rule including inside `@media`. Every overlay host also pins `position`, `inset`, `z-index`, `display`, `visibility`, `opacity`, `transform`, `filter`, `clip-path`, `mask`, `content-visibility`, size, margin and `zoom` inline with `!important` (`src/engine/overlay.ts`); an inline `!important` beats any style sheet |
 | Where it lives | `tab`: `chrome.storage.session`, one list per tab, deleted when the tab closes. `site`: `chrome.storage.local` (`bz_styles`), per origin. Nothing leaves the computer |
-| When it applies | A tab fix keeps the origin it was written for and applies on that site until the tab closes (re-inserted after a navigation there, never on another site opened in the same tab); a site fix applies to every page of its origin, now and on each load. Re-insertion is `applyStyles` on `chrome.tabs.onUpdated` status `complete` — dynamically written CSS cannot be registered as a content script, and no new permission is added for it |
-| Settings | Settings → Style fixes shows each site's CSS (read-only code view) with an on/off toggle, **Copy CSS** and **Remove**. Only the person turns a fix off or removes it there; the service worker reacts to the storage change (`restyleTabs`) |
+| When it applies | A tab fix keeps the origin it was written for and applies on that site until the tab closes (re-inserted after a navigation there, never on another site opened in the same tab); a site fix applies to every page of its origin, now and on each load. One path for everything: `syncStyles(tabId)` sends the page the complete list of enabled fixes it should have (`styleSync`, idempotent; each sheet carries its id and a hash, so a reloaded engine recognises it). It runs after `style_apply` / `style_remove`, on a Settings Save, and on `chrome.tabs.onUpdated` status `complete` for pages with fixes (the engine is never injected on a site without any). A fix appears after the page finishes loading |
+| Settings | Settings → Style fixes shows each site's CSS (read-only code view) with an on/off switch, **Copy CSS** (the CSS exactly as written) and **Remove**. The switch and Remove are part of the page's draft and wait for **Save** like every other setting; a removed fix stays listed, struck through, until Save or Discard. A fix an agent adds while the page is open appears without losing the draft (`rebaseStyles`). The service worker follows the storage change (`restyleTabs`) |
 | Nothing is logged | The activity log records the scope, label and length, never the CSS text. `style_list` returns metadata only and never page content |
 
 A fix is never required for any safety control: removing every style fix leaves BrowserZap exactly as it is.

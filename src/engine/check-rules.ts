@@ -117,6 +117,45 @@ export function isSmallTapTarget(width: number, height: number): boolean {
   return Number.isFinite(width) && Number.isFinite(height) && (width < TAP_TARGET_MIN_PX || height < TAP_TARGET_MIN_PX);
 }
 
+export interface TapBox { x: number; y: number; width: number; height: number; inline?: boolean }
+
+function distanceToBox(px: number, py: number, box: TapBox): number {
+  const dx = Math.max(box.x - px, 0, px - (box.x + box.width));
+  const dy = Math.max(box.y - py, 0, py - (box.y + box.height));
+  return Math.hypot(dx, dy);
+}
+
+/**
+ * WCAG 2.5.8 (Target Size, Minimum): which targets fail. A target fails when it
+ * is under 24 x 24 px, unless
+ * - it is a 1 px (or smaller) box: a visually hidden control such as a skip
+ *   link or a screen-reader radio whose visible label is the real target;
+ * - it is a link inside a sentence (`inline`);
+ * - spacing: a 24 px circle centred on it meets no other target and no other
+ *   undersized target's circle.
+ * Returns the indexes of the failing boxes.
+ */
+export function failingTapTargets(boxes: TapBox[]): number[] {
+  const half = TAP_TARGET_MIN_PX / 2;
+  const centre = (b: TapBox) => [b.x + b.width / 2, b.y + b.height / 2];
+  const visible = boxes.map((b) => b.width > 1 && b.height > 1);
+  const small = boxes.map((b, i) => visible[i] && !b.inline && isSmallTapTarget(b.width, b.height));
+  const failing: number[] = [];
+  boxes.forEach((box, i) => {
+    if (!small[i]) return;
+    const [cx, cy] = centre(box);
+    const crowded = boxes.some((other, j) => {
+      if (j === i || !visible[j]) return false;
+      if (distanceToBox(cx, cy, other) < half) return true;
+      if (!small[j]) return false;
+      const [ox, oy] = centre(other);
+      return Math.hypot(cx - ox, cy - oy) < TAP_TARGET_MIN_PX;
+    });
+    if (crowded) failing.push(i);
+  });
+  return failing;
+}
+
 /** Horizontal overflow, the one most likely to hide content off-screen. */
 export function horizontalOverflow(scrollWidth: number, innerWidth: number): boolean {
   return Number.isFinite(scrollWidth) && Number.isFinite(innerWidth) && scrollWidth > innerWidth + 1;

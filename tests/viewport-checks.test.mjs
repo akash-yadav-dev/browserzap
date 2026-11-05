@@ -21,6 +21,7 @@ import {
   horizontalOverflow,
   isLargeText,
   isSmallTapTarget,
+  failingTapTargets,
   isSmallText,
   parseColor,
   relativeLuminance,
@@ -86,6 +87,12 @@ test('a tap target counts as small below 24 px in either direction', () => {
   assert.equal(isSmallTapTarget(40, 23.9), true);
   assert.equal(isSmallTapTarget(24, 24), false);
   assert.equal(isSmallTapTarget(60, 60), false);
+  // WCAG 2.5.8 exceptions: hidden 1 px controls, links in a sentence, and enough spacing.
+  assert.deepEqual(failingTapTargets([{ x: 0, y: 0, width: 1, height: 1 }, { x: 0, y: 0, width: 100, height: 40 }]), [], 'a 1 px hidden radio under its label');
+  assert.deepEqual(failingTapTargets([{ x: 0, y: 0, width: 60, height: 16, inline: true }, { x: 0, y: 18, width: 60, height: 16, inline: true }]), [], 'links in running text');
+  assert.deepEqual(failingTapTargets([{ x: 0, y: 0, width: 16, height: 16 }, { x: 200, y: 0, width: 16, height: 16 }]), [], 'small but far apart');
+  assert.deepEqual(failingTapTargets([{ x: 0, y: 0, width: 16, height: 16 }, { x: 18, y: 0, width: 16, height: 16 }]), [0, 1], 'two small icons side by side');
+  assert.deepEqual(failingTapTargets([{ x: 0, y: 0, width: 100, height: 16 }, { x: 0, y: 18, width: 100, height: 16 }]), [0, 1], 'a list of short links stacked 2 px apart');
 });
 
 test('horizontal overflow is scrollWidth beyond the viewport, allowing a rounding pixel', () => {

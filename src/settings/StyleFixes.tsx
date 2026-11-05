@@ -1,38 +1,31 @@
 /** Settings → Style fixes: the CSS an agent saved for a site (src/styles/rules.ts, 0.9). */
 
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import {
   MAX_CSS_BYTES,
-  STYLES_KEY,
   cssBytes,
-  normalizeStyles,
   removeStyle,
   setStyleEnabled,
   siteStyleBytes,
   type StyleStore,
 } from '../styles/rules';
 
-function useStyles(): [StyleStore, (next: StyleStore) => void] {
-  const [store, setStore] = useState<StyleStore>({ version: 1, sites: {} });
-  useEffect(() => {
-    chrome.storage.local.get(STYLES_KEY).then((s) => setStore(normalizeStyles(s[STYLES_KEY]))).catch(() => {});
-    const onChange = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
-      if (area === 'local' && changes[STYLES_KEY]) setStore(normalizeStyles(changes[STYLES_KEY].newValue));
-    };
-    chrome.storage.onChanged.addListener(onChange);
-    return () => chrome.storage.onChanged.removeListener(onChange);
-  }, []);
-  const save = (next: StyleStore) => {
-    setStore(next);
-    void chrome.storage.local.set({ [STYLES_KEY]: next });
-  };
-  return [store, save];
-}
-
-export function StyleFixesSection() {
-  const [store, save] = useStyles();
+/**
+ * The draft's style fixes (src/settings/draft.ts): On/Off and Remove change the
+ * draft, and nothing reaches a page until the page's Save. A removed fix stays
+ * listed, struck through, until Save or Discard, so a mis-click is visible.
+ */
+export function StyleFixesSection({ store, saved, onChange }: { store: StyleStore; saved: StyleStore; onChange: (next: StyleStore) => void }) {
+  const save = onChange;
+  const removed = new Set(Object.values(saved.sites).flat().map((fix) => fix.id)
+    .filter((id) => !Object.values(store.sites).flat().some((fix) => fix.id === id)));
+  const shown: StyleStore = { ...store, sites: { ...store.sites } };
+  for (const [origin, fixes] of Object.entries(saved.sites)) {
+    const gone = fixes.filter((fix) => removed.has(fix.id));
+    if (gone.length) shown.sites[origin] = [...(shown.sites[origin] ?? []), ...gone];
+  }
   const [copied, setCopied] = useState('');
-  const origins = Object.keys(store.sites).sort();
+  const origins = Object.keys(shown.sites).sort();
 
   const copy = async (id: string, css: string) => {
     try {
@@ -65,7 +58,12 @@ export function StyleFixesSection() {
                   <h3 class="panel-title m-0 min-w-0 truncate">{origin.replace(/^https?:\/\//, '')}</h3>
                   <span class="hint m-0">{siteStyleBytes(store, origin)} / {MAX_CSS_BYTES} bytes</span>
                 </header>
-                {store.sites[origin].map((fix) => (
+                {shown.sites[origin].map((fix) => removed.has(fix.id) ? (
+                  <article key={fix.id} class="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 opacity-60" data-style-id={fix.id} data-style-removed="true">
+                    <span class="min-w-0 text-[13px] line-through">{fix.label || 'Style fix'}</span>
+                    <span class="hint m-0">Removed when you save</span>
+                  </article>
+                ) : (
                   <article key={fix.id} class="flex flex-col gap-2 border-t border-line pt-2" data-style-id={fix.id}>
                     <div class="flex flex-wrap items-center justify-between gap-2">
                       <span class="min-w-0 text-[13px] font-medium">{fix.label || 'Style fix'}</span>

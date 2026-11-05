@@ -112,6 +112,18 @@ export async function resetViewport(tabId: number, force = false): Promise<{ was
   return { wasActive: Boolean(record), held: record?.held === true };
 }
 
+/**
+ * Chrome resets a per-tab zoom on every navigation, while a device emulation
+ * survives it. The agent asked for one view of the tab, so the zoom is set
+ * again on the new page; the side panel's label stays true.
+ */
+export async function reapplyZoom(tabId: number): Promise<void> {
+  const zoom = records.get(tabId)?.zoom;
+  if (typeof zoom !== 'number') return;
+  const current = await chrome.tabs.getZoom(tabId);
+  if (Math.abs(current - zoom) > 0.001) await chrome.tabs.setZoom(tabId, zoom);
+}
+
 /** Mark a record as holding the debugger, so callers can release it exactly once. */
 export function markHeld(tabId: number): void {
   const record = records.get(tabId);

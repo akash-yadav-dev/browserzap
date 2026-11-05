@@ -73,7 +73,8 @@ import {
   type StyleScope,
   type TabStyleFix,
 } from '../styles/rules';
-import { insertCss, readStyles, readTabStyles, removeCss, writeStyles, writeTabStyles } from '../background/styles';
+import { readStyles, readTabStyles, syncStyles, writeStyles, writeTabStyles } from '../background/styles';
+import type { RuleEffect, StyleOutcome } from '../engine/style-sheets';
 
 export type { ActionContext, ApprovalDecision, ApprovalRequest } from './context';
 export { completed, failed } from './results';
@@ -1385,6 +1386,33 @@ function styleInfo(fix: StyleFix, scope: StyleScope, origin: string): Record<str
  * it). The rules — 64 KB per site, the overlay selector guard — live in
  * src/styles/rules.ts; this inserts the sheet and keeps the record.
  */
+const HIDES_PAGE = 'This CSS changes how the whole page (the html element) is shown: its display, visibility, opacity, ' +
+  "transform, filter, clipping or zoom. That would also hide BrowserZap's Stop button and approval cards, so it was " +
+  'not applied. Aim the rules at elements inside the page instead.';
+
+/** What each rule did, in words an agent can act on (selectors are the agent's own CSS, never page text). */
+function describeEffects(rules: RuleEffect[] | undefined): { line: string; misses: RuleEffect[] } {
+  if (!rules?.length) return { line: '', misses: [] };
+  const misses = rules.filter((rule) => rule.matched === 0 || rule.unchanged.length > 0);
+  const changed = rules.length - misses.length;
+  const parts = misses.slice(0, 5).map((rule) => (rule.matched === 0
+    ? `${rule.selector} matched nothing`
+    : `${rule.selector}: ${rule.unchanged.join(', ')} did not change`));
+  const line = misses.length
+    ? ` ${changed} of ${rules.length} rule(s) changed the page; ${parts.join('; ')}${misses.length > 5 ? '; …' : ''}.`
+    : ` All ${rules.length} rule(s) changed the page.`;
+  return { line, misses };
+}
+
+const MISS_HINT = 'A property that did not change either already had that value, or loses to the page: a more specific ' +
+  "selector, the page's own !important, or an inline style. Make the selector more specific (as you would in DevTools), " +
+  'or use !important for that declaration.';
+
+/**
+ * Save the fix, sync the tab, and report. The fix is adopted as a style sheet
+ * after the page's own (src/engine/style-sheets.ts): normal cascade, no
+ * !important added. One that would hide the page is taken out and unsaved.
+ */
 async function doStyleApply(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
   const page = await checkPage(ctx);
   const checked = validateCss(params.css);
@@ -1392,33 +1420,48 @@ async function doStyleApply(id: string, ctx: ActionContext, params: Params): Pro
   const label = normalizeLabel(params.label);
   const scope: StyleScope = params.scope === 'site' ? 'site' : 'tab';
 
+  let fix: StyleFix;
+  let undo: () => Promise<void>;
   if (scope === 'tab') {
     const existing = await readTabStyles(ctx.tabId);
     if (existing.length >= MAX_FIXES_PER_SITE) {
       throw new ActionFailure('INVALID_ARGUMENT', `This tab already has ${MAX_FIXES_PER_SITE} style fixes; remove one first.`);
     }
-    const fix: TabStyleFix = { id: newStyleId(), css: checked.css, label, enabled: true, createdAt: Date.now(), origin: page.origin };
-    if (!(await insertCss(ctx.tabId, fix.css))) {
-      throw new ActionFailure('PERMISSION_REQUIRED', 'Chrome would not add CSS to this page.');
-    }
-    await writeTabStyles(ctx.tabId, [...existing, fix]);
-    return completed(id, `Style fix ${fix.id} added to this tab (${cssBytes(fix.css)} bytes); it lasts until the tab closes.`, {
-      evidence: { id: fix.id, scope, bytes: cssBytes(fix.css) },
-      payload: { style: styleInfo(fix, scope, page.origin) },
-    }, await pageState(ctx.tabId));
+    const tabFix: TabStyleFix = { id: newStyleId(), css: checked.css, label, enabled: true, createdAt: Date.now(), origin: page.origin };
+    await writeTabStyles(ctx.tabId, [...existing, tabFix]);
+    fix = tabFix;
+    undo = () => writeTabStyles(ctx.tabId, existing);
+  } else {
+    const store = await readStyles();
+    const added = addSiteStyle(store, page.origin, { css: checked.css, label });
+    if (!added.ok) throw new ActionFailure('INVALID_ARGUMENT', added.message);
+    await writeStyles(added.store);
+    fix = added.fix;
+    undo = () => writeStyles(store);
   }
 
-  const added = addSiteStyle(await readStyles(), page.origin, { css: checked.css, label });
-  if (!added.ok) throw new ActionFailure('INVALID_ARGUMENT', added.message);
-  const appliedNow = await insertCss(ctx.tabId, added.fix.css);
-  await writeStyles(added.store);
-  return completed(id,
-    `Style fix ${added.fix.id} saved for ${page.origin} (${cssBytes(added.fix.css)} bytes)` +
-    `${appliedNow ? ' and applied to this page' : '; it will be applied when the page loads next'}. ` +
-    'It is applied again on every page load of this site until removed.', {
-      evidence: { id: added.fix.id, scope, bytes: cssBytes(added.fix.css), appliedNow },
-      payload: { style: styleInfo(added.fix, scope, page.origin) },
-    }, await pageState(ctx.tabId));
+  const results = await syncStyles(ctx.tabId, { check: true });
+  const outcome: StyleOutcome | undefined = results?.find((r) => r.id === fix.id);
+  if (outcome?.status === 'hides-page' || outcome?.status === 'invalid') {
+    await undo();
+    await syncStyles(ctx.tabId);
+    throw new ActionFailure('INVALID_ARGUMENT', outcome.status === 'hides-page' ? HIDES_PAGE : 'Chrome could not parse this CSS.');
+  }
+  if (!outcome && scope === 'tab') {
+    await undo();
+    throw new ActionFailure('PERMISSION_REQUIRED', 'Chrome would not add CSS to this page.');
+  }
+  const appliedNow = outcome?.status === 'applied';
+  const { line, misses } = describeEffects(outcome?.rules);
+  const where = scope === 'tab'
+    ? 'added to this tab; it lasts until the tab closes'
+    : `saved for ${page.origin}${appliedNow ? ' and applied to this page' : '; it will be applied when the page loads next'}. ` +
+      'It is applied again on every page load of this site until removed';
+  return completed(id, `Style fix ${fix.id} ${where} (${cssBytes(fix.css)} bytes).${line}`, {
+    evidence: { id: fix.id, scope, bytes: cssBytes(fix.css), appliedNow, ...(outcome?.rulesSkipped ? { rulesSkipped: outcome.rulesSkipped } : {}) },
+    payload: { style: styleInfo(fix, scope, page.origin), ...(outcome?.rules ? { rules: outcome.rules } : {}) },
+    nextAction: misses.length ? MISS_HINT : undefined,
+  }, await pageState(ctx.tabId));
 }
 
 /** `style_list`: this page's site fixes and this tab's fixes. */
@@ -1442,8 +1485,8 @@ async function doStyleRemove(id: string, ctx: ActionContext, params: Params): Pr
   const tabs = await readTabStyles(ctx.tabId);
   const inTab = tabs.find((fix) => fix.id === styleId);
   if (inTab) {
-    await removeCss(ctx.tabId, inTab.css);
     await writeTabStyles(ctx.tabId, tabs.filter((fix) => fix.id !== styleId));
+    await syncStyles(ctx.tabId);
     return completed(id, `Removed style fix ${styleId} from this tab.`, {
       evidence: { id: styleId, scope: 'tab' },
     }, await pageState(ctx.tabId));
@@ -1455,8 +1498,8 @@ async function doStyleRemove(id: string, ctx: ActionContext, params: Params): Pr
     throw new ActionFailure('INVALID_ARGUMENT',
       `No style fix with id "${styleId}" applies to this page. Call style_list to see the ones that do.`);
   }
-  await removeCss(ctx.tabId, found.fix.css);
   await writeStyles(removeStyle(store, styleId));
+  await syncStyles(ctx.tabId);
   return completed(id, `Removed style fix ${styleId} from ${found.origin}; it will not be applied on that site again.`, {
     evidence: { id: styleId, scope: 'site', origin: found.origin },
   }, await pageState(ctx.tabId));
@@ -1519,9 +1562,10 @@ function describeReadback(read: ViewportReadback): string {
 /** Wait (bounded) until the page reports the emulated CSS size and pixel ratio. */
 async function waitForDeviceSize(ctx: ActionContext, device: ViewportDevice): Promise<boolean> {
   const outcome = await poll<true>({ budgetMs: 3000, intervalMs: 50, maxIntervalMs: 250, signal: ctx.signal }, async () => {
-    const info = await engine<{ width?: number; height?: number; devicePixelRatio?: number }>(ctx.tabId, 'viewportInfo', {});
-    const ok = Math.abs(Number(info.width) - device.width) <= 1
-      && Math.abs(Number(info.height) - device.height) <= 1
+    const info = await engine<{ screenWidth?: number; screenHeight?: number; devicePixelRatio?: number }>(ctx.tabId, 'viewportInfo', {});
+    // screen.* is exactly the emulated device; the layout width can differ (a page with no viewport meta lays out at 980).
+    const ok = Math.abs(Number(info.screenWidth) - device.width) <= 1
+      && Math.abs(Number(info.screenHeight) - device.height) <= 1
       && Math.abs(Number(info.devicePixelRatio) - device.scale) < 0.01;
     return { done: ok };
   });

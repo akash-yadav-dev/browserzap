@@ -367,6 +367,39 @@ e2e('Settings → Permissions: a choice waits for Save, payments can never be al
   await settings(`window.close()`).catch(() => {});
 });
 
+e2e('Settings → Style fixes: On/Off and Remove wait for Save, Discard brings a fix back, a fix an agent adds appears', async () => {
+  await panel(`chrome.runtime.openOptionsPage()`);
+  const settings = (expr) => stack.pageEval('settings.html', expr);
+  await until(() => settings(`!!document.getElementById('section-styles')`).catch(() => false), { what: 'the settings page' });
+  const stored = () => settings(`chrome.storage.local.get('bz_styles').then((s) => s.bz_styles ?? null)`);
+  const fix = (id, label) => ({ id, css: '.a { color: red; }', label, enabled: true, createdAt: 1 });
+  await settings(`chrome.storage.local.set({ bz_styles: { version: 1, sites: { 'https://shop.example': [${JSON.stringify(fix('st_one', 'one'))}] } } })`);
+  await until(() => settings(`!!document.querySelector('[data-style-toggle="st_one"]')`), { what: 'the fix in Settings' });
+
+  await settings(`document.querySelector('[data-style-toggle="st_one"]').click()`);
+  assert.equal(await settings(`document.querySelector('[data-style-toggle="st_one"]').getAttribute('aria-checked')`), 'false');
+  assert.equal((await stored()).sites['https://shop.example'][0].enabled, true, 'Off waits for Save');
+
+  // An agent adds a fix while the Off is unsaved: it appears, the Off is kept.
+  await settings(`chrome.storage.local.get('bz_styles').then((s) => { s.bz_styles.sites['https://shop.example'].push(${JSON.stringify(fix('st_two', 'two'))}); return chrome.storage.local.set(s); })`);
+  await until(() => settings(`!!document.querySelector('[data-style-toggle="st_two"]')`), { what: 'the new fix from the agent' });
+  assert.equal(await settings(`document.querySelector('[data-style-toggle="st_one"]').getAttribute('aria-checked')`), 'false');
+
+  await settings(`document.getElementById('settings-save-btn').click()`);
+  await until(async () => (await stored()).sites['https://shop.example'].find((f) => f.id === 'st_one').enabled === false, { what: 'Off saved' });
+  assert.ok((await stored()).sites['https://shop.example'].some((f) => f.id === 'st_two'), 'the fix from the agent survived the Save');
+
+  await until(() => settings(`!!document.querySelector('[data-style-remove="st_two"]')`), { what: 'Remove button' });
+  await settings(`document.querySelector('[data-style-remove="st_two"]').click()`);
+  assert.equal(await settings(`document.querySelector('[data-style-id="st_two"]').dataset.styleRemoved`), 'true', 'shown as removed until Save');
+  assert.ok((await stored()).sites['https://shop.example'].some((f) => f.id === 'st_two'), 'Remove waits for Save');
+  await settings(`document.getElementById('settings-discard-btn').click()`);
+  await until(() => settings(`!!document.querySelector('[data-style-remove="st_two"]')`), { what: 'Discard to bring it back' });
+
+  await settings(`chrome.storage.local.remove('bz_styles')`);
+  await settings(`window.close()`).catch(() => {});
+});
+
 // ─── Tabs whose panel is open (0.8, B-03) ─────────────────────────────────────
 
 e2e('every tab whose side panel is open is marked with ON, before any agent connects (B-03)', async () => {

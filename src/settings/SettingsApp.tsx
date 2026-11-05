@@ -33,6 +33,7 @@ import {
 } from './draft';
 import { PermissionsSection } from './Permissions';
 import { StyleFixesSection } from './StyleFixes';
+import { STYLES_KEY, normalizeStyles, type StyleStore } from '../styles/rules';
 
 const SITE = 'https://browserzap.com';
 
@@ -228,6 +229,7 @@ export function SettingsApp() {
           permissions: changes[PERMISSIONS_KEY] ? normalizePermissions(changes[PERMISSIONS_KEY].newValue) : current.saved.permissions,
           historyDays: changes[HISTORY_DAYS_KEY] ? normalizeHistoryDays(changes[HISTORY_DAYS_KEY].newValue) : current.saved.historyDays,
           profileLabel: changes[PROFILE_LABEL_KEY] ? normalizeProfileLabel(changes[PROFILE_LABEL_KEY].newValue) : current.saved.profileLabel,
+          styles: changes[STYLES_KEY] ? normalizeStyles(changes[STYLES_KEY].newValue) : current.saved.styles,
         };
         return { saved: nextSaved, draft: rebaseDraft(current.draft, current.saved, nextSaved) };
       });
@@ -270,9 +272,10 @@ export function SettingsApp() {
       permissions: normalizePermissions(model.draft.permissions),
       historyDays: normalizeHistoryDays(model.draft.historyDays),
       profileLabel: normalizeProfileLabel(model.draft.profileLabel),
+      styles: normalizeStyles(model.draft.styles),
     };
     try {
-      await chrome.storage.local.set({ [PERMISSIONS_KEY]: target.permissions });
+      await chrome.storage.local.set({ [PERMISSIONS_KEY]: target.permissions, [STYLES_KEY]: target.styles });
       await sendToBackground('set_history_days', { days: target.historyDays });
       await sendToBackground('set_profile_label', { label: target.profileLabel });
       setModel({ saved: target, draft: target });
@@ -293,6 +296,9 @@ export function SettingsApp() {
   };
   const updateProfile = (profileLabel: string) => {
     setModel((current) => ({ ...current, draft: { ...current.draft, profileLabel } }));
+  };
+  const updateStyles = (styles: StyleStore) => {
+    setModel((current) => ({ ...current, draft: { ...current.draft, styles } }));
   };
   const updateHistory = (historyDays: number) => {
     setModel((current) => ({ ...current, draft: { ...current.draft, historyDays } }));
@@ -360,7 +366,7 @@ export function SettingsApp() {
             <PermissionsSection permissions={model.draft.permissions} onChange={updatePermissions} />
           </Card>
           <Card id="styles" title="Style fixes">
-            <StyleFixesSection />
+            <StyleFixesSection store={model.draft.styles} saved={model.saved.styles} onChange={updateStyles} />
           </Card>
           <Card id="plan" title="Plan">
             <Plan plan={plan} device={device} onChanged={refresh} />

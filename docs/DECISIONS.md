@@ -222,17 +222,28 @@ the person. Rules by button name and per-site categories were considered and lef
 (docs/releases/0.9-backlog.md §ST). The rules are pure (`src/styles/rules.ts`, `tests/style-fixes.test.mjs`); the
 chrome half is `src/background/styles.ts`. Three guardrails, and none is to be relaxed to make a fix "just work":
 
-1. **CSS only.** The value is inserted as a style sheet (`chrome.scripting.insertCSS`) and never evaluated. There is no
-   JavaScript path, on purpose (the AGENTS.md ground rule and the store's MV3 policy both say so).
+1. **CSS only.** The value becomes a constructed style sheet (`document.adoptedStyleSheets`, `src/engine/style-sheets.ts`)
+   and is never evaluated. There is no JavaScript path, on purpose (the AGENTS.md ground rule and the store's MV3 policy
+   both say so).
 2. **Bounded.** 64 KB per site in total and at most 20 fixes per site. `tab` fixes live in `chrome.storage.session`
    (one list per tab, gone with the tab) and keep the origin they were written for, so a fix made for one site never
    styles whatever else the person opens in the same tab; `site` fixes live in `chrome.storage.local` (`bz_styles`,
    per origin). Nothing leaves the computer, and the CSS text never reaches the activity log.
 3. **The person's controls stay visible.** A selector naming a BrowserZap overlay host (`data-browserzap-*`) is
-   refused, and every overlay host re-asserts `display: block !important` and `visibility: visible !important`
-   (`src/engine/overlay.ts`). Without both, a "fix" could hide the Stop pill or an approval card.
+   refused; every overlay host pins its position, stacking and visibility inline with `!important`
+   (`src/engine/overlay.ts`); and CSS that changes how `<html>` itself is shown is taken out at once and refused (the
+   hosts live under it, and `[lang]` or `:not(div)` match it without naming it). Without all three, a "fix" could hide
+   the Stop pill or an approval card.
 
-A site fix is re-inserted on every completed navigation (`chrome.tabs.onUpdated`), because Chrome cannot register
+**How a fix reaches the page (changed 2026-11-05, found in the owner's Chrome).** The first build inserted fixes with
+`chrome.scripting.insertCSS` as `USER` styles, which lose to every normal page rule, so `.tabs { flex-wrap: nowrap }`
+did nothing on browserzap.com; `AUTHOR` styles still lost ties (Chrome cascades injected sheets before the page's); and
+adding `!important` to every declaration made them win but broke what CSS authors expect (inheritance, the page's inline
+styles, a deliberate `!important`). A fix is now a constructed sheet adopted by the document, as DevTools'
+inspector-stylesheet is: after the page's sheets, normal cascade, unchanged CSS, CSP-proof, no debugger. Do not go back
+to `insertCSS` or to added `!important`. `style_apply` reports each rule's effect so a fix that loses is visible.
+
+A site fix is synced on every completed navigation (`chrome.tabs.onUpdated`), because Chrome cannot register
 dynamically written CSS as a content script — that would need a permission (and a store review) for a mechanism this
 small. Settings → Style fixes is the only place a fix is turned off or removed by the person; the service worker
 follows the storage change (`restyleTabs`). No safety control depends on a style fix.

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.0 — unreleased
+## 0.9.0 — local build (not published; 0.8.5 goes public first)
 
 **Style fixes: try CSS without editing the code**
 - **New `style_apply`, `style_list` and `style_remove`.** Your agent writes CSS for one tab, or for a whole site, and
@@ -8,10 +8,16 @@
 - **Settings → Style fixes** shows each site's CSS in a read-only code view, with an on/off toggle, **Copy CSS** (to
   hand to whoever changes the code) and **Remove**. The side panel says how many fixes apply to the tab you are
   looking at.
+- **Works like a rule you add in DevTools.** A fix is its own style sheet after all of the page's, so it wins a tie and
+  otherwise follows the normal cascade: inheritance, the page's inline styles and `!important` behave as you expect, and
+  nothing is added to your CSS. It works on pages with a strict Content-Security-Policy, with no debugger bar.
+- **You see whether it worked.** `style_apply` says, per rule, if it matched anything and which properties did not
+  change, and why that happens (a more specific page rule, the page's `!important`, or an inline style).
 - **Guardrails.** CSS only, never JavaScript. 64 KB per site. A selector aimed at BrowserZap's own overlays is refused,
-  and the Stop pill, approval cards and the hand-off prompt stay visible whatever a page's styles say.
-- **No new permission.** The existing `scripting` permission and site access insert the CSS; nothing leaves your
-  computer.
+  CSS that would hide the whole page is refused, and the Stop pill, approval cards and the hand-off prompt stay visible
+  whatever a page's styles say.
+- **No new permission.** Nothing leaves your computer.
+- **Settings follow Save.** The Style fixes on/off switch and Remove wait for **Save** like every other setting.
 
 **Settings apply on Save**
 - **One Save for every setting.** Permission categories, removing a site allowance, Reset to defaults, chat-history
@@ -40,7 +46,11 @@
   can compare them without ten separate calls.
 - **What breaks is measured, not guessed.** Every result reads back horizontal overflow, the elements wider than the
   viewport (with refs), text smaller than 12 px and tap targets under 24 px — counted in the page, never returning its
-  text.
+  text. Overflow is measured against the width the page lays out to, so a phone that zooms an overflowing page out to
+  fit still reports it.
+- **Tap targets follow WCAG 2.5.8.** Hidden 1 px controls (skip links, screen-reader radios), links inside a sentence
+  and small targets with enough space around them are not counted.
+- **Zoom stays on.** Chrome resets a per-tab zoom when the page navigates; BrowserZap sets it again.
 - **Never left in a phone-sized tab.** The emulation ends when the agent's session ends, when you press Stop or Take
   over, when the panel hands the tab back, and on `reset`. The side panel shows a small **Viewing as <device> · Reset**
   line while it is on.
