@@ -1,17 +1,36 @@
 /**
  * BrowserZap settings, a page of its own (settings.html, the extension's options
  * page). The side panel's gear opens it. Everything is stored in this browser
- * profile (chrome.storage.local) and saved as soon as it changes.
+ * profile (chrome.storage.local).
+ *
+ * Since 0.9 the page keeps every editable setting as a draft: permission
+ * categories, site allowances, Reset to defaults, chat history and the profile
+ * name all wait for one Save (src/settings/draft.ts). Advanced (port, token,
+ * reconnect) and the licence box keep their own explicit buttons.
  *
  * Field ids (#port-input, #token-input, #profile-input, #history-days, …) are
- * kept from the old side-panel sheet; the fields stay uncontrolled and are read
- * when their button is pressed.
+ * kept from the old side-panel sheet. The Advanced fields stay uncontrolled and
+ * are read when their button is pressed.
  */
 
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { panelRequest, sendToBackground, useExtensionState } from '../sidepanel/api';
 import { type DeviceInfo, type PlanInfo, PANEL_SESSION, connectionOf } from '../sidepanel/Header';
+import { PERMISSIONS_KEY, type Permissions, normalizePermissions } from '../permissions/rules';
+import {
+  DEFAULT_SETTINGS,
+  HISTORY_DAYS_KEY,
+  PROFILE_LABEL_KEY,
+  STORAGE_KEYS,
+  type SettingsValues,
+  dirtySections,
+  isDirty,
+  normalizeHistoryDays,
+  normalizeProfileLabel,
+  rebaseDraft,
+  valuesFromStorage,
+} from './draft';
 import { PermissionsSection } from './Permissions';
 
 const SITE = 'https://browserzap.com';
@@ -26,8 +45,8 @@ const SECTIONS = [
 
 function Card({ id, title, children }: { id: string; title: string; children: ComponentChildren }) {
   return (
-    <section id={`section-${id}`} aria-labelledby={`heading-${id}`} class="settings-card scroll-mt-20 flex flex-col gap-3 rounded-2xl border border-line bg-bg-1 p-4 sm:p-5">
-      <h2 id={`heading-${id}`} class="m-0 text-[15px] font-semibold">{title}</h2>
+    <section id={`section-${id}`} aria-labelledby={`heading-${id}`} class="settings-card scroll-mt-20 flex flex-col gap-4 rounded-2xl border border-line bg-bg-1 p-4 shadow-[0_1px_2px_#00000008] sm:p-5">
+      <h2 id={`heading-${id}`} class="m-0 text-[15px] font-semibold tracking-[-0.01em]">{title}</h2>
       {children}
     </section>
   );
@@ -35,30 +54,33 @@ function Card({ id, title, children }: { id: string; title: string; children: Co
 
 function Field({ label, htmlFor, hint, children }: { label: string; htmlFor: string; hint?: ComponentChildren; children: ComponentChildren }) {
   return (
-    <div class="flex flex-col gap-1">
+    <div class="flex flex-col gap-1.5">
       <label for={htmlFor} class="meta font-medium">{label}</label>
       {children}
-      {hint && <p class="hint">{hint}</p>}
+      {hint && <p class="hint leading-relaxed">{hint}</p>}
     </div>
   );
 }
 
-function General({ connected, label, profileLabel }: { connected: boolean; label: string; profileLabel: string | null }) {
-  const profile = useRef<HTMLInputElement>(null);
-  const [note, setNote] = useState('');
-  const [historyDays, setHistoryDays] = useState(7);
-  useEffect(() => {
-    chrome.storage.local.get(['bz_profile_label', 'bz_history_days']).then((s) => {
-      if (typeof s.bz_profile_label === 'string' && profile.current) profile.current.value = s.bz_profile_label;
-      const days = Number(s.bz_history_days);
-      if (Number.isFinite(days) && days >= 0) setHistoryDays(days);
-    }).catch(() => {});
-  }, []);
-  const saveName = async () => {
-    const value = profile.current?.value.trim() ?? '';
-    await sendToBackground('set_profile_label', { label: value });
-    setNote(value ? `Saved. Agents now see “${value}”.` : 'Name cleared. Agents see this profile by its number again.');
-  };
+function ChangedMark({ changed }: { changed: boolean }) {
+  if (!changed) return null;
+  return (
+    <>
+      <span class="ml-1 inline-block size-1.5 rounded-full bg-accent align-middle" title="Unsaved changes" aria-hidden="true" />
+      <span class="sr-only"> (unsaved changes)</span>
+    </>
+  );
+}
+
+function General({ connected, label, profileLabel, historyDays, profileDraft, onProfileChange, onHistoryChange }: {
+  connected: boolean;
+  label: string;
+  profileLabel: string;
+  historyDays: number;
+  profileDraft: string;
+  onProfileChange: (value: string) => void;
+  onHistoryChange: (days: number) => void;
+}) {
   return (
     <>
       <p class="m-0 flex flex-wrap items-center gap-1.5 text-[13px]">
@@ -66,20 +88,15 @@ function General({ connected, label, profileLabel }: { connected: boolean; label
         <span>{connected ? 'Connected to your agent bridge' : label}</span>
         <span class="text-fg-2">· BrowserZap {chrome.runtime.getManifest().version}</span>
       </p>
-      <Field label="Profile name" htmlFor="profile-input" hint={note || (profileLabel
+      <Field label="Profile name" htmlFor="profile-input" hint={profileLabel
         ? `Agents see this profile as “${profileLabel}”. A name tells them which account is which when BrowserZap runs in several Chrome profiles.`
-        : 'A name tells your agent which account is which when BrowserZap runs in several Chrome profiles.')}>
-        <div class="flex max-w-md gap-1.5">
-          <input ref={profile} type="text" id="profile-input" placeholder={profileLabel ?? 'e.g. Work'} maxLength={40} autocomplete="off"
-            onKeyDown={(e) => { if (e.key === 'Enter') void saveName(); }} />
-          <button id="save-profile-btn" class="btn" type="button" onClick={saveName}>Save</button>
-        </div>
+        : 'A name tells your agent which account is which when BrowserZap runs in several Chrome profiles.'}>
+        <input type="text" id="profile-input" class="max-w-md" placeholder={profileLabel || 'e.g. Work'} maxLength={40} autocomplete="off"
+          value={profileDraft} onInput={(e) => onProfileChange((e.target as HTMLInputElement).value)} />
       </Field>
       <Field label="Chat history" htmlFor="history-days" hint="Your conversation with the agent is kept on this computer, compressed, one file per tab. Never uploaded, and never a form value.">
         <select id="history-days" class="max-w-md" value={String(historyDays)} onChange={(e) => {
-          const days = Number((e.target as HTMLSelectElement).value);
-          setHistoryDays(days);
-          void sendToBackground('set_history_days', { days });
+          onHistoryChange(normalizeHistoryDays((e.target as HTMLSelectElement).value));
         }}>
           <option value="7">Keep 7 days</option>
           <option value="30">Keep 30 days</option>
@@ -142,7 +159,7 @@ function Advanced() {
     await sendToBackground('connect', { port: p });
   };
   return (
-    <div class="flex max-w-md flex-col gap-3">
+    <div class="flex max-w-md flex-col gap-4">
       <Field label="Pairing token" htmlFor="token-input" hint="Only needed when setup cannot run. Stored in this browser profile; never logged.">
         <div class="flex gap-1.5">
           <input ref={token} type="password" id="token-input" placeholder={paired ? 'paired — paste a new token to replace' : 'paste token'} autocomplete="off" spellcheck={false} />
@@ -191,6 +208,93 @@ export function SettingsApp() {
   const agents = (state?.sessions ?? []).filter((s) => s.id !== PANEL_SESSION).length;
   const connection = connectionOf(state, 9334, agents);
   const [active, setActive] = useState<string>(SECTIONS[0].id);
+  const [model, setModel] = useState<{ saved: SettingsValues; draft: SettingsValues }>({ saved: DEFAULT_SETTINGS, draft: DEFAULT_SETTINGS });
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+
+  // Load the saved values, then follow changes made elsewhere (an approval
+  // card's "Always allow on this site", another settings tab). The subscription
+  // starts after the first read, so a change that lands during the read cannot
+  // be overwritten by the stale snapshot. A local draft is rebased, never wiped.
+  useEffect(() => {
+    let live = true;
+    let stop = () => {};
+    const onChange = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area !== 'local' || !STORAGE_KEYS.some((key) => Object.hasOwn(changes, key))) return;
+      setModel((current) => {
+        const nextSaved: SettingsValues = {
+          permissions: changes[PERMISSIONS_KEY] ? normalizePermissions(changes[PERMISSIONS_KEY].newValue) : current.saved.permissions,
+          historyDays: changes[HISTORY_DAYS_KEY] ? normalizeHistoryDays(changes[HISTORY_DAYS_KEY].newValue) : current.saved.historyDays,
+          profileLabel: changes[PROFILE_LABEL_KEY] ? normalizeProfileLabel(changes[PROFILE_LABEL_KEY].newValue) : current.saved.profileLabel,
+        };
+        return { saved: nextSaved, draft: rebaseDraft(current.draft, current.saved, nextSaved) };
+      });
+    };
+    chrome.storage.local.get([...STORAGE_KEYS]).then((stored) => {
+      if (!live) return;
+      const values = valuesFromStorage(stored);
+      setModel((current) => (isDirty(current.draft, current.saved)
+        // The person changed something before the read finished: keep it.
+        ? { saved: values, draft: rebaseDraft(current.draft, current.saved, values) }
+        : { saved: values, draft: values }));
+      chrome.storage.onChanged.addListener(onChange);
+      stop = () => chrome.storage.onChanged.removeListener(onChange);
+    }).catch(() => {});
+    return () => {
+      live = false;
+      stop();
+    };
+  }, []);
+
+  const dirty = isDirty(model.draft, model.saved);
+  const changed = new Set<string>(dirtySections(model.draft, model.saved));
+
+  // Closing, reloading or following a link with unsaved changes asks first.
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [dirty]);
+
+  const save = async () => {
+    if (saving) return;
+    setSaving(true);
+    setSaveError('');
+    const target: SettingsValues = {
+      permissions: normalizePermissions(model.draft.permissions),
+      historyDays: normalizeHistoryDays(model.draft.historyDays),
+      profileLabel: normalizeProfileLabel(model.draft.profileLabel),
+    };
+    try {
+      await chrome.storage.local.set({ [PERMISSIONS_KEY]: target.permissions });
+      await sendToBackground('set_history_days', { days: target.historyDays });
+      await sendToBackground('set_profile_label', { label: target.profileLabel });
+      setModel({ saved: target, draft: target });
+    } catch {
+      setSaveError('Could not save. Try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const discard = () => {
+    setSaveError('');
+    setModel((current) => ({ saved: current.saved, draft: current.saved }));
+  };
+
+  const updatePermissions = (permissions: Permissions) => {
+    setModel((current) => ({ ...current, draft: { ...current.draft, permissions } }));
+  };
+  const updateProfile = (profileLabel: string) => {
+    setModel((current) => ({ ...current, draft: { ...current.draft, profileLabel } }));
+  };
+  const updateHistory = (historyDays: number) => {
+    setModel((current) => ({ ...current, draft: { ...current.draft, historyDays } }));
+  };
 
   // Highlight the section in view; a link jumps to it.
   useEffect(() => {
@@ -206,7 +310,7 @@ export function SettingsApp() {
   }, []);
 
   return (
-    <div id="settings-page" class="min-h-screen bg-bg-0">
+    <div id="settings-page" class={`min-h-screen bg-bg-0 ${dirty ? 'pb-24' : ''}`}>
       <header class="sticky top-0 z-10 border-b border-line bg-bg-1/95 backdrop-blur">
         <div class="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
           <div class="flex min-w-0 items-center gap-2">
@@ -221,18 +325,24 @@ export function SettingsApp() {
         <nav aria-label="Settings sections" class="mx-auto flex max-w-5xl gap-1 overflow-x-auto px-4 pb-2 md:hidden">
           {SECTIONS.map((s) => (
             <a key={s.id} href={`#section-${s.id}`} aria-current={active === s.id ? 'true' : 'false'}
-              class={`shrink-0 rounded-full px-3 py-1 text-[12px] font-medium ${active === s.id ? 'bg-accent/15 text-accent' : 'text-fg-2'}`}>{s.label}</a>
+              class={`shrink-0 rounded-full px-3 py-1 text-[12px] font-medium transition-colors ${active === s.id ? 'bg-accent/15 text-accent' : 'text-fg-2 hover:bg-bg-2 hover:text-fg-1'}`}>
+              {s.label}
+              <ChangedMark changed={changed.has(s.id)} />
+            </a>
           ))}
         </nav>
       </header>
 
       <div class="mx-auto grid max-w-5xl gap-6 px-4 py-6 md:grid-cols-[180px_minmax(0,1fr)]">
         <nav aria-label="Settings sections" class="hidden md:block">
-          <ul class="sticky top-20 m-0 flex list-none flex-col gap-0.5 p-0">
+          <ul class="sticky top-24 m-0 flex list-none flex-col gap-0.5 p-0">
             {SECTIONS.map((s) => (
               <li key={s.id}>
                 <a href={`#section-${s.id}`} aria-current={active === s.id ? 'true' : 'false'}
-                  class={`block rounded-lg px-3 py-1.5 text-[13px] font-medium ${active === s.id ? 'bg-accent/15 text-accent' : 'text-fg-1 hover:bg-bg-2'}`}>{s.label}</a>
+                  class={`block rounded-lg px-3 py-1.5 text-[13px] font-medium transition-colors ${active === s.id ? 'bg-accent/15 text-accent' : 'text-fg-1 hover:bg-bg-2'}`}>
+                  {s.label}
+                  <ChangedMark changed={changed.has(s.id)} />
+                </a>
               </li>
             ))}
           </ul>
@@ -240,10 +350,12 @@ export function SettingsApp() {
 
         <main class="flex min-w-0 flex-col gap-5">
           <Card id="general" title="General">
-            <General connected={connection.ok} label={connection.label} profileLabel={state?.profile?.label ?? null} />
+            <General connected={connection.ok} label={connection.label} profileLabel={state?.profile?.label ?? model.saved.profileLabel}
+              historyDays={model.draft.historyDays} profileDraft={model.draft.profileLabel}
+              onProfileChange={updateProfile} onHistoryChange={updateHistory} />
           </Card>
           <Card id="permissions" title="Permissions">
-            <PermissionsSection />
+            <PermissionsSection permissions={model.draft.permissions} onChange={updatePermissions} />
           </Card>
           <Card id="plan" title="Plan">
             <Plan plan={plan} device={device} onChanged={refresh} />
@@ -260,6 +372,19 @@ export function SettingsApp() {
           </Card>
         </main>
       </div>
+
+      {dirty && (
+        <div id="settings-save-bar" class="save-bar fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bg-1/95 px-4 py-3 backdrop-blur" role="region" aria-label="Unsaved changes" aria-live="polite">
+          <div class="mx-auto flex max-w-5xl flex-wrap items-center gap-x-2 gap-y-2">
+            <p class="m-0 text-[13px] font-medium">You have unsaved changes</p>
+            <span class="text-fg-2" aria-hidden="true">·</span>
+            <button id="settings-discard-btn" class="btn btn-ghost" type="button" onClick={discard} disabled={saving}>Discard</button>
+            <span class="text-fg-2" aria-hidden="true">·</span>
+            <button id="settings-save-btn" class="btn btn-primary" type="button" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
+            {saveError && <span class="text-[12px] text-danger" role="alert">{saveError}</span>}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

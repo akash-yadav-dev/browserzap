@@ -343,18 +343,26 @@ e2e('Settings open on their own page: general, permissions, plan, help, advanced
   await settings(`window.close()`).catch(() => {});
 });
 
-e2e('Settings → Permissions: a choice is saved at once, payments can never be allowed, Reset restores the defaults', async () => {
+e2e('Settings → Permissions: a choice waits for Save, payments can never be allowed, Reset restores the defaults', async () => {
   await panel(`chrome.runtime.openOptionsPage()`);
   const settings = (expr) => stack.pageEval('settings.html', expr);
   await until(() => settings(`!!document.querySelector('[data-category="delete"][data-choice="allow"]')`).catch(() => false), { what: 'the permission choices' });
   const stored = () => settings(`chrome.storage.local.get('bz_permissions').then((s) => s.bz_permissions ?? null)`);
 
+  const before = await stored();
   await settings(`document.querySelector('[data-category="delete"][data-choice="allow"]').click()`);
-  await until(async () => (await stored())?.categories?.delete === 'allow', { what: 'delete saved as allow' });
   assert.equal(await settings(`document.querySelector('[data-category="delete"][data-choice="allow"]').getAttribute('aria-checked')`), 'true');
+  assert.deepEqual(await stored(), before, 'nothing is written until Save');
+
+  await until(() => settings(`!!document.getElementById('settings-save-btn')`), { what: 'the unsaved-changes bar' });
+  await settings(`document.getElementById('settings-save-btn').click()`);
+  await until(async () => (await stored())?.categories?.delete === 'allow', { what: 'delete saved as allow' });
   assert.equal(await settings(`!!document.querySelector('[data-category="payment"][data-choice="allow"]')`), false, 'payments offer only Ask and Block');
 
   await settings(`document.getElementById('perm-reset').click()`);
+  assert.equal(await settings(`document.querySelector('[data-category="delete"][data-choice="ask"]').getAttribute('aria-checked')`), 'true');
+  await until(() => settings(`!!document.getElementById('settings-save-btn')`), { what: 'the unsaved-changes bar after Reset' });
+  await settings(`document.getElementById('settings-save-btn').click()`);
   await until(async () => (await stored())?.categories?.delete === 'ask', { what: 'defaults restored' });
   await settings(`window.close()`).catch(() => {});
 });

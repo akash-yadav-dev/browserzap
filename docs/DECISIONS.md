@@ -205,6 +205,11 @@ site allowances are listed and can be removed. Typing, ordinary clicks and readi
 4. Every action allowed or blocked by a setting is logged in the panel ("Allowed by your settings") and the agent is
    told (`POLICY_BLOCKED … blocked by the user's settings`). Saved workflows use the same path (`requireApproval`).
 
+**0.9.0 — settings apply on Save.** The Settings page keeps every choice as a draft and writes it when the person
+presses **Save**; **Discard** restores the stored values. A change made elsewhere while the page is open — “Always
+allow on this site” on an approval card, or another settings tab — updates the saved baseline without discarding the
+draft. The safe defaults are unchanged, and a mis-click no longer changes a safety setting on its own.
+
 **Why.** Writing a Medium story asked four times for four images the person had already named; long forms and
 repetitive work (deleting dummy data on staging) need fewer prompts, while publishing and paying must still wait for
 the person. Rules by button name and per-site categories were considered and left out until real users ask.
