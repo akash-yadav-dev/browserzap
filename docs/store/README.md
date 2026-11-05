@@ -45,3 +45,4 @@ The release checklist that uses these files is [docs/RELEASE_CHECKLIST.md](../RE
 | 0.5.0 | 2026-10-29 | (not recorded) | Unlisted | Approved 2026-10-29 |
 | [0.7.0](0.7.0/LISTING.md) | 2026-11-02 | `7f0534dd…27cd3` | **Public** | Approved, published 2026-11-02 |
 | [0.8.0](0.8.0/LISTING.md) | 2026-11-03 | `2dcf554b…3ab3b2` | **Public** | Approved, published 2026-11-04 |
+| [0.8.5](0.8.5/LISTING.md) | 2026-11-05 | `8ff73d02…37e4` | **Public** | Rejected once (keyword spam), resubmitted 2026-11-05; in review |
