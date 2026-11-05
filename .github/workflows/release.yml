@@ -1,37 +1,81 @@
 name: Release
 
-# Push a tag such as v0.7.0 from the commit that passed `npm run release:check`,
-# once the Chrome Web Store shows that version Published (docs/RELEASE.md §0).
+# Publishing is a manual, separate step (owner decision 2026-11-05, docs/RELEASE.md §0).
 #
-# Store first (WP10, F14): the extension is installed from the store and Google
-# reviews every upload, so npm must never publish a bridge whose matching
-# extension is not live. The first job therefore only checks and packages — the
-# version/protocol gate, the npm package boundary, the store zip and its
-# sha256 — and the second job publishes to npm and creates the GitHub release.
-# That second job runs in the protected `npm-release` environment, so it waits
-# for the owner's approval. Approve it only when the dashboard shows the version
-# Published. No token is stored: npm publish uses Trusted Publishing
-# (id-token), and the npm trusted-publisher settings must keep matching this
-# workflow and this environment (owner step O11, docs/RELEASE.md §3a).
+#   merge to main  → store-package.yml builds the store zip and its sha256. Nothing is published.
+#   store Published → the owner starts this workflow by hand (Actions → Release → Run workflow,
+#                    or `gh workflow run release.yml -f version=X.Y.Z -f store_published=true`).
+#
+# It always takes the latest commit on main, checks and packages it, then, as two
+# separate jobs, creates the tag `vX.Y.Z` with the GitHub release, and publishes the
+# bridge to npm. Pushing a tag by hand no longer starts anything. Merging to main never
+# tags or publishes.
+#
+# Store first (WP10, F14): the extension is installed from the Chrome Web Store and Google
+# reviews every upload, so npm must never publish a bridge whose matching extension is not
+# live. That is why this needs `store_published: true` and why the npm job waits for the
+# protected `npm-release` environment. No token is stored: npm publish uses Trusted
+# Publishing (id-token), and the npm trusted-publisher settings must keep matching this
+# workflow file name (release.yml) and this environment (owner step O11, docs/RELEASE.md §3a).
 on:
-  push:
-    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release, exactly as in package.json (e.g. 0.8.5)'
+        required: true
+        type: string
+      store_published:
+        description: 'The Chrome Web Store shows this version Published'
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   release:
-    name: Check and package
+    name: Check and package (latest main)
     runs-on: windows-latest
     timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      sha: ${{ steps.version.outputs.sha }}
     steps:
+      - name: Refuse anything but a confirmed release from main
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/main" || { echo "::error::Run Release from main (this run is on $GITHUB_REF)."; exit 1; }
+          test "${{ inputs.store_published }}" = "true" || { echo "::error::Tick 'store_published' only when the Chrome Web Store shows ${{ inputs.version }} Published."; exit 1; }
+
       - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
+
+      - name: Check the version and that it is not tagged yet
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          test "$version" = "${{ inputs.version }}" || { echo "::error::main is at $version, not ${{ inputs.version }}."; exit 1; }
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "::error::Tag v$version already exists."; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
 
       - run: npm ci
 
@@ -69,18 +113,10 @@ jobs:
           JS
           rm -f pack.json
 
-      - name: Check the tag matches package.json
-        shell: bash
-        run: |
-          version=$(node -p "require('./package.json').version")
-          test "v$version" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME does not match package.json $version"; exit 1; }
-          echo "VERSION=$version" >> "$GITHUB_ENV"
-
       # The store signs the extension itself and refuses a manifest `key`, so
       # this zip is extension/ without it (scripts/package-store.mjs). The same
-      # commit builds the same bytes, so the sha256 below is the one the
-      # store-package.yml run for this commit printed: compare the two before
-      # uploading anything.
+      # commit builds the same bytes, so the sha256 below must equal the one the
+      # store-package.yml run for this commit printed — the zip that was uploaded.
       - name: Zip the extension for the Chrome Web Store
         run: npm run package:store
 
@@ -93,97 +129,102 @@ jobs:
           sha=$(node -p "require('fs').readFileSync('$zip.sha256', 'utf8').split('  ')[0].trim()")
           size=$(node -p "require('fs').statSync('$zip').size")
           {
-            echo "### Store package $VERSION"
+            echo "### Release $VERSION from main"
             echo ""
             echo "| | |"
             echo "|---|---|"
             echo "| Version | \`$VERSION\` |"
-            echo "| Commit | \`$GITHUB_SHA\` |"
+            echo "| Commit | \`${{ steps.version.outputs.sha }}\` |"
             echo "| Zip | \`$zip\` ($size bytes) |"
             echo "| SHA-256 | \`$sha\` |"
             echo ""
-            echo "The zip is reproducible: \`store-package.yml\` builds the same bytes for this commit, so compare this hash with the one in that run's summary. A different hash is a different build and must not be uploaded."
-            echo "The npm publish waits for the \`npm-release\` environment: approve it only when the Chrome Web Store shows $VERSION **Published**."
+            echo "Compare this hash with the store record (docs/store/$VERSION/LISTING.md). A different hash is a different build."
+            echo "Next: the tag job, then the npm job after the \`npm-release\` approval."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: release-package-${{ github.sha }}
+          name: release-package-${{ steps.version.outputs.sha }}
           path: |
             browserzap-extension-*.zip
             browserzap-extension-*.zip.sha256
           if-no-files-found: error
           retention-days: 90
 
-  # Nothing above this line publishes. This job is the store-first gate: it
-  # needs the whole release job and a reviewer's approval of the protected
-  # `npm-release` environment, so pushing a tag alone never puts a bridge on npm
-  # ahead of the store build (F9, F14).
-  publish:
-    name: Publish to npm
+  # Publishing action 1 of 2: the tag and the GitHub release (with the store zip and its sha256).
+  tag:
+    name: Tag v${{ needs.release.outputs.version }} and GitHub release
     needs: release
-    runs-on: windows-latest
-    timeout-minutes: 20
-    environment: npm-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
-      contents: write   # the GitHub release that carries the zip and its sha256
-      id-token: write   # npm Trusted Publishing
+      contents: write
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
         with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
+          ref: ${{ needs.release.outputs.sha }}
 
       - uses: actions/download-artifact@v4
         with:
-          name: release-package-${{ github.sha }}
+          name: release-package-${{ needs.release.outputs.sha }}
 
-      - name: Publish to npm (skipped when this version is already published)
+      - name: Create the tag on the checked commit
         shell: bash
         run: |
           set -euo pipefail
-          version=$(node -p "require('./package.json').version")
-          test "v$version" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME does not match package.json $version"; exit 1; }
-          echo "VERSION=$version" >> "$GITHUB_ENV"
-          if npm view "browserzap@$version" version >/dev/null 2>&1; then
-            echo "browserzap@$version is already on npm; not publishing again."
-          else
-            npm publish
-          fi
+          version="${{ needs.release.outputs.version }}"
+          git config user.name "${{ github.actor }}"
+          git config user.email "${{ github.actor }}@users.noreply.github.com"
+          git tag -a "v$version" -m "BrowserZap $version" "${{ needs.release.outputs.sha }}"
+          git push origin "v$version"
 
-      # The same zip the owner uploaded to the store, attached to the GitHub
-      # release together with its sha256, so any download can be checked (WP10).
       - name: Create the GitHub release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          zip="browserzap-extension-$VERSION.zip"
-          test -f "$zip.sha256" || { echo "::error::the release artifact has no $zip.sha256"; exit 1; }
-          awk "/^## $VERSION /{f=1;next} /^## /{f=0} f" CHANGELOG.md > notes.md
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "$zip" "$zip.sha256" --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" "$zip" "$zip.sha256" --title "BrowserZap $VERSION" --notes-file notes.md
-          fi
+          version="${{ needs.release.outputs.version }}"
+          zip="browserzap-extension-$version.zip"
+          awk "/^## $version /{f=1;next} /^## /{f=0} f" CHANGELOG.md > notes.md
+          gh release create "v$version" "$zip" "$zip.sha256" --title "BrowserZap $version" --notes-file notes.md --verify-tag
 
-      - name: Record what was published
+  # Publishing action 2 of 2: npm. Waits for the owner's approval of `npm-release`.
+  publish:
+    name: Publish browserzap@${{ needs.release.outputs.version }} to npm
+    needs: [release, tag]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    environment: npm-release
+    permissions:
+      contents: read
+      id-token: write   # npm Trusted Publishing
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release.outputs.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Publish to npm (skipped when this version is already published)
         shell: bash
         run: |
           set -euo pipefail
-          zip="browserzap-extension-$VERSION.zip"
-          sha=$(cut -d' ' -f1 < "$zip.sha256")
+          version="${{ needs.release.outputs.version }}"
+          if npm view "browserzap@$version" version >/dev/null 2>&1; then
+            echo "browserzap@$version is already on npm; not publishing again."
+          else
+            npm publish
+          fi
           {
-            echo "### Published browserzap@$VERSION"
+            echo "### Published browserzap@$version"
             echo ""
             echo "| | |"
             echo "|---|---|"
-            echo "| Version | \`$VERSION\` |"
-            echo "| Tag | \`$GITHUB_REF_NAME\` |"
-            echo "| Commit | \`$GITHUB_SHA\` |"
-            echo "| Store zip | \`$zip\` |"
-            echo "| SHA-256 | \`$sha\` |"
+            echo "| Version | \`$version\` |"
+            echo "| Tag | \`v$version\` |"
+            echo "| Commit | \`${{ needs.release.outputs.sha }}\` |"
           } >> "$GITHUB_STEP_SUMMARY"

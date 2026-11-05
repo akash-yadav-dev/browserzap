@@ -210,3 +210,24 @@ repetitive work (deleting dummy data on staging) need fewer prompts, while publi
 the person. Rules by button name and per-site categories were considered and left out until real users ask.
 
 **Do not:** let an agent change permissions, add a global "allow everything" switch, or let payments be allowed.
+
+## D-0.8-13 · Merging is not releasing; publishing is a manual run, and CI minutes are spent once (2026-11-05, owner)
+
+**Decision.**
+1. A merge to `main` means the release was verified locally (RELEASE_CHECKLIST.md §1–3). It builds the store zip
+   (`store-package.yml`, only when the extension or its gate changed) and nothing else.
+2. The tag, the GitHub release and the npm publish happen only when the owner runs **Release** by hand
+   (`release.yml`, `workflow_dispatch` on `main`, `version` + `store_published`), after the Chrome Web Store shows the
+   version Published. The run takes the latest `main`, refuses a mismatch or an existing tag, creates the tag itself
+   (publishing action 1) and publishes npm after the `npm-release` approval (publishing action 2). Pushing a `v*` tag
+   by hand starts nothing, and nobody tags from a laptop.
+3. Before Release: no open or draft PR belongs to the release (stale ones merged or closed with a reason).
+4. CI runs on pull requests only (no second run after the merge), skips docs-only changes, cancels superseded runs,
+   and runs macOS (10× minutes on a private repository) only by hand before a public release.
+
+**Why.** Stale PRs (#71, #72) stayed open after their work shipped, tags were pushed from a laptop right after merges,
+and the Actions minutes shared by several projects ran out: each merged PR cost about 42 billed minutes (PR run,
+the same run again on `main`, the store build), docs-only PRs included.
+
+**Do not:** rename `release.yml` or the `npm-release` environment (npm Trusted Publishing is bound to both), add
+`push: tags` back, or re-add a `push: main` CI run.
