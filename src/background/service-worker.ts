@@ -56,6 +56,7 @@ import {
 import { normalizeEntry, type TranscriptEntry } from '../utils/transcript';
 import { diffTabState, type TabChanges, type TabSnapshot } from './tab-changes';
 import { panelCloseAction } from './panel-release';
+import { emulationDetached, resetViewport, viewportList } from '../actions/emulation';
 
 // ─── State ───────────────────────────────────────────────────────────────────
 
@@ -110,6 +111,9 @@ function describeActivity(action: string, params: Record<string, unknown> | unde
     new_tab: 'Opening a tab',
     close_tab: 'Closing a tab',
     say: 'Answering you',
+    viewport: 'Changing the view',
+    measure: `Measuring${what}`,
+    check: 'Checking the page',
   };
   return (words[action] ?? null)?.slice(0, 80) || null;
 }
@@ -163,6 +167,7 @@ function getState(): ExtensionState {
     nativeError: lastNativeError(),
     ...(workflowPanel?.state() ?? {}),
     comments: commentMode?.view(),
+    viewports: viewportList(),
   };
 }
 
@@ -427,9 +432,15 @@ function takeControl(session: AgentSession, reason: string): void {
     if (actionId.startsWith(`${session.id}-`)) controller.abort();
   }
   if (session.activeTabId !== null) {
-    clearAgentOverlays(session.activeTabId);
-    // The person has the tab: no "debugging" bar over it. The agent's next action attaches again.
-    void detachDebugger(session.activeTabId);
+    const tabId = session.activeTabId;
+    clearAgentOverlays(tabId);
+    // A person is never left in a phone-sized tab: the emulation and zoom go
+    // with the agent's control. Clear them while the debugger is still attached,
+    // then let go of it (the person gets no "debugging" bar).
+    void resetViewport(tabId)
+      .then(({ held }) => { if (held) releaseDebugger(tabId); })
+      .catch(() => {})
+      .finally(() => { void detachDebugger(tabId); });
   }
   send({
     type: 'event',
@@ -617,13 +628,18 @@ async function cleanupSession(sessionId: string, session: AgentSession): Promise
   // "debugging this browser" bar goes away with the session (D-35).
   const owned = new Set(session.ownedTabIds);
   if (session.activeTabId !== null) owned.add(session.activeTabId);
-  for (const tabId of owned) void detachDebugger(tabId);
+  const tabs = await sessionTabs(session);
+  for (const tab of tabs) if (tab.id !== undefined) owned.add(tab.id);
+  for (const tabId of owned) {
+    // The session is over: no tab is left emulated or zoomed. Cleared while the
+    // debugger is still attached, then let go of (D-35).
+    await resetViewport(tabId).then(({ held }) => { if (held) releaseDebugger(tabId); }).catch(() => {});
+    void detachDebugger(tabId);
+  }
   clearTimeout(trimTimers.get(sessionId));
   trimTimers.delete(sessionId);
   tabNotes.delete(sessionId);
   tabSnapshots.delete(sessionId);
-  const tabs = await sessionTabs(session);
-  for (const tab of tabs) if (tab.id !== undefined && !owned.has(tab.id)) void detachDebugger(tab.id);
   const inGroup = new Set<number>();
   const close: number[] = [];
   const keep: number[] = [];
@@ -1624,6 +1640,15 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
   }
 });
 
+/**
+ * Chrome cleared its emulation overrides with the debugger (idle, Stop, a
+ * Cancel on its bar): the side panel must stop saying "Viewing as…" at once.
+ */
+chrome.debugger.onDetach.addListener((source) => {
+  if (source.tabId !== undefined) emulationDetached(source.tabId);
+  broadcastState();
+});
+
 chrome.tabs.onRemoved.addListener((tabId) => {
   // Its conversation waits for the tab to come back (Ctrl+Shift+T, restore at start), never for a new tab (D-0.8-9).
   void closeTranscript(tabId);
@@ -1915,6 +1940,8 @@ async function releaseTabToPerson(tabId: number): Promise<void> {
   }
   if (!released) return;
   clearAgentOverlays(tabId);
+  // The tab is the person's again: back to its real window, then let go.
+  await resetViewport(tabId).then(({ held }) => { if (held) releaseDebugger(tabId); }).catch(() => {});
   void detachDebugger(tabId);
   persistSessions();
   addLog({ source: 'system', action: 'Side panel closed: the tab is yours again', status: 'success' });
@@ -2182,6 +2209,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
       sendResponse({ ok: true });
       break;
+    }
+
+    // The side panel's "Viewing as … · Reset": back to the real window, without
+    // waiting for the agent's next call or the end of the session.
+    case 'viewport_reset': {
+      const tabId = Number(message.tabId);
+      if (!Number.isInteger(tabId)) break;
+      resetViewport(tabId, true)
+        .then(({ held }) => { if (held) releaseDebugger(tabId); })
+        .catch(() => {})
+        .finally(() => {
+          addLog({ source: 'user', action: 'Viewport reset', status: 'success' });
+          broadcastState();
+          sendResponse({ ok: true });
+        });
+      return true;
     }
 
     case 'set_control_mode': {

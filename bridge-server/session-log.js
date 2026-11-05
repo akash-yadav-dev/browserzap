@@ -41,6 +41,7 @@ const EVIDENCE_KEYS = [
 const PLAIN_ARGS = [
   'key', 'direction', 'amount', 'timeoutMs', 'maxElements', 'includeText', 'maxTextChars', 'within', 'tabId',
   'name', 'startAt', 'version', 'action', 'restoreVersion', 'limit', 'includeTab', 'waitMs', 'overwrite', 'keepValues',
+  'device', 'zoom',
 ];
 
 const mode = () => (process.env.BROWSERZAP_LOG || 'standard').toLowerCase();

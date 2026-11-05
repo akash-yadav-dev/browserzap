@@ -1,6 +1,6 @@
 # BrowserZap tool contract
 
-**Protocol version 4** · **0.8.5** · plan §6 · implemented in `bridge-server/tools.js` (schemas + validation),
+**Protocol version 4** · **0.9.0** · plan §6 · implemented in `bridge-server/tools.js` (schemas + validation),
 `bridge-server/mcp-server.js` (envelope), `src/actions/browser-actions.ts` (policy + verification) and
 `src/engine/page-engine.ts` (matching). `tests/contract.test.mjs` and `tests/e2e/scenarios.e2e.mjs`
 pin this document down.
@@ -22,6 +22,9 @@ pin this document down.
 | `file_upload` | Attach one local file (absolute `path`, ≤ 50 MB) to the page's `<input type="file">`, including one styled away behind its label, a hidden input a button opens, or the chooser a button such as Medium's “Add an image” creates on click (intercepted: no dialog appears; `evidence.via: "fileChooser"`); the page's own change handler sees it | Category **Attach files** (D-0.8-12): goes ahead by default, or asks / is blocked per Settings → Permissions; when it asks, the approval names the file and its size, per file and input; the MCP server checks the path first (absolute, existing regular file, `BROWSERZAP_UPLOAD_DIR` when set); attached with the debugger's DOM.setFileInputFiles; file content is never read |
 | `page_console` | Console messages of the session tab: `console.*` calls, uncaught exceptions and the browser's own messages (failed loads, CSP, deprecations), newest last; `level` (`all`/`error`/`warning`), `contains`, `limit` (≤ 200), `clear` | Read-only; the first call turns the debugger's Runtime domain on for that tab only (a signal some bot detection can notice, so never by default) and Chrome replays earlier messages; text ≤ 500 chars, labelled untrusted; never logged |
 | `page_network` | Requests the session tab made while BrowserZap was attached (every navigation attaches it): method, URL, type, status, duration, size, failure reason; `failedOnly`, `types`, `urlContains`, `limit` (≤ 200), `clear` | Read-only; headers, cookies and bodies are never read; the query string is kept for the page's own origin only (other origins: origin + path); ≤ 400 requests per tab in memory; never logged; injected long-polls/streams and telemetry beacons are left out (they are not the page working, see §4a) |
+| `page_viewport` | See this tab at a built-in device (iPhone SE / 15 / 15 Pro Max, Pixel 8, Galaxy S23, iPad Mini / Air, Desktop 1280 / 1440 / 1920), a custom `width` + `height` (+ `scale`, `mobile`), a per-tab `zoom` 0.5–3, `reset: true`, or a `sweep` of up to six devices that screenshots the page once per device in one call. The result reads back horizontal overflow, the elements wider than the viewport (refs), text under 12 px and tap targets under 24 px (§4f) | Device metrics, touch input and the mobile user agent use the debugger BrowserZap already holds; zoom uses `chrome.tabs.setZoom` with per-tab scope. **No new permission.** The emulation ends when the session ends, when the person takes over (Stop / Take over / closing the panel) and on `reset`; the side panel shows "Viewing as <device> · Reset" while it is on |
+| `page_measure` | One element's box, layout-relevant computed styles (display, position, width, height, margin, padding, font-size, colour, background colour, z-index, overflow), whether it is visible and the CSS reason when it is not, whether something covers it (role and name) and whether it makes a stacking context | Read-only; resolves like `element_click` (exact target, ambiguity refused); never returns the element's text content or a field value |
+| `page_check` | Named built-in checks: `overflow`, `contrast` (WCAG AA), `tap-targets` (< 24 px), `images-without-alt`, `console-errors` | Read-only; counts and refs only — never page text or values. `console-errors` turns console capture on for the tab on its first call (Chrome replays earlier messages) |
 | `browser_press_key` | One key: a named key, one printable character, or a chord (`ctrl+b`, `ctrl+alt+1`, `ctrl+enter`, `meta+shift+t`) (§4e) | The grammar is validated before the page is touched (`INVALID_ARGUMENT`); Enter with or without modifiers inside a form is treated as submitting it (same approval rule); Enter on a focused button or link is gated on that control. Evidence: `input` (`trusted`/`dom`) and `key`; on the in-page path also `defaultAction` |
 | `browser_scroll` | Bounded scroll of the page or an element | Sends a trusted wheel at the target (or viewport centre) when the debugger is attached, so wheel-driven lists load more; `scrollBy` is the fallback (`input: "dom"`); ≤ 5000 px |
 | `chat_reply` | Write to the person in the side panel's chat, as the agent's own message (an answer to a message read with `feedback_get` / `feedback_wait`, or what it is about to do); shown in the tab group the person last wrote from | Shown only on this computer; the session log records its length, never the text; allowed while the person has control or a background run is going |
@@ -39,7 +42,8 @@ pin this document down.
 
 Browser tools are executed by the extension. `browser_status`, `browser_set_session_name`, `browser_downloads`, `feedback_*` and the `workflow_*` tools are
 answered by the MCP server (`LOCAL_TOOLS` in `tools.js`); workflow steps are then sent as ordinary browser tool calls.
-37 tools in all (0.8.0 added `chat_reply` and `feedback_wait`; 0.8.5 adds `element_hover`). One extension action has no tool: `notify` (`INTERNAL_ACTIONS`), the "5 of 5 done" desktop
+40 tools in all (0.8.0 added `chat_reply` and `feedback_wait`; 0.8.5 added `element_hover`; 0.9.0 adds
+`page_viewport`, `page_measure` and `page_check`). One extension action has no tool: `notify` (`INTERNAL_ACTIONS`), the "5 of 5 done" desktop
 notification a finished batch sends — counts only.
 
 Removed from upstream because they bypassed the safe path: coordinate/selector/first-text-match
@@ -399,6 +403,59 @@ centre), then the page's position is polled until it moves; `scrollBy` is used o
 **Older extensions.** `element_hover` on an extension older than 0.8.5 comes back from the extension as
 `Unknown action: hover`; the MCP server turns that into `needs_user` naming the connected build and asking the person to
 update BrowserZap, never an unexplained failure.
+
+## 4f. Responsive check (`page_viewport`, `page_measure`, `page_check`)
+
+**`page_viewport`** changes how the session tab is shown, never the page. Exactly one mode per call:
+
+| Call | What happens |
+|---|---|
+| `{ device }` | CDP `Emulation.setDeviceMetricsOverride` (CSS size, device pixel ratio, mobile), `setTouchEmulationEnabled` and `setUserAgentOverride` (phones and tablets), so a responsive site serves the layout it would serve that device |
+| `{ width, height, scale?, mobile? }` | The same, with a custom size (width 200–3840, height 200–4320, scale 1–4; `mobile` also enables touch) |
+| `{ zoom }` | `chrome.tabs.setZoomSettings { scope: "per-tab" }` then `chrome.tabs.setZoom` (0.5–3). This tab only; no other tab and no profile default changes |
+| `{ reset: true }` | `Emulation.clearDeviceMetricsOverride`, touch and user agent cleared, zoom back to 100 % |
+| `{ sweep: [...devices] }` | One call: apply each device, wait (bounded) for the page to report that size, screenshot it, then reset. At most 6 devices and one 6 MiB image budget; the result carries each image as an MCP `image` block plus its local path in `screenshots`, and says so if it had to stop early |
+
+The built-in list is Chrome DevTools' published metrics for those devices; the MCP server resolves it
+(`bridge-server/viewport.js`) and the extension receives explicit numbers, never a name to look up. Nothing is stored:
+one viewport state per tab, in memory. It is cleared when the debugger is detached (Chrome clears the overrides with it,
+and the panel stops saying "Viewing as…"), on `reset`, on **Stop / Take over**, when the panel hands the tab back, and
+when the session ends. While an emulation is on, the debugger is held open so it cannot idle away underneath it; on a
+zoom-only call, or on reset, the hold is released. The layout follows the emulated width at once; a page rendered on the
+server from the user agent follows it on the next navigation (the agent can call `browser_navigate` again).
+
+The read-back measures in the page, in one pass, and returns counts and refs — never text:
+
+| Field | Meaning |
+|---|---|
+| `horizontalOverflow`, `overflowPx`, `scrollWidth` | `document`/`body` `scrollWidth` against `innerWidth`; one rounding pixel is not overflow |
+| `wideElements` | Visible elements wider than the viewport (`count`, up to 10 `{ ref, tag }`) |
+| `smallText` | Elements with their own visible text whose computed font size is below 12 px |
+| `tapTargets` | Visible interactive controls smaller than 24 px in either direction |
+
+The audit looks at up to 2,500 elements; `scanTruncated` says when a very large page was cut short.
+
+**`page_measure { target }`** resolves the target exactly like a click and returns `box` (page and viewport
+coordinates, `offscreen`), `styles` (display, position, width, height, margin, padding, font-size, colour, background
+colour, z-index, overflow), `stackingContext`, `visible` and `visibility` (the CSS reason: `display: none`,
+`visibility: hidden`, `opacity: 0`, a 0 × 0 box, an inert or `aria-hidden` region), and `covered` — what a click at the
+element's centre would land on instead (`role`, `name`, `tag`; our own overlays never count). Read-only: no approval, no
+page change, no text content and no field value.
+
+**`page_check { checks }`** runs the named audits and returns counts plus refs:
+
+| Check | Reports |
+|---|---|
+| `overflow` | The horizontal overflow and `wideElements` above |
+| `contrast` | Visible text whose foreground/background contrast is below WCAG AA (4.5:1, or 3:1 for large text); `checked` and up to 10 `{ ref, role, ratio }`. Backgrounds are composited from the painted ancestors; text over an image or gradient is not judged |
+| `tap-targets` | Controls under 24 px in either direction (`count`, `checked`, up to 10 `{ ref, role }`) |
+| `images-without-alt` | Visible `<img>` without an `alt` attribute (`count`, up to 10 refs; `alt=""` counts as present) |
+| `console-errors` | The number of console errors on the tab, from the same buffer `page_console` reads. The first such call turns console capture on (Chrome replays earlier messages) |
+
+**Why there is no script tool.** Running JavaScript the agent writes (an `execute_js`, or `Runtime.evaluate` with agent
+code) is against the Chrome Web Store's MV3 policy on remotely hosted logic and against this project's ground rule:
+page content is untrusted, so a prompt injection could run anything with the person's logins. These built-in checks are
+shipped code, read-mostly, and the decided alternative (docs/releases/0.9-backlog.md §SC, owner decision 2026-11-05).
 
 ## 5. Policy (enforced in the extension, not the MCP server)
 

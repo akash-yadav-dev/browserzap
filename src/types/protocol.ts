@@ -20,7 +20,7 @@ export const AGENT_ACTIONS = [
   'status', 'inspect', 'navigate', 'click', 'hover', 'fill', 'select_option', 'wait_for',
   'screenshot', 'press_key', 'scroll', 'pause', 'resume',
   'new_tab', 'list_tabs', 'switch_tab', 'close_tab', 'notify', 'upload',
-  'console', 'network', 'say',
+  'console', 'network', 'say', 'viewport', 'measure', 'check',
 ] as const;
 
 export type AgentActionName = typeof AGENT_ACTIONS[number];
@@ -395,6 +395,8 @@ export interface ExtensionState {
   sharedTabs?: number[];
   /** Comment mode: the tab it is on, and the batch waiting to be sent (docs/COMMENT_MODE.md). */
   comments?: CommentState;
+  /** Tabs showing an emulated device or a zoom (0.9): the panel shows "Viewing as … · Reset". */
+  viewports?: Array<{ tabId: number; label: string }>;
 }
 
 /** One comment the person made on an element in Comment mode. Never contains a form value. */

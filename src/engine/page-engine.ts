@@ -26,6 +26,8 @@
  */
 
 import { busyState, loadInfo, observe } from './changes';
+import { pageCheck, viewportAudit, viewportInfo } from './checks';
+import { measure } from './measure';
 import { commentCaptureEnd, commentCaptureStart, commentPin, commentStart, commentStop, commentUnpin } from './comment';
 import { approval } from './approval';
 import { cursor } from './cursor';
@@ -48,11 +50,15 @@ declare global {
   var __browserzapEngine: { version: number; run: (op: string, args: Record<string, unknown>) => unknown } | undefined;
 }
 
-const ENGINE_VERSION = 17;
+const ENGINE_VERSION = 18;
 
 const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   loadInfo,
   busyState,
+  measure,
+  pageCheck,
+  viewportAudit,
+  viewportInfo,
   recordStart,
   recordStop,
   commentStart,

@@ -1,12 +1,13 @@
 # Next Chrome Web Store submission — draft
 
-**For:** the 0.8.5 package submission (extension version `0.8.5`; same permissions as 0.8.0, protocol 4).
+**For:** the 0.9.0 package submission (extension version `0.9.0`; same permissions as 0.8.5, protocol 4).
 Keep this file current: every pull request that changes what a user sees updates it (docs/store/README.md, rule 4).
 
 ## What changes against 0.8.0's listing
 
 | Field | Change | Why |
 |---|---|---|
+| Description (0.9.0) | one new line: check a page at phone and tablet sizes and at 125 % or 150 % zoom, measure one element's layout, and run built-in checks for overflow, contrast, tap targets, images without alt text and console errors | shipped in 0.9.0; no new permissions |
 | Description (0.8.5) | one new line: typing now works in rich text editors (kinds of editor, **no product names**: the 2026-11-05 submission was rejected as keyword spam for listing six), hover reaches menus, a real wheel scrolls infinite lists; “verified” means the page kept the text; the agent keeps its tab and tells it what you changed | all shipped and tested in 0.8.5 |
 | Permissions (0.8.5) | **none added** (same set as 0.8.0) | shortens review |
 | Description (0.8.5, permissions) | one new line in the approvals section: attaching a file you named no longer asks; final actions ask with Approve once, Deny or Always allow on this site; Settings → Permissions sets each kind to Allow, Ask or Block | shipped and tested in 0.8.5 (D-0.8-12) |
