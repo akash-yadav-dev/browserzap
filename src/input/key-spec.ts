@@ -52,8 +52,15 @@ const NAMED_LIST: NamedKey[] = [
 
 const NAMED = new Map(NAMED_LIST.map((key) => [key.name.toLowerCase(), key]));
 
-/** Keyboard code and virtual key code for a printable character. */
-const PUNCTUATION: Record<string, { code: string; keyCode: number }> = {
+export interface PrintableGeometry {
+  code: string;
+  keyCode: number;
+  /** The character needs Shift on a US layout ("!", "A", ":"). */
+  shift?: boolean;
+}
+
+/** Keyboard code and virtual key code for a printable character (US layout). */
+const PUNCTUATION: Record<string, PrintableGeometry> = {
   '-': { code: 'Minus', keyCode: 189 },
   '=': { code: 'Equal', keyCode: 187 },
   '[': { code: 'BracketLeft', keyCode: 219 },
@@ -65,8 +72,28 @@ const PUNCTUATION: Record<string, { code: string; keyCode: number }> = {
   '.': { code: 'Period', keyCode: 190 },
   '/': { code: 'Slash', keyCode: 191 },
   '`': { code: 'Backquote', keyCode: 192 },
-  '+': { code: 'Equal', keyCode: 187 },
   ' ': { code: 'Space', keyCode: 32 },
+  '!': { code: 'Digit1', keyCode: 49, shift: true },
+  '@': { code: 'Digit2', keyCode: 50, shift: true },
+  '#': { code: 'Digit3', keyCode: 51, shift: true },
+  '$': { code: 'Digit4', keyCode: 52, shift: true },
+  '%': { code: 'Digit5', keyCode: 53, shift: true },
+  '^': { code: 'Digit6', keyCode: 54, shift: true },
+  '&': { code: 'Digit7', keyCode: 55, shift: true },
+  '*': { code: 'Digit8', keyCode: 56, shift: true },
+  '(': { code: 'Digit9', keyCode: 57, shift: true },
+  ')': { code: 'Digit0', keyCode: 48, shift: true },
+  '_': { code: 'Minus', keyCode: 189, shift: true },
+  '+': { code: 'Equal', keyCode: 187, shift: true },
+  '{': { code: 'BracketLeft', keyCode: 219, shift: true },
+  '}': { code: 'BracketRight', keyCode: 221, shift: true },
+  '|': { code: 'Backslash', keyCode: 220, shift: true },
+  ':': { code: 'Semicolon', keyCode: 186, shift: true },
+  '"': { code: 'Quote', keyCode: 222, shift: true },
+  '<': { code: 'Comma', keyCode: 188, shift: true },
+  '>': { code: 'Period', keyCode: 190, shift: true },
+  '?': { code: 'Slash', keyCode: 191, shift: true },
+  '~': { code: 'Backquote', keyCode: 192, shift: true },
 };
 
 export interface ParsedKey {
@@ -92,9 +119,10 @@ export function isControlCharacter(text: string): boolean {
   return /[\u0000-\u001f\u007f]/.test(text);
 }
 
-export function printableSpec(char: string): { code: string; keyCode: number } {
+export function printableSpec(char: string): PrintableGeometry {
   if (/^[a-z]$/i.test(char)) {
-    return { code: `Key${char.toUpperCase()}`, keyCode: char.toUpperCase().charCodeAt(0) };
+    const upper = char.toUpperCase();
+    return { code: `Key${upper}`, keyCode: upper.charCodeAt(0), ...(char === upper ? { shift: true } : {}) };
   }
   if (/^[0-9]$/.test(char)) {
     return { code: `Digit${char}`, keyCode: char.charCodeAt(0) };

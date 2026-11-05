@@ -49,6 +49,7 @@ module.exports = (env, argv) => {
     entry: {
       background: './src/background/service-worker.ts',
       sidepanel: './src/sidepanel/main.tsx',
+      settings: './src/settings/main.tsx',
       // Injected on demand into the page's isolated world (chrome.scripting).
       engine: './src/engine/page-engine.ts',
     },
@@ -73,6 +74,7 @@ module.exports = (env, argv) => {
         patterns: [
           { from: 'src/manifest.json', to: 'manifest.json' },
           { from: 'src/sidepanel/sidepanel.html', to: 'sidepanel.html' },
+          { from: 'src/settings/settings.html', to: 'settings.html' },
           { from: 'icons', to: 'icons', noErrorOnMissing: true },
           // The brand mark (brand/README.md) and the side panel's font, both local: extension pages load nothing remote.
           { from: 'brand/logo.svg', to: 'logo.svg' },

@@ -49,7 +49,8 @@ import { type NetworkState, networkState } from './network';
 import { settleBeforeAction } from './settle';
 import { describeSiteError, recentServerError, siteErrorOn } from './site';
 import { enableConsole, findRequests, readConsole, readNetwork } from './devlog';
-import { guardDialogs, releaseDialogs } from './dialogs';
+import { attachThroughChooser, guardDialogs, releaseDialogs } from './dialogs';
+import { canAllowOnSite, categoryOf } from '../permissions/rules';
 
 export type { ActionContext, ApprovalDecision, ApprovalRequest } from './context';
 export { completed, failed } from './results';
@@ -156,18 +157,26 @@ async function requireApproval(
   // engine clears it after two minutes on its own.
   if (ringRef) engine(ctx.tabId, 'indicator', { phase: 'ring', ref: ringRef }, 1500).catch(() => {});
   const decision = await ctx.approve(request, approvalId);
+  if (decision.status === 'blocked') {
+    if (ringRef) engine(ctx.tabId, 'indicator', { phase: 'ringHide' }, 1500).catch(() => {});
+    throw new ActionFailure('POLICY_BLOCKED', `${request.summary} is blocked by the user's settings (BrowserZap Settings → Permissions).`, {
+      nextAction: 'Do not retry. Tell the user this kind of action is blocked in their BrowserZap permissions; they can change it there.',
+    });
+  }
   if (decision.status !== 'pending' && ringRef) {
     engine(ctx.tabId, 'indicator', { phase: 'ringHide' }, 1500).catch(() => {});
   }
   if (decision.status === 'pending') {
     // The ask the person can answer where they are looking. Fire and forget:
     // the side panel remains the other place to answer it (K-8).
+    const category = categoryOf(request.risk, request.category);
     engine(ctx.tabId, 'approval', {
       phase: 'show',
       approvalId: decision.approvalId,
       summary: request.summary,
       risk: request.risk,
       ref: ringRef,
+      canRemember: canAllowOnSite(category),
     }, 1500).catch(() => {});
   } else {
     engine(ctx.tabId, 'approval', { phase: 'hide' }, 1500).catch(() => {});
@@ -181,7 +190,8 @@ async function requireApproval(
   throw new ActionFailure(
     'USER_CONFIRMATION_REQUIRED',
     `${request.summary} is a ${request.risk.replace(/_/g, ' ')} action and needs the user's approval — ` +
-      'on the card next to the element or in the BrowserZap side panel.',
+      'on the card next to the element or in the BrowserZap side panel. ' +
+      'By default only final actions (submit, send, delete, pay) ask; the user can change that in Settings → Permissions.',
     {
       payload: { approvalId: decision.approvalId, risk: request.risk },
       nextAction: 'Tell the user to press Approve once on the page card (or in the BrowserZap side panel), then repeat this exact call with approvalId.',
@@ -384,7 +394,7 @@ const FALSE_WORDS = new Set(['false', 'no', 'off', 'unchecked', '0']);
 interface FillPrep extends ResolvedTarget {
   kind: 'text' | 'toggle' | 'value';
   fieldKind?: 'input' | 'textarea' | 'rich' | 'special';
-  mode?: 'insert' | 'replace' | 'append';
+  mode?: 'insert' | 'replace' | 'append' | 'caret';
   checked?: boolean;
   focused?: boolean;
   selectable?: boolean;
@@ -545,12 +555,16 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
         'Trusted input is required for a rich-text editor; BrowserZap never rewrites an editor\'s DOM.',
         { nextAction: 'Ask the user to allow BrowserZap to control this tab, or to update the extension.' });
     }
-    if (!prep.point) {
-      throw new ActionFailure('TARGET_NOT_INTERACTABLE', `${what} has no visible position to place the caret.`);
+    // Caret mode: the caret is already in a block of this editor (the agent
+    // clicked the title, or pressed Enter). Clicking or selecting would move it.
+    if (prep.mode !== 'caret') {
+      if (!prep.point) {
+        throw new ActionFailure('TARGET_NOT_INTERACTABLE', `${what} has no visible position to place the caret.`);
+      }
+      await trustedClickPoint(ctx.tabId, prep.point);
+      const selected = await engine<{ ok: boolean; mode?: string; message?: string }>(ctx.tabId, 'fillSelect', { ref: prep.ref });
+      if (!selected.ok) throw fromEngine(selected as unknown as EngineFailure);
     }
-    await trustedClickPoint(ctx.tabId, prep.point);
-    const selected = await engine<{ ok: boolean; mode?: string; message?: string }>(ctx.tabId, 'fillSelect', { ref: prep.ref });
-    if (!selected.ok) throw fromEngine(selected as unknown as EngineFailure);
   }
 
   try {
@@ -583,13 +597,13 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
     waitedForSettleMs: settledMs || undefined,
     ...slow,
   };
-  if (readback.reformatted) evidence.note = 'reformatted by the page';
+  if (readback.reformatted) evidence.note = readback.reason === 'converted' ? 'converted by the page (a list, quote or heading)' : 'reformatted by the page';
   if (prep.fieldKind === 'rich') {
     evidence.blockExists = readback.blockExists;
     evidence.blockCount = readback.blockCount;
   }
   if (requestsStarted) evidence.requestsStarted = requestsStarted;
-  if (readback.reason) evidence.reason = readback.reason;
+  if (readback.reason && readback.reason !== 'converted') evidence.reason = readback.reason;
 
   if (!readback.verified && !readback.reformatted) {
     const pageDid = requestsStarted
@@ -602,8 +616,11 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
   }
 
   const appendNote = prep.mode === 'append'
-    ? ' The editor holds several blocks, so the text was appended at the end of the last block instead of replacing the document.'
-    : '';
+    ? ' The editor holds several blocks, so the text was appended at the end of the last block instead of replacing the document.' +
+      ' To type into another block (a title), click it first, then fill.'
+    : prep.mode === 'caret'
+      ? ' The text was typed at the caret, in the block it was already in.'
+      : '';
   const reformattedNote = readback.reformatted ? ' The page reformatted it.' : '';
   return completed(id, `Filled ${what} (${readback.length} characters) and verified it.${appendNote}${reformattedNote}`, {
     evidence,
@@ -984,8 +1001,11 @@ async function doUpload(id: string, ctx: ActionContext, params: Params): Promise
   const settledMs = await settleBeforeAction(ctx);
   const { resolved } = await resolveTarget(ctx, params.target as Target, 'probe', Math.max(0, targetWait(params) - settledMs));
   gateChallenge(ctx, resolved);
-  const probe = await engine<{ ok: boolean; code?: string; message?: string; files?: number; names?: string[] }>(ctx.tabId, 'fileInput', { ref: resolved.ref, phase: 'check' });
-  if (!probe.ok) throw fromEngine(probe as never);
+  const probe = await engine<{ ok: boolean; code?: string; message?: string; files?: number; names?: string[]; canOpenChooser?: boolean }>(ctx.tabId, 'fileInput', { ref: resolved.ref, phase: 'check' });
+  // A button that opens a file chooser the page creates on click (Medium's
+  // "Add an image"): attach through the intercepted chooser instead.
+  const viaChooser = !probe.ok && probe.canOpenChooser === true && Boolean(resolved.point);
+  if (!probe.ok && !viaChooser) throw fromEngine(probe as never);
 
   // The person may have chosen a file from the page's own picker before the
   // agent called file_upload. Report the existing input state and leave it as
@@ -1018,7 +1038,22 @@ async function doUpload(id: string, ctx: ActionContext, params: Params): Promise
     origin: page.origin,
     summary: `Attach file "${fileName}" (${formatBytes(sizeBytes)}) to ${describeResolved(resolved)}`,
     risk: 'external_side_effect',
+    category: 'upload',
   }, typeof params.approvalId === 'string' ? params.approvalId : undefined, resolved.ref);
+
+  if (viaChooser && resolved.point) {
+    drawCursor(ctx, { phase: 'click', point: resolved.point, label: cursorLabel('click', resolved.name, resolved.sensitive) });
+    const attachedByChooser = await attachThroughChooser(ctx.tabId, resolved.point, [filePath]);
+    if (!attachedByChooser) {
+      throw new ActionFailure('TARGET_NOT_INTERACTABLE',
+        `${describeResolved(resolved)} is not a file input, and clicking it did not ask for a file.`,
+        { nextAction: 'Run page_inspect and target the control that opens the file picker, or the "Choose file" input itself.' });
+    }
+    return completed(id, `Attached "${fileName}" (${formatBytes(sizeBytes)}) through the file chooser ${describeResolved(resolved)} opens; no dialog was shown.`, {
+      evidence: { verified: true, fileName, sizeBytes, via: 'fileChooser' },
+      payload: { ref: resolved.ref, element: { role: resolved.role, name: resolved.name } },
+    }, await pageState(ctx.tabId));
+  }
 
   await ensureDebuggerAttached(ctx.tabId);
   const mark = `u${Date.now().toString(36)}`;

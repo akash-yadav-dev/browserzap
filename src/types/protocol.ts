@@ -293,6 +293,10 @@ export interface PendingApproval {
   origin: string;
   status: 'pending' | 'approved' | 'denied';
   expiresAt: number;
+  /** Permission category (src/permissions/rules.ts). */
+  category?: string;
+  /** Whether "Always allow on this site" may be offered (never for payments). */
+  canRemember?: boolean;
 }
 
 /** A human handoff: started by task_pause, or by a refused sensitive fill. */

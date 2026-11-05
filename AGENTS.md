@@ -14,7 +14,7 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 - `docs/STATUS.md` — **current status**: phases, defect log (D-20…D-34), the audit summary, latest
   results, pending work in priority order, decisions needed. Update it when any of those change.
 - `docs/TOOL_CONTRACT.md` — 37 tools, result envelope, 26-code error taxonomy, target matching.
-- `docs/DECISIONS.md` — **decisions that are easy to undo by accident** (D-0.8-1…11): no workflow cap in early access, addressed chat messages, choices vs risky words, stored profile names, 0.8 public, the site follows the store, trusted input at the caret (D-0.8-10) and the three tab rules (D-0.8-11). Read before touching those areas.
+- `docs/DECISIONS.md` — **decisions that are easy to undo by accident** (D-0.8-1…12): no workflow cap in early access, addressed chat messages, choices vs risky words, stored profile names, 0.8 public, the site follows the store, trusted input at the caret (D-0.8-10) and the three tab rules (D-0.8-11). Read before touching those areas.
 - `docs/AUTO_LAUNCH.md` — the first browser call opens the user's Chrome when none is connected; opt-out,
   limits, errors (`EXTENSION_NOT_CONNECTED`, `CHROME_NOT_FOUND`).
 - `docs/RELEASE_CHECKLIST.md` — **public vs internal releases** and the checklist every public release passes.
@@ -48,7 +48,7 @@ npm run release:check                   :: version/protocol agreement + verify +
 npm run build                           :: webpack -> extension/
 npm run build:e2e                       :: webpack --env e2e -> extension-e2e/ (test timers only; never shipped)
 npm run test:e2e:fast                   :: 2–3 min before a commit (needs build:e2e)
-npm run test:e2e                        :: 191 real-browser tests in twenty-one files, E2E build, ~14 min (before a PR)
+npm run test:e2e                        :: 203 real-browser tests in twenty-one files, E2E build, ~14 min (before a PR)
 npm run test:e2e:real-timers            :: the same suite against production timers, ~15 min+ (nightly/release)
 npm run compare:duplicates              :: look-alike targeting vs Playwright MCP + Chrome DevTools MCP
 npm run bench:fingerprints              :: automation signals a page sees, per tool (docs/BENCHMARKS.md)
@@ -92,6 +92,7 @@ node bridge-server/index.js --uninstall [--purge]
 | `bridge-server/probe.js` | "Is a bridge listening, and which protocol?" (MCP server, health, bridge:restart) |
 | `bridge-server/session-log.js` | Value-free session log |
 | `src/background/workflow-panel.ts` | Panel relay and teach-by-demonstration orchestration |
+| `src/permissions/rules.ts`, `src/background/permissions.ts`, `src/settings/` | Permissions (D-0.8-12): preparation goes ahead, commits ask; Allow / Ask / Block per category and "Always allow on this site"; the Settings page (`settings.html`, options page) the side panel's gear opens |
 | `bridge-server/entitlements.js` | Licence verification (Ed25519, offline), plans, features, free limits |
 | `pro/` | `@browserzap/pro` (**proprietary**): history, bulk runs, reports, licence issuer |
 | `tests/e2e/` | Real-Chromium harness; `scenarios`, `stress`, `workflows` suites; benchmark and demo |
@@ -103,8 +104,9 @@ The side panel uses **Tailwind v4, compiled at build time** (`src/sidepanel/side
 `npm run build:css` writes `dist/chrome/sidepanel.css`). The panel is **Preact** (`src/sidepanel/*.tsx`, entry
 `main.tsx`, bundled by webpack; no Next.js, no runtime CDN). Style with utility classes in the components; add an
 `@apply` component class only for a pattern repeated many times. Pass ARIA booleans as `'true'`/`'false'` strings
-(Preact writes `aria-selected={true}` as an empty attribute), and keep fields the harness fills (`#port-input`,
-`#token-input`) uncontrolled: read them when the button is pressed. Never load a CDN in an
+(Preact writes `aria-selected={true}` as an empty attribute), and keep form fields
+(`#port-input`, `#token-input`, now on the Settings page `src/settings/`) uncontrolled: read them when the button is pressed. The E2E
+harness pairs through the same background messages (`set_token`, `connect`), not through those fields. Never load a CDN in an
 extension page (MV3 CSP, lint INV-3). Plain classes such as `.status-dot`, `.approval-btn`, `.wf-start` are
 JavaScript and test hooks: keep them.
 
@@ -135,7 +137,7 @@ JavaScript and test hooks: keep them.
   re-checks that the hand-off is still open for that tab (`session.pause.id`). The prompt is drawn by
   `src/engine/handoff.ts`, and every way a hand-off starts (a refused sensitive fill, `task_pause`)
   goes through `beginHandoff`/`handBack` — one lock, one hand-back path, with the side panel's button.
-- **Approve once / Deny follows the same rule as Done, and for the same reason.** The card
+- **Approve once / Deny / Always allow on this site follow the same rule as Done, and for the same reason.** The card
   (`src/engine/approval.ts`) is drawn beside the element a pending approval names; its buttons act
   only on a trusted click, are `tabIndex = -1`, and only tell the service worker the approval id it
   already issued — the worker re-checks the approval is still pending for the session that owns the

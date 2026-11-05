@@ -10,7 +10,7 @@ import { resolve } from './snapshot';
 import { state } from './state';
 import { clickProxy, controlState, firstRect } from './visibility';
 import { MAX_CANDIDATES, MAX_NAME } from './vocabulary';
-import { blockChildrenOf, compactText, onlyReformatted, richFillMode, SPECIAL_INPUT_TYPES, type RichFillMode } from './fill-plan';
+import { BLOCK_TAGS, blockChildrenOf, compactText, onlyReformatted, richFillMode, SPECIAL_INPUT_TYPES, type RichFillMode } from './fill-plan';
 
 export function dispatchDomClick(el: Element): void {
   el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
@@ -91,9 +91,47 @@ export interface RichTarget {
 export function richTarget(host: HTMLElement): RichTarget {
   const blocks = blockChildrenOf(host.children) as HTMLElement[];
   const mode = richFillMode({ blockChildren: blocks.length, empty: clean(textOf(host)) === '' });
-  const block = mode === 'append' ? (blocks[blocks.length - 1] ?? host) : host;
+  const block = mode === 'append' ? deepestLastBlock(blocks[blocks.length - 1] ?? host) : host;
   return { host, block, mode, blockCount: blocks.length };
 }
+
+/**
+ * Medium nests its paragraphs inside a section, so the host's last block is a
+ * wrapper. The end of the document is the end of the innermost last block.
+ */
+function deepestLastBlock(block: HTMLElement): HTMLElement {
+  let current = block;
+  for (let depth = 0; depth < 8; depth++) {
+    const inner = blockChildrenOf(current.children) as HTMLElement[];
+    if (!inner.length) break;
+    current = inner[inner.length - 1];
+  }
+  return current;
+}
+
+/**
+ * The block holding a collapsed caret the agent (or the page) put inside a
+ * multi-block editor, e.g. after clicking its title. Typing there is what a
+ * person does; moving the caret to the end would put a title into the body.
+ */
+function caretBlockIn(host: HTMLElement): HTMLElement | null {
+  if (!composedContains(host, deepActiveElement())) return null;
+  const selection = getSelection();
+  if (!selection || selection.rangeCount === 0 || !selection.isCollapsed) return null;
+  let node: Node | null = selection.anchorNode;
+  if (!node || !host.contains(node)) return null;
+  while (node && node !== host) {
+    if (node instanceof HTMLElement && BLOCK_TAGS.has(node.tagName) && !blockChildrenOf(node.children).length) return node;
+    node = node.parentNode;
+  }
+  return null;
+}
+
+/** The block a caret-mode fill typed into, read back by fillVerify for the same ref. */
+let caretFill: { ref: string; block: HTMLElement; tag: string } | null = null;
+
+/** Typed shortcuts an editor turns into structure: "1. " a list, "> " a quote, "# " a heading. */
+const BLOCK_SHORTCUT = /^\s*(?:[-*+]|\d+[.)]|>|#{1,6}|`{3})\s*$/;
 
 /** Viewport point in the block, after bringing it into view. */
 function richPoint(block: HTMLElement): { point?: { x: number; y: number }; pageRect?: { x: number; y: number; width: number; height: number } } {
@@ -103,9 +141,12 @@ function richPoint(block: HTMLElement): { point?: { x: number; y: number }; page
   const x = Math.round(rect.left + rect.width / 2);
   const y = Math.round(rect.top + rect.height / 2);
   if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) return {};
+  // The caret goes on the first line; the outline the person sees covers the
+  // whole block, so a paragraph that wraps is not cut off at its first line.
+  const box = block.getBoundingClientRect();
   return {
     point: { x, y },
-    pageRect: { x: rect.left + scrollX, y: rect.top + scrollY, width: rect.width, height: rect.height },
+    pageRect: { x: box.left + scrollX, y: box.top + scrollY, width: box.width, height: box.height },
   };
 }
 
@@ -166,6 +207,15 @@ export function fillPrepare(args: Record<string, unknown>) {
 
   const host = editable as HTMLElement;
   const target = richTarget(host);
+  caretFill = null;
+  if (target.mode === 'append') {
+    const caretBlock = caretBlockIn(host);
+    if (caretBlock) {
+      target.mode = 'caret';
+      target.block = caretBlock;
+      caretFill = { ref: resolved.ref, block: caretBlock, tag: caretBlock.tagName };
+    }
+  }
   const geometry = richPoint(target.block);
   return {
     ...resolved,
@@ -292,6 +342,12 @@ export function fillVerify(args: Record<string, unknown>) {
   }
 
   const target = richTarget(el as HTMLElement);
+  if (args.mode === 'caret' && caretFill && caretFill.ref === String(args.ref)) {
+    target.mode = 'caret';
+    // Medium replaces a paragraph with a new element on its first keystroke:
+    // read back the block that holds the caret now, not the detached one.
+    target.block = caretFill.block.isConnected ? caretFill.block : (caretBlockIn(target.host) ?? caretFill.block);
+  }
   const block = target.block;
   if (!block.isConnected) {
     return { ok: true, verified: false, reformatted: false, reason: 'block-gone', length: 0, mode: target.mode, blockExists: false, blockCount: target.blockCount };
@@ -300,7 +356,20 @@ export function fillVerify(args: Record<string, unknown>) {
   const wantedText = clean(wanted);
   let exact = false;
   let reformatted = false;
-  if (target.mode === 'append') {
+  if (target.mode === 'caret') {
+    // Typed at a caret that may sit anywhere in the block, and the page may
+    // drop the block's placeholder text as it starts: the text must be in it.
+    // Medium curls quotes and apostrophes as they are typed: compare letters and digits too.
+    exact = actual.includes(wantedText);
+    reformatted = !exact && (norm(actual).includes(norm(wantedText)) ||
+      (compactText(wantedText) !== '' && compactText(actual).includes(compactText(wantedText))));
+    // "1. " typed at the start of a paragraph became a list item (the text is
+    // the list's marker now): the editor kept it, as structure.
+    const now = caretBlockIn(target.host);
+    if (!exact && !reformatted && BLOCK_SHORTCUT.test(wanted) && caretFill && now && now.tagName !== caretFill.tag) {
+      return { ok: true, verified: true, reformatted: true, reason: 'converted', length: actual.length, mode: target.mode, blockExists: true, blockCount: target.blockCount };
+    }
+  } else if (target.mode === 'append') {
     const preLength = Number(args.preTextLength) || 0;
     const compactWanted = compactText(wantedText);
     exact = target.blockCount > 0 && (actual === wantedText || actual.endsWith(wantedText)) &&

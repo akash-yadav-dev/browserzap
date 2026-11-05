@@ -10,7 +10,8 @@
  * Pure and browser-free so the rule can be unit tested (tests/fill-modes.test.mjs).
  */
 
-export type RichFillMode = 'insert' | 'replace' | 'append';
+/** `caret`: the agent already put the caret in a block of a multi-block editor; type there. */
+export type RichFillMode = 'insert' | 'replace' | 'append' | 'caret';
 
 export interface RichFillInput {
   /** Number of direct block-level children of the editing host. */

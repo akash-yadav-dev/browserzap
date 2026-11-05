@@ -176,7 +176,7 @@ This replaces D-21's refusal and refines K-7 for three cases the owner clarified
   the agent's tab. It must not fail with `NO_ACTIVE_TAB` because focus moved.
   On the next action after the person was active there (or the page changed on its own), the result carries
   `evidence.tabChanges`: address and title before/after, `documentChanged`, the number of fields that moved between
-  filled and empty, and whether the page was scrolled — **never a value** — and tells the agent to call `page_inspect`
+  filled and empty, and (with one of those) whether the page was scrolled — **never a value**; a scroll alone is not reported, since pages scroll themselves, and the note says "by the person or the page" — and tells the agent to call `page_inspect`
   before acting. BrowserZap does not undo the person's changes.
 - **(b) A tab the person shared ("Let the agent use this tab") still goes back when its panel closes.** That is a
   deliberate hand-back and stays as it was (`releaseTabToPerson`).
@@ -187,3 +187,26 @@ Implementation: `chrome.tabs.onActivated` no longer sets `session.tabNotice` or 
 `panelClosed` releases only a `sharedTabs` tab (`src/background/panel-release.ts`) and otherwise only ends the person's
 in-page tools; `src/background/tab-changes.ts` computes the value-free diff. Do not “fix” a stale tab by moving the
 agent to whatever the person is looking at: that was the defect (D-21) this decision replaces.
+
+## D-0.8-12 · Preparation goes ahead, a commit asks; the person can change it (2026-11-05, owner, 0.8.5)
+
+**Decision.** Every action the engine would hold for approval belongs to one of four categories
+(`src/permissions/rules.ts`): **Attach files** (preparation), **Submit and send**, **Delete**, **Payments** (commits).
+By default preparation goes ahead and every commit asks: **Approve once**, **Deny**, or **Always allow on this site**.
+In Settings → Permissions (`settings.html`, the extension's options page) each category is Allow, Ask or Block, and the
+site allowances are listed and can be removed. Typing, ordinary clicks and reading never asked and still do not.
+
+**Guardrails, deliberately few (owner: start simple, learn from new users):**
+1. Block always wins, over a site allowance too.
+2. Payments can never be allowed: only Ask or Block. Passwords, one-time codes and card numbers are never typed
+   (hand-off), whatever the settings.
+3. Only the person writes these settings: the settings page, the side panel, or a trusted click on the page's approval
+   card (the same rule as Approve once). No MCP tool, bridge message or page script reaches them.
+4. Every action allowed or blocked by a setting is logged in the panel ("Allowed by your settings") and the agent is
+   told (`POLICY_BLOCKED … blocked by the user's settings`). Saved workflows use the same path (`requireApproval`).
+
+**Why.** Writing a Medium story asked four times for four images the person had already named; long forms and
+repetitive work (deleting dummy data on staging) need fewer prompts, while publishing and paying must still wait for
+the person. Rules by button name and per-site categories were considered and left out until real users ask.
+
+**Do not:** let an agent change permissions, add a global "allow everything" switch, or let payments be allowed.

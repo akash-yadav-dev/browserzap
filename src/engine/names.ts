@@ -100,7 +100,26 @@ export function accessibleName(el: Element): { name: string; source: string } {
   const placeholder = clean(el.getAttribute('placeholder'));
   if (placeholder) return { name: placeholder, source: 'placeholder' };
 
+  // An icon-only control with no label (an editor's Bold / Link toolbar): its
+  // icon's own <title>, then the hint attributes sites put on such buttons,
+  // turned into words. Marked as a hint so the agent knows it is weaker than a label.
+  const iconTitle = clean(el.querySelector('svg title')?.textContent);
+  if (iconTitle) return { name: iconTitle, source: 'hint' };
+  for (const attr of HINT_ATTRS) {
+    const hint = words(el.getAttribute(attr));
+    if (hint) return { name: hint, source: 'hint' };
+  }
+
   return { name: '', source: 'none' };
+}
+
+const HINT_ATTRS = ['data-tooltip', 'data-tip', 'data-action', 'data-testid'];
+
+/** "createLink" / "create-link" / "create_link" → "create link". Codes and ids that are not words are dropped. */
+function words(value: string | null): string {
+  const text = clean(value).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_.:]+/g, ' ').trim().toLowerCase();
+  if (!text || text.length > 40 || !/^[a-z][a-z ]*$/.test(text)) return '';
+  return text;
 }
 
 export function isInteractive(el: Element): boolean {

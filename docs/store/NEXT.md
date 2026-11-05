@@ -9,6 +9,9 @@ Keep this file current: every pull request that changes what a user sees updates
 |---|---|---|
 | Description (0.8.5) | one new line: typing now works in rich editors (Medium, Gmail, LinkedIn, X, Slack, Notion), hover reaches menus, a real wheel scrolls infinite lists; “verified” means the page kept the text; the agent keeps its tab and tells it what you changed | all shipped and tested in 0.8.5 |
 | Permissions (0.8.5) | **none added** (same set as 0.8.0) | shortens review |
+| Description (0.8.5, permissions) | one new line in the approvals section: attaching a file you named no longer asks; final actions ask with Approve once, Deny or Always allow on this site; Settings → Permissions sets each kind to Allow, Ask or Block | shipped and tested in 0.8.5 (D-0.8-12) |
+| `storage` justification (0.8.5) | also keeps the permission choices from Settings → Permissions | shipped in 0.8.5 |
+| Options page (0.8.5) | the extension now declares `options_ui` (settings.html): not a permission, no review impact expected | Settings moved out of the side panel |
 | Summary | unchanged | still accurate |
 | Description | rewritten sections: the side panel, approvals, Stop/Take over, the debugging bar, setup | describes the 0.7 panel: one panel per tab, Point at page, share a tab, closing the panel hands the tab back |
 | `sidePanel` justification | updated | the panel is per tab now |
@@ -47,11 +50,13 @@ ONE PANEL PER TAB
 
 EXACT, NOT APPROXIMATE
 • Every click and every field is matched to exactly one element by its role and name. When a page has several look-alike buttons, BrowserZap names each one by its row, card or form, and refuses an ambiguous target instead of guessing.
-• After each step it checks what actually changed, and says so plainly: the page navigated, the dialog opened, or nothing happened.
+• It types like a keyboard, at the caret, so rich editors keep what it writes: Medium, Gmail, LinkedIn, X, Slack, Notion and comment boxes. It can hover menus, use shortcuts (Ctrl+B, Ctrl+K) and attach files behind an "Add an image" button without opening a file dialog.
+• After each step it checks what actually changed, and says so plainly: the page navigated, the dialog opened, the editor kept the text, or nothing happened.
 • When something goes wrong it says why: the site is slow, the page is still loading, the element is not there, or the site showed its own error page.
 
 YOU STAY IN CONTROL
-• Submitting a form, sending, deleting, posting and paying wait for your Approve once, on a card next to the button and in the side panel. You press Approve once; the agent then presses the button itself.
+• Submitting a form, sending, deleting, posting and paying wait for you, on a card next to the button and in the side panel: Approve once, Deny, or Always allow on this site. You press it; the agent then presses the button itself. Typing, ordinary clicks and attaching a file you named go ahead.
+• In BrowserZap Settings → Permissions you choose Allow, Ask or Block for each kind of final action, and see the sites you allowed. Block always wins, payments always ask, and the agent can never change these settings.
 • BrowserZap never types into password, one-time-code or card fields. When the agent reaches one, the page says "Your turn". You type, press Done, and the agent carries on. What you type is never seen or logged.
 • CAPTCHAs and sign-in checks are handed to you, never bypassed.
 • Stop on the page and Take over in the side panel give you the tab at once. The agent cannot press either.
@@ -98,7 +103,7 @@ Support: hello@browserzap.com · Privacy policy: https://browserzap.com/privacy
 | Permission | Justification for the reviewer |
 |---|---|
 | `sidePanel` | The control surface, one panel per tab: the agent's steps, approvals, hand-offs, take-over, notes on page elements and saved workflows. It is enabled only on the tab where the person opens it and on tabs an agent session works in. |
-| `storage` | Local settings: the pairing token, the bridge port, the profile name, recording state, for the browser session only the ids of tabs the person shared with their agent, and each tab's own side-panel conversation with the agent (compressed, kept on this computer for 7 days by default, never uploaded). Never synced. |
+| `storage` | Local settings: the pairing token, the bridge port, the profile name, recording state, for the browser session only the ids of tabs the person shared with their agent, each tab's own side-panel conversation with the agent (compressed, kept on this computer for 7 days by default, never uploaded), and the person's permission choices (Allow, Ask or Block per kind of action, and the sites they allowed). Never synced. |
 
 Everything else in the privacy tab stays as in [0.7.0/LISTING.md](0.7.0/LISTING.md).
 

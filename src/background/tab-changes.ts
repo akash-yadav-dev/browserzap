@@ -39,7 +39,10 @@ const SCROLL_DELTA = 50;
 /**
  * What changed between two snapshots, or null when nothing did. Anything the
  * agent should look at again counts: a new document, a different address or
- * title, a field whose filled state changed, or a page that moved.
+ * title, or a field whose filled state changed. A scroll alone does not: pages
+ * scroll themselves (an editor that grows, a feed that loads), refs stay valid,
+ * and reporting it blamed the person for what the page did (0.8.5 review).
+ * The note says what changed, never who did it — the snapshot cannot tell.
  */
 export function diffTabState(before: TabSnapshot | null | undefined, after: TabSnapshot | null | undefined): TabChanges | null {
   if (!before || !after) return null;
@@ -49,10 +52,10 @@ export function diffTabState(before: TabSnapshot | null | undefined, after: TabS
   const fieldsChanged = Math.max(Math.abs(after.filled - before.filled), Math.abs(after.empty - before.empty));
   const scrollChanged = Math.abs(after.scrollX - before.scrollX) > SCROLL_DELTA ||
     Math.abs(after.scrollY - before.scrollY) > SCROLL_DELTA;
-  if (!documentChanged && !urlChanged && !titleChanged && !fieldsChanged && !scrollChanged) return null;
+  if (!documentChanged && !urlChanged && !titleChanged && !fieldsChanged) return null;
 
   const parts: string[] = [];
-  if (urlChanged) parts.push(`the person navigated from ${short(before.url)} to ${short(after.url)}`);
+  if (urlChanged) parts.push(`the tab moved from ${short(before.url)} to ${short(after.url)}`);
   else if (documentChanged) parts.push('the page reloaded');
   if (titleChanged) parts.push(`the title changed to "${trim(after.title, 60)}"`);
   if (fieldsChanged) parts.push(`${fieldsChanged} field(s) changed between filled and empty`);
@@ -67,7 +70,7 @@ export function diffTabState(before: TabSnapshot | null | undefined, after: TabS
     documentChanged,
     fieldsChanged,
     scrollChanged,
-    summary: `${parts.join('; ')}. Values are not included. Call page_inspect before acting.`,
+    summary: `Since your last action (by the person or the page): ${parts.join('; ')}. Values are not included. Call page_inspect before acting.`,
   };
 }
 

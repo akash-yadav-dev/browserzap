@@ -92,6 +92,10 @@ export function describe(entry: Entry): Candidate {
 
 export function riskOf(el: Element, role: string, name: string): Risk {
   if (isFormField(el) && TEXT_ROLES.has(role)) return 'reversible';
+  // Text inside an editor: a click only puts the caret there. Its words ("I post
+  // what I'm building", "Delete the old intro") are the person's own writing,
+  // not an action (0.8.5, found writing a Medium story).
+  if ((el as HTMLElement).isContentEditable) return 'reversible';
   // Choosing a tab, option or radio only selects it: its label's words ("Approve", "Delete") name a choice, not
   // an action. Buttons, links, checkboxes and switches keep the word rules (docs/DECISIONS.md D-0.8-3).
   if (isSelectionControl(el, role)) return 'reversible';

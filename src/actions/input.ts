@@ -6,7 +6,7 @@
 import type { ResolvedTarget } from '../types/engine';
 import type { ActionContext } from './context';
 import { ActionFailure, fromEngine } from './results';
-import { sleep } from './polling';
+import { sleep, withTimeout } from './polling';
 import { Navigating, engine } from './engine-client';
 import { trackTab, untrackTab } from './network';
 import { devlogDetached, startDevlog } from './devlog';
@@ -33,6 +33,9 @@ function reclaimOwnAttachment(tabId: number): Promise<boolean> {
     });
   });
 }
+
+/** Bound on each debugger setup command after attaching. */
+const SETUP_COMMAND_MS = 3000;
 
 export async function ensureDebuggerAttached(tabId: number): Promise<void> {
   if (attachedTabs.has(tabId)) return;
@@ -69,13 +72,17 @@ export async function ensureDebuggerAttached(tabId: number): Promise<void> {
   // (F-3), so clicks, keys and typing work while the person keeps their view.
   // Best effort: older Chrome builds may not support it, and the in-page
   // fallback still works.
-  await cdp(tabId, 'Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
+  // Each setup command is bounded: a renderer that is busy (Medium creating a
+  // draft on the first keystroke) must not hold the whole action until the
+  // bridge gives up after 45 s. All three are best effort.
+  const setup = <T>(p: Promise<T>) => withTimeout(p, SETUP_COMMAND_MS, () => new Error('debugger setup timed out'));
+  await setup(cdp(tabId, 'Emulation.setFocusEmulationEnabled', { enabled: true })).catch(() => {});
   // Watch the page's own requests so a slow step can say what it waited for
   // (network.ts). Best effort: without it, diagnosis just says less.
   trackTab(tabId);
-  await cdp(tabId, 'Network.enable', { maxTotalBufferSize: 0, maxResourceBufferSize: 0 }).catch(() => untrackTab(tabId));
+  await setup(cdp(tabId, 'Network.enable', { maxTotalBufferSize: 0, maxResourceBufferSize: 0 })).catch(() => untrackTab(tabId));
   // page_console / page_network (devlog.ts): the browser's own messages are collected from now on.
-  await startDevlog(tabId, (method) => cdp(tabId, method));
+  await setup(startDevlog(tabId, (method) => cdp(tabId, method))).catch(() => {});
   // A tab attached outside a held action (one it switched to mid-call) still gets let go of.
   scheduleIdleDetach(tabId);
 }
@@ -290,18 +297,28 @@ export async function deleteSelectionTrusted(tabId: number): Promise<void> {
 }
 
 /** Values up to this many characters type one key event at a time. */
-export const TYPE_PER_CHAR_MAX = 200;
-/** Bound on how long typing waits for its last acknowledgement. */
-const TYPE_ACK_MS = 1500;
+export const TYPE_PER_CHAR_MAX = 2000;
+/**
+ * Bound on how long typing waits for its last acknowledgement: a base plus a
+ * share per character, capped. Too short and the read-back runs while Chrome
+ * is still typing on a busy machine, reporting a kept fill as failed.
+ */
+const TYPE_ACK_MS = 3000;
+const TYPE_ACK_PER_CHAR_MS = 15;
+const TYPE_ACK_MAX_MS = 30_000;
 
 /**
  * Type into the focused field through Chrome's trusted input channel (F-1).
  *
- * Up to TYPE_PER_CHAR_MAX characters, each character is a rawKeyDown (no
- * text), an Input.insertText and a keyUp, so key listeners (search-as-you-type,
- * autocompletes, masks, counters, shortcuts) see it. Above that, one trusted
- * Input.insertText carries the whole value: still Chrome's editing path, and
- * far faster than 1 000 round trips. The value is never logged or returned.
+ * Up to TYPE_PER_CHAR_MAX characters, each character is one keystroke: a
+ * keyDown that carries the text, then a keyUp, with Shift for shifted
+ * characters. Chrome turns that into keydown, keypress, beforeinput and input,
+ * exactly as for a person typing. Editors that act on keypress (Medium) ignore
+ * text that arrives without one, which is why a rawKeyDown followed by
+ * Input.insertText was not enough (B-30). A character with no key on a US
+ * layout (é, emoji, CJK) is inserted with Input.insertText, as an IME would.
+ * Above the limit one Input.insertText carries the whole value. The value is
+ * never logged or returned.
  */
 export async function typeTrusted(tabId: number, text: string): Promise<void> {
   if (!text) return;
@@ -313,20 +330,26 @@ export async function typeTrusted(tabId: number, text: string): Promise<void> {
   const pending: Array<Promise<unknown>> = [];
   for (const ch of chars) {
     // A tab or a newline inside a value is text, not a navigation key: sending
-    // Tab would move focus and lose the rest of the value. Insert it as-is.
-    if (ch === '\t' || ch === '\n' || ch === '\r') {
+    // Tab would move focus and lose the rest of the value, and Enter could
+    // submit a form without its approval. Insert it as-is.
+    const geometry = ch === '\t' || ch === '\n' || ch === '\r' ? null : printableSpec(ch);
+    if (!geometry || geometry.keyCode === 0) {
       pending.push(cdp(tabId, 'Input.insertText', { text: ch }));
       continue;
     }
-    const geometry = printableSpec(ch);
-    const keyEvent = { key: ch, code: geometry.code, windowsVirtualKeyCode: geometry.keyCode, nativeVirtualKeyCode: geometry.keyCode };
-    pending.push(cdp(tabId, 'Input.dispatchKeyEvent', { type: 'rawKeyDown', ...keyEvent }));
-    pending.push(cdp(tabId, 'Input.insertText', { text: ch }));
+    const keyEvent = {
+      key: ch,
+      code: geometry.code,
+      windowsVirtualKeyCode: geometry.keyCode,
+      nativeVirtualKeyCode: geometry.keyCode,
+      modifiers: geometry.shift ? MODIFIER_BITS.shift : 0,
+    };
+    pending.push(cdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', ...keyEvent, text: ch, unmodifiedText: ch }));
     pending.push(cdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...keyEvent }));
   }
   // Commands are ordered on the debugger channel; the last acknowledgement
   // means the text is in. Bounded so a slow ack cannot hold the action.
   const all = Promise.all(pending);
   all.catch(() => {});
-  await Promise.race([all, sleep(TYPE_ACK_MS)]);
+  await Promise.race([all, sleep(Math.min(TYPE_ACK_MAX_MS, TYPE_ACK_MS + chars.length * TYPE_ACK_PER_CHAR_MS))]);
 }

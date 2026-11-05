@@ -418,6 +418,40 @@ e2e('a consequential submit needs side-panel approval, then completes and is ver
   assert.equal(await page('submit-result.html', `location.pathname`), '/submit-result.html');
 });
 
+e2e('permissions: "Always allow on this site" stops the asking there; Block refuses; Settings decide, never the agent', async () => {
+  const setPermissions = (value) => stack.panelEval(`chrome.storage.local.set({ bz_permissions: ${JSON.stringify(value)} })`);
+  try {
+    // Ask (default): the first submit asks; "Always allow on this site" answers it and remembers.
+    await go('form.html');
+    const ask = await call('element_click', { target: { name: 'Submit Registration' } });
+    assert.equal(ask.error?.code, 'USER_CONFIRMATION_REQUIRED');
+    const always = `.approval-always[data-approval="${ask.approvalId}"]`;
+    await until(() => stack.panelEval(`!!document.querySelector('${always}')`), { what: 'Always allow in the side panel' });
+    await stack.panelEval(`document.querySelector('${always}').click()`);
+    const done = await call('element_click', { target: { name: 'Submit Registration' }, approvalId: ask.approvalId, expect: { urlContains: 'submit-result.html' } });
+    assert.equal(done.ok, true, done.summary);
+    const saved = await stack.panelEval(`chrome.storage.local.get('bz_permissions').then((s) => s.bz_permissions)`);
+    assert.equal(saved.sites.length, 1);
+    assert.equal(saved.sites[0].category, 'submit');
+
+    // The same kind of action on the same site no longer asks.
+    await go('form.html');
+    const again = await call('element_click', { target: { name: 'Submit Registration' }, expect: { urlContains: 'submit-result.html' } });
+    assert.equal(again.ok, true, `allowed by the site allowance: ${again.summary}`);
+    assert.equal(again.evidence.allowedBySettings, true, 'the agent is told a setting allowed it');
+
+    // Block beats the site allowance, and the agent is told not to retry.
+    await setPermissions({ ...saved, categories: { ...saved.categories, submit: 'block' } });
+    await go('form.html');
+    const blocked = await call('element_click', { target: { name: 'Submit Registration' } });
+    assert.equal(blocked.error?.code, 'POLICY_BLOCKED');
+    assert.match(blocked.summary, /blocked by the user's settings/);
+    assert.match(await page('form.html', `document.getElementById('form-status').textContent`), /nothing submitted/);
+  } finally {
+    await stack.panelEval(`chrome.storage.local.remove('bz_permissions')`);
+  }
+});
+
 e2e('an approval is bound to the element the user saw and cannot be spent elsewhere', async () => {
   await fetch(`${base}/__count/reset`, { method: 'POST' });
   await go('form.html');
@@ -1248,6 +1282,43 @@ e2e("in a text field the arrow steps away (the field's own caret shows), and it 
   // The arrow stays parked after the session goes idle (the indicator fades after 1.5 s).
   await sleep(2500);
   assert.ok(await cursorMarker('form.html'), 'the arrow is still on the page while the session is idle');
+});
+
+e2e('a cursor left by an earlier engine (extension reloaded, page kept open) is removed, never shown twice', async () => {
+  await go('form.html');
+  await activate('form.html');
+  // What an extension reload leaves behind: the old engine's host, frozen.
+  await stack.pageEval('form.html', `(() => {
+    const stale = document.createElement('div');
+    stale.setAttribute('data-browserzap-cursor', '');
+    stale.textContent = 'stale';
+    document.documentElement.appendChild(stale);
+  })()`);
+  const toggled = await call('field_fill', { target: { label: 'I accept the fixture terms' }, value: 'true' });
+  assert.equal(toggled.ok, true, toggled.summary);
+  await until(async () => (await stack.pageEval('form.html', `document.querySelectorAll('[data-browserzap-cursor]').length`)) === 1,
+    { what: 'one cursor host' });
+  assert.equal(await stack.pageEval('form.html', `[...document.querySelectorAll('[data-browserzap-cursor]')].some((el) => el.textContent === 'stale')`), false,
+    'the stale copy is gone');
+});
+
+e2e('the parked arrow scrolls with the page, so it stays on the element it acted on', async () => {
+  await go('form.html');
+  await activate('form.html');
+  await stack.pageEval('form.html', `document.body.style.minHeight = '5000px'`);
+  const toggled = await call('field_fill', { target: { label: 'I accept the fixture terms' }, value: 'true' });
+  assert.equal(toggled.ok, true, toggled.summary);
+  const before = await until(async () => {
+    const marker = await cursorMarker('form.html');
+    return marker?.kind === 'arrow' ? marker : null;
+  }, { what: 'the arrow after a choice' });
+
+  await stack.pageEval('form.html', `window.scrollBy(0, 120)`);
+  const after = await until(async () => {
+    const marker = await cursorMarker('form.html');
+    return marker && Math.abs((before.y - marker.y) - 120) <= 2 ? marker : null;
+  }, { what: 'the arrow moving up with the page' });
+  assert.ok(Math.abs(after.x - before.x) <= 2, 'a vertical scroll does not move it sideways');
 });
 
 // ─── Disconnect and reconnect (keep last: it restarts the bridge) ────────────

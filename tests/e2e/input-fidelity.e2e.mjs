@@ -134,6 +134,97 @@ e2e('a Medium-style multi-block editor appends and its own model saves (B-27)', 
   assert.doesNotMatch(await page('editor-medium.html', `document.getElementById('save').textContent`), /cannot save/);
 });
 
+e2e('a live-Medium-shaped story: title at the caret, body after, both kept by the editor (B-30)', async () => {
+  await go('editor-medium-live.html');
+  await stack.background('editor-medium-live.html');
+
+  // A person clicks the title, types, then clicks the body and types.
+  const titleClick = await call('element_click', { target: { role: 'heading', text: 'Title' } });
+  assert.equal(titleClick.ok, true, titleClick.summary);
+  const title = await call('field_fill', { target: { role: 'textbox' }, value: 'Hello: a test title!' });
+  assert.equal(title.ok, true, title.summary);
+  assert.equal(title.evidence.mode, 'caret', 'typed where the caret was, not at the end of the story');
+
+  const bodyClick = await call('element_click', { target: { text: 'Tell your story…' } });
+  assert.equal(bodyClick.ok, true, bodyClick.summary);
+  const body = await call('field_fill', { target: { role: 'textbox' }, value: 'First line of the body.' });
+  assert.equal(body.ok, true, body.summary);
+  assert.equal(body.evidence.mode, 'caret');
+
+  const model = JSON.parse(await page('editor-medium-live.html', `JSON.stringify(window.__model)`));
+  assert.equal(model.title, 'Hello: a test title!', 'the title block holds the title, placeholder gone');
+  assert.equal(model.body, 'First line of the body.', 'the body block holds the body');
+  assert.equal(model.ignoredInputs, 0, 'every character arrived as a real keystroke (keypress), none as bare text');
+  assert.ok(model.keypresses >= 'Hello: a test title!'.length, 'shifted characters (H, :, !) were keystrokes too');
+  assert.ok(model.saveCount >= 1, 'the editor saved');
+});
+
+e2e('a live-Medium-shaped story with no caret appends to the innermost last block (B-30)', async () => {
+  await go('editor-medium-live.html');
+  await stack.background('editor-medium-live.html');
+
+  const filled = await call('field_fill', { target: { role: 'textbox' }, value: 'Body text' });
+  assert.equal(filled.ok, true, filled.summary);
+  assert.equal(filled.evidence.mode, 'append');
+  assert.match(filled.summary, /click it first, then fill/);
+  const model = JSON.parse(await page('editor-medium-live.html', `JSON.stringify(window.__model)`));
+  assert.equal(model.body, 'Body text', 'the body paragraph, not the section wrapper');
+  assert.equal(model.title, '');
+  assert.equal(model.ignoredInputs, 0);
+});
+
+e2e('"1. " that the editor turns into a list is reported as converted, not as lost text', async () => {
+  await go('editor-medium-live.html');
+  await stack.background('editor-medium-live.html');
+  const bodyClick = await call('element_click', { target: { text: 'Tell your story…' } });
+  assert.equal(bodyClick.ok, true, bodyClick.summary);
+  const marker = await call('field_fill', { target: { role: 'textbox' }, value: '1. ' });
+  assert.equal(marker.ok, true, marker.summary);
+  assert.match(marker.evidence.note, /converted by the page/);
+  const item = await call('field_fill', { target: { role: 'textbox' }, value: 'First item' });
+  assert.equal(item.ok, true, item.summary);
+  const model = JSON.parse(await page('editor-medium-live.html', `JSON.stringify(window.__model)`));
+  assert.equal(model.lists, 1, 'the editor made a list');
+  assert.equal(model.body, 'First item', 'the item text is in the list item');
+});
+
+e2e('clicking text inside an editor never asks for approval, whatever its words say', async () => {
+  await go('editor-medium-live.html');
+  await stack.background('editor-medium-live.html');
+  await call('element_click', { target: { text: 'Tell your story…' } });
+  const typed = await call('field_fill', { target: { role: 'textbox' }, value: 'I post updates and delete old drafts.' });
+  assert.equal(typed.ok, true, typed.summary);
+  const click = await call('element_click', { target: { text: 'I post updates and delete old drafts.' } });
+  assert.equal(click.ok, true, `a caret placement, not an action: ${click.summary}`);
+  assert.equal(click.evidence.risk, 'reversible');
+});
+
+e2e('icon-only toolbar buttons get a name from their icon title or hint attribute, marked as a hint', async () => {
+  await go('editor-medium-live.html');
+  const snap = await call('page_inspect', { includeText: false });
+  const byName = (name) => snap.snapshot.elements.find((e) => e.role === 'button' && e.name === name);
+  assert.ok(byName('Bold'), 'named by its icon title');
+  assert.equal(byName('create link')?.nameSource, 'hint', 'from data-action, turned into words');
+  const click = await call('element_click', { target: { role: 'button', name: 'create link' } });
+  assert.equal(click.ok, true, click.summary);
+});
+
+e2e('a printable browser_press_key is a real keystroke the editor acts on (B-30)', async () => {
+  await go('editor-medium-live.html');
+  await stack.background('editor-medium-live.html');
+
+  const clicked = await call('element_click', { target: { role: 'heading', text: 'Title' } });
+  assert.equal(clicked.ok, true, clicked.summary);
+  for (const key of ['B', 'z', '!']) {
+    const pressed = await call('browser_press_key', { key });
+    assert.equal(pressed.ok, true, pressed.summary);
+  }
+  const model = JSON.parse(await page('editor-medium-live.html', `JSON.stringify(window.__model)`));
+  assert.equal(model.title, 'Bz!');
+  assert.equal(model.keypresses, 3);
+  assert.equal(model.ignoredInputs, 0);
+});
+
 e2e('element_hover opens a menu and reveals a row action', async () => {
   await go('hover.html');
   await stack.background('hover.html');
@@ -225,7 +316,7 @@ e2e('the person\'s change is reported as tabChanges, without a value (rule a)', 
   assert.equal(first.ok, true, first.summary);
 
   // The person types in the other field, through Chrome's own input pipeline.
-  await stack.userInput('tab-rules.html', [{ click: '#person-note' }, { type: 'person' }]);
+  await stack.userInput('tab-rules.html', [{ click: '#person-note' }, { type: 'zebra42' }]);
   await until(() => page('tab-rules.html', `window.__tabRules.personInputs > 0`), { what: 'the person\'s typing' });
 
   const second = await call('field_fill', { target: { label: 'Agent note' }, value: 'agent again' });
@@ -234,7 +325,7 @@ e2e('the person\'s change is reported as tabChanges, without a value (rule a)', 
   assert.ok(changes, 'the result carries a "since you were last here" note');
   assert.ok(changes.fieldsChanged >= 1, `a field moved between filled and empty (${changes.fieldsChanged})`);
   assert.match(second.summary, /field\(s\) changed/);
-  assert.equal(JSON.stringify(changes).includes('person'), false, 'never a value');
+  assert.equal(JSON.stringify(changes).includes('zebra42'), false, 'never a value');
 });
 
 e2e('a reconnect never replays an input action (keep last: it restarts the bridge)', async () => {

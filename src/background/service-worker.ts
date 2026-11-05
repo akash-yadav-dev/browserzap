@@ -1487,11 +1487,19 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
   const allowed = Array.isArray(params.allowedOrigins) && params.allowedOrigins.length
     ? (params.allowedOrigins as unknown[]).filter((o): o is string => typeof o === 'string')
     : null;
+  // The agent is told when the person's permissions let a final action go
+  // ahead without asking (D-0.8-12), the same way it is told when one is blocked.
+  const approver = makeApprover(session, signal);
+  let allowedBySettings = false;
   const ctx: ActionContext = {
     tabId,
     signal,
     allowedOrigins: allowed,
-    approve: makeApprover(session, signal),
+    approve: async (request, approvalId) => {
+      const decision = await approver(request, approvalId);
+      if (decision.status === 'approved' && decision.by === 'setting') allowedBySettings = true;
+      return decision;
+    },
     challengeCleared: (docId) => clearedChallenges.get(docId) === sessionId,
   };
 
@@ -1533,6 +1541,10 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
   // the agent can inspect before carrying on.
   const changes = diffTabState(previousSnapshot, preSnapshot);
   if (changes) attachTabChanges(result, changes);
+  if (allowedBySettings && result.data) {
+    result.data.summary = `${String(result.data.summary ?? '')} Allowed by the user's settings (Settings → Permissions); nobody was asked.`.trim();
+    result.data.evidence = { ...((result.data.evidence as Record<string, unknown> | undefined) ?? {}), allowedBySettings: true };
+  }
   rememberTabSnapshot(sessionId, tabId, await readTabSnapshot(tabId) ?? preSnapshot);
   // A refused sensitive fill is not the end of the agent's job: it is the
   // person's turn. Start the same hand-off task_pause uses, and tell the agent
@@ -1578,7 +1590,7 @@ function attachTabChanges(result: ActionResult, changes: TabChanges): void {
     tabChanges: changes,
   };
   if (!data.nextAction) {
-    data.nextAction = 'Call page_inspect before acting: the person changed this tab while you were away.';
+    data.nextAction = 'Call page_inspect before acting: this tab changed since your last action.';
   }
 }
 
@@ -1960,7 +1972,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const record = approvals.get(approvalId);
     if (message.type === 'decide' && session && tabId !== undefined && record &&
       record.sessionId === session.id && record.status === 'pending') {
-      decideApproval(session.id, approvalId, message.approve === true);
+      decideApproval(session.id, approvalId, message.approve === true, message.remember === true);
       indicator(tabId, 'ringHide');
       hideApproval(tabId);
       addLog({
@@ -2161,7 +2173,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return true;
 
     case 'decide_approval': {
-      decideApproval(String(message.sessionId), String(message.approvalId), message.approve === true);
+      decideApproval(String(message.sessionId), String(message.approvalId), message.approve === true, message.remember === true);
       // The decision ends the question; the ring and the page card go too.
       const waiting = sessions.get(String(message.sessionId));
       if (waiting?.activeTabId != null) {

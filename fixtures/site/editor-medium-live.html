@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Medium new story — BrowserZap fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+<style>
+  #editor { min-height: 180px; border: 1px solid #bbb; padding: 14px; background: #fff; }
+  #editor h3, #editor p { min-height: 1.6em; margin: 0 0 8px; }
+  #editor h3 { font-size: 24px; font-weight: 600; }
+  #editor .defaultValue { color: #999; }
+  #save { margin-top: 10px; font-weight: 600; }
+</style>
+</head>
+<body>
+<p class="purpose">Shaped like Medium's new-story editor as found live on 2026-11-04: one contenteditable root, the
+title and body nested inside a section (so the root has one block child), and placeholders that are
+<strong>real text</strong> ("Title", "Tell your story…"). The editor reacts only to real keystrokes: on
+<code>keypress</code> it replaces the empty block (placeholder included) with a new element, and only an <code>input</code> that follows a
+<code>keypress</code> updates its model and saves. Text inserted without a keystroke (<code>Input.insertText</code>
+after a <code>rawKeyDown</code>) lands in the DOM but is ignored, which is how BrowserZap 0.8.5 first reported a
+Medium title as verified while Medium kept nothing.</p>
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+
+<div id="editor" contenteditable="true" role="textbox">
+  <section><div class="section-inner">
+    <h3 data-block="title"><span class="defaultValue">Title</span><br></h3>
+    <p data-block="body"><span class="defaultValue">Tell your story…</span><br></p>
+  </div></section>
+</div>
+<div id="save" role="status" aria-live="polite">Draft</div>
+<!-- Icon-only toolbar buttons with no label, like Medium's selection toolbar:
+     one names itself in its icon's <title>, one only in data-action. -->
+<div class="toolbar">
+  <button type="button" id="tb-bold"><svg width="16" height="16" viewBox="0 0 16 16"><title>Bold</title><path d="M3 2h6a3 3 0 0 1 0 6H3z"/></svg></button>
+  <button type="button" id="tb-link" data-action="createLink"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2 8h12"/></svg></button>
+</div>
+
+<script>
+  'use strict';
+  var editor = document.getElementById('editor');
+  var save = document.getElementById('save');
+  var model = { title: '', body: '', keypresses: 0, ignoredInputs: 0, saveCount: 0, lists: 0 };
+  window.__model = model;
+  var keystroke = false;
+
+  function blockOfSelection() {
+    var sel = getSelection();
+    var node = sel && sel.anchorNode;
+    while (node && node !== editor) {
+      if (node.nodeType === 1 && node.hasAttribute('data-block')) return node;
+      node = node.parentNode;
+    }
+    return null;
+  }
+
+  function textOf(block) {
+    var clone = block.cloneNode(true);
+    var placeholder = clone.querySelector('.defaultValue');
+    if (placeholder) placeholder.remove();
+    return clone.textContent || '';
+  }
+
+  editor.addEventListener('keypress', function (event) {
+    model.keypresses += 1;
+    keystroke = true;
+    var block = blockOfSelection();
+    // Like Medium: "1." then a space at the start of a paragraph makes it a
+    // numbered list; the typed characters become the list's marker.
+    if (event.key === ' ' && block && block.tagName === 'P' && textOf(block) === '1.') {
+      event.preventDefault();
+      var list = document.createElement('ol');
+      var item = document.createElement('li');
+      item.setAttribute('data-block', block.getAttribute('data-block'));
+      item.appendChild(document.createElement('br'));
+      list.appendChild(item);
+      block.replaceWith(list);
+      var caret = document.createRange();
+      caret.setStart(item, 0);
+      caret.collapse(true);
+      getSelection().removeAllRanges();
+      getSelection().addRange(caret);
+      model.lists += 1;
+      return;
+    }
+    var placeholder = block && block.querySelector('.defaultValue');
+    if (placeholder) {
+      // Like Medium: the first keystroke replaces the empty block with a new
+      // element, so a reference to the old one is detached.
+      var fresh = document.createElement(block.tagName);
+      fresh.setAttribute('data-block', block.getAttribute('data-block'));
+      fresh.appendChild(document.createElement('br'));
+      block.replaceWith(fresh);
+      block = fresh;
+      var range = document.createRange();
+      range.setStart(block, 0);
+      range.collapse(true);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+    }
+  });
+
+  editor.addEventListener('input', function () {
+    if (!keystroke) {
+      model.ignoredInputs += 1;
+      return;
+    }
+    keystroke = false;
+    model.title = textOf(editor.querySelector('[data-block="title"]'));
+    model.body = textOf(editor.querySelector('[data-block="body"]'));
+    model.saveCount += 1;
+    save.textContent = 'Saved';
+  });
+</script>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — BrowserZap browser-automation fixture site.</p>
+</footer>
+</body>
+</html>

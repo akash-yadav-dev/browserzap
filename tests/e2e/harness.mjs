@@ -474,7 +474,7 @@ async function launch(cleanup) {
     const { targetId } = await cdp.send('Target.createTarget', { url: panelUrl });
     watchedTargets.add(targetId); // watched through panelSession below, not a second session
     ({ sessionId: panelSession } = await cdp.send('Target.attachToTarget', { targetId, flatten: true }));
-    const ready = await until(() => panelEval(`location.protocol === 'chrome-extension:' && !!document.getElementById('save-token-btn')`), {
+    const ready = await until(() => panelEval(`location.protocol === 'chrome-extension:' && !!document.getElementById('status-badge')`), {
       timeout: 4000, what: 'side panel UI',
     }).catch(() => false);
     if (ready) break;
@@ -489,23 +489,21 @@ async function launch(cleanup) {
   await until(() => panelEval(`document.getElementById('status-badge').textContent.trim() !== 'offline'`), {
     what: 'side panel script to initialise',
   });
+  // Pair the way Settings → Advanced does (settings.html), straight through the
+  // background: the side panel no longer holds those fields.
   await panelEval(`(async () => {
-    document.getElementById('port-input').value = '${bridgePort}';
-    document.getElementById('save-port-btn').click();
+    const send = (type, data) => chrome.runtime.sendMessage({ source: 'sidepanel', type, ...data });
+    await chrome.storage.local.set({ bridgePort: ${bridgePort} });
+    await send('disconnect');
+    await send('connect', { port: ${bridgePort} });
     await new Promise((r) => setTimeout(r, 300));
-    document.getElementById('token-input').value = '${secret}';
-    document.getElementById('save-token-btn').click();
+    await send('set_token', { token: '${secret}' });
   })()`);
   await until(() => panelEval(
     `chrome.storage.local.get(['bridgeToken', 'bridgePort']).then((s) => s.bridgeToken === '${secret}' && s.bridgePort === ${bridgePort})`,
   ), { what: 'pairing token and port to be saved' });
-  // Auto-pairing can satisfy the storage check before the pasted token's
-  // reconnect has run, so a "connected" read now could be the socket that is
-  // about to be replaced. The panel clears the token box only after the
-  // background has handled set_token (and started its reconnect).
-  await until(() => panelEval(`document.getElementById('token-input').value === ''`), {
-    what: 'pasted token to be handed to the background',
-  });
+  // set_token resolved above only after the background handled it (and started
+  // its reconnect), so a "connected" read from here on is the new socket.
   await until(() => panelEval(`chrome.runtime.sendMessage({ source: 'sidepanel', type: 'get_state' }).then((s) => s.connected === true)`), {
     timeout: 15000, what: 'extension connected to bridge',
   }).catch(async (err) => {

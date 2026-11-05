@@ -1,9 +1,8 @@
-/** Header (who we are, connection in one line), the settings sheet and the one connection notice. */
+/** Header (who we are, connection in one line, the way to Settings) and the one connection notice. */
 
-import type { ComponentChildren } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import type { ExtensionState } from '../types/protocol';
-import { copyText, panelRequest, sendToBackground } from './api';
+import { copyText } from './api';
 import { IconSettings } from './icons';
 
 export interface PlanInfo { plan: 'free' | 'pro'; status: string; licenseId: string | null; expiresAt: string | null; notice: string | null; reason: string | null }
@@ -109,201 +108,29 @@ export function connectionOf(state: ExtensionState | null, port: number, agents:
   };
 }
 
-export function Header({ connection, plan, device, profileLabel, onPlanChanged }: {
-  connection: Connection; plan: PlanInfo | null; device: DeviceInfo | null; profileLabel: string | null; onPlanChanged: () => void;
-}) {
-  const [open, setOpen] = useState(false);
+export function Header({ connection, plan }: { connection: Connection; plan: PlanInfo | null }) {
   const isPro = plan?.plan === 'pro';
   return (
-    <>
-      <header id="header" class="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-bg-1 px-3 py-2">
-        <div class="flex min-w-0 items-center gap-2">
-          <img src="logo.svg" width={20} height={20} alt="" class="size-5 shrink-0" />
-          <div class="flex min-w-0 flex-col leading-tight">
-            <span class="text-[13px] font-semibold tracking-[-0.01em]">BrowserZap</span>
-            <span class="flex min-w-0 items-center gap-1.5 text-[11px] text-fg-2">
-              <span class={`status-dot ${connection.ok ? 'connected bg-ok' : 'disconnected bg-fg-2'} inline-block size-1.5 shrink-0 rounded-full`} />
-              <span id="status-badge" class={`truncate ${connection.ok ? 'text-ok' : ''}`}>{connection.label}</span>
-            </span>
-          </div>
+    <header id="header" class="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-bg-1 px-3 py-2">
+      <div class="flex min-w-0 items-center gap-2">
+        <img src="logo.svg" width={20} height={20} alt="" class="size-5 shrink-0" />
+        <div class="flex min-w-0 flex-col leading-tight">
+          <span class="text-[13px] font-semibold tracking-[-0.01em]">BrowserZap</span>
+          <span class="flex min-w-0 items-center gap-1.5 text-[11px] text-fg-2">
+            <span class={`status-dot ${connection.ok ? 'connected bg-ok' : 'disconnected bg-fg-2'} inline-block size-1.5 shrink-0 rounded-full`} />
+            <span id="status-badge" class={`truncate ${connection.ok ? 'text-ok' : ''}`}>{connection.label}</span>
+          </span>
         </div>
-        <div class="flex shrink-0 items-center gap-1">
-          {isPro && <span id="plan-badge" class="pill pill-ok">pro</span>}
-          <button id="settings-btn" class="icon-btn" type="button" title="Settings" aria-label="Settings"
-            aria-expanded={open ? 'true' : 'false'} aria-controls="settings-sheet" onClick={() => setOpen(!open)}>
-            <IconSettings />
-          </button>
-        </div>
-      </header>
-      <Settings open={open} onClose={() => setOpen(false)} connection={connection} profileLabel={profileLabel}
-        plan={plan} device={device} onPlanChanged={onPlanChanged} />
-    </>
-  );
-}
-
-const SITE = 'https://browserzap.com';
-
-function Section({ title, children }: { title: string; children: ComponentChildren }) {
-  return (
-    <section class="flex flex-col gap-2 rounded-xl border border-line bg-bg-0 p-3">
-      <h3 class="panel-title">{title}</h3>
-      {children}
-    </section>
-  );
-}
-
-function Settings({ open, onClose, connection, profileLabel, plan, device, onPlanChanged }: {
-  open: boolean; onClose: () => void; connection: Connection; profileLabel: string | null;
-  plan: PlanInfo | null; device: DeviceInfo | null; onPlanChanged: () => void;
-}) {
-  const token = useRef<HTMLInputElement>(null);
-  const licence = useRef<HTMLInputElement>(null);
-  // Uncontrolled fields, read when a button is pressed: what is in the box is what is saved.
-  const port = useRef<HTMLInputElement>(null);
-  const profile = useRef<HTMLInputElement>(null);
-  const [paired, setPaired] = useState(false);
-  const [licenceError, setLicenceError] = useState('');
-  const [nameNote, setNameNote] = useState('');
-  const [historyDays, setHistoryDays] = useState(7);
-
-  useEffect(() => {
-    chrome.storage.local.get(['bridgePort', 'bridgeToken', 'bz_profile_label', 'bz_history_days']).then((s) => {
-      if (typeof s.bridgePort === 'number' && port.current) port.current.value = String(s.bridgePort);
-      // Indicate a token is configured without ever rendering its value.
-      if (typeof s.bridgeToken === 'string' && s.bridgeToken) setPaired(true);
-      if (typeof s.bz_profile_label === 'string' && profile.current) profile.current.value = s.bz_profile_label;
-      const days = Number(s.bz_history_days);
-      if (Number.isFinite(days) && days >= 0) setHistoryDays(days);
-    }).catch(() => {});
-  }, []);
-
-  const isPro = plan?.plan === 'pro';
-  const version = chrome.runtime.getManifest().version;
-
-  const reconnect = async (p: number) => {
-    await sendToBackground('disconnect');
-    await sendToBackground('connect', { port: p });
-  };
-
-  const saveName = async () => {
-    const value = profile.current?.value.trim() ?? '';
-    await sendToBackground('set_profile_label', { label: value });
-    setNameNote(value ? `Saved. Agents now see “${value}”.` : 'Name cleared. Agents see this profile by its number again.');
-  };
-
-  // Always in the DOM (hidden when closed): the E2E harness pairs through these fields.
-  return (
-    <section id="settings-sheet" class="flex max-h-[80vh] shrink-0 flex-col gap-2 overflow-y-auto border-b border-line bg-bg-1 px-3 py-3" hidden={!open} aria-label="Settings">
-      <div class="flex items-center justify-between">
-        <h2 class="m-0 text-[13px] font-semibold">Settings</h2>
-        <button type="button" class="icon-btn" aria-label="Close settings" onClick={onClose}>✕</button>
       </div>
-
-      <Section title="This browser">
-        <p class="m-0 flex items-center gap-1.5 text-[12px]">
-          <span class={`inline-block size-1.5 rounded-full ${connection.ok ? 'bg-ok' : 'bg-fg-2'}`} aria-hidden="true" />
-          <span>{connection.ok ? 'Connected to your agent bridge' : connection.label}</span>
-          <span class="text-fg-2">· BrowserZap {version}</span>
-        </p>
-        <div class="flex flex-col gap-1">
-          <label for="profile-input" class="meta">Profile name</label>
-          <div class="flex gap-1.5">
-            <input ref={profile} type="text" id="profile-input" placeholder={profileLabel ?? 'e.g. Work'} maxLength={40} autocomplete="off"
-              onKeyDown={(e) => { if (e.key === 'Enter') void saveName(); }} />
-            <button id="save-profile-btn" class="btn" onClick={saveName}>Save</button>
-          </div>
-          <p class="hint" role="status">
-            {nameNote || (profileLabel
-              ? `Agents see this profile as “${profileLabel}”. A name tells them which account is which when BrowserZap runs in several Chrome profiles.`
-              : 'A name tells your agent which account is which when BrowserZap runs in several Chrome profiles.')}
-          </p>
-        </div>
-        <div class="flex flex-col gap-1">
-          <label for="history-days" class="meta">Chat history</label>
-          <select id="history-days" value={String(historyDays)} onChange={(e) => {
-            const days = Number((e.target as HTMLSelectElement).value);
-            setHistoryDays(days);
-            void sendToBackground('set_history_days', { days });
-          }}>
-            <option value="7">Keep 7 days</option>
-            <option value="30">Keep 30 days</option>
-            <option value="0">Don't keep</option>
-          </select>
-          <p class="hint">Your conversation with the agent is kept on this computer, compressed, one file per tab. Never uploaded, and never a form value.</p>
-        </div>
-      </Section>
-
-      <Section title="Plan">
-        <p class="m-0 flex items-center gap-2 text-[12px]">
-          <span class="pill pill-ok">{isPro ? 'Pro' : 'Early access'}</span>
-          <span>{isPro ? `Licence active${plan?.expiresAt ? ` until ${new Date(plan.expiresAt).toLocaleDateString()}` : ''}.` : 'Every feature is free.'}</span>
-        </p>
-        {!isPro && <p class="hint">Safety controls stay free forever. A paid plan may add advanced workflow features later, announced first on browserzap.com.</p>}
-        <a class="text-[12px] font-medium text-accent" href={`${SITE}/ideas`} target="_blank" rel="noopener noreferrer">Vote on what comes next →</a>
-        <details>
-          <summary class="cursor-pointer text-[11px] text-fg-2">Have a licence key?</summary>
-          <div class="mt-2 flex flex-col gap-1.5">
-            <p id="licence-status" class="hint">{[isPro ? (plan?.licenseId ?? '') : '', plan?.notice, plan?.reason, licenceError].filter(Boolean).join(' ') || 'Paste a licence to activate it on this computer.'}</p>
-            <div class="flex gap-1.5">
-              <input ref={licence} type="password" id="licence-input" placeholder="browserzap-lic-1…" autocomplete="off" spellcheck={false} />
-              <button id="licence-save-btn" class="btn" onClick={async () => {
-                const value = licence.current?.value.trim() ?? '';
-                if (!value) return;
-                const reply = await panelRequest('licence_activate', { token: value });
-                // Never mirror the token back into the DOM once it has been handed over.
-                if (licence.current) licence.current.value = '';
-                setLicenceError(reply.ok ? '' : reply.error?.message ?? 'That licence was not accepted.');
-                onPlanChanged();
-              }}>Activate</button>
-            </div>
-            {isPro && <button id="licence-remove-btn" class="btn btn-ghost w-full" onClick={async () => { await panelRequest('licence_remove'); onPlanChanged(); }}>Remove licence</button>}
-            <p class="hint">Device <code id="device-id">{device?.short ?? '…'}</code></p>
-          </div>
-        </details>
-      </Section>
-
-      <Section title="Help">
-        <ul class="m-0 flex list-none flex-col gap-1 p-0 text-[12px]">
-          <li><a class="text-accent" href={`${SITE}/docs`} target="_blank" rel="noopener noreferrer">Setup guide</a></li>
-          <li><a class="text-accent" href={`${SITE}/docs/troubleshooting`} target="_blank" rel="noopener noreferrer">Troubleshooting</a></li>
-          <li><a class="text-accent" href="mailto:hello@browserzap.com?subject=BrowserZap%20feedback">Send feedback</a></li>
-        </ul>
-        <p class="hint">Not connecting? Run <code>browserzap doctor</code> in a terminal.</p>
-      </Section>
-
-      <details class="rounded-xl border border-line bg-bg-0 p-3">
-        <summary class="cursor-pointer text-[12px] font-medium text-fg-1">Advanced</summary>
-        <div class="mt-2 flex flex-col gap-3">
-          <div class="flex flex-col gap-1">
-            <label for="token-input" class="meta">Pairing token</label>
-            <div class="flex gap-1.5">
-              <input ref={token} type="password" id="token-input" placeholder={paired ? 'paired — paste a new token to replace' : 'paste token'} autocomplete="off" spellcheck={false} />
-              <button id="save-token-btn" class="btn" onClick={async () => {
-                const value = token.current?.value.trim() ?? '';
-                await sendToBackground('set_token', { token: value });
-                if (token.current) token.current.value = '';
-                setPaired(Boolean(value));
-              }}>Save</button>
-            </div>
-            <p class="hint">Only needed when setup cannot run. Stored in this browser profile; never logged.</p>
-          </div>
-          <div class="flex flex-col gap-1">
-            <label for="port-input" class="meta">Bridge port</label>
-            <div class="flex gap-1.5">
-              <input ref={port} type="number" id="port-input" min={1024} max={65535} defaultValue="9334" />
-              <button id="save-port-btn" class="btn" onClick={async () => {
-                const p = parseInt(port.current?.value ?? '', 10);
-                if (p >= 1024 && p <= 65535) {
-                  await chrome.storage.local.set({ bridgePort: p });
-                  await reconnect(p);
-                }
-              }}>Save</button>
-            </div>
-          </div>
-          <button id="reconnect-btn" class="btn w-full" onClick={() => reconnect(parseInt(port.current?.value ?? '9334', 10))}>Reconnect</button>
-        </div>
-      </details>
-    </section>
+      <div class="flex shrink-0 items-center gap-1">
+        {isPro && <span id="plan-badge" class="pill pill-ok">pro</span>}
+        {/* Settings live on their own page (settings.html, the options page): room for permissions and every field. */}
+        <button id="settings-btn" class="icon-btn" type="button" title="Settings" aria-label="Open settings"
+          onClick={() => { void chrome.runtime.openOptionsPage(); }}>
+          <IconSettings />
+        </button>
+      </div>
+    </header>
   );
 }
 
@@ -326,7 +153,7 @@ export function ConnectionNotice({ connection, detail }: { connection: Connectio
           </div>
         )}
         {n.pairing && n.fallback && (
-          <p id="pairing-fallback" class="hint m-0">If setup cannot run on this machine, run <code>browserzap --print-token</code> and paste it under Settings → Advanced.</p>
+          <p id="pairing-fallback" class="hint m-0">If setup cannot run on this machine, run <code>browserzap --print-token</code> and paste it under Settings → Advanced (the gear above).</p>
         )}
         {detail && detail !== n.message && <p id="conflict-banner" class="hint m-0">{detail}</p>}
       </div>

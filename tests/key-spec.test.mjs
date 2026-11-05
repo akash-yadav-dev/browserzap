@@ -121,3 +121,18 @@ test('putsText: keys that would type into a sensitive field are recognised (0.8.
     assert.equal(putsText(ok(raw)), false, `${raw} does not put text`);
   }
 });
+
+test('printable characters carry the key a person presses, with Shift where a US layout needs it (B-30)', async () => {
+  const { printableSpec } = await import('../src/input/key-spec.ts');
+  assert.deepEqual(printableSpec('a'), { code: 'KeyA', keyCode: 65 });
+  assert.deepEqual(printableSpec('A'), { code: 'KeyA', keyCode: 65, shift: true });
+  assert.deepEqual(printableSpec('1'), { code: 'Digit1', keyCode: 49 });
+  assert.deepEqual(printableSpec('!'), { code: 'Digit1', keyCode: 49, shift: true });
+  assert.deepEqual(printableSpec(':'), { code: 'Semicolon', keyCode: 186, shift: true });
+  assert.deepEqual(printableSpec('?'), { code: 'Slash', keyCode: 191, shift: true });
+  assert.deepEqual(printableSpec('+'), { code: 'Equal', keyCode: 187, shift: true });
+  assert.equal(printableSpec(' ').shift, undefined);
+  // No key on a US layout: typed as inserted text, like an IME.
+  assert.equal(printableSpec('é').keyCode, 0);
+  assert.equal(printableSpec('…').keyCode, 0);
+});

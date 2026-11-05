@@ -45,7 +45,7 @@ export function snapshot(args: Record<string, unknown>) {
       name: clip(entry.name, MAX_NAME),
       ...controlState(entry.el),
     };
-    if (entry.source === 'placeholder' || entry.source === 'none') item.nameSource = entry.source;
+    if (entry.source === 'placeholder' || entry.source === 'none' || entry.source === 'hint') item.nameSource = entry.source;
     if (context) item.context = clip(context, MAX_CONTEXT);
     if (entry.el instanceof HTMLAnchorElement && entry.el.href) item.href = clip(entry.el.href, 200);
     const sensitive = sensitivity(entry.el, entry.name);

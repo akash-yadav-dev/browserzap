@@ -1,6 +1,6 @@
 # BrowserZap — status
 
-**Living document.** Last updated **2026-11-04** · version **0.8.5** in preparation (0.8.0 released), free (early access). **Released:**
+**Living document.** Last updated **2026-11-04** · version **0.8.5** ready for the store (0.8.0 released), free (early access). **Released:**
 the Chrome Web Store item is **Public with the 0.8.0 build** (published 2026-11-04; record docs/store/0.8.0/LISTING.md),
 tag `v0.8.0` on `88618c2` (2026-11-04) published npm `latest` 0.8.0 (Trusted Publishing) and the GitHub release with
 the store zip; site browserzap.com on 0.8.0 (#77) · protocol 4. Previous public release: 0.7.0 (2026-11-02/03). Update this file whenever a phase,
@@ -447,6 +447,15 @@ indicator, Chat history row), then the owner's check in real Chrome. After the
 store publishes: `web/lib/site.ts` to 0.8.0 and 36 tools (`release:public` enforces it), tag `v0.8.0`.
 
 ## 2f. 0.8.5 — input fidelity (2026-11-04, branch `fix/0.8.5-input-fidelity`)
+
+**2026-11-05 additions (owner-approved, same release):** real keystrokes for every character (B-30: Medium ignored
+`insertText` without `keypress`, found drafting a real story); typing at the caret block; uploads through a hidden
+input or an intercepted file chooser; **permissions** (D-0.8-12: preparation goes ahead, commits ask; Approve once /
+Deny / Always allow on this site; Settings → Permissions with Allow / Ask / Block; Block wins; payments only ask or
+block); **Settings moved to its own page** (`settings.html`, options page); cursor white with an orange outline and
+following scroll; stale overlays removed after an extension reload; honest tabChanges, list conversion and icon-button
+names. Tests: unit 376/376, E2E 203 (see TESTING.md). 0.9 backlog: [releases/0.9-backlog.md](releases/0.9-backlog.md),
+plan report `docs/reports/browserzap-0.9-plan.html`.
 
 Blocker fix for a real Medium draft: `field_fill` selected the whole contenteditable editor root and replaced it with
 one text run, so Medium showed "Something is wrong and we cannot save your story" while BrowserZap said `verified`.

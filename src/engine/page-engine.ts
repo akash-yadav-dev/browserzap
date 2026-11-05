@@ -39,6 +39,7 @@ import { fail } from './match';
 import { recordStart, recordStop } from './recorder';
 import { siteError } from './site-error';
 import { fileInput } from './upload';
+import { removeStaleOverlays } from './overlay';
 import { resolve, snapshot } from './snapshot';
 import { resetMemos } from './state';
 
@@ -87,6 +88,7 @@ const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
 };
 
 if (globalThis.__browserzapEngine?.version !== ENGINE_VERSION) {
+  removeStaleOverlays();
   globalThis.__browserzapEngine = {
     version: ENGINE_VERSION,
     run(op: string, args: Record<string, unknown>) {

@@ -34,7 +34,7 @@ test('a navigation and a replaced document are named', () => {
     snapshot({ url: 'https://example.test/p/abc', docId: 'doc-2', title: 'Draft' }),
   );
   assert.equal(changed.documentChanged, true);
-  assert.match(changed.summary, /navigated from/);
+  assert.match(changed.summary, /moved from/);
   assert.match(changed.summary, /title changed/);
   assert.equal(changed.urlBefore, 'https://example.test/new-story');
   assert.equal(changed.urlAfter, 'https://example.test/p/abc');
@@ -57,11 +57,13 @@ test('field counts move without values ever being read', () => {
   assert.equal(JSON.stringify(changed).includes('secret'), false);
 });
 
-test('scrolling is reported only when it moved meaningfully', () => {
+test('a scroll alone is not reported (pages scroll themselves); with another change it is noted', () => {
   assert.equal(diffTabState(snapshot(), snapshot({ scrollY: 20 })), null);
-  const scrolled = diffTabState(snapshot(), snapshot({ scrollY: 400 }));
+  assert.equal(diffTabState(snapshot(), snapshot({ scrollY: 400 })), null, 'a page that scrolled itself is not a change to report');
+  const scrolled = diffTabState(snapshot(), snapshot({ scrollY: 400, filled: 2 }));
   assert.equal(scrolled.scrollChanged, true);
   assert.match(scrolled.summary, /scrolled/);
+  assert.match(scrolled.summary, /by the person or the page/, 'never blames the person for what the page did');
 });
 
 test('a fragment-only address change is not a navigation', () => {

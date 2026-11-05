@@ -38,6 +38,8 @@ interface Parts {
   risk: HTMLElement;
   approve: HTMLButtonElement;
   deny: HTMLButtonElement;
+  /** "Always allow on this site" (Settings → Permissions); hidden for payments. */
+  always: HTMLButtonElement;
 }
 
 interface Pending {
@@ -45,6 +47,7 @@ interface Pending {
   summary: string;
   risk: string;
   ref?: string;
+  canRemember: boolean;
 }
 
 let host: Host | null = null;
@@ -68,15 +71,15 @@ function riskWords(risk: string): string {
   return clean ? `Risk: ${clean}` : 'Needs your OK';
 }
 
-function decide(approvalId: string, approve: boolean): void {
+function decide(approvalId: string, approve: boolean, remember = false): void {
   try {
-    chrome.runtime.sendMessage({ source: 'engine-approval', type: 'decide', approvalId, approve }).catch(() => {});
+    chrome.runtime.sendMessage({ source: 'engine-approval', type: 'decide', approvalId, approve, remember }).catch(() => {});
   } catch {
     // Extension reloaded: the card goes with it; the side panel still answers.
   }
 }
 
-function button(colours: { strong: string; ink: string }, text: string, primary: boolean): HTMLButtonElement {
+function button(colours: { strong: string; ink: string }, text: string, primary: boolean, link = false): HTMLButtonElement {
   const el = document.createElement('button');
   el.type = 'button';
   // Never in the tab order: a trusted Tab + Enter must not press it.
@@ -85,12 +88,13 @@ function button(colours: { strong: string; ink: string }, text: string, primary:
   setStyle(el, {
     appearance: 'none',
     margin: '0',
-    padding: '6px 14px',
-    border: primary ? '0' : '1px solid rgba(255, 255, 255, 0.35)',
+    padding: link ? '2px 0' : '6px 14px',
+    border: primary || link ? '0' : '1px solid rgba(255, 255, 255, 0.35)',
     'border-radius': '999px',
     background: primary ? colours.strong : 'transparent',
-    color: primary ? colours.ink : '#ffffff',
-    font: '700 12px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
+    color: primary ? colours.ink : link ? colours.strong : '#ffffff',
+    font: `${link ? 600 : 700} ${link ? 11.5 : 12}px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif`,
+    'text-decoration': link ? 'underline' : 'none',
     cursor: 'pointer',
     'pointer-events': 'auto',
   });
@@ -99,7 +103,8 @@ function button(colours: { strong: string; ink: string }, text: string, primary:
   el.addEventListener('click', (event) => {
     swallow(event);
     if (!event.isTrusted) return;
-    decide(pending?.approvalId ?? '', el === parts?.approve);
+    const always = el === parts?.always;
+    decide(pending?.approvalId ?? '', el === parts?.approve || always, always);
   });
   return el;
 }
@@ -155,7 +160,8 @@ function createParts(root: ShadowRoot): Parts {
   const approve = button(colours, 'Approve once', true);
   const deny = button(colours, 'Deny', false);
   row.append(approve, deny);
-  card.append(heading, summary, risk, how, row);
+  const always = button(colours, 'Always allow on this site', false, true);
+  card.append(heading, summary, risk, how, row, always);
 
   if (!reducedMotion()) {
     card.animate(
@@ -167,7 +173,7 @@ function createParts(root: ShadowRoot): Parts {
     );
   }
   root.append(card);
-  return { card, summary, risk, approve, deny };
+  return { card, summary, risk, approve, deny, always };
 }
 
 /** The element the ring marks: the ref the service worker sent. */
@@ -315,6 +321,7 @@ function paint(): Record<string, unknown> {
   const p = parts;
   p.summary.textContent = clip(current.summary, SUMMARY_MAX);
   p.risk.textContent = riskWords(current.risk);
+  p.always.style.display = current.canRemember ? 'inline-block' : 'none';
   // Measured after the text is in, so the card knows its own size.
   place();
   hideFollow();
@@ -381,6 +388,7 @@ export function approval(args: Record<string, unknown>): unknown {
     summary: String(args.summary ?? 'This action needs your OK.'),
     risk: String(args.risk ?? ''),
     ref: args.ref === undefined ? undefined : String(args.ref),
+    canRemember: args.canRemember === true,
   };
   if (document.visibilityState !== 'visible') return { ok: true, skipped: true };
   return paint();
