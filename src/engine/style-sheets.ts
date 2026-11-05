@@ -27,6 +27,8 @@ export interface RuleEffect {
   selector: string;
   /** Elements the rule matched (0 = it matched nothing on this page). */
   matched: number;
+  /** Properties the rule declares, as written (shorthands stay shorthands). */
+  declared: number;
   /** Declared properties whose computed value on the first match did not change. */
   unchanged: string[];
 }
@@ -78,20 +80,40 @@ function styleRules(rules: CSSRuleList, out: CSSStyleRule[] = []): CSSStyleRule[
   return out;
 }
 
-function firstMatches(selector: string): { count: number; first: Element | null } {
-  try {
-    const all = document.querySelectorAll(selector);
-    return { count: all.length, first: all[0] ?? null };
-  } catch {
-    // A selector with a pseudo-element (::before) cannot be queried; check its element.
-    const base = selector.replace(/::?(before|after|placeholder|marker|selection|first-line|first-letter)\b.*$/i, '');
+const PSEUDO = /::?(before|after|placeholder|marker|selection|first-line|first-letter|backdrop|file-selector-button)\b/i;
+
+/**
+ * The elements a selector styles. querySelectorAll quietly matches nothing for a
+ * pseudo-element (`label::before`), so each part of a selector list is queried
+ * without it and read with getComputedStyle(el, '::before').
+ */
+function firstMatches(selector: string): { count: number; first: Element | null; pseudo: string | null } {
+  const parts = selector.split(',').map((part) => part.trim()).filter(Boolean);
+  let count = 0;
+  let first: Element | null = null;
+  let pseudo: string | null = null;
+  for (const part of parts) {
+    const found = PSEUDO.exec(part);
+    const base = found ? part.slice(0, found.index).trim() || '*' : part;
     try {
-      const all = base ? document.querySelectorAll(base) : [];
-      return { count: all.length, first: (all as NodeListOf<Element>)[0] ?? null };
+      const all = document.querySelectorAll(base);
+      count += all.length;
+      if (!first && all[0]) {
+        first = all[0];
+        pseudo = found ? `::${found[1].toLowerCase()}` : null;
+      }
     } catch {
-      return { count: 0, first: null };
+      // An invalid part matches nothing.
     }
   }
+  return { count, first, pseudo };
+}
+
+/** The properties a rule declares as written: `white-space: nowrap` is one property, not its longhands. */
+function declaredProps(rule: CSSStyleRule): string[] {
+  return rule.style.cssText.split(';')
+    .map((declaration) => declaration.slice(0, declaration.indexOf(':')).trim())
+    .filter((name) => name.length > 0);
 }
 
 /**
@@ -104,12 +126,11 @@ function firstMatches(selector: string): { count: number; first: Element | null 
 function effectsOf(sheet: CSSStyleSheet): { rules: RuleEffect[]; skipped: number } {
   const rules = styleRules(sheet.cssRules);
   const checked = rules.slice(0, MAX_RULES_CHECKED);
-  const pseudo = (selector: string) => /::?(before|after|marker|placeholder)\b/i.exec(selector)?.[0] ?? null;
   const read = () => checked.map((rule) => {
-    const { first } = firstMatches(rule.selectorText);
+    const { first, pseudo } = firstMatches(rule.selectorText);
     if (!first) return null;
-    const computed = getComputedStyle(first, pseudo(rule.selectorText));
-    return Array.from(rule.style).map((prop) => computed.getPropertyValue(prop));
+    const computed = getComputedStyle(first, pseudo);
+    return declaredProps(rule).map((prop) => computed.getPropertyValue(prop));
   });
   sheet.disabled = true;
   const off = read();
@@ -117,11 +138,11 @@ function effectsOf(sheet: CSSStyleSheet): { rules: RuleEffect[]; skipped: number
   const on = read();
   const effects = checked.map((rule, index) => {
     const { count } = firstMatches(rule.selectorText);
-    const props = Array.from(rule.style);
+    const props = declaredProps(rule);
     const unchanged = count && off[index] && on[index]
       ? props.filter((_, k) => off[index]![k] === on[index]![k])
       : [];
-    return { selector: rule.selectorText.slice(0, 200), matched: count, unchanged };
+    return { selector: rule.selectorText.slice(0, 200), matched: count, declared: props.length, unchanged };
   });
   return { rules: effects, skipped: rules.length - checked.length };
 }

@@ -219,7 +219,7 @@ e2e('a style fix cannot hide or bury BrowserZap\'s own overlays, even aimed at b
 e2e('style fixes follow the normal cascade, like a DevTools rule: ties win, inline styles and inheritance behave, misses are reported', async () => {
   assert.equal((await call('browser_navigate', { url: `${base}/${PAGE}?cascade=1` })).ok, true);
   const r = await call('style_apply', {
-    css: '#inline-box { width: 300px; } .tone { color: rgb(255, 0, 0); } .nothing-here { color: red; } #banner { height: 64px; }',
+    css: '#inline-box { width: 300px; } .tone { color: rgb(255, 0, 0); } .nothing-here { color: red; } #banner { height: 64px; white-space: nowrap; } #banner::after { content: "!"; }',
     label: 'cascade',
   });
   assert.equal(r.ok, true, r.summary);
@@ -227,12 +227,15 @@ e2e('style fixes follow the normal cascade, like a DevTools rule: ties win, inli
   assert.deepEqual(rule('#inline-box').unchanged, ['width'], 'the page inline style still wins, and the result says so');
   assert.equal(await page("getComputedStyle(document.getElementById('inline-box')).width"), '50px');
   assert.equal(rule('.nothing-here').matched, 0, 'a rule that matched nothing is reported');
-  assert.deepEqual(rule('#banner').unchanged, [], 'the banner got its height');
+  assert.deepEqual(rule('#banner').unchanged, [], 'shorthands are checked as written (white-space, not its longhands)');
+  assert.equal(rule('#banner').declared, 2);
+  assert.equal(rule('#banner::after').matched, 1, 'a pseudo-element rule is checked on its element');
+  assert.deepEqual(rule('#banner::after').unchanged, []);
   assert.equal(await page("getComputedStyle(document.getElementById('banner')).height"), '64px');
   // Inheritance: the child with its own colour keeps it, the other one inherits the fix.
   assert.equal(await page("getComputedStyle(document.querySelector('.tone-own')).color"), 'rgb(0, 0, 255)');
   assert.equal(await page("getComputedStyle(document.querySelector('.tone-inherit')).color"), 'rgb(255, 0, 0)');
-  assert.match(r.summary, /2 of 4 rule\(s\) changed the page/);
+  assert.match(r.summary, /3 of 5 rule\(s\) changed the page/);
   assert.match(r.summary, /#inline-box: width did not change/);
   assert.match(r.nextAction, /inline style/);
   assert.doesNotMatch(JSON.stringify(r), /Inline|Card|Summer sale/, 'no page text');

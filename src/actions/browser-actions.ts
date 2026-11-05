@@ -1393,11 +1393,13 @@ const HIDES_PAGE = 'This CSS changes how the whole page (the html element) is sh
 /** What each rule did, in words an agent can act on (selectors are the agent's own CSS, never page text). */
 function describeEffects(rules: RuleEffect[] | undefined): { line: string; misses: RuleEffect[] } {
   if (!rules?.length) return { line: '', misses: [] };
+  const short = (selector: string) => (selector.length > 60 ? `${selector.slice(0, 57)}…` : selector);
+  // A rule changed the page when it matched and at least one of its properties changed.
+  const changed = rules.filter((rule) => rule.matched > 0 && rule.unchanged.length < rule.declared).length;
   const misses = rules.filter((rule) => rule.matched === 0 || rule.unchanged.length > 0);
-  const changed = rules.length - misses.length;
   const parts = misses.slice(0, 5).map((rule) => (rule.matched === 0
-    ? `${rule.selector} matched nothing`
-    : `${rule.selector}: ${rule.unchanged.join(', ')} did not change`));
+    ? `${short(rule.selector)} matched nothing`
+    : `${short(rule.selector)}: ${rule.unchanged.join(', ')} did not change`));
   const line = misses.length
     ? ` ${changed} of ${rules.length} rule(s) changed the page; ${parts.join('; ')}${misses.length > 5 ? '; …' : ''}.`
     : ` All ${rules.length} rule(s) changed the page.`;
