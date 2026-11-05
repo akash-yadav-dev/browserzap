@@ -108,7 +108,7 @@ async function activate(fragment) {
   assert.ok(tab, `the ${fragment} session tab is listed`);
   const switched = await call('browser_switch_tab', { tabId: tab.id });
   assert.equal(switched.ok, true, switched.summary);
-  await until(() => page(fragment, `document.visibilityState === 'visible'`), { what: `the ${fragment} tab in front` });
+  await until(() => stack.tabActive(fragment), { what: `the ${fragment} tab in front` });
   return tab;
 }
 
@@ -261,11 +261,10 @@ e2e('unique About link: click is verified by the destination', async () => {
   assert.equal(result.ok, true, result.summary);
   assert.equal(result.evidence.expectationMet, true);
   assert.equal(result.evidence.navigated, true);
-  // The session tab is created inactive, so this exercises the background-tab
-  // path even in headless Chromium (which still renders background pages).
-  // Trusted CDP input is not delivered to a real background tab; the in-page
-  // click is what makes the same click work in a visible browser.
-  assert.equal(result.evidence.clickVia, 'dom', 'background click uses the in-page path');
+  // The session tab is created inactive, so this exercises a background tab.
+  // Focus emulation (Emulation.setFocusEmulationEnabled) lets trusted CDP
+  // input land there without bringing the tab forward (F-3).
+  assert.equal(result.evidence.clickVia, 'trusted', 'a background click uses the trusted path');
   assert.equal(await page('about.html', `location.pathname`), '/about.html');
 });
 
@@ -347,6 +346,23 @@ e2e('form fill: text, email, select and checkbox are filled and verified', async
   assert.deepEqual(state, { name: 'Robin Fixture', email: 'robin@example.invalid', plan: 'team', terms: true, nick: 'robin' });
 });
 
+e2e('keys that would type into a password field are refused too (0.8.5: printable keys)', async () => {
+  await go('form.html');
+  assert.equal((await call('element_click', { target: { label: 'Password' } })).ok, true);
+  for (const key of ['a', 'Space', 'ctrl+v']) {
+    const pressed = await call('browser_press_key', { key });
+    assert.equal(pressed.ok, false, `${key} must be refused on a password field`);
+    assert.equal(pressed.error.code, 'USER_ACTION_REQUIRED', key);
+    if (pressed.state === 'needs_user') {
+      await handBackInPanel();
+      assert.equal((await call('task_resume', { waitMs: 5000 })).ok, true);
+    }
+  }
+  assert.equal(await page('form.html', `document.getElementById('password').value`), '');
+  // Keys that do not type stay allowed there (moving the caret, leaving the field).
+  assert.equal((await call('browser_press_key', { key: 'Tab' })).ok, true);
+});
+
 e2e('sensitive fields are refused, stay empty, and the value appears in no log', async () => {
   await go('form.html');
   const marker = 'SensitiveMarker-7731';
@@ -402,6 +418,40 @@ e2e('a consequential submit needs side-panel approval, then completes and is ver
   assert.equal(await page('submit-result.html', `location.pathname`), '/submit-result.html');
 });
 
+e2e('permissions: "Always allow on this site" stops the asking there; Block refuses; Settings decide, never the agent', async () => {
+  const setPermissions = (value) => stack.panelEval(`chrome.storage.local.set({ bz_permissions: ${JSON.stringify(value)} })`);
+  try {
+    // Ask (default): the first submit asks; "Always allow on this site" answers it and remembers.
+    await go('form.html');
+    const ask = await call('element_click', { target: { name: 'Submit Registration' } });
+    assert.equal(ask.error?.code, 'USER_CONFIRMATION_REQUIRED');
+    const always = `.approval-always[data-approval="${ask.approvalId}"]`;
+    await until(() => stack.panelEval(`!!document.querySelector('${always}')`), { what: 'Always allow in the side panel' });
+    await stack.panelEval(`document.querySelector('${always}').click()`);
+    const done = await call('element_click', { target: { name: 'Submit Registration' }, approvalId: ask.approvalId, expect: { urlContains: 'submit-result.html' } });
+    assert.equal(done.ok, true, done.summary);
+    const saved = await stack.panelEval(`chrome.storage.local.get('bz_permissions').then((s) => s.bz_permissions)`);
+    assert.equal(saved.sites.length, 1);
+    assert.equal(saved.sites[0].category, 'submit');
+
+    // The same kind of action on the same site no longer asks.
+    await go('form.html');
+    const again = await call('element_click', { target: { name: 'Submit Registration' }, expect: { urlContains: 'submit-result.html' } });
+    assert.equal(again.ok, true, `allowed by the site allowance: ${again.summary}`);
+    assert.equal(again.evidence.allowedBySettings, true, 'the agent is told a setting allowed it');
+
+    // Block beats the site allowance, and the agent is told not to retry.
+    await setPermissions({ ...saved, categories: { ...saved.categories, submit: 'block' } });
+    await go('form.html');
+    const blocked = await call('element_click', { target: { name: 'Submit Registration' } });
+    assert.equal(blocked.error?.code, 'POLICY_BLOCKED');
+    assert.match(blocked.summary, /blocked by the user's settings/);
+    assert.match(await page('form.html', `document.getElementById('form-status').textContent`), /nothing submitted/);
+  } finally {
+    await stack.panelEval(`chrome.storage.local.remove('bz_permissions')`);
+  }
+});
+
 e2e('an approval is bound to the element the user saw and cannot be spent elsewhere', async () => {
   await fetch(`${base}/__count/reset`, { method: 'POST' });
   await go('form.html');
@@ -424,12 +474,12 @@ e2e('Enter inside a form follows the same approval rule as clicking submit', asy
   const enter = await call('browser_press_key', { key: 'Enter' });
   assert.equal(enter.error?.code, 'USER_CONFIRMATION_REQUIRED');
   assert.match(await page('form.html', `document.getElementById('form-status').textContent`), /nothing submitted/);
-  // Once approved, Enter really submits — in a background tab too, where
-  // trusted key events are never delivered.
+  // Once approved, Enter really submits — in a background tab too, through
+  // the trusted path that focus emulation enables (F-3).
   await approveInPanel(enter.approvalId);
   const approved = await call('browser_press_key', { key: 'Enter', approvalId: enter.approvalId });
   assert.equal(approved.ok, true, approved.summary);
-  assert.equal(approved.evidence.input, 'dom');
+  assert.equal(approved.evidence.input, 'trusted');
   assert.equal(approved.evidence.navigated, true, 'the form was submitted');
   assert.match(approved.page.url, /submit-result\.html/);
 });
@@ -574,11 +624,13 @@ e2e('key presses reach a background tab: listeners fire and Tab moves focus', as
   assert.equal(fill.ok, true, fill.summary);
   const esc = await call('browser_press_key', { key: 'Escape' });
   assert.equal(esc.ok, true);
-  assert.equal(esc.evidence.input, 'dom');
+  assert.equal(esc.evidence.input, 'trusted');
   const tab = await call('browser_press_key', { key: 'Tab' });
-  assert.equal(tab.evidence.defaultAction, 'focus');
-  assert.deepEqual(JSON.parse(await page('labels.html', 'JSON.stringify(__keys)')), ['Escape', 'Tab'],
-    'the page itself received both key events');
+  assert.equal(tab.ok, true, tab.summary);
+  // Typing is key events too: the fill's "1" reaches the page's keydown
+  // listener, then Escape and Tab (F-1).
+  assert.deepEqual(JSON.parse(await page('labels.html', 'JSON.stringify(__keys)')), ['1', 'Escape', 'Tab'],
+    'the page itself received the typed key and both key presses');
   assert.equal(await page('labels.html', 'document.activeElement.id'), 'phone-work', 'focus moved to the next field');
 });
 
@@ -791,7 +843,7 @@ e2e('a visible-tab click draws the synthetic cursor and keeps it parked', async 
   assert.ok(sessionTab, 'the session tab is listed');
   const switched = await call('browser_switch_tab', { tabId: sessionTab.id });
   assert.equal(switched.ok, true, switched.summary);
-  await until(() => page('ambiguous.html', `document.visibilityState === 'visible'`), { what: 'active fixture tab' });
+  await until(() => stack.tabActive('ambiguous.html'), { what: 'active fixture tab' });
 
   // Watch the host element, not the closed shadow root: only the host is
   // observable from the page. It stays parked after the click; the session's end clears it.
@@ -1230,6 +1282,43 @@ e2e("in a text field the arrow steps away (the field's own caret shows), and it 
   // The arrow stays parked after the session goes idle (the indicator fades after 1.5 s).
   await sleep(2500);
   assert.ok(await cursorMarker('form.html'), 'the arrow is still on the page while the session is idle');
+});
+
+e2e('a cursor left by an earlier engine (extension reloaded, page kept open) is removed, never shown twice', async () => {
+  await go('form.html');
+  await activate('form.html');
+  // What an extension reload leaves behind: the old engine's host, frozen.
+  await stack.pageEval('form.html', `(() => {
+    const stale = document.createElement('div');
+    stale.setAttribute('data-browserzap-cursor', '');
+    stale.textContent = 'stale';
+    document.documentElement.appendChild(stale);
+  })()`);
+  const toggled = await call('field_fill', { target: { label: 'I accept the fixture terms' }, value: 'true' });
+  assert.equal(toggled.ok, true, toggled.summary);
+  await until(async () => (await stack.pageEval('form.html', `document.querySelectorAll('[data-browserzap-cursor]').length`)) === 1,
+    { what: 'one cursor host' });
+  assert.equal(await stack.pageEval('form.html', `[...document.querySelectorAll('[data-browserzap-cursor]')].some((el) => el.textContent === 'stale')`), false,
+    'the stale copy is gone');
+});
+
+e2e('the parked arrow scrolls with the page, so it stays on the element it acted on', async () => {
+  await go('form.html');
+  await activate('form.html');
+  await stack.pageEval('form.html', `document.body.style.minHeight = '5000px'`);
+  const toggled = await call('field_fill', { target: { label: 'I accept the fixture terms' }, value: 'true' });
+  assert.equal(toggled.ok, true, toggled.summary);
+  const before = await until(async () => {
+    const marker = await cursorMarker('form.html');
+    return marker?.kind === 'arrow' ? marker : null;
+  }, { what: 'the arrow after a choice' });
+
+  await stack.pageEval('form.html', `window.scrollBy(0, 120)`);
+  const after = await until(async () => {
+    const marker = await cursorMarker('form.html');
+    return marker && Math.abs((before.y - marker.y) - 120) <= 2 ? marker : null;
+  }, { what: 'the arrow moving up with the page' });
+  assert.ok(Math.abs(after.x - before.x) <= 2, 'a vertical scroll does not move it sideways');
 });
 
 // ─── Disconnect and reconnect (keep last: it restarts the bridge) ────────────

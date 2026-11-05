@@ -137,7 +137,12 @@ function ownText(el: Element): string {
 }
 
 function insideControl(el: Element): boolean {
-  for (let p = parentOf(el); p; p = parentOf(p)) if (isInteractive(p)) return true;
+  // Text inside a rich editor is where a person clicks to put the caret (a
+  // Medium story's "Tell your story…" line, B-30): the editing host is not a
+  // control that owns the text the way a button owns its label.
+  for (let p = parentOf(el); p; p = parentOf(p)) {
+    if (isInteractive(p) && !(p as HTMLElement).isContentEditable) return true;
+  }
   return false;
 }
 

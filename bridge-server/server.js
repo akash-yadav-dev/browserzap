@@ -73,7 +73,7 @@ const MAX_EXTENSION_MESSAGES_PER_SECOND = 500;
 // execution in the page is not part of this product.
 // Must match AGENT_ACTIONS in src/types/protocol.ts (tests/contract.test.mjs).
 const VALID_AGENT_ACTIONS = new Set([
-  'status', 'inspect', 'navigate', 'click', 'fill', 'select_option', 'wait_for',
+  'status', 'inspect', 'navigate', 'click', 'hover', 'fill', 'select_option', 'wait_for',
   'screenshot', 'press_key', 'scroll', 'pause', 'resume',
   'new_tab', 'list_tabs', 'switch_tab', 'close_tab', 'notify', 'upload',
   'console', 'network', 'say',

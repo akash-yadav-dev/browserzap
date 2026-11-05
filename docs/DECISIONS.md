@@ -130,3 +130,83 @@ From the third real-Chrome session (B-17…B-20):
   the checkout (`npm pack` → `npm install -g browserzap-<v>.tgz`) and the bridge restarted (`npm run bridge:restart`).
   The extension reloaded from the checkout and an older global bridge disagree (B-17); check both before reading a
   chat bug as a code bug.
+
+## D-0.8-10 · Text is typed through Chrome, never written into the DOM (2026-11-04, 0.8.5)
+
+The Medium failure (B-27) was caused by `field_fill` selecting the whole contenteditable editor root and
+`execCommand('insertText')` over it. That replaced Medium's block structure with one text run: the words showed, the
+model could not map them, and Medium showed "Something is wrong and we cannot save your story" while BrowserZap said
+`verified: true`.
+
+- **`<input>` / `<textarea>` (text-like):** the page engine only focuses and selects the field. The value is typed by
+  the service worker through CDP: per character `Input.dispatchKeyEvent rawKeyDown` (non-text) + `Input.insertText` +
+  `keyUp` up to 200 characters, then one `Input.insertText` for the rest. Key listeners (search-as-you-type,
+  autocompletes, masks, counters, shortcuts) therefore fire.
+- **`date`, `time`, `datetime-local`, `month`, `week`, `color`, `range`:** the value setter plus `input`/`change` — the
+  only path every one of those controls supports.
+- **Contenteditable:** never select the editing host of a multi-block document. A trusted click places the caret; a
+  single block has only its own text replaced (or is typed into when empty); a host with block-level children is
+  appended at the end of its last block and reports `mode: "append"`.
+- **No silent fallback.** `textContent = value` is gone. If trusted input cannot be delivered the call fails
+  (`PERMISSION_REQUIRED` or `POSTCONDITION_NOT_MET`), never rewrites the page.
+- **Verification is read-back.** After typing, the field is polled (no fixed sleep) until the value has stayed
+  accepted for a moment. A page that reformats the same letters and digits (a phone mask, uppercase in a controlled
+  input) is `verified` with `note: "reformatted by the page"`; a page that drops or rejects it is
+  `POSTCONDITION_NOT_MET` ("the page did not keep the text") with `requestsStarted` in evidence. A rich editor's block
+  must still exist and the block count must have survived.
+- **Background tabs:** `Emulation.setFocusEmulationEnabled { enabled: true }` is sent when the debugger attaches, so
+  trusted input lands in a tab that is not in front. The in-page fallback (D-14) remains only for a tab where Chrome
+  refuses the debugger, and the result still says `input: "dom"`.
+  Focus emulation makes a background tab report `document.visibilityState: "visible"` on purpose. Any test that needs
+  to know whether a tab is in the background must ask Chrome (`chrome.tabs` `active`), not the page's
+  `visibilityState` — `tests/e2e/harness.mjs` `tabActive()` does exactly that.
+- **Safety unchanged:** sensitive fields are refused exactly as before, and the value is never logged, returned or put
+  in evidence. Hover and wheel scrolling use the same trusted channel (`element_hover`, `browser_scroll`).
+
+Do not reintroduce `document.execCommand('insertText')` on an editing host, a `textContent` write, or a whole-host
+selection. Do not type into a field through the value setter because it is “faster”; that is the class of bug this
+decision exists to prevent.
+
+## D-0.8-11 · The agent keeps its tabs; the person's changes are reported (2026-11-04, 0.8.5)
+
+This replaces D-21's refusal and refines K-7 for three cases the owner clarified on 2026-11-04.
+
+- **(a) An agent's own tab stays its tab.** Once the agent has opened or used a tab, the person clicking, typing or
+  navigating in it — or activating another tab of the group — does not take it away. The next page action still acts on
+  the agent's tab. It must not fail with `NO_ACTIVE_TAB` because focus moved.
+  On the next action after the person was active there (or the page changed on its own), the result carries
+  `evidence.tabChanges`: address and title before/after, `documentChanged`, the number of fields that moved between
+  filled and empty, and (with one of those) whether the page was scrolled — **never a value**; a scroll alone is not reported, since pages scroll themselves, and the note says "by the person or the page" — and tells the agent to call `page_inspect`
+  before acting. BrowserZap does not undo the person's changes.
+- **(b) A tab the person shared ("Let the agent use this tab") still goes back when its panel closes.** That is a
+  deliberate hand-back and stays as it was (`releaseTabToPerson`).
+- **(c) Opening or closing the panel on an agent-owned tab changes nothing.** The tab stays in its group and connected.
+  Ending Comment mode and discarding a recording on that tab still happen (they belong to the person's panel).
+
+Implementation: `chrome.tabs.onActivated` no longer sets `session.tabNotice` or steals `session.activeTabId`;
+`panelClosed` releases only a `sharedTabs` tab (`src/background/panel-release.ts`) and otherwise only ends the person's
+in-page tools; `src/background/tab-changes.ts` computes the value-free diff. Do not “fix” a stale tab by moving the
+agent to whatever the person is looking at: that was the defect (D-21) this decision replaces.
+
+## D-0.8-12 · Preparation goes ahead, a commit asks; the person can change it (2026-11-05, owner, 0.8.5)
+
+**Decision.** Every action the engine would hold for approval belongs to one of four categories
+(`src/permissions/rules.ts`): **Attach files** (preparation), **Submit and send**, **Delete**, **Payments** (commits).
+By default preparation goes ahead and every commit asks: **Approve once**, **Deny**, or **Always allow on this site**.
+In Settings → Permissions (`settings.html`, the extension's options page) each category is Allow, Ask or Block, and the
+site allowances are listed and can be removed. Typing, ordinary clicks and reading never asked and still do not.
+
+**Guardrails, deliberately few (owner: start simple, learn from new users):**
+1. Block always wins, over a site allowance too.
+2. Payments can never be allowed: only Ask or Block. Passwords, one-time codes and card numbers are never typed
+   (hand-off), whatever the settings.
+3. Only the person writes these settings: the settings page, the side panel, or a trusted click on the page's approval
+   card (the same rule as Approve once). No MCP tool, bridge message or page script reaches them.
+4. Every action allowed or blocked by a setting is logged in the panel ("Allowed by your settings") and the agent is
+   told (`POLICY_BLOCKED … blocked by the user's settings`). Saved workflows use the same path (`requireApproval`).
+
+**Why.** Writing a Medium story asked four times for four images the person had already named; long forms and
+repetitive work (deleting dummy data on staging) need fewer prompts, while publishing and paying must still wait for
+the person. Rules by button name and per-site categories were considered and left out until real users ask.
+
+**Do not:** let an agent change permissions, add a global "allow everything" switch, or let payments be allowed.

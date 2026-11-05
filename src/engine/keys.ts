@@ -10,7 +10,7 @@ import { deepActiveElement, editableOf } from './interact';
 import { match } from './match';
 import { accessibleName, roleOf } from './names';
 import { state } from './state';
-import { firstRect, isDisabled, isVisible } from './visibility';
+import { firstRect, isDisabled, isVisible, sensitivity } from './visibility';
 import { MAX_NAME } from './vocabulary';
 
 /** Where the cursor goes for a key press, and what an approval ring should mark. */
@@ -31,7 +31,12 @@ export function focusedTarget(active: Element | null): { point?: { x: number; y:
 export function keyContext(args: Record<string, unknown>) {
   const active = deepActiveElement();
   const key = String(args.key ?? '');
-  const base = { ok: true, docId: state.docId, url: location.href, hidden: pageHidden(), ...focusedTarget(active) };
+  // A password, one-time-code or card field: keys that put text there are refused (only a kind, never a value).
+  const activeName = active ? accessibleName(active).name : '';
+  const sensitive = active ? sensitivity(active, activeName) : null;
+  const target = focusedTarget(active);
+  const field = sensitive && active && target.ref ? { ref: target.ref, role: roleOf(active), name: clip(activeName, MAX_NAME) } : null;
+  const base = { ok: true, docId: state.docId, url: location.href, hidden: pageHidden(), ...target, ...(sensitive ? { sensitive, field } : {}) };
   if (key !== 'Enter' || !active) return { ...base, risk: 'reversible' as Risk };
   // Enter on a focused button or link activates that control itself.
   if (active instanceof HTMLButtonElement || (active instanceof HTMLAnchorElement && active.href) ||
@@ -136,6 +141,16 @@ export function pressKey(args: Record<string, unknown>) {
   if (proceed && (key === 'Enter' || key === 'Space')) target.dispatchEvent(new KeyboardEvent('keypress', init));
   let defaultAction = 'none';
   if (proceed && !init.altKey && !init.ctrlKey && !init.metaKey) defaultAction = keyDefault(key, target, Boolean(init.shiftKey));
+  // A printable key typed into an editable: the page's default action is to
+  // insert it, which a synthetic key event never does by itself. This is the
+  // in-page fallback only; the trusted path types through Chrome.
+  if (proceed && !init.altKey && !init.ctrlKey && !init.metaKey && defaultAction === 'none' && isEditable(target)) {
+    const insertion = key === 'Space' ? ' ' : (Array.from(key).length === 1 && !/[\u0000-\u001f\u007f]/.test(key) ? key : '');
+    if (insertion) {
+      const inserted = document.execCommand('insertText', false, insertion);
+      if (inserted) defaultAction = 'insertText';
+    }
+  }
   target.dispatchEvent(new KeyboardEvent('keyup', init));
   return { ok: true, method: 'dom', prevented: !proceed, defaultAction, mutations: state.mutations };
 }

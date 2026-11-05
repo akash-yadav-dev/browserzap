@@ -17,7 +17,7 @@
 
 /** Every action the extension accepts. Must match the bridge allowlist. */
 export const AGENT_ACTIONS = [
-  'status', 'inspect', 'navigate', 'click', 'fill', 'select_option', 'wait_for',
+  'status', 'inspect', 'navigate', 'click', 'hover', 'fill', 'select_option', 'wait_for',
   'screenshot', 'press_key', 'scroll', 'pause', 'resume',
   'new_tab', 'list_tabs', 'switch_tab', 'close_tab', 'notify', 'upload',
   'console', 'network', 'say',
@@ -293,6 +293,10 @@ export interface PendingApproval {
   origin: string;
   status: 'pending' | 'approved' | 'denied';
   expiresAt: number;
+  /** Permission category (src/permissions/rules.ts). */
+  category?: string;
+  /** Whether "Always allow on this site" may be offered (never for payments). */
+  canRemember?: boolean;
 }
 
 /** A human handoff: started by task_pause, or by a refused sensitive fill. */

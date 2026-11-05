@@ -172,11 +172,30 @@ const MCP_TOOLS = [
     },
   },
   {
+    name: 'element_hover',
+    description:
+      'Move the pointer over exactly one element and report what appeared (a menu, tooltip, or controls a row reveals ' +
+      'on hover). Resolves the target like element_click and refuses ambiguous, hidden or covered targets. Read-only: ' +
+      'no approval. Follow with element_click on what appeared.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['target'],
+      properties: {
+        target: TARGET,
+        timeoutMs: ACTION_TIMEOUT,
+      },
+    },
+  },
+  {
     name: 'field_fill',
     description:
       'Replace the content of one text field (or set a checkbox/radio with "true"/"false") and verify it. ' +
-      'Sensitive fields (passwords, one-time codes, card numbers, government IDs) are refused with ' +
-      'USER_ACTION_REQUIRED — ask the user to type those. The value is never logged or echoed back.',
+      'Text is typed through Chrome\'s trusted input channel at the caret, so key listeners fire and rich editors ' +
+      '(Medium, Gmail, LinkedIn, Slack) accept it. A multi-block rich editor is never cleared: the text is appended ' +
+      'at the end of its last block and the result says mode "append". Sensitive fields (passwords, one-time codes, ' +
+      'card numbers, government IDs) are refused with USER_ACTION_REQUIRED — ask the user to type those. The value is ' +
+      'never logged or echoed back.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -248,16 +267,18 @@ const MCP_TOOLS = [
   {
     name: 'browser_press_key',
     description:
-      'Press one key on the focused element. Enter inside a form counts as submitting it and follows the same ' +
-      'approval rules as element_click.',
+      'Press one key on the focused element: a named key (Enter, Tab, Escape, Backspace, Delete, the arrows, Home, ' +
+      'End, PageUp, PageDown, Space), one printable character, or either with modifiers joined by "+" — ctrl+b, ' +
+      'ctrl+k, ctrl+a, ctrl+alt+1, ctrl+enter, meta+shift+t. Enter (with or without modifiers) inside a form counts ' +
+      'as submitting it and follows the same approval rules as element_click.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
       required: ['key'],
       properties: {
         key: {
-          type: 'string',
-          enum: ['Enter', 'Tab', 'Escape', 'Backspace', 'Delete', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', 'Space'],
+          type: 'string', minLength: 1, maxLength: 32,
+          description: 'A named key, one printable character, or a chord: ctrl+b, ctrl+enter, ctrl+alt+1.',
         },
         modifiers: { type: 'array', maxItems: 4, items: { type: 'string', enum: ['ctrl', 'alt', 'shift', 'meta'] } },
         approvalId: { type: 'string', maxLength: 64 },
@@ -703,6 +724,7 @@ const ANNOTATIONS = {
   page_inspect: ['Inspect page', READ],
   browser_navigate: ['Navigate', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }],
   element_click: ['Click element', { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }],
+  element_hover: ['Hover element', READ],
   field_fill: ['Fill field', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }],
   select_option: ['Select option', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }],
   wait_for_state: ['Wait for page state', READ],
@@ -756,6 +778,7 @@ const TOOL_TO_ACTION = {
   page_inspect: 'inspect',
   browser_navigate: 'navigate',
   element_click: 'click',
+  element_hover: 'hover',
   field_fill: 'fill',
   select_option: 'select_option',
   wait_for_state: 'wait_for',
@@ -782,7 +805,7 @@ const INTERNAL_ACTIONS = new Set(['notify']);
 
 /** Tools that act on page content and therefore carry the origin allowlist. */
 const PAGE_TOOLS = new Set([
-  'page_inspect', 'browser_navigate', 'element_click', 'field_fill', 'select_option',
+  'page_inspect', 'browser_navigate', 'element_click', 'element_hover', 'field_fill', 'select_option',
   'wait_for_state', 'screenshot_capture', 'browser_press_key', 'browser_scroll',
 ]);
 

@@ -148,6 +148,8 @@ agent in one go.
   replaces the one-time-only proposal in `artifacts/browserzap-1.0-plan.html` §4.)
 
 ### 0.9.x — release candidates
+
+Backlog logged during 0.8.5 (settings Save/Discard, unsaved-changes warning, dark dropdowns, design polish, editor links and selection): [releases/0.9-backlog.md](releases/0.9-backlog.md).
 - Store listing public (done at the 0.7.0 launch), website docs per client, troubleshooting page, security review of
   new tools, performance budget (benchmark must not regress), `test:clients` on every RC.
 

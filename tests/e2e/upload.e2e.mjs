@@ -64,21 +64,25 @@ async function approveInPanel(approvalId) {
 
 const chosen = () => stack.pageEval('upload.html', `document.getElementById('chosen').textContent`);
 
-e2e('file_upload: asks for approval of that exact file, then attaches it and the page sees it', async () => {
+e2e('file_upload with "Attach files" set to Ask: asks for approval of that exact file, then attaches it', async () => {
   assert.equal((await call('browser_navigate', { url: `${base}/upload.html` })).ok, true);
+  await stack.panelEval(`chrome.storage.local.set({ bz_permissions: { categories: { upload: 'ask', submit: 'ask', delete: 'ask', payment: 'ask' }, sites: [] } })`);
+  try {
+    const ask = await call('file_upload', { target: { label: 'Resume' }, path: resume });
+    assert.equal(ask.ok, false);
+    assert.equal(ask.error.code, 'USER_CONFIRMATION_REQUIRED');
+    assert.match(ask.summary, /Attach file "resume\.txt" \(\d+ B\)/);
+    assert.equal(await chosen(), 'nothing chosen', 'nothing attached before approval');
 
-  const ask = await call('file_upload', { target: { label: 'Resume' }, path: resume });
-  assert.equal(ask.ok, false);
-  assert.equal(ask.error.code, 'USER_CONFIRMATION_REQUIRED');
-  assert.match(ask.summary, /Attach file "resume\.txt" \(\d+ B\)/);
-  assert.equal(await chosen(), 'nothing chosen', 'nothing attached before approval');
-
-  await approveInPanel(ask.approvalId);
-  const done = await call('file_upload', { target: { label: 'Resume' }, path: resume, approvalId: ask.approvalId });
-  assert.equal(done.ok, true, done.summary);
-  assert.equal(done.evidence.verified, true);
-  assert.equal(done.evidence.fileName, 'resume.txt');
-  assert.equal(await chosen(), `resume: resume.txt (${fs.statSync(resume).size} bytes)`);
+    await approveInPanel(ask.approvalId);
+    const done = await call('file_upload', { target: { label: 'Resume' }, path: resume, approvalId: ask.approvalId });
+    assert.equal(done.ok, true, done.summary);
+    assert.equal(done.evidence.verified, true);
+    assert.equal(done.evidence.fileName, 'resume.txt');
+    assert.equal(await chosen(), `resume: resume.txt (${fs.statSync(resume).size} bytes)`);
+  } finally {
+    await stack.panelEval(`chrome.storage.local.remove('bz_permissions')`);
+  }
 });
 
 e2e('file_upload: reports an existing file selection without asking for upload approval again', async () => {
@@ -124,12 +128,28 @@ e2e('file_upload: reports an existing file selection without asking for upload a
 e2e('file_upload: an input styled away behind its label is reached too', async () => {
   const photo = path.join(dir, 'photo.png');
   fs.writeFileSync(photo, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'));
-  const ask = await call('file_upload', { target: { label: 'Upload photo' }, path: photo });
-  assert.equal(ask.error?.code, 'USER_CONFIRMATION_REQUIRED', ask.summary);
-  await approveInPanel(ask.approvalId);
-  const done = await call('file_upload', { target: { label: 'Upload photo' }, path: photo, approvalId: ask.approvalId });
+  // Attaching a file is preparation (D-0.8-12): by default it goes ahead, no prompt.
+  const done = await call('file_upload', { target: { label: 'Upload photo' }, path: photo });
   assert.equal(done.ok, true, done.summary);
+  assert.equal(await stack.panelEval(`!!document.querySelector('.approval-btn')`), false, 'no approval prompt by default');
   assert.match(await chosen(), /^photo: photo\.png/);
+});
+
+e2e('file_upload: a button that opens a hidden file input ("Add an image") reaches that input (Gmail)', async () => {
+  const photo = path.join(dir, 'figure.png');
+  fs.writeFileSync(photo, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'));
+  const done = await call('file_upload', { target: { role: 'button', name: 'Add an image' }, path: photo });
+  assert.equal(done.ok, true, done.summary);
+  assert.match(await chosen(), /^image: figure\.png/);
+});
+
+e2e('file_upload: a button whose input exists only after the click (Medium) attaches through the intercepted chooser', async () => {
+  const photo = path.join(dir, 'chooser.png');
+  fs.writeFileSync(photo, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'));
+  const done = await call('file_upload', { target: { role: 'button', name: 'Insert photo' }, path: photo });
+  assert.equal(done.ok, true, done.summary);
+  assert.equal(done.evidence.via, 'fileChooser');
+  assert.match(await chosen(), /^created: chooser[.]png/);
 });
 
 e2e('file_upload: refuses a missing file, a relative path, and a target that is not a file input', async () => {

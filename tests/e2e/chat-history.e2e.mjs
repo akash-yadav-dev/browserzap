@@ -134,11 +134,14 @@ e2e('closing and reopening the panel gives the tab back to the same agent (B-14)
   const tab = await openTab('index.html?hist=4');
   assert.notEqual(await groupOf(tab.id), -1, 'the agent groups the tab it works in');
 
+  // A tab the person shared is theirs: closing its panel hands it back (D-0.8-11 (b)). An agent-owned tab
+  // would keep its agent instead (session-tabs.e2e.mjs pins that case).
+  await stack.panelEval(`chrome.runtime.sendMessage({ source: 'sidepanel', type: 'share_tab', tabId: ${tab.id}, share: true })`);
   await port(tab.id, 1);
   // The release only happens for the tab in front (panelClosed ignores a panel hidden by a tab switch).
   await stack.panelEval(`chrome.tabs.update(${tab.id}, { active: true })`);
   await hangUp(1);
-  // Closing the panel hands the tab back: out of the group, kept (K-7).
+  // Closing the panel hands a shared tab back: out of the group, kept (K-7, D-0.8-11 (b)).
   await until(async () => (await groupOf(tab.id)) === -1, { what: 'the tab to be released when the panel closes' });
 
   // Reopening gives it to the agent that had it, not to nobody and not to whichever agent was last.

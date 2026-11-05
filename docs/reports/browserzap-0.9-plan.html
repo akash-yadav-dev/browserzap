@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BrowserZap 0.9 Plan</title>
+<style>
+:root{--bg:#fafaf9;--card:#fff;--fg:#1c1917;--muted:#57534e;--line:#e7e5e4;--accent:#ea580c;--ok:#15803d;--warn:#a16207;--bad:#b91c1c;--chip:#f5f5f4}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#141210;--card:#1f1c19;--fg:#f5f5f4;--muted:#a8a29e;--line:#3a3530;--accent:#fb923c;--ok:#4ade80;--warn:#facc15;--bad:#f87171;--chip:#2a2622}}
+:root[data-theme="dark"]{--bg:#141210;--card:#1f1c19;--fg:#f5f5f4;--muted:#a8a29e;--line:#3a3530;--accent:#fb923c;--ok:#4ade80;--warn:#facc15;--bad:#f87171;--chip:#2a2622}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 system-ui,"Segoe UI",sans-serif}
+main{max-width:960px;margin:0 auto;padding:32px 16px 64px}
+h1{font-size:28px;margin:0 0 6px;letter-spacing:-.01em}
+h2{font-size:19px;margin:36px 0 10px}
+h3{font-size:16px;margin:0 0 6px}
+p{margin:6px 0}
+.sub{color:var(--muted);margin-bottom:20px}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.big{font-size:26px;font-weight:700}
+.muted{color:var(--muted)}
+.chip{display:inline-block;padding:1px 9px;border-radius:999px;font-size:12px;font-weight:600;background:var(--chip)}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}.acc{color:var(--accent)}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:14px}
+th,td{padding:9px 11px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+tr:last-child td{border-bottom:0}
+.wrap{overflow-x:auto}
+code{font:13px Consolas,monospace;background:var(--chip);padding:1px 5px;border-radius:5px}
+ol.steps{margin:6px 0;padding-left:20px}ol.steps li{margin:4px 0}
+.pri{display:flex;gap:12px;align-items:flex-start}
+.num{flex:0 0 34px;height:34px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700}
+.stack{display:flex;flex-direction:column;gap:12px}
+.note{border-left:3px solid var(--accent);padding:8px 12px;background:var(--card);border-radius:0 10px 10px 0}
+</style>
+</head>
+<body><main>
+<h1>BrowserZap: where we are, and the 0.9 plan</h1>
+<p class="sub">5 November 2026 · 0.8.5 is in the release pipeline · this page says what to focus on next</p>
+
+<h2>Right now: 0.8.5 release</h2>
+<div class="grid">
+  <div class="card"><div class="muted">Unit tests</div><div class="big ok">376 / 376</div><p class="muted">lint 8 invariants, typecheck pass</p></div>
+  <div class="card"><div class="muted">Real-Chrome checks (you)</div><div class="big ok">Passed</div><p class="muted">Medium story, permissions, Always allow, Block, Deny, Settings page</p></div>
+  <div class="card"><div class="muted">Full browser suite</div><div class="big warn">Running</div><p class="muted">~191 tests, ~15 min; last attempt was stopped for low memory</p></div>
+  <div class="card"><div class="muted">Store permissions</div><div class="big ok">None new</div><p class="muted">adds an options page (Settings), which is not a permission</p></div>
+</div>
+<h3 style="margin-top:16px">Release steps</h3>
+<ol class="steps">
+  <li>Full browser suite passes on the final code <span class="chip warn">running</span></li>
+  <li>Commit to PR #79, CI on Windows / macOS / Ubuntu, merge to <code>main</code> <span class="chip">after 1</span></li>
+  <li>Store package (zip + sha256) from the merged commit, store record <code>docs/store/0.8.5/</code> <span class="chip">after 2</span></li>
+  <li><b>You:</b> upload the zip in the Chrome Web Store dashboard, paste the updated description, submit <span class="chip acc">you</span></li>
+  <li>When the store shows 0.8.5 <b>Published</b>: tag <code>v0.8.5</code> → npm, then the website <span class="chip">after review</span></li>
+</ol>
+<p class="note"><b>Store listing:</b> the description changes (approvals with three choices, Settings → Permissions, typing in rich editors). The <code>storage</code> justification adds "your permission choices". No permission is added, so review should be like 0.8.0.</p>
+
+<h2>What to focus on next (0.9), in order</h2>
+<div class="stack">
+  <div class="card pri"><div class="num">1</div><div>
+    <h3>Responsive check: phone, tablet, zoom</h3>
+    <p>New tool <code>page_viewport</code>: emulate a device (iPhone, Pixel, iPad, 1280/1440/1920), a custom size, or zoom one tab to 125 % / 150 %. A <code>sweep</code> takes screenshots at several sizes in one call. The agent also gets a read-back: horizontal overflow, elements wider than the screen, tiny text, small tap targets.</p>
+    <p class="muted">How: Chrome DevTools emulation through the existing <code>debugger</code> permission; zoom with <code>chrome.tabs.setZoom</code>. The panel shows "Viewing as iPhone 15 · Reset"; it resets on Stop, Take over and session end.</p>
+    <p><span class="chip ok">No new permission</span> <span class="chip">Highest daily value, lowest risk</span></p>
+  </div></div>
+  <div class="card pri"><div class="num">2</div><div>
+    <h3>Live style fixes per site</h3>
+    <p>Try CSS on a live site without touching shared code: <code>style_apply</code> (this tab, or this site on every page load), <code>style_list</code>, <code>style_remove</code>. Settings → <b>Style fixes</b> lists them per site with on/off, <b>Copy CSS</b> (hand to the code owner) and Remove. Works with Point at page: point at the header, ask for a change, see before/after screenshots, keep or remove.</p>
+    <p class="muted">How: <code>chrome.scripting.insertCSS</code> and per-site <code>registerContentScripts</code> with CSS, saved on this computer only. CSS only, size-capped, and it can never hide BrowserZap's Stop button or approval card.</p>
+    <p><span class="chip ok">No new permission</span> <span class="chip ok">Store-safe: CSS is not "remote code"</span></p>
+  </div></div>
+  <div class="card pri"><div class="num">3</div><div>
+    <h3>Built-in page checks instead of arbitrary scripts</h3>
+    <p><code>page_measure</code> (box, layout styles, overflow, stacking, why something is hidden) and <code>page_check</code> (overflow, contrast, tap targets, images without alt text, console errors). Together with 1 and 2 this covers "try it in the browser until it looks right".</p>
+    <p class="bad"><b>Why not "run any script":</b> the Chrome Web Store's MV3 rules forbid running code that is not shipped in the package, and that is a common rejection reason. It would also let a malicious page talk an agent into running anything with your logins.</p>
+    <p class="muted">If you still want free scripts: only in a developer build that is never published to the store. That's your decision.</p>
+  </div></div>
+  <div class="card pri"><div class="num">4</div><div>
+    <h3>Settings polish</h3>
+    <ul style="margin:4px 0;padding-left:18px">
+      <li><b>Save / Discard:</b> changes stay a draft until saved (a mis-click must not change a safety setting).</li>
+      <li><b>Unsaved-changes warning</b> when leaving or closing the page.</li>
+      <li><b>Dark-mode dropdown bug:</b> the Chat history list is unreadable (white list, light text). Can ship first, as a one-line fix.</li>
+      <li><b>Design pass</b> on the side panel and Settings to a mature-product look; layout that grows past five sections.</li>
+    </ul>
+  </div></div>
+</div>
+
+<h2>Smaller follow-ups found while writing the Medium story</h2>
+<div class="wrap"><table>
+<tr><th>Item</th><th>What is wrong</th><th>Done when</th></tr>
+<tr><td>Links in editors</td><td>Medium's link button is icon-only; Ctrl+K does nothing there; the <code>@mention</code> popup covers the toolbar</td><td>An agent can link selected text in Medium, Notion and Gmail without guessing</td></tr>
+<tr><td>Selecting text</td><td>One key press per word to select a phrase</td><td>A tool to select a given phrase in an editor, still typed through Chrome</td></tr>
+<tr><td>Formatting carry-over</td><td>Bold or italic continues into the next fill</td><td>The fill result says the formatting at the caret</td></tr>
+<tr><td>"Order" = payment</td><td>"Submit order" can never be allowed (fine for shops, strict for internal tools)</td><td>Your call: keep, or allow per site</td></tr>
+<tr><td>45 s timeout</td><td>Seen once when Medium created the draft; not reproduced; setup calls now capped</td><td>Reproduced and explained, or closed after a month</td></tr>
+<tr><td>"You changed this tab"</td><td>Editors add and remove their own fields, which still counts as a change</td><td>Only changes you made are reported</td></tr>
+<tr><td>Release test run</td><td>The full suite competes for memory with Chrome, Docker and agents</td><td>The suite runs in two halves, or on CI only</td></tr>
+</table></div>
+
+<h2>Store and permissions impact for 0.9</h2>
+<div class="wrap"><table>
+<tr><th>Feature</th><th>New permission?</th><th>Listing change</th></tr>
+<tr><td>Responsive check</td><td class="ok">No (debugger, tabs)</td><td>One line: "check a page at phone and tablet sizes"</td></tr>
+<tr><td>Style fixes</td><td class="ok">No (scripting + host access)</td><td>One line, plus a clause in the <code>scripting</code> justification</td></tr>
+<tr><td>Page checks</td><td class="ok">No</td><td>None needed</td></tr>
+<tr><td>Arbitrary scripts</td><td class="bad">Not allowed in the store build</td><td>A developer-only build, if at all</td></tr>
+</table></div>
+
+<h2>Decisions for you</h2>
+<ol class="steps">
+  <li>Order of 0.9 work: responsive check → style fixes → page checks → settings polish? (recommended)</li>
+  <li>Free scripts: drop, or a developer-only build that never goes to the store?</li>
+  <li>"Submit order" as a payment: keep strict, or allow per site?</li>
+  <li>Ship the dark-mode dropdown fix as 0.8.6 right after 0.8.5, or wait for 0.9?</li>
+</ol>
+<p class="muted" style="margin-top:28px">Source: docs/releases/0.9-backlog.md · docs/DECISIONS.md D-0.8-12 · CHANGELOG 0.8.5</p>
+</main></body></html>

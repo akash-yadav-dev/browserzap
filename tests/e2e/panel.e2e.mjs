@@ -223,7 +223,8 @@ e2e('teach by demonstration: real clicks and typing become a workflow that repla
 
   await runFromPanel('demo-registration', { full_name: 'Replay Person', email_address: 'replay@example.invalid' });
   await runStatus(['awaiting_approval']);
-  const filled = JSON.parse(await page('form.html', `JSON.stringify({ n: document.getElementById('full-name').value,
+  // Read the tab this test taught in: other library tests leave their own form.html tabs around.
+  const filled = JSON.parse(await page('teach=1', `JSON.stringify({ n: document.getElementById('full-name').value,
     e: document.getElementById('email').value, t: document.getElementById('terms').checked })`));
   assert.deepEqual(filled, { n: 'Replay Person', e: 'replay@example.invalid', t: true });
   await approveInPanel();
@@ -325,18 +326,37 @@ e2e('the side panel renders the library (screenshot for review)', async () => {
   fs.writeFileSync(path.join(out, 'library.png'), await stack.screenshot('sidepanel', { width: 420, height: 900 }));
 });
 
-e2e('Settings: sections for this browser, plan, help and advanced; the profile name says what agents see (screenshot for review)', async () => {
+e2e('Settings open on their own page: general, permissions, plan, help, advanced (screenshots for review, desktop and phone)', async () => {
   await panel(`document.getElementById('settings-btn').click()`);
-  await until(() => panel(`!document.getElementById('settings-sheet').hidden`), { what: 'the settings sheet' });
-  const text = await panel(`document.getElementById('settings-sheet').innerText`);
-  for (const heading of ['THIS BROWSER', 'PLAN', 'HELP', 'Advanced']) assert.ok(text.includes(heading), `${heading} section: ${text}`);
+  const settings = (expr) => stack.pageEval('settings.html', expr);
+  await until(() => settings(`!!document.getElementById('section-permissions')`).catch(() => false), { what: 'the settings page' });
+  const text = await settings(`document.getElementById('settings-page').innerText`);
+  for (const heading of ['General', 'Permissions', 'Plan', 'Help', 'Advanced']) assert.ok(text.includes(heading), `${heading} section: ${text}`);
   assert.match(text, /Every feature is free/);
   assert.match(text, /Agents see this profile as/);
+  assert.match(text, /Attach files[\s\S]*Submit and send[\s\S]*Delete[\s\S]*Payments/);
+  assert.match(text, /Passwords, one-time codes and card numbers/);
   const out = path.join(ROOT, 'artifacts', 'panel');
   fs.mkdirSync(out, { recursive: true });
-  fs.writeFileSync(path.join(out, 'settings.png'), await stack.screenshot('sidepanel', { width: 420, height: 900 }));
-  await panel(`document.querySelector('[aria-label="Close settings"]').click()`);
-  assert.equal(await panel(`document.getElementById('settings-sheet').hidden`), true);
+  fs.writeFileSync(path.join(out, 'settings.png'), await stack.screenshot('settings.html', { width: 1280, height: 1400 }));
+  fs.writeFileSync(path.join(out, 'settings-phone.png'), await stack.screenshot('settings.html', { width: 390, height: 1400 }));
+  await settings(`window.close()`).catch(() => {});
+});
+
+e2e('Settings → Permissions: a choice is saved at once, payments can never be allowed, Reset restores the defaults', async () => {
+  await panel(`chrome.runtime.openOptionsPage()`);
+  const settings = (expr) => stack.pageEval('settings.html', expr);
+  await until(() => settings(`!!document.querySelector('[data-category="delete"][data-choice="allow"]')`).catch(() => false), { what: 'the permission choices' });
+  const stored = () => settings(`chrome.storage.local.get('bz_permissions').then((s) => s.bz_permissions ?? null)`);
+
+  await settings(`document.querySelector('[data-category="delete"][data-choice="allow"]').click()`);
+  await until(async () => (await stored())?.categories?.delete === 'allow', { what: 'delete saved as allow' });
+  assert.equal(await settings(`document.querySelector('[data-category="delete"][data-choice="allow"]').getAttribute('aria-checked')`), 'true');
+  assert.equal(await settings(`!!document.querySelector('[data-category="payment"][data-choice="allow"]')`), false, 'payments offer only Ask and Block');
+
+  await settings(`document.getElementById('perm-reset').click()`);
+  await until(async () => (await stored())?.categories?.delete === 'ask', { what: 'defaults restored' });
+  await settings(`window.close()`).catch(() => {});
 });
 
 // ─── Tabs whose panel is open (0.8, B-03) ─────────────────────────────────────

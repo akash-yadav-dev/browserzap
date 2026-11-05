@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tab rules — BrowserZap fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<p class="purpose">Two fields for the "since you were last here" rule: the agent fills one, the person types in the
+other, and the agent's next result names the field change without ever reading a value.</p>
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+
+<div class="field">
+  <label for="note">Agent note</label>
+  <input id="note" name="note" type="text" autocomplete="off">
+</div>
+<div class="field">
+  <label for="person-note">Person note</label>
+  <input id="person-note" name="personNote" type="text" autocomplete="off">
+</div>
+<div id="status" role="status" aria-live="polite">ready</div>
+
+<script>
+  'use strict';
+  window.__tabRules = { personInputs: 0 };
+  document.getElementById('person-note').addEventListener('input', function () {
+    window.__tabRules.personInputs += 1;
+    document.getElementById('status').textContent = 'the person typed';
+  });
+</script>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — BrowserZap browser-automation fixture site.</p>
+</footer>
+</body>
+</html>

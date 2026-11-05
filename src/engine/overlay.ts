@@ -21,6 +21,21 @@ export const HANDOFF_HOST_ATTR = 'data-browserzap-handoff';
 export const COMMENT_HOST_ATTR = 'data-browserzap-comment';
 export const TOP_Z = '2147483647';
 
+const OVERLAY_HOST_ATTRS = [
+  CURSOR_HOST_ATTR, CONTROL_HOST_ATTR, APPROVAL_HOST_ATTR, APPROVE_HOST_ATTR,
+  NOTE_HOST_ATTR, HANDOFF_HOST_ATTR, COMMENT_HOST_ATTR,
+];
+
+/**
+ * A fresh engine on a page that stayed open across an extension reload finds
+ * the old engine's overlays still in the DOM, frozen: a second cursor parked
+ * where the last action was, a stale card. Remove them; whatever is still
+ * needed is drawn again by this engine.
+ */
+export function removeStaleOverlays(): void {
+  for (const attr of OVERLAY_HOST_ATTRS) document.querySelectorAll(`[${attr}]`).forEach((el) => el.remove());
+}
+
 export type Point = { x: number; y: number };
 export type Box = { x: number; y: number; width: number; height: number };
 
@@ -104,6 +119,10 @@ export function ensureHost(current: Host | null, attr: string, announce?: { role
   current?.el.remove();
   const parent = document.fullscreenElement ?? document.documentElement;
   if (!parent) return null;
+  // One host per kind: a copy left by an earlier engine (the extension was
+  // reloaded while this page stayed open) is frozen and would show a second,
+  // wrong cursor or card.
+  document.querySelectorAll(`[${attr}]`).forEach((stale) => stale.remove());
   const el = document.createElement('div');
   el.setAttribute(attr, '');
   if (announce) {

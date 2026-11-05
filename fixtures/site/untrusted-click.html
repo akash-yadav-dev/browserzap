@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Untrusted click — BrowserZap fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<p class="purpose">A button that ignores scripted clicks: its handler only acts when <code>event.isTrusted</code> is
+true. It separates Chrome's trusted input path from an in-page synthetic click.</p>
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+
+<button id="strict" type="button">Run the check</button>
+<div id="status" role="status" aria-live="polite">not clicked</div>
+
+<script>
+  'use strict';
+  var button = document.getElementById('strict');
+  var status = document.getElementById('status');
+  window.__trustedClicks = 0;
+  window.__untrustedClicks = 0;
+  button.addEventListener('click', function (event) {
+    if (!event.isTrusted) {
+      window.__untrustedClicks += 1;
+      return;
+    }
+    window.__trustedClicks += 1;
+    status.textContent = 'trusted click accepted';
+  });
+</script>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — BrowserZap browser-automation fixture site.</p>
+</footer>
+</body>
+</html>

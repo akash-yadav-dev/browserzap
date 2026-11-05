@@ -15,6 +15,7 @@
 @source "./sidepanel.html";
 @source "./**/*.tsx";
 @source "./**/*.ts";
+@source "../settings/**/*.tsx";
 
 /*
  * Colour tokens: the same system as browserzap.com (site/src/site.css,

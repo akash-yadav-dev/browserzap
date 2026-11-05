@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BrowserZap 0.8.5 input fidelity</title>
+<style>
+  :root { --bg:#f7f7f8; --surface:#fff; --fg:#121214; --muted:#5d5d66; --line:#e3e3e8; --accent:#3f5fe8; --bad:#c2410c; --warn:#b45309; --ok:#15803d; --code:#f1f2f5; --badbg:#fff3ec; --okbg:#eefaf1; --warnbg:#fff8e8; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0e0e10; --surface:#17171a; --fg:#f1f1f3; --muted:#a3a3ad; --line:#2a2a30; --accent:#8ea2ff; --bad:#fb923c; --warn:#fbbf24; --ok:#4ade80; --code:#202026; --badbg:#2a1a12; --okbg:#10241a; --warnbg:#2a2210; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.6 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 1080px; margin: 0 auto; padding: 32px 16px 96px; }
+  h1 { font-size: 30px; line-height:1.2; margin: 0 0 6px; letter-spacing:-0.01em; }
+  h2 { font-size: 22px; margin: 40px 0 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+  h3 { font-size: 17px; margin: 24px 0 8px; }
+  p, li { max-width: 82ch; }
+  .lede { color: var(--muted); font-size: 16px; margin: 0 0 18px; }
+  code { background: var(--code); padding: 1px 5px; border-radius: 4px; font: 13px ui-monospace, Consolas, monospace; }
+  pre { background: var(--code); padding: 12px 14px; border-radius: 8px; overflow-x: auto; font: 13px/1.5 ui-monospace, Consolas, monospace; }
+  .table { overflow-x: auto; margin: 10px 0 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  tr:last-child td { border-bottom: 0; }
+  th { background: var(--code); font-weight: 600; white-space: nowrap; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; margin: 12px 0; }
+  .verdict { border-left: 4px solid var(--accent); }
+  .tag { display:inline-block; font-size:12px; font-weight:600; padding:1px 8px; border-radius:999px; white-space:nowrap; }
+  .p0 { background: var(--badbg); color: var(--bad); }
+  .p1 { background: var(--warnbg); color: var(--warn); }
+  .p2 { background: var(--code); color: var(--muted); }
+  .ok { background: var(--okbg); color: var(--ok); }
+  .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+  .grid .card { margin: 0; }
+  .muted { color: var(--muted); }
+  .q { background: var(--warnbg); border: 1px solid var(--warn); border-radius: 10px; padding: 12px 16px; margin: 12px 0; }
+  nav.toc { columns: 2; font-size: 14px; } nav.toc a { color: var(--accent); }
+  @media (max-width: 640px) { nav.toc { columns: 1; } h1 { font-size: 24px; } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>BrowserZap 0.8.5: input fidelity</h1>
+<p class="lede">Why BrowserZap broke Medium's editor, what else breaks for the same reason, how three other browser agents do it, and the plan to fix it before more people install BrowserZap. Read-only research, 2026-11-04. No code has been changed yet.</p>
+
+<div class="card verdict">
+  <strong>In one paragraph.</strong> BrowserZap writes text, and in background tabs also clicks and keys, <em>inside the page with JavaScript</em>. Every other agent we compared uses Chrome's own input channel (CDP <code>Input.insertText</code>, <code>Input.dispatchKeyEvent</code>, <code>Input.dispatchMouseEvent</code>), which is the same path a person's keyboard and mouse take. On a plain form our way works. On a rich editor (Medium, Notion, Gmail, LinkedIn, X, Slack…) it either changes the page behind the editor's back or is ignored, and BrowserZap still reports "verified". For editable areas it is worse: <code>field_fill</code> selects the <em>whole</em> editing area and replaces it with one text run, which wiped Medium's own structure and broke its auto-save. The fix is to type through Chrome's input channel at the caret, make that work in background tabs with Chrome's focus emulation, and verify that the editor accepted the change, not just that the words are on screen.
+</div>
+
+<nav class="toc">
+  <a href="#medium">1. What happened on Medium</a><br>
+  <a href="#audit">2. Every action, audited</a><br>
+  <a href="#compare">3. How the others do it</a><br>
+  <a href="#issues">4. Problems others' users reported</a><br>
+  <a href="#fix">5. The fix for 0.8.5</a><br>
+  <a href="#tabs">6. Tab reuse: the rule you asked to change</a><br>
+  <a href="#test">7. How we test it before release</a><br>
+  <a href="#release">8. Release 0.8.5</a><br>
+  <a href="#decisions">9. Decisions for you</a><br>
+  <a href="#sources">10. Sources</a>
+</nav>
+
+<h2 id="medium">1. What happened on Medium</h2>
+<ol>
+  <li>On Medium's <em>New story</em> page, <code>page_inspect</code> reported a <code>textbox</code> with context "Title". It is not the title line: it is the root of Medium's whole story editor (one <code>contenteditable</code> holding the section, the title block and the body block, each with Medium's own markers).</li>
+  <li><code>field_fill</code> (<code>fillApply</code>, <code>src/engine/interact.ts:160-169</code>) did <code>range.selectNodeContents(root)</code>, then <code>document.execCommand('insertText', …)</code> from BrowserZap's isolated script.</li>
+  <li>That replaced everything inside the root with one plain text run. The words showed (BrowserZap said <em>verified</em>), but Medium's structure was gone, so its save code had nothing to map: <strong>"Something is wrong and we cannot save your story."</strong> No save request was sent, the address stayed <code>/new-story</code>, and real key presses afterwards did not recover it.</li>
+  <li>Medium's help page names exactly this cause: "a browser extension that is interfering with the HTML code that generates the Medium editor, specifically the DOM".</li>
+  <li>Reproduced twice: store 0.7.0, and store 0.8.0 after the update with a real click into the title first. The fill code is identical in both versions.</li>
+</ol>
+
+<h2 id="audit">2. Every action, audited</h2>
+<p>How each BrowserZap action reaches the page today, and where the same class of problem can bite. "In-page" means BrowserZap's script changes the page or fires events itself; those events have <code>isTrusted: false</code>, skip Chrome's editing pipeline, and many editors and sites ignore or fight them.</p>
+<div class="table"><table>
+<thead><tr><th>#</th><th>Action</th><th>How it works today</th><th>What can go wrong</th><th>Severity</th></tr></thead>
+<tbody>
+<tr><td>I-1</td><td><code>field_fill</code> on a rich editor</td><td>In-page: select the whole editable host, <code>execCommand('insertText')</code>; if that fails, <code>textContent = value</code></td><td>Destroys the editor's structure (Medium). Editors that keep their own model (Lexical, ProseMirror, Slate, Draft.js, Quill) ignore or revert it, or save the old text. The <code>textContent</code> fallback silently wipes all formatting.</td><td><span class="tag p0">P0</span></td></tr>
+<tr><td>I-2</td><td><code>field_fill</code> on <code>&lt;input&gt;</code>/<code>&lt;textarea&gt;</code></td><td>In-page: native value setter + an <code>input</code> event; then <code>change</code></td><td>Works for React/Vue/Angular forms. Missed by anything that listens to key events: search-as-you-type, autocomplete lists (addresses, tags, mentions), input masks (phone, card expiry, dates), character counters, "Enter to add" chips.</td><td><span class="tag p1">P1</span></td></tr>
+<tr><td>I-3</td><td>"verified"</td><td>Reads the DOM text back and compares</td><td>Says <em>verified</em> when the page shows the words but the app did not accept them (Medium). The agent then carries on as if it worked.</td><td><span class="tag p0">P0</span></td></tr>
+<tr><td>I-4</td><td><code>element_click</code> in a background tab</td><td>In-page: synthetic pointer/mouse events and <code>el.click()</code> (D-14)</td><td>Sites that check <code>isTrusted</code> ignore it; popups opened by the click are blocked; drag handles, menus that open on <code>pointerdown</code> and some React components do not react. Visible tabs use trusted CDP clicks and are fine.</td><td><span class="tag p1">P1</span></td></tr>
+<tr><td>I-5</td><td><code>browser_press_key</code> in a background tab</td><td>In-page: synthetic <code>keydown/keyup</code>; BrowserZap imitates default actions itself (Enter submits, Space clicks, Backspace via <code>execCommand</code>)</td><td>Same as I-4, plus our imitation can differ from the browser's real default action.</td><td><span class="tag p1">P1</span></td></tr>
+<tr><td>I-6</td><td><code>browser_press_key</code> keys</td><td>Only 14 named keys</td><td>No letters, digits or chords: no Ctrl+B / Ctrl+K / Ctrl+A / Ctrl+Enter / Ctrl+Alt+1, no way to type into editors that need key input (B-28).</td><td><span class="tag p1">P1</span></td></tr>
+<tr><td>I-7</td><td>Hover</td><td>No tool</td><td>Menus, tooltips and "hover to reveal" buttons (row actions, nav mega-menus) cannot be reached.</td><td><span class="tag p1">P1</span></td></tr>
+<tr><td>I-8</td><td><code>browser_scroll</code></td><td>In-page: <code>scrollBy</code></td><td>Usually fine. Infinite lists and canvas apps that load on <code>wheel</code> events may not load more.</td><td><span class="tag p2">P2</span></td></tr>
+<tr><td>I-9</td><td><code>select_option</code></td><td>In-page: set <code>value</code> + <code>input</code>/<code>change</code> on a native <code>&lt;select&gt;</code></td><td>Correct for native selects (everyone does this). Custom dropdowns already go through clicks.</td><td><span class="tag ok">OK</span></td></tr>
+<tr><td>I-10</td><td><code>file_upload</code></td><td>CDP <code>DOM.setFileInputFiles</code>, approved per file</td><td>Correct. Drag-and-drop upload zones have no path (rare).</td><td><span class="tag ok">OK</span></td></tr>
+<tr><td>I-11</td><td><code>browser_navigate</code></td><td>CDP navigation, bounded load wait</td><td>Correct. Unrelated to this bug.</td><td><span class="tag ok">OK</span></td></tr>
+<tr><td>I-12</td><td>Pasting formatted text or images</td><td>No tool</td><td>No way to move an article, a table or an image into an editor (B-29).</td><td><span class="tag p2">P2</span></td></tr>
+<tr><td>I-13</td><td>Drag and drop</td><td>No tool</td><td>Kanban boards, sliders, reordering lists.</td><td><span class="tag p2">P2</span></td></tr>
+</tbody></table></div>
+
+<h2 id="compare">3. How the others do it</h2>
+<p>Read only, for understanding; nothing is copied. Anthropic's Claude in Chrome is closed source, so it is represented by a write-up of its internals (sshh12's gist) and by the independent rebuild (noemica-io), which documents measuring itself against the official extension. <code>cocodem/claude-for-chrome</code> republishes Anthropic's copyrighted code without permission, so it was deliberately <strong>not</strong> read; the gist covers the same ground legally.</p>
+<div class="table"><table>
+<thead><tr><th>Action</th><th>BrowserZap 0.8.0</th><th>Claude in Chrome (official, per gist + rebuild)</th><th>Playwright MCP</th><th>Chrome DevTools MCP (Puppeteer)</th></tr></thead>
+<tbody>
+<tr><td><strong>Type / fill text</strong></td><td>In-page setter or <code>execCommand</code> on the whole host</td><td>Agent clicks the field, then types <strong>at the caret</strong>: per character <code>rawKeyDown</code> + <code>Input.insertText</code> + <code>keyUp</code>. Never replaces the editor's contents.</td><td>Selects the target element's text, then <strong><code>Input.insertText</code></strong> (trusted). Date/color/range: set value + events.</td><td>Short text: clears in-page, then real key presses. Long text (&gt; threshold): writes <code>innerText</code>/<code>value</code> in-page (same risk class as ours).</td></tr>
+<tr><td><strong>Native form controls</strong></td><td>In-page setter + events</td><td><code>form_input</code>: in-page value + <code>input</code>/<code>change</code>, for select, checkbox, radio, date, range, number, text</td><td>Same for date/color/range; select via value + events</td><td>Same</td></tr>
+<tr><td><strong>Click</strong></td><td>Trusted CDP in a visible tab; in-page synthetic in a background tab</td><td>CDP <code>mouseMoved</code> → <code>mousePressed</code> → <code>mouseReleased</code></td><td>CDP mouse, after checking visible, stable, enabled, receives events (hit-target), scrolling it into view</td><td>CDP mouse via Puppeteer</td></tr>
+<tr><td><strong>Background tabs</strong></td><td>Falls back to in-page synthetic events (D-14)</td><td>Rebuild: <code>Emulation.setFocusEmulationEnabled</code> on attach, so <strong>trusted input lands in tabs that are not in front</strong>, without stealing the person's view</td><td>Each page is its own visible target</td><td>Same</td></tr>
+<tr><td><strong>Keys</strong></td><td>14 named keys</td><td>Any key and chord (<code>ctrl+a</code>, <code>cmd+shift+t</code>), repeat up to 100</td><td>Any key, chords, <code>keyboard.type</code></td><td>Any key, chords</td></tr>
+<tr><td><strong>Hover</strong></td><td>None</td><td><code>mouseMoved</code></td><td><code>hover</code> (with the same pre-checks as click)</td><td><code>hover</code></td></tr>
+<tr><td><strong>Scroll</strong></td><td>In-page <code>scrollBy</code></td><td>CDP <code>mouseWheel</code> at a point; <code>scroll_to</code> element</td><td>Scroll into view by protocol, wheel</td><td>Wheel / scroll into view</td></tr>
+<tr><td><strong>Verification</strong></td><td>DOM text equals the value; page change observed</td><td>Domain unchanged before acting; a screenshot after; rebuild issue #40: a click must say what it hit</td><td>Pre-checks; no "accepted by the app" check</td><td>Waits for a stable DOM</td></tr>
+</tbody></table></div>
+<div class="card verdict"><strong>What works, and the optimal way.</strong> The two agents that handle rich editors well (Claude in Chrome, Playwright) both put text in through <code>Input.insertText</code>, Chrome's own editing path, so the editor sees the same <code>beforeinput</code>/<code>input</code> events and selection changes a person's typing makes. Claude in Chrome adds a key-down/key-up around each character, which is what search boxes, autocompletes and shortcut handlers listen for. Neither replaces an editor's whole contents. The rebuild's focus emulation removes the need for in-page fallbacks in background tabs. BrowserZap's own strengths stay: exact targeting by role and name, refusing ambiguity, approvals, hand-offs, never touching sensitive fields, and checking what changed after every step.</div>
+
+<h2 id="issues">4. Problems others' users reported (and what they teach)</h2>
+<div class="table"><table>
+<thead><tr><th>Project · issue</th><th>What went wrong</th><th>Lesson for BrowserZap</th></tr></thead>
+<tbody>
+<tr><td>open-claude-in-chrome #37</td><td>Typing with <code>insertText</code> alone delivered zero key events; search-as-you-type and key validators saw nothing (the official extension sends key events)</td><td>Type with key-down/up around each character for short values (I-2)</td></tr>
+<tr><td>open-claude-in-chrome #40</td><td>A click reported success without saying what it hit; misses were silent</td><td>BrowserZap already resolves by name and reports the element; keep it, and add "what is actually under the point" before a trusted click</td></tr>
+<tr><td>open-claude-in-chrome #28</td><td>Opening a tab yanked the person to it</td><td>Drive background tabs with focus emulation instead of activating them</td></tr>
+<tr><td>open-claude-in-chrome #30</td><td>Pending requests replayed after a reconnect: a click or typed text ran twice</td><td>Our session grace and reconnect path must never replay an input action; add a test</td></tr>
+<tr><td>chrome-devtools-mcp #3184</td><td><code>type_text</code> changed the field before validating its submit key, so a bad call left the field half-changed</td><td>Validate every argument before touching the page</td></tr>
+<tr><td>chrome-devtools-mcp #2984</td><td><code>fill</code> turned a lone <code>-</code> into an empty string</td><td>Number fields: test edge values (<code>-</code>, <code>1e3</code>, leading zeros, locale commas)</td></tr>
+<tr><td>chrome-devtools-mcp #2182</td><td>Drag: the drop event never fired in headless Chrome</td><td>When we add drag (0.9), test it headed</td></tr>
+<tr><td>playwright-mcp #1343</td><td>Execution context drifted from the visually active tab when acting on background tabs</td><td>After the tab rules change (§6), re-check that every action names the tab it acted on</td></tr>
+<tr><td>chrome-devtools-mcp #3225</td><td>Snapshots are blank on canvas/WebGL apps</td><td>Google Docs, Figma and Sheets draw on canvas: document them as "not supported for typing", don't pretend</td></tr>
+</tbody></table></div>
+
+<h2 id="fix">5. The fix for 0.8.5</h2>
+<p>Ordered by risk to real users. F-1 to F-3 are the blocker; F-4 to F-6 close the same gap for the other actions you listed.</p>
+
+<h3>F-1 · Type through Chrome's input channel <span class="tag p0">P0</span></h3>
+<ul>
+  <li><strong>Inputs and textareas:</strong> the page script only focuses the field and selects its current text. The text then goes in through CDP: for values up to ~200 characters, key-down + <code>Input.insertText</code> + key-up per character (so key listeners fire); above that, one <code>Input.insertText</code> (fast, still trusted). Date, time, color and range inputs keep the value-setter path, as every other agent does.</li>
+  <li><strong>Rich editors (contenteditable):</strong> never select the editing host. A trusted click puts the caret in the right block. If the target block is empty, type there. If it has text, select <em>only that block's text</em> and type over it. If the target is a multi-block editor root (Medium's case), BrowserZap types at the caret instead of replacing the story, and says so in the result (<code>mode: "append"</code>).</li>
+  <li><strong>No silent fallbacks:</strong> the <code>textContent = value</code> fallback is removed. If trusted typing cannot be delivered, the call fails with a clear reason instead of rewriting the page.</li>
+  <li>The value still never leaves the extension, is never logged, and sensitive fields are still refused (unchanged).</li>
+</ul>
+
+<h3>F-2 · "Verified" means the app accepted it <span class="tag p0">P0</span></h3>
+<ul>
+  <li>Read the field back after a short settle (not in the same tick), so an editor that reverted or reformatted the text is caught.</li>
+  <li>For rich editors, also check the editor kept its structure (the block still exists, the page did not replace it) and report what the page did next (a save request started, a "saving/saved" status appeared, or nothing).</li>
+  <li>New honest outcomes: <code>verified</code>, <code>verified (reformatted by the page)</code>, or <code>POSTCONDITION_NOT_MET</code> "the page did not keep the text".</li>
+</ul>
+
+<h3>F-3 · Real input in background tabs, too <span class="tag p0">P0</span></h3>
+<ul>
+  <li>Turn on Chrome's focus emulation (<code>Emulation.setFocusEmulationEnabled</code>) when BrowserZap attaches to a tab. Clicks, keys and typing then go through Chrome's trusted path even when the tab is not in front, and the person is never pulled to it.</li>
+  <li>The in-page click/key fallback (D-14) stays only for the case where the debugger cannot attach, and the result says <code>input: "dom"</code> as today.</li>
+  <li>Must be proven headed (<code>npm run demo</code>), because headless Chromium always renders background tabs and hid this class of bug before (D-14).</li>
+</ul>
+
+<h3>F-4 · Keys: letters, digits and shortcuts <span class="tag p1">P1</span></h3>
+<p><code>browser_press_key</code> accepts any single printable character and chords such as <code>ctrl+b</code>, <code>ctrl+k</code>, <code>ctrl+a</code>, <code>ctrl+alt+1</code>, <code>ctrl+enter</code>. Enter and Ctrl+Enter keep the approval rule when they would submit or send. No change to how approvals work.</p>
+
+<h3>F-5 · Hover <span class="tag p1">P1</span></h3>
+<p>New <code>element_hover</code>: resolves the target like a click, moves the pointer there with a trusted <code>mouseMoved</code>, and reports what appeared (menu, tooltip, buttons). Read-only, so no approval. The bridge stays compatible with the 0.8.0 store extension: on an older extension the tool answers "update BrowserZap" instead of failing oddly.</p>
+
+<h3>F-6 · Scroll like a mouse wheel <span class="tag p2">P2</span></h3>
+<p><code>browser_scroll</code> sends a trusted wheel event at the target (or page centre), so infinite lists and wheel-driven widgets load more. The current <code>scrollBy</code> stays as the fallback.</p>
+
+<h3>Kept for 0.9 (not blockers)</h3>
+<p>B-29 paste formatted text and images (needed for the Medium article flow end to end), drag and drop, custom date pickers.</p>
+
+<h2 id="tabs">6. Tab reuse: the rule you asked to change</h2>
+<p><strong>Today:</strong> if the person makes another tab in the agent's group active, the agent's next page action fails once with <code>NO_ACTIVE_TAB</code> and does nothing (D-21). This is what stopped me earlier today when the Medium help page opened inside the group. Closing a tab's side panel also hands the tab back to the person and removes it from the session (K-7).</p>
+<p><strong>Your new rule:</strong> once the agent has opened and used a tab, it stays the agent's tab. If the person uses that tab while the agent is idle and then writes to the agent again, the agent picks the same tab up again, even though the person changed things.</p>
+<p><strong>Proposed implementation:</strong></p>
+<ul>
+  <li>The agent's tab stays its tab when the person clicks, types or navigates in it, and when the person looks at another tab of the group. No more <code>NO_ACTIVE_TAB</code> just because focus moved; actions keep going to the agent's own tab, and the result always names it.</li>
+  <li><strong>A "since you were last here" snapshot.</strong> BrowserZap remembers the tab's state after the agent's last action (address, title, the page's document, field values as filled/empty only, scroll). On the agent's next action, if the person was active in the tab or the page changed, the result carries a short <code>tabChanges</code> note: "The person navigated from /new-story to /p/abc; 2 fields changed; call page_inspect before acting". Values are never included.</li>
+  <li>The agent then compares and decides: carry on, redo a step, or ask the person. BrowserZap does not undo the person's changes on its own.</li>
+  <li>Unchanged: closing the tab ends it; a tab dragged out of the group is the person's; approvals and hand-offs apply as before.</li>
+</ul>
+
+<h2 id="test">7. How we test it before release</h2>
+<h3>a. An editor lab in the test suite (automated, offline)</h3>
+<p>New local fixture pages, bundled from npm so tests run offline, each with a check that reads the <em>editor's own state</em>, not just the page text:</p>
+<div class="grid">
+  <div class="card"><strong>Rich editors</strong><br><span class="muted">Medium-style multi-block root that flags foreign DOM changes, Lexical, ProseMirror/TipTap, Slate, Draft.js, Quill, CodeMirror 6, Monaco</span></div>
+  <div class="card"><strong>Forms</strong><br><span class="muted">React/Vue/Angular controlled inputs, masked phone/card/date, autocomplete and mentions, character counter, chips ("Enter to add"), number edge values</span></div>
+  <div class="card"><strong>Pointer</strong><br><span class="muted">Hover menu and tooltip, row actions shown on hover, button that ignores untrusted clicks, popup opened by a click, infinite list on wheel</span></div>
+  <div class="card"><strong>Tabs</strong><br><span class="muted">Every action in a background tab (headed), person activity then the agent returns (snapshot note), reconnect never replays input</span></div>
+</div>
+<p>Each fixture runs every relevant action and records pass/fail into a matrix. The current E2E suite (169 tests) must stay green, plus the real-timer lane and <code>npm run demo</code> headed.</p>
+
+<h3>b. Real sites, in your Chrome (manual, with your logins)</h3>
+<div class="table"><table>
+<thead><tr><th>Site</th><th>Editor type</th><th>What to check</th></tr></thead>
+<tbody>
+<tr><td>Medium</td><td>custom contenteditable</td><td>Title + body typed, draft auto-saves (the blocker)</td></tr>
+<tr><td>Gmail compose</td><td>contenteditable</td><td>To, subject, body; Send needs approval</td></tr>
+<tr><td>LinkedIn post</td><td>Quill-like</td><td>Text with a line break; Post needs approval</td></tr>
+<tr><td>X (Twitter) post</td><td>Draft.js</td><td>Text, counter updates</td></tr>
+<tr><td>Notion page</td><td>custom blocks</td><td>Type in a block, new block with Enter</td></tr>
+<tr><td>GitHub issue comment</td><td>textarea</td><td>Text, preview shows it</td></tr>
+<tr><td>Slack (web)</td><td>Quill</td><td>Message box; send needs approval</td></tr>
+<tr><td>A site search box with suggestions</td><td>input + key listeners</td><td>Suggestions appear while typing</td></tr>
+<tr><td>A signup form with a masked phone field</td><td>input mask</td><td>Formatted number kept</td></tr>
+<tr><td>A site with a hover menu</td><td>pointer</td><td>Menu opens on hover, item clickable</td></tr>
+<tr><td>Google Docs</td><td>canvas</td><td>Expected: not supported for typing; BrowserZap must say so, not claim success</td></tr>
+</tbody></table></div>
+<p><strong>Optional deep dive with REA:</strong> REA (set up yesterday) can read the JavaScript Medium already sends to the browser to confirm exactly which DOM changes its editor treats as "foreign". Useful to tighten the Medium fixture, not required for the fix.</p>
+
+<h2 id="release">8. Release 0.8.5</h2>
+<ul>
+  <li>Branch <code>fix/0.8.5-input-fidelity</code> off <code>main</code>, PR, full verification (unit, E2E, real timers, headed demo), then your real-Chrome check on the sites above.</li>
+  <li>Version <code>0.8.5</code> in <code>package.json</code> and the manifest. Protocol stays 4; the bridge keeps accepting the 0.8.0 store build (new tools answer "update BrowserZap" there).</li>
+  <li>Order as always: store upload and review first, then the <code>v0.8.5</code> tag publishes npm, then the site. Store listing: one line ("typing works in rich editors such as Medium, Gmail, LinkedIn; hover") and no new permissions.</li>
+  <li>Docs: DECISIONS (new tab rule replaces D-21's refusal; input path), STATUS, CHANGELOG, TOOL_CONTRACT (new tool, key grammar, fill modes).</li>
+</ul>
+
+<h2 id="decisions">9. Decisions for you</h2>
+<div class="q"><strong>1. Hover and the wider keys in 0.8.5?</strong> They add a tool and change a tool's inputs. Recommended: yes, they are small and close the same gap; the bridge stays compatible with 0.8.0.</div>
+<div class="q"><strong>2. Closing the side panel.</strong> Today it hands the tab back to you (K-7). Keep that, or should the agent keep the tab even then? Recommended: keep it; closing the panel is a deliberate "I'm taking this tab".</div>
+<div class="q"><strong>3. Rich-editor replace.</strong> When the target is a whole multi-block editor with text in it, BrowserZap types at the caret (append) rather than clear the story. Recommended: yes; clearing a whole document should be an explicit choice, never a side effect.</div>
+<div class="q"><strong>4. Typing speed.</strong> Per-character key events take ~10 ms per character (a 1,000-character post ≈ 10 s). Recommended: key events up to ~200 characters, one trusted insert above that.</div>
+
+<h2 id="sources">10. Sources (read only)</h2>
+<ul>
+  <li>BrowserZap: <code>src/engine/interact.ts</code> (fill, click), <code>src/engine/keys.ts</code> (keys, scroll), <code>src/actions/input.ts</code> (trusted click path, background-tab fallback), <code>src/actions/browser-actions.ts</code> (fill, key handlers), <code>src/background/service-worker.ts</code> (tab rules), docs/STATUS.md (D-14, D-21, D-36, D-38, K-7, K-10)</li>
+  <li><a href="https://github.com/noemica-io/open-claude-in-chrome">noemica-io/open-claude-in-chrome</a>: <code>extension/background.js</code> (type, key, hover, click, focus emulation), <code>extension/humanize/keyboard.js</code>; issues #28, #30, #37, #40</li>
+  <li><a href="https://gist.github.com/sshh12/e352c053627ccbe1636781f73d6d715b">Claude for Chrome extension internals (gist)</a></li>
+  <li><a href="https://github.com/microsoft/playwright">microsoft/playwright</a>: <code>packages/injected/src/injectedScript.ts</code> (<code>fill</code>, <code>selectText</code>), <code>packages/playwright-core/src/server/dom.ts</code> (<code>_fill</code> → <code>keyboard.insertText</code>, pointer pre-checks); <a href="https://github.com/microsoft/playwright-mcp">playwright-mcp</a> issue #1343</li>
+  <li><a href="https://github.com/ChromeDevTools/chrome-devtools-mcp">ChromeDevTools/chrome-devtools-mcp</a>: <code>src/tools/input.ts</code>; issues #2182, #2984, #3184, #3225; <a href="https://github.com/puppeteer/puppeteer">puppeteer</a> <code>locators.ts</code> (<code>Locator.fill</code>)</li>
+  <li><a href="https://help.medium.com/hc/en-us/articles/222246047-Trouble-with-saving-stories-in-the-Medium-editor">Medium help: Trouble with saving stories</a></li>
+  <li>Not read on purpose: <a href="https://github.com/cocodem/claude-for-chrome">cocodem/claude-for-chrome</a> (republishes Anthropic's copyrighted code)</li>
+</ul>
+
+</main>
+</body>
+</html>

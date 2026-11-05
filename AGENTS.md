@@ -13,8 +13,8 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 - `README.md` is the user guide and the npm package page; `docs/DEVELOPMENT.md` is the developer guide (build, scripts, layout); `CHANGELOG.md` holds the release notes.
 - `docs/STATUS.md` — **current status**: phases, defect log (D-20…D-34), the audit summary, latest
   results, pending work in priority order, decisions needed. Update it when any of those change.
-- `docs/TOOL_CONTRACT.md` — 36 tools, result envelope, 26-code error taxonomy, target matching.
-- `docs/DECISIONS.md` — **decisions that are easy to undo by accident** (D-0.8-1…6): no workflow cap in early access, addressed chat messages, choices vs risky words, stored profile names, 0.8 public, the site follows the store. Read before touching those areas.
+- `docs/TOOL_CONTRACT.md` — 37 tools, result envelope, 26-code error taxonomy, target matching.
+- `docs/DECISIONS.md` — **decisions that are easy to undo by accident** (D-0.8-1…12): no workflow cap in early access, addressed chat messages, choices vs risky words, stored profile names, 0.8 public, the site follows the store, trusted input at the caret (D-0.8-10) and the three tab rules (D-0.8-11). Read before touching those areas.
 - `docs/AUTO_LAUNCH.md` — the first browser call opens the user's Chrome when none is connected; opt-out,
   limits, errors (`EXTENSION_NOT_CONNECTED`, `CHROME_NOT_FOUND`).
 - `docs/RELEASE_CHECKLIST.md` — **public vs internal releases** and the checklist every public release passes.
@@ -48,7 +48,7 @@ npm run release:check                   :: version/protocol agreement + verify +
 npm run build                           :: webpack -> extension/
 npm run build:e2e                       :: webpack --env e2e -> extension-e2e/ (test timers only; never shipped)
 npm run test:e2e:fast                   :: 2–3 min before a commit (needs build:e2e)
-npm run test:e2e                        :: 158 real-browser tests in seventeen files, E2E build, 5–6 min (before a PR)
+npm run test:e2e                        :: 203 real-browser tests in twenty-one files, E2E build, ~14 min (before a PR)
 npm run test:e2e:real-timers            :: the same suite against production timers, ~15 min+ (nightly/release)
 npm run compare:duplicates              :: look-alike targeting vs Playwright MCP + Chrome DevTools MCP
 npm run bench:fingerprints              :: automation signals a page sees, per tool (docs/BENCHMARKS.md)
@@ -92,6 +92,7 @@ node bridge-server/index.js --uninstall [--purge]
 | `bridge-server/probe.js` | "Is a bridge listening, and which protocol?" (MCP server, health, bridge:restart) |
 | `bridge-server/session-log.js` | Value-free session log |
 | `src/background/workflow-panel.ts` | Panel relay and teach-by-demonstration orchestration |
+| `src/permissions/rules.ts`, `src/background/permissions.ts`, `src/settings/` | Permissions (D-0.8-12): preparation goes ahead, commits ask; Allow / Ask / Block per category and "Always allow on this site"; the Settings page (`settings.html`, options page) the side panel's gear opens |
 | `bridge-server/entitlements.js` | Licence verification (Ed25519, offline), plans, features, free limits |
 | `pro/` | `@browserzap/pro` (**proprietary**): history, bulk runs, reports, licence issuer |
 | `tests/e2e/` | Real-Chromium harness; `scenarios`, `stress`, `workflows` suites; benchmark and demo |
@@ -103,22 +104,27 @@ The side panel uses **Tailwind v4, compiled at build time** (`src/sidepanel/side
 `npm run build:css` writes `dist/chrome/sidepanel.css`). The panel is **Preact** (`src/sidepanel/*.tsx`, entry
 `main.tsx`, bundled by webpack; no Next.js, no runtime CDN). Style with utility classes in the components; add an
 `@apply` component class only for a pattern repeated many times. Pass ARIA booleans as `'true'`/`'false'` strings
-(Preact writes `aria-selected={true}` as an empty attribute), and keep fields the harness fills (`#port-input`,
-`#token-input`) uncontrolled: read them when the button is pressed. Never load a CDN in an
+(Preact writes `aria-selected={true}` as an empty attribute), and keep form fields
+(`#port-input`, `#token-input`, now on the Settings page `src/settings/`) uncontrolled: read them when the button is pressed. The E2E
+harness pairs through the same background messages (`set_token`, `connect`), not through those fields. Never load a CDN in an
 extension page (MV3 CSP, lint INV-3). Plain classes such as `.status-dot`, `.approval-btn`, `.wf-start` are
 JavaScript and test hooks: keep them.
 
 ## Known traps
 
-- **Background tabs.** Headless Chromium still renders background tabs, so trusted CDP input can
-  pass in tests and fail in a real visible Chrome window. When `chrome.tabs.get(tabId).active` is
-  false (or the document reports `visibilityState === "hidden"`), `element_click` and checkbox/radio
-  fills dispatch an in-page click on the exact resolved ref and report `clickVia: "dom"` /
-  `input: "dom"`. Visible tabs keep trusted input. After changing click or tab behaviour, run
-  `npm run demo` (headed), not only `npm run test:e2e`.
+- **Background tabs.** Since 0.8.5 the debugger sends `Emulation.setFocusEmulationEnabled { enabled: true }` when it
+  attaches, so clicks, keys and typing use Chrome's trusted path even when the tab is not in front (D-0.8-10,
+  F-3). The in-page fallback (D-14) remains only for a tab where Chrome refuses the debugger, and results still say
+  `clickVia: "dom"` / `input: "dom"`. Focus emulation makes a background tab report `visibilityState: "visible"`;
+  tests must ask `chrome.tabs` (`stack.tabActive()`), never the page, whether a tab is in front. Headless Chromium
+  still renders background pages, so this is the class of bug
+  `npm run demo` (headed) exists to catch: after changing click, key or tab behaviour, run it, not only
+  `npm run test:e2e`.
 - **Tab groups disappear.** Chrome deletes a group when its last tab closes; never assume
   `session.tabGroupId` is still valid (D-20). A session must never move to a tab the agent did not
-  choose without saying so (D-21, `tabNotice`).
+  choose without saying so. Since 0.8.5 that rule is D-0.8-11, not D-21: the agent's own tab stays its tab when the
+  person clicks, types or navigates in it or activates another tab of the group (no `NO_ACTIVE_TAB` for a moved focus);
+  the next result carries a value-free `tabChanges` note and says to `page_inspect` first.
 - **Validator lookups** must use own properties (`Object.hasOwn`), never `schema.properties[key]`
   (D-22).
 - **The Stop pill must never be reachable by the agent.** The pill is the one overlay part that takes
@@ -131,7 +137,7 @@ JavaScript and test hooks: keep them.
   re-checks that the hand-off is still open for that tab (`session.pause.id`). The prompt is drawn by
   `src/engine/handoff.ts`, and every way a hand-off starts (a refused sensitive fill, `task_pause`)
   goes through `beginHandoff`/`handBack` — one lock, one hand-back path, with the side panel's button.
-- **Approve once / Deny follows the same rule as Done, and for the same reason.** The card
+- **Approve once / Deny / Always allow on this site follow the same rule as Done, and for the same reason.** The card
   (`src/engine/approval.ts`) is drawn beside the element a pending approval names; its buttons act
   only on a trusted click, are `tabIndex = -1`, and only tell the service worker the approval id it
   already issued — the worker re-checks the approval is still pending for the session that owns the
@@ -156,9 +162,11 @@ JavaScript and test hooks: keep them.
   `tests/resolvers.test.mjs` pins the rule, so do not widen it.
 - **The side panel belongs to one tab (panel-scope.ts).** It is off by default and enabled per tab
   (`sidepanel.html?tab=<id>`): where the person clicks the icon and on tabs a session adopts. The panel holds a
-  `sidepanel-tab:<id>` port from page load; when it drops and the tab is still in front, `releaseTabToPerson` ends
-  Comment mode and a recording there and takes the tab out of every session (ungrouped, kept, `tabNotice`). A tab
-  switch hides the panel and releases nothing. Tests open the panel as a page without `?tab`, which shows every session.
+  `sidepanel-tab:<id>` port from page load; when it drops and the tab is still in front, `panelClosed` decides by
+  `src/background/panel-release.ts` (D-0.8-11): only a tab in `sharedTabs` is handed back (`releaseTabToPerson`,
+  ungrouped, kept, `tabNotice`); an agent-owned tab keeps its agent, and either way Comment mode and a recording on that
+  tab end. A tab switch hides the panel and releases nothing. Tests open the panel as a page without `?tab`, which
+  shows every session.
 - **Test streams.** In tests, do not `close()` a second `readline` on a child's stdout; it pauses the
   shared stream. Use a `data` listener.
 - **The npm package has no `extension/`, and the store owns the protocol clock.** The Chrome Web Store

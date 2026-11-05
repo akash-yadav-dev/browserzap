@@ -6,18 +6,24 @@
 import type { PageState } from '../types/protocol';
 import type { Risk } from '../types/engine';
 import { LIMITS } from '../types/limits';
+import type { PermissionCategory } from '../permissions/rules';
 
 export interface ApprovalRequest {
   fingerprint: string;
   origin: string;
   summary: string;
   risk: Risk;
+  /** Permission category (Settings → Permissions); derived from `risk` when absent. */
+  category?: PermissionCategory;
 }
 
 export type ApprovalDecision =
-  | { status: 'approved' }
+  /** `setting`: allowed by the person's permissions, nobody was asked. */
+  | { status: 'approved'; by?: 'person' | 'setting' }
   | { status: 'pending'; approvalId: string }
-  | { status: 'denied'; approvalId: string };
+  | { status: 'denied'; approvalId: string }
+  /** The person's permissions block this kind of action. */
+  | { status: 'blocked' };
 
 export interface ActionContext {
   tabId: number;

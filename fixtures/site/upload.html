@@ -11,22 +11,37 @@
 </head>
 <body>
   <!-- file_upload (tests/e2e/upload.e2e.mjs): a plain labelled file input, an
-       input styled away behind its label (the common pattern), and a text field
-       that is not a file input. Each change is shown by name and size. -->
+       input styled away behind its label (the common pattern), a hidden input an
+       "Add an image" button opens (Gmail), a button that creates its input only
+       on click and never adds it to the page (Medium), and a text field that is not a
+       file input. Each change is shown by name and size. -->
   <h1>Apply</h1>
   <form id="apply" onsubmit="return false">
     <p><label for="resume">Resume</label> <input id="resume" type="file" accept=".txt,.pdf"></p>
     <p><label for="photo" class="photo-button">Upload photo</label><input id="photo" class="photo-input" type="file" accept="image/*"></p>
     <p><label for="name">Your name</label> <input id="name" type="text"></p>
+    <div class="toolbar"><button type="button" id="add-image">Add an image</button><input id="image" type="file" accept="image/*" hidden></div>
+    <p><button type="button" id="insert-photo">Insert photo</button></p>
   </form>
   <p id="chosen">nothing chosen</p>
   <script>
-    for (const id of ['resume', 'photo']) {
+    for (const id of ['resume', 'photo', 'image']) {
       document.getElementById(id).addEventListener('change', (event) => {
         const f = event.target.files[0];
         document.getElementById('chosen').textContent = f ? `${id}: ${f.name} (${f.size} bytes)` : `${id}: none`;
       });
     }
+    document.getElementById('add-image').addEventListener('click', () => document.getElementById('image').click());
+    document.getElementById('insert-photo').addEventListener('click', () => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = 'image/*';
+      input.addEventListener('change', () => {
+        const f = input.files[0];
+        document.getElementById('chosen').textContent = f ? `created: ${f.name} (${f.size} bytes)` : 'created: none';
+      });
+      input.click();
+    });
   </script>
 </body>
 </html>

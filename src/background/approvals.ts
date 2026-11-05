@@ -8,12 +8,15 @@
 import type { ApprovalDecision, ApprovalRequest } from '../actions/browser-actions';
 import type { ActionLogEntry, AgentSession, PendingApproval } from '../types/protocol';
 import { LIMITS } from '../types/limits';
+import { canAllowOnSite, categoryOf, describeCategory, permissionFor, type PermissionCategory } from '../permissions/rules';
+import { allowOnSite, currentPermissions } from './permissions';
 
 const APPROVAL_TTL_MS = 5 * 60_000;
 
 interface ApprovalRecord extends PendingApproval {
   sessionId: string;
   fingerprint: string;
+  category: PermissionCategory;
   waiters: Array<() => void>;
 }
 
@@ -55,7 +58,10 @@ export function createApprovals({ addLog, broadcastState }: {
         continue;
       }
       if (a.sessionId === sessionId && a.status === 'pending') {
-        out.push({ id: a.id, summary: a.summary, risk: a.risk, origin: a.origin, status: a.status, expiresAt: a.expiresAt });
+        out.push({
+          id: a.id, summary: a.summary, risk: a.risk, origin: a.origin, status: a.status, expiresAt: a.expiresAt,
+          category: a.category, canRemember: canAllowOnSite(a.category),
+        });
       }
     }
     return out;
@@ -76,13 +82,26 @@ export function createApprovals({ addLog, broadcastState }: {
         if (existing.status === 'approved') {
           approvals.delete(existing.id); // single use
           addLog({ source: 'user', session: session.id, action: 'Approved', details: existing.summary, status: 'success' });
-          return { status: 'approved' };
+          return { status: 'approved', by: 'person' };
         }
         if (existing.status === 'denied') {
           approvals.delete(existing.id);
           return { status: 'denied', approvalId: existing.id };
         }
         return { status: 'pending', approvalId: existing.id };
+      }
+
+      // The person's permissions (Settings → Permissions) decide first: an
+      // allowed kind of action goes ahead without a prompt, a blocked one never runs.
+      const category = categoryOf(request.risk, request.category);
+      const choice = permissionFor(await currentPermissions(), category, request.origin);
+      if (choice === 'allow') {
+        addLog({ source: 'system', session: session.id, action: 'Allowed by your settings', details: `${request.summary} (${describeCategory(category)})`, status: 'success' });
+        return { status: 'approved', by: 'setting' };
+      }
+      if (choice === 'block') {
+        addLog({ source: 'system', session: session.id, action: 'Blocked by your settings', details: `${request.summary} (${describeCategory(category)})`, status: 'error' });
+        return { status: 'blocked' };
       }
 
       // A new request supersedes this session's older pending ones: the agent has
@@ -104,6 +123,7 @@ export function createApprovals({ addLog, broadcastState }: {
         origin: request.origin,
         summary: request.summary,
         risk: request.risk,
+        category,
         status: 'pending',
         expiresAt: Date.now() + APPROVAL_TTL_MS,
         waiters: [],
@@ -115,12 +135,19 @@ export function createApprovals({ addLog, broadcastState }: {
     };
   }
 
-  function decideApproval(sessionId: string, approvalId: string, approve: boolean): void {
+  /**
+   * `remember`: the person chose "Always allow on this site" — this kind of
+   * action on this origin no longer asks (never for payments).
+   */
+  function decideApproval(sessionId: string, approvalId: string, approve: boolean, remember = false): void {
     const record = approvals.get(approvalId);
     if (!record || record.sessionId !== sessionId || record.status !== 'pending') return;
     record.status = approve ? 'approved' : 'denied';
     if (!approve) {
       addLog({ source: 'user', session: sessionId, action: 'Denied', details: record.summary, status: 'error' });
+    } else if (remember && canAllowOnSite(record.category)) {
+      void allowOnSite(record.origin, record.category);
+      addLog({ source: 'user', session: sessionId, action: 'Always allowed on this site', details: `${describeCategory(record.category)} on ${record.origin}`, status: 'success' });
     }
     record.waiters.splice(0).forEach((wake) => wake());
     chrome.notifications.clear(`approval-${approvalId}`).catch(() => {});

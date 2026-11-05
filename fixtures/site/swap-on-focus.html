@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Swap on focus — BrowserZap fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<p class="purpose">A search box that replaces itself with a new input when it takes focus, the way Wikipedia's search
+and many comboboxes mount their real component. The typing lands in the new input; the page records it in
+<code>window.__swap</code>.</p>
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+
+<form id="search-form" role="search" onsubmit="return false">
+  <input id="search" type="search" aria-label="Search the site" placeholder="Search">
+</form>
+
+<script>
+  'use strict';
+  window.__swap = { swapped: 0, value: '' };
+  const first = document.getElementById('search');
+  first.addEventListener('focus', () => {
+    const real = document.createElement('input');
+    real.type = 'search';
+    real.id = 'search-real';
+    real.setAttribute('aria-label', 'Search the site');
+    real.addEventListener('input', () => { window.__swap.value = real.value; });
+    first.replaceWith(real);
+    real.focus();
+    window.__swap.swapped += 1;
+  }, { once: true });
+</script>
+</body>
+</html>

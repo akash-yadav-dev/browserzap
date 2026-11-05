@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wheel list — BrowserZap fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+<style>
+  #spacer { height: 1200px; }
+  #items li { padding: 4px 0; }
+</style>
+</head>
+<body>
+<p class="purpose">An infinite list that loads more only on a real <strong>wheel</strong> event. A programmatic
+<code>scrollBy</code> moves the page but loads nothing; Chrome's trusted wheel does.</p>
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+
+<ol id="items"></ol>
+<div id="spacer"></div>
+
+<script>
+  'use strict';
+  var items = document.getElementById('items');
+  var loaded = [];
+  window.__list = { loaded: loaded, wheelEvents: 0 };
+  function add(count) {
+    for (var i = 0; i < count; i++) {
+      loaded.push('Item ' + (loaded.length + 1));
+      var li = document.createElement('li');
+      li.textContent = loaded[loaded.length - 1];
+      items.appendChild(li);
+    }
+  }
+  add(10);
+  window.addEventListener('wheel', function (event) {
+    window.__list.wheelEvents += 1;
+    if (event.deltaY > 0) add(5);
+  }, { passive: true });
+</script>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — BrowserZap browser-automation fixture site.</p>
+</footer>
+</body>
+</html>

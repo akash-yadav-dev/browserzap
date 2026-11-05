@@ -22,12 +22,18 @@ import { stepAside } from './indicator';
 import { approveStepAside } from './approval';
 import { deepActiveElement, editableOf } from './interact';
 import {
-  type Box, type Host, type Point, CURSOR_HOST_ATTR, accent, element, ensureHost, reducedMotion, setStyle,
+  type Box, type Host, type Point, CURSOR_HOST_ATTR, element, ensureHost, reducedMotion, setStyle,
 } from './overlay';
 import { state } from './state';
 
-/** The agent's cursor colour: a warm gold, outlined dark (owner request 2026-11-02). */
-const CURSOR_GOLD = '#f5b335';
+/**
+ * The agent's cursor: white, with an orange outline and glow (owner request
+ * 2026-11-05). One style on every page: it reads on light and dark backgrounds
+ * alike, so it does not switch with the page's brightness.
+ */
+const CURSOR_FILL = '#ffffff';
+const CURSOR_ORANGE = '#f97316';
+const CURSOR_ORANGE_SOFT = 'rgba(249, 115, 22, 0.22)';
 
 const MOVE_MIN_MS = 90;
 const MOVE_MAX_MS = 240;
@@ -65,7 +71,6 @@ function cancelAnimations(el: HTMLElement): void {
 }
 
 function createParts(root: ShadowRoot): Parts {
-  const accentColors = accent();
 
   const cursor = document.createElement('div');
   cursor.setAttribute('data-bz-marker', 'arrow');
@@ -82,17 +87,20 @@ function createParts(root: ShadowRoot): Parts {
   });
 
   // Lucide "mouse-pointer-2" (ISC, the same icon set as the side panel), filled
-  // gold with a dark outline so it reads on light and dark pages. The viewBox
-  // starts at the icon's tip, so the tip sits on the 1px transform origin.
+  // white with an orange outline and a soft orange glow, so it reads on light
+  // and dark pages. The viewBox starts at the icon's tip, so the tip sits on the
+  // 1px transform origin.
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('width', '20');
   svg.setAttribute('height', '20');
   svg.setAttribute('viewBox', '3.5 3.5 18.5 18.5');
   svg.setAttribute('aria-hidden', 'true');
+  svg.style.overflow = 'visible';
+  svg.style.filter = `drop-shadow(0 0 2px ${CURSOR_ORANGE}) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35))`;
   const arrow = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   arrow.setAttribute('d', 'M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z');
-  arrow.setAttribute('fill', CURSOR_GOLD);
-  arrow.setAttribute('stroke', '#1c1917');
+  arrow.setAttribute('fill', CURSOR_FILL);
+  arrow.setAttribute('stroke', CURSOR_ORANGE);
   arrow.setAttribute('stroke-width', '1.5');
   arrow.setAttribute('stroke-linejoin', 'round');
   arrow.setAttribute('stroke-linecap', 'round');
@@ -108,8 +116,8 @@ function createParts(root: ShadowRoot): Parts {
     height: '30px',
     'border-radius': '50%',
     'box-sizing': 'border-box',
-    border: `2px solid ${accentColors.strong}`,
-    background: accentColors.soft,
+    border: `2px solid ${CURSOR_ORANGE}`,
+    background: CURSOR_ORANGE_SOFT,
     opacity: '0',
     'pointer-events': 'none',
   });
@@ -142,9 +150,9 @@ function createParts(root: ShadowRoot): Parts {
     left: '0',
     top: '0',
     'box-sizing': 'border-box',
-    border: `2px solid ${accentColors.strong}`,
+    border: `2px solid ${CURSOR_ORANGE}`,
     'border-radius': '6px',
-    'box-shadow': `0 0 0 3px ${accentColors.soft}`,
+    'box-shadow': `0 0 0 3px ${CURSOR_ORANGE_SOFT}`,
     opacity: '0',
     'will-change': 'opacity',
     'pointer-events': 'none',
@@ -391,6 +399,41 @@ function paint(draw: Draw, allowCaret: boolean): Promise<void> {
   return move(draw.point, allowCaret);
 }
 
+// The overlay is fixed to the viewport, but the point the agent acted on belongs
+// to the page. When the window scrolls (the person reads on, an editor grows),
+// move the parked arrow with the page so it stays on that element instead of
+// pointing at whatever slid under it. A scroll inside an element cannot be
+// followed from here: the arrow is hidden until the next action draws it.
+let scrollAnchor = { x: scrollX, y: scrollY };
+
+function shift(point: Point, dx: number, dy: number): Point {
+  return { x: point.x - dx, y: point.y - dy };
+}
+
+document.addEventListener('scroll', (event) => {
+  const dx = scrollX - scrollAnchor.x;
+  const dy = scrollY - scrollAnchor.y;
+  scrollAnchor = { x: scrollX, y: scrollY };
+  if (!parts || !lastPoint) return;
+  cancelAnimations(parts.label);
+  parts.label.style.opacity = '0';
+  cancelAnimations(parts.outline);
+  parts.outline.style.opacity = '0';
+  const windowScrolled = event.target === document || event.target === document.documentElement || event.target === document.body;
+  if (!windowScrolled) {
+    cancelAnimations(parts.cursor);
+    parts.cursor.style.opacity = '0';
+    lastPoint = null;
+    lastDraw = null;
+    return;
+  }
+  if (dx === 0 && dy === 0) return;
+  lastPoint = shift(lastPoint, dx, dy);
+  if (lastDraw) lastDraw = { ...lastDraw, point: shift(lastDraw.point, dx, dy) };
+  cancelAnimations(parts.cursor);
+  parts.cursor.style.transform = at(lastPoint);
+}, { capture: true, passive: true });
+
 // A marker for a tab that was in the background when the agent acted is drawn
 // as soon as the person looks at it.
 document.addEventListener('visibilitychange', () => {
@@ -435,6 +478,9 @@ export async function cursor(args: Record<string, unknown>): Promise<unknown> {
     marker: args.marker === 'arrow' ? 'arrow' : 'caret',
   };
   lastDraw = draw;
+  // The point is in today's viewport: a scroll event still queued from the
+  // engine's own scrollIntoView must not move it again.
+  scrollAnchor = { x: scrollX, y: scrollY };
   if (document.visibilityState !== 'visible') return { ok: true, skipped: true };
   live = true;
   await paint(draw, draw.marker !== 'arrow');

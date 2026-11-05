@@ -139,7 +139,7 @@ export function App() {
 
   return (
     <div id="app-shell" class="flex h-screen flex-col">
-      <Header connection={connection} plan={library.plan} device={library.device} profileLabel={state?.profile?.label ?? null} onPlanChanged={() => library.refresh()} />
+      <Header connection={connection} plan={library.plan} />
       <ConnectionNotice connection={connection} detail={detail} />
       <nav class="workspace-nav shrink-0" role="tablist" aria-label="BrowserZap workspace" onKeyDown={onTabKey}>
         {TABS.map((t) => (

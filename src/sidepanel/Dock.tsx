@@ -12,6 +12,9 @@ import { IconClose, IconPin, IconRecord, IconSend } from './icons';
 
 const waitingIn = (s: AgentSession) => (s.approvals ?? []).length + (s.pendingUserAction ? 1 : 0);
 
+/** "https://www.medium.com" → "medium.com", for "Always allow on …". */
+const hostOf = (origin: string) => origin.replace(/^https?:\/\/(www\.)?/, '');
+
 /**
  * The person gives this tab to their agent (or takes the offer back). An agent
  * never takes a tab nobody shared; a shared tab is kept, not closed, when the
@@ -102,6 +105,12 @@ function SessionCard({ session, activity }: { session: AgentSession; activity?: 
             <button class="btn approval-btn flex-1" data-session={session.id} data-approval={a.id} data-decision="deny"
               onClick={() => sendToBackground('decide_approval', { sessionId: session.id, approvalId: a.id, approve: false })}>Deny</button>
           </div>
+          {a.canRemember && (
+            <button class="approval-always self-start text-[11px] font-medium text-accent underline" type="button" data-session={session.id} data-approval={a.id}
+              onClick={() => sendToBackground('decide_approval', { sessionId: session.id, approvalId: a.id, approve: true, remember: true })}>
+              Always allow on {hostOf(a.origin)}
+            </button>
+          )}
         </div>
       ))}
       {session.pendingUserAction && (

@@ -243,7 +243,7 @@ e2e('K-7/K-10: a tab the person dragged out of the group stays, and says the age
   await stack.closePage('st=keep1');
 });
 
-e2e("closing the side panel on the agent's tab hands it back: out of the group, kept, and the agent is told", async () => {
+e2e("closing the side panel on an agent-owned tab changes nothing (rule c)", async () => {
   const mcp = await connect();
   assert.equal((await mcp.call('browser_navigate', { url: `${base}/index.html?st=panel1` })).ok, true);
   const tab = (await mcp.call('browser_list_tabs', {})).tabs[0];
@@ -256,15 +256,16 @@ e2e("closing the side panel on the agent's tab hands it back: out of the group, 
   await until(async () => (await stack.panelEval(`chrome.tabs.get(${panelTab}).then((t) => t.status)`)) === 'complete', { what: 'the tab panel to load' });
   await stack.panelEval(`chrome.tabs.update(${tab.id}, { active: true }).then(() => chrome.tabs.remove(${panelTab}))`);
 
-  await until(async () => (await groupOf()) === -1, { what: "the tab to leave the agent's group", timeout: 10000 });
+  // The panel is the person's tool; opening or closing it does not take an agent-owned tab away (D-0.8-11 (c)).
+  await sleep(1500);
+  assert.notEqual(await groupOf(), -1, "an agent-owned tab keeps its group when the panel closes");
   const next = await mcp.call('page_inspect', {});
-  assert.equal(next.ok, false, 'the agent does not act on a tab it lost');
-  assert.match(JSON.stringify(next), /closed the BrowserZap side panel/);
+  assert.equal(next.ok, true, 'the agent keeps acting on its own tab');
+  assert.match(next.page.url, /st=panel1/);
 
   await mcp.stop();
   await until(async () => (await agentSessionCount()) === 0, { what: 'the session to end' });
-  assert.equal(await tabsWith('st=panel1'), 1, "the session's end never closes a tab the person took back");
-  await stack.closePage('st=panel1');
+  assert.equal(await tabsWith('st=panel1'), 0, 'an agent-owned tab closes when the session ends');
 });
 
 e2e("a tab the person shares is the agent's next tab instead of a new one, and it stays when the session ends", async () => {
@@ -360,7 +361,7 @@ e2e('K-7: a hand-off the person was typing in is kept, not closed', async () => 
   assert.equal((await mcp.call('browser_navigate', { url: `${base}/form.html?st=typed` })).ok, true);
   const refused = await mcp.call('field_fill', { target: { label: 'Password' }, value: 'never-typed' });
   assert.equal(refused.state, 'needs_user', refused.summary);
-  await until(() => stack.pageEval('st=typed', `document.visibilityState === 'visible'`), {
+  await until(() => stack.tabActive('st=typed'), {
     what: 'the hand-off tab in front',
   });
   await until(() => stack.pageEval('st=typed', `document.querySelector('[data-browserzap-handoff]') !== null`), {

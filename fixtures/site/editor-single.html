@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Single-block editor — BrowserZap fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+<style>
+  #editor { min-height: 70px; border: 1px solid #bbb; padding: 12px; background: #fff; }
+</style>
+</head>
+<body>
+<p class="purpose">A single-block rich editor (a comment box). It keeps its own model in <code>window.__model</code>.
+Filling it must replace only this block's text, never touch an outer document.</p>
+<p class="backlink"><a href="index.html">Fixtures index</a></p>
+
+<div id="editor" contenteditable="true" role="textbox" aria-label="Comment">Old comment text.</div>
+
+<script>
+  'use strict';
+  var editor = document.getElementById('editor');
+  var model = { text: editor.textContent || '', inputEvents: 0 };
+  window.__model = model;
+  editor.addEventListener('input', function () {
+    model.inputEvents += 1;
+    model.text = editor.textContent || '';
+  });
+</script>
+
+<footer>
+  <p><a href="index.html">Fixtures index</a> — BrowserZap browser-automation fixture site.</p>
+</footer>
+</body>
+</html>

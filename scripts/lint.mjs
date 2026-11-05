@@ -178,11 +178,13 @@ if (JSON.stringify(actual) !== JSON.stringify([...expectedPermissions].sort())) 
 // licence token to the local bridge over the existing panel_request channel.
 // It verifies nothing, stores nothing and reaches no network — the token goes
 // straight to the bridge, which is the only component that reads it.
-const LICENCE_UI_DIR = 'src/sidepanel/';
+// 0.8.5: the same plan box moved to the settings page (src/settings/), with the
+// same limits; network calls stay banned there like everywhere else.
+const LICENCE_UI_DIRS = ['src/sidepanel/', 'src/settings/'];
 for (const file of [...listFiles(path.join(root, 'src'), '.ts'), ...listFiles(path.join(root, 'src'), '.tsx')]) {
   const content = stripComments(read(file));
   const isBridgeClient = rel(file) === 'src/bridge/websocket-bridge.ts';
-  const isLicenceUi = rel(file).startsWith(LICENCE_UI_DIR);
+  const isLicenceUi = LICENCE_UI_DIRS.some((dir) => rel(file).startsWith(dir));
   for (const [pattern, what] of [
     [/\bfetch\s*\(/, 'fetch()'],
     [/\bXMLHttpRequest\b/, 'XMLHttpRequest'],

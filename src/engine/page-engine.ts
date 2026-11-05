@@ -32,12 +32,14 @@ import { cursor } from './cursor';
 import { handoff } from './handoff';
 import { indicator } from './indicator';
 import { note } from './note';
-import { click, fillApply, fillPrepare, selectOption } from './interact';
+import { click, fillApply, fillPrepare, fillSelect, fillVerify, selectOption } from './interact';
+import { hover, interactiveList, scrollState, tabState, targetInfo } from './fidelity';
 import { keyContext, pressKey, scroll } from './keys';
 import { fail } from './match';
 import { recordStart, recordStop } from './recorder';
 import { siteError } from './site-error';
 import { fileInput } from './upload';
+import { removeStaleOverlays } from './overlay';
 import { resolve, snapshot } from './snapshot';
 import { resetMemos } from './state';
 
@@ -46,7 +48,7 @@ declare global {
   var __browserzapEngine: { version: number; run: (op: string, args: Record<string, unknown>) => unknown } | undefined;
 }
 
-const ENGINE_VERSION = 16;
+const ENGINE_VERSION = 17;
 
 const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   loadInfo,
@@ -71,7 +73,14 @@ const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   note,
   fillPrepare,
   fillApply,
+  fillSelect,
+  fillVerify,
   selectOption,
+  tabState,
+  interactiveList,
+  targetInfo,
+  hover,
+  scrollState,
   observe,
   keyContext,
   pressKey,
@@ -79,6 +88,7 @@ const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
 };
 
 if (globalThis.__browserzapEngine?.version !== ENGINE_VERSION) {
+  removeStaleOverlays();
   globalThis.__browserzapEngine = {
     version: ENGINE_VERSION,
     run(op: string, args: Record<string, unknown>) {
