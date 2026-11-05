@@ -2,6 +2,17 @@
 
 ## 0.9.0 — unreleased
 
+**Style fixes: try CSS without editing the code**
+- **New `style_apply`, `style_list` and `style_remove`.** Your agent writes CSS for one tab, or for a whole site, and
+  sees it applied at once. A site fix is applied again on every page load of that site until it is removed.
+- **Settings → Style fixes** shows each site's CSS in a read-only code view, with an on/off toggle, **Copy CSS** (to
+  hand to whoever changes the code) and **Remove**. The side panel says how many fixes apply to the tab you are
+  looking at.
+- **Guardrails.** CSS only, never JavaScript. 64 KB per site. A selector aimed at BrowserZap's own overlays is refused,
+  and the Stop pill, approval cards and the hand-off prompt stay visible whatever a page's styles say.
+- **No new permission.** The existing `scripting` permission and site access insert the CSS; nothing leaves your
+  computer.
+
 **Settings apply on Save**
 - **One Save for every setting.** Permission categories, removing a site allowance, Reset to defaults, chat-history
   retention and the profile name are now a draft until you press **Save**. **Discard** puts back what is stored, so a

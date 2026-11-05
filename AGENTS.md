@@ -13,8 +13,8 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 - `README.md` is the user guide and the npm package page; `docs/DEVELOPMENT.md` is the developer guide (build, scripts, layout); `CHANGELOG.md` holds the release notes.
 - `docs/STATUS.md` — **current status**: phases, defect log (D-20…D-34), the audit summary, latest
   results, pending work in priority order, decisions needed. Update it when any of those change.
-- `docs/TOOL_CONTRACT.md` — 37 tools, result envelope, 26-code error taxonomy, target matching.
-- `docs/DECISIONS.md` — **decisions that are easy to undo by accident** (D-0.8-1…12): no workflow cap in early access, addressed chat messages, choices vs risky words, stored profile names, 0.8 public, the site follows the store, trusted input at the caret (D-0.8-10) and the three tab rules (D-0.8-11). Read before touching those areas.
+- `docs/TOOL_CONTRACT.md` — 40 tools, result envelope, 26-code error taxonomy, target matching.
+- `docs/DECISIONS.md` — **decisions that are easy to undo by accident** (D-0.8-1…12, D-0.9-1): no workflow cap in early access, addressed chat messages, choices vs risky words, stored profile names, 0.8 public, the site follows the store, trusted input at the caret (D-0.8-10), the three tab rules (D-0.8-11) and the style-fix guardrails (D-0.9-1). Read before touching those areas.
 - `docs/AUTO_LAUNCH.md` — the first browser call opens the user's Chrome when none is connected; opt-out,
   limits, errors (`EXTENSION_NOT_CONNECTED`, `CHROME_NOT_FOUND`).
 - `docs/RELEASE_CHECKLIST.md` — **public vs internal releases** and the checklist every public release passes.
@@ -92,6 +92,7 @@ node bridge-server/index.js --uninstall [--purge]
 | `bridge-server/probe.js` | "Is a bridge listening, and which protocol?" (MCP server, health, bridge:restart) |
 | `bridge-server/session-log.js` | Value-free session log |
 | `src/background/workflow-panel.ts` | Panel relay and teach-by-demonstration orchestration |
+| `src/styles/rules.ts`, `src/background/styles.ts`, `src/settings/StyleFixes.tsx` | Style fixes (D-0.9-1): CSS only, 64 KB per site, the overlay selector guard; `insertCSS` per tab and again on every page load; Settings → Style fixes |
 | `src/permissions/rules.ts`, `src/background/permissions.ts`, `src/settings/` | Permissions (D-0.8-12): preparation goes ahead, commits ask; Allow / Ask / Block per category and "Always allow on this site"; the Settings page (`settings.html`, options page) the side panel's gear opens |
 | `bridge-server/entitlements.js` | Licence verification (Ed25519, offline), plans, features, free limits |
 | `pro/` | `@browserzap/pro` (**proprietary**): history, bulk runs, reports, licence issuer |

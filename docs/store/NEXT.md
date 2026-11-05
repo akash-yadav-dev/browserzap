@@ -8,6 +8,8 @@ Keep this file current: every pull request that changes what a user sees updates
 | Field | Change | Why |
 |---|---|---|
 | Description (0.8.5) | one new line: typing now works in rich text editors (kinds of editor, **no product names**: the 2026-11-05 submission was rejected as keyword spam for listing six), hover reaches menus, a real wheel scrolls infinite lists; “verified” means the page kept the text; the agent keeps its tab and tells it what you changed | all shipped and tested in 0.8.5 |
+| Description (0.9) | one new line: style fixes — CSS your agent can try on a page, for one tab or for a whole site, with Settings → Style fixes to copy, turn off or remove it | shipped in 0.9 |
+| `scripting` justification (0.9) | one clause: also inserts the CSS of a saved style fix (CSS only, prepared locally, never executed) into the tab it belongs to, and again on each page load of the site it was saved for | shipped in 0.9 |
 | Permissions (0.8.5) | **none added** (same set as 0.8.0) | shortens review |
 | Description (0.8.5, permissions) | one new line in the approvals section: attaching a file you named no longer asks; final actions ask with Approve once, Deny or Always allow on this site; Settings → Permissions sets each kind to Allow, Ask or Block | shipped and tested in 0.8.5 (D-0.8-12) |
 | `storage` justification (0.8.5) | also keeps the permission choices from Settings → Permissions | shipped in 0.8.5 |

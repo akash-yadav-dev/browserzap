@@ -300,6 +300,49 @@ const MCP_TOOLS = [
     },
   },
   {
+    name: 'style_apply',
+    description:
+      'Add CSS to the session tab as its own style sheet — try a layout or colour change without touching the site\'s ' +
+      'code. CSS only, never JavaScript. scope "tab" lasts until the tab closes; scope "site" is saved for this origin ' +
+      'and applied again on every page load of that site until removed. Selectors that target BrowserZap\'s own ' +
+      'overlays (data-browserzap-*) are refused, and a site is limited to 64 KB in total. Returns an id for ' +
+      'style_remove. Nothing leaves this computer.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['css'],
+      properties: {
+        css: { type: 'string', minLength: 1, maxLength: 65536, description: 'The CSS to insert.' },
+        scope: {
+          type: 'string',
+          enum: ['tab', 'site'],
+          description: 'Default "tab": this tab until it closes. "site": every page of this origin, now and on later loads.',
+        },
+        label: { type: 'string', maxLength: 80, description: 'A short name, shown by style_list and in Settings → Style fixes.' },
+      },
+    },
+  },
+  {
+    name: 'style_list',
+    description:
+      'List the style fixes that apply to this page: the ones saved for its site and the ones on this tab, each with ' +
+      'id, scope, label, size in bytes and whether it is on. The CSS itself is not returned; Settings → Style fixes ' +
+      'shows it and can copy, turn off or remove it.',
+    inputSchema: { type: 'object', additionalProperties: false, properties: {} },
+  },
+  {
+    name: 'style_remove',
+    description:
+      'Remove one style fix by the id style_apply returned. A tab fix is gone from this tab; a site fix is deleted for ' +
+      'that origin and is not applied on its pages again.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['id'],
+      properties: { id: { type: 'string', minLength: 1, maxLength: 40 } },
+    },
+  },
+  {
     name: 'task_pause',
     description:
       'Hand the tab to the user (sign-in, CAPTCHA, MFA, anything only a human should do). Returns at once with ' +
@@ -731,6 +774,9 @@ const ANNOTATIONS = {
   screenshot_capture: ['Screenshot', READ],
   browser_press_key: ['Press key', { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }],
   browser_scroll: ['Scroll', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }],
+  style_apply: ['Add a style fix', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }],
+  style_list: ['List style fixes', READ],
+  style_remove: ['Remove a style fix', { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }],
   chat_reply: ['Reply in the side panel', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }],
   task_pause: ['Hand over to the user', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }],
   task_resume: ['Wait for the user', LOCAL_READ],
@@ -795,6 +841,9 @@ const TOOL_TO_ACTION = {
   browser_list_tabs: 'list_tabs',
   browser_switch_tab: 'switch_tab',
   browser_close_tab: 'close_tab',
+  style_apply: 'style_apply',
+  style_list: 'style_list',
+  style_remove: 'style_remove',
 };
 
 /**
@@ -807,6 +856,7 @@ const INTERNAL_ACTIONS = new Set(['notify']);
 const PAGE_TOOLS = new Set([
   'page_inspect', 'browser_navigate', 'element_click', 'element_hover', 'field_fill', 'select_option',
   'wait_for_state', 'screenshot_capture', 'browser_press_key', 'browser_scroll',
+  'style_apply', 'style_list', 'style_remove',
 ]);
 
 // ─── Validation ──────────────────────────────────────────────────────────────

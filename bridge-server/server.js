@@ -77,6 +77,7 @@ const VALID_AGENT_ACTIONS = new Set([
   'screenshot', 'press_key', 'scroll', 'pause', 'resume',
   'new_tab', 'list_tabs', 'switch_tab', 'close_tab', 'notify', 'upload',
   'console', 'network', 'say',
+  'style_apply', 'style_list', 'style_remove',
 ]);
 
 const VALID_MESSAGE_TYPES = new Set([

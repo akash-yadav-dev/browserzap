@@ -1,6 +1,6 @@
 # BrowserZap tool contract
 
-**Protocol version 4** · **0.8.5** · plan §6 · implemented in `bridge-server/tools.js` (schemas + validation),
+**Protocol version 4** · **0.9.0 (unreleased)** · plan §6 · implemented in `bridge-server/tools.js` (schemas + validation),
 `bridge-server/mcp-server.js` (envelope), `src/actions/browser-actions.ts` (policy + verification) and
 `src/engine/page-engine.ts` (matching). `tests/contract.test.mjs` and `tests/e2e/scenarios.e2e.mjs`
 pin this document down.
@@ -24,6 +24,9 @@ pin this document down.
 | `page_network` | Requests the session tab made while BrowserZap was attached (every navigation attaches it): method, URL, type, status, duration, size, failure reason; `failedOnly`, `types`, `urlContains`, `limit` (≤ 200), `clear` | Read-only; headers, cookies and bodies are never read; the query string is kept for the page's own origin only (other origins: origin + path); ≤ 400 requests per tab in memory; never logged; injected long-polls/streams and telemetry beacons are left out (they are not the page working, see §4a) |
 | `browser_press_key` | One key: a named key, one printable character, or a chord (`ctrl+b`, `ctrl+alt+1`, `ctrl+enter`, `meta+shift+t`) (§4e) | The grammar is validated before the page is touched (`INVALID_ARGUMENT`); Enter with or without modifiers inside a form is treated as submitting it (same approval rule); Enter on a focused button or link is gated on that control. Evidence: `input` (`trusted`/`dom`) and `key`; on the in-page path also `defaultAction` |
 | `browser_scroll` | Bounded scroll of the page or an element | Sends a trusted wheel at the target (or viewport centre) when the debugger is attached, so wheel-driven lists load more; `scrollBy` is the fallback (`input: "dom"`); ≤ 5000 px |
+| `style_apply` | Add CSS to the session tab as its own style sheet: `css`, `scope` (`tab`, the default, until the tab closes; or `site`, every page of this origin now and on later loads), optional `label`. Returns an id | CSS only, never JavaScript — nothing evaluates the value; 64 KB per site in total, 20 fixes per site; a selector naming a BrowserZap overlay host (`data-browserzap-*`) is refused; nothing leaves the computer (§4f) |
+| `style_list` | The fixes that apply to this page: the site's and this tab's, each with id, scope, label, size in bytes and whether it is on | Metadata only; the CSS text is not returned and no page content is read |
+| `style_remove` | Remove one fix by id: a tab fix from this tab, a site fix for this page's origin | Only a fix that applies to this page; a site fix is deleted, not just hidden |
 | `chat_reply` | Write to the person in the side panel's chat, as the agent's own message (an answer to a message read with `feedback_get` / `feedback_wait`, or what it is about to do); shown in the tab group the person last wrote from | Shown only on this computer; the session log records its length, never the text; allowed while the person has control or a background run is going |
 | `task_pause` / `task_resume` | Hand the tab to the user; wait (≤ 20 s per call) for them to hand back | Agent is locked out while paused; a **Your turn** prompt with **Done** is drawn on the page as well as in the side panel; resume re-observes the page and never assumes success |
 | `browser_new_tab` / `browser_list_tabs` / `browser_switch_tab` / `browser_close_tab` | Tabs inside this session's tab group, plus its **workspaces** (0.8): tabs the person joined to the session by opening the side panel there, each in its own labelled group (`role: "workspace"`, `workspace: "<agent> · <site>"`). The first tab is the **main** tab; others are **helpers** (`role` in `browser_list_tabs` and `browser_new_tab`). Workspace tabs are never closed or trimmed by the session. `browser_close_tab { tabId? }` closes a helper (the current tab by default) and returns to the main tab; the main tab is refused (`INVALID_ARGUMENT`). At 5 tabs a new helper closes the least recently used one; after 2 min idle at most 3 remain; the session's tabs close when it ends (D-36, D-38) | A session cannot see, switch to or close another session's tabs, or a tab moved out of its group |
@@ -39,8 +42,14 @@ pin this document down.
 
 Browser tools are executed by the extension. `browser_status`, `browser_set_session_name`, `browser_downloads`, `feedback_*` and the `workflow_*` tools are
 answered by the MCP server (`LOCAL_TOOLS` in `tools.js`); workflow steps are then sent as ordinary browser tool calls.
-37 tools in all (0.8.0 added `chat_reply` and `feedback_wait`; 0.8.5 adds `element_hover`). One extension action has no tool: `notify` (`INTERNAL_ACTIONS`), the "5 of 5 done" desktop
+40 tools in all (0.8.0 added `chat_reply` and `feedback_wait`; 0.8.5 added `element_hover`; 0.9 adds `style_apply`,
+`style_list` and `style_remove`). One extension action has no tool: `notify` (`INTERNAL_ACTIONS`), the "5 of 5 done" desktop
 notification a finished batch sends — counts only.
+
+**Style fixes are not a script.** `style_apply` inserts the text through `chrome.scripting.insertCSS` as a style sheet;
+nothing parses or runs it as code. The pure rules (`src/styles/rules.ts`, pinned by `tests/style-fixes.test.mjs`) enforce
+the cap and the overlay guard before anything reaches the page, and every overlay host re-asserts `display` and
+`visibility` inline, so a fix can never hide the Stop pill, an approval card or the hand-off prompt (D-0.9-1).
 
 Removed from upstream because they bypassed the safe path: coordinate/selector/first-text-match
 `browser_click`, raw `browser_type`, `browser_get_dom` (returned password values), `browser_hover`,
@@ -399,6 +408,24 @@ centre), then the page's position is polled until it moves; `scrollBy` is used o
 **Older extensions.** `element_hover` on an extension older than 0.8.5 comes back from the extension as
 `Unknown action: hover`; the MCP server turns that into `needs_user` naming the connected build and asking the person to
 update BrowserZap, never an unexplained failure.
+
+## 4f. Live style fixes (0.9)
+
+CSS to try a change without editing the site's code (`docs/releases/0.9-backlog.md` §ST). The rules are pure
+(`src/styles/rules.ts`) and unit-tested (`tests/style-fixes.test.mjs`); the chrome half is `src/background/styles.ts`
+and the actions are `style_apply` / `style_list` / `style_remove` in `src/actions/browser-actions.ts`.
+
+| Rule | What it means |
+|---|---|
+| CSS only | The text is inserted with `chrome.scripting.insertCSS`; nothing evaluates it. There is no `execute_js` path and there will not be one |
+| Size | 64 KB per site in UTF-8 bytes across all its fixes, and at most 20 fixes per site (a tab has the same count cap) |
+| Overlay guard | A selector naming `data-browserzap-*` is refused, in any rule including inside `@media`. Every overlay host also re-asserts `display: block !important` / `visibility: visible !important` (`src/engine/overlay.ts`) |
+| Where it lives | `tab`: `chrome.storage.session`, one list per tab, deleted when the tab closes. `site`: `chrome.storage.local` (`bz_styles`), per origin. Nothing leaves the computer |
+| When it applies | A tab fix keeps the origin it was written for and applies on that site until the tab closes (re-inserted after a navigation there, never on another site opened in the same tab); a site fix applies to every page of its origin, now and on each load. Re-insertion is `applyStyles` on `chrome.tabs.onUpdated` status `complete` — dynamically written CSS cannot be registered as a content script, and no new permission is added for it |
+| Settings | Settings → Style fixes shows each site's CSS (read-only code view) with an on/off toggle, **Copy CSS** and **Remove**. Only the person turns a fix off or removes it there; the service worker reacts to the storage change (`restyleTabs`) |
+| Nothing is logged | The activity log records the scope, label and length, never the CSS text. `style_list` returns metadata only and never page content |
+
+A fix is never required for any safety control: removing every style fix leaves BrowserZap exactly as it is.
 
 ## 5. Policy (enforced in the extension, not the MCP server)
 

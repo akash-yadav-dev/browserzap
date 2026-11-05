@@ -32,12 +32,14 @@ import {
   valuesFromStorage,
 } from './draft';
 import { PermissionsSection } from './Permissions';
+import { StyleFixesSection } from './StyleFixes';
 
 const SITE = 'https://browserzap.com';
 
 const SECTIONS = [
   { id: 'general', label: 'General' },
   { id: 'permissions', label: 'Permissions' },
+  { id: 'styles', label: 'Style fixes' },
   { id: 'plan', label: 'Plan' },
   { id: 'help', label: 'Help' },
   { id: 'advanced', label: 'Advanced' },
@@ -356,6 +358,9 @@ export function SettingsApp() {
           </Card>
           <Card id="permissions" title="Permissions">
             <PermissionsSection permissions={model.draft.permissions} onChange={updatePermissions} />
+          </Card>
+          <Card id="styles" title="Style fixes">
+            <StyleFixesSection />
           </Card>
           <Card id="plan" title="Plan">
             <Plan plan={plan} device={device} onChanged={refresh} />

@@ -51,6 +51,21 @@ import { describeSiteError, recentServerError, siteErrorOn } from './site';
 import { enableConsole, findRequests, readConsole, readNetwork } from './devlog';
 import { attachThroughChooser, guardDialogs, releaseDialogs } from './dialogs';
 import { canAllowOnSite, categoryOf } from '../permissions/rules';
+import {
+  MAX_FIXES_PER_SITE,
+  addSiteStyle,
+  cssBytes,
+  findStyle,
+  newStyleId,
+  normalizeLabel,
+  removeStyle,
+  siteStyles,
+  validateCss,
+  type StyleFix,
+  type StyleScope,
+  type TabStyleFix,
+} from '../styles/rules';
+import { insertCss, readStyles, readTabStyles, removeCss, writeStyles, writeTabStyles } from '../background/styles';
 
 export type { ActionContext, ApprovalDecision, ApprovalRequest } from './context';
 export { completed, failed } from './results';
@@ -1342,6 +1357,103 @@ async function doScroll(id: string, ctx: ActionContext, params: Params): Promise
   }, await pageState(ctx.tabId));
 }
 
+// ─── Live style fixes (0.9) ─────────────────────────────────────────────────
+
+/** What style_list reports about one fix: CSS metadata only, never page content. */
+function styleInfo(fix: StyleFix, scope: StyleScope, origin: string): Record<string, unknown> {
+  return {
+    id: fix.id,
+    scope,
+    origin,
+    label: fix.label,
+    size: cssBytes(fix.css),
+    enabled: fix.enabled,
+    createdAt: fix.createdAt,
+  };
+}
+
+/**
+ * `style_apply`: CSS only, never JavaScript (there is no path that evaluates
+ * it). The rules — 64 KB per site, the overlay selector guard — live in
+ * src/styles/rules.ts; this inserts the sheet and keeps the record.
+ */
+async function doStyleApply(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
+  const page = await checkPage(ctx);
+  const checked = validateCss(params.css);
+  if (!checked.ok) throw new ActionFailure('INVALID_ARGUMENT', checked.message);
+  const label = normalizeLabel(params.label);
+  const scope: StyleScope = params.scope === 'site' ? 'site' : 'tab';
+
+  if (scope === 'tab') {
+    const existing = await readTabStyles(ctx.tabId);
+    if (existing.length >= MAX_FIXES_PER_SITE) {
+      throw new ActionFailure('INVALID_ARGUMENT', `This tab already has ${MAX_FIXES_PER_SITE} style fixes; remove one first.`);
+    }
+    const fix: TabStyleFix = { id: newStyleId(), css: checked.css, label, enabled: true, createdAt: Date.now(), origin: page.origin };
+    if (!(await insertCss(ctx.tabId, fix.css))) {
+      throw new ActionFailure('PERMISSION_REQUIRED', 'Chrome would not add CSS to this page.');
+    }
+    await writeTabStyles(ctx.tabId, [...existing, fix]);
+    return completed(id, `Style fix ${fix.id} added to this tab (${cssBytes(fix.css)} bytes); it lasts until the tab closes.`, {
+      evidence: { id: fix.id, scope, bytes: cssBytes(fix.css) },
+      payload: { style: styleInfo(fix, scope, page.origin) },
+    }, await pageState(ctx.tabId));
+  }
+
+  const added = addSiteStyle(await readStyles(), page.origin, { css: checked.css, label });
+  if (!added.ok) throw new ActionFailure('INVALID_ARGUMENT', added.message);
+  const appliedNow = await insertCss(ctx.tabId, added.fix.css);
+  await writeStyles(added.store);
+  return completed(id,
+    `Style fix ${added.fix.id} saved for ${page.origin} (${cssBytes(added.fix.css)} bytes)` +
+    `${appliedNow ? ' and applied to this page' : '; it will be applied when the page loads next'}. ` +
+    'It is applied again on every page load of this site until removed.', {
+      evidence: { id: added.fix.id, scope, bytes: cssBytes(added.fix.css), appliedNow },
+      payload: { style: styleInfo(added.fix, scope, page.origin) },
+    }, await pageState(ctx.tabId));
+}
+
+/** `style_list`: this page's site fixes and this tab's fixes. */
+async function doStyleList(id: string, ctx: ActionContext): Promise<ActionResult> {
+  const page = await checkPage(ctx);
+  const [store, tabs] = await Promise.all([readStyles(), readTabStyles(ctx.tabId)]);
+  const site = siteStyles(store, page.origin).map((fix) => styleInfo(fix, 'site', page.origin));
+  const tab = tabs.map((fix) => styleInfo(fix, 'tab', fix.origin));
+  return completed(id, `${site.length} style fix(es) saved for ${page.origin}, ${tab.length} on this tab.`, {
+    evidence: { site: site.length, tab: tab.length },
+    payload: { origin: page.origin, site, tab },
+  }, await pageState(ctx.tabId));
+}
+
+/** `style_remove`: a tab fix from this tab, or a site fix for this page's origin. */
+async function doStyleRemove(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
+  const page = await checkPage(ctx);
+  const styleId = typeof params.id === 'string' ? params.id.trim() : '';
+  if (!styleId) throw new ActionFailure('INVALID_ARGUMENT', 'id is required.');
+
+  const tabs = await readTabStyles(ctx.tabId);
+  const inTab = tabs.find((fix) => fix.id === styleId);
+  if (inTab) {
+    await removeCss(ctx.tabId, inTab.css);
+    await writeTabStyles(ctx.tabId, tabs.filter((fix) => fix.id !== styleId));
+    return completed(id, `Removed style fix ${styleId} from this tab.`, {
+      evidence: { id: styleId, scope: 'tab' },
+    }, await pageState(ctx.tabId));
+  }
+
+  const store = await readStyles();
+  const found = findStyle(store, styleId);
+  if (!found || found.origin !== page.origin) {
+    throw new ActionFailure('INVALID_ARGUMENT',
+      `No style fix with id "${styleId}" applies to this page. Call style_list to see the ones that do.`);
+  }
+  await removeCss(ctx.tabId, found.fix.css);
+  await writeStyles(removeStyle(store, styleId));
+  return completed(id, `Removed style fix ${styleId} from ${found.origin}; it will not be applied on that site again.`, {
+    evidence: { id: styleId, scope: 'site', origin: found.origin },
+  }, await pageState(ctx.tabId));
+}
+
 // ─── Dispatcher ──────────────────────────────────────────────────────────────
 
 const HANDLERS: Record<string, (id: string, ctx: ActionContext, params: Params) => Promise<ActionResult>> = {
@@ -1358,6 +1470,9 @@ const HANDLERS: Record<string, (id: string, ctx: ActionContext, params: Params) 
   network: doNetwork,
   press_key: doPressKey,
   scroll: doScroll,
+  style_apply: doStyleApply,
+  style_list: doStyleList,
+  style_remove: doStyleRemove,
 };
 
 export function isPageAction(action: string): boolean {
