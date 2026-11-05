@@ -138,6 +138,12 @@ export function ensureHost(current: Host | null, attr: string, announce?: { role
     'pointer-events': 'none',
     overflow: 'visible',
   });
+  // D-0.9-1: a saved style fix must never hide the controls the person needs
+  // (the Stop pill, an approval card, the hand-off prompt). The selector guard
+  // keeps `data-browserzap-*` out of page CSS; these inline !important
+  // declarations hold even if some other rule gets through.
+  el.style.setProperty('display', 'block', 'important');
+  el.style.setProperty('visibility', 'visible', 'important');
   const root = el.attachShadow({ mode: 'closed' });
   parent.appendChild(el);
   return { el, root };

@@ -210,3 +210,24 @@ repetitive work (deleting dummy data on staging) need fewer prompts, while publi
 the person. Rules by button name and per-site categories were considered and left out until real users ask.
 
 **Do not:** let an agent change permissions, add a global "allow everything" switch, or let payments be allowed.
+
+## D-0.9-1 · Style fixes are CSS, bounded, and can never hide BrowserZap (2026-11-05, 0.9)
+
+`style_apply`, `style_list` and `style_remove` let an agent try a CSS change without touching the site's code
+(docs/releases/0.9-backlog.md §ST). The rules are pure (`src/styles/rules.ts`, `tests/style-fixes.test.mjs`); the
+chrome half is `src/background/styles.ts`. Three guardrails, and none is to be relaxed to make a fix "just work":
+
+1. **CSS only.** The value is inserted as a style sheet (`chrome.scripting.insertCSS`) and never evaluated. There is no
+   JavaScript path, on purpose (the AGENTS.md ground rule and the store's MV3 policy both say so).
+2. **Bounded.** 64 KB per site in total and at most 20 fixes per site. `tab` fixes live in `chrome.storage.session`
+   (one list per tab, gone with the tab) and keep the origin they were written for, so a fix made for one site never
+   styles whatever else the person opens in the same tab; `site` fixes live in `chrome.storage.local` (`bz_styles`,
+   per origin). Nothing leaves the computer, and the CSS text never reaches the activity log.
+3. **The person's controls stay visible.** A selector naming a BrowserZap overlay host (`data-browserzap-*`) is
+   refused, and every overlay host re-asserts `display: block !important` and `visibility: visible !important`
+   (`src/engine/overlay.ts`). Without both, a "fix" could hide the Stop pill or an approval card.
+
+A site fix is re-inserted on every completed navigation (`chrome.tabs.onUpdated`), because Chrome cannot register
+dynamically written CSS as a content script — that would need a permission (and a store review) for a mechanism this
+small. Settings → Style fixes is the only place a fix is turned off or removed by the person; the service worker
+follows the storage change (`restyleTabs`). No safety control depends on a style fix.

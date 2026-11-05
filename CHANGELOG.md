@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.9.0 — unreleased
+
+**Style fixes: try CSS without editing the code**
+- **New `style_apply`, `style_list` and `style_remove`.** Your agent writes CSS for one tab, or for a whole site, and
+  sees it applied at once. A site fix is applied again on every page load of that site until it is removed.
+- **Settings → Style fixes** shows each site's CSS in a read-only code view, with an on/off toggle, **Copy CSS** (to
+  hand to whoever changes the code) and **Remove**. The side panel says how many fixes apply to the tab you are
+  looking at.
+- **Guardrails.** CSS only, never JavaScript. 64 KB per site. A selector aimed at BrowserZap's own overlays is refused,
+  and the Stop pill, approval cards and the hand-off prompt stay visible whatever a page's styles say.
+- **No new permission.** The existing `scripting` permission and site access insert the CSS; nothing leaves your
+  computer.
+
 ## 0.8.5 — typing that editors accept, fewer prompts (2026-11-05)
 
 A blocker fix for text input. On Medium (and in Gmail, LinkedIn, X, Slack and Notion) the agent's typing could look

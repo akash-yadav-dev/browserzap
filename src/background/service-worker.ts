@@ -56,6 +56,8 @@ import {
 import { normalizeEntry, type TranscriptEntry } from '../utils/transcript';
 import { diffTabState, type TabChanges, type TabSnapshot } from './tab-changes';
 import { panelCloseAction } from './panel-release';
+import { applyStyles, forgetTabStyles, restyleTabs } from './styles';
+import { STYLES_KEY } from '../styles/rules';
 
 // ─── State ───────────────────────────────────────────────────────────────────
 
@@ -110,6 +112,9 @@ function describeActivity(action: string, params: Record<string, unknown> | unde
     new_tab: 'Opening a tab',
     close_tab: 'Closing a tab',
     say: 'Answering you',
+    style_apply: 'Changing the page style',
+    style_list: 'Reading style fixes',
+    style_remove: 'Removing a style fix',
   };
   return (words[action] ?? null)?.slice(0, 80) || null;
 }
@@ -223,6 +228,13 @@ function redactParams(action: string, params: Record<string, unknown> | undefine
   if (action === 'fill' && typeof params.value === 'string') parts.push(`value=<${params.value.length} chars>`);
   if (action === 'press_key' && typeof params.key === 'string') parts.push(params.key);
   if (action === 'pause' && typeof params.message === 'string') parts.push(params.message.slice(0, 120));
+  // A style's CSS is never logged: only its scope, label and length.
+  if (action === 'style_apply') {
+    if (typeof params.scope === 'string') parts.push(`scope=${params.scope}`);
+    if (typeof params.label === 'string') parts.push(`label=${params.label.slice(0, 40)}`);
+    if (typeof params.css === 'string') parts.push(`css=<${params.css.length} chars>`);
+  }
+  if (action === 'style_remove' && typeof params.id === 'string') parts.push(`id=${params.id.slice(0, 40)}`);
   return parts.join(' ');
 }
 
@@ -1617,6 +1629,10 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
   // replaced, and everything drawn on the old one is gone. While the hand-off
   // is still open the prompt is drawn again on the new document.
   if (info.status !== 'complete') return;
+  // A saved site style fix is applied again on every page load of its origin
+  // (0.9); a dynamically written style sheet cannot be registered as a
+  // content script, so this is the one mechanism that needs no new permission.
+  void applyStyles(tabId, info.url).catch(() => {});
   // A full navigation replaces the document Comment mode was drawn on: draw it again.
   if (commentMode?.view().activeTabId === tabId) void commentMode.start(tabId);
   for (const session of sessions.values()) {
@@ -1627,6 +1643,8 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
 chrome.tabs.onRemoved.addListener((tabId) => {
   // Its conversation waits for the tab to come back (Ctrl+Shift+T, restore at start), never for a new tab (D-0.8-9).
   void closeTranscript(tabId);
+  // Tab-scope style fixes end with their tab (0.9).
+  void forgetTabStyles(tabId).catch(() => {});
   if (sharedTabs.delete(tabId)) persistShared();
   if (panelTabs.delete(tabId)) updateBadge();
   workflowPanel?.onTabRemoved(tabId);
@@ -1646,6 +1664,13 @@ chrome.tabs.onRemoved.addListener((tabId) => {
       promoteMainTab(session);
     }
   }
+});
+
+// Settings → Style fixes: a fix turned off or removed is taken out of the open
+// tabs of that origin, and one turned on is applied to them (0.9).
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || !changes[STYLES_KEY]) return;
+  void restyleTabs(changes[STYLES_KEY].oldValue, changes[STYLES_KEY].newValue).catch(() => {});
 });
 
 // A tab the site opens from one of the session's tabs (target="_blank",
