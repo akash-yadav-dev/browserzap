@@ -29,6 +29,30 @@
 **Dark mode**
 - Native dropdown lists (the chat-history selector) follow the page's light or dark appearance on both the Settings
   page and the side panel.
+**Check a page at phone and tablet sizes**
+- **`page_viewport`.** Ask your agent to see the tab as a phone, a tablet or a desktop: a built-in device (iPhone SE,
+  iPhone 15, iPhone 15 Pro Max, Pixel 8, Galaxy S23, iPad Mini, iPad Air, Desktop 1280, Desktop 1440, Desktop 1920) or
+  any custom `width` × `height`, with the pixel ratio, touch input and mobile user agent the device would have. Chrome's
+  own emulation, through the debugger BrowserZap already holds.
+- **Zoom.** `zoom` 0.5–3 sets the browser zoom for that tab only, so 125 % or 150 % can be checked without changing
+  anything else.
+- **A sweep in one call.** `sweep` screenshots the page at several devices and returns the image paths, so your agent
+  can compare them without ten separate calls.
+- **What breaks is measured, not guessed.** Every result reads back horizontal overflow, the elements wider than the
+  viewport (with refs), text smaller than 12 px and tap targets under 24 px — counted in the page, never returning its
+  text.
+- **Never left in a phone-sized tab.** The emulation ends when the agent's session ends, when you press Stop or Take
+  over, when the panel hands the tab back, and on `reset`. The side panel shows a small **Viewing as <device> · Reset**
+  line while it is on.
+- **No new permissions.**
+
+**Look closer, without running code**
+- **`page_measure`.** One element's box, the layout-relevant computed styles (display, position, size, margin, padding,
+  font size, colours, z-index, overflow), why it is invisible when it is, and what covers it.
+- **`page_check`.** Built-in audits — overflow, contrast (WCAG AA), tap targets under 24 px, images without alt text,
+  console errors — returning counts and refs, never page text or values.
+- **Agents do not run scripts.** There is no `execute_js` and no script tool, by decision: these shipped, read-mostly
+  checks are the way to test a page in the browser (docs/releases/0.9-backlog.md §SC).
 
 ## 0.8.5 — typing that editors accept, fewer prompts (2026-11-05)
 

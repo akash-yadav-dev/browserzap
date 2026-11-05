@@ -34,6 +34,7 @@ const { LIMITS, CALL_DEADLINE_MS, STATUS_DEADLINE_MS, FEEDBACK_WAIT_DEFAULT_MS, 
 const chromeLauncher = require('./chrome-launcher');
 const { MIN_EXTENSION_VERSION, isOlderThan } = require('./extension-version');
 const { MCP_TOOLS, LOCAL_TOOLS, validateArguments } = require('./tools');
+const { planViewport } = require('./viewport');
 const { currentPlan, hasFeature } = require('./entitlements');
 const { envelope, errorEnvelope, executeStep, createActionClient } = require('./executor');
 const { createWorkflowService, checkStep, stepLogEntry } = require('./workflow-service');
@@ -533,6 +534,18 @@ async function callToolWith(progress, requestId, toolName, args) {
   const problem = validateArguments(tool, args);
   if (problem) return finish(errorEnvelope(traceId, 'INVALID_ARGUMENT', problem));
 
+  // The device list and the "one mode per call" rule live in viewport.js. Checked
+  // before anything reaches the browser, so a bad call never opens Chrome.
+  let viewportPlan = null;
+  if (toolName === 'page_viewport') {
+    const planned = planViewport(args);
+    if (!planned.ok) return finish(errorEnvelope(traceId, 'INVALID_ARGUMENT', planned.error));
+    viewportPlan = planned.plan;
+  }
+  if (toolName === 'page_check' && Array.isArray(args.checks) && args.checks.length === 0) {
+    return finish(errorEnvelope(traceId, 'INVALID_ARGUMENT', 'checks needs at least one check.'));
+  }
+
   if (toolName === 'browser_set_session_name') {
     sessionName = sanitizeSessionName(args.name) ?? sessionName;
     updateSessionName(sessionName);
@@ -581,6 +594,16 @@ async function callToolWith(progress, requestId, toolName, args) {
       if (checked.error) return finish(checked.error);
       toolArgs = checked.args;
     }
+    // The resolved plan carries explicit metrics: the extension never keeps a
+    // device list of its own.
+    if (viewportPlan) {
+      toolArgs = {
+        device: viewportPlan.device,
+        zoom: viewportPlan.zoom,
+        reset: viewportPlan.reset === true,
+        ...(viewportPlan.devices ? { sweep: viewportPlan.devices } : {}),
+      };
+    }
     // A download the agent starts is saved here, with no "Save as" dialog (dialogs.ts).
     if (toolName === 'element_click' || toolName === 'browser_press_key') toolArgs = { ...toolArgs, downloadDir: downloadFolder() };
     // A click or Enter may start a download: note the folder's names first (one directory read).
@@ -628,6 +651,22 @@ async function executeTool(toolName, args, { allowedOrigins = ALLOWED_ORIGINS, o
     env.screenshotPath = saveScreenshot(env.screenshot, format);
     extra.push({ type: 'image', data: env.screenshot, mimeType: format === 'jpeg' ? 'image/jpeg' : 'image/png' });
     delete env.screenshot;
+  }
+  // page_viewport { sweep }: one screenshot per device in a single result. Each
+  // is saved locally like screenshot_capture, and only its path stays in the
+  // text envelope so the base64 is never duplicated.
+  if (Array.isArray(env.screenshots)) {
+    const saved = [];
+    for (const shot of env.screenshots) {
+      if (!shot || typeof shot.data !== 'string') continue;
+      const format = shot.format === 'png' ? 'png' : 'jpeg';
+      const file = saveScreenshot(shot.data, format);
+      const device = typeof shot.device === 'string' ? shot.device : null;
+      saved.push({ device, format, path: file });
+      extra.push({ type: 'text', text: `${device ?? 'Screenshot'}: ${file}` });
+      extra.push({ type: 'image', data: shot.data, mimeType: format === 'jpeg' ? 'image/jpeg' : 'image/png' });
+    }
+    env.screenshots = saved;
   }
   return { env, extra };
 }
@@ -1122,7 +1161,7 @@ const backgroundRuns = createRunRegistry({
 });
 
 /** Tools that only read, allowed while a background run drives the tab. */
-const READ_WHILE_RUNNING = new Set(['browser_status', 'page_inspect', 'screenshot_capture', 'page_console', 'page_network', 'browser_list_tabs', 'browser_list_profiles', 'chat_reply']);
+const READ_WHILE_RUNNING = new Set(['browser_status', 'page_inspect', 'screenshot_capture', 'page_console', 'page_network', 'page_measure', 'page_check', 'browser_list_tabs', 'browser_list_profiles', 'chat_reply']);
 
 /**
  * "5 of 5 done" / "3 of 5 done, 2 need attention" as a Chrome notification

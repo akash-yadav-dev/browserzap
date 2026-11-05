@@ -116,6 +116,11 @@ function callDeadlineMs(tool, args = {}) {
     case 'task_resume':
       waits = Number.isFinite(args?.waitMs) ? args.waitMs : 20_000;
       break;
+    case 'page_viewport':
+      // A sweep applies each device, waits (bounded) for the page to report that
+      // size and screenshots it. One device costs at most a few seconds.
+      waits = Array.isArray(args?.sweep) ? args.sweep.length * 8000 : 0;
+      break;
     default:
       waits = 0;
   }

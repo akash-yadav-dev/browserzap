@@ -10,6 +10,7 @@ import { sleep, withTimeout } from './polling';
 import { Navigating, engine } from './engine-client';
 import { trackTab, untrackTab } from './network';
 import { devlogDetached, startDevlog } from './devlog';
+import { emulationDetached, emulationForgotten } from './emulation';
 import type { EngineFailure } from '../types/engine';
 import { LIMITS } from '../types/limits';
 import { MODIFIER_BITS, printableSpec } from '../input/key-spec';
@@ -91,6 +92,7 @@ export function markDetached(tabId: number): void {
   attachedTabs.delete(tabId);
   untrackTab(tabId);
   devlogDetached(tabId);
+  emulationForgotten(tabId);
   userDetachedTabs.delete(tabId);
   clearTimeout(idleTimers.get(tabId));
   idleTimers.delete(tabId);
@@ -114,6 +116,7 @@ export async function detachDebugger(tabId: number): Promise<void> {
   idleTimers.delete(tabId);
   attachedTabs.delete(tabId);
   untrackTab(tabId);
+  emulationDetached(tabId);
   await new Promise<void>((resolve) => {
     // Not attached, or the tab is gone: nothing to let go of.
     chrome.debugger.detach({ tabId }, () => { void chrome.runtime.lastError; resolve(); });
@@ -155,6 +158,9 @@ chrome.debugger.onDetach.addListener((source, reason) => {
   attachedTabs.delete(source.tabId);
   untrackTab(source.tabId);
   devlogDetached(source.tabId);
+  // Chrome clears its emulation overrides with the debugger: the record must go too.
+  emulationDetached(source.tabId);
+  inUse.delete(source.tabId);
   if (reason === 'canceled_by_user') userDetachedTabs.add(source.tabId);
 });
 

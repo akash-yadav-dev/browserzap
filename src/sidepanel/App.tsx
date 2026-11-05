@@ -97,6 +97,23 @@ function useSiteStyleCount(): number | null {
   return count;
 }
 
+/**
+ * "Viewing as iPhone 15 · Reset": the agent emulated a device (or zoomed) in
+ * this tab (0.9). One line, and the person can end it without waiting for the
+ * agent or the session to finish.
+ */
+function ViewportNotice({ viewports, tabId }: { viewports?: Array<{ tabId: number; label: string }>; tabId: number | null }) {
+  if (tabId === null) return null;
+  const viewing = (viewports ?? []).find((v) => v.tabId === tabId);
+  if (!viewing) return null;
+  return (
+    <div id="viewport-notice" class="notice notice-muted flex shrink-0 items-center justify-between gap-2">
+      <span class="text-[12px]">Viewing as <strong>{viewing.label}</strong><span class="text-fg-2"> · </span></span>
+      <button class="btn shrink-0" type="button" onClick={() => sendToBackground('viewport_reset', { tabId })}>Reset</button>
+    </div>
+  );
+}
+
 export function App() {
   const state = useExtensionState();
   const library = useLibrary(state);
@@ -190,6 +207,7 @@ export function App() {
           {styleFixCount} style fix{styleFixCount === 1 ? '' : 'es'} on this site
         </p>
       )}
+      <ViewportNotice viewports={state?.viewports} tabId={PANEL_TAB} />
       <nav class="workspace-nav shrink-0" role="tablist" aria-label="BrowserZap workspace" onKeyDown={onTabKey}>
         {TABS.map((t) => (
           <button key={t.id} id={`workspace-tab-${t.id}`} ref={(el) => { tabRefs.current[t.id] = el; }} class="workspace-tab" type="button" role="tab"

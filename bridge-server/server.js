@@ -76,7 +76,7 @@ const VALID_AGENT_ACTIONS = new Set([
   'status', 'inspect', 'navigate', 'click', 'hover', 'fill', 'select_option', 'wait_for',
   'screenshot', 'press_key', 'scroll', 'pause', 'resume',
   'new_tab', 'list_tabs', 'switch_tab', 'close_tab', 'notify', 'upload',
-  'console', 'network', 'say',
+  'console', 'network', 'say', 'viewport', 'measure', 'check',
   'style_apply', 'style_list', 'style_remove',
 ]);
 

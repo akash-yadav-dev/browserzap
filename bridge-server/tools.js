@@ -660,6 +660,69 @@ const MCP_TOOLS = [
     },
   },
   {
+    name: 'page_viewport',
+    description:
+      'See the session tab at a phone, tablet or desktop size, or at a browser zoom, and read back what breaks. ' +
+      'device: a built-in name (iPhone SE, iPhone 15, iPhone 15 Pro Max, Pixel 8, Galaxy S23, iPad Mini, iPad Air, ' +
+      'Desktop 1280, Desktop 1440, Desktop 1920); width + height (with optional scale and mobile) for a custom size; ' +
+      'zoom 0.5–3 for this tab only; reset: true for the real window; sweep: a list of built-in devices screenshots ' +
+      'the page once per device in one call and returns the image paths. The result reads back horizontal overflow, ' +
+      'elements wider than the viewport (refs), text under 12 px and tap targets under 24 px. The emulation ends when ' +
+      'the session ends or the user takes over; the side panel has a Reset button meanwhile.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      minProperties: 1,
+      properties: {
+        device: { type: 'string', maxLength: 60, description: 'A built-in device name (exact, case-insensitive).' },
+        width: { type: 'integer', minimum: 200, maximum: 3840, description: 'Custom CSS width in pixels (with height).' },
+        height: { type: 'integer', minimum: 200, maximum: 4320, description: 'Custom CSS height in pixels (with width).' },
+        scale: { type: 'number', minimum: 1, maximum: 4, description: 'Custom size: device pixel ratio (default 1).' },
+        mobile: { type: 'boolean', description: 'Custom size: emulate a mobile viewport and touch input (default false).' },
+        zoom: { type: 'number', minimum: 0.5, maximum: 3, description: 'Browser zoom for this tab only, e.g. 1.5 for 150 %.' },
+        reset: { type: 'boolean', description: 'Back to the real window: clears device emulation and zoom.' },
+        sweep: {
+          type: 'array', maxItems: 6, items: { type: 'string', maxLength: 60 },
+          description: 'Built-in device names to screenshot in one call (at most 6).',
+        },
+      },
+    },
+  },
+  {
+    name: 'page_measure',
+    description:
+      'Measure one element: its box, the layout-relevant computed styles (display, position, width, height, margin, ' +
+      'padding, font size, colour, background colour, z-index, overflow), whether it is visible and why not, and ' +
+      'whether something covers it (that element\'s role and name). Read-only; never returns the element\'s text content or a field value.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['target'],
+      properties: { target: TARGET },
+    },
+  },
+  {
+    name: 'page_check',
+    description:
+      'Run built-in page checks and get counts and refs, never page text or values: overflow (horizontal scroll and ' +
+      'elements wider than the viewport), contrast (WCAG AA), tap-targets (under 24 px), images-without-alt, and ' +
+      'console-errors. Name one or more. console-errors reads the tab\'s console; the first call starts capture and ' +
+      'Chrome replays earlier messages.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['checks'],
+      properties: {
+        checks: {
+          type: 'array',
+          maxItems: 5,
+          items: { type: 'string', enum: ['overflow', 'contrast', 'tap-targets', 'images-without-alt', 'console-errors'] },
+          description: 'Which checks to run (at least one).',
+        },
+      },
+    },
+  },
+  {
     name: 'workflow_list',
     description: 'List saved workflows with their parameters, origins and version, plus the plan\'s workflow limits.',
     inputSchema: { type: 'object', additionalProperties: false, properties: {} },
@@ -796,6 +859,9 @@ const ANNOTATIONS = {
   feedback_wait: ['Listen for the person', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }],
   page_console: ['Read console', READ],
   page_network: ['Read network requests', READ],
+  page_viewport: ['Emulate viewport', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }],
+  page_measure: ['Measure element', READ],
+  page_check: ['Check page', READ],
   workflow_list: ['List workflows', LOCAL_READ],
   workflow_get: ['Show workflow', LOCAL_READ],
   workflow_run: ['Run workflow', { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }],
@@ -832,6 +898,9 @@ const TOOL_TO_ACTION = {
   file_upload: 'upload',
   page_console: 'console',
   page_network: 'network',
+  page_viewport: 'viewport',
+  page_measure: 'measure',
+  page_check: 'check',
   browser_press_key: 'press_key',
   browser_scroll: 'scroll',
   task_pause: 'pause',
@@ -857,6 +926,7 @@ const PAGE_TOOLS = new Set([
   'page_inspect', 'browser_navigate', 'element_click', 'element_hover', 'field_fill', 'select_option',
   'wait_for_state', 'screenshot_capture', 'browser_press_key', 'browser_scroll',
   'style_apply', 'style_list', 'style_remove',
+  'page_viewport', 'page_measure', 'page_check',
 ]);
 
 // ─── Validation ──────────────────────────────────────────────────────────────
