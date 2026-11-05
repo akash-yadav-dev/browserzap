@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.9.0 — unreleased
+
+**Settings apply on Save**
+- **One Save for every setting.** Permission categories, removing a site allowance, Reset to defaults, chat-history
+  retention and the profile name are now a draft until you press **Save**. **Discard** puts back what is stored, so a
+  mis-click no longer changes a safety setting.
+- **Changes made elsewhere are not lost.** “Always allow on this site” from an approval card (or another settings tab)
+  updates the saved state while the page is open, without discarding your draft.
+- **A warning before leaving.** Closing or reloading the page with unsaved changes asks first, and the section menu
+  marks the sections that have unsaved changes with a dot.
+
+**Settings page**
+- More consistent spacing and hierarchy, clearer empty states for site allowances, and visible keyboard focus.
+- The unsaved-changes bar fades and rises into place, and stays still when your system asks for reduced motion.
+
+**Dark mode**
+- Native dropdown lists (the chat-history selector) follow the page's light or dark appearance on both the Settings
+  page and the side panel.
+
 ## 0.8.5 — typing that editors accept, fewer prompts (2026-11-05)
 
 A blocker fix for text input. On Medium (and in Gmail, LinkedIn, X, Slack and Notion) the agent's typing could look
