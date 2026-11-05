@@ -31,6 +31,10 @@ docs/store/
    features are named only as "planned", never as available, until they are on sale.
 6. The package in a record is the CI artifact from `store-package.yml` for the release commit, with its sha256. A local
    build must give the same hash (the panel CSS build is reproducible since 0.7.0).
+7. **No lists of other products' names.** Describe the kind of site ("email, chat and comment boxes"), never a run of
+   brands. The 0.8.5 submission (2026-11-05) was rejected as keyword spam (violation "Yellow Argon") for
+   "Medium, Gmail, LinkedIn, X, Slack, Notion". Naming the AI apps BrowserZap connects to (Claude Code, Codex, Cursor)
+   is a compatibility statement and was accepted in 0.7.0 and 0.8.0.
 
 The release checklist that uses these files is [docs/RELEASE_CHECKLIST.md](../RELEASE_CHECKLIST.md).
 
