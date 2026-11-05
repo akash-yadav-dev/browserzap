@@ -1,12 +1,29 @@
 name: CI
 
+# Pull requests only, and only when code changes (owner, 2026-11-05: the account's
+# monthly Actions minutes are shared by several projects). The repository is private,
+# so Windows minutes count twice and macOS ten times:
+# - no run on push to main: the merge was checked on its PR, and store-package.yml runs
+#   the same release:check on main when the extension changes;
+# - docs-only changes run nothing;
+# - a newer push to the same PR cancels the run still going;
+# - macOS runs only by hand (Actions → CI → Run workflow), before a public release.
 on:
   pull_request:
-  push:
-    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'artifacts/**'
+      - 'video/**'
+      - 'brand/*.md'
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   verify:
@@ -27,12 +44,13 @@ jobs:
   verify-unix:
     # macOS and Linux are not supported yet (ROADMAP 0.7.0), but setup, doctor,
     # the launcher and the bridge already have code for them: run the unit and
-    # integration tests there so those paths cannot rot unseen.
+    # integration tests there so those paths cannot rot unseen. Ubuntu on every
+    # PR (cheap); macOS (10× minutes) only when the workflow is started by hand.
     name: verify (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
+        os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["ubuntu-latest","macos-latest"]') || fromJSON('["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:

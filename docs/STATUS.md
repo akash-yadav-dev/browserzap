@@ -45,7 +45,7 @@ upgrade, uninstall tested) and M19 (release/rollback docs) met 2026-10-23**; M10
 > still being verified, so there is no store extension id and no end-to-end test in production yet. Everything in
 > this section is merged to `main` with CI and the real-Chromium E2E suite green (122/122), but has **not** been
 > checked in the owner's Chrome or from the store. **No `v*` tag and no version bump until the owner has tested it**
-> — a tag push publishes to npm (`release.yml`, Trusted Publishing). npm `latest` stays 0.5.0.
+> — publishing to npm was a tag push then; since 2026-11-05 it is the manual Release run (`release.yml`, Trusted Publishing). npm `latest` stays 0.5.0.
 >
 > To test later (owner): reload the extension; Comment mode end to end with a real agent (`feedback_get`);
 > `page_console` / `page_network` on a real app; `browserzap doctor` and `restart-bridge`; the store build once the

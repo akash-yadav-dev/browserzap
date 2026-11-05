@@ -3,6 +3,8 @@
 **Status:** applies from 0.3.0; store-first ordering from 0.7.0. Plan M19: known limitations and the
 release/rollback procedure.
 **Gate:** a release is ready when `npm run release:check` passes on the exact commit that will be tagged.
+**Since 2026-11-05 publishing is manual and separate from merging** (owner decision): a merge to `main` only builds
+the store zip; the tag, the GitHub release and npm happen only when the owner runs **Release** by hand (§0).
 
 BrowserZap ships as two public artefacts:
 
@@ -33,12 +35,16 @@ The store is reviewed and the npm tag is not, so the store comes first:
 
 | Step | Who | What | Gate |
 |---|---|---|---|
-| 1 | anyone | Merge the PR to `main`. Nothing publishes on a merge. | CI green |
+| 0 | owner | Everything for the release is verified locally (RELEASE_CHECKLIST.md §1–3) and **no open or draft PR belongs to it** | checklist ticked |
+| 1 | anyone | Merge the PR to `main`. Merging means the release is verified. **Nothing tags or publishes on a merge.** | CI green |
 | 2 | CI | `store-package.yml` builds `browserzap-extension-<version>.zip` plus its `.sha256` from that commit and uploads them as a workflow artifact | Artifact present; the job summary prints the version, the commit, the zip size and its sha256 |
 | 3 | owner | Download the artifact (or `npm run build && npm run package:store` and compare the sha256), upload it in the dashboard (Package → Upload new package) and submit for review | Google review passes and the store shows the version Published |
-| 4 | owner | Tag `v<version>` on the merge commit and push the tag | `release.yml` checks, then waits |
-| 5 | owner | Approve the `npm-release` GitHub environment — **only when the store shows that version Published** | npm publishes |
-| 6 | CI | The GitHub release is created from the same commit and attaches the same zip and `.sha256` | `npm view browserzap version` matches; `npm pack browserzap@<version>` has no `extension/` |
+| 4 | owner | **Run Release by hand** once the store shows the version Published: Actions → *Release* → *Run workflow* on `main`, `version` = the version, tick `store_published`; or `gh workflow run release.yml --ref main -f version=<version> -f store_published=true` | `release.yml` takes the **latest `main`**, refuses another branch, a version that does not match `package.json`, an existing tag, or an unticked box; runs `release:check` and builds the zip |
+| 5 | CI | Publishing action 1: creates tag `v<version>` on that commit and the GitHub release with the zip and its `.sha256` | the release's sha256 equals the store record's |
+| 6 | owner → CI | Publishing action 2: approve the `npm-release` environment; npm publishes | `npm view browserzap version` matches; `npm pack browserzap@<version>` has no `extension/` |
+
+**Pushing a tag by hand no longer starts anything**, and nobody tags from a laptop: the tag is created by the
+Release run, on the commit it checked.
 
 **Never tag npm ahead of the store.** The protocol rule (F9): a protocol bump published to npm before the matching
 store extension is live would disconnect every store user (close code `4005`) until Chrome updates them, which takes a
@@ -153,18 +159,19 @@ commands against a sandbox home (`tests/install.test.mjs`), so nothing in your p
 Published (§0). A release that changes nothing in `src/` may skip the store step, but it must not change the protocol.
 
 ```cmd
-git tag -a v0.7.0 -m "BrowserZap 0.7.0"
-git push origin v0.7.0
+gh workflow run release.yml --ref main -f version=0.8.5 -f store_published=true
+gh run watch
 ```
 
-Tag the commit that passed `release:check`, and the same commit the store zip was built from. Nothing publishes on a
-merge; only the tag does. Tags carry no attribution line — the tag message is the product and version.
+The Release run tags the commit it checked (the latest `main`, which is the commit the store zip was built from when
+nothing was merged after it — compare the sha256 in the run summary with the store record). Nothing publishes on a
+merge. Tags carry no attribution line — the tag message is the product and version.
 
 ---
 
 ## 3a. Publish to npm
 
-The tag starts `release.yml`, which runs the checks, adds a **"Check the npm package boundary"** step (`npm pack
+The manual Release run (`release.yml`, `workflow_dispatch`) runs the checks, adds a **"Check the npm package boundary"** step (`npm pack
 --dry-run --json` fails on any `extension/` path, any `*.map`, or a missing `bridge-server/index.js`), and then stops at
 the protected **`npm-release`** environment. The owner approves it — the approval text says *"Approve only when the
 Chrome Web Store shows version X Published"* — and the publish job runs.
@@ -182,14 +189,17 @@ npm publish
 Check it: `npm view browserzap version`, then in an empty folder `npm install -g browserzap` and `browserzap --help`.
 The notes for each version are in `CHANGELOG.md`; paste them into the GitHub release.
 
-**Pushing the tag publishes by itself** only once npm Trusted Publishing is set up: npmjs.com → package `browserzap`
+**The Release run publishes by itself** only once npm Trusted Publishing is set up: npmjs.com → package `browserzap`
 → Settings → Trusted Publisher → GitHub Actions, repository `akash-yadav-dev/browserzap`, workflow `release.yml`.
 Without it the workflow's publish step fails with `E404 Not Found - PUT https://registry.npmjs.org/browserzap` (an
 unauthenticated publish, not a package problem) and the GitHub release is not created. Publish by hand as above, then
 re-run the failed workflow (`gh run rerun <id>`): it skips the already-published version and creates the release with
 the extension zip. This is what happened for 0.4.0. **Since 0.5.0 Trusted Publishing is set up and validated**: the
-tag push publishes (`_npmUser` is GitHub Actions); the by-hand path above is only the fallback. Since 0.7.0 the
+Release run publishes (`_npmUser` is GitHub Actions); the by-hand path above is only the fallback. Since 0.7.0 the
 trusted publisher must accept the `npm-release` environment too — check that setting whenever the workflow changes.
+Since 2026-11-05 the run is started by hand (`workflow_dispatch`), not by a tag push; npm's trusted-publisher check
+looks at the repository, the workflow file name (`release.yml`) and the environment, not the trigger, so the file
+name and the environment name must never change.
 
 The registry has a new version within a minute; the npmjs.com package page and a local `npm view` can show the old
 one for a few minutes longer (caches). Check with `npm view browserzap version --prefer-online`.
