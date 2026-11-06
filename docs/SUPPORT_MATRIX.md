@@ -28,8 +28,8 @@ already has open — same Chrome profile, same cookies, same session. It is a de
 
 ## 1. Operating system
 
-The supported configuration is **Windows 10 or 11, x64, with Google Chrome** — `package.json` declares
-`os: ["win32"]`.
+The supported configuration is **Windows 10 or 11, x64, with Google Chrome**. Until 0.8.5 `package.json` declared
+`os: ["win32"]`, which made npm refuse other systems; 0.8.6 removed it so macOS and Linux can be tried (early testing).
 
 | OS | Status | Notes |
 |---|---|---|
@@ -37,8 +37,8 @@ The supported configuration is **Windows 10 or 11, x64, with Google Chrome** —
 | Windows 10 | **Supported** | Same code path and helper registration as Windows 11 (HKCU, no administrator rights); not separately exercised on a Windows 10 machine. |
 | Microsoft Edge | **Works, not claimed** | Setup registers the helper for Edge and the extension installs from the store; auto-launch opens Chrome only. |
 | WSL (agent inside WSL, bridge on Windows) | **Works, not claimed** | The interop command is checked from a WSL2 distro; a full session is untested. |
-| macOS | **CI only** | `verify` runs on macOS in CI; there is no setup, auto-launch or support claim. |
-| Linux (Ubuntu) | **CI only** | `verify` runs on Ubuntu in CI; the runtime is not supported. |
+| macOS | **Early testing** (since 0.8.6) | `verify` runs on macOS in CI; setup writes the helper manifest under `~/Library/Application Support`; being tried on real Macs by testers. Not claimed yet. |
+| Linux (Ubuntu) | **Early testing** (since 0.8.6) | `verify` runs on Ubuntu in CI; setup writes the helper manifest under `~/.config/google-chrome`; being tried by testers. Not claimed yet. |
 | Remote / hosted operation | **Not supported** | BrowserZap is local-first; there is no cloud/VPS mode. |
 
 ---

@@ -6,7 +6,7 @@ import { SITE } from '@/lib/site';
 export const metadata: Metadata = {
   title: { absolute: 'Getting started: connect your AI agent to Chrome — BrowserZap' },
   description:
-    'Add BrowserZap from the Chrome Web Store, then let your AI agent finish the setup with one copied prompt, or run two commands yourself. Works with Claude Code, Codex, Cursor and any MCP app. About five minutes. Windows is supported; macOS and Linux are in early testing.',
+    'Add BrowserZap from the Chrome Web Store, then let your AI agent finish the setup with one copied prompt, or run two commands yourself. Works with Claude Code, Codex, Cursor and any MCP app. About five minutes on Windows, macOS or Linux.',
   alternates: { canonical: 'https://browserzap.com/docs' },
 };
 
@@ -15,21 +15,21 @@ const STORE_URL = 'https://chromewebstore.google.com/detail/bbnmhaonicbmljhbahim
 // Written for any MCP agent, not one product: it names the commands, says when to stop and ask, and ends with a
 // check the agent can run itself. `browserzap setup` without a terminal only lists the client changes it would make;
 // `--yes` applies them (bridge-server/setup.js), so the agent shows the list and asks first.
-const SETUP_PROMPT = `Please set up BrowserZap on this computer, so you can use my Chrome browser through MCP.
+const SETUP_PROMPT = `Please set up BrowserZap on this computer (Windows, macOS or Linux), so you can use my Chrome browser through MCP.
 I have already added the BrowserZap extension to Chrome from the Chrome Web Store.
 Guide: https://browserzap.com/docs
 
 Run these steps in a terminal, one at a time, and tell me the result of each:
 
-1. Check the system and Node.js. BrowserZap supports Windows 10 and 11. On macOS or Linux it is in early testing: tell me, and add \`--force\` in step 2, because the npm package is still marked Windows-only. Then run \`node --version\`. It must be version 22 or newer. If Node.js is missing or older, stop and ask me to install it from https://nodejs.org.
-2. Install the BrowserZap companion: run \`npm install -g browserzap@latest\` (on macOS or Linux: \`npm install -g browserzap@latest --force\`).
-3. Register it with Chrome: run \`browserzap setup\`. It needs no administrator rights. It also lists the MCP entries it can add for Claude Code, Codex CLI or Cursor. Show me that list. If I say yes, run \`browserzap setup --yes\` to add them.
+1. Check Node.js: run \`node --version\`. It must be version 22 or newer. If Node.js is missing or older, stop and ask me to install it from https://nodejs.org.
+2. Install the BrowserZap companion: run \`npm install -g browserzap@latest\`.
+3. Register it with Chrome: run \`browserzap setup\`. It needs no administrator rights or sudo. It also lists the MCP entries it can add for Claude Code, Codex CLI or Cursor. Show me that list. If I say yes, run \`browserzap setup --yes\` to add them.
 4. If the app you are running in is not in that list (for example Claude Desktop, Windsurf, Cline, Gemini CLI or VS Code), add BrowserZap to your own MCP settings as a stdio server. Run \`browserzap --help\` and use the "browserzap" entry it prints under "MCP config" (command "node" and the path it shows). Tell me which file you changed.
 5. Check the setup: run \`browserzap doctor\`. Every line should say PASS. If a line says FAIL, follow the fix it prints, then run it again.
 6. Tell me to restart this app and to click the BrowserZap icon in Chrome's toolbar. When the side panel says Connected, call the BrowserZap tool \`browser_status\` to confirm that you can reach my browser.
 
 Do not change any other settings. Never ask me for a token or a password: BrowserZap pairs by itself.
-If a step fails on macOS or Linux, show me the exact error so I can report it to hello@browserzap.com.`;
+If a step fails, show me the exact error so I can report it to hello@browserzap.com.`;
 
 export default function GettingStarted() {
   return (
@@ -49,9 +49,8 @@ export default function GettingStarted() {
       <h2>What you need</h2>
       <ul>
         <li>
-          Windows 10 or 11. <strong>macOS and Linux are in early testing</strong>: the code for both passes our automated
-          tests, and we are now trying it on real machines. The steps are the same, with one extra word when you install
-          (below). See <a href="/docs/platforms">platforms</a>.
+          Windows 10 or 11, macOS or Linux. The steps are the same on all three. macOS and Linux are new, so if something
+          goes wrong there, please tell us (see <a href="/docs/platforms">platforms</a>).
         </li>
         <li>Google Chrome.</li>
         <li>
@@ -97,12 +96,6 @@ export default function GettingStarted() {
         <code>{`npm install -g browserzap@latest
 browserzap setup`}</code>
       </pre>
-      <p>
-        <strong>On macOS or Linux (early testing)</strong>, add <code>--force</code> to the first command:{' '}
-        <code>npm install -g browserzap@latest --force</code>. The npm package is still marked Windows-only, and{' '}
-        <code>--force</code> tells npm to install it anyway. If anything goes wrong, please send the exact error to{' '}
-        <a href="mailto:hello@browserzap.com?subject=BrowserZap%20on%20macOS%2FLinux">hello@browserzap.com</a>.
-      </p>
       <p>
         <code>browserzap setup</code> does two things. It is safe to run again at any time.
       </p>

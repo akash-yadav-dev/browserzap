@@ -21,11 +21,11 @@ export default function HomePage() {
       <section className="relative overflow-hidden">
         <div className="dot-grid pointer-events-none absolute inset-x-0 top-0 h-[520px]" aria-hidden="true"></div>
         <div className="wrap relative pt-10 pb-8 text-center sm:pt-12">
-          {/* One quiet line: the version and "free". Windows & Chrome only from sm up (it is in the FAQ and setup guide). */}
+          {/* One quiet line: the version and "free". The platforms only from sm up (they are in the FAQ and setup guide). */}
           <p className="chip mx-auto max-w-full whitespace-nowrap text-[12.5px] sm:text-[13px]">
             <span className="size-1.5 rounded-full bg-ok" aria-hidden="true"></span>
             {releaseChip}<span aria-hidden="true">·</span><span className="font-medium text-ok">Free in early access</span>
-            <span className="hidden sm:inline"><span aria-hidden="true">· </span>Windows &amp; Chrome</span>
+            <span className="hidden sm:inline"><span aria-hidden="true">· </span>Chrome on Windows, macOS &amp; Linux</span>
           </p>
           <h1 className="display mx-auto mt-5 max-w-4xl text-[40px] leading-[1.04] sm:text-[58px]">MCP browser automation in the Chrome <span className="rounded-md bg-mark px-1">you already use</span></h1>
           <p className="lede mx-auto mt-4 max-w-2xl">Your AI agent works in your own signed-in Chrome, with exact clicks and your approval before anything risky.</p>
@@ -148,7 +148,7 @@ export default function HomePage() {
           </div>
           <div className="bento lg:col-span-2">
             <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Tabs that clean up, on every platform</h3>
-            <p className="mt-1.5 max-w-lg text-muted">One main tab per conversation, side trips closed when done, everything gone when the agent ends. A tab you are looking at, or drag out of the group, is never touched. Windows and Chrome today, Microsoft Edge and WSL supported, macOS next.</p>
+            <p className="mt-1.5 max-w-lg text-muted">One main tab per conversation, side trips closed when done, everything gone when the agent ends. A tab you are looking at, or drag out of the group, is never touched. Chrome on Windows, macOS and Linux, and Microsoft Edge and WSL too.</p>
           </div>
         </div>
       </section>
@@ -292,7 +292,7 @@ export default function HomePage() {
       <section id="early-access" className="wrap pb-28 sm:pb-36">
         <div className="rounded-[32px] bg-soft px-6 py-16 text-center sm:py-20">
           <h2 className="display mx-auto max-w-2xl text-[40px] leading-[1.06] sm:text-[56px]">Show it once. Let it run.</h2>
-          <p className="lede mx-auto mt-5 max-w-xl">Two minutes on Windows. Add the extension from the Chrome Web Store, install the companion, run setup, and ask your agent to open a page.</p>
+          <p className="lede mx-auto mt-5 max-w-xl">Two minutes on Windows, macOS or Linux. Add the extension from the Chrome Web Store, install the companion, run setup, and ask your agent to open a page.</p>
           <div className="mx-auto mt-7 w-full max-w-sm"><CopyCommand lines={['npm install -g browserzap@latest', 'browserzap setup']} place="closing" /></div>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <a className="btn-primary" href={storeLink('closing')} data-ml-goal="store_click" data-ml-goal-place="closing" rel="noopener">Add to Chrome, free</a>

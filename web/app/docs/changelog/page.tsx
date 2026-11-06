@@ -13,6 +13,13 @@ export default function Changelog() {
       <p className="eyebrow">Docs</p>
       <h1>Changelog</h1>
 
+      <h2>0.8.6 (companion) · 6 November 2026</h2>
+      <ul>
+        <li><strong>macOS and Linux.</strong> <code>npm install -g browserzap@latest</code> now installs on macOS and Linux as well as Windows; before, npm refused them. Then run <code>browserzap setup</code> as usual. These systems are new, so please tell us what breaks.</li>
+        <li><strong>Let your AI agent do the setup</strong>: the <a href="/docs">getting-started guide</a> has a prompt to copy into any MCP app.</li>
+        <li>Only the npm companion changed. The Chrome Web Store extension stays 0.8.5 and works with it.</li>
+      </ul>
+
       <h2>0.8.5 · 6 November 2026</h2>
       <ul>
         <li><strong>Editors keep what the agent writes.</strong> Every character is a real keystroke at the caret, as Chrome sends it for your keyboard, so blog and story editors, email, social posts, chat and comment boxes accept it. <em>Verified</em> now means the page kept the text; a list the page made from &ldquo;1. &rdquo; is reported as converted.</li>
