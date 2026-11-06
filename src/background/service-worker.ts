@@ -695,7 +695,9 @@ async function cleanupSession(sessionId: string, session: AgentSession): Promise
   addLog({ source: 'system', session: sessionId, action: `Agent "${session.name}" disconnected`, status: 'pending' });
 }
 
-const TAB_GROUP_COLORS = ['blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange'] as const;
+// No yellow, orange or grey: they disappear against warm and grey Chrome themes (owner report 2026-11-06, an orange
+// theme hid the agent's group). An extension cannot read the theme, so the rotation keeps only colours that stand out.
+const TAB_GROUP_COLORS = ['blue', 'purple', 'green', 'red', 'cyan', 'pink'] as const;
 
 function pickColor(index: number): typeof TAB_GROUP_COLORS[number] {
   return TAB_GROUP_COLORS[index % TAB_GROUP_COLORS.length];

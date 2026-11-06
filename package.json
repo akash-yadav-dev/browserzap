@@ -107,8 +107,5 @@
   "author": "Akash Yadav",
   "publishConfig": {
     "access": "public"
-  },
-  "os": [
-    "win32"
-  ]
+  }
 }

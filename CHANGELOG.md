@@ -2,6 +2,11 @@
 
 ## 0.9.0 — local build (not published; 0.8.5 goes public first)
 
+**Small fixes**
+- **The agent's tab group stands out on any theme.** Groups no longer take yellow or orange, which disappeared against
+  warm Chrome themes; the colours rotate through blue, purple, green, red, cyan and pink.
+- **npm installs on macOS and Linux** (as in 0.8.6): no `"os": ["win32"]` in `package.json`.
+
 **Style fixes: try CSS without editing the code**
 - **New `style_apply`, `style_list` and `style_remove`.** Your agent writes CSS for one tab, or for a whole site, and
   sees it applied at once. A site fix is applied again on every page load of that site until it is removed.
