@@ -25,6 +25,8 @@ export function GET() {
     '',
     'The npm package ships the bridge, the native messaging helper and the MCP server — not the extension; `browserzap setup` prints the store link when the extension is missing. `browserzap doctor` checks the helper, the Node path, Chrome policy, the extension id and the bridge, and works on an npm install with no bundled extension.',
     '',
+    'An agent doing the setup for a person: the person adds the extension (Chrome asks them to confirm it). Then check `node --version` (22+), run `npm install -g browserzap@latest` and `browserzap setup`. Without a terminal, setup only lists the MCP entries it would add for Claude Code, Codex CLI and Cursor; show them to the person and run `browserzap setup --yes` if they agree. Any other MCP client: add the stdio entry `browserzap --help` prints (command `node`, args the bridge-server/index.js path). Then `browserzap doctor` (every line PASS), ask the person to restart the agent app and open the side panel, and call `browser_status`. Never ask for a token: pairing is automatic. A copyable prompt for this is on https://browserzap.com/docs.',
+    '',
     '## Docs',
     '',
     ...DOCS.map((doc) => `- [${doc.label}](${SITE.url}${doc.href}): ${doc.description}`),

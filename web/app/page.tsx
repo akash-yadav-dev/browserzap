@@ -21,12 +21,11 @@ export default function HomePage() {
       <section className="relative overflow-hidden">
         <div className="dot-grid pointer-events-none absolute inset-x-0 top-0 h-[520px]" aria-hidden="true"></div>
         <div className="wrap relative pt-10 pb-8 text-center sm:pt-12">
-          {/* Whole parts wrap, never their words: on a phone the chip is the version and the badge (Windows & Chrome is in the FAQ). */}
-          <p className="chip mx-auto max-w-full flex-wrap justify-center gap-y-1 max-sm:rounded-2xl">
-            <span className="inline-flex items-center gap-1.5 whitespace-nowrap"><span className="size-1.5 rounded-full bg-ok" aria-hidden="true"></span>{releaseChip}</span>
-            <span className="hidden sm:inline" aria-hidden="true">·</span>
-            <span className="badge-ok whitespace-nowrap">Early access · every feature free</span>
-            <span className="hidden whitespace-nowrap sm:inline"><span aria-hidden="true">· </span>Windows &amp; Chrome</span>
+          {/* One quiet line: the version and "free". Windows & Chrome only from sm up (it is in the FAQ and setup guide). */}
+          <p className="chip mx-auto max-w-full whitespace-nowrap text-[12.5px] sm:text-[13px]">
+            <span className="size-1.5 rounded-full bg-ok" aria-hidden="true"></span>
+            {releaseChip}<span aria-hidden="true">·</span><span className="font-medium text-ok">Free in early access</span>
+            <span className="hidden sm:inline"><span aria-hidden="true">· </span>Windows &amp; Chrome</span>
           </p>
           <h1 className="display mx-auto mt-5 max-w-4xl text-[40px] leading-[1.04] sm:text-[58px]">MCP browser automation in the Chrome <span className="rounded-md bg-mark px-1">you already use</span></h1>
           <p className="lede mx-auto mt-4 max-w-2xl">Your AI agent works in your own signed-in Chrome, with exact clicks and your approval before anything risky.</p>
