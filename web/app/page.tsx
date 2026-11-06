@@ -21,7 +21,13 @@ export default function HomePage() {
       <section className="relative overflow-hidden">
         <div className="dot-grid pointer-events-none absolute inset-x-0 top-0 h-[520px]" aria-hidden="true"></div>
         <div className="wrap relative pt-10 pb-8 text-center sm:pt-12">
-          <p className="chip mx-auto"><span className="size-1.5 rounded-full bg-ok" aria-hidden="true"></span>{releaseChip} · <span className="badge-ok">Early access · every feature free</span> · Windows &amp; Chrome</p>
+          {/* Whole parts wrap, never their words: on a phone the chip is the version and the badge (Windows & Chrome is in the FAQ). */}
+          <p className="chip mx-auto max-w-full flex-wrap justify-center gap-y-1 max-sm:rounded-2xl">
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap"><span className="size-1.5 rounded-full bg-ok" aria-hidden="true"></span>{releaseChip}</span>
+            <span className="hidden sm:inline" aria-hidden="true">·</span>
+            <span className="badge-ok whitespace-nowrap">Early access · every feature free</span>
+            <span className="hidden whitespace-nowrap sm:inline"><span aria-hidden="true">· </span>Windows &amp; Chrome</span>
+          </p>
           <h1 className="display mx-auto mt-5 max-w-4xl text-[40px] leading-[1.04] sm:text-[58px]">MCP browser automation in the Chrome <span className="rounded-md bg-mark px-1">you already use</span></h1>
           <p className="lede mx-auto mt-4 max-w-2xl">Your AI agent works in your own signed-in Chrome, with exact clicks and your approval before anything risky.</p>
           <div className="mx-auto mt-7 flex max-w-sm flex-col gap-3 sm:max-w-none sm:flex-row sm:justify-center">
@@ -148,12 +154,12 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* What's new in 0.8.0 */}
+      {/* What's new in 0.8.5 */}
       <section className="border-y border-line bg-surface">
         <div className="wrap py-24 sm:py-28">
           <p className="text-center"><span className="badge-ok">New in {SITE.version}</span></p>
-          <h2 className="display mx-auto mt-3 max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Talk to your agent, beside the page</h2>
-          <p className="lede mx-auto mt-5 max-w-xl text-center">0.8 turns the side panel into a conversation: write to the agent working in that tab, and read its answer right there.</p>
+          <h2 className="display mx-auto mt-3 max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Writes where you would, asks when it matters</h2>
+          <p className="lede mx-auto mt-5 max-w-xl text-center">0.8.5 types the way your keyboard does, so editors keep the text, and asks only before the step that commits.</p>
           <div className="mx-auto mt-12 grid max-w-4xl gap-4 sm:grid-cols-2">
             {WHATS_NEW.map((item) => (
               <div className="bento" key={item.title}>

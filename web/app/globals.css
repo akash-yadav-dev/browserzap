@@ -163,16 +163,23 @@
 
 /* ─── Product demo: CSS-only tabs (no script). Each radio shows its own panel. ─── */
 @layer components {
-  .demo-tabs label { @apply flex cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-[14px] text-muted transition-colors; }
+  .demo-tabs label { @apply flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl px-3 py-2 text-[13px] text-muted transition-colors sm:px-4 sm:text-[14px]; }
+  .demo-tabs::-webkit-scrollbar { display: none; }
   .demo-tabs label:hover { @apply text-fg; }
-  /* The playing scene's progress: a tint filling the active tab from the left (set by DemoAutoplay). */
+  /* The playing scene's progress: a thin bar along the bottom of the active tab (set by DemoAutoplay). The
+     selected tab is marked on its own (text and ring below), so it never looks half-selected mid-scene. */
   .demo-tabs label { position: relative; isolation: isolate; overflow: hidden; }
-  .demo-tabs label::before { content: ''; position: absolute; inset: 0; z-index: -1; width: 0; background: var(--bz-brand-soft); transition: width 0.1s linear; }
+  .demo-tabs label::before { content: ''; position: absolute; left: 0; bottom: 0; height: 2px; z-index: -1; width: 0; background: var(--bz-brand); transition: width 0.1s linear; }
   .demo:has(#d-click:checked) label[for="d-click"]::before,
   .demo:has(#d-approve:checked) label[for="d-approve"]::before,
   .demo:has(#d-handoff:checked) label[for="d-handoff"]::before,
   .demo:has(#d-point:checked) label[for="d-point"]::before,
   .demo:has(#d-replay:checked) label[for="d-replay"]::before { width: calc(var(--demo-progress, 0) * 100%); }
+  .demo:has(#d-click:checked) label[for="d-click"],
+  .demo:has(#d-approve:checked) label[for="d-approve"],
+  .demo:has(#d-handoff:checked) label[for="d-handoff"],
+  .demo:has(#d-point:checked) label[for="d-point"],
+  .demo:has(#d-replay:checked) label[for="d-replay"] { color: var(--color-fg); background: var(--bz-surface); box-shadow: var(--bz-ring); }
   .demo [data-panel] { display: none; }
   .demo:has(#d-click:checked) [data-panel~="click"],
   .demo:has(#d-approve:checked) [data-panel~="approve"],
