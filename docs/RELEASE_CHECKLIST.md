@@ -51,7 +51,8 @@ For trying work on the owner's own machine before it is public. **It must never 
 - [ ] `npm run audit` and `npm run license:scan`; third-party notices list everything bundled.
 - [ ] The owner's own check in real Chrome (docs/REAL_CHROME_TESTING.md), with the store-installed extension when
       the store already has this version, otherwise the unpacked build.
-- [ ] CI green on Windows, macOS and Ubuntu.
+- [ ] CI green on Windows and Ubuntu on the release PR, and macOS once by hand (Actions → CI → Run workflow on the
+      release branch: it adds macOS, which costs 10× minutes, so it is not run on every PR).
 
 ### 4. Chrome Web Store (before npm)
 
@@ -66,7 +67,11 @@ For trying work on the owner's own machine before it is public. **It must never 
 
 ### 5. Publish (only after the store shows the version Published)
 
-- [ ] Tag `v<version>` on the release commit and push it.
+- [ ] No open or draft pull request belongs to this release (`gh pr list`); stale ones are merged or closed with a
+      reason, and their branches deleted.
+- [ ] Nothing was merged to `main` after the store zip was built (or the Release run's sha256 equals the store record's).
+- [ ] Run **Release** by hand on `main` (`gh workflow run release.yml --ref main -f version=<version> -f store_published=true`).
+      It creates the tag and the GitHub release; never push a `v*` tag from a laptop.
 - [ ] Approve the `npm-release` environment; check `npm view browserzap version` and that `npm pack browserzap@<version>`
       has no `extension/`.
 - [ ] `npm run build:site`, the SEO check, `npm run deploy:site`.

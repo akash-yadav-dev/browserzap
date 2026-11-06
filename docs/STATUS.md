@@ -1,6 +1,6 @@
 # BrowserZap — status
 
-**Living document.** Last updated **2026-11-04** · version **0.8.5** ready for the store (0.8.0 released), free (early access). **Released:**
+**Living document.** Last updated **2026-11-05** · version **0.8.5** submitted to the Chrome Web Store 2026-11-05, in review (0.8.0 released; npm `v0.8.5` waits for Published), free (early access). **Released:**
 the Chrome Web Store item is **Public with the 0.8.0 build** (published 2026-11-04; record docs/store/0.8.0/LISTING.md),
 tag `v0.8.0` on `88618c2` (2026-11-04) published npm `latest` 0.8.0 (Trusted Publishing) and the GitHub release with
 the store zip; site browserzap.com on 0.8.0 (#77) · protocol 4. Previous public release: 0.7.0 (2026-11-02/03). Update this file whenever a phase,
@@ -45,7 +45,7 @@ upgrade, uninstall tested) and M19 (release/rollback docs) met 2026-10-23**; M10
 > still being verified, so there is no store extension id and no end-to-end test in production yet. Everything in
 > this section is merged to `main` with CI and the real-Chromium E2E suite green (122/122), but has **not** been
 > checked in the owner's Chrome or from the store. **No `v*` tag and no version bump until the owner has tested it**
-> — a tag push publishes to npm (`release.yml`, Trusted Publishing). npm `latest` stays 0.5.0.
+> — publishing to npm was a tag push then; since 2026-11-05 it is the manual Release run (`release.yml`, Trusted Publishing). npm `latest` stays 0.5.0.
 >
 > To test later (owner): reload the extension; Comment mode end to end with a real agent (`feedback_get`);
 > `page_console` / `page_network` on a real app; `browserzap doctor` and `restart-bridge`; the store build once the

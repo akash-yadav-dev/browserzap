@@ -3,16 +3,36 @@ name: Store package
 # The Chrome Web Store zip, built from every commit on main (WP10, F14).
 #
 # Store first: the extension is installed from the store (D3), so the artifact
-# for a commit has to exist before any v* tag can publish a bridge to npm. This
+# for a commit has to exist before the manual Release run can publish a bridge to npm. This
 # workflow only builds and hashes; uploading it in the developer dashboard,
 # submitting it for review and changing the visibility stay owner actions
 # (docs/RELEASE.md).
 #
 # No secrets are used here.
+#
+# Only when something that goes into the extension, or the gate that checks it,
+# changes: a docs-only merge builds nothing (Actions minutes, 2026-11-05).
 on:
   workflow_dispatch:
   push:
     branches: [main]
+    paths:
+      - 'src/**'
+      - 'icons/**'
+      - 'brand/**'
+      - 'bridge-server/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - 'fixtures/**'
+      - 'webpack.config.js'
+      - 'tsconfig.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/store-package.yml'
+
+concurrency:
+  group: store-package
+  cancel-in-progress: true
 
 permissions:
   contents: read
