@@ -233,3 +233,30 @@ e2e('a full-screen app shell that holds the whole page is not a popup', async ()
   const click = await call('element_click', { target: { name: 'Show more', role: 'button' } });
   assert.equal(click.ok, true, click.summary);
 });
+
+e2e('a cookie bar at the bottom: Reject, Accept and settings are named and listed first; Reject goes ahead', async () => {
+  await go('popup.html?v=cookie-bar');
+  const snap = await call('page_inspect', { includeText: false });
+  assert.equal(snap.snapshot.modal, null, 'a bottom bar does not cover the page');
+  const consent = snap.snapshot.consent;
+  assert.ok(consent?.reject && consent.accept && consent.settings, JSON.stringify(consent));
+  assert.deepEqual(snap.snapshot.elements.slice(0, 3).map((e) => e.ref), [consent.reject.ref, consent.accept.ref, consent.settings.ref]);
+  assert.match(snap.summary, /cookie or consent banner/);
+  const reject = await call('element_click', { target: { ref: consent.reject.ref } });
+  assert.equal(reject.ok, true, `Reject needs no approval: ${reject.summary}`);
+  assert.equal(await page('popup.html', 'window.__consent'), 'rejected');
+});
+
+e2e('a full-page cookie wall in French: a popup with its "✕" close control and both consent choices', async () => {
+  await go('popup.html?v=cookie-wall');
+  const snap = await call('page_inspect', { includeText: false });
+  assert.equal(snap.snapshot.modal?.kind, 'popup');
+  assert.ok(snap.snapshot.modal.close?.ref, 'the ✕ span is its close control');
+  assert.equal(snap.snapshot.consent?.reject?.name, 'Continuer sans accepter');
+  assert.equal(snap.snapshot.consent?.accept?.name, 'Accepter et fermer');
+  const accept = await call('element_click', { target: { ref: snap.snapshot.consent.accept.ref }, timeoutMs: 400 });
+  assert.equal(accept.error?.code, 'USER_CONFIRMATION_REQUIRED', 'accepting tracking is the person\'s choice: it asks');
+  const reject = await call('element_click', { target: { ref: snap.snapshot.consent.reject.ref } });
+  assert.equal(reject.ok, true, reject.summary);
+  assert.equal(await page('popup.html', 'window.__consent'), 'rejected');
+});

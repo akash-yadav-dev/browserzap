@@ -2,9 +2,10 @@
  * Page engine: element references, snapshot entries, risk and verification-page detection.
  */
 
+import { consentChoice, looksLikeConsent } from './popup-rules';
 import type { Candidate, ChallengeInfo, Risk } from '../types/engine';
 import { nearestContainer } from './context';
-import { clip, elementsIn, norm, textOf } from './dom';
+import { clean, clip, elementsIn, norm, textOf } from './dom';
 import { accessibleName, isFormField, isInteractive, roleOf } from './names';
 import { state } from './state';
 import { clickProxy, isVisible } from './visibility';
@@ -99,6 +100,10 @@ export function riskOf(el: Element, role: string, name: string): Risk {
   // Choosing a tab, option or radio only selects it: its label's words ("Approve", "Delete") name a choice, not
   // an action. Buttons, links, checkboxes and switches keep the word rules (docs/DECISIONS.md D-0.8-3).
   if (isSelectionControl(el, role)) return 'reversible';
+  // A cookie or consent banner: Accept gives the site the person's consent, in any language, so it asks; Reject
+  // and "only necessary" share the least, so they go ahead (backlog E-9 follow-up).
+  const consent = consentChoice(name);
+  if (consent && insideConsentBanner(el)) return consent === 'accept' ? 'external_side_effect' : 'reversible';
   if (DESTRUCTIVE_RE.test(name)) return 'destructive';
   if (FINANCIAL_RE.test(name)) return 'financial';
   if (SIDE_EFFECT_RE.test(name)) return 'external_side_effect';
@@ -111,6 +116,15 @@ export function riskOf(el: Element, role: string, name: string): Risk {
     return form.method.toLowerCase() === 'post' ? 'external_side_effect' : 'reversible';
   }
   return 'reversible';
+}
+
+/** True when a block within a few levels above `el` talks about cookies or consent. */
+function insideConsentBanner(el: Element): boolean {
+  let node: Element | null = el;
+  for (let depth = 0; node && depth < 8; depth += 1, node = node.parentElement) {
+    if (looksLikeConsent(clean(textOf(node)).slice(0, 2000))) return true;
+  }
+  return false;
 }
 
 // Pure choices only. Checkboxes and switches keep the word rules: "I accept the terms", "Share my data" are consents.

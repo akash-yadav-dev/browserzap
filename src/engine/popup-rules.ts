@@ -92,3 +92,30 @@ export function closeName(label: string): string {
   const trimmed = label.trim();
   return trimmed && !CLOSE_SYMBOLS.has(trimmed.toLowerCase()) ? trimmed : 'Close';
 }
+
+// ─── Cookie and consent banners ──────────────────────────────────────────────
+
+/** Text that marks a cookie or consent banner (EN, FR, DE, ES, IT, NL, PT). */
+const CONSENT_TEXT = /\b(cookies?|consent|gdpr|rgpd|privacy|tracking|traceurs|données personnelles|datenschutz|privacidad|vie privée|consentement|einwilligung|consenso|toestemming)\b/i;
+
+const REJECT_LABEL = /^(reject|reject all|reject all cookies|refuse|refuse all|decline|decline all|deny|disagree|i disagree|do not accept|don't accept|only necessary|only essential|necessary only|essential only|necessary cookies only|use necessary cookies only|only necessary cookies|only essential cookies|reject optional cookies|continue without accepting|tout refuser|refuser|refuser tout|refuser et fermer|continuer sans accepter|alle ablehnen|ablehnen|nur notwendige|nur notwendige cookies|nur essenzielle cookies|rechazar|rechazar todo|rechazar todas|rifiuta|rifiuta tutto|weigeren|alles weigeren|recusar|rejeitar)$/i;
+
+const ACCEPT_LABEL = /^(accept|accept all|accept all cookies|accept cookies|allow|allow all|allow all cookies|allow cookies|agree|i agree|agree and close|agree & close|i accept|yes, i agree|got it|ok|okay|tout accepter|accepter|accepter et fermer|accepter & fermer|accepter et continuer|j'accepte|alle akzeptieren|akzeptieren|zustimmen|alle zulassen|aceptar|aceptar todo|aceptar todas|accetta|accetta tutto|accepteren|alles accepteren|aceitar)$/i;
+
+const SETTINGS_LABEL = /^(manage|manage cookies|manage preferences|manage options|cookie settings|customi[sz]e|preferences|more options|options|settings|personnaliser|paramétrer|paramètres|gérer mes choix|einstellungen|anpassen|configurar|personalizza|instellingen)$/i;
+
+export function looksLikeConsent(text: string): boolean {
+  return CONSENT_TEXT.test(text);
+}
+
+export type ConsentChoice = 'accept' | 'reject' | 'settings' | null;
+
+/** Which consent choice a button's label is (whole label, case and spacing ignored). */
+export function consentChoice(label: string): ConsentChoice {
+  const l = label.replace(/\s+/g, ' ').trim().replace(/[.!]$/, '');
+  if (!l || l.length > 40) return null;
+  if (REJECT_LABEL.test(l)) return 'reject';
+  if (ACCEPT_LABEL.test(l)) return 'accept';
+  if (SETTINGS_LABEL.test(l)) return 'settings';
+  return null;
+}

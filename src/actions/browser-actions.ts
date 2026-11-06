@@ -291,6 +291,17 @@ function modalSummary(modal: { kind?: 'dialog' | 'popup'; name: string; outside:
   return ` ${what}; only its controls are listed (${modal.outside} behind it are not reachable).${close}`;
 }
 
+/** The cookie banner's choices, by ref (backlog E-9 follow-up). */
+function consentSummary(consent: Record<'reject' | 'accept' | 'settings', { ref: string; name: string } | null>): string {
+  const parts = (['reject', 'accept', 'settings'] as const)
+    .filter((choice) => consent[choice])
+    .map((choice) => `${choice === 'settings' ? 'settings' : choice === 'reject' ? 'Reject' : 'Accept'} ${consent[choice]!.ref} ("${consent[choice]!.name}")`);
+  return ` A cookie or consent banner is shown: ${parts.join(', ')}.`;
+}
+
+const CONSENT_NEXT =
+  'A cookie banner asks for consent. Choose what the user wants; if they have not said, ask them, or pick Reject (it shares the least). Accept asks the user for approval.';
+
 function popupNext(close: { ref: string; name: string } | null): string {
   return close
     ? `If the popup is not what the task needs, close it: element_click { ref: "${close.ref}" }.`
@@ -303,6 +314,7 @@ async function doInspect(id: string, ctx: ActionContext, params: Params): Promis
     ok: boolean; docId: string; challenge: ResolvedTarget['challenge']; siteError: SiteError | null;
     counts: Record<string, number>;
     modal: { kind?: 'dialog' | 'popup'; name: string; outside: number; close?: { ref: string; name: string } | null } | null;
+    consent?: Record<'reject' | 'accept' | 'settings', { ref: string; name: string } | null> | null;
   }>(
     ctx, 'snapshot',
     {
@@ -324,12 +336,14 @@ async function doInspect(id: string, ctx: ActionContext, params: Params): Promis
       ? `${controlsReturned} of ${snap.counts.inScope} controls inside "${String(params.within)}" on "${page.title || page.url}".`
       : `${controlsReturned} of ${snap.counts.inScope ?? snap.counts.visible} visible controls${clickable} on "${page.title || page.url}".`) +
     (snap.modal ? modalSummary(snap.modal) : '') +
+    (snap.consent ? consentSummary(snap.consent) : '') +
     (challenge ? ` Verification page detected (${challenge.evidence}).` : '') +
     (snap.siteError ? ` ${describeSiteError(snap.siteError)}, so this page cannot be worked on.` : '');
   return completed(id, summary, {
     nextAction: challenge
       ? 'Call task_pause so the user can complete verification.'
       : snap.siteError ? SITE_ERROR_NEXT
+      : snap.consent ? CONSENT_NEXT
       : snap.modal?.kind === 'popup' ? popupNext(snap.modal.close ?? null) : null,
     payload: { snapshot: { ...snap, challenge, contentTrust: UNTRUSTED_NOTE } },
   }, await pageState(ctx.tabId));

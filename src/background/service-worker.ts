@@ -638,11 +638,21 @@ async function cleanupSession(sessionId: string, session: AgentSession): Promise
   if (session.activeTabId !== null) clearAgentOverlays(session.activeTabId);
   // Let go of the debugger on every tab the session had, so Chrome's
   // "debugging this browser" bar goes away with the session (D-35).
-  const owned = new Set(session.ownedTabIds);
-  if (session.activeTabId !== null) owned.add(session.activeTabId);
-  const tabs = await sessionTabs(session);
+  // A live session may already hold these tabs: the same agent coming straight back (a profile switch, a quick
+  // reconnect) reclaims the saved group while this cleanup is still running. Never detach or close what it now holds
+  // (backlog E-12: its first navigate failed with "Debugger is not attached", then "You stopped BrowserZap").
+  const others = [...sessions.values()].filter((other) => other !== session);
+  const heldElsewhere = (tab: { id?: number; groupId?: number }): boolean =>
+    others.some((other) =>
+      (tab.id !== undefined && (other.ownedTabIds.has(tab.id) || other.activeTabId === tab.id)) ||
+      (tab.groupId !== undefined && tab.groupId !== -1 && other.tabGroupId === tab.groupId));
+  const owned = new Set([...session.ownedTabIds].filter((id) => !heldElsewhere({ id })));
+  if (session.activeTabId !== null && !heldElsewhere({ id: session.activeTabId })) owned.add(session.activeTabId);
+  const tabs = (await sessionTabs(session)).filter((tab) => !heldElsewhere(tab));
   for (const tab of tabs) if (tab.id !== undefined) owned.add(tab.id);
   for (const tabId of owned) {
+    // Checked again per tab: each step below waits, and the returning session may claim a tab meanwhile.
+    if (heldElsewhere({ id: tabId })) continue;
     // The session is over: no tab is left emulated or zoomed. Cleared while the
     // debugger is still attached, then let go of (D-35).
     await resetViewport(tabId).then(({ held }) => { if (held) releaseDebugger(tabId); }).catch(() => {});
@@ -674,7 +684,8 @@ async function cleanupSession(sessionId: string, session: AgentSession): Promise
       finishedNote(id);
     }
   }
-  if (close.length > 0) await chrome.tabs.remove(close).catch(() => {});
+  const closeNow = close.filter((id) => !heldElsewhere({ id }));
+  if (closeNow.length > 0) await chrome.tabs.remove(closeNow).catch(() => {});
   for (const id of movedOut) {
     // Out of the group already (the person dragged it out): keep it, and say so.
     const tab = await chrome.tabs.get(id).catch(() => null);

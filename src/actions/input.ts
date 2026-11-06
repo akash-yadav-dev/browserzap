@@ -18,6 +18,14 @@ import { MODIFIER_BITS, printableSpec } from '../input/key-spec';
 const attachedTabs = new Set<number>();
 /** Tabs where the user pressed "Cancel" on Chrome's debugging bar. Never re-attach silently. */
 const userDetachedTabs = new Set<number>();
+/** When BrowserZap last attached to each tab: a "canceled" detach right after it is Chrome's, not the person's. */
+const attachedAt = new Map<number, number>();
+/**
+ * Chrome can end a fresh debugger session with reason `canceled_by_user` while its "started debugging" bar from
+ * an earlier session is still going away (backlog E-12: a new session's first navigate failed, then every call said
+ * "You stopped BrowserZap"). Nobody presses Cancel within this long of the bar appearing.
+ */
+const CANCEL_GRACE_MS = 2000;
 
 /**
  * The debugger already on this tab may be BrowserZap's own, left over from a
@@ -60,11 +68,13 @@ export async function ensureDebuggerAttached(tabId: number): Promise<void> {
             return;
           }
           attachedTabs.add(tabId);
+          attachedAt.set(tabId, Date.now());
           resolve();
         });
         return;
       }
       attachedTabs.add(tabId);
+      attachedAt.set(tabId, Date.now());
       resolve();
     });
   });
@@ -161,10 +171,28 @@ chrome.debugger.onDetach.addListener((source, reason) => {
   // Chrome clears its emulation overrides with the debugger: the record must go too.
   emulationDetached(source.tabId);
   inUse.delete(source.tabId);
-  if (reason === 'canceled_by_user') userDetachedTabs.add(source.tabId);
+  // A cancel within moments of our own attach is Chrome's bar quirk, not the person (E-12): the next action attaches again.
+  const sinceAttach = Date.now() - (attachedAt.get(source.tabId) ?? 0);
+  attachedAt.delete(source.tabId);
+  if (reason === 'canceled_by_user' && sinceAttach >= CANCEL_GRACE_MS) userDetachedTabs.add(source.tabId);
 });
 
-export function cdp<T = unknown>(tabId: number, method: string, params: Record<string, unknown> = {}): Promise<T> {
+/**
+ * One debugger command. If Chrome dropped the session on its own ("Debugger is not attached", E-12), attach again
+ * once and resend; a tab the person took back stays theirs (ensureDebuggerAttached refuses).
+ */
+export async function cdp<T = unknown>(tabId: number, method: string, params: Record<string, unknown> = {}): Promise<T> {
+  try {
+    return await cdpOnce<T>(tabId, method, params);
+  } catch (err) {
+    if (!(err instanceof Error) || !/Debugger is not attached/i.test(err.message)) throw err;
+    attachedTabs.delete(tabId);
+    await ensureDebuggerAttached(tabId);
+    return cdpOnce<T>(tabId, method, params);
+  }
+}
+
+function cdpOnce<T>(tabId: number, method: string, params: Record<string, unknown>): Promise<T> {
   return new Promise((resolve, reject) => {
     chrome.debugger.sendCommand({ tabId }, method, params, (result) => {
       const err = chrome.runtime.lastError;

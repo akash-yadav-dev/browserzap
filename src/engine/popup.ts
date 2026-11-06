@@ -23,7 +23,8 @@ function* within(el: Element): Generator<Element> {
 import { collectInteractive, visibleOf } from './entries';
 import { accessibleName, isInteractive } from './names';
 import { isOverlayNode } from './overlay';
-import { closeScore, isBlockingLayer } from './popup-rules';
+import { closeScore, consentChoice, isBlockingLayer, looksLikeConsent } from './popup-rules';
+import type { Entry } from './entries';
 import { isVisible } from './visibility';
 
 /** Sample points across the viewport (fractions of width and height): where a person would click. */
@@ -128,3 +129,37 @@ export function closeControlOf(popup: Element): Element | null {
   return best;
 }
 
+
+export interface ConsentControls {
+  accept: Entry | null;
+  reject: Entry | null;
+  settings: Entry | null;
+}
+
+/** How far up from a button to look for the banner text that says it is about cookies. */
+const CONSENT_DEPTH = 8;
+
+/**
+ * A cookie or consent banner among `entries` (the controls a snapshot can list): its Accept, Reject and settings
+ * buttons, when a block around them talks about cookies or consent. Null when there is no such banner. The banner
+ * does not have to cover the page: a bar at the bottom counts too.
+ */
+export function consentControlsOf(entries: Entry[]): ConsentControls | null {
+  const found: ConsentControls = { accept: null, reject: null, settings: null };
+  let banner: Element | null = null;
+  for (const entry of entries) {
+    const choice = consentChoice(entry.name);
+    if (!choice || found[choice]) continue;
+    // The nearest block around the button whose text is about cookies or consent; one banner at a time.
+    let block: Element | null = null;
+    let el: Element | null = entry.el;
+    for (let depth = 0; el && depth < CONSENT_DEPTH; depth += 1, el = parentOf(el)) {
+      if (looksLikeConsent(clean(textOf(el)).slice(0, 2000))) { block = el; break; }
+    }
+    if (!block) continue;
+    if (banner && !composedContains(banner, entry.el) && !composedContains(block, banner)) continue;
+    if (!banner || composedContains(block, banner)) banner = block;
+    found[choice] = entry;
+  }
+  return found.accept || found.reject ? found : null;
+}

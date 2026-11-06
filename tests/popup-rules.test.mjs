@@ -58,3 +58,23 @@ test('the name shown for a symbol-only close control is "Close"', () => {
   assert.equal(closeName(''), 'Close');
   assert.equal(closeName('Non merci'), 'Non merci');
 });
+
+test('consent banners: the text that marks one, and which choice each button is', async () => {
+  const { consentChoice, looksLikeConsent } = await import('../src/engine/popup-rules.ts');
+  assert.equal(looksLikeConsent('We use cookies to improve your experience'), true);
+  assert.equal(looksLikeConsent('Vos choix concernant les cookies'), true);
+  assert.equal(looksLikeConsent('Wir verwenden Cookies. Datenschutz'), true);
+  assert.equal(looksLikeConsent('Book a service for your car'), false);
+  for (const label of ['Reject all', 'Refuse all', 'Decline', 'Only necessary cookies', 'Continuer sans accepter', 'Tout refuser', 'Alle ablehnen', 'Rechazar todo']) {
+    assert.equal(consentChoice(label), 'reject', label);
+  }
+  for (const label of ['Accept all', 'Accept all cookies', 'I agree', 'Accepter et fermer', "J'accepte", 'Alle akzeptieren', 'Aceptar todo', 'OK']) {
+    assert.equal(consentChoice(label), 'accept', label);
+  }
+  for (const label of ['Manage cookies', 'Cookie settings', 'Personnaliser', 'Einstellungen']) {
+    assert.equal(consentChoice(label), 'settings', label);
+  }
+  for (const label of ['Accept the terms and place my order', 'Book a service', 'Close', '']) {
+    assert.equal(consentChoice(label), null, label);
+  }
+});

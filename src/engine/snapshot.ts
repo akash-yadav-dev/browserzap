@@ -10,7 +10,7 @@ import { type Entry, collectInteractive, detectChallenge, pruneRefs, refFor, ris
 import { fail, isDialogElement, match, notInteractable, openModal, quoted, withinMatches } from './match';
 import { accessibleName, labelsOf } from './names';
 import { isOverlayNode } from './overlay';
-import { closeControlOf } from './popup';
+import { closeControlOf, consentControlsOf } from './popup';
 import { closeName } from './popup-rules';
 import { siteErrorOf } from './site-error';
 import { type Root, state } from './state';
@@ -66,6 +66,9 @@ export function snapshot(args: Record<string, unknown>) {
     elements.push(item);
     return true;
   };
+  const clickables = collectClickable();
+  const reachable = modal ? clickables.filter((e) => composedContains(modal, e.el)) : clickables;
+  const clickableInScope = reachable.filter(visibleOf);
   // A popup's close control comes first, whatever markup it uses (a "×" <div> is only a clickable region and could
   // otherwise fall past the cap; backlog E-9).
   const closeEl = modal ? closeControlOf(modal) : null;
@@ -74,12 +77,25 @@ export function snapshot(args: Record<string, unknown>) {
   let closeOutsideControls = 0;
   const listed = new Set<Element>();
   if (closeEl) {
-    const known = [...visible, ...collectClickable()].find((e) => e.el === closeEl);
+    const known = [...visible, ...clickables].find((e) => e.el === closeEl);
     const entry: Entry = known ?? { el: closeEl, role: 'clickable', name: clean(accessibleName(closeEl).name || textOf(closeEl)) || 'Close', source: 'content', proxy: false };
     if (push(entry)) {
       listed.add(closeEl);
       if (!visible.some((e) => e.el === closeEl)) closeOutsideControls = 1;
       close = { ref: elements[elements.length - 1].ref, name: closeName(elements[elements.length - 1].name) };
+    }
+  }
+  // A cookie or consent banner's choices come next: Reject, Accept, then its settings (they decide what the person
+  // shares, so an agent must see them at once; Accept still asks for approval like any "accept").
+  const consentFound = consentControlsOf([...visible, ...clickableInScope]);
+  const consent: Record<string, { ref: string; name: string } | null> | null = consentFound ? { reject: null, accept: null, settings: null } : null;
+  if (consentFound && consent) {
+    for (const choice of ['reject', 'accept', 'settings'] as const) {
+      const entry = consentFound[choice];
+      if (!entry || listed.has(entry.el) || !push(entry)) continue;
+      listed.add(entry.el);
+      if (!visible.some((e) => e.el === entry.el)) closeOutsideControls += 1;
+      consent[choice] = { ref: elements[elements.length - 1].ref, name: elements[elements.length - 1].name };
     }
   }
   for (const entry of visible) {
@@ -93,9 +109,6 @@ export function snapshot(args: Record<string, unknown>) {
   // Non-semantic clickable regions (pointer-cursor rows, cards, divs with JS
   // handlers) come after the controls, in the room `maxElements` leaves them.
   // They share the byte budget, so neither list can flood the snapshot.
-  const clickables = collectClickable();
-  const reachable = modal ? clickables.filter((e) => composedContains(modal, e.el)) : clickables;
-  const clickableInScope = reachable.filter(visibleOf);
   const clickableWanted = within ? withinMatches(clickableInScope, within) : clickableInScope;
   // A close control that is a clickable region was listed first: it counts as one of them.
   let clickableReturned = closeOutsideControls;
@@ -162,6 +175,7 @@ export function snapshot(args: Record<string, unknown>) {
       outside: pageVisible.length - pageVisible.filter((e) => composedContains(modal, e.el)).length,
       close,
     } : null,
+    consent,
     within,
     limits: {
       truncated,
@@ -171,6 +185,7 @@ export function snapshot(args: Record<string, unknown>) {
       crossOriginFrames,
       note: [
         modal ? modalNote(modal, close) : '',
+        consent ? `A cookie or consent banner is shown: its choices are listed first (${['reject', 'accept', 'settings'].filter((c) => consent[c]).map((c) => `${c} ${consent[c]!.ref}`).join(', ')}).` : '',
         within && visible.length === 0 && clickableWanted.length === 0 ? `No visible controls are inside "${clip(within, 80)}".` : '',
         clickableTruncated
           ? `Only ${clickableReturned} of ${clickableWanted.length} clickable region(s) are listed; use within to narrow the page.`
