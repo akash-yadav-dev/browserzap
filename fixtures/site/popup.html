@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Popup fixture</title>
+<style>
+  body { margin: 0; font: 16px system-ui, sans-serif; }
+  header, main, footer { padding: 24px; }
+  main { min-height: 1400px; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .grid a { display: block; padding: 24px; border: 1px solid #ccc; }
+  /* Like the dealer site (backlog E-9): a fixed <div> over the whole page, no role, a "×" <div> to close it. */
+  .newModalPopup { position: fixed; inset: 0; z-index: 9999; background: rgba(0, 0, 0, .5); display: flex; align-items: center; justify-content: center; }
+  .modelPopup { position: relative; width: 600px; height: 394px; background: #fff; }
+  .modelPopup img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .modelPopup .slide { position: absolute; top: 50%; padding: 8px; cursor: pointer; }
+  .closebtn { position: absolute; top: 6px; right: 2px; width: 26px; height: 26px; font-size: 26px; line-height: 26px; text-align: center; cursor: pointer; z-index: 99999; }
+  /* A full-screen app shell: fixed, covers the viewport, holds every control. Not a popup. */
+  .shell { position: fixed; inset: 0; overflow: auto; background: #fafafa; }
+</style>
+</head>
+<body>
+<script>
+  const variant = new URLSearchParams(location.search).get('v') || 'close';
+  window.__closed = 0;
+  window.__behindClicks = 0;
+</script>
+<div id="page">
+  <header><a href="#top">Logo</a> <a href="#new">New cars</a> <a href="#used">Used cars</a> <a href="#service">Service</a></header>
+  <main>
+    <h1>Dealer home</h1>
+    <div class="grid">
+      <a href="#a" onclick="window.__behindClicks++">Discover our range</a>
+      <a href="#b" onclick="window.__behindClicks++">Buy a used car</a>
+      <a href="#c" onclick="window.__behindClicks++">Opening hours</a>
+      <a href="#d" onclick="window.__behindClicks++">Book a service</a>
+    </div>
+    <button type="button" onclick="window.__behindClicks++">Show more</button>
+  </main>
+  <footer><h2>Footer</h2><a href="#legal">Legal notice</a> <a href="#privacy">Privacy</a></footer>
+</div>
+<script>
+  if (variant === 'shell') {
+    // Move the whole page into a fixed full-screen shell: the layer covers the viewport but holds everything.
+    const shell = document.createElement('div');
+    shell.className = 'shell';
+    shell.appendChild(document.getElementById('page'));
+    document.body.appendChild(shell);
+  } else {
+    const layer = document.createElement('div');
+    layer.className = 'newModalPopup';
+    const box = document.createElement('div');
+    box.className = 'modelPopup';
+    box.innerHTML = '<a href="#promo"><img alt="Extended warranty offer" src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22600%22 height=%22394%22%3E%3Crect width=%22600%22 height=%22394%22 fill=%22%2329b0b0%22/%3E%3C/svg%3E"></a>' +
+      '<div class="slide" style="left:4px">‹</div><div class="slide" style="right:4px">›</div>';
+    if (variant === 'close') {
+      const close = document.createElement('div');
+      close.className = 'closebtn _closebtn_rd7vi_1';
+      close.innerHTML = '<span>×</span>';
+      close.onclick = () => { layer.remove(); window.__closed++; };
+      box.appendChild(close);
+    } else {
+      // No close control at all: only Escape closes it.
+      document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && layer.isConnected) { layer.remove(); window.__closed++; } });
+    }
+    layer.appendChild(box);
+    document.body.appendChild(layer);
+  }
+</script>
+</body>
+</html>

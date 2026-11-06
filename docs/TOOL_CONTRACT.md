@@ -234,6 +234,16 @@ Names are compared exactly (after whitespace and case folding), so `within: "Pro
 controls inside it are candidates and only they appear in `page_inspect` — as for a person, the page behind is out
 of reach. A background "Confirm" never makes "Confirm" ambiguous (0.3.0).
 
+**Popups without dialog markup (0.9).** A plain layer that covers the page counts too: pinned (`position: fixed`),
+over at least 85 % of the viewport in both directions, the topmost element at 60 % of nine sample points, and
+holding at most half of the page's visible controls (a full-screen app shell holds nearly all of them, so it is the
+page, not a popup). Rules in `src/engine/popup-rules.ts`. `snapshot.modal` is then
+`{ kind: "popup", name, outside, close }`; for a real dialog `kind` is `"dialog"`. `close` is `{ ref, name }` for
+the control that closes it, listed first in `elements`: a "×"-like symbol, a close word in common languages
+(Close, Fermer, Cerrar, Schließen, No thanks…), a close `aria-label`/`title`, or a `close`/`dismiss` class, on
+something a person can click and no bigger than a button. `close` is `null` when there is none, and `nextAction`
+then suggests Escape. The page_inspect summary says "A popup covers the page… Its close control is eN".
+
 **Ambiguity lists up to 50 candidates** (was 8), each with its `context`, so an agent can always choose one by ref
 or retry with `within`; the summary says when more than 50 matched.
 

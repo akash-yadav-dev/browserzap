@@ -7,9 +7,11 @@ import { collectClickable } from './clickable';
 import { containerChain, containerLabel, nearestContainer } from './context';
 import { clean, clip, composedContains, norm, pageHidden, textOf } from './dom';
 import { type Entry, collectInteractive, detectChallenge, pruneRefs, refFor, riskOf, visibleOf } from './entries';
-import { fail, match, notInteractable, openModal, quoted, withinMatches } from './match';
+import { fail, isDialogElement, match, notInteractable, openModal, quoted, withinMatches } from './match';
 import { accessibleName, labelsOf } from './names';
 import { isOverlayNode } from './overlay';
+import { closeControlOf } from './popup';
+import { closeName } from './popup-rules';
 import { siteErrorOf } from './site-error';
 import { type Root, state } from './state';
 import { clickProxy, controlState, firstRect, isDisabled, isVisible, sensitivity } from './visibility';
@@ -64,7 +66,24 @@ export function snapshot(args: Record<string, unknown>) {
     elements.push(item);
     return true;
   };
+  // A popup's close control comes first, whatever markup it uses (a "×" <div> is only a clickable region and could
+  // otherwise fall past the cap; backlog E-9).
+  const closeEl = modal ? closeControlOf(modal) : null;
+  let close: { ref: string; name: string } | null = null;
+  // A "×" <div> is a clickable region, not one of `visible`.
+  let closeOutsideControls = 0;
+  const listed = new Set<Element>();
+  if (closeEl) {
+    const known = [...visible, ...collectClickable()].find((e) => e.el === closeEl);
+    const entry: Entry = known ?? { el: closeEl, role: 'clickable', name: clean(accessibleName(closeEl).name || textOf(closeEl)) || 'Close', source: 'content', proxy: false };
+    if (push(entry)) {
+      listed.add(closeEl);
+      if (!visible.some((e) => e.el === closeEl)) closeOutsideControls = 1;
+      close = { ref: elements[elements.length - 1].ref, name: closeName(elements[elements.length - 1].name) };
+    }
+  }
   for (const entry of visible) {
+    if (listed.has(entry.el)) continue;
     if (!push(entry)) {
       truncated = true;
       break;
@@ -78,9 +97,11 @@ export function snapshot(args: Record<string, unknown>) {
   const reachable = modal ? clickables.filter((e) => composedContains(modal, e.el)) : clickables;
   const clickableInScope = reachable.filter(visibleOf);
   const clickableWanted = within ? withinMatches(clickableInScope, within) : clickableInScope;
-  let clickableReturned = 0;
+  // A close control that is a clickable region was listed first: it counts as one of them.
+  let clickableReturned = closeOutsideControls;
   let clickableTruncated = false;
   for (const entry of clickableWanted) {
+    if (listed.has(entry.el)) continue;
     if (clickableReturned >= MAX_CLICKABLE || !push(entry)) {
       clickableTruncated = true;
       break;
@@ -135,7 +156,12 @@ export function snapshot(args: Record<string, unknown>) {
       ...(modal || within ? { inScope: visible.length } : {}),
       ...(clickableWanted.length ? { clickable: clickableWanted.length, clickableReturned } : {}),
     },
-    modal: modal ? { name: clip(accessibleName(modal).name || containerLabel(modal), MAX_NAME), outside: pageVisible.length - (modal ? pageVisible.filter((e) => composedContains(modal, e.el)).length : 0) } : null,
+    modal: modal ? {
+      kind: isDialogElement(modal) ? 'dialog' : 'popup',
+      name: clip(accessibleName(modal).name || containerLabel(modal), MAX_NAME),
+      outside: pageVisible.length - pageVisible.filter((e) => composedContains(modal, e.el)).length,
+      close,
+    } : null,
     within,
     limits: {
       truncated,
@@ -144,7 +170,7 @@ export function snapshot(args: Record<string, unknown>) {
       frames: frames.length,
       crossOriginFrames,
       note: [
-        modal ? 'A modal dialog is open: only its controls are listed and can be targeted. Close it to reach the page behind.' : '',
+        modal ? modalNote(modal, close) : '',
         within && visible.length === 0 && clickableWanted.length === 0 ? `No visible controls are inside "${clip(within, 80)}".` : '',
         clickableTruncated
           ? `Only ${clickableReturned} of ${clickableWanted.length} clickable region(s) are listed; use within to narrow the page.`
@@ -153,6 +179,15 @@ export function snapshot(args: Record<string, unknown>) {
       ].filter(Boolean).join(' ') || undefined,
     },
   };
+}
+
+/** What the snapshot says about an open modal or popup, and how to close it. */
+function modalNote(modal: Element, close: { ref: string; name: string } | null): string {
+  const what = isDialogElement(modal) ? 'A modal dialog is open' : 'A popup covers the page';
+  const how = close
+    ? `Close it with ref ${close.ref} ("${close.name}") to reach the page behind.`
+    : 'It has no close control BrowserZap can recognise: try browser_press_key Escape, or ask the user to close it.';
+  return `${what}: only its controls are listed and can be targeted. ${how}`;
 }
 
 export function resolve(args: Record<string, unknown>): ResolvedTarget | EngineFailure {

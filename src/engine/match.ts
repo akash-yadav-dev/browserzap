@@ -6,6 +6,7 @@ import type { EngineFailure, ErrorCode, Target } from '../types/engine';
 import { collectClickable, clickableLeafMatches, effectiveName, effectiveRole, plainTextMatches } from './clickable';
 import { containerChain, nearestContainer } from './context';
 import { clip, composedContains, norm, textOf, topModalDialog } from './dom';
+import { coveringLayer } from './popup';
 import { type Entry, collectByRole, collectInteractive, describe, fingerprint, visibleOf } from './entries';
 import { isFormField } from './names';
 import { state } from './state';
@@ -28,13 +29,22 @@ export function notInteractable(what: string, why: string, extra: Partial<Engine
   return fail('TARGET_NOT_INTERACTABLE', `${what} ${why}`, extra);
 }
 
-/** The topmost open modal dialog (native `<dialog>` shown modally, or visible `aria-modal`), if any. */
+/**
+ * The topmost open modal: a native `<dialog>` shown modally, a visible `aria-modal` dialog, or a plain layer pinned
+ * over the whole page (a promo popup with no dialog markup, popup.ts; backlog E-9).
+ */
 export function openModal(): Element | null {
   const native = topModalDialog();
   if (native) return native;
   const aria = Array.from(document.querySelectorAll('[aria-modal="true"]'))
     .filter((d) => d.matches('dialog,[role=dialog],[role=alertdialog]') && isVisible(d));
-  return aria.length ? aria[aria.length - 1] : null;
+  if (aria.length) return aria[aria.length - 1];
+  return coveringLayer();
+}
+
+/** True when `modal` is a real dialog, false for a plain covering layer (the snapshot words its note differently). */
+export function isDialogElement(modal: Element): boolean {
+  return modal.matches('dialog,[role=dialog],[role=alertdialog]');
 }
 
 export function insideModal(entries: Entry[]): Entry[] {

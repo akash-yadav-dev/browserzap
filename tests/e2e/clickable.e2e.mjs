@@ -182,3 +182,54 @@ e2e('plain text shared by two rows is TARGET_AMBIGUOUS, and a header cell is nev
   const header = await call('element_click', { target: { text: 'ID' }, timeoutMs: 400 });
   assert.equal(header.error?.code, 'TARGET_NOT_FOUND', header.summary);
 });
+
+// ─── Popups drawn without dialog markup (0.9 backlog E-9) ───────────────────────
+
+e2e('a plain <div> popup over the page is reported as a popup, and its "×" <div> is listed first as its close control', async () => {
+  await go('popup.html?v=close');
+  const snap = await call('page_inspect', { includeText: false });
+  assert.equal(snap.ok, true, snap.summary);
+  assert.equal(snap.snapshot.modal?.kind, 'popup', 'the fixed full-page <div> is a popup');
+  const close = snap.snapshot.modal.close;
+  assert.ok(close?.ref, 'the popup names its close control');
+  assert.equal(snap.snapshot.elements[0].ref, close.ref, 'the close control is listed first');
+  const c = snap.snapshot.counts;
+  assert.ok(c.returned - c.clickableReturned <= c.inScope && c.clickableReturned <= c.clickable, `counts add up: ${JSON.stringify(c)}`);
+  for (const [, shown, total] of snap.summary.matchAll(/(\d+) of (\d+)/g)) assert.ok(Number(shown) <= Number(total), snap.summary);
+  assert.match(snap.summary, /A popup .*covers the page.*close control/, snap.summary);
+  assert.match(snap.nextAction ?? '', /element_click .*ref/, 'nextAction says how to close it');
+  assert.ok(!snap.snapshot.elements.some((e) => e.name === 'Show more'), 'the page behind is not listed while the popup is open');
+
+  // Behind the popup a person cannot click; neither can the agent.
+  const behind = await call('element_click', { target: { name: 'Show more', role: 'button' }, timeoutMs: 400 });
+  assert.equal(behind.ok, false, 'a control behind the popup is not reachable');
+  assert.equal(await page('popup.html', 'window.__behindClicks'), 0);
+
+  const closed = await call('element_click', { target: { ref: close.ref } });
+  assert.equal(closed.ok, true, closed.summary);
+  assert.equal(await page('popup.html', 'window.__closed'), 1, 'the page ran its own close handler');
+  const after = await call('page_inspect', { includeText: false });
+  assert.equal(after.snapshot.modal, null, 'no popup once it is closed');
+  assert.ok(after.snapshot.elements.some((e) => e.name === 'Show more'), 'the page behind is reachable again');
+});
+
+e2e('a popup with no close control says so, and Escape closes it', async () => {
+  await go('popup.html?v=noclose');
+  const snap = await call('page_inspect', { includeText: false });
+  assert.equal(snap.snapshot.modal?.kind, 'popup');
+  assert.equal(snap.snapshot.modal.close, null, 'no close control is invented');
+  assert.match(snap.nextAction ?? '', /Escape/, snap.nextAction);
+  const key = await call('browser_press_key', { key: 'Escape' });
+  assert.equal(key.ok, true, key.summary);
+  assert.equal(await page('popup.html', 'window.__closed'), 1);
+  assert.equal((await call('page_inspect', { includeText: false })).snapshot.modal, null);
+});
+
+e2e('a full-screen app shell that holds the whole page is not a popup', async () => {
+  await go('popup.html?v=shell');
+  const snap = await call('page_inspect', { includeText: false });
+  assert.equal(snap.snapshot.modal, null, 'a fixed layout that holds every control is the page, not a popup');
+  assert.ok(snap.snapshot.elements.some((e) => e.name === 'Show more'));
+  const click = await call('element_click', { target: { name: 'Show more', role: 'button' } });
+  assert.equal(click.ok, true, click.summary);
+});

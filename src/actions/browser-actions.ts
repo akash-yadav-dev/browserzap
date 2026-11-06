@@ -283,11 +283,26 @@ function pathTemplate(url: string): string {
 // ─── Actions ─────────────────────────────────────────────────────────────────
 
 
+/** One sentence about an open dialog or a popup covering the page (backlog E-9). */
+function modalSummary(modal: { kind?: 'dialog' | 'popup'; name: string; outside: number; close?: { ref: string; name: string } | null }): string {
+  const named = modal.name ? ` ("${modal.name}")` : '';
+  const what = modal.kind === 'popup' ? `A popup${named} covers the page` : `A modal dialog${named} is open`;
+  const close = modal.close ? ` Its close control is ${modal.close.ref} ("${modal.close.name}").` : modal.kind === 'popup' ? ' No close control was recognised.' : '';
+  return ` ${what}; only its controls are listed (${modal.outside} behind it are not reachable).${close}`;
+}
+
+function popupNext(close: { ref: string; name: string } | null): string {
+  return close
+    ? `If the popup is not what the task needs, close it: element_click { ref: "${close.ref}" }.`
+    : 'If the popup is not what the task needs, try browser_press_key "Escape"; if it stays, ask the user to close it.';
+}
+
 async function doInspect(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
   const page = await checkPage(ctx);
   const snap = await engineSettled<Record<string, unknown> & {
     ok: boolean; docId: string; challenge: ResolvedTarget['challenge']; siteError: SiteError | null;
-    counts: Record<string, number>; modal: { name: string; outside: number } | null;
+    counts: Record<string, number>;
+    modal: { kind?: 'dialog' | 'popup'; name: string; outside: number; close?: { ref: string; name: string } | null } | null;
   }>(
     ctx, 'snapshot',
     {
@@ -302,17 +317,20 @@ async function doInspect(id: string, ctx: ActionContext, params: Params): Promis
     snap.counts.clickable > 0
       ? ` and ${snap.counts.clickableReturned} of ${snap.counts.clickable} clickable region(s)`
       : '';
+  // `returned` holds controls and clickable regions; each is reported against its own total.
+  const controlsReturned = snap.counts.returned - (snap.counts.clickableReturned ?? 0);
   const summary =
     (params.within
-      ? `${snap.counts.returned} of ${snap.counts.inScope} controls inside "${String(params.within)}" on "${page.title || page.url}".`
-      : `${snap.counts.returned} of ${snap.counts.inScope ?? snap.counts.visible} visible controls${clickable} on "${page.title || page.url}".`) +
-    (snap.modal ? ` A modal dialog ("${snap.modal.name}") is open; only its controls are listed (${snap.modal.outside} behind it are not reachable).` : '') +
+      ? `${controlsReturned} of ${snap.counts.inScope} controls inside "${String(params.within)}" on "${page.title || page.url}".`
+      : `${controlsReturned} of ${snap.counts.inScope ?? snap.counts.visible} visible controls${clickable} on "${page.title || page.url}".`) +
+    (snap.modal ? modalSummary(snap.modal) : '') +
     (challenge ? ` Verification page detected (${challenge.evidence}).` : '') +
     (snap.siteError ? ` ${describeSiteError(snap.siteError)}, so this page cannot be worked on.` : '');
   return completed(id, summary, {
     nextAction: challenge
       ? 'Call task_pause so the user can complete verification.'
-      : snap.siteError ? SITE_ERROR_NEXT : null,
+      : snap.siteError ? SITE_ERROR_NEXT
+      : snap.modal?.kind === 'popup' ? popupNext(snap.modal.close ?? null) : null,
     payload: { snapshot: { ...snap, challenge, contentTrust: UNTRUSTED_NOTE } },
   }, await pageState(ctx.tabId));
 }

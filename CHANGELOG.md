@@ -2,7 +2,16 @@
 
 ## 0.9.0 — local build (not published; 0.8.5 goes public first)
 
+**Popups the agent can see and close**
+- **A popup drawn as a plain `<div>` over the page is now a popup.** Promotions, newsletter prompts and "choose your
+  store" boxes often have no dialog markup, so the agent saw the page behind them and could not find the "×". Now
+  page_inspect says "A popup covers the page", lists only what is on it, names its close control first and says how
+  to close it. When a popup has no close control, it says so and suggests Escape. A full-screen app layout is never
+  mistaken for a popup.
+
 **Small fixes**
+- **page_inspect counts add up**: controls and clickable regions are each reported against their own total (it could
+  say "15 of 12").
 - **The agent's tab group stands out on any theme.** Groups no longer take yellow or orange, which disappeared against
   warm Chrome themes; the colours rotate through blue, purple, green, red, cyan and pink.
 - **npm installs on macOS and Linux** (as in 0.8.6): no `"os": ["win32"]` in `package.json`.
