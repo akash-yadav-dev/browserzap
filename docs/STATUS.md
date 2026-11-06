@@ -1,9 +1,10 @@
 # BrowserZap — status
 
-**Living document.** Last updated **2026-11-05** · version **0.8.5** submitted to the Chrome Web Store 2026-11-05, in review (0.8.0 released; npm `v0.8.5` waits for Published), free (early access). **Released:**
-the Chrome Web Store item is **Public with the 0.8.0 build** (published 2026-11-04; record docs/store/0.8.0/LISTING.md),
-tag `v0.8.0` on `88618c2` (2026-11-04) published npm `latest` 0.8.0 (Trusted Publishing) and the GitHub release with
-the store zip; site browserzap.com on 0.8.0 (#77) · protocol 4. Previous public release: 0.7.0 (2026-11-02/03). Update this file whenever a phase,
+**Living document.** Last updated **2026-11-06** · version **0.8.5 released**: the Chrome Web Store published it
+2026-11-06 (record docs/store/0.8.5/LISTING.md, package sha256 `8ff73d02…37e4`), and the manual Release run
+(D-0.8-13) tagged `v0.8.5`, created the GitHub release with that same zip, and published npm `latest` 0.8.5. The site
+moves to 0.8.5 in PR #83 (version, 37 tools, phone and tablet layout fixes) · protocol 4 · free (early access).
+**Next: 0.9.0**, built and installed locally (§2g), not published. Update this file whenever a phase,
 gate or decision changes. Earlier detail: [archive/PHASE_2_7_REPORT.md](archive/PHASE_2_7_REPORT.md) (2026-10-19).
 
 ---
@@ -445,6 +446,24 @@ Still to do before the store upload: the full browser lane and the real-timer la
 production-like check (docs/RELEASE_CHECKLIST.md), store screenshots (the panel changed again: status line, working
 indicator, Chat history row), then the owner's check in real Chrome. After the
 store publishes: `web/lib/site.ts` to 0.8.0 and 36 tools (`release:public` enforces it), tag `v0.8.0`.
+
+## 2g. 0.9.0 — responsive check, style fixes, Settings on Save (local build 2026-11-05/06, branch `release/0.9`)
+
+Built from three feature branches (viewport checks, style fixes, settings polish) merged into `release/0.9`, then
+verified in the owner's Chrome on browserzap.com. Installed on the owner's machine from `browserzap-0.9.0.tgz`
+(`D:\projects\Browsio-0.9\installers\`) as the global `browserzap`, so every agent's existing MCP config runs 0.9.0;
+the extension is the 0.9.0 unpacked build. **Not published**: the store listing lines are in docs/store/NEXT.md.
+
+| Area | What shipped | Proof |
+|---|---|---|
+| Responsive check | `page_viewport` (10 devices, custom size, per-tab zoom kept across navigation, sweep, reset, read-back), `page_measure`, `page_check`; overflow measured against the layout viewport; tap targets per WCAG 2.5.8 | `responsive.e2e.mjs`; real Chrome on browserzap.com (found 3 site layout bugs, fixed in PR #83) |
+| Style fixes | `style_apply` / `style_list` / `style_remove`; a fix is a constructed sheet after the page's (cascade like a DevTools rule, no added `!important`, CSP-proof); per-rule effect report; overlay and root guards (D-0.9-1) | `responsive.e2e.mjs` (cascade, CSP, guards), `style-fixes.test.mjs`; real Chrome |
+| Settings | One Save/Discard for every setting including Style fixes; unsaved-changes warning; dark dropdowns | `panel.e2e.mjs`, `settings-draft.test.mjs` |
+| Tests | Unit 411/411; E2E 212 (211 + the one load flake passing alone) | docs/TESTING.md |
+
+Open for 0.9 before it is public: **S-6** Settings redesign review (owner), a store listing and screenshots, the
+viewport reset on session end / Take over has no browser test yet, and a site fix appears after the page finishes
+loading (a short flash of the old style). Backlog: [releases/0.9-backlog.md](releases/0.9-backlog.md).
 
 ## 2f. 0.8.5 — input fidelity (2026-11-04, branch `fix/0.8.5-input-fidelity`)
 
