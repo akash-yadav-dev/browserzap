@@ -105,8 +105,9 @@ The side panel uses **Tailwind v4, compiled at build time** (`src/sidepanel/side
 `npm run build:css` writes `dist/chrome/sidepanel.css`). The panel is **Preact** (`src/sidepanel/*.tsx`, entry
 `main.tsx`, bundled by webpack; no Next.js, no runtime CDN). Style with utility classes in the components; add an
 `@apply` component class only for a pattern repeated many times. Pass ARIA booleans as `'true'`/`'false'` strings
-(Preact writes `aria-selected={true}` as an empty attribute), and keep form fields
-(`#port-input`, `#token-input`, now on the Settings page `src/settings/`) uncontrolled: read them when the button is pressed. The E2E
+(Preact writes `aria-selected={true}` as an empty attribute). Every Settings field (`src/settings/`, ids such as
+`#port-input`, `#token-input`, `#profile-input`) is part of the page's draft and applies only on the always-visible
+**Save** (`src/settings/draft.ts`); a pasted token is held in page state and never rendered back. The E2E
 harness pairs through the same background messages (`set_token`, `connect`), not through those fields. Never load a CDN in an
 extension page (MV3 CSP, lint INV-3). Plain classes such as `.status-dot`, `.approval-btn`, `.wf-start` are
 JavaScript and test hooks: keep them.

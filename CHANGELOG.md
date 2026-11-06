@@ -21,8 +21,10 @@
 
 **Settings apply on Save**
 - **One Save for every setting.** Permission categories, removing a site allowance, Reset to defaults, chat-history
-  retention and the profile name are now a draft until you press **Save**. **Discard** puts back what is stored, so a
-  mis-click no longer changes a safety setting.
+  retention, the profile name, style fixes, the bridge port and a new pairing token are now a draft until you press
+  **Save**. **Discard** puts back what is stored, so a mis-click no longer changes a safety setting.
+- **The Save bar is always on screen**, saying “All changes saved” or “You have unsaved changes”; Save and Discard turn
+  on when something changes. Advanced no longer has Save buttons of its own (Reconnect stays: it is an action).
 - **Changes made elsewhere are not lost.** “Always allow on this site” from an approval card (or another settings tab)
   updates the saved state while the page is open, without discarding your draft.
 - **A warning before leaving.** Closing or reloading the page with unsaved changes asks first, and the section menu
@@ -30,6 +32,8 @@
 
 **Settings page**
 - More consistent spacing and hierarchy, clearer empty states for site allowances, and visible keyboard focus.
+- **The section menu follows the page**: it marks the section you are reading, the last one at the end of the page
+  (short sections never reach the top), and the one you picked.
 - The unsaved-changes bar fades and rises into place, and stays still when your system asks for reduced motion.
 
 **Dark mode**

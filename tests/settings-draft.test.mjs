@@ -124,3 +124,12 @@ test('style fixes are part of the draft: off and remove wait for Save, a fix an 
   const gone = rebaseStyles(removeStyle(saved, id), saved, two.store);
   assert.ok(!gone.sites['https://a.example'].some((f) => f.id === id));
 });
+
+test('the bridge port is a draft setting: a bad value keeps the default, a change marks Advanced', async () => {
+  const { valuesFromStorage, dirtySections, normalizeBridgePort } = await import('../src/settings/draft.ts');
+  assert.equal(normalizeBridgePort('80'), 9334);
+  assert.equal(normalizeBridgePort(70000), 9334);
+  assert.equal(normalizeBridgePort(9444), 9444);
+  const saved = valuesFromStorage({ bridgePort: 9334 });
+  assert.deepEqual(dirtySections({ ...saved, bridgePort: 9444 }, saved), ['advanced']);
+});

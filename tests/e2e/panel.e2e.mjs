@@ -354,14 +354,14 @@ e2e('Settings → Permissions: a choice waits for Save, payments can never be al
   assert.equal(await settings(`document.querySelector('[data-category="delete"][data-choice="allow"]').getAttribute('aria-checked')`), 'true');
   assert.deepEqual(await stored(), before, 'nothing is written until Save');
 
-  await until(() => settings(`!!document.getElementById('settings-save-btn')`), { what: 'the unsaved-changes bar' });
+  await until(() => settings(`!document.getElementById('settings-save-btn').disabled`), { what: 'the unsaved-changes bar' });
   await settings(`document.getElementById('settings-save-btn').click()`);
   await until(async () => (await stored())?.categories?.delete === 'allow', { what: 'delete saved as allow' });
   assert.equal(await settings(`!!document.querySelector('[data-category="payment"][data-choice="allow"]')`), false, 'payments offer only Ask and Block');
 
   await settings(`document.getElementById('perm-reset').click()`);
   assert.equal(await settings(`document.querySelector('[data-category="delete"][data-choice="ask"]').getAttribute('aria-checked')`), 'true');
-  await until(() => settings(`!!document.getElementById('settings-save-btn')`), { what: 'the unsaved-changes bar after Reset' });
+  await until(() => settings(`!document.getElementById('settings-save-btn').disabled`), { what: 'the unsaved-changes bar after Reset' });
   await settings(`document.getElementById('settings-save-btn').click()`);
   await until(async () => (await stored())?.categories?.delete === 'ask', { what: 'defaults restored' });
   await settings(`window.close()`).catch(() => {});
@@ -397,6 +397,37 @@ e2e('Settings → Style fixes: On/Off and Remove wait for Save, Discard brings a
   await until(() => settings(`!!document.querySelector('[data-style-remove="st_two"]')`), { what: 'Discard to bring it back' });
 
   await settings(`chrome.storage.local.remove('bz_styles')`);
+  await settings(`window.close()`).catch(() => {});
+});
+
+e2e('Settings: the Save bar is always there; the port waits for Save; the menu follows the page to its end', async () => {
+  await panel(`chrome.runtime.openOptionsPage()`);
+  const settings = (expr) => stack.pageEval('settings.html', expr);
+  await until(() => settings(`!!document.getElementById('settings-save-bar')`).catch(() => false), { what: 'the Save bar on load' });
+  assert.equal(await settings(`document.getElementById('settings-save-btn').disabled`), true, 'Save is off until something changes');
+  assert.equal(await settings(`document.getElementById('settings-save-status').textContent`), 'All changes saved');
+
+  // The bridge port is part of the draft: nothing is stored or reconnected until Save; Discard puts it back.
+  const storedPort = () => settings(`chrome.storage.local.get('bridgePort').then((s) => s.bridgePort ?? null)`);
+  const before = await storedPort();
+  await settings(`(() => { const el = document.getElementById('port-input'); el.value = '9444'; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await until(() => settings(`!document.getElementById('settings-save-btn').disabled`), { what: 'Save to turn on after a port change' });
+  assert.equal(await settings(`document.getElementById('settings-save-status').textContent`), 'You have unsaved changes');
+  assert.equal(await storedPort(), before, 'the port waits for Save');
+  assert.equal(await settings(`!!document.getElementById('save-port-btn') || !!document.getElementById('save-token-btn')`), false, 'no Save buttons of their own');
+  await settings(`document.getElementById('settings-discard-btn').click()`);
+  await until(async () => (await settings(`document.getElementById('port-input').value`)) === String(before ?? 9334), { what: 'Discard to restore the port' });
+  assert.equal(await settings(`document.getElementById('settings-save-btn').disabled`), true);
+
+  // Scrolled to the end, the menu marks the last section, even though it never reaches the top.
+  const current = () => settings(`document.querySelector('nav.hidden a[aria-current="true"], nav a[aria-current="true"]')?.textContent.trim()`);
+  await settings(`window.scrollTo(0, document.documentElement.scrollHeight)`);
+  await until(async () => (await current())?.startsWith('Advanced'), { what: 'Advanced marked at the end of the page' });
+  // A section picked in the menu stays marked, even when the page cannot scroll it to the top.
+  await settings(`document.querySelector('a[href="#section-help"]').click()`);
+  await until(async () => (await current())?.startsWith('Help'), { what: 'Help marked after picking it' });
+  await settings(`window.scrollTo(0, 0); window.dispatchEvent(new Event('wheel'))`);
+  await until(async () => (await current())?.startsWith('General'), { what: 'General marked back at the top' });
   await settings(`window.close()`).catch(() => {});
 });
 

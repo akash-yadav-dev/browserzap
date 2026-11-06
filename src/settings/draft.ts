@@ -20,13 +20,16 @@ import { STYLES_KEY, normalizeStyles, removeStyle, setStyleEnabled, type StyleSt
 
 export const HISTORY_DAYS_KEY = 'bz_history_days';
 export const PROFILE_LABEL_KEY = 'bz_profile_label';
+/** Where the extension looks for the bridge (Settings → Advanced). */
+export const BRIDGE_PORT_KEY = 'bridgePort';
+export const DEFAULT_BRIDGE_PORT = 9334;
 
 /** The three retention choices the page offers; anything else keeps the default. */
 export const HISTORY_DAYS_OPTIONS = [7, 30, 0] as const;
 export const DEFAULT_HISTORY_DAYS = 7;
 export const DEFAULT_PROFILE_LABEL = '';
 
-export const STORAGE_KEYS = [PERMISSIONS_KEY, HISTORY_DAYS_KEY, PROFILE_LABEL_KEY, STYLES_KEY] as const;
+export const STORAGE_KEYS = [PERMISSIONS_KEY, HISTORY_DAYS_KEY, PROFILE_LABEL_KEY, STYLES_KEY, BRIDGE_PORT_KEY] as const;
 
 export interface SettingsValues {
   permissions: Permissions;
@@ -34,16 +37,25 @@ export interface SettingsValues {
   profileLabel: string;
   /** Style fixes: turning one off or removing it waits for Save too. */
   styles: StyleStore;
+  /** Settings → Advanced: the bridge port (a new pairing token is held by the page, never in this object). */
+  bridgePort: number;
 }
 
-export type SettingsSection = 'general' | 'permissions' | 'styles';
+export type SettingsSection = 'general' | 'permissions' | 'styles' | 'advanced';
 
 export const DEFAULT_SETTINGS: SettingsValues = {
   permissions: DEFAULT_PERMISSIONS,
   historyDays: DEFAULT_HISTORY_DAYS,
   profileLabel: DEFAULT_PROFILE_LABEL,
   styles: normalizeStyles(undefined),
+  bridgePort: DEFAULT_BRIDGE_PORT,
 };
+
+/** A port the bridge can listen on; anything else keeps what is stored (or the default). */
+export function normalizeBridgePort(raw: unknown): number {
+  const port = Number(raw);
+  return Number.isInteger(port) && port >= 1024 && port <= 65535 ? port : DEFAULT_BRIDGE_PORT;
+}
 
 export function normalizeHistoryDays(raw: unknown): number {
   const days = Number(raw);
@@ -61,6 +73,7 @@ export function valuesFromStorage(stored: Record<string, unknown>): SettingsValu
     historyDays: normalizeHistoryDays(stored[HISTORY_DAYS_KEY]),
     profileLabel: normalizeProfileLabel(stored[PROFILE_LABEL_KEY]),
     styles: normalizeStyles(stored[STYLES_KEY]),
+    bridgePort: normalizeBridgePort(stored[BRIDGE_PORT_KEY]),
   };
 }
 
@@ -81,7 +94,8 @@ export function settingsEqual(a: SettingsValues, b: SettingsValues): boolean {
   return permissionsEqual(a.permissions, b.permissions)
     && a.historyDays === b.historyDays
     && a.profileLabel.trim() === b.profileLabel.trim()
-    && stylesEqual(a.styles, b.styles);
+    && stylesEqual(a.styles, b.styles)
+    && a.bridgePort === b.bridgePort;
 }
 
 /** Both are normalized, so the same fixes in the same order serialize the same. */
@@ -98,6 +112,7 @@ export function dirtySections(draft: SettingsValues, saved: SettingsValues): Set
   if (draft.historyDays !== saved.historyDays || draft.profileLabel.trim() !== saved.profileLabel.trim()) sections.push('general');
   if (!permissionsEqual(draft.permissions, saved.permissions)) sections.push('permissions');
   if (!stylesEqual(draft.styles, saved.styles)) sections.push('styles');
+  if (draft.bridgePort !== saved.bridgePort) sections.push('advanced');
   return sections;
 }
 
@@ -130,6 +145,7 @@ export function rebaseDraft(draft: SettingsValues, saved: SettingsValues, nextSa
     historyDays: draft.historyDays !== saved.historyDays ? draft.historyDays : nextSaved.historyDays,
     profileLabel: draft.profileLabel.trim() !== saved.profileLabel.trim() ? draft.profileLabel : nextSaved.profileLabel,
     styles: rebaseStyles(draft.styles, saved.styles, nextSaved.styles),
+    bridgePort: draft.bridgePort !== saved.bridgePort ? draft.bridgePort : nextSaved.bridgePort,
   };
 }
 

@@ -4,13 +4,15 @@
  * profile (chrome.storage.local).
  *
  * Since 0.9 the page keeps every editable setting as a draft: permission
- * categories, site allowances, Reset to defaults, chat history and the profile
- * name all wait for one Save (src/settings/draft.ts). Advanced (port, token,
- * reconnect) and the licence box keep their own explicit buttons.
+ * categories, site allowances, Reset to defaults, chat history, the profile
+ * name, style fixes, the bridge port and a new pairing token all wait for one
+ * Save (src/settings/draft.ts). The Save bar is always on screen: Save and
+ * Discard are off until something changes. Actions that are not settings keep
+ * their own button: Reconnect, Copy CSS, and the licence box's Activate.
  *
  * Field ids (#port-input, #token-input, #profile-input, #history-days, …) are
- * kept from the old side-panel sheet. The Advanced fields stay uncontrolled and
- * are read when their button is pressed.
+ * kept from the old side-panel sheet. A pasted token is held in page state
+ * until Save and never rendered back.
  */
 
 import type { ComponentChildren } from 'preact';
@@ -19,6 +21,7 @@ import { panelRequest, sendToBackground, useExtensionState } from '../sidepanel/
 import { type DeviceInfo, type PlanInfo, PANEL_SESSION, connectionOf } from '../sidepanel/Header';
 import { PERMISSIONS_KEY, type Permissions, normalizePermissions } from '../permissions/rules';
 import {
+  BRIDGE_PORT_KEY,
   DEFAULT_SETTINGS,
   HISTORY_DAYS_KEY,
   PROFILE_LABEL_KEY,
@@ -26,6 +29,7 @@ import {
   type SettingsValues,
   dirtySections,
   isDirty,
+  normalizeBridgePort,
   normalizeHistoryDays,
   normalizeProfileLabel,
   rebaseDraft,
@@ -146,47 +150,39 @@ function Plan({ plan, device, onChanged }: { plan: PlanInfo | null; device: Devi
   );
 }
 
-function Advanced() {
-  const token = useRef<HTMLInputElement>(null);
-  const port = useRef<HTMLInputElement>(null);
+function Advanced({ port, onPort, token, onToken, onReconnect }: {
+  port: number; onPort: (port: number) => void;
+  token: string; onToken: (token: string) => void;
+  onReconnect: () => void;
+}) {
   const [paired, setPaired] = useState(false);
+  const [portText, setPortText] = useState(String(port));
+  useEffect(() => { setPortText(String(port)); }, [port]);
   useEffect(() => {
-    chrome.storage.local.get(['bridgePort', 'bridgeToken']).then((s) => {
-      if (typeof s.bridgePort === 'number' && port.current) port.current.value = String(s.bridgePort);
-      // Say a token is configured without ever rendering its value.
-      if (typeof s.bridgeToken === 'string' && s.bridgeToken) setPaired(true);
-    }).catch(() => {});
+    // Say a token is configured without ever rendering its value.
+    chrome.storage.local.get('bridgeToken').then((s) => setPaired(typeof s.bridgeToken === 'string' && s.bridgeToken !== '')).catch(() => {});
+    const onChange = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === 'local' && changes.bridgeToken) setPaired(typeof changes.bridgeToken.newValue === 'string' && changes.bridgeToken.newValue !== '');
+    };
+    chrome.storage.onChanged.addListener(onChange);
+    return () => chrome.storage.onChanged.removeListener(onChange);
   }, []);
-  const reconnect = async (p: number) => {
-    await sendToBackground('disconnect');
-    await sendToBackground('connect', { port: p });
-  };
+  const portValid = /^\d+$/.test(portText) && Number(portText) >= 1024 && Number(portText) <= 65535;
   return (
     <div class="flex max-w-md flex-col gap-4">
-      <Field label="Pairing token" htmlFor="token-input" hint="Only needed when setup cannot run. Stored in this browser profile; never logged.">
-        <div class="flex gap-1.5">
-          <input ref={token} type="password" id="token-input" placeholder={paired ? 'paired — paste a new token to replace' : 'paste token'} autocomplete="off" spellcheck={false} />
-          <button id="save-token-btn" class="btn" type="button" onClick={async () => {
-            const value = token.current?.value.trim() ?? '';
-            await sendToBackground('set_token', { token: value });
-            if (token.current) token.current.value = '';
-            setPaired(Boolean(value));
-          }}>Save</button>
-        </div>
+      <Field label="Pairing token" htmlFor="token-input" hint="Only needed when setup cannot run. Applied when you save; stored in this browser profile and never logged.">
+        <input type="password" id="token-input" value={token} onInput={(e) => onToken((e.target as HTMLInputElement).value)}
+          placeholder={paired ? 'paired — paste a new token to replace' : 'paste token'} autocomplete="off" spellcheck={false} />
       </Field>
-      <Field label="Bridge port" htmlFor="port-input">
-        <div class="flex gap-1.5">
-          <input ref={port} type="number" id="port-input" min={1024} max={65535} defaultValue="9334" />
-          <button id="save-port-btn" class="btn" type="button" onClick={async () => {
-            const p = parseInt(port.current?.value ?? '', 10);
-            if (p >= 1024 && p <= 65535) {
-              await chrome.storage.local.set({ bridgePort: p });
-              await reconnect(p);
-            }
-          }}>Save</button>
-        </div>
+      <Field label="Bridge port" htmlFor="port-input" hint={portValid ? 'Applied when you save; BrowserZap reconnects on the new port.' : 'A port from 1024 to 65535.'}>
+        <input type="number" id="port-input" min={1024} max={65535} value={portText} aria-invalid={portValid ? 'false' : 'true'}
+          onInput={(e) => {
+            const text = (e.target as HTMLInputElement).value;
+            setPortText(text);
+            if (/^\d+$/.test(text) && Number(text) >= 1024 && Number(text) <= 65535) onPort(Number(text));
+          }} />
       </Field>
-      <button id="reconnect-btn" class="btn self-start" type="button" onClick={() => reconnect(parseInt(port.current?.value ?? '9334', 10))}>Reconnect</button>
+      <button id="reconnect-btn" class="btn self-start" type="button" onClick={onReconnect}>Reconnect</button>
       <p class="hint">Not connecting? Run <code>browserzap doctor</code> in a terminal.</p>
     </div>
   );
@@ -214,6 +210,9 @@ export function SettingsApp() {
   const [model, setModel] = useState<{ saved: SettingsValues; draft: SettingsValues }>({ saved: DEFAULT_SETTINGS, draft: DEFAULT_SETTINGS });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const [savedNote, setSavedNote] = useState(false);
+  /** A pasted pairing token: applied on Save, never stored in the draft or shown again. */
+  const [pendingToken, setPendingToken] = useState('');
 
   // Load the saved values, then follow changes made elsewhere (an approval
   // card's "Always allow on this site", another settings tab). The subscription
@@ -230,6 +229,7 @@ export function SettingsApp() {
           historyDays: changes[HISTORY_DAYS_KEY] ? normalizeHistoryDays(changes[HISTORY_DAYS_KEY].newValue) : current.saved.historyDays,
           profileLabel: changes[PROFILE_LABEL_KEY] ? normalizeProfileLabel(changes[PROFILE_LABEL_KEY].newValue) : current.saved.profileLabel,
           styles: changes[STYLES_KEY] ? normalizeStyles(changes[STYLES_KEY].newValue) : current.saved.styles,
+          bridgePort: changes[BRIDGE_PORT_KEY] ? normalizeBridgePort(changes[BRIDGE_PORT_KEY].newValue) : current.saved.bridgePort,
         };
         return { saved: nextSaved, draft: rebaseDraft(current.draft, current.saved, nextSaved) };
       });
@@ -250,8 +250,11 @@ export function SettingsApp() {
     };
   }, []);
 
-  const dirty = isDirty(model.draft, model.saved);
+  const dirty = isDirty(model.draft, model.saved) || pendingToken.trim() !== '';
   const changed = new Set<string>(dirtySections(model.draft, model.saved));
+  if (pendingToken.trim()) changed.add('advanced');
+
+  useEffect(() => { if (dirty) setSavedNote(false); }, [dirty]);
 
   // Closing, reloading or following a link with unsaved changes asks first.
   useEffect(() => {
@@ -273,12 +276,22 @@ export function SettingsApp() {
       historyDays: normalizeHistoryDays(model.draft.historyDays),
       profileLabel: normalizeProfileLabel(model.draft.profileLabel),
       styles: normalizeStyles(model.draft.styles),
+      bridgePort: normalizeBridgePort(model.draft.bridgePort),
     };
     try {
-      await chrome.storage.local.set({ [PERMISSIONS_KEY]: target.permissions, [STYLES_KEY]: target.styles });
+      const portChanged = target.bridgePort !== model.saved.bridgePort;
+      await chrome.storage.local.set({ [PERMISSIONS_KEY]: target.permissions, [STYLES_KEY]: target.styles, [BRIDGE_PORT_KEY]: target.bridgePort });
       await sendToBackground('set_history_days', { days: target.historyDays });
       await sendToBackground('set_profile_label', { label: target.profileLabel });
+      const token = pendingToken.trim();
+      if (token) await sendToBackground('set_token', { token });
+      if (portChanged || token) {
+        await sendToBackground('disconnect');
+        await sendToBackground('connect', { port: target.bridgePort });
+      }
+      setPendingToken('');
       setModel({ saved: target, draft: target });
+      setSavedNote(true);
     } catch {
       setSaveError('Could not save. Try again.');
     } finally {
@@ -288,6 +301,7 @@ export function SettingsApp() {
 
   const discard = () => {
     setSaveError('');
+    setPendingToken('');
     setModel((current) => ({ saved: current.saved, draft: current.saved }));
   };
 
@@ -300,25 +314,56 @@ export function SettingsApp() {
   const updateStyles = (styles: StyleStore) => {
     setModel((current) => ({ ...current, draft: { ...current.draft, styles } }));
   };
+  const updatePort = (bridgePort: number) => {
+    setModel((current) => ({ ...current, draft: { ...current.draft, bridgePort } }));
+  };
+  const reconnectNow = async () => {
+    await sendToBackground('disconnect');
+    await sendToBackground('connect', { port: model.saved.bridgePort });
+  };
   const updateHistory = (historyDays: number) => {
     setModel((current) => ({ ...current, draft: { ...current.draft, historyDays } }));
   };
 
-  // Highlight the section in view; a link jumps to it.
+  // Highlight the section being read: the last one whose heading has passed the
+  // top of the window (under the sticky header), and the last section once the
+  // page is scrolled to the end, where short sections can never reach the top.
+  // A section picked in the menu stays highlighted until the person scrolls.
+  const picked = useRef<string | null>(null);
   useEffect(() => {
-    const observer = new IntersectionObserver((entries) => {
-      const visible = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
-      if (visible) setActive(visible.target.id.replace('section-', ''));
-    }, { rootMargin: '-20% 0px -70% 0px' });
-    for (const s of SECTIONS) {
-      const el = document.getElementById(`section-${s.id}`);
-      if (el) observer.observe(el);
-    }
-    return () => observer.disconnect();
+    const update = () => {
+      if (picked.current) return;
+      const atEnd = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+      if (atEnd) {
+        setActive(SECTIONS[SECTIONS.length - 1].id);
+        return;
+      }
+      const line = (document.querySelector('header')?.getBoundingClientRect().bottom ?? 0) + 24;
+      let current: string = SECTIONS[0].id;
+      for (const section of SECTIONS) {
+        const el = document.getElementById(`section-${section.id}`);
+        if (el && el.getBoundingClientRect().top <= line) current = section.id;
+      }
+      setActive(current);
+    };
+    const release = () => { picked.current = null; };
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    for (const kind of ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const) window.addEventListener(kind, release, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+      for (const kind of ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const) window.removeEventListener(kind, release);
+    };
   }, []);
+  const pick = (id: string) => {
+    // Set after the click's own pointerdown has released any earlier pick.
+    setTimeout(() => { picked.current = id; setActive(id); }, 0);
+  };
 
   return (
-    <div id="settings-page" class={`min-h-screen bg-bg-0 ${dirty ? 'pb-24' : ''}`}>
+    <div id="settings-page" class="min-h-screen bg-bg-0 pb-24">
       <header class="sticky top-0 z-10 border-b border-line bg-bg-1/95 backdrop-blur">
         <div class="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
           <div class="flex min-w-0 items-center gap-2">
@@ -332,7 +377,7 @@ export function SettingsApp() {
         </div>
         <nav aria-label="Settings sections" class="mx-auto flex max-w-5xl gap-1 overflow-x-auto px-4 pb-2 md:hidden">
           {SECTIONS.map((s) => (
-            <a key={s.id} href={`#section-${s.id}`} aria-current={active === s.id ? 'true' : 'false'}
+            <a key={s.id} href={`#section-${s.id}`} onClick={() => pick(s.id)} aria-current={active === s.id ? 'true' : 'false'}
               class={`shrink-0 rounded-full px-3 py-1 text-[12px] font-medium transition-colors ${active === s.id ? 'bg-accent/15 text-accent' : 'text-fg-2 hover:bg-bg-2 hover:text-fg-1'}`}>
               {s.label}
               <ChangedMark changed={changed.has(s.id)} />
@@ -346,7 +391,7 @@ export function SettingsApp() {
           <ul class="sticky top-24 m-0 flex list-none flex-col gap-0.5 p-0">
             {SECTIONS.map((s) => (
               <li key={s.id}>
-                <a href={`#section-${s.id}`} aria-current={active === s.id ? 'true' : 'false'}
+                <a href={`#section-${s.id}`} onClick={() => pick(s.id)} aria-current={active === s.id ? 'true' : 'false'}
                   class={`block rounded-lg px-3 py-1.5 text-[13px] font-medium transition-colors ${active === s.id ? 'bg-accent/15 text-accent' : 'text-fg-1 hover:bg-bg-2'}`}>
                   {s.label}
                   <ChangedMark changed={changed.has(s.id)} />
@@ -379,23 +424,22 @@ export function SettingsApp() {
             </ul>
           </Card>
           <Card id="advanced" title="Advanced">
-            <Advanced />
+            <Advanced port={model.draft.bridgePort} onPort={updatePort} token={pendingToken} onToken={setPendingToken} onReconnect={() => void reconnectNow()} />
           </Card>
         </main>
       </div>
 
-      {dirty && (
-        <div id="settings-save-bar" class="save-bar fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bg-1/95 px-4 py-3 backdrop-blur" role="region" aria-label="Unsaved changes" aria-live="polite">
-          <div class="mx-auto flex max-w-5xl flex-wrap items-center gap-x-2 gap-y-2">
-            <p class="m-0 text-[13px] font-medium">You have unsaved changes</p>
-            <span class="text-fg-2" aria-hidden="true">·</span>
-            <button id="settings-discard-btn" class="btn btn-ghost" type="button" onClick={discard} disabled={saving}>Discard</button>
-            <span class="text-fg-2" aria-hidden="true">·</span>
-            <button id="settings-save-btn" class="btn btn-primary" type="button" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
-            {saveError && <span class="text-[12px] text-danger" role="alert">{saveError}</span>}
-          </div>
+      <div id="settings-save-bar" class={`save-bar fixed inset-x-0 bottom-0 z-20 border-t px-4 py-3 backdrop-blur ${dirty ? 'border-accent/40 bg-bg-1/95' : 'border-line bg-bg-1/90'}`}
+        role="region" aria-label="Save settings" data-dirty={dirty ? 'true' : 'false'}>
+        <div class="mx-auto flex max-w-5xl flex-wrap items-center justify-end gap-x-3 gap-y-2">
+          <p id="settings-save-status" class={`m-0 mr-auto text-[13px] ${dirty ? 'font-medium text-fg-0' : 'text-fg-2'}`} aria-live="polite">
+            {dirty ? 'You have unsaved changes' : savedNote ? 'Saved' : 'All changes saved'}
+          </p>
+          {saveError && <span class="text-[12px] text-danger" role="alert">{saveError}</span>}
+          <button id="settings-discard-btn" class="btn btn-ghost" type="button" onClick={discard} disabled={!dirty || saving}>Discard</button>
+          <button id="settings-save-btn" class="btn btn-primary" type="button" onClick={save} disabled={!dirty || saving}>{saving ? 'Saving…' : 'Save'}</button>
         </div>
-      )}
+      </div>
     </div>
   );
 }
