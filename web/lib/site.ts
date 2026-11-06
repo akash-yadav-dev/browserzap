@@ -28,7 +28,7 @@ export const SITE = {
   securityContact: 'security@browserzap.com',
   social: { x: 'https://x.com/akashyadav_dev', handle: '@akashyadav_dev' },
   author: { name: 'Akash Yadav', url: 'https://x.com/akashyadav_dev' },
-  platforms: 'Windows 10/11 and Google Chrome; Microsoft Edge and WSL work but are not claimed; macOS and Linux are in CI',
+  platforms: 'Windows 10/11, macOS and Linux with Google Chrome (macOS and Linux are new); Microsoft Edge and WSL work too',
   node: 'Node.js 22 or newer',
   tools: 37,
   tests: 149,
@@ -64,7 +64,7 @@ export const DOCS: DocLink[] = [
   { href: '/docs/debugging', label: 'Console & network', description: 'page_console and page_network for debugging a page, without headers, cookies or bodies.' },
   { href: '/docs/files', label: 'Uploads & downloads', description: 'file_upload with per-file approval; browser_downloads for files a click started.' },
   { href: '/docs/profiles', label: 'Chrome profiles', description: 'Several profiles at once, PROFILE_REQUIRED, BROWSERZAP_PROFILE.' },
-  { href: '/docs/platforms', label: 'Edge, WSL, macOS', description: 'Platform support and what runs where.' },
+  { href: '/docs/platforms', label: 'Windows, macOS, Linux', description: 'Platform support and what runs where.' },
   { href: '/docs/configuration', label: 'Configuration', description: 'Environment variables and CLI commands.' },
   { href: '/docs/troubleshooting', label: 'Troubleshooting', description: 'browserzap doctor, common problems and likelyCause.' },
   { href: '/docs/changelog', label: 'Changelog', description: 'What changed in each release.' },
@@ -107,7 +107,7 @@ export const FAQS: Faq[] = [
   },
   {
     q: 'What platforms does BrowserZap run on?',
-    a: 'Windows 10 or 11 with Google Chrome and Node.js 22 or newer. Microsoft Edge and agents running inside WSL work too. macOS and Linux pass our automated tests and are being tested on real machines; they will be listed here once that is done.',
+    a: 'Windows 10 or 11, macOS or Linux, with Google Chrome and Node.js 22 or newer. The setup is the same on all three. Windows has had the most real-world use; macOS and Linux are new, so if something goes wrong there, please email hello@browserzap.com. Microsoft Edge and agents running inside WSL work too.',
   },
   {
     q: 'Is BrowserZap free?',
@@ -298,7 +298,7 @@ export const BROWSERZAP_VALUES = [
 
 /** Where BrowserZap is honestly not the right tool, repeated on every comparison page. */
 export const ZAP_LIMITS = [
-  'Windows 10/11 and Chrome today: Edge and WSL work, macOS and Linux are in testing.',
+  'Runs on Windows, macOS and Linux with Chrome (macOS and Linux are new); Edge and WSL work too.',
   'Chrome only, no Firefox or WebKit: it is not a cross-browser test runner.',
   'No cloud browser or remote scale: it runs on your computer.',
   'Pro (many rows, reports) is planned and not on sale yet.',

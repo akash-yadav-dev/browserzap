@@ -74,7 +74,7 @@ export default function Configuration() {
 
       <h2>Where your data lives</h2>
       <p>
-        <code>%LOCALAPPDATA%\BrowserZap</code> on Windows: the pairing secret, workflows, run reports,
+        <code>%LOCALAPPDATA%\BrowserZap</code> on Windows, <code>~/.config/BrowserZap</code> on macOS and Linux: the pairing secret, workflows, run reports,
         screenshots, Comment mode batches, the session log and your licence. Readable only by your user account.
         See <a href="/privacy">privacy</a> for what each one holds and never holds.
       </p>

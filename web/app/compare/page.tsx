@@ -167,7 +167,7 @@ export default function ComparePage() {
         <h2>Try BrowserZap</h2>
         <p>
           BrowserZap is free on npm. Install it, run one setup command, and ask your agent to open a page. The{' '}
-          <a href="/docs">getting-started guide</a> takes about five minutes on Windows.
+          <a href="/docs">getting-started guide</a> takes about five minutes on Windows, macOS or Linux.
         </p>
         <p>
           <a className="btn-primary" href="/docs" data-ml-goal="signup_click">Get started</a>
