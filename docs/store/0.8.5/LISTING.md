@@ -150,3 +150,4 @@ computer):
 |---|---|---|
 | 2026-11-05 | **Rejected** | Keyword spam (violation "Yellow Argon", routing ID FZSL): "Medium, Gmail, LinkedIn, X, Slack, Notion" in the description. Fixed in #80 (kinds of editors, no product names); store rule 7 added. |
 | 2026-11-05 | Resubmitted | Same package (sha256 `8ff73d02…37e4`), fixed description. Waiting for review. |
+| 2026-11-06 | **Published** | Public with this package. Release run 42157454557 rebuilt the same zip from `main` (sha256 `8ff73d02…37e4`), tagged `v0.8.5`, created the GitHub release and published npm `latest` 0.8.5. |
