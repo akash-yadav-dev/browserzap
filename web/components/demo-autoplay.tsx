@@ -70,7 +70,14 @@ export function DemoAutoplay() {
       if (elapsed.current >= sceneMs) {
         elapsed.current = 0;
         const next = inputs[(current + 1) % inputs.length];
-        if (next) next.checked = true;
+        if (next) {
+          next.checked = true;
+          const row = next.closest('.demo')?.querySelector<HTMLElement>('.demo-tabs');
+          const label = row?.querySelector<HTMLElement>(`label[for="${next.id}"]`);
+          if (row && label && row.scrollWidth > row.clientWidth) {
+            row.scrollTo({ left: label.offsetLeft - (row.clientWidth - label.offsetWidth) / 2, behavior: 'smooth' });
+          }
+        }
       }
       setProgress(Math.min(1, elapsed.current / sceneMs));
     }, TICK_MS);

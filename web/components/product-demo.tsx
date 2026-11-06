@@ -45,7 +45,7 @@ export function ProductDemo() {
           <input key={tab.id} type="radio" name="demo" id={`d-${tab.id}`} className="sr-only" defaultChecked={index === 0} />
         ))}
 
-        <div className="demo-tabs mx-auto mb-2 flex w-fit max-w-full flex-wrap justify-center gap-1 rounded-2xl bg-soft p-1.5" role="presentation">
+        <div className="demo-tabs mx-auto mb-2 flex w-fit max-w-full flex-nowrap justify-start gap-1 overflow-x-auto rounded-2xl bg-soft p-1.5 [scrollbar-width:none] sm:justify-center" role="presentation">
           {TABS.map((tab) => <label key={tab.id} htmlFor={`d-${tab.id}`}>{tab.label}</label>)}
         </div>
         <DemoAutoplay />

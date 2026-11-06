@@ -12,12 +12,12 @@ export const SITE = {
   description:
     'MCP browser automation for Claude Code, Codex, Cursor or any AI agent — in your own Chrome, with approval before risky actions and replayable workflows. Free on npm.',
   longDescription:
-    'BrowserZap lets an AI agent (Claude Code, Codex CLI, Cursor or any MCP client) work in the Chrome you already use, with your logins and under your approval. It targets one exact element and refuses ambiguity, asks before anything that submits, sends, deletes or pays, hands passwords and one-time codes to you, and records a task once so it can be replayed with new values. A Chrome extension, a loopback bridge and an MCP server run locally: there is no BrowserZap server and no telemetry. Version 0.6 added a resolver engine that waits for what a step is blocked on and retries that step in place, learned per-step timing, recorded step expectations and re-runs that resume at the failed step. Version 0.7 installs the extension from the Chrome Web Store (npm ships the companion program only), gives each tab its own side panel, lets you hand the agent the tab you are on, and hands a tab back the moment you close its panel. Version 0.8 lets you chat with your agent in the side panel of each tab (it can listen and reply there at once), keeps every conversation with its own tab, and keeps the connection up through extension updates and reconnects.',
-  version: '0.8.0',
+    'BrowserZap lets an AI agent (Claude Code, Codex CLI, Cursor or any MCP client) work in the Chrome you already use, with your logins and under your approval. It targets one exact element and refuses ambiguity, asks before anything that submits, sends, deletes or pays, hands passwords and one-time codes to you, and records a task once so it can be replayed with new values. A Chrome extension, a loopback bridge and an MCP server run locally: there is no BrowserZap server and no telemetry. Version 0.6 added a resolver engine that waits for what a step is blocked on and retries that step in place, learned per-step timing, recorded step expectations and re-runs that resume at the failed step. Version 0.7 installs the extension from the Chrome Web Store (npm ships the companion program only), gives each tab its own side panel, lets you hand the agent the tab you are on, and hands a tab back the moment you close its panel. Version 0.8 lets you chat with your agent in the side panel of each tab (it can listen and reply there at once), keeps every conversation with its own tab, and keeps the connection up through extension updates and reconnects. Version 0.8.5 types through Chrome’s own input at the caret, so rich text editors keep what the agent writes, lets preparation go ahead while a final action still asks (with Always allow on this site and per-category Allow / Ask / Block), and moves Settings to its own page.',
+  version: '0.8.5',
   released: true,
-  previousVersion: '0.7.0',
-  releasedAt: '2026-11-04',
-  lastUpdated: '2026-11-04',
+  previousVersion: '0.8.0',
+  releasedAt: '2026-11-06',
+  lastUpdated: '2026-11-06',
   npm: 'browserzap',
   npmUrl: 'https://www.npmjs.com/package/browserzap',
   storeUrl: 'https://chromewebstore.google.com/detail/bbnmhaonicbmljhbahimpgfafbjoijpe',
@@ -30,7 +30,7 @@ export const SITE = {
   author: { name: 'Akash Yadav', url: 'https://x.com/akashyadav_dev' },
   platforms: 'Windows 10/11 and Google Chrome; Microsoft Edge and WSL work but are not claimed; macOS and Linux are in CI',
   node: 'Node.js 22 or newer',
-  tools: 36,
+  tools: 37,
   tests: 149,
   license: 'Proprietary, free to start',
 } as const;
@@ -118,6 +118,10 @@ export const FAQS: Faq[] = [
     a: 'Yes. Install BrowserZap from the Chrome Web Store and Chrome keeps it updated. The companion program (the local bridge and the MCP server) is on npm: npm install -g browserzap@latest, then browserzap setup.',
   },
   {
+    q: 'What changed in 0.8.5?',
+    a: 'Typing goes through Chrome\'s own input at the caret, so rich text editors (blog and story editors, email, social posts, chat and comment boxes) keep what the agent writes, and verified means the page kept the text. Attaching a file you named no longer asks; submitting, sending, deleting and paying still do, with Approve once, Deny or Always allow on this site, and Settings → Permissions sets Allow, Ask or Block for each kind of action. Settings has its own page, the agent can hover and press any shortcut, and store updates install without restarting Chrome.',
+  },
+  {
     q: 'What changed in 0.8?',
     a: 'You can chat with your agent in the side panel of any tab it works in: it can listen and answer there at once, each message goes to the agent working in that tab, and the conversation stays with the tab (closed tabs bring it back when reopened; a new tab starts fresh). The panel no longer sticks on Connecting, the bridge comes back by itself after the extension updates, profile names stay put, and saved workflows are unlimited during early access.',
   },
@@ -184,8 +188,28 @@ export const USE_CASES: UseCase[] = [
   },
 ];
 
-/** What 0.8.0 added, in product language. Shipped and tested only; nothing planned. */
+/** What 0.8.5 added, in product language. Shipped and tested only; nothing planned. */
 export const WHATS_NEW = [
+  {
+    title: 'Editors keep what the agent writes',
+    body: 'Every character is a real keystroke at the caret, so blog and story editors, email, social posts and comment boxes accept the text, and "verified" means the page kept it. Click a title, then type: the text goes into the title.',
+  },
+  {
+    title: 'Fewer prompts, same safety',
+    body: 'Preparing goes ahead: attaching a file you named no longer asks. Submitting, sending, deleting and paying still ask: Approve once, Deny, or Always allow on this site.',
+  },
+  {
+    title: 'Your rules, in Settings',
+    body: 'Settings has its own page. Set each kind of action to Allow, Ask or Block, and see or remove the sites you allowed. Block always wins, payments can only ask, and the agent cannot change them.',
+  },
+  {
+    title: 'Hover, shortcuts and uploads behind a button',
+    body: 'The agent can hover to open menus, press shortcuts such as Ctrl+B or Ctrl+K, and attach a file through an "Add an image" button without a file dialog. Store updates install without restarting Chrome.',
+  },
+];
+
+/** What 0.8.0 added, in product language (kept for llms-full.txt). */
+export const WHATS_NEW_0_8 = [
   {
     title: 'Talk to your agent in the panel',
     body: 'Type to your agent in the side panel of the tab it works in. Ask it to listen to you in BrowserZap and it answers there as soon as you send, formatted, with what it is doing shown while it works.',

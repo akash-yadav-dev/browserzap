@@ -52,9 +52,9 @@ export function SiteHeader() {
         </a>
 
         {/* Desktop navigation */}
-        <nav aria-label="Main" className="hidden items-center gap-1 text-[14px] md:flex">
+        <nav aria-label="Main" className="hidden items-center gap-1 text-[14px] lg:flex">
           {LINKS.map((link) => (
-            <a key={link.href} href={link.href} className="rounded-lg px-3 py-2 text-muted no-underline hover:text-fg">
+            <a key={link.href} href={link.href} className="whitespace-nowrap rounded-lg px-3 py-2 text-muted no-underline hover:text-fg">
               {link.label}
             </a>
           ))}
@@ -73,14 +73,14 @@ export function SiteHeader() {
           </button>
 
           {/* Desktop call to action. On a phone it moves into the menu below. */}
-          <a href={storeLink('header')} className="btn-nav ml-1 hidden md:inline-flex" data-ml-goal="store_click" data-ml-goal-place="header" rel="noopener">
+          <a href={storeLink('header')} className="btn-nav ml-1 hidden whitespace-nowrap lg:inline-flex" data-ml-goal="store_click" data-ml-goal-place="header" rel="noopener">
             Add to Chrome
           </a>
 
           <button
             type="button"
             onClick={() => setOpen((value) => !value)}
-            className="ml-1 grid size-9 place-items-center rounded-lg text-muted hover:bg-soft hover:text-fg md:hidden"
+            className="ml-1 grid size-9 place-items-center rounded-lg text-muted hover:bg-soft hover:text-fg lg:hidden"
             aria-expanded={open}
             aria-controls="mobile-nav"
             aria-label={open ? 'Close menu' : 'Open menu'}
@@ -99,7 +99,7 @@ export function SiteHeader() {
       </div>
 
       {/* Menu panel: every link, and the call to action inside it, on small screens only. */}
-      <div id="mobile-nav" className={open ? 'border-t border-line bg-canvas md:hidden' : 'hidden'}>
+      <div id="mobile-nav" className={open ? 'border-t border-line bg-canvas lg:hidden' : 'hidden'}>
         <nav aria-label="Mobile" className="wrap flex flex-col gap-1 py-3 text-[15px]">
           {LINKS.map((link) => (
             <a
