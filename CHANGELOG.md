@@ -50,6 +50,10 @@
   pressed on a whole canvas no longer sends the arrow to the canvas's left edge, it stays where the last action was.
 - **Draggable items are listed** by page_inspect (`draggable`, or a move/grab cursor: sortable lists, kanban cards),
   so an agent can drag them by ref.
+- **A drop asks only when its target is an action** (a button, a link or a short-labelled zone like "Delete item"); a
+  card whose text holds a risky word ("Beta invite list") is just a place in a list.
+- **The side panel says what was dragged where** ("Dragged “Design review” onto “Done”"), and names text selections,
+  hovers and typed text.
 - **`element_click` can click a point inside an element** (`offset`): a spot on a canvas, a map or a slider track.
 - **Whiteboards built on Excalidraw are recognised** as canvas editors: page_inspect lists the board with its size, so
   the agent knows where it can draw.

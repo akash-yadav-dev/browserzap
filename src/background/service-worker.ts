@@ -217,8 +217,14 @@ function addLog(entry: Omit<ActionLogEntry, 'timestamp'>): ActionLogEntry {
  */
 function redactParams(action: string, params: Record<string, unknown> | undefined): string {
   if (!params) return '';
-  const target = params.target as Record<string, unknown> | undefined;
+  // A drag names its start as the target and its drop as `onto` (names only, never page text beyond the label).
+  const target = (params.target ?? (action === 'drag' ? params.from : undefined)) as Record<string, unknown> | undefined;
   const parts: string[] = [];
+  const onto = action === 'drag' ? params.to as Record<string, unknown> | undefined : undefined;
+  if (onto) {
+    const o = onto.ref ?? onto.name ?? onto.label ?? onto.text ?? onto.href ?? onto.role;
+    if (o !== undefined) parts.push(`onto=${String(o).slice(0, 60)}`);
+  }
   if (target) {
     const t = target.ref ?? target.name ?? target.label ?? target.text ?? target.href ?? target.role;
     if (t !== undefined) parts.push(`target=${String(t).slice(0, 60)}`);

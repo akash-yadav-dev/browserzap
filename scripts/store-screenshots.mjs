@@ -24,8 +24,8 @@ const SLIDES = [
   { file: '1-agent-in-your-chrome', title: 'Your AI agent, working in your own Chrome', sub: 'Ask Claude Code, Codex or Cursor. Watch every step in the side panel, on the logins you already have.' },
   { file: '2-approve-before-risky', title: 'Nothing risky happens without your OK', sub: 'Submitting, sending, deleting and paying wait for Approve once, on the page and in the panel.' },
   { file: '3-passwords-stay-yours', title: 'Passwords stay yours', sub: 'A sensitive field hands the tab to you. Type it, press Done, and the agent carries on.' },
-  { file: '4-point-at-the-page', title: 'Point at the page, tell your agent', sub: 'Click any element and write a note. Your agent gets the element, its component and a screenshot.' },
-  { file: '5-record-and-replay', title: 'Show it once, replay it any time', sub: 'Record a task in the tab and run it again with new values, from the panel, your agent or a terminal.' },
+  { file: '4-drag-and-drop', title: 'Drags and drops like a person', sub: 'Move cards between columns, reorder lists, pull sliders, draw on whiteboards. The cursor follows the drag.' },
+  { file: '5-cookie-banners', title: 'Cookie banners: Reject first, Accept asks you', sub: 'Reject, Accept and settings are named in seven languages. Accepting tracking always waits for your OK.' },
 ];
 
 fs.mkdirSync(FRAMES, { recursive: true });
@@ -45,7 +45,8 @@ async function demoDomain() {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       n.nodeValue = n.nodeValue.split('http://${local}').join('https://northwind.example').split('${local}').join('northwind.example')
-        .replace(new RegExp('northwind[.]example/store-demo[.]html([?]shot=[a-z]+)?', 'g'), 'northwind.example/start');
+        .replace(new RegExp('northwind[.]example/store-demo[.]html([?]shot=[a-z]+)?', 'g'), 'northwind.example/start')
+        .replace(new RegExp('northwind[.]example/store-board[.]html([?]shot=[a-z]+)?', 'g'), 'northwind.example/boards/spring-launch');
     }
   })()`);
 }
@@ -90,60 +91,29 @@ try {
   await until(() => panel(`!!document.querySelector('.user-done-btn')`), { what: 'hand-off in the panel' });
   await capture(SLIDES[2], 'store-demo.html');
   await panel(`document.querySelector('.user-done-btn').click()`);
+
+  // 4 — drag and drop: a card moves to Done with the browser's own drag and drop.
+  await panel(`document.getElementById('clear-log-btn')?.click()`);
+  const board = await mcp.call('browser_navigate', { url: `${base}/store-board.html?shot=board` });
+  if (!board.ok) throw new Error(board.summary);
+  await mcp.call('browser_switch_tab', {});
+  await mcp.call('page_inspect', {});
+  const moved = await mcp.call('element_drag', { from: { text: 'Design review' }, to: { text: 'Beta invite list' } });
+  if (!moved.ok) throw new Error(moved.summary);
+  await capture(SLIDES[3], 'shot=board');
+
+  // 5 — a cookie banner: Reject is listed first, Accept waits for the person.
+  await panel(`document.getElementById('clear-log-btn')?.click()`);
+  const cookie = await mcp.call('browser_navigate', { url: `${base}/store-board.html?shot=cookie` });
+  if (!cookie.ok) throw new Error(cookie.summary);
+  await mcp.call('browser_switch_tab', {});
+  await mcp.call('page_inspect', {});
+  const accept = await mcp.call('element_click', { target: { name: 'Accept all' } });
+  if (accept.error?.code !== 'USER_CONFIRMATION_REQUIRED') throw new Error(`expected Accept to ask, got ${JSON.stringify(accept.error)}`);
+  await until(() => panel(`!!document.querySelector('.approval-alert')`), { what: 'cookie approval in the panel' });
+  await capture(SLIDES[4], 'shot=cookie');
+  await panel(`document.querySelector('.approval-btn[data-decision="deny"]').click()`);
   await mcp.stop();
-
-  // 4 — Comment mode on a fresh copy of the page (the agent's tabs closed with its session).
-  const tabId = await panel(`chrome.tabs.create({ url: ${JSON.stringify(`${base}/store-demo.html?shot=notes`)}, active: true }).then((t) => t.id)`);
-  await until(() => stack.pageEval('shot=notes', `document.readyState === 'complete'`), { what: 'notes page' });
-  await stack.pageEval('shot=notes', `(() => {
-    document.getElementById('full-name').value = 'Maya Chen';
-    document.getElementById('email').value = 'maya@northwind.example';
-    document.getElementById('company').value = 'Northwind Studio';
-  })()`);
-  const started = await bg('comment_start', { tabId });
-  if (!started.ok) throw new Error(started.error);
-  const note = async (selector, text) => {
-    const before = (await bg('get_state')).comments.comments.length;
-    await stack.userInput('shot=notes', [{ click: selector }, { type: text }, { key: 'Enter', modifiers: 2 }]);
-    await until(async () => (await bg('get_state')).comments.comments.length === before + 1, { what: `note on ${selector}`, timeout: 10000 });
-  };
-  await note('#create', 'Make this button full width on mobile');
-  await note('h1', 'Headline should say "Start your free trial"');
-  await capture(SLIDES[3], 'shot=notes');
-  await bg('comment_stop');
-  await bg('comment_clear');
-
-  // 5 — saved workflows, one of them just run.
-  const save = async (definition) => {
-    const reply = await bg('panel', { op: 'save', args: { definition, overwrite: true } });
-    if (!reply.ok) throw new Error(`save ${definition.name}: ${JSON.stringify(reply.error)}`);
-  };
-  await save({
-    name: 'trial-signup', description: 'Create a Northwind trial workspace for a new teammate',
-    params: { name: { description: 'Full name', default: 'Maya Chen' }, email: { description: 'Work email', default: 'maya@northwind.example' } },
-    steps: [
-      { tool: 'browser_navigate', args: { url: `${base}/store-demo.html?shot=run` } },
-      { tool: 'field_fill', args: { target: { label: 'Full name' }, value: '{{name}}' } },
-      { tool: 'field_fill', args: { target: { label: 'Work email' }, value: '{{email}}' } },
-      { tool: 'select_option', args: { target: { label: 'Team size' }, option: { label: '11–50' } } },
-    ],
-  });
-  await save({
-    name: 'weekly-invoice-export', description: 'Download last week\'s invoices from the billing page',
-    steps: [{ tool: 'browser_navigate', args: { url: `${base}/index.html` } }],
-  });
-  await save({
-    name: 'close-stale-tickets', description: 'Close support tickets with no reply for 30 days',
-    steps: [{ tool: 'browser_navigate', args: { url: `${base}/index.html` } }],
-  });
-  const run = await bg('panel', { op: 'run', args: { name: 'trial-signup', params: { name: 'Jordan Lee', email: 'jordan@northwind.example' } } });
-  if (!run.ok) throw new Error(JSON.stringify(run.error));
-  await until(async () => (await bg('get_state')).workflowRun?.status === 'completed', { what: 'the run to finish', timeout: 30000 });
-  await panel(`document.getElementById('workspace-tab-workflows').click()`);
-  await panel(`document.getElementById('wf-refresh-btn').click()`);
-  await until(() => panel(`/last run ok/i.test(document.getElementById('wf-list').innerText)`), { what: 'last run shown' });
-  await panel(`document.querySelector('.wf-dismiss')?.click()`);
-  await capture(SLIDES[4], 'shot=run');
 
   // Lay out each slide and render it at exactly 1280×800.
   const font = pathToFileURL(path.join(ROOT, 'node_modules', '@fontsource-variable', 'inter', 'files', 'inter-latin-wght-normal.woff2')).href;

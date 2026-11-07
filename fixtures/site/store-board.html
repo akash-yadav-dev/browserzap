@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Northwind Studio — Launch board</title>
+  <!-- A fictional product, for the Chrome Web Store screenshots (scripts/store-screenshots.mjs): a task board whose
+       cards move with the browser's own drag and drop, and (?shot=cookie) a consent banner over it. -->
+  <style>
+    :root { --ink: #111827; --muted: #6b7280; --line: #e5e7eb; --brand: #0f766e; --bg: #f8fafc; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--bg); }
+    header { display: flex; align-items: center; justify-content: space-between; padding: 14px 32px; background: #fff; border-bottom: 1px solid var(--line); }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: -0.01em; }
+    .mark { width: 26px; height: 26px; border-radius: 7px; background: linear-gradient(135deg, #14b8a6, #0f766e); }
+    nav { display: flex; gap: 22px; color: var(--muted); font-size: 14px; }
+    main { padding: 24px 32px; }
+    h1 { margin: 0 0 4px; font-size: 24px; letter-spacing: -0.02em; }
+    .sub { margin: 0 0 18px; color: var(--muted); }
+    .board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+    .col { background: #eef2f6; border-radius: 12px; padding: 12px; min-height: 330px; }
+    .col h2 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+    .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; cursor: grab; box-shadow: 0 1px 2px #0000000a; }
+    .card b { display: block; font-size: 14px; }
+    .card span { font-size: 12px; color: var(--muted); }
+    .tag { display: inline-block; margin-top: 6px; font-size: 11px; padding: 1px 8px; border-radius: 99px; background: #ccfbf1; color: #115e59; }
+    .consent { position: fixed; inset: 0; background: #0f172a8c; display: flex; align-items: flex-end; justify-content: center; }
+    .consent .box { width: 640px; margin-bottom: 28px; background: #fff; border-radius: 14px; padding: 20px 22px; box-shadow: 0 20px 50px #0003; }
+    .consent h3 { margin: 0 0 6px; font-size: 17px; }
+    .consent p { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
+    .consent .actions { display: flex; gap: 10px; justify-content: flex-end; }
+    .consent button { font: inherit; font-weight: 600; padding: 9px 16px; border-radius: 9px; border: 1px solid #d1d5db; background: #fff; cursor: pointer; }
+    .consent button.primary { background: var(--brand); color: #fff; border-color: var(--brand); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand"><span class="mark"></span>Northwind Studio</div>
+    <nav><span>Boards</span><span>Docs</span><span>Team</span><span>Maya Chen</span></nav>
+  </header>
+  <main>
+    <h1>Spring launch</h1>
+    <p class="sub">Drag a card to move it between columns.</p>
+    <div class="board">
+      <section class="col" data-col="todo"><h2>To do</h2>
+        <div class="card" draggable="true"><b>Design review</b><span>Due Friday</span><br><i class="tag">Design</i></div>
+        <div class="card" draggable="true"><b>Pricing page copy</b><span>Due Monday</span><br><i class="tag">Marketing</i></div>
+      </section>
+      <section class="col" data-col="doing"><h2>In progress</h2>
+        <div class="card" draggable="true"><b>Onboarding emails</b><span>Maya</span><br><i class="tag">Growth</i></div>
+      </section>
+      <section class="col" data-col="done"><h2>Done</h2>
+        <div class="card" draggable="true"><b>Beta invite list</b><span>Jordan</span><br><i class="tag">Growth</i></div>
+      </section>
+    </div>
+  </main>
+  <script>
+    let dragged = null;
+    document.addEventListener('dragstart', (e) => { dragged = e.target.closest('.card'); e.dataTransfer.setData('text/plain', 'card'); });
+    for (const col of document.querySelectorAll('.col')) {
+      col.addEventListener('dragover', (e) => e.preventDefault());
+      col.addEventListener('drop', (e) => { e.preventDefault(); if (dragged) col.appendChild(dragged); });
+    }
+    if (new URLSearchParams(location.search).get('shot') === 'cookie') {
+      document.body.insertAdjacentHTML('beforeend',
+        '<div class="consent"><div class="box"><h3>We value your privacy</h3>' +
+        '<p>Northwind uses cookies to keep you signed in and, with your consent, for analytics and personalised ads.</p>' +
+        '<div class="actions"><button type="button">Manage cookies</button><button type="button">Reject all</button><button type="button" class="primary">Accept all</button></div></div></div>');
+    }
+  </script>
+</body>
+</html>

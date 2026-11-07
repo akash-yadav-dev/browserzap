@@ -98,7 +98,11 @@ export async function doDrag(id: string, ctx: ActionContext, params: Params, kit
   }
 
   // Dropping onto something that deletes, pays or sends ("Trash", "Archive") is that action: it asks first.
-  if (to && CONFIRMATION_RISKS.has(to.risk as Risk)) {
+  // Only a drop target that is itself an action counts: a button or link, or a short-labelled zone ("Delete item",
+  // "Move to trash"). A content card whose text happens to hold a risky word ("Beta invite list · Jordan") is a
+  // place in a list, not a command (found making the 0.9 store screenshots).
+  const actsOnDrop = to !== null && (['button', 'link', 'menuitem'].includes(to.role) || to.name.trim().split(/\s+/).length <= 4);
+  if (to && actsOnDrop && CONFIRMATION_RISKS.has(to.risk as Risk)) {
     await kit.approve(ctx, {
       fingerprint: `drag|${to.role}|${normName(to.name)}`,
       origin: page.origin,

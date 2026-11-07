@@ -23,6 +23,7 @@ Keep this file current: every pull request that changes what a user sees updates
 | `storage` justification | updated | also keeps the ids of tabs the person shared with their agent (session storage) |
 | Description (0.8.0) | adds workspaces and several agents to ONE PANEL PER TAB; new TALK TO YOUR AGENT section (chat, listening, delivery status, conversation kept per tab with 7/30-day retention); workflows unlimited during early access; the approval card wording | all shipped and tested in 0.8.0 |
 | `storage` justification (0.8.0) | also keeps the tab's own chat history on this computer (gzipped, 7 days by default, never uploaded) | |
+| Images (0.9) | **regenerated** 2026-11-07 (`node scripts/store-screenshots.mjs`): 1 agent in your Chrome, 2 approvals, 3 passwords stay yours, **4 drag and drop** (new), **5 cookie banners** (new); "Point at the page" and "Record and replay" left out to stay at five | the two biggest 0.9 features shown |
 | Images | **regenerated** for 0.8.0: `artifacts/store/` (five 1280×800 screenshots and the promo tile) | the cursor (gold), the panel and Settings changed |
 | Permissions | **none added** (same set as 0.7.0) | shortens review |
 
