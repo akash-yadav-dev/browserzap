@@ -1473,6 +1473,21 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
     return;
   }
 
+  if (message.action === 'switch_tab' && params.tabId === undefined) {
+    // "Show me": the agent's own tab comes to the front of its window, and the window gets focus. Tabs stay in the
+    // background otherwise, so the person can keep working while the agent does.
+    const tabId = session.activeTabId;
+    const tab = tabId !== null && tabId !== undefined ? await chrome.tabs.get(tabId).catch(() => null) : null;
+    if (!tab || tabId === null || tabId === undefined) {
+      reply(sessionId, failed(message.id, 'NO_ACTIVE_TAB', 'This session has no tab yet: call browser_navigate first.'));
+      return;
+    }
+    await chrome.tabs.update(tabId, { active: true });
+    if (tab.windowId !== undefined) await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+    reply(sessionId, completed(message.id, `Brought the session tab to the front so the person can watch. Tabs stay in the background unless asked.`, {}, { url: tab.url ?? '', title: tab.title ?? '', tabId }));
+    return;
+  }
+
   if (message.action === 'switch_tab') {
     const tabId = Number(params.tabId);
     const tab = await chrome.tabs.get(tabId).catch(() => null);

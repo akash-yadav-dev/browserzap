@@ -433,11 +433,12 @@ const MCP_TOOLS = [
   },
   {
     name: 'browser_switch_tab',
-    description: 'Make another tab from this session\'s group the session tab.',
+    description: 'Make another tab from this session\'s group the session tab. Without tabId: bring the session tab ' +
+      'to the front of its window and focus that window, so the person can watch. Session tabs work in the background ' +
+      'by default; do this only when the person asks to see what you are doing.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
-      required: ['tabId'],
       properties: { tabId: { type: 'integer', minimum: 0 } },
     },
   },

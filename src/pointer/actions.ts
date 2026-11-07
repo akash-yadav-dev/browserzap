@@ -56,6 +56,7 @@ function onScreen(p: Point): boolean {
 const normName = (name: string) => name.replace(/\s+/g, ' ').trim().toLowerCase();
 
 export async function doDrag(id: string, ctx: ActionContext, params: Params, kit: PointerKit): Promise<ActionResult> {
+  const t0 = Date.now();
   const page = await kit.checkPage(ctx);
   const { settledMs, canvas, watchMs } = await kit.settle(ctx);
   const wait = Math.max(0, kit.targetWait(params) - settledMs);
@@ -117,6 +118,7 @@ export async function doDrag(id: string, ctx: ActionContext, params: Params, kit
     throw err;
   }
 
+  const tFound = Date.now();
   const before = await engine<Observation>(ctx.tabId, 'observe', {});
   const start = waypoints[0];
   const end = waypoints[waypoints.length - 1];
@@ -130,13 +132,17 @@ export async function doDrag(id: string, ctx: ActionContext, params: Params, kit
   const onMove = from.hidden ? undefined : (p: Point, i: number) => {
     if (i % every === 0 || i === moves.length - 1) engine(ctx.tabId, 'cursor', { phase: 'follow', point: p, marker: 'arrow' }, 1500).catch(() => {});
   };
+  const tStart = Date.now();
   const html5 = await dispatchDrag(ctx.tabId, start, moves, onMove);
+  const tDropped = Date.now();
   if (!from.hidden) engine(ctx.tabId, 'cursor', { phase: 'click', point: end, label: 'drop', marker: 'arrow' }, 1500).catch(() => {});
 
   const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, url: before.url }, undefined, watchMs);
   evidence.input = 'trusted';
   evidence.drag = html5 ? 'html5' : 'mouse';
   evidence.points = moves.length + 1;
+  // Where the time went, so a slow drag can be told apart from a slow page (milliseconds).
+  evidence.timing = { find: tFound - t0, prepare: tStart - tFound, drag: tDropped - tStart, watch: Date.now() - tDropped };
   if (settledMs > 0) evidence.waitedForSettleMs = settledMs;
   const what = to ? `${kit.describe(from)} onto ${kit.describe(to)}`
     : path ? `along ${waypoints.length} points in ${kit.describe(from)}` : `${kit.describe(from)} by (${end.x - start.x}, ${end.y - start.y}) px`;
@@ -179,6 +185,10 @@ async function dispatchDrag(tabId: number, start: Point, moves: Point[], onMove?
       onMove?.(p, i);
       const sent = Date.now();
       if (data) {
+        // The page started a browser drag: it needs to see the pointer enter, move over the target and drop, not every
+        // pixel. Each dragover waits for Chrome, so only every third point and the last one are sent (E-22: a drop on
+        // SortableJS took 6 s).
+        if (dragging && i % 3 !== 0 && i !== moves.length - 1) continue;
         await sendInput(tabId, 'Input.dispatchDragEvent', { type: dragging ? 'dragOver' : 'dragEnter', x: p.x, y: p.y, data });
         dragging = true;
       } else {

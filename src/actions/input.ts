@@ -213,6 +213,46 @@ function cdpOnce<T>(tabId: number, method: string, params: Record<string, unknow
  */
 const INPUT_ACK_MS = 150;
 
+// ─── Keep a hidden canvas editor drawing (backlog E-20) ─────────────────────
+//
+// Chrome stops drawing a tab nobody is looking at. Google Docs handles typing and clicks as it draws, so in a hidden
+// tab a click took 43 s. Asking Chrome for a tiny screencast keeps the tab drawing, the way DevTools does when it
+// shows a page; the frames (64 px, lowest quality) are acknowledged and dropped, never stored or sent anywhere. Only
+// while the agent works in a canvas editor in a hidden tab, and stopped KEEP_RENDERING_MS after its last action.
+
+const KEEP_RENDERING_MS = 10_000;
+const rendering = new Map<number, ReturnType<typeof setTimeout>>();
+
+chrome.debugger.onEvent.addListener((source, method, params) => {
+  if (method !== 'Page.screencastFrame' || source.tabId === undefined || !rendering.has(source.tabId)) return;
+  const sessionId = (params as { sessionId?: number } | undefined)?.sessionId;
+  if (sessionId !== undefined) cdp(source.tabId, 'Page.screencastFrameAck', { sessionId }).catch(() => {});
+});
+
+function stopRendering(tabId: number): void {
+  const timer = rendering.get(tabId);
+  if (timer) clearTimeout(timer);
+  rendering.delete(tabId);
+  cdp(tabId, 'Page.stopScreencast', {}).catch(() => {});
+}
+
+/** Keep `tabId` drawing for the next KEEP_RENDERING_MS (extended by each call). The debugger must be attached. */
+export async function keepRendering(tabId: number): Promise<void> {
+  const running = rendering.get(tabId);
+  if (running) clearTimeout(running);
+  rendering.set(tabId, setTimeout(() => stopRendering(tabId), KEEP_RENDERING_MS));
+  if (running) return;
+  await cdp(tabId, 'Page.startScreencast', { format: 'jpeg', quality: 1, maxWidth: 64, maxHeight: 64, everyNthFrame: 2 }).catch(() => {
+    rendering.delete(tabId);
+  });
+}
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  const timer = rendering.get(tabId);
+  if (timer) clearTimeout(timer);
+  rendering.delete(tabId);
+});
+
 export async function sendInput(tabId: number, method: string, params: Record<string, unknown>): Promise<void> {
   const sent = cdp(tabId, method, params);
   sent.catch(() => {});

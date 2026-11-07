@@ -14,6 +14,15 @@
   tracking is your choice. Reject goes ahead. A banner inside another site's frame (some consent tools) cannot be
   read yet, and the snapshot says frames were skipped.
 
+**Background by default, in front when you ask**
+- **The agent works in a background tab**, so you can keep using Chrome. When you want to watch, ask it to show you:
+  `browser_switch_tab` with no tab id brings its tab to the front and focuses that window.
+- **Google Docs and whiteboards keep up in a background tab.** Chrome stops drawing hidden tabs, and Docs crawled there
+  (a click took 43 s). While the agent works in a hidden canvas editor, BrowserZap keeps the tab drawing with a tiny,
+  discarded screencast (64 px frames, never stored), stopped 10 s after its last action.
+- **Drops on sortable lists are quicker**: fewer drag-over steps once the page has started a browser drag, and each
+  drag result says where its time went (`evidence.timing`).
+
 **Drag, and clicking a point**
 - **New `element_drag`.** Your agent can drag like a person: move a card to another column or list slot, pull a slider,
   drop a file card on a drop zone, or draw a stroke on a whiteboard along a path of points. Works with pages that use

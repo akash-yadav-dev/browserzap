@@ -113,3 +113,14 @@ e2e('a drop target below the fold: the start is measured again after the page sc
   assert.equal(drag.evidence.drag, 'html5');
   assert.equal(await page('drag.html', 'window.__far'), 'B', 'Card B, not whatever slid under its old position');
 });
+
+e2e('the agent works in the background; browser_switch_tab without a tabId brings its tab to the front for the person', async () => {
+  await go('drag.html');
+  await stack.background('drag.html');
+  const drag = await call('element_drag', { from: { name: 'Volume handle' }, by: { dx: 60, dy: 0 } });
+  assert.equal(drag.ok, true, drag.summary);
+  assert.equal(await stack.tabActive('drag.html'), false, 'acting does not pull the tab forward');
+  const shown = await call('browser_switch_tab', {});
+  assert.equal(shown.ok, true, shown.summary);
+  await until(() => stack.tabActive('drag.html'), { what: 'the session tab in front' });
+});

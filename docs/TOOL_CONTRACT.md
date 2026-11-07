@@ -253,7 +253,12 @@ trusted `Input.dispatchMouseEvent` events in steps of at most 40 px (at least 12
 browser's own drag and drop gets `Input.dispatchDragEvent` dragenter/dragover/drop through `Input.setInterceptDrags`
 (`evidence.drag` is `"html5"`, otherwise `"mouse"`). Dropping onto a control whose risk needs confirmation ("Delete
 item", "Move to trash") asks first, like a click on it. `element_click` takes `offset` to click a point inside the
-target. Not available inside workflows yet (the recorder does not record drags). The page's canvas surface comes with
+target. `evidence.timing` (`find`, `prepare`, `drag`, `watch`, ms) says where a drag spent its time.
+
+**Background by default (0.9).** Session tabs work in the background; `browser_switch_tab` without `tabId` brings the
+session tab to the front and focuses its window, for when the person asks to watch. A canvas editor in a hidden tab
+is kept drawing during agent actions (`Page.startScreencast`, 64 px frames acknowledged and dropped, stopped 10 s after
+the last action), because Chrome stops drawing hidden tabs. Not available inside workflows yet (the recorder does not record drags). The page's canvas surface comes with
 its `width` and `height` in `snapshot.canvas.surface`.
 
 **Cookie and consent banners (0.9).** When a block whose text is about cookies or consent (or a consent popup as a

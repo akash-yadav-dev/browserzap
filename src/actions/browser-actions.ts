@@ -40,6 +40,7 @@ import {
 import { ActionFailure, completed, failed, fromEngine } from './results';
 import { MAX_POLL_MS, POLL_MS, poll, sleep, withTimeout } from './polling';
 import { Navigating, TARGET_POLL_START_MS, engine, engineSettled, untilTargetReady } from './engine-client';
+import { keepRendering } from './input';
 import { cdp, clickResolved, cursorLabel, deleteSelectionTrusted, drawCursor, ensureDebuggerAttached, holdDebugger, releaseDebugger, selectAllTrusted, sendInput, trustedClickPoint, typeTrusted } from './input';
 import {
   applyEmulation,
@@ -1172,6 +1173,17 @@ async function settleUnlessCanvas(ctx: ActionContext): Promise<{ settledMs: numb
   const asked = Date.now();
   const info = await engine<{ ok: true; canvas: { app: string } | null }>(ctx.tabId, 'canvasInfo', {}).catch(() => null);
   const canvas = info?.canvas?.app ?? null;
+  // A canvas editor in a tab the person is not looking at: keep it drawing while the agent works there, so it keeps
+  // up without bringing the tab to the front (E-20).
+  if (canvas) {
+    const tab = await chrome.tabs.get(ctx.tabId).catch(() => null);
+    if (tab && !tab.active) {
+      try {
+        await ensureDebuggerAttached(ctx.tabId);
+        await keepRendering(ctx.tabId);
+      } catch { /* the action itself reports a debugger problem */ }
+    }
+  }
   // How long to watch afterwards: short on a fast page, longer when the page was slow to answer (never past the
   // normal watch). Only used in a canvas editor; elsewhere the DOM tells when the page has reacted.
   const watchMs = canvas ? adaptiveWatchMs(Date.now() - asked, LIMITS.CANVAS_WATCH_MS, LIMITS.DEFAULT_SETTLE_MS) : LIMITS.DEFAULT_SETTLE_MS;
