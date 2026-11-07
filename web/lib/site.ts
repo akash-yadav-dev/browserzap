@@ -28,7 +28,7 @@ export const SITE = {
   securityContact: 'security@browserzap.com',
   social: { x: 'https://x.com/akashyadav_dev', handle: '@akashyadav_dev' },
   author: { name: 'Akash Yadav', url: 'https://x.com/akashyadav_dev' },
-  platforms: 'Windows 10/11, macOS and Linux with Google Chrome (macOS and Linux are new); Microsoft Edge and WSL work too',
+  platforms: 'Windows 10/11, macOS and Linux with Google Chrome, tested on all three; Microsoft Edge and WSL work too',
   node: 'Node.js 22 or newer',
   tools: 37,
   tests: 149,
@@ -107,7 +107,7 @@ export const FAQS: Faq[] = [
   },
   {
     q: 'What platforms does BrowserZap run on?',
-    a: 'Windows 10 or 11, macOS or Linux, with Google Chrome and Node.js 22 or newer. The setup is the same on all three. Windows has had the most real-world use; macOS and Linux are new, so if something goes wrong there, please email hello@browserzap.com. Microsoft Edge and agents running inside WSL work too.',
+    a: 'Windows 10 or 11, macOS or Linux, with Google Chrome and Node.js 22 or newer. The setup is the same on all three, and it has been tested on each. If something goes wrong, please email hello@browserzap.com. Microsoft Edge and agents running inside WSL work too.',
   },
   {
     q: 'Is BrowserZap free?',
@@ -298,7 +298,7 @@ export const BROWSERZAP_VALUES = [
 
 /** Where BrowserZap is honestly not the right tool, repeated on every comparison page. */
 export const ZAP_LIMITS = [
-  'Runs on Windows, macOS and Linux with Chrome (macOS and Linux are new); Edge and WSL work too.',
+  'Runs on Windows, macOS and Linux with Chrome; Edge and WSL work too.',
   'Chrome only, no Firefox or WebKit: it is not a cross-browser test runner.',
   'No cloud browser or remote scale: it runs on your computer.',
   'Pro (many rows, reports) is planned and not on sale yet.',

@@ -147,8 +147,8 @@ page goes to the AI client you connected, under that client's terms. Full policy
 
 ## Known limitations
 
-- Runs on Windows 10/11, macOS and Linux (Chrome, or Edge on Windows). macOS and Linux are new since 0.8.6: the same
-  install and `browserzap setup`; please report what breaks to hello@browserzap.com.
+- Runs on Windows 10/11, macOS and Linux (Chrome, or Edge on Windows), tested on all three: the same install and
+  `browserzap setup` everywhere (npm installs on macOS and Linux since 0.8.6).
 - `chrome://` pages and the Chrome Web Store cannot be automated.
 - Canvas apps, some custom widgets and cross-origin frames may need you to do the step.
 - In a background tab, clicks are made inside the page; a site that requires a real user click needs the tab in front.
