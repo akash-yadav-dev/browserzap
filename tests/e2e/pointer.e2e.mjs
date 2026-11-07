@@ -54,7 +54,10 @@ const go = async (file) => {
 
 e2e('a sortable list with the browser\'s drag and drop: Card A dropped on Card C moves after it', async () => {
   await go('drag.html');
-  const drag = await call('element_drag', { from: { text: 'Card A' }, to: { text: 'Card C' } });
+  const snap = await call('page_inspect', { includeText: false });
+  const card = snap.snapshot.elements.find((e) => e.name === 'Card A');
+  assert.ok(card, 'a draggable card is listed, so an agent can target it by ref');
+  const drag = await call('element_drag', { from: { ref: card.ref }, to: { text: 'Card C' } });
   assert.equal(drag.ok, true, drag.summary);
   assert.equal(drag.evidence.drag, 'html5', 'Chrome\'s drag events were delivered');
   assert.equal(await page('drag.html', 'window.__order'), 'BCA');

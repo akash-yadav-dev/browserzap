@@ -19,6 +19,10 @@
   drop a file card on a drop zone, or draw a stroke on a whiteboard along a path of points. Works with pages that use
   the browser's own drag and drop and with pages that follow the mouse. Dropping onto something that deletes, pays or
   sends asks you first.
+- **You see the drag happen.** The on-screen arrow rides along the drag path and shows "drop" where it lets go; a key
+  pressed on a whole canvas no longer sends the arrow to the canvas's left edge, it stays where the last action was.
+- **Draggable items are listed** by page_inspect (`draggable`, or a move/grab cursor: sortable lists, kanban cards),
+  so an agent can drag them by ref.
 - **`element_click` can click a point inside an element** (`offset`): a spot on a canvas, a map or a slider track.
 - **Whiteboards built on Excalidraw are recognised** as canvas editors: page_inspect lists the board with its size, so
   the agent knows where it can draw.

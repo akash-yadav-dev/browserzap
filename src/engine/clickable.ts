@@ -60,6 +60,14 @@ function factsFor(el: Element, accepted: Set<Element>): ClickableFacts {
     get insideInteractive() { return up().interactive; },
     get insideClickableRegion() { return up().clickable; },
     get cursorPointer() { return selfCursor() === 'pointer'; },
+    get draggable() {
+      if (el.getAttribute('draggable') === 'true') return true;
+      const c = selfCursor();
+      if (c !== 'move' && c !== 'grab') return false;
+      // Inherited from a draggable parent: the parent is the thing to drag.
+      const p = parentEl();
+      return !(p !== null && cursorOf(p) === c);
+    },
     get inlineOnClick() { return el.hasAttribute('onclick'); },
     get tabbable() { return (el as HTMLElement).tabIndex >= 0; },
     get parentCursorPointer() {

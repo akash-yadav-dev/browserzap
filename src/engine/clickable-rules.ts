@@ -22,6 +22,8 @@ export interface ClickableFacts {
   enabled: boolean;
   /** Its computed `cursor` is `pointer`. */
   cursorPointer: boolean;
+  /** It can be dragged: `draggable="true"`, or a `move`/`grab` cursor (sortable lists, kanban cards). Optional. */
+  draggable?: boolean;
   /** Its parent's computed cursor is `pointer`: the region starts higher up. */
   parentCursorPointer: boolean;
   /** It carries an inline `onclick` attribute. */
@@ -41,7 +43,7 @@ export interface ClickableFacts {
  */
 export function isClickableRegion(f: ClickableFacts): boolean {
   if (f.overlay || f.interactive || f.insideInteractive || f.insideClickableRegion) return false;
-  if (!f.cursorPointer && !f.inlineOnClick && !f.tabbable) return false;
+  if (!f.cursorPointer && !f.inlineOnClick && !f.tabbable && !f.draggable) return false;
   if (f.parentCursorPointer || f.containsInteractive) return false;
   return f.visible && f.enabled && f.hasText;
 }

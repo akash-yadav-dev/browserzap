@@ -118,8 +118,13 @@ export async function doDrag(id: string, ctx: ActionContext, params: Params, kit
     if (moved && typeof moved.mutations === 'number') before.mutations = moved.mutations;
   }
   const moves = path ? expandPath(waypoints).slice(1) : interpolate(start, end);
-  const html5 = await dispatchDrag(ctx.tabId, start, moves);
-  if (!from.hidden) engine(ctx.tabId, 'cursor', { phase: 'move', point: end, label: 'drag', marker: 'arrow' }, 1500).catch(() => {});
+  // The arrow rides along: about 30 updates for the whole drag, not awaited, so the person sees it pull the shape.
+  const every = Math.max(1, Math.ceil(moves.length / 30));
+  const onMove = from.hidden ? undefined : (p: Point, i: number) => {
+    if (i % every === 0 || i === moves.length - 1) engine(ctx.tabId, 'cursor', { phase: 'follow', point: p, marker: 'arrow' }, 1500).catch(() => {});
+  };
+  const html5 = await dispatchDrag(ctx.tabId, start, moves, onMove);
+  if (!from.hidden) engine(ctx.tabId, 'cursor', { phase: 'click', point: end, label: 'drop', marker: 'arrow' }, 1500).catch(() => {});
 
   const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, url: before.url }, undefined, watchMs);
   evidence.input = 'trusted';
@@ -148,7 +153,7 @@ export async function doDrag(id: string, ctx: ActionContext, params: Params, kit
  * take minutes. The events stay in order on the debugger channel. Returns true when the page started a browser drag
  * and drop: Chrome hands it to us (`Input.dragIntercepted`) and we deliver dragenter/dragover/drop like a real drag.
  */
-async function dispatchDrag(tabId: number, start: Point, moves: Point[]): Promise<boolean> {
+async function dispatchDrag(tabId: number, start: Point, moves: Point[], onMove?: (p: Point, i: number) => void): Promise<boolean> {
   let data: unknown = null;
   const listener = (source: chrome.debugger.Debuggee, method: string, params?: object) => {
     if (source.tabId === tabId && method === 'Input.dragIntercepted') data = (params as { data?: unknown } | undefined)?.data ?? null;
@@ -163,7 +168,8 @@ async function dispatchDrag(tabId: number, start: Point, moves: Point[]): Promis
     // Each move waits for Chrome's acknowledgement (bounded): a fast page moves at full speed, a slow one paces it.
     let ackTotal = 0;
     let acks = 0;
-    for (const p of moves) {
+    for (const [i, p] of moves.entries()) {
+      onMove?.(p, i);
       const sent = Date.now();
       if (data) {
         await sendInput(tabId, 'Input.dispatchDragEvent', { type: dragging ? 'dragOver' : 'dragEnter', x: p.x, y: p.y, data });
