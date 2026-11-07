@@ -20,6 +20,9 @@
 - **Google Docs and whiteboards keep up in a background tab.** Chrome stops drawing hidden tabs, and Docs crawled there
   (a click took 43 s). While the agent works in a hidden canvas editor, BrowserZap keeps the tab drawing with a tiny,
   discarded screencast (64 px frames, never stored), stopped 10 s after its last action.
+- **Ad-heavy pages no longer hold every action for 5 s.** The wait for the page's network to go quiet ignores ad
+  networks and embedded frames (video players, ad slots), like it already ignored analytics: they load on their own
+  time and are not the page working.
 - **Drops on sortable lists are quicker**: fewer drag-over steps once the page has started a browser drag, and each
   drag result says where its time went (`evidence.timing`).
 

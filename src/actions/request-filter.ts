@@ -61,6 +61,24 @@ export const TELEMETRY_HOSTS: readonly string[] = [
   'sentry.io',
   'bat.bing.com',
   'connect.facebook.net',
+  // Ad networks: an ad that keeps loading is not the page working (a drop on SortableJS's demo waited the full 5 s
+  // settle for Carbon ads, backlog E-22).
+  'carbonads.net',
+  'carbonads.com',
+  'buysellads.com',
+  'buysellads.net',
+  'googlesyndication.com',
+  'adservice.google.com',
+  'googleadservices.com',
+  'amazon-adsystem.com',
+  'adnxs.com',
+  'criteo.com',
+  'criteo.net',
+  'taboola.com',
+  'outbrain.com',
+  'pubmatic.com',
+  'rubiconproject.com',
+  'casalemedia.com',
 ];
 
 export function isTelemetry(rawUrl: string): boolean {
