@@ -36,7 +36,8 @@ export function keyContext(args: Record<string, unknown>) {
   const sensitive = active ? sensitivity(active, activeName) : null;
   const target = focusedTarget(active);
   const field = sensitive && active && target.ref ? { ref: target.ref, role: roleOf(active), name: clip(activeName, MAX_NAME) } : null;
-  const base = { ok: true, docId: state.docId, url: location.href, hidden: pageHidden(), ...target, ...(sensitive ? { sensitive, field } : {}) };
+  const focused = Boolean(active && active !== document.body && active !== document.documentElement);
+  const base = { ok: true, docId: state.docId, url: location.href, hidden: pageHidden(), focused, ...target, ...(sensitive ? { sensitive, field } : {}) };
   if (key !== 'Enter' || !active) return { ...base, risk: 'reversible' as Risk };
   // Enter on a focused button or link activates that control itself.
   if (active instanceof HTMLButtonElement || (active instanceof HTMLAnchorElement && active.href) ||

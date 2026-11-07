@@ -1090,7 +1090,7 @@ function describeTarget(tool, args = {}) {
       return null;
     }
   }
-  if (tool === 'browser_press_key') return typeof args.key === 'string' ? `key ${args.key}` : null;
+  if (tool === 'browser_press_key') return typeof args.key === 'string' ? `key ${args.key}` : typeof args.text === 'string' ? `text (${args.text.length} chars)` : null;
   const t = args.target ?? (tool === 'wait_for_state' ? args : null);
   if (tool === 'wait_for_state' && !args.target) {
     if (args.text) return clipText(`text "${args.text}"`, 120);

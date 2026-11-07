@@ -270,15 +270,20 @@ const MCP_TOOLS = [
       'Press one key on the focused element: a named key (Enter, Tab, Escape, Backspace, Delete, the arrows, Home, ' +
       'End, PageUp, PageDown, Space), one printable character, or either with modifiers joined by "+" — ctrl+b, ' +
       'ctrl+k, ctrl+a, ctrl+alt+1, ctrl+enter, meta+shift+t. Enter (with or without modifiers) inside a form counts ' +
-      'as submitting it and follows the same approval rules as element_click.',
+      'as submitting it and follows the same approval rules as element_click. Or pass `text` instead of `key` to type ' +
+      'a whole text at the caret in one call (a line break is Enter): for editors with no field to target, such as ' +
+      'Google Docs, Sheets and Slides, which draw their content on a canvas. Text is never logged.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
-      required: ['key'],
       properties: {
         key: {
           type: 'string', minLength: 1, maxLength: 32,
           description: 'A named key, one printable character, or a chord: ctrl+b, ctrl+enter, ctrl+alt+1.',
+        },
+        text: {
+          type: 'string', minLength: 1, maxLength: 10000,
+          description: 'Text to type at the caret instead of one key. A line break ("\\n") is pressed as Enter.',
         },
         modifiers: { type: 'array', maxItems: 4, items: { type: 'string', enum: ['ctrl', 'alt', 'shift', 'meta'] } },
         approvalId: { type: 'string', maxLength: 64 },

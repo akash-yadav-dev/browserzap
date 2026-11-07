@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lazy sections fixture</title>
+<style>body { margin: 0; font: 16px system-ui, sans-serif; } section { height: 900px; border-bottom: 1px solid #ccc; padding: 24px; }</style>
+</head>
+<body>
+<section><h1>Top</h1></section>
+<section><h2>Second</h2></section>
+<script>
+  // Like a marketing page with lazy sections (backlog E-10): reaching the bottom loads more, a moment later, once.
+  let loaded = false;
+  addEventListener('scroll', () => {
+    if (loaded || innerHeight + scrollY < document.documentElement.scrollHeight - 50) return;
+    loaded = true;
+    setTimeout(() => {
+      document.body.insertAdjacentHTML('beforeend', '<section><h2>Lazy one</h2></section><section><h2>Lazy two</h2></section><footer><a href="#legal">Legal notice</a></footer>');
+    }, 300);
+  });
+</script>
+</body>
+</html>

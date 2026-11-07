@@ -25,7 +25,7 @@ pin this document down.
 | `page_viewport` | See this tab at a built-in device (iPhone SE / 15 / 15 Pro Max, Pixel 8, Galaxy S23, iPad Mini / Air, Desktop 1280 / 1440 / 1920), a custom `width` + `height` (+ `scale`, `mobile`), a per-tab `zoom` 0.5–3, `reset: true`, or a `sweep` of up to six devices that screenshots the page once per device in one call. The result reads back horizontal overflow, the elements wider than the viewport (refs), text under 12 px and tap targets under 24 px (§4f) | Device metrics, touch input and the mobile user agent use the debugger BrowserZap already holds; zoom uses `chrome.tabs.setZoom` with per-tab scope. **No new permission.** The emulation ends when the session ends, when the person takes over (Stop / Take over / closing the panel) and on `reset`; the side panel shows "Viewing as <device> · Reset" while it is on |
 | `page_measure` | One element's box, layout-relevant computed styles (display, position, width, height, margin, padding, font-size, colour, background colour, z-index, overflow), whether it is visible and the CSS reason when it is not, whether something covers it (role and name) and whether it makes a stacking context | Read-only; resolves like `element_click` (exact target, ambiguity refused); never returns the element's text content or a field value |
 | `page_check` | Named built-in checks: `overflow`, `contrast` (WCAG AA), `tap-targets` (< 24 px), `images-without-alt`, `console-errors` | Read-only; counts and refs only — never page text or values. `console-errors` turns console capture on for the tab on its first call (Chrome replays earlier messages) |
-| `browser_press_key` | One key: a named key, one printable character, or a chord (`ctrl+b`, `ctrl+alt+1`, `ctrl+enter`, `meta+shift+t`) (§4e) | The grammar is validated before the page is touched (`INVALID_ARGUMENT`); Enter with or without modifiers inside a form is treated as submitting it (same approval rule); Enter on a focused button or link is gated on that control. Evidence: `input` (`trusted`/`dom`) and `key`; on the in-page path also `defaultAction` |
+| `browser_press_key` | One key: a named key, one printable character, or a chord (`ctrl+b`, `ctrl+alt+1`, `ctrl+enter`, `meta+shift+t`) (§4e). Or `text` (≤ 10,000 characters) instead of `key`: typed at the caret through Chrome's trusted input in one call, a line break pressed as Enter (0.9) | The grammar is validated before the page is touched (`INVALID_ARGUMENT`); Enter with or without modifiers inside a form is treated as submitting it (same approval rule); Enter on a focused button or link is gated on that control. Evidence: `input` (`trusted`/`dom`) and `key`; on the in-page path also `defaultAction`. With `text`: `typedChars`, `lineBreaks`, never the text; `INVALID_ARGUMENT` for both or neither of `key`/`text` and for a line break that would submit a form; `TARGET_NOT_FOUND` when nothing has focus. In a canvas editor: `canvasEditor` (the app), `verified: false`, no network settle |
 | `browser_scroll` | Bounded scroll of the page or an element | Sends a trusted wheel at the target (or viewport centre) when the debugger is attached, so wheel-driven lists load more; `scrollBy` is the fallback (`input: "dom"`); ≤ 5000 px |
 | `style_apply` | Add CSS to the session tab as its own style sheet: `css`, `scope` (`tab`, the default, until the tab closes; or `site`, every page of this origin now and on later loads), optional `label`. Returns an id | CSS only, never JavaScript — nothing evaluates the value; 64 KB per site in total, 20 fixes per site; a selector naming a BrowserZap overlay host (`data-browserzap-*`) is refused; nothing leaves the computer (§4f) |
 | `style_list` | The fixes that apply to this page: the site's and this tab's, each with id, scope, label, size in bytes and whether it is on | Metadata only; the CSS text is not returned and no page content is read |
@@ -243,6 +243,18 @@ the control that closes it, listed first in `elements`: a "×"-like symbol, a cl
 (Close, Fermer, Cerrar, Schließen, No thanks…), a close `aria-label`/`title`, or a `close`/`dismiss` class, on
 something a person can click and no bigger than a button. `close` is `null` when there is none, and `nextAction`
 then suggests Escape. The page_inspect summary says "A popup covers the page… Its close control is eN".
+
+**Cookie and consent banners (0.9).** When a block whose text is about cookies or consent (or a consent popup as a
+whole) holds Reject / Accept / settings buttons (labels in EN, FR, DE, ES, IT, NL, PT; `src/engine/popup-rules.ts`),
+`snapshot.consent` is `{ reject, accept, settings }`, each `{ ref, name }` or `null`, and they are listed right after
+a popup's close control. Accept inside a consent banner is `external_side_effect` (asks), Reject and settings are
+`reversible`.
+
+**Canvas editors (0.9).** Google Docs, Sheets, Slides and Figma (by address and markup), or any page whose main
+surface is a large `<canvas>` while keys go to a hidden input: `snapshot.canvas` is `{ app, surface }`, where
+`surface` (`{ ref, name }`, listed first, role `clickable`) is the page to click to put the caret there. The note says
+to type with `browser_press_key` `text` and check with `screenshot_capture`, since canvas content is not in the DOM.
+`src/engine/canvas.ts`.
 
 **Ambiguity lists up to 50 candidates** (was 8), each with its `context`, so an agent can always choose one by ref
 or retry with `within`; the summary says when more than 50 matched.

@@ -8,8 +8,34 @@
   page_inspect says "A popup covers the page", lists only what is on it, names its close control first and says how
   to close it. When a popup has no close control, it says so and suggests Escape. A full-screen app layout is never
   mistaken for a popup.
+- **Cookie and consent banners.** A full-page consent wall or a bar at the bottom: page_inspect lists its **Reject**,
+  **Accept** and settings buttons first and names them, in English, French, German, Spanish, Italian, Dutch and
+  Portuguese. **Accept asks you first, in every language** (before, only the English word did), because accepting
+  tracking is your choice. Reject goes ahead. A banner inside another site's frame (some consent tools) cannot be
+  read yet, and the snapshot says frames were skipped.
+
+**Google Docs and other canvas editors**
+- **Type a whole text in one call.** `browser_press_key` takes `text` instead of `key`: the text is typed at the caret
+  through Chrome, a line break is Enter. Built for Google Docs, Sheets and Slides, which draw their page on a canvas and
+  have no field to target. A line break that would submit a form is refused. The text is never logged.
+- **The page is something to click.** page_inspect lists the document page (or sheet grid, slide, canvas) so the agent
+  can put the caret back, and says to format with shortcuts (Ctrl+B, Ctrl+Alt+1 for a heading).
+- **Honest results.** BrowserZap cannot read text drawn on a canvas, so results say "check with screenshot_capture"
+  instead of claiming the text is there.
+- **No more timeouts after the first key.** The popup check walked the whole page up to 25 times a second in a
+  full-screen app; it now reuses its answer for a moment. And in a canvas editor keys and clicks no longer wait for the
+  network to go quiet (Docs saves as you type, so it never does): each key took 5 s or more, now well under a second.
 
 **Small fixes**
+- **The first call after a reload works** (backlog E-12). Chrome sometimes cancels a brand-new debugger session within
+  a second; BrowserZap took that for you pressing Stop. A cancel that quick is ignored, a dropped debugger re-attaches
+  once, and a session that comes straight back never has its tabs cleaned up by the old one.
+- **No false "Verification page" on working sites** (E-7). Medium and other sites load an invisible reCAPTCHA in the
+  background; only a CAPTCHA you can see and use now counts.
+- **Removing a chip in a form no longer asks** (E-8). The small "×" on a picked tag or category ("Remove Tool") only
+  edits the form; the form's Submit still asks. "Delete account" and other text buttons still ask.
+- **Scrolling to the bottom of a page that loads more** (E-10) no longer says `atEnd`: BrowserZap waits a moment, and
+  if the page grew, the result says to scroll again.
 - **page_inspect counts add up**: controls and clickable regions are each reported against their own total (it could
   say "15 of 12").
 - **The agent's tab group stands out on any theme.** Groups no longer take yellow or orange, which disappeared against

@@ -61,6 +61,17 @@
     wall.querySelector('#w-accept').onclick = () => { window.__consent = 'accepted'; wall.remove(); };
     wall.querySelector('.didomi-popup-close').onclick = () => { window.__consent = 'closed'; wall.remove(); };
     document.body.appendChild(wall);
+  } else if (variant === 'cookie-deep') {
+    // Like Le Monde: the reject choice is a link inside the cookie text, the Accept button sits many levels away from it.
+    const wall = document.createElement('div');
+    wall.className = 'newModalPopup';
+    let nested = '<button type="button" id="d-accept">Accept</button>';
+    for (let i = 0; i < 14; i += 1) nested = '<div>' + nested + '</div>';
+    wall.innerHTML = '<div class="modelPopup" style="height:auto;padding:24px"><div><p>We and our partners use cookies. ' +
+      '<a href="#" id="d-reject">Reject all cookies</a></p></div>' + nested + '</div>';
+    wall.querySelector('#d-reject').onclick = (event) => { event.preventDefault(); window.__consent = 'rejected'; wall.remove(); };
+    wall.querySelector('#d-accept').onclick = () => { window.__consent = 'accepted'; wall.remove(); };
+    document.body.appendChild(wall);
   } else if (variant === 'shell') {
     // Move the whole page into a fixed full-screen shell: the layer covers the viewport but holds everything.
     const shell = document.createElement('div');

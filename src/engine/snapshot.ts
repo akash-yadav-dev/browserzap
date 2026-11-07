@@ -3,7 +3,8 @@
  */
 
 import type { EngineFailure, ResolvedTarget, SnapshotElement, Target } from '../types/engine';
-import { collectClickable } from './clickable';
+import { canvasEditor } from './canvas';
+import { collectClickable, markSurface } from './clickable';
 import { containerChain, containerLabel, nearestContainer } from './context';
 import { clean, clip, composedContains, norm, pageHidden, textOf } from './dom';
 import { type Entry, collectInteractive, detectChallenge, pruneRefs, refFor, riskOf, visibleOf } from './entries';
@@ -87,7 +88,7 @@ export function snapshot(args: Record<string, unknown>) {
   }
   // A cookie or consent banner's choices come next: Reject, Accept, then its settings (they decide what the person
   // shares, so an agent must see them at once; Accept still asks for approval like any "accept").
-  const consentFound = consentControlsOf([...visible, ...clickableInScope]);
+  const consentFound = consentControlsOf([...visible, ...clickableInScope], modal);
   const consent: Record<string, { ref: string; name: string } | null> | null = consentFound ? { reject: null, accept: null, settings: null } : null;
   if (consentFound && consent) {
     for (const choice of ['reject', 'accept', 'settings'] as const) {
@@ -96,6 +97,24 @@ export function snapshot(args: Record<string, unknown>) {
       listed.add(entry.el);
       if (!visible.some((e) => e.el === entry.el)) closeOutsideControls += 1;
       consent[choice] = { ref: elements[elements.length - 1].ref, name: elements[elements.length - 1].name };
+    }
+  }
+  // A canvas editor (Google Docs, Sheets, Slides, Figma): its page has no control of its own, so the agent gets one to
+  // click to put the caret there (backlog E-11). Not inside a popup: the popup comes first.
+  const editor = modal || within ? null : canvasEditor();
+  let canvas: { app: string; surface: { ref: string; name: string } | null } | null = null;
+  if (editor) {
+    canvas = { app: editor.app, surface: null };
+    const surfaceEl = editor.surface;
+    if (surfaceEl && !listed.has(surfaceEl)) {
+      const known = [...visible, ...clickables].find((e) => e.el === surfaceEl);
+      const name = editor.app === 'a canvas editor' ? editor.surfaceName : `${editor.surfaceName} (${editor.app})`;
+      if (!known) markSurface(surfaceEl, name);
+      if (push(known ?? { el: surfaceEl, role: 'clickable', name, source: 'content', proxy: false })) {
+        listed.add(surfaceEl);
+        if (!visible.some((e) => e.el === surfaceEl)) closeOutsideControls += 1;
+        canvas.surface = { ref: elements[elements.length - 1].ref, name: elements[elements.length - 1].name };
+      }
     }
   }
   for (const entry of visible) {
@@ -176,6 +195,7 @@ export function snapshot(args: Record<string, unknown>) {
       close,
     } : null,
     consent,
+    canvas,
     within,
     limits: {
       truncated,
@@ -186,6 +206,7 @@ export function snapshot(args: Record<string, unknown>) {
       note: [
         modal ? modalNote(modal, close) : '',
         consent ? `A cookie or consent banner is shown: its choices are listed first (${['reject', 'accept', 'settings'].filter((c) => consent[c]).map((c) => `${c} ${consent[c]!.ref}`).join(', ')}).` : '',
+        canvas ? canvasNote(canvas) : '',
         within && visible.length === 0 && clickableWanted.length === 0 ? `No visible controls are inside "${clip(within, 80)}".` : '',
         clickableTruncated
           ? `Only ${clickableReturned} of ${clickableWanted.length} clickable region(s) are listed; use within to narrow the page.`
@@ -194,6 +215,12 @@ export function snapshot(args: Record<string, unknown>) {
       ].filter(Boolean).join(' ') || undefined,
     },
   };
+}
+
+/** How to type in a canvas editor, whose text is not in the page. */
+function canvasNote(canvas: { app: string; surface: { ref: string; name: string } | null }): string {
+  const where = canvas.surface ? `click ${canvas.surface.ref} ("${canvas.surface.name}") to put the caret there, then ` : '';
+  return `${canvas.app === 'a canvas editor' ? 'This is a canvas editor' : `This is ${canvas.app}`}: its content is drawn on a canvas, so it is not in this snapshot. To write, ${where}type with browser_press_key text; format with shortcuts (ctrl+b bold, ctrl+i italic, ctrl+alt+1 heading 1 in Google Docs). Check the result with screenshot_capture.`;
 }
 
 /** What the snapshot says about an open modal or popup, and how to close it. */

@@ -113,11 +113,18 @@ export function scrollState(args: Record<string, unknown>) {
     ? { x: scrollX, y: scrollY }
     : { x: (scroller as Element).scrollLeft, y: (scroller as Element).scrollTop };
   const position = read();
+  const root = document.scrollingElement ?? document.documentElement;
+  const height = scroller === window ? root.scrollHeight : (scroller as Element).scrollHeight;
+  const atEnd = scroller === window
+    ? innerHeight + scrollY >= height - 2
+    : (scroller as Element).scrollTop + (scroller as Element).clientHeight >= height - 2;
   return {
     ok: true,
     x: position.x,
     y: position.y,
-    atEnd: scroller === window && innerHeight + scrollY >= document.documentElement.scrollHeight - 2,
+    // How tall the scrolled content is: a page that loads more at the bottom grows after the scroll (E-10).
+    height,
+    atEnd,
     point,
     hidden: pageHidden(),
   };

@@ -260,3 +260,77 @@ e2e('a full-page cookie wall in French: a popup with its "✕" close control and
   assert.equal(reject.ok, true, reject.summary);
   assert.equal(await page('popup.html', 'window.__consent'), 'rejected');
 });
+
+e2e('a consent popup whose Accept button sits far from the cookie text (Le Monde) still names Accept and Reject', async () => {
+  await go('popup.html?v=cookie-deep');
+  const snap = await call('page_inspect', { includeText: false });
+  assert.equal(snap.snapshot.consent?.reject?.name, 'Reject all cookies');
+  assert.equal(snap.snapshot.consent?.accept?.name, 'Accept');
+  const reject = await call('element_click', { target: { ref: snap.snapshot.consent.reject.ref } });
+  assert.equal(reject.ok, true, reject.summary);
+  assert.equal(await page('popup.html', 'window.__consent'), 'rejected');
+});
+
+e2e('a canvas editor (like Google Docs): the page is listed to click, text is typed in one call, the result is honest', async () => {
+  await go('canvas-editor.html');
+  const snap = await call('page_inspect', { includeText: false });
+  assert.equal(snap.snapshot.canvas?.app, 'a canvas editor');
+  const surface = snap.snapshot.canvas.surface;
+  assert.equal(surface?.name, 'Document canvas', 'the canvas is listed so the agent can put the caret there');
+  assert.match(snap.snapshot.limits.note, /browser_press_key text/);
+  const click = await call('element_click', { target: { ref: surface.ref } });
+  assert.equal(click.ok, true, click.summary);
+
+  const typed = await call('browser_press_key', { text: 'Hello\nWorld' });
+  assert.equal(typed.ok, true, typed.summary);
+  assert.equal(typed.evidence.canvasEditor, 'a canvas editor');
+  assert.equal(typed.evidence.typedChars, 11);
+  assert.equal(typed.evidence.lineBreaks, 1);
+  assert.equal(typed.evidence.verified, false, 'BrowserZap cannot read a canvas back, and says so');
+  assert.match(typed.summary, /screenshot_capture/);
+  assert.ok(!JSON.stringify(typed).includes('Hello'), 'the typed text is never echoed');
+  assert.equal(await page('canvas-editor.html', 'window.__typed'), 'Hello\nWorld');
+  // No network wait in a canvas editor: a key costs well under the 5 s settle.
+  const key = await call('browser_press_key', { key: 'ctrl+b' });
+  assert.equal(key.ok, true, key.summary);
+  assert.equal(key.evidence.canvasEditor, 'a canvas editor');
+  assert.equal(key.evidence.waitedForSettleMs, undefined);
+});
+
+e2e('browser_press_key text: needs key or text (not both), never presses Enter into a form, types into the focused field', async () => {
+  const neither = await call('browser_press_key', {});
+  assert.equal(neither.error?.code, 'INVALID_ARGUMENT');
+  const both = await call('browser_press_key', { key: 'a', text: 'b' });
+  assert.equal(both.error?.code, 'INVALID_ARGUMENT');
+  await go('canvas-editor.html?v=form');
+  const snap = await call('page_inspect', { includeText: false });
+  assert.equal(snap.snapshot.canvas, null, 'a plain form is not a canvas editor');
+  const submit = await call('browser_press_key', { text: 'shoes\nnow' });
+  assert.equal(submit.error?.code, 'INVALID_ARGUMENT', 'a line break would submit the form');
+  assert.equal(await page('canvas-editor.html', 'window.__submitted'), 0);
+  const typed = await call('browser_press_key', { text: 'shoes' });
+  assert.equal(typed.ok, true, typed.summary);
+  assert.equal(await page('canvas-editor.html', 'document.getElementById("q").value'), 'shoes');
+});
+
+e2e('removing a chip in a form is editing the form (no approval); "Delete account" still asks', async () => {
+  await go('canvas-editor.html?v=form');
+  const remove = await call('element_click', { target: { name: 'Remove Tool' } });
+  assert.equal(remove.ok, true, remove.summary);
+  assert.equal(await page('canvas-editor.html', 'document.getElementById("chip") === null'), true);
+  const del = await call('element_click', { target: { name: 'Delete account' }, timeoutMs: 400 });
+  assert.equal(del.error?.code, 'USER_CONFIRMATION_REQUIRED');
+});
+
+e2e('browser_scroll: reaching the bottom of a page that loads more is not "atEnd" (E-10)', async () => {
+  await go('lazy.html');
+  const first = await call('browser_scroll', { direction: 'down', amount: 5000 });
+  assert.equal(first.ok, true, first.summary);
+  assert.equal(first.evidence.pageGrew, true, first.summary);
+  assert.equal(first.evidence.atEnd, false, 'the page grew: not the end yet');
+  assert.match(first.summary, /scroll again/);
+  const second = await call('browser_scroll', { direction: 'down', amount: 5000 });
+  assert.equal(second.evidence.moved, true);
+  assert.equal(second.evidence.atEnd, true);
+  assert.equal(second.evidence.pageGrew, undefined);
+});

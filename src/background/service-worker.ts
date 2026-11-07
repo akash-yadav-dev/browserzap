@@ -232,6 +232,7 @@ function redactParams(action: string, params: Record<string, unknown> | undefine
   }
   if (action === 'fill' && typeof params.value === 'string') parts.push(`value=<${params.value.length} chars>`);
   if (action === 'press_key' && typeof params.key === 'string') parts.push(params.key);
+  if (action === 'press_key' && typeof params.text === 'string') parts.push(`text=<${params.text.length} chars>`);
   if (action === 'pause' && typeof params.message === 'string') parts.push(params.message.slice(0, 120));
   // A style's CSS is never logged: only its scope, label and length.
   if (action === 'style_apply') {

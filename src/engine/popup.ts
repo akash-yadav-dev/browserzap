@@ -75,10 +75,22 @@ export function coveringLayer(): Element | null {
   const base = { pinned: true, visible: isVisible(best), overlay: isOverlayNode(best), widthShare, heightShare, pointsHit: bestHits, pointsTotal: SAMPLES.length };
   // Geometry first: most pages stop here without counting anything.
   if (!isBlockingLayer({ ...base, controlsInside: 0, controlsOnPage: 0 })) return null;
+  // Counting walks the whole page. `observe` asks up to 25 times a second while an action is verified, and a
+  // full-screen app shell (Google Docs, Figma, a web mail) passes the geometry on every call, so the verdict for one
+  // layer is reused for a moment. Without this a key press in Google Docs timed out (backlog E-11).
+  const now = Date.now();
+  const cached = verdicts.get(best);
+  if (cached && now - cached.at < VERDICT_TTL_MS) return cached.blocking ? best : null;
   const controls = [...collectInteractive(), ...collectClickable()].filter(visibleOf);
   const inside = controls.filter((e) => composedContains(best!, e.el)).length;
-  return isBlockingLayer({ ...base, controlsInside: inside, controlsOnPage: controls.length }) ? best : null;
+  const blocking = isBlockingLayer({ ...base, controlsInside: inside, controlsOnPage: controls.length });
+  verdicts.set(best, { at: now, blocking });
+  return blocking ? best : null;
 }
+
+/** The last control-count verdict per layer, and how long it is trusted. */
+const verdicts = new WeakMap<Element, { at: number; blocking: boolean }>();
+const VERDICT_TTL_MS = 1500;
 
 function clickable(el: Element): boolean {
   if (isInteractive(el)) return true;
@@ -137,19 +149,26 @@ export interface ConsentControls {
 }
 
 /** How far up from a button to look for the banner text that says it is about cookies. */
-const CONSENT_DEPTH = 8;
+const CONSENT_DEPTH = 12;
 
 /**
  * A cookie or consent banner among `entries` (the controls a snapshot can list): its Accept, Reject and settings
  * buttons, when a block around them talks about cookies or consent. Null when there is no such banner. The banner
  * does not have to cover the page: a bar at the bottom counts too.
  */
-export function consentControlsOf(entries: Entry[]): ConsentControls | null {
+export function consentControlsOf(entries: Entry[], popup: Element | null = null): ConsentControls | null {
   const found: ConsentControls = { accept: null, reject: null, settings: null };
-  let banner: Element | null = null;
+  // A popup over the page that talks about cookies is the banner as a whole: its buttons can sit far from the text
+  // (Le Monde's "Accept" button is many levels away from the paragraph that says "cookies").
+  const popupIsConsent = popup !== null && looksLikeConsent(clean(textOf(popup)).slice(0, 4000));
+  let banner: Element | null = popupIsConsent ? popup : null;
   for (const entry of entries) {
     const choice = consentChoice(entry.name);
     if (!choice || found[choice]) continue;
+    if (popupIsConsent && popup && composedContains(popup, entry.el)) {
+      found[choice] = entry;
+      continue;
+    }
     // The nearest block around the button whose text is about cookies or consent; one banner at a time.
     let block: Element | null = null;
     let el: Element | null = entry.el;

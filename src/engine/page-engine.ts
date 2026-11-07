@@ -36,6 +36,7 @@ import { indicator } from './indicator';
 import { note } from './note';
 import { click, fillApply, fillPrepare, fillSelect, fillVerify, selectOption } from './interact';
 import { hover, interactiveList, scrollState, tabState, targetInfo } from './fidelity';
+import { canvasInfo } from './canvas';
 import { keyContext, pressKey, scroll } from './keys';
 import { fail } from './match';
 import { recordStart, recordStop } from './recorder';
@@ -51,7 +52,7 @@ declare global {
   var __browserzapEngine: { version: number; run: (op: string, args: Record<string, unknown>) => unknown } | undefined;
 }
 
-const ENGINE_VERSION = 20;
+const ENGINE_VERSION = 22;
 
 const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   loadInfo,
@@ -91,6 +92,7 @@ const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   scrollState,
   observe,
   keyContext,
+  canvasInfo,
   pressKey,
   scroll,
 };

@@ -354,8 +354,8 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
   const target = params.target as Target;
   const expect = params.expect as Expectation | undefined;
   // Give the app the moment a person gives it before acting (D-34). The settle
-  // is part of the click's budget, not extra on top of it (audit AU-32).
-  const settledMs = await settleBeforeAction(ctx);
+  // is part of the click's budget, not extra on top of it (audit AU-32). A canvas editor never looks idle (E-11).
+  const { settledMs } = await settleUnlessCanvas(ctx);
   let { resolved, reResolved, waitedMs, busyMs, slowestSeen } =
     await resolveTarget(ctx, target, 'click', Math.max(0, targetWait(params) - settledMs));
   gateChallenge(ctx, resolved);
@@ -1140,12 +1140,137 @@ interface ScrollState {
   ok: true;
   x: number;
   y: number;
+  height?: number;
   atEnd: boolean;
   point: { x: number; y: number };
 }
 
+/**
+ * Before a key or typed text: the usual settle, except in a canvas editor (Google Docs, Sheets, Slides, Figma). Such
+ * an app keeps a connection open and saves while you type, so it never looks idle and every key would wait the full
+ * SETTLE_MAX_MS (backlog E-11); typing there does not depend on the network.
+ */
+async function settleUnlessCanvas(ctx: ActionContext): Promise<{ settledMs: number; canvas: string | null }> {
+  const info = await engine<{ ok: true; canvas: { app: string } | null }>(ctx.tabId, 'canvasInfo', {}).catch(() => null);
+  const canvas = info?.canvas?.app ?? null;
+  return { settledMs: canvas ? 0 : await settleBeforeAction(ctx), canvas };
+}
+
+/** The sentence a result adds when the page is a canvas editor: the DOM is not where its text lives. */
+function canvasCaveat(app: string): string {
+  return ` ${app === 'a canvas editor' ? 'This editor' : app} draws its content on a canvas, so BrowserZap cannot read it back: check with screenshot_capture.`;
+}
+
+interface KeyContext {
+  risk: Risk;
+  docId: string;
+  url: string;
+  hidden?: boolean;
+  focused?: boolean;
+  challenge?: ResolvedTarget['challenge'];
+  point?: { x: number; y: number };
+  ref?: string;
+  submits?: { role: string; name: string; fingerprint: string };
+  sensitive?: string;
+  field?: { ref: string; role: string; name: string } | null;
+}
+
+function refuseSensitive(context: KeyContext): never {
+  throw new ActionFailure(
+    'USER_ACTION_REQUIRED',
+    `The focused field is a ${context.sensitive}. BrowserZap never types into it; ask the user to type it.`,
+    {
+      evidence: { sensitive: context.sensitive },
+      // The same hand-off as a refused field_fill starts from this (service worker, handOffSensitive).
+      payload: { target: context.field ?? undefined, sensitive: context.sensitive },
+      nextAction: 'Call task_pause with a message asking the user to type it, then task_resume.',
+    },
+  );
+}
+
+const ENTER_KEY = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, modifiers: 0 };
+
+/**
+ * browser_press_key with `text`: type a whole text at the caret through Chrome's trusted input, in one call
+ * (backlog E-11). For editors with no field to target (Google Docs draws its page on a canvas and takes keys in a
+ * hidden frame). A line break is pressed as Enter, refused when Enter would submit a form. The text is never logged
+ * or echoed: results carry its length only.
+ */
+async function doTypeText(id: string, ctx: ActionContext, text: string): Promise<ActionResult> {
+  await checkPage(ctx);
+  const { settledMs, canvas } = await settleUnlessCanvas(ctx);
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const context = await engine<KeyContext>(ctx.tabId, 'keyContext', { key: lines.length > 1 ? 'Enter' : '' });
+  if (context.challenge) gateChallenge(ctx, { challenge: context.challenge, docId: context.docId });
+  if (context.sensitive) refuseSensitive(context);
+  if (context.focused === false && !canvas) {
+    throw new ActionFailure('TARGET_NOT_FOUND', 'Nothing on the page has the keyboard focus, so there is nowhere to type.', {
+      nextAction: 'Click the field or editor first (or use field_fill for a form field), then type.',
+    });
+  }
+  if (lines.length > 1 && context.submits) {
+    throw new ActionFailure('INVALID_ARGUMENT',
+      `A line break presses Enter, which would submit ${context.submits.role} "${context.submits.name}" here.`, {
+        nextAction: 'Type the text without line breaks, then press Enter with browser_press_key key "Enter" (it asks for approval when needed).',
+      });
+  }
+  try {
+    await ensureDebuggerAttached(ctx.tabId);
+  } catch (err) {
+    if (err instanceof ActionFailure && err.code === 'PERMISSION_REQUIRED') {
+      throw new ActionFailure('PERMISSION_REQUIRED', 'Typing text needs Chrome\'s trusted input, and the debugger could not attach to this tab.', {
+        nextAction: 'Allow BrowserZap to control the tab and retry, or use field_fill on a form field.',
+      });
+    }
+    throw err;
+  }
+  const before = await engine<Observation>(ctx.tabId, 'observe', {});
+  if (context.point) {
+    const moved = await engine<{ mutations?: number }>(ctx.tabId, 'cursor', { phase: 'move', point: context.point }, 1500).catch(() => null);
+    if (moved && typeof moved.mutations === 'number') before.mutations = moved.mutations;
+  }
+  for (let i = 0; i < lines.length; i += 1) {
+    if (i > 0) {
+      await Promise.all([
+        sendInput(ctx.tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', ...ENTER_KEY, text: '\r', unmodifiedText: '\r' }),
+        sendInput(ctx.tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...ENTER_KEY }),
+      ]);
+    }
+    await typeTrusted(ctx.tabId, lines[i]);
+  }
+  const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, url: before.url }, undefined, LIMITS.DEFAULT_SETTLE_MS);
+  evidence.input = 'trusted';
+  evidence.typedChars = Array.from(text).length;
+  if (lines.length > 1) evidence.lineBreaks = lines.length - 1;
+  if (settledMs > 0) evidence.waitedForSettleMs = settledMs;
+  const breaks = lines.length > 1 ? ` and ${lines.length - 1} line break(s)` : '';
+  if (canvas) {
+    evidence.canvasEditor = canvas;
+    evidence.verified = false;
+    return completed(id, `Typed ${evidence.typedChars} character(s)${breaks} in ${canvas}.${canvasCaveat(canvas)}`, { evidence }, await pageState(ctx.tabId));
+  }
+  const site = await siteErrorOn(ctx.tabId);
+  if (site) {
+    return failed(id, 'SITE_ERROR', `Typed the text, but ${describeSiteError(site)}.`, {
+      evidence: { ...evidence, siteError: site },
+      nextAction: SITE_ERROR_NEXT,
+    }, await pageState(ctx.tabId));
+  }
+  const summary = evidence.noObservableChange
+    ? `Typed ${evidence.typedChars} character(s)${breaks} at the caret, but no page change was observed.`
+    : `Typed ${evidence.typedChars} character(s)${breaks} at the caret; the page changed.`;
+  return completed(id, summary, {
+    evidence,
+    ...(evidence.noObservableChange ? { nextAction: 'Check that the right field had the focus (page_inspect or screenshot_capture); click it first if not.' } : {}),
+  }, await pageState(ctx.tabId));
+}
+
 async function doPressKey(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
-  const rawKey = String(params.key ?? '');
+  const rawKey = typeof params.key === 'string' ? params.key : '';
+  const text = typeof params.text === 'string' ? params.text : '';
+  if (rawKey && text) throw new ActionFailure('INVALID_ARGUMENT', 'Pass either key (one key or chord) or text (text to type), not both.');
+  if (!rawKey && !text) throw new ActionFailure('INVALID_ARGUMENT', 'Pass key (one key or chord, e.g. "Enter" or "ctrl+b") or text (text to type at the caret).');
+  if (text) return doTypeText(id, ctx, text);
   const explicit = Array.isArray(params.modifiers) ? (params.modifiers as string[]) : [];
   // The grammar is checked before anything touches the page (F-4): a bad key
   // is INVALID_ARGUMENT, never a half-sent chord.
@@ -1155,38 +1280,16 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
   }
 
   const page = await checkPage(ctx);
-  const settledMs = await settleBeforeAction(ctx);
+  const { settledMs, canvas } = await settleUnlessCanvas(ctx);
   const submit = isSubmitKey(parsed);
 
   // Enter inside a form submits it, so it gets the same policy as clicking
   // that form's submit button. Ctrl+Enter often sends: same rule.
-  const context = await engine<{
-    risk: Risk;
-    docId: string;
-    url: string;
-    hidden?: boolean;
-    challenge?: ResolvedTarget['challenge'];
-    point?: { x: number; y: number };
-    ref?: string;
-    submits?: { role: string; name: string; fingerprint: string };
-    sensitive?: string;
-    field?: { ref: string; role: string; name: string } | null;
-  }>(ctx.tabId, 'keyContext', { key: submit ? 'Enter' : parsed.base });
+  const context = await engine<KeyContext>(ctx.tabId, 'keyContext', { key: submit ? 'Enter' : parsed.base });
   if (context.challenge) gateChallenge(ctx, { challenge: context.challenge, docId: context.docId });
   // Same rule as field_fill: BrowserZap never types into a password, one-time-code or card field, so a key
   // that would put text there (a character, Space, or a paste shortcut) is the person's to press.
-  if (context.sensitive && putsText(parsed)) {
-    throw new ActionFailure(
-      'USER_ACTION_REQUIRED',
-      `The focused field is a ${context.sensitive}. BrowserZap never types into it; ask the user to type it.`,
-      {
-        evidence: { sensitive: context.sensitive },
-        // The same hand-off as a refused field_fill starts from this (service worker, handOffSensitive).
-        payload: { target: context.field ?? undefined, sensitive: context.sensitive },
-        nextAction: 'Call task_pause with a message asking the user to type it, then task_resume.',
-      },
-    );
-  }
+  if (context.sensitive && putsText(parsed)) refuseSensitive(context);
   if (context.submits && CONFIRMATION_RISKS.has(context.risk)) {
     await requireApproval(ctx, {
       fingerprint: context.submits.fingerprint,
@@ -1264,6 +1367,10 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
   if (evidence.noObservableChange && input === 'dom') {
     evidence.inputNote = 'The debugger could not attach, so the key was dispatched inside the page. ' +
       'If this site ignores untrusted key events, allow BrowserZap to control the tab and retry.';
+  }
+  if (canvas) {
+    evidence.canvasEditor = canvas;
+    return completed(id, `Pressed ${pressed} in ${canvas}.${canvasCaveat(canvas)}`, { evidence }, await pageState(ctx.tabId));
   }
   const summary = evidence.noObservableChange
     ? `Pressed ${pressed}, but no page change was observed.`
@@ -1356,6 +1463,9 @@ function diffInteractive(
  * infinite lists and wheel-driven widgets load more (F-6). The in-page
  * `scrollBy` stays as the fallback when the debugger cannot attach.
  */
+/** After a scroll reaches the bottom, how long to watch for the page to load more. */
+const SCROLL_GROWTH_MS = 1200;
+
 async function doScroll(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
   await checkPage(ctx);
   await settleBeforeAction(ctx);
@@ -1393,8 +1503,28 @@ async function doScroll(id: string, ctx: ActionContext, params: Params): Promise
     return { done: position.x !== before.x || position.y !== before.y, value: true };
   });
   const moved = position.x !== before.x || position.y !== before.y;
-  return completed(id, moved ? `Scrolled ${direction}.` : 'Nothing moved — already at the edge.', {
-    evidence: { moved, position, atEnd, input: 'trusted' },
+  // Reaching the bottom often makes the page load more (lazy sections, infinite lists): `atEnd` is only reported
+  // once the height has held for a moment, or the result says the page grew (backlog E-10). Bounded poll (ADR-007).
+  let grew = false;
+  if (atEnd && dy > 0) {
+    const startHeight = (await engine<ScrollState>(ctx.tabId, 'scrollState', { target: params.target }).catch(() => null))?.height;
+    if (typeof startHeight === 'number') {
+      await poll<true>({ budgetMs: SCROLL_GROWTH_MS, intervalMs: 100, signal: ctx.signal }, async () => {
+        const now = await engine<ScrollState>(ctx.tabId, 'scrollState', { target: params.target });
+        if (!now.ok) return { done: true, value: true };
+        if (typeof now.height === 'number' && now.height > startHeight + 2) {
+          grew = true;
+          atEnd = now.atEnd;
+          return { done: true, value: true };
+        }
+        return { done: false };
+      });
+    }
+  }
+  const summary = !moved ? (grew ? 'Nothing moved, but the page loaded more below: scroll again.' : 'Nothing moved — already at the edge.')
+    : grew ? `Scrolled ${direction}; the page loaded more below, so this is not the end yet: scroll again.` : `Scrolled ${direction}.`;
+  return completed(id, summary, {
+    evidence: { moved, position, atEnd, ...(grew ? { pageGrew: true } : {}), input: 'trusted' },
   }, await pageState(ctx.tabId));
 }
 
