@@ -198,6 +198,25 @@ const MCP_TOOLS = [
     },
   },
   {
+    name: 'text_select',
+    description:
+      'Select a phrase inside an editor or text field (the `target`), the way a person drags the mouse over it, so the ' +
+      'editor shows its own toolbar (bold, link) and shortcuts such as ctrl+b, ctrl+i or ctrl+k act on it; typing ' +
+      'then replaces it. `text` must match exactly (spaces may differ); `occurrence` picks the 2nd, 3rd... match. The ' +
+      'result says which formatting the selection has (bold, italic, link) and never repeats page text.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['target', 'text'],
+      properties: {
+        target: TARGET,
+        text: { type: 'string', minLength: 1, maxLength: 500 },
+        occurrence: { type: 'integer', minimum: 1, maximum: 100 },
+        timeoutMs: ACTION_TIMEOUT,
+      },
+    },
+  },
+  {
     name: 'element_drag',
     description:
       'Drag with the mouse, like a person: press on `from`, move, release. Give `to` (drop on another element: a list ' +
@@ -882,6 +901,7 @@ const ANNOTATIONS = {
   select_option: ['Select option', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }],
   wait_for_state: ['Wait for page state', READ],
   screenshot_capture: ['Screenshot', READ],
+  text_select: ['Select text', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }],
   element_drag: ['Drag', { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }],
   browser_press_key: ['Press key', { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }],
   browser_scroll: ['Scroll', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }],
@@ -951,6 +971,7 @@ const TOOL_TO_ACTION = {
   page_check: 'check',
   browser_press_key: 'press_key',
   element_drag: 'drag',
+  text_select: 'select_text',
   browser_scroll: 'scroll',
   task_pause: 'pause',
   task_resume: 'resume',
@@ -973,7 +994,7 @@ const INTERNAL_ACTIONS = new Set(['notify']);
 /** Tools that act on page content and therefore carry the origin allowlist. */
 const PAGE_TOOLS = new Set([
   'page_inspect', 'browser_navigate', 'element_click', 'element_hover', 'field_fill', 'select_option',
-  'wait_for_state', 'screenshot_capture', 'browser_press_key', 'browser_scroll', 'element_drag',
+  'wait_for_state', 'screenshot_capture', 'browser_press_key', 'browser_scroll', 'element_drag', 'text_select',
   'style_apply', 'style_list', 'style_remove',
   'page_viewport', 'page_measure', 'page_check',
 ]);

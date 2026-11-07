@@ -58,6 +58,7 @@ import { type NetworkState, networkState } from './network';
 import { settleBeforeAction } from './settle';
 import { doDrag, offsetPoints, type PointerKit } from '../pointer/actions';
 import { adaptiveWatchMs } from '../pointer/rules';
+import { describeFormat, doSelectText, readFormat, type SelectionKit } from '../selection/actions';
 import { describeSiteError, recentServerError, siteErrorOn } from './site';
 import { enableConsole, findRequests, readConsole, readNetwork } from './devlog';
 import { attachThroughChooser, guardDialogs, releaseDialogs } from './dialogs';
@@ -697,7 +698,12 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
       ? ' The text was typed at the caret, in the block it was already in.'
       : '';
   const reformattedNote = readback.reformatted ? ' The page reformatted it.' : '';
-  return completed(id, `Filled ${what} (${readback.length} characters) and verified it.${appendNote}${reformattedNote}`, {
+  // Bold or italic left on by an earlier shortcut carries into the typed text (E-3): say so, so it can be undone.
+  const format = prep.fieldKind === 'rich' ? await readFormat(ctx.tabId) : null;
+  const formatWords = describeFormat(format ? { ...format, link: false } : null);
+  if (format && formatWords) evidence.format = format;
+  const formatNote = formatWords ? ` It was typed ${formatWords}: press the same shortcut to turn that off before typing on.` : '';
+  return completed(id, `Filled ${what} (${readback.length} characters) and verified it.${appendNote}${reformattedNote}${formatNote}`, {
     evidence,
     payload: { ref: prep.ref, element: elementOf(prep), mode: prep.mode },
   }, await pageState(ctx.tabId));
@@ -1202,6 +1208,16 @@ const POINTER_KIT: PointerKit = {
   caveat: (app) => canvasCaveat(app),
 };
 
+/** What the selection feature (src/selection/) borrows from the dispatcher. */
+const SELECTION_KIT: SelectionKit = {
+  checkPage,
+  settle: settleUnlessCanvas,
+  resolve: async (ctx, target, waitMs) => (await resolveTarget(ctx, target, 'probe', waitMs)).resolved,
+  targetWait,
+  gate: gateChallenge,
+  describe: describeResolved,
+};
+
 /** The sentence a result adds when the page is a canvas editor: the DOM is not where its text lives. */
 function canvasCaveat(app: string): string {
   return ` ${app === 'a canvas editor' ? 'This editor' : app} draws its content on a canvas, so BrowserZap cannot read it back: check with screenshot_capture.`;
@@ -1422,6 +1438,15 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
   if (canvas) {
     evidence.canvasEditor = canvas;
     return completed(id, `Pressed ${pressed} in ${canvas}.${canvasCaveat(canvas)}`, { evidence }, await pageState(ctx.tabId));
+  }
+  // Ctrl+B / Ctrl+I / Ctrl+U toggle formatting that the next typed text inherits: say what is on now (E-3).
+  if ((parsed.modifiers.includes('ctrl') || parsed.modifiers.includes('meta')) && /^[biu]$/i.test(parsed.base)) {
+    const format = await readFormat(ctx.tabId);
+    if (format) {
+      evidence.format = format;
+      const words = describeFormat(format);
+      return completed(id, `Pressed ${pressed}; at the caret now: ${words || 'plain text (no bold, italic or underline)'}.`, { evidence }, await pageState(ctx.tabId));
+    }
   }
   const summary = evidence.noObservableChange
     ? `Pressed ${pressed}, but no page change was observed.`
@@ -2020,6 +2045,7 @@ const HANDLERS: Record<string, (id: string, ctx: ActionContext, params: Params) 
   network: doNetwork,
   press_key: doPressKey,
   drag: (id: string, ctx: ActionContext, params: Params) => doDrag(id, ctx, params, POINTER_KIT),
+  select_text: (id: string, ctx: ActionContext, params: Params) => doSelectText(id, ctx, params, SELECTION_KIT),
   scroll: doScroll,
   style_apply: doStyleApply,
   style_list: doStyleList,

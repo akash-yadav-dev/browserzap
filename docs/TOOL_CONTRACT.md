@@ -27,6 +27,7 @@ pin this document down.
 | `page_check` | Named built-in checks: `overflow`, `contrast` (WCAG AA), `tap-targets` (< 24 px), `images-without-alt`, `console-errors` | Read-only; counts and refs only — never page text or values. `console-errors` turns console capture on for the tab on its first call (Chrome replays earlier messages) |
 | `browser_press_key` | One key: a named key, one printable character, or a chord (`ctrl+b`, `ctrl+alt+1`, `ctrl+enter`, `meta+shift+t`) (§4e). Or `text` (≤ 10,000 characters) instead of `key`: typed at the caret through Chrome's trusted input in one call, a line break pressed as Enter (0.9) | The grammar is validated before the page is touched (`INVALID_ARGUMENT`); Enter with or without modifiers inside a form is treated as submitting it (same approval rule); Enter on a focused button or link is gated on that control. Evidence: `input` (`trusted`/`dom`) and `key`; on the in-page path also `defaultAction`. With `text`: `typedChars`, `lineBreaks`, never the text; `INVALID_ARGUMENT` for both or neither of `key`/`text` and for a line break that would submit a form; `TARGET_NOT_FOUND` when nothing has focus. In a canvas editor: `canvasEditor` (the app), `verified: false`, no network settle |
 | `element_drag` | Drag: press on `from`, move, release at `to`, by `{dx,dy}` or along `path` (offsets inside `from`) (0.9) | Trusted mouse events; the browser's drag-and-drop events when the page starts one; a drop onto a delete/pay/send control asks first. Evidence: `drag` (`html5`/`mouse`), `points`; in a canvas editor `canvasEditor` and `verified: false` |
+| `text_select` | Select a phrase in an editor or field (`target`, `text`, `occurrence`) (0.9) | Trusted mouse drag over the phrase, checked and corrected; evidence `method`, `selectedChars`, `format`; never echoes page text |
 | `browser_scroll` | Bounded scroll of the page or an element | Sends a trusted wheel at the target (or viewport centre) when the debugger is attached, so wheel-driven lists load more; `scrollBy` is the fallback (`input: "dom"`); ≤ 5000 px |
 | `style_apply` | Add CSS to the session tab as its own style sheet: `css`, `scope` (`tab`, the default, until the tab closes; or `site`, every page of this origin now and on later loads), optional `label`. Returns an id | CSS only, never JavaScript — nothing evaluates the value; 64 KB per site in total, 20 fixes per site; a selector naming a BrowserZap overlay host (`data-browserzap-*`) is refused; nothing leaves the computer (§4f) |
 | `style_list` | The fixes that apply to this page: the site's and this tab's, each with id, scope, label, size in bytes and whether it is on | Metadata only; the CSS text is not returned and no page content is read |
@@ -46,8 +47,8 @@ pin this document down.
 
 Browser tools are executed by the extension. `browser_status`, `browser_set_session_name`, `browser_downloads`, `feedback_*` and the `workflow_*` tools are
 answered by the MCP server (`LOCAL_TOOLS` in `tools.js`); workflow steps are then sent as ordinary browser tool calls.
-44 tools in all (0.8.0 added `chat_reply` and `feedback_wait`; 0.8.5 added `element_hover`; 0.9 adds
-`page_viewport`, `page_measure`, `page_check`, `style_apply`, `style_list`, `style_remove` and `element_drag`). One extension action has no tool: `notify` (`INTERNAL_ACTIONS`), the "5 of 5 done" desktop
+45 tools in all (0.8.0 added `chat_reply` and `feedback_wait`; 0.8.5 added `element_hover`; 0.9 adds
+`page_viewport`, `page_measure`, `page_check`, `style_apply`, `style_list`, `style_remove`, `element_drag` and `text_select`). One extension action has no tool: `notify` (`INTERNAL_ACTIONS`), the "5 of 5 done" desktop
 notification a finished batch sends — counts only.
 
 **Style fixes are not a script.** `style_apply` hands the text to the page as a constructed style sheet
@@ -254,6 +255,15 @@ browser's own drag and drop gets `Input.dispatchDragEvent` dragenter/dragover/dr
 (`evidence.drag` is `"html5"`, otherwise `"mouse"`). Dropping onto a control whose risk needs confirmation ("Delete
 item", "Move to trash") asks first, like a click on it. `element_click` takes `offset` to click a point inside the
 target. `evidence.timing` (`find`, `prepare`, `drag`, `watch`, ms) says where a drag spent its time.
+
+**Selecting text (0.9, `src/selection/`).** `text_select { target, text, occurrence? }` selects the phrase inside an
+editor (contenteditable) with a trusted mouse drag from just inside its first character to just inside its last, so the
+editor sees a person selecting and shows its toolbar; then it checks the selection, and when the drag snapped to more
+or less text it sets the exact range directly (`evidence.method`: `mouse`, `set`, or `field` for an input or textarea,
+which selects with `setSelectionRange`). Matching is exact, then ignoring case and space kinds; `occurrence` picks the
+n-th match. `TARGET_NOT_FOUND` when the text is not there. Evidence: `selectedChars`, `format` (`bold`, `italic`,
+`underline`, `link`); never the page's text. After ctrl/meta + b, i or u, `browser_press_key` reports `format` at the
+caret, and a `field_fill` into a rich editor reports it when bold/italic/underline is on.
 
 **Background by default (0.9).** Session tabs work in the background; `browser_switch_tab` without `tabId` brings the
 session tab to the front and focuses its window, for when the person asks to watch. A canvas editor in a hidden tab

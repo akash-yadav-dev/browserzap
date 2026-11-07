@@ -38,6 +38,7 @@ import { click, fillApply, fillPrepare, fillSelect, fillVerify, selectOption } f
 import { hover, interactiveList, scrollState, tabState, targetInfo } from './fidelity';
 import { canvasInfo } from './canvas';
 import { pointerPair, pointerPoints } from '../pointer/engine';
+import { formatAtCaret, selectTextCheck, selectTextPrepare } from '../selection/engine';
 import { keyContext, pressKey, scroll } from './keys';
 import { fail } from './match';
 import { recordStart, recordStop } from './recorder';
@@ -96,6 +97,9 @@ const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   canvasInfo,
   pointerPoints,
   pointerPair,
+  selectTextPrepare,
+  selectTextCheck,
+  formatAtCaret,
   pressKey,
   scroll,
 };

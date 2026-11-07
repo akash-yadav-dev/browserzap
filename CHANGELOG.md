@@ -14,6 +14,14 @@
   tracking is your choice. Reject goes ahead. A banner inside another site's frame (some consent tools) cannot be
   read yet, and the snapshot says frames were skipped.
 
+**Rich editors: select, format, link**
+- **New `text_select`.** Your agent selects a phrase in an editor the way you do, by dragging the mouse over it, so the
+  editor shows its own toolbar; Ctrl+B, Ctrl+I, Ctrl+K or the toolbar's Link button then act on it, and typing
+  replaces it. It works in text fields too, and picks the 2nd or 3rd match when a phrase repeats.
+- **The agent knows the formatting where it types.** After Ctrl+B, Ctrl+I or Ctrl+U, after selecting, and after typing
+  into an editor, the result says what is on (bold, italic, underline, link), so bold no longer carries into the next
+  sentence unnoticed.
+
 **Background by default, in front when you ask**
 - **The agent works in a background tab**, so you can keep using Chrome. When you want to watch, ask it to show you:
   `browser_switch_tab` with no tab id brings its tab to the front and focuses that window.
