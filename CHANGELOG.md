@@ -29,6 +29,9 @@
   have no field to target. A line break that would submit a form is refused. The text is never logged.
 - **The page is something to click.** page_inspect lists the document page (or sheet grid, slide, canvas) so the agent
   can put the caret back, and says to format with shortcuts (Ctrl+B, Ctrl+Alt+1 for a heading).
+- **Quicker in canvas editors, and paced to the machine.** A key, click or drag in Docs or a whiteboard no longer waits
+  1.5 s for a page change it can never see: it watches 0.3 s on a fast page and longer when the page is slow to answer
+  (up to the usual 1.5 s). Drag moves follow Chrome's own pace, so a slow laptop slows the drag instead of breaking it.
 - **Fast typing.** In a canvas editor each line goes in at once (102 characters took 13 s before).
 - **Opening a Doc no longer times out** while Docs is still streaming the page: once the editor is on screen, the page counts as usable.
 - **Honest results.** BrowserZap cannot read text drawn on a canvas, so results say "check with screenshot_capture"

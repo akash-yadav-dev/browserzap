@@ -17,14 +17,15 @@ import { engine } from '../actions/engine-client';
 import { cdp, ensureDebuggerAttached, sendInput } from '../actions/input';
 import { ActionFailure, completed, fromEngine } from '../actions/results';
 import { observeAfter, type Observation } from '../actions/verify';
-import { expandPath, interpolate, MAX_PATH_POINTS, type Point } from './rules';
+import { expandPath, interpolate, lateDragWaitMs, MAX_PATH_POINTS, type Point } from './rules';
+import { poll } from '../actions/polling';
 
 type Params = Record<string, unknown>;
 
 /** What the drag borrows from the action dispatcher. */
 export interface PointerKit {
   checkPage(ctx: ActionContext): Promise<{ origin: string }>;
-  settle(ctx: ActionContext): Promise<{ settledMs: number; canvas: string | null }>;
+  settle(ctx: ActionContext): Promise<{ settledMs: number; canvas: string | null; watchMs: number }>;
   resolve(ctx: ActionContext, target: Target, waitMs: number): Promise<ResolvedTarget>;
   targetWait(params: Params): number;
   gate(ctx: ActionContext, resolved: ResolvedTarget): void;
@@ -56,7 +57,7 @@ const normName = (name: string) => name.replace(/\s+/g, ' ').trim().toLowerCase(
 
 export async function doDrag(id: string, ctx: ActionContext, params: Params, kit: PointerKit): Promise<ActionResult> {
   const page = await kit.checkPage(ctx);
-  const { settledMs, canvas } = await kit.settle(ctx);
+  const { settledMs, canvas, watchMs } = await kit.settle(ctx);
   const wait = Math.max(0, kit.targetWait(params) - settledMs);
   const from = await kit.resolve(ctx, params.from as Target, wait);
   kit.gate(ctx, from);
@@ -120,7 +121,7 @@ export async function doDrag(id: string, ctx: ActionContext, params: Params, kit
   const html5 = await dispatchDrag(ctx.tabId, start, moves);
   if (!from.hidden) engine(ctx.tabId, 'cursor', { phase: 'move', point: end, label: 'drag', marker: 'arrow' }, 1500).catch(() => {});
 
-  const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, url: before.url }, undefined, LIMITS.DEFAULT_SETTLE_MS);
+  const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, url: before.url }, undefined, watchMs);
   evidence.input = 'trusted';
   evidence.drag = html5 ? 'html5' : 'mouse';
   evidence.points = moves.length + 1;
@@ -159,14 +160,24 @@ async function dispatchDrag(tabId: number, start: Point, moves: Point[]): Promis
   try {
     await sendInput(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: start.x, y: start.y });
     await sendInput(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: start.x, y: start.y, button: 'left', buttons: 1, clickCount: 1 });
+    // Each move waits for Chrome's acknowledgement (bounded): a fast page moves at full speed, a slow one paces it.
+    let ackTotal = 0;
+    let acks = 0;
     for (const p of moves) {
+      const sent = Date.now();
       if (data) {
         await sendInput(tabId, 'Input.dispatchDragEvent', { type: dragging ? 'dragOver' : 'dragEnter', x: p.x, y: p.y, data });
         dragging = true;
       } else {
         await sendInput(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y, button: 'left', buttons: 1 });
       }
+      ackTotal += Date.now() - sent;
+      acks += 1;
     }
+    // A slow machine may report the browser drag only after the pointer stopped: give it a moment (scaled to how
+    // slow the moves were, nothing on a fast one) before letting go, so the drop is not lost.
+    const lateMs = data ? 0 : lateDragWaitMs(acks ? ackTotal / acks : 0);
+    if (lateMs > 0) await poll<true>({ budgetMs: lateMs, intervalMs: 20 }, async () => (data ? { done: true, value: true } : { done: false }));
     if (data) {
       if (!dragging) await sendInput(tabId, 'Input.dispatchDragEvent', { type: 'dragEnter', x: last.x, y: last.y, data });
       await sendInput(tabId, 'Input.dispatchDragEvent', { type: 'drop', x: last.x, y: last.y, data });

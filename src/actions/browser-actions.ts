@@ -56,6 +56,7 @@ import { waitCause, withDiagnosis } from './diagnosis';
 import { type NetworkState, networkState } from './network';
 import { settleBeforeAction } from './settle';
 import { doDrag, offsetPoints, type PointerKit } from '../pointer/actions';
+import { adaptiveWatchMs } from '../pointer/rules';
 import { describeSiteError, recentServerError, siteErrorOn } from './site';
 import { enableConsole, findRequests, readConsole, readNetwork } from './devlog';
 import { attachThroughChooser, guardDialogs, releaseDialogs } from './dialogs';
@@ -356,7 +357,7 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
   const expect = params.expect as Expectation | undefined;
   // Give the app the moment a person gives it before acting (D-34). The settle
   // is part of the click's budget, not extra on top of it (audit AU-32). A canvas editor never looks idle (E-11).
-  const { settledMs } = await settleUnlessCanvas(ctx);
+  const { settledMs, canvas, watchMs } = await settleUnlessCanvas(ctx);
   let { resolved, reResolved, waitedMs, busyMs, slowestSeen } =
     await resolveTarget(ctx, target, 'click', Math.max(0, targetWait(params) - settledMs));
   gateChallenge(ctx, resolved);
@@ -394,7 +395,7 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
     ref: resolved.ref,
     state: resolved.state,
     networkStarted,
-  }, expect, watchBudget(params, expect, waitedMs + settledMs));
+  }, expect, canvas && !expect && params.timeoutMs === undefined ? watchMs : watchBudget(params, expect, waitedMs + settledMs));
   if (reResolved) evidence.reResolvedStaleRef = true;
   if (waitedMs >= TARGET_POLL_START_MS) evidence.waitedForTargetMs = waitedMs;
   if (settledMs > 0) evidence.waitedForSettleMs = settledMs;
@@ -1167,10 +1168,14 @@ interface ScrollState {
  * an app keeps a connection open and saves while you type, so it never looks idle and every key would wait the full
  * SETTLE_MAX_MS (backlog E-11); typing there does not depend on the network.
  */
-async function settleUnlessCanvas(ctx: ActionContext): Promise<{ settledMs: number; canvas: string | null }> {
+async function settleUnlessCanvas(ctx: ActionContext): Promise<{ settledMs: number; canvas: string | null; watchMs: number }> {
+  const asked = Date.now();
   const info = await engine<{ ok: true; canvas: { app: string } | null }>(ctx.tabId, 'canvasInfo', {}).catch(() => null);
   const canvas = info?.canvas?.app ?? null;
-  return { settledMs: canvas ? 0 : await settleBeforeAction(ctx), canvas };
+  // How long to watch afterwards: short on a fast page, longer when the page was slow to answer (never past the
+  // normal watch). Only used in a canvas editor; elsewhere the DOM tells when the page has reacted.
+  const watchMs = canvas ? adaptiveWatchMs(Date.now() - asked, LIMITS.CANVAS_WATCH_MS, LIMITS.DEFAULT_SETTLE_MS) : LIMITS.DEFAULT_SETTLE_MS;
+  return { settledMs: canvas ? 0 : await settleBeforeAction(ctx), canvas, watchMs };
 }
 
 /** What the pointer feature (src/pointer/) borrows from the dispatcher: the same rules a click follows. */
@@ -1227,7 +1232,7 @@ const ENTER_KEY = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nati
  */
 async function doTypeText(id: string, ctx: ActionContext, text: string): Promise<ActionResult> {
   await checkPage(ctx);
-  const { settledMs, canvas } = await settleUnlessCanvas(ctx);
+  const { settledMs, canvas, watchMs } = await settleUnlessCanvas(ctx);
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   const context = await engine<KeyContext>(ctx.tabId, 'keyContext', { key: lines.length > 1 ? 'Enter' : '' });
   if (context.challenge) gateChallenge(ctx, { challenge: context.challenge, docId: context.docId });
@@ -1272,7 +1277,7 @@ async function doTypeText(id: string, ctx: ActionContext, text: string): Promise
     if (canvas && !context.point && lines[i]) await sendInput(ctx.tabId, 'Input.insertText', { text: lines[i] });
     else await typeTrusted(ctx.tabId, lines[i]);
   }
-  const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, url: before.url }, undefined, LIMITS.DEFAULT_SETTLE_MS);
+  const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, url: before.url }, undefined, watchMs);
   evidence.input = 'trusted';
   evidence.typedChars = Array.from(text).length;
   if (lines.length > 1) evidence.lineBreaks = lines.length - 1;
@@ -1314,7 +1319,7 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
   }
 
   const page = await checkPage(ctx);
-  const { settledMs, canvas } = await settleUnlessCanvas(ctx);
+  const { settledMs, canvas, watchMs } = await settleUnlessCanvas(ctx);
   const submit = isSubmitKey(parsed);
 
   // Enter inside a form submits it, so it gets the same policy as clicking
@@ -1385,7 +1390,7 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
   }
 
   const acted = Boolean(keyResult.defaultAction && keyResult.defaultAction !== 'none');
-  const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, url: before.url, acted }, undefined, LIMITS.DEFAULT_SETTLE_MS);
+  const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, url: before.url, acted }, undefined, watchMs);
   evidence.input = input;
   evidence.key = pressed;
   if (keyResult.defaultAction) evidence.defaultAction = keyResult.defaultAction;
