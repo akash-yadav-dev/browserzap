@@ -64,7 +64,7 @@ export async function doDrag(id: string, ctx: ActionContext, params: Params, kit
 
   const path = Array.isArray(params.path) ? (params.path as unknown[]) : null;
   let to: ResolvedTarget | null = null;
-  let waypoints: Point[];
+  let waypoints: Point[] = [];
   if (path) {
     if (path.length < 2 || path.length > MAX_PATH_POINTS) {
       throw new ActionFailure('INVALID_ARGUMENT', `path needs 2 to ${MAX_PATH_POINTS} points (offsets inside the "from" element).`);
@@ -76,8 +76,15 @@ export async function doDrag(id: string, ctx: ActionContext, params: Params, kit
     let end: Point | undefined;
     if (params.to) {
       to = await kit.resolve(ctx, params.to as Target, wait);
-      end = params.toOffset ? (await offsetPoints(ctx, to.ref, [pointOf(params.toOffset, 'toOffset')])).points[0] : to.point;
-      if (!end) throw new ActionFailure('TARGET_NOT_INTERACTABLE', `${kit.describe(to)} has no visible point to drop on.`);
+      // Resolving the drop target may have scrolled the page: measure both ends again, together (E-22).
+      const pair = await engine<{ ok: true; start: Point; end: Point } | { ok: false; code: string; message: string }>(ctx.tabId, 'pointerPair', {
+        fromRef: from.ref, toRef: to.ref,
+        ...(params.fromOffset ? { fromOffset: pointOf(params.fromOffset, 'fromOffset') } : {}),
+        ...(params.toOffset ? { toOffset: pointOf(params.toOffset, 'toOffset') } : {}),
+      });
+      if (!pair.ok) throw fromEngine(pair as never);
+      waypoints = [pair.start, pair.end];
+      end = pair.end;
     } else if (params.by) {
       const by = params.by as { dx?: number; dy?: number };
       if (!Number.isFinite(by.dx ?? 0) || !Number.isFinite(by.dy ?? 0)) throw new ActionFailure('INVALID_ARGUMENT', 'by needs numeric dx and dy.');
@@ -86,7 +93,7 @@ export async function doDrag(id: string, ctx: ActionContext, params: Params, kit
     } else {
       throw new ActionFailure('INVALID_ARGUMENT', 'Say where to drag: to (an element), by ({ dx, dy } pixels) or path (points inside "from").');
     }
-    waypoints = [start, end];
+    if (!to) waypoints = [start, end];
   }
 
   // Dropping onto something that deletes, pays or sends ("Trash", "Archive") is that action: it asks first.

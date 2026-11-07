@@ -28,6 +28,9 @@
 <!-- A drawing canvas that records strokes and clicks, like a whiteboard. -->
 <canvas id="board" width="400" height="240" tabindex="0" role="button" aria-label="Drawing area"></canvas>
 <div id="trash" role="button" tabindex="0" aria-label="Delete item">Drop here to delete</div>
+<!-- A drop zone below the fold: resolving it scrolls the page, and the start point must be measured again (E-22). -->
+<div style="height:260px"></div>
+<div id="far" role="button" tabindex="0" aria-label="Far bin" style="padding:20px;border:2px dashed #36c">Far bin</div>
 <!-- A code editor shaped like CodeMirror 6: one .cm-line per line, rebuilt after every edit. -->
 <div class="cm-editor"><div class="cm-content" contenteditable="true" role="textbox" aria-label="Diagram source" aria-multiline="true"><div class="cm-line"><br></div></div></div>
 <script>
@@ -48,6 +51,9 @@
     if (dragged && over && over !== dragged) over.after(dragged);
     window.__order = [...list.children].map((li) => li.dataset.id).join('');
   });
+  const far = document.getElementById('far');
+  far.addEventListener('dragover', (e) => e.preventDefault());
+  far.addEventListener('drop', (e) => { e.preventDefault(); window.__far = e.dataTransfer.getData('text/plain'); });
   const trash = document.getElementById('trash');
   trash.addEventListener('dragover', (e) => e.preventDefault());
   trash.addEventListener('drop', (e) => { e.preventDefault(); window.__deleted++; });

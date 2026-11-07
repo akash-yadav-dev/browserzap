@@ -48,7 +48,7 @@ npm run release:check                   :: version/protocol agreement + verify +
 npm run build                           :: webpack -> extension/
 npm run build:e2e                       :: webpack --env e2e -> extension-e2e/ (test timers only; never shipped)
 npm run test:e2e:fast                   :: 2–3 min before a commit (needs build:e2e)
-npm run test:e2e                        :: 228 real-browser tests in twenty-three files, E2E build, ~21 min (before a PR)
+npm run test:e2e                        :: 229 real-browser tests in twenty-three files, E2E build, ~21 min (before a PR)
 npm run test:e2e:real-timers            :: the same suite against production timers, ~15 min+ (nightly/release)
 npm run compare:duplicates              :: look-alike targeting vs Playwright MCP + Chrome DevTools MCP
 npm run bench:fingerprints              :: automation signals a page sees, per tool (docs/BENCHMARKS.md)

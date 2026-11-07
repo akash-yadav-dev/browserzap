@@ -105,3 +105,11 @@ e2e('field_fill in a CodeMirror-style editor (one block per line, brackets close
   assert.equal(fill.ok, true, fill.summary);
   assert.match(await page('drag.html', 'window.__source'), /B --> C\[Extension\]/);
 });
+
+e2e('a drop target below the fold: the start is measured again after the page scrolls, so the right card is dragged (E-22)', async () => {
+  await go('drag.html');
+  const drag = await call('element_drag', { from: { text: 'Card B' }, to: { name: 'Far bin' } });
+  assert.equal(drag.ok, true, drag.summary);
+  assert.equal(drag.evidence.drag, 'html5');
+  assert.equal(await page('drag.html', 'window.__far'), 'B', 'Card B, not whatever slid under its old position');
+});
