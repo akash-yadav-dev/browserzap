@@ -95,6 +95,12 @@ const RETRY = {
 };
 
 /** For click / fill / select: the target is polled for until it exists and is usable (default 5000 ms). */
+/** A point inside an element: CSS px from its top-left corner (element_click offset, element_drag). */
+const OFFSET = {
+  type: 'object', additionalProperties: false, required: ['x', 'y'],
+  properties: { x: { type: 'number', minimum: 0, maximum: 10000 }, y: { type: 'number', minimum: 0, maximum: 10000 } },
+};
+
 const ACTION_TIMEOUT = {
   ...TIMEOUT,
   description: `Max ms to wait for the target to appear and become usable (default ${LIMITS.DEFAULT_TARGET_WAIT_MS}), and for a click with no ` +
@@ -166,6 +172,10 @@ const MCP_TOOLS = [
       properties: {
         target: TARGET,
         expect: EXPECT,
+        offset: {
+          ...OFFSET,
+          description: 'Click this point inside the element instead of its middle: CSS px from its top-left corner (a canvas, map or slider track).',
+        },
         timeoutMs: ACTION_TIMEOUT,
         approvalId: { type: 'string', maxLength: 64 },
       },
@@ -184,6 +194,33 @@ const MCP_TOOLS = [
       properties: {
         target: TARGET,
         timeoutMs: ACTION_TIMEOUT,
+      },
+    },
+  },
+  {
+    name: 'element_drag',
+    description:
+      'Drag with the mouse, like a person: press on `from`, move, release. Give `to` (drop on another element: a list ' +
+      'slot, a column, a drop zone), `by` ({ dx, dy } pixels: a slider, a panel edge) or `path` (2 to 200 points inside ' +
+      '`from`: a stroke on a canvas or whiteboard). Offsets are CSS px from the top-left corner of the element; page_inspect ' +
+      'gives a canvas surface size. Uses the trusted input of Chrome and the browser built-in drag-and-drop events. ' +
+      'Dropping onto something that deletes, pays or sends asks for approval like element_click.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['from'],
+      properties: {
+        from: TARGET,
+        fromOffset: OFFSET,
+        to: TARGET,
+        toOffset: OFFSET,
+        by: {
+          type: 'object', additionalProperties: false, minProperties: 1,
+          properties: { dx: { type: 'number', minimum: -10000, maximum: 10000 }, dy: { type: 'number', minimum: -10000, maximum: 10000 } },
+        },
+        path: { type: 'array', minItems: 2, maxItems: 200, items: OFFSET },
+        timeoutMs: ACTION_TIMEOUT,
+        approvalId: { type: 'string', maxLength: 64 },
       },
     },
   },
@@ -844,6 +881,7 @@ const ANNOTATIONS = {
   select_option: ['Select option', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }],
   wait_for_state: ['Wait for page state', READ],
   screenshot_capture: ['Screenshot', READ],
+  element_drag: ['Drag', { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }],
   browser_press_key: ['Press key', { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }],
   browser_scroll: ['Scroll', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }],
   style_apply: ['Add a style fix', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }],
@@ -911,6 +949,7 @@ const TOOL_TO_ACTION = {
   page_measure: 'measure',
   page_check: 'check',
   browser_press_key: 'press_key',
+  element_drag: 'drag',
   browser_scroll: 'scroll',
   task_pause: 'pause',
   task_resume: 'resume',
@@ -933,7 +972,7 @@ const INTERNAL_ACTIONS = new Set(['notify']);
 /** Tools that act on page content and therefore carry the origin allowlist. */
 const PAGE_TOOLS = new Set([
   'page_inspect', 'browser_navigate', 'element_click', 'element_hover', 'field_fill', 'select_option',
-  'wait_for_state', 'screenshot_capture', 'browser_press_key', 'browser_scroll',
+  'wait_for_state', 'screenshot_capture', 'browser_press_key', 'browser_scroll', 'element_drag',
   'style_apply', 'style_list', 'style_remove',
   'page_viewport', 'page_measure', 'page_check',
 ]);

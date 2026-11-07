@@ -21,7 +21,7 @@ export const AGENT_ACTIONS = [
   'screenshot', 'press_key', 'scroll', 'pause', 'resume',
   'new_tab', 'list_tabs', 'switch_tab', 'close_tab', 'notify', 'upload',
   'console', 'network', 'say', 'viewport', 'measure', 'check',
-  'style_apply', 'style_list', 'style_remove',
+  'style_apply', 'style_list', 'style_remove', 'drag',
 ] as const;
 
 export type AgentActionName = typeof AGENT_ACTIONS[number];

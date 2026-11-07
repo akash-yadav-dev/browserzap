@@ -28,6 +28,7 @@ const RETRYABLE_STATUS = new Set([408, 425, 429, 502, 503, 504]);
 interface LoadInfo {
   docId: string;
   challenge?: { kind: string; evidence: string } | null;
+  editorReady?: boolean;
   readyState: string;
   httpStatus: number | null;
   ttfbMs: number | null;
@@ -72,7 +73,7 @@ async function waitForLoad(ctx: ActionContext, budgetMs: number): Promise<'full'
     if (/^https?:/.test(tab.url ?? '') && Date.now() - lastProbe >= DOM_PROBE_MS) {
       lastProbe = Date.now();
       const probeMs = Math.max(250, Math.min(2000, deadline - Date.now()));
-      const ready = await engine<LoadInfo>(ctx.tabId, 'loadInfo', {}, probeMs).then((i) => i.readyState !== 'loading', () => false);
+      const ready = await engine<LoadInfo>(ctx.tabId, 'loadInfo', {}, probeMs).then((i) => i.readyState !== 'loading' || i.editorReady === true, () => false);
       domSince = ready ? domSince || Date.now() : 0;
     }
     return domSince && Date.now() - domSince >= DOM_GRACE_MS ? { done: true, value: 'dom' } : { done: false };

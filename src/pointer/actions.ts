@@ -1,0 +1,178 @@
+/**
+ * Pointer feature, service-worker side (0.9, backlog E-15): `element_drag` and the point an `element_click` offset
+ * names. Everything goes through Chrome's trusted input: press, move through the points, release. A page that uses the
+ * browser's own drag and drop (`draggable`, drop zones) gets Chrome's drag events too, through
+ * `Input.setInterceptDrags`, the way a real drag would deliver them.
+ *
+ * The rules a drag shares with a click (target resolution, verification pages, approvals) come in through the kit,
+ * so this module imports no other feature.
+ */
+
+import type { ActionResult } from '../types/protocol';
+import { CONFIRMATION_RISKS, type ResolvedTarget, type Risk, type Target } from '../types/engine';
+import { LIMITS } from '../types/limits';
+import type { ActionContext, ApprovalRequest } from '../actions/context';
+import { pageState } from '../actions/context';
+import { engine } from '../actions/engine-client';
+import { cdp, ensureDebuggerAttached } from '../actions/input';
+import { ActionFailure, completed, fromEngine } from '../actions/results';
+import { observeAfter, type Observation } from '../actions/verify';
+import { expandPath, interpolate, MAX_PATH_POINTS, type Point } from './rules';
+
+type Params = Record<string, unknown>;
+
+/** What the drag borrows from the action dispatcher. */
+export interface PointerKit {
+  checkPage(ctx: ActionContext): Promise<{ origin: string }>;
+  settle(ctx: ActionContext): Promise<{ settledMs: number; canvas: string | null }>;
+  resolve(ctx: ActionContext, target: Target, waitMs: number): Promise<ResolvedTarget>;
+  targetWait(params: Params): number;
+  gate(ctx: ActionContext, resolved: ResolvedTarget): void;
+  approve(ctx: ActionContext, request: ApprovalRequest, approvalId: string | undefined, ref: string | undefined): Promise<void>;
+  describe(r: { role: string; name: string; context?: string }): string;
+  caveat(app: string): string;
+}
+
+/** Viewport points for offsets inside the element behind `ref`. */
+export async function offsetPoints(ctx: ActionContext, ref: string, offsets: Point[]): Promise<{ points: Point[]; width: number; height: number }> {
+  const result = await engine<{ ok: true; points: Point[]; width: number; height: number } | { ok: false; code: string; message: string }>(
+    ctx.tabId, 'pointerPoints', { ref, offsets },
+  );
+  if (!result.ok) throw fromEngine(result as never);
+  return result;
+}
+
+function pointOf(value: unknown, name: string): Point {
+  const p = value as Point | undefined;
+  if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) throw new ActionFailure('INVALID_ARGUMENT', `${name} needs numeric x and y.`);
+  return { x: p.x, y: p.y };
+}
+
+function onScreen(p: Point): boolean {
+  return p.x >= 0 && p.y >= 0;
+}
+
+const normName = (name: string) => name.replace(/\s+/g, ' ').trim().toLowerCase();
+
+export async function doDrag(id: string, ctx: ActionContext, params: Params, kit: PointerKit): Promise<ActionResult> {
+  const page = await kit.checkPage(ctx);
+  const { settledMs, canvas } = await kit.settle(ctx);
+  const wait = Math.max(0, kit.targetWait(params) - settledMs);
+  const from = await kit.resolve(ctx, params.from as Target, wait);
+  kit.gate(ctx, from);
+
+  const path = Array.isArray(params.path) ? (params.path as unknown[]) : null;
+  let to: ResolvedTarget | null = null;
+  let waypoints: Point[];
+  if (path) {
+    if (path.length < 2 || path.length > MAX_PATH_POINTS) {
+      throw new ActionFailure('INVALID_ARGUMENT', `path needs 2 to ${MAX_PATH_POINTS} points (offsets inside the "from" element).`);
+    }
+    waypoints = (await offsetPoints(ctx, from.ref, path.map((p, i) => pointOf(p, `path[${i}]`)))).points;
+  } else {
+    const start = params.fromOffset ? (await offsetPoints(ctx, from.ref, [pointOf(params.fromOffset, 'fromOffset')])).points[0] : from.point;
+    if (!start) throw new ActionFailure('TARGET_NOT_INTERACTABLE', `${kit.describe(from)} has no visible point to press.`);
+    let end: Point | undefined;
+    if (params.to) {
+      to = await kit.resolve(ctx, params.to as Target, wait);
+      end = params.toOffset ? (await offsetPoints(ctx, to.ref, [pointOf(params.toOffset, 'toOffset')])).points[0] : to.point;
+      if (!end) throw new ActionFailure('TARGET_NOT_INTERACTABLE', `${kit.describe(to)} has no visible point to drop on.`);
+    } else if (params.by) {
+      const by = params.by as { dx?: number; dy?: number };
+      if (!Number.isFinite(by.dx ?? 0) || !Number.isFinite(by.dy ?? 0)) throw new ActionFailure('INVALID_ARGUMENT', 'by needs numeric dx and dy.');
+      end = { x: Math.round(start.x + (by.dx ?? 0)), y: Math.round(start.y + (by.dy ?? 0)) };
+      if (!onScreen(end)) throw new ActionFailure('INVALID_ARGUMENT', 'The drag would end off screen; use a smaller dx/dy.');
+    } else {
+      throw new ActionFailure('INVALID_ARGUMENT', 'Say where to drag: to (an element), by ({ dx, dy } pixels) or path (points inside "from").');
+    }
+    waypoints = [start, end];
+  }
+
+  // Dropping onto something that deletes, pays or sends ("Trash", "Archive") is that action: it asks first.
+  if (to && CONFIRMATION_RISKS.has(to.risk as Risk)) {
+    await kit.approve(ctx, {
+      fingerprint: `drag|${to.role}|${normName(to.name)}`,
+      origin: page.origin,
+      summary: `Drag ${kit.describe(from)} onto ${kit.describe(to)}`,
+      risk: to.risk,
+    }, params.approvalId as string | undefined, to.ref);
+  }
+
+  try {
+    await ensureDebuggerAttached(ctx.tabId);
+  } catch (err) {
+    if (err instanceof ActionFailure && err.code === 'PERMISSION_REQUIRED') {
+      throw new ActionFailure('PERMISSION_REQUIRED', 'A drag needs Chrome\'s trusted input, and the debugger could not attach to this tab.', {
+        nextAction: 'Allow BrowserZap to control the tab and retry.',
+      });
+    }
+    throw err;
+  }
+
+  const before = await engine<Observation>(ctx.tabId, 'observe', {});
+  const start = waypoints[0];
+  const end = waypoints[waypoints.length - 1];
+  if (!from.hidden) {
+    const moved = await engine<{ mutations?: number }>(ctx.tabId, 'cursor', { phase: 'move', point: start, marker: 'arrow' }, 1500).catch(() => null);
+    if (moved && typeof moved.mutations === 'number') before.mutations = moved.mutations;
+  }
+  const moves = path ? expandPath(waypoints).slice(1) : interpolate(start, end);
+  const html5 = await dispatchDrag(ctx.tabId, start, moves);
+  if (!from.hidden) engine(ctx.tabId, 'cursor', { phase: 'move', point: end, label: 'drag', marker: 'arrow' }, 1500).catch(() => {});
+
+  const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, url: before.url }, undefined, LIMITS.DEFAULT_SETTLE_MS);
+  evidence.input = 'trusted';
+  evidence.drag = html5 ? 'html5' : 'mouse';
+  evidence.points = moves.length + 1;
+  if (settledMs > 0) evidence.waitedForSettleMs = settledMs;
+  const what = to ? `${kit.describe(from)} onto ${kit.describe(to)}`
+    : path ? `along ${waypoints.length} points in ${kit.describe(from)}` : `${kit.describe(from)} by (${end.x - start.x}, ${end.y - start.y}) px`;
+  const payload = { ref: from.ref, element: { role: from.role, name: from.name }, ...(to ? { to: { ref: to.ref, role: to.role, name: to.name } } : {}) };
+  if (canvas) {
+    evidence.canvasEditor = canvas;
+    evidence.verified = false;
+    return completed(id, `Dragged ${what}.${kit.caveat(canvas)}`, { evidence, payload }, await pageState(ctx.tabId));
+  }
+  const summary = evidence.noObservableChange ? `Dragged ${what}, but no page change was observed.` : `Dragged ${what}; the page changed.`;
+  return completed(id, summary, {
+    evidence,
+    payload,
+    ...(evidence.noObservableChange ? { nextAction: 'Check with page_inspect or screenshot_capture; some widgets need the press on a handle (fromOffset) or a slower path.' } : {}),
+  }, await pageState(ctx.tabId));
+}
+
+/**
+ * Press at `start`, move through `moves`, release at the last one. Returns true when the page started a browser drag
+ * and drop: Chrome hands it to us (`Input.dragIntercepted`) and we deliver dragenter/dragover/drop like a real drag.
+ */
+async function dispatchDrag(tabId: number, start: Point, moves: Point[]): Promise<boolean> {
+  let data: unknown = null;
+  const listener = (source: chrome.debugger.Debuggee, method: string, params?: object) => {
+    if (source.tabId === tabId && method === 'Input.dragIntercepted') data = (params as { data?: unknown } | undefined)?.data ?? null;
+  };
+  chrome.debugger.onEvent.addListener(listener);
+  await cdp(tabId, 'Input.setInterceptDrags', { enabled: true }).catch(() => {});
+  let dragging = false;
+  const last = moves[moves.length - 1] ?? start;
+  try {
+    await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: start.x, y: start.y });
+    await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: start.x, y: start.y, button: 'left', buttons: 1, clickCount: 1 });
+    for (const p of moves) {
+      if (data) {
+        await cdp(tabId, 'Input.dispatchDragEvent', { type: dragging ? 'dragOver' : 'dragEnter', x: p.x, y: p.y, data });
+        dragging = true;
+      } else {
+        await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y, button: 'left', buttons: 1 });
+      }
+    }
+    if (data) {
+      if (!dragging) await cdp(tabId, 'Input.dispatchDragEvent', { type: 'dragEnter', x: last.x, y: last.y, data });
+      await cdp(tabId, 'Input.dispatchDragEvent', { type: 'drop', x: last.x, y: last.y, data });
+    }
+    await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: last.x, y: last.y, button: 'left', buttons: 0, clickCount: 1 });
+  } finally {
+    chrome.debugger.onEvent.removeListener(listener);
+    await cdp(tabId, 'Input.setInterceptDrags', { enabled: false }).catch(() => {});
+  }
+  return data !== null;
+}

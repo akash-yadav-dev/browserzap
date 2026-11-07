@@ -26,6 +26,7 @@ pin this document down.
 | `page_measure` | One element's box, layout-relevant computed styles (display, position, width, height, margin, padding, font-size, colour, background colour, z-index, overflow), whether it is visible and the CSS reason when it is not, whether something covers it (role and name) and whether it makes a stacking context | Read-only; resolves like `element_click` (exact target, ambiguity refused); never returns the element's text content or a field value |
 | `page_check` | Named built-in checks: `overflow`, `contrast` (WCAG AA), `tap-targets` (< 24 px), `images-without-alt`, `console-errors` | Read-only; counts and refs only — never page text or values. `console-errors` turns console capture on for the tab on its first call (Chrome replays earlier messages) |
 | `browser_press_key` | One key: a named key, one printable character, or a chord (`ctrl+b`, `ctrl+alt+1`, `ctrl+enter`, `meta+shift+t`) (§4e). Or `text` (≤ 10,000 characters) instead of `key`: typed at the caret through Chrome's trusted input in one call, a line break pressed as Enter (0.9) | The grammar is validated before the page is touched (`INVALID_ARGUMENT`); Enter with or without modifiers inside a form is treated as submitting it (same approval rule); Enter on a focused button or link is gated on that control. Evidence: `input` (`trusted`/`dom`) and `key`; on the in-page path also `defaultAction`. With `text`: `typedChars`, `lineBreaks`, never the text; `INVALID_ARGUMENT` for both or neither of `key`/`text` and for a line break that would submit a form; `TARGET_NOT_FOUND` when nothing has focus. In a canvas editor: `canvasEditor` (the app), `verified: false`, no network settle |
+| `element_drag` | Drag: press on `from`, move, release at `to`, by `{dx,dy}` or along `path` (offsets inside `from`) (0.9) | Trusted mouse events; the browser's drag-and-drop events when the page starts one; a drop onto a delete/pay/send control asks first. Evidence: `drag` (`html5`/`mouse`), `points`; in a canvas editor `canvasEditor` and `verified: false` |
 | `browser_scroll` | Bounded scroll of the page or an element | Sends a trusted wheel at the target (or viewport centre) when the debugger is attached, so wheel-driven lists load more; `scrollBy` is the fallback (`input: "dom"`); ≤ 5000 px |
 | `style_apply` | Add CSS to the session tab as its own style sheet: `css`, `scope` (`tab`, the default, until the tab closes; or `site`, every page of this origin now and on later loads), optional `label`. Returns an id | CSS only, never JavaScript — nothing evaluates the value; 64 KB per site in total, 20 fixes per site; a selector naming a BrowserZap overlay host (`data-browserzap-*`) is refused; nothing leaves the computer (§4f) |
 | `style_list` | The fixes that apply to this page: the site's and this tab's, each with id, scope, label, size in bytes and whether it is on | Metadata only; the CSS text is not returned and no page content is read |
@@ -45,8 +46,8 @@ pin this document down.
 
 Browser tools are executed by the extension. `browser_status`, `browser_set_session_name`, `browser_downloads`, `feedback_*` and the `workflow_*` tools are
 answered by the MCP server (`LOCAL_TOOLS` in `tools.js`); workflow steps are then sent as ordinary browser tool calls.
-43 tools in all (0.8.0 added `chat_reply` and `feedback_wait`; 0.8.5 added `element_hover`; 0.9 adds
-`page_viewport`, `page_measure`, `page_check`, `style_apply`, `style_list` and `style_remove`). One extension action has no tool: `notify` (`INTERNAL_ACTIONS`), the "5 of 5 done" desktop
+44 tools in all (0.8.0 added `chat_reply` and `feedback_wait`; 0.8.5 added `element_hover`; 0.9 adds
+`page_viewport`, `page_measure`, `page_check`, `style_apply`, `style_list`, `style_remove` and `element_drag`). One extension action has no tool: `notify` (`INTERNAL_ACTIONS`), the "5 of 5 done" desktop
 notification a finished batch sends — counts only.
 
 **Style fixes are not a script.** `style_apply` hands the text to the page as a constructed style sheet
@@ -243,6 +244,17 @@ the control that closes it, listed first in `elements`: a "×"-like symbol, a cl
 (Close, Fermer, Cerrar, Schließen, No thanks…), a close `aria-label`/`title`, or a `close`/`dismiss` class, on
 something a person can click and no bigger than a button. `close` is `null` when there is none, and `nextAction`
 then suggests Escape. The page_inspect summary says "A popup covers the page… Its close control is eN".
+
+**Drag and click-at-a-point (0.9, `src/pointer/`).** `element_drag` presses on `from`, moves, and releases: at `to`
+(another element; `toOffset` aims inside it), `by` (`{ dx, dy }` px) or along `path` (2 to 200 offsets inside `from`,
+for a stroke on a canvas). `fromOffset` presses on a point inside `from`. Offsets are CSS px from the element's top-left
+corner; an offset outside the element is `INVALID_ARGUMENT`, one off screen `TARGET_NOT_INTERACTABLE`. Moves are
+trusted `Input.dispatchMouseEvent` events in steps of at most 40 px (at least 12 per segment); a page that starts the
+browser's own drag and drop gets `Input.dispatchDragEvent` dragenter/dragover/drop through `Input.setInterceptDrags`
+(`evidence.drag` is `"html5"`, otherwise `"mouse"`). Dropping onto a control whose risk needs confirmation ("Delete
+item", "Move to trash") asks first, like a click on it. `element_click` takes `offset` to click a point inside the
+target. Not available inside workflows yet (the recorder does not record drags). The page's canvas surface comes with
+its `width` and `height` in `snapshot.canvas.surface`.
 
 **Cookie and consent banners (0.9).** When a block whose text is about cookies or consent (or a consent popup as a
 whole) holds Reject / Accept / settings buttons (labels in EN, FR, DE, ES, IT, NL, PT; `src/engine/popup-rules.ts`),

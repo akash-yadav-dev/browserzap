@@ -3,6 +3,7 @@
  * their own), how the document loaded, whether it shows that it is still working, and postcondition probes.
  */
 
+import { canvasEditor } from './canvas';
 import { detectChallenge } from './entries';
 import type { Target } from '../types/engine';
 import { isOverlayNode } from './overlay';
@@ -194,6 +195,8 @@ export function loadInfo() {
     loadMs: ms(nav?.loadEventEnd),
     // A verification page (Cloudflare's "Just a moment...") often answers 403: say what it is, not "missing".
     challenge: detectChallenge(),
+    // Google Docs streams its page: the document stays "loading" long after the editor works (E-17).
+    editorReady: Boolean(canvasEditor()?.surface),
   };
 }
 

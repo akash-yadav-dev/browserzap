@@ -37,6 +37,7 @@ import { note } from './note';
 import { click, fillApply, fillPrepare, fillSelect, fillVerify, selectOption } from './interact';
 import { hover, interactiveList, scrollState, tabState, targetInfo } from './fidelity';
 import { canvasInfo } from './canvas';
+import { pointerPoints } from '../pointer/engine';
 import { keyContext, pressKey, scroll } from './keys';
 import { fail } from './match';
 import { recordStart, recordStop } from './recorder';
@@ -93,6 +94,7 @@ const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   observe,
   keyContext,
   canvasInfo,
+  pointerPoints,
   pressKey,
   scroll,
 };

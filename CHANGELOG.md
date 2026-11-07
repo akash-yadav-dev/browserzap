@@ -14,12 +14,23 @@
   tracking is your choice. Reject goes ahead. A banner inside another site's frame (some consent tools) cannot be
   read yet, and the snapshot says frames were skipped.
 
+**Drag, and clicking a point**
+- **New `element_drag`.** Your agent can drag like a person: move a card to another column or list slot, pull a slider,
+  drop a file card on a drop zone, or draw a stroke on a whiteboard along a path of points. Works with pages that use
+  the browser's own drag and drop and with pages that follow the mouse. Dropping onto something that deletes, pays or
+  sends asks you first.
+- **`element_click` can click a point inside an element** (`offset`): a spot on a canvas, a map or a slider track.
+- **Whiteboards built on Excalidraw are recognised** as canvas editors: page_inspect lists the board with its size, so
+  the agent knows where it can draw.
+
 **Google Docs and other canvas editors**
 - **Type a whole text in one call.** `browser_press_key` takes `text` instead of `key`: the text is typed at the caret
   through Chrome, a line break is Enter. Built for Google Docs, Sheets and Slides, which draw their page on a canvas and
   have no field to target. A line break that would submit a form is refused. The text is never logged.
 - **The page is something to click.** page_inspect lists the document page (or sheet grid, slide, canvas) so the agent
   can put the caret back, and says to format with shortcuts (Ctrl+B, Ctrl+Alt+1 for a heading).
+- **Fast typing.** In a canvas editor each line goes in at once (102 characters took 13 s before).
+- **Opening a Doc no longer times out** while Docs is still streaming the page: once the editor is on screen, the page counts as usable.
 - **Honest results.** BrowserZap cannot read text drawn on a canvas, so results say "check with screenshot_capture"
   instead of claiming the text is there.
 - **No more timeouts after the first key.** The popup check walked the whole page up to 25 times a second in a
@@ -38,6 +49,9 @@
   if the page grew, the result says to scroll again.
 - **Cloudflare's "Just a moment..." page is a verification page** (E-13), not "HTTP 403, missing": the agent is told to
   hand it to you with task_pause.
+- **Code editors (CodeMirror, Monaco) no longer report "did not keep the text"** (E-14) when the text is there: they
+  close brackets and split lines as you type, so the check reads all lines and ignores added brackets.
+- **A consent popup without a close button** now says to use its Reject/Accept choices instead of Escape (E-18).
 - **page_inspect counts add up**: controls and clickable regions are each reported against their own total (it could
   say "15 of 12").
 - **The agent's tab group stands out on any theme.** Groups no longer take yellow or orange, which disappeared against

@@ -109,6 +109,7 @@ function describeActivity(action: string, params: Record<string, unknown> | unde
     screenshot: 'Taking a screenshot',
     upload: `Attaching a file${what}`,
     press_key: 'Pressing a key',
+    drag: 'Dragging',
     scroll: 'Scrolling',
     new_tab: 'Opening a tab',
     close_tab: 'Closing a tab',

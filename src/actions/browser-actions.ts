@@ -55,6 +55,7 @@ import { doNavigate } from './navigation';
 import { waitCause, withDiagnosis } from './diagnosis';
 import { type NetworkState, networkState } from './network';
 import { settleBeforeAction } from './settle';
+import { doDrag, offsetPoints, type PointerKit } from '../pointer/actions';
 import { describeSiteError, recentServerError, siteErrorOn } from './site';
 import { enableConsole, findRequests, readConsole, readNetwork } from './devlog';
 import { attachThroughChooser, guardDialogs, releaseDialogs } from './dialogs';
@@ -375,6 +376,11 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
     if (!again.ok) throw fromEngine(again);
     resolved = again;
   }
+  // A point inside the element (a canvas, a map, a slider track): offset in CSS px from its top-left (E-15).
+  if (params.offset) {
+    const offset = params.offset as { x: number; y: number };
+    resolved.point = (await offsetPoints(ctx, resolved.ref, [{ x: Number(offset.x), y: Number(offset.y) }])).points[0];
+  }
 
   // Requests that go out are the page reacting: count them from before the click.
   const networkStarted = networkState(ctx.tabId).started;
@@ -653,7 +659,10 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
     waitedForSettleMs: settledMs || undefined,
     ...slow,
   };
-  if (readback.reformatted) evidence.note = readback.reason === 'converted' ? 'converted by the page (a list, quote or heading)' : 'reformatted by the page';
+  if (readback.reformatted) {
+    evidence.note = readback.reason === 'converted' ? 'converted by the page (a list, quote or heading)'
+      : readback.reason === 'code-editor' ? 'a code editor: brackets, quotes or indentation added as it was typed' : 'reformatted by the page';
+  }
   if (prep.fieldKind === 'rich') {
     evidence.blockExists = readback.blockExists;
     evidence.blockCount = readback.blockCount;
@@ -661,6 +670,14 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
   if (requestsStarted) evidence.requestsStarted = requestsStarted;
   if (readback.reason && readback.reason !== 'converted') evidence.reason = readback.reason;
 
+  // A code editor draws only the lines on screen: part of a long text was found, the rest is off screen (E-14).
+  if (readback.reason === 'code-editor-partial') {
+    evidence.verified = false;
+    return completed(id, `Typed into ${what}, a code editor that shows only the lines on screen, so not all of the text could be read back. Check with screenshot_capture.`, {
+      evidence,
+      payload: { ref: prep.ref, element: elementOf(prep), mode: prep.mode },
+    }, await pageState(ctx.tabId));
+  }
   if (!readback.verified && !readback.reformatted) {
     const pageDid = requestsStarted
       ? ' The page started a request after the text was typed.'
@@ -1156,6 +1173,18 @@ async function settleUnlessCanvas(ctx: ActionContext): Promise<{ settledMs: numb
   return { settledMs: canvas ? 0 : await settleBeforeAction(ctx), canvas };
 }
 
+/** What the pointer feature (src/pointer/) borrows from the dispatcher: the same rules a click follows. */
+const POINTER_KIT: PointerKit = {
+  checkPage,
+  settle: settleUnlessCanvas,
+  resolve: async (ctx, target, waitMs) => (await resolveTarget(ctx, target, 'click', waitMs)).resolved,
+  targetWait,
+  gate: gateChallenge,
+  approve: requireApproval,
+  describe: describeResolved,
+  caveat: (app) => canvasCaveat(app),
+};
+
 /** The sentence a result adds when the page is a canvas editor: the DOM is not where its text lives. */
 function canvasCaveat(app: string): string {
   return ` ${app === 'a canvas editor' ? 'This editor' : app} draws its content on a canvas, so BrowserZap cannot read it back: check with screenshot_capture.`;
@@ -1236,7 +1265,10 @@ async function doTypeText(id: string, ctx: ActionContext, text: string): Promise
         sendInput(ctx.tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...ENTER_KEY }),
       ]);
     }
-    await typeTrusted(ctx.tabId, lines[i]);
+    // A canvas editor takes a whole line through Chrome's text input at once; per-character key events cost about
+    // 0.1 s each there (102 characters took 13 s in Google Docs, E-16). Elsewhere keys fire per character.
+    if (canvas && lines[i]) await sendInput(ctx.tabId, 'Input.insertText', { text: lines[i] });
+    else await typeTrusted(ctx.tabId, lines[i]);
   }
   const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, url: before.url }, undefined, LIMITS.DEFAULT_SETTLE_MS);
   evidence.input = 'trusted';
@@ -1968,6 +2000,7 @@ const HANDLERS: Record<string, (id: string, ctx: ActionContext, params: Params) 
   console: doConsole,
   network: doNetwork,
   press_key: doPressKey,
+  drag: (id: string, ctx: ActionContext, params: Params) => doDrag(id, ctx, params, POINTER_KIT),
   scroll: doScroll,
   style_apply: doStyleApply,
   style_list: doStyleList,

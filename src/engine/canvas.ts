@@ -25,6 +25,8 @@ const KNOWN: Array<{ app: string; host: RegExp; path: RegExp; marker: string; su
   { app: 'Google Docs', host: /^docs\.google\.com$/, path: /^\/document\/(u\/\d+\/)?d\//, marker: '.kix-appview-editor', surface: '.kix-page-paginated, .kix-page, .kix-appview-editor', surfaceName: 'Document page' },
   { app: 'Google Sheets', host: /^docs\.google\.com$/, path: /^\/spreadsheets\/(u\/\d+\/)?d\//, marker: '#waffle-grid-container, .grid-container', surface: '#waffle-grid-container, .grid-container', surfaceName: 'Sheet grid' },
   { app: 'Google Slides', host: /^docs\.google\.com$/, path: /^\/presentation\/(u\/\d+\/)?d\//, marker: '#workspace-container, .punch-viewer-container, #canvas-container', surface: '#workspace-container, #canvas-container', surfaceName: 'Slide canvas' },
+  // Excalidraw and the whiteboards built on it (self-hosted anywhere): the top "interactive" canvas takes the pointer.
+  { app: 'Excalidraw', host: /./, path: /./, marker: '.excalidraw', surface: '.excalidraw canvas.interactive, .excalidraw__canvas.interactive, .excalidraw canvas', surfaceName: 'Whiteboard canvas' },
   { app: 'Figma', host: /(^|\.)figma\.com$/, path: /^\/(design|file|board|slides)\//, marker: 'canvas', surface: 'canvas', surfaceName: 'Figma canvas' },
 ];
 

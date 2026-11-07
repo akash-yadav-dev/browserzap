@@ -103,6 +103,10 @@ function callDeadlineMs(tool, args = {}) {
         + (asked ?? (args?.expect ? LIMITS.DEFAULT_EXPECT_TIMEOUT_MS : LIMITS.DEFAULT_SETTLE_MS))
         + LIMITS.NAVIGATION_FOLLOW_MS;
       break;
+    case 'element_drag':
+      // find both ends, maybe hold for an approval (a drop on "Trash"), then watch the result
+      waits = 2 * (asked ?? LIMITS.DEFAULT_TARGET_WAIT_MS) + LIMITS.APPROVAL_HOLD_MS + LIMITS.DEFAULT_SETTLE_MS;
+      break;
     case 'browser_press_key':
       waits = LIMITS.APPROVAL_HOLD_MS + LIMITS.DEFAULT_SETTLE_MS;
       break;

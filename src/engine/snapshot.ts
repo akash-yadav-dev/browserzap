@@ -102,7 +102,7 @@ export function snapshot(args: Record<string, unknown>) {
   // A canvas editor (Google Docs, Sheets, Slides, Figma): its page has no control of its own, so the agent gets one to
   // click to put the caret there (backlog E-11). Not inside a popup: the popup comes first.
   const editor = modal || within ? null : canvasEditor();
-  let canvas: { app: string; surface: { ref: string; name: string } | null } | null = null;
+  let canvas: { app: string; surface: { ref: string; name: string; width: number; height: number } | null } | null = null;
   if (editor) {
     canvas = { app: editor.app, surface: null };
     const surfaceEl = editor.surface;
@@ -113,7 +113,8 @@ export function snapshot(args: Record<string, unknown>) {
       if (push(known ?? { el: surfaceEl, role: 'clickable', name, source: 'content', proxy: false })) {
         listed.add(surfaceEl);
         if (!visible.some((e) => e.el === surfaceEl)) closeOutsideControls += 1;
-        canvas.surface = { ref: elements[elements.length - 1].ref, name: elements[elements.length - 1].name };
+        const box = surfaceEl.getBoundingClientRect();
+        canvas.surface = { ref: elements[elements.length - 1].ref, name: elements[elements.length - 1].name, width: Math.round(box.width), height: Math.round(box.height) };
       }
     }
   }
@@ -204,7 +205,7 @@ export function snapshot(args: Record<string, unknown>) {
       frames: frames.length,
       crossOriginFrames,
       note: [
-        modal ? modalNote(modal, close) : '',
+        modal ? modalNote(modal, close, consent !== null) : '',
         consent ? `A cookie or consent banner is shown: its choices are listed first (${['reject', 'accept', 'settings'].filter((c) => consent[c]).map((c) => `${c} ${consent[c]!.ref}`).join(', ')}).` : '',
         canvas ? canvasNote(canvas) : '',
         within && visible.length === 0 && clickableWanted.length === 0 ? `No visible controls are inside "${clip(within, 80)}".` : '',
@@ -218,17 +219,21 @@ export function snapshot(args: Record<string, unknown>) {
 }
 
 /** How to type in a canvas editor, whose text is not in the page. */
-function canvasNote(canvas: { app: string; surface: { ref: string; name: string } | null }): string {
-  const where = canvas.surface ? `click ${canvas.surface.ref} ("${canvas.surface.name}") to put the caret there, then ` : '';
-  return `${canvas.app === 'a canvas editor' ? 'This is a canvas editor' : `This is ${canvas.app}`}: its content is drawn on a canvas, so it is not in this snapshot. To write, ${where}type with browser_press_key text; format with shortcuts (ctrl+b bold, ctrl+i italic, ctrl+alt+1 heading 1 in Google Docs). Check the result with screenshot_capture.`;
+function canvasNote(canvas: { app: string; surface: { ref: string; name: string; width: number; height: number } | null }): string {
+  const s = canvas.surface;
+  const where = s ? `click ${s.ref} ("${s.name}") to put the caret there, then ` : '';
+  const draw = s ? ` To draw or move things, use element_drag on ${s.ref} with a path of points (CSS px inside its ${s.width}×${s.height} box), and element_click with an offset to click a point.` : '';
+  return `${canvas.app === 'a canvas editor' ? 'This is a canvas editor' : `This is ${canvas.app}`}: its content is drawn on a canvas, so it is not in this snapshot. To write, ${where}type with browser_press_key text; format with shortcuts (ctrl+b bold, ctrl+i italic, ctrl+alt+1 heading 1 in Google Docs).${draw} Check the result with screenshot_capture.`;
 }
 
 /** What the snapshot says about an open modal or popup, and how to close it. */
-function modalNote(modal: Element, close: { ref: string; name: string } | null): string {
+function modalNote(modal: Element, close: { ref: string; name: string } | null, consent = false): string {
   const what = isDialogElement(modal) ? 'A modal dialog is open' : 'A popup covers the page';
   const how = close
     ? `Close it with ref ${close.ref} ("${close.name}") to reach the page behind.`
-    : 'It has no close control BrowserZap can recognise: try browser_press_key Escape, or ask the user to close it.';
+    : consent
+      ? 'It closes when one of its consent choices is chosen (listed first).'
+      : 'It has no close control BrowserZap can recognise: try browser_press_key Escape, or ask the user to close it.';
   return `${what}: only its controls are listed and can be targeted. ${how}`;
 }
 

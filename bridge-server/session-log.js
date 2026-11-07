@@ -74,6 +74,9 @@ function describeArgs(args = {}) {
   if (!args || typeof args !== 'object') return {};
   const out = {};
   if (args.target) out.target = targetOf(args.target);
+  if (args.from) out.from = targetOf(args.from);
+  if (args.to) out.to = targetOf(args.to);
+  if (Array.isArray(args.path)) out.pathPoints = args.path.length;
   if (args.expect && typeof args.expect === 'object') out.expect = Object.keys(args.expect);
   if (args.url !== undefined) out.url = safeUrl(args.url);
   if (args.value !== undefined) out.valueLength = String(args.value).length;
