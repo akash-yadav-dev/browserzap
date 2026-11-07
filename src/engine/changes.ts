@@ -3,6 +3,7 @@
  * their own), how the document loaded, whether it shows that it is still working, and postcondition probes.
  */
 
+import { detectChallenge } from './entries';
 import type { Target } from '../types/engine';
 import { isOverlayNode } from './overlay';
 import { clean, clip, norm } from './dom';
@@ -191,6 +192,8 @@ export function loadInfo() {
     ttfbMs: ms(nav?.responseStart),
     domContentLoadedMs: ms(nav?.domContentLoadedEventStart),
     loadMs: ms(nav?.loadEventEnd),
+    // A verification page (Cloudflare's "Just a moment...") often answers 403: say what it is, not "missing".
+    challenge: detectChallenge(),
   };
 }
 

@@ -36,6 +36,8 @@
   edits the form; the form's Submit still asks. "Delete account" and other text buttons still ask.
 - **Scrolling to the bottom of a page that loads more** (E-10) no longer says `atEnd`: BrowserZap waits a moment, and
   if the page grew, the result says to scroll again.
+- **Cloudflare's "Just a moment..." page is a verification page** (E-13), not "HTTP 403, missing": the agent is told to
+  hand it to you with task_pause.
 - **page_inspect counts add up**: controls and clickable regions are each reported against their own total (it could
   say "15 of 12").
 - **The agent's tab group stands out on any theme.** Groups no longer take yellow or orange, which disappeared against
