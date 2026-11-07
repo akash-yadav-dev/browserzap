@@ -692,3 +692,35 @@ test('a side-panel workflow run acts in the profile whose side panel started it'
   work.ws.close();
   home.ws.close();
 });
+
+// ─── E-21: a bridge older than its companion ────────────────────────────────
+
+test('an action this bridge does not know is answered at once (an older bridge), not left to time out', async (t) => {
+  const { server, port } = await startBridge();
+  t.after(() => server.close());
+  const ws = connect(port);
+  await new Promise((resolve) => ws.on('open', resolve));
+  const messages = [];
+  ws.on('message', (data) => messages.push(JSON.parse(String(data))));
+  ws.send(JSON.stringify({ type: 'hello', role: 'agent', token: TEST_SECRET, protocolVersion: PROTOCOL_VERSION, session: 'old-bridge', name: 'test' }));
+  const started = Date.now();
+  while (!messages.some((m) => m.type === 'session_started') && Date.now() - started < 3000) await new Promise((r) => setTimeout(r, 20));
+  ws.send(JSON.stringify({ type: 'action', id: 'a1', session: 'old-bridge', action: 'teleport', params: {} }));
+  while (!messages.some((m) => m.type === 'result') && Date.now() - started < 3000) await new Promise((r) => setTimeout(r, 20));
+  const result = messages.find((m) => m.type === 'result');
+  assert.ok(result, 'the agent got an answer');
+  assert.equal(result.id, 'a1');
+  assert.equal(result.success, false);
+  assert.equal(result.code, 'INVALID_ARGUMENT');
+  assert.match(result.error, /older than this companion/);
+  ws.close();
+});
+
+test('olderVersion: a bridge from an earlier release is replaced, the same or a newer one is not', () => {
+  const { olderVersion } = require('../bridge-server/ensure-bridge.js');
+  assert.equal(olderVersion('0.8.6', '0.9.0'), true);
+  assert.equal(olderVersion('0.9.0', '0.9.1'), true);
+  assert.equal(olderVersion('0.9.0', '0.9.0'), false);
+  assert.equal(olderVersion('0.10.0', '0.9.1'), false);
+  assert.equal(olderVersion('1.0.0-beta.1', '1.0.0'), false, 'a prerelease of the same version is not replaced');
+});

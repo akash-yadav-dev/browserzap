@@ -1265,9 +1265,11 @@ async function doTypeText(id: string, ctx: ActionContext, text: string): Promise
         sendInput(ctx.tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...ENTER_KEY }),
       ]);
     }
-    // A canvas editor takes a whole line through Chrome's text input at once; per-character key events cost about
+    // A canvas editor's hidden input takes a whole line through Chrome's text input at once; per-character key events cost about
     // 0.1 s each there (102 characters took 13 s in Google Docs, E-16). Elsewhere keys fire per character.
-    if (canvas && lines[i]) await sendInput(ctx.tabId, 'Input.insertText', { text: lines[i] });
+    // Only when the keys go to a hidden input (Docs): a visible text box in a canvas app (an Excalidraw label) got the
+    // line twice from a bulk insert, so it is typed key by key like any field.
+    if (canvas && !context.point && lines[i]) await sendInput(ctx.tabId, 'Input.insertText', { text: lines[i] });
     else await typeTrusted(ctx.tabId, lines[i]);
   }
   const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, url: before.url }, undefined, LIMITS.DEFAULT_SETTLE_MS);

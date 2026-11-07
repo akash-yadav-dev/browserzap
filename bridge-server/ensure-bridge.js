@@ -30,6 +30,19 @@ const PROBE_TIMEOUT_MS = 3000;
  * `npm run bridge:restart` does (audit AU-13). A newer bridge is never touched;
  * then this caller is the outdated one and says so.
  */
+const { version: OUR_VERSION } = require('../package.json');
+
+/** True when release `a` is older than `b` (numeric major.minor.patch; anything after a "-" is ignored). */
+function olderVersion(a, b) {
+  const parts = (v) => String(v).split('-')[0].split('.').map((n) => Number.parseInt(n, 10) || 0);
+  const x = parts(a);
+  const y = parts(b);
+  for (let i = 0; i < 3; i += 1) {
+    if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) < (y[i] ?? 0);
+  }
+  return false;
+}
+
 async function replaceOutdatedBridge({ port, token, session, log = () => {} }) {
   const hello = await helloProbe({
     port,
@@ -40,6 +53,13 @@ async function replaceOutdatedBridge({ port, token, session, log = () => {} }) {
   });
   if (hello.ok) {
     hello.ws.close();
+    // Same protocol, older release: it would refuse the tools this companion added (an npm update while the bridge
+    // kept running; backlog E-21). Replace it like an outdated protocol.
+    if (hello.bridgeVersion && olderVersion(hello.bridgeVersion, OUR_VERSION)) {
+      log('bridge_outdated', { theirs: hello.bridgeVersion, ours: OUR_VERSION });
+      const stopped = await stopBridgeOnPort(port);
+      log('bridge_replaced', { stopped: stopped.length });
+    }
     return;
   }
   if (hello.code !== 4005) return;
@@ -99,4 +119,4 @@ async function ensureBridge({
   return isListening(port);
 }
 
-module.exports = { ensureBridge, replaceOutdatedBridge, START_ATTEMPTS, START_INTERVAL_MS, BIND_HOST };
+module.exports = { ensureBridge, replaceOutdatedBridge, olderVersion, START_ATTEMPTS, START_INTERVAL_MS, BIND_HOST };

@@ -458,6 +458,13 @@ function createBridgeServer(options = {}) {
 
       if (!isValidMessage(msg)) {
         log(`Rejected invalid message: type=${msg?.type}, action=${msg?.action}`);
+        // An agent asked for an action this bridge does not know: it is older than the companion that sent it (the
+        // bridge outlives an npm update). Answer at once, instead of leaving the call to time out (E-21).
+        if (!socketToProfile.has(ws) && msg?.type === 'action' && typeof msg.id === 'string' && typeof msg.action === 'string') {
+          failAction(ws, msg.id, typeof msg.session === 'string' ? msg.session : '',
+            `The running BrowserZap bridge (${BRIDGE_VERSION}) does not know "${String(msg.action).slice(0, 32)}": it is older than this companion. Restart your agent app; the new companion replaces the old bridge when it starts.`,
+            'INVALID_ARGUMENT');
+        }
         return;
       }
 

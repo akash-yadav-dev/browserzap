@@ -52,6 +52,9 @@
 - **Code editors (CodeMirror, Monaco) no longer report "did not keep the text"** (E-14) when the text is there: they
   close brackets and split lines as you type, so the check reads all lines and ignores added brackets.
 - **A consent popup without a close button** now says to use its Reject/Accept choices instead of Escape (E-18).
+- **Updating the companion while BrowserZap runs no longer breaks new tools.** The bridge left running from the old
+  version is replaced when it is older than the new companion, and if it is asked for an action it does not know it
+  says so at once instead of letting the call time out.
 - **page_inspect counts add up**: controls and clickable regions are each reported against their own total (it could
   say "15 of 12").
 - **The agent's tab group stands out on any theme.** Groups no longer take yellow or orange, which disappeared against
