@@ -249,3 +249,15 @@ e2e('style fixes follow the normal cascade, like a DevTools rule: ties win, inli
   assert.equal((await call('style_remove', { id: csp.style.id })).ok, true);
   assert.equal(await stack.pageEval('csp.html', "getComputedStyle(document.getElementById('csp-note')).marginLeft"), '0px');
 });
+
+e2e('a saved site fix shows while the page is still loading, not after (no flash of the old style)', async () => {
+  assert.equal((await call('browser_navigate', { url: `${base}/style-early.html`, timeoutMs: 20000 })).ok, true);
+  const site = await call('style_apply', { css: '#probe { color: rgb(1, 2, 3); }', scope: 'site', label: 'early probe' });
+  assert.equal(site.ok, true, site.summary);
+  // Load again: the slow image holds "complete" back for 4 s; the fix must already be there 0.4 s after DOMContentLoaded.
+  await call('browser_navigate', { url: `${base}/style-early.html?again=1`, timeoutMs: 20000 });
+  await until(() => stack.pageEval('style-early.html', 'window.__early !== null'), { what: 'the early color reading' });
+  assert.equal(await stack.pageEval('style-early.html', 'window.__early'), 'rgb(1, 2, 3)');
+  const listed = await call('style_list', {});
+  for (const fix of listed.fixes ?? []) await call('style_remove', { id: fix.id });
+});

@@ -56,7 +56,7 @@ import {
 import { normalizeEntry, type TranscriptEntry } from '../utils/transcript';
 import { diffTabState, type TabChanges, type TabSnapshot } from './tab-changes';
 import { panelCloseAction } from './panel-release';
-import { applyStyles, forgetTabStyles, restyleTabs } from './styles';
+import { applyStyles, applyStylesEarly, forgetTabStyles, restyleTabs } from './styles';
 import { STYLES_KEY } from '../styles/rules';
 import { emulationDetached, reapplyZoom, resetViewport, viewportList } from '../actions/emulation';
 
@@ -1672,6 +1672,9 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
 chrome.tabs.onUpdated.addListener((tabId, info) => {
   if (info.url) noteTabUrl(tabId, info.url);
   workflowPanel?.onTabUpdated(tabId, info);
+  // A saved site fix goes in as soon as the new page is committed, before its first paint (no flash of the old
+  // style); the page engine takes over at `complete` below.
+  if (info.status === 'loading') void applyStylesEarly(tabId, info.url).catch(() => {});
   // A login redirect is the normal end of a password hand-off: the document is
   // replaced, and everything drawn on the old one is gone. While the hand-off
   // is still open the prompt is drawn again on the new document.

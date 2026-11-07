@@ -124,3 +124,18 @@ e2e('the agent works in the background; browser_switch_tab without a tabId bring
   assert.equal(shown.ok, true, shown.summary);
   await until(() => stack.tabActive('drag.html'), { what: 'the session tab in front' });
 });
+
+e2e('a saved workflow can drag: Card A onto Card C, replayed by name (no refs)', async () => {
+  const saved = await call('workflow_save', {
+    name: 'drag-card',
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${base}/drag.html` } },
+      { tool: 'element_drag', args: { from: { text: 'Card A' }, to: { text: 'Card C' } } },
+    ],
+  });
+  assert.equal(saved.ok, true, saved.summary);
+  const run = await call('workflow_run', { name: 'drag-card' });
+  assert.equal(run.ok, true, run.summary);
+  assert.equal(await page('drag.html', 'window.__order'), 'BCA');
+  await call('workflow_delete', { name: 'drag-card' });
+});

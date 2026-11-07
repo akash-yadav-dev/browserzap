@@ -22,6 +22,13 @@
   into an editor, the result says what is on (bold, italic, underline, link), so bold no longer carries into the next
   sentence unnoticed.
 
+**Workflows can drag, select and hover**
+- A saved or recorded workflow may now include `element_drag`, `text_select` and `element_hover` steps, by name (never
+  refs). A recorded drag keeps both ends by role and name; text typed with `browser_press_key text` is stored as a
+  parameter, never in the file. A drag is retried only when it provably did not run, like a click.
+- **Style fixes no longer flash.** A saved site fix is inserted as soon as the page starts loading, before its first
+  paint, instead of after the whole page (images included) had loaded.
+
 **Background by default, in front when you ask**
 - **The agent works in a background tab**, so you can keep using Chrome. When you want to watch, ask it to show you:
   `browser_switch_tab` with no tab id brings its tab to the front and focuses that window.

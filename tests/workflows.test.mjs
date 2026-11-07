@@ -233,6 +233,38 @@ test('the recorder turns refs into role + name, values into parameters, and navi
   assert.equal(rec.definition({ keepValues: true }).params.full_name.default, 'Robin Secret');
 });
 
+test('0.9: a drag, a text selection, a hover and typed text are recorded as steps, by name, typed text as a parameter', () => {
+  const rec = new wfs.Recorder({ name: 'board' });
+  const page = { url: `${ORIGIN}/drag.html` };
+  rec.observe('browser_navigate', { url: page.url }, ok({ page }));
+  rec.observe('page_inspect', {}, ok({ snapshot: { elements: [
+    { ref: 'e1', role: 'clickable', name: 'Card A', context: 'To do' },
+    { ref: 'e2', role: 'clickable', name: 'Done', context: 'Board' },
+  ] } }));
+  rec.observe('element_drag', { from: { ref: 'e1' }, to: { ref: 'e2' } },
+    ok({ evidence: { domChanged: true, drag: 'html5' }, element: { role: 'clickable', name: 'Card A' }, to: { ref: 'e2', role: 'clickable', name: 'Done' }, page }));
+  rec.observe('text_select', { target: { name: 'Story' }, text: 'next week' }, ok({ evidence: { method: 'mouse' }, page }));
+  rec.observe('element_hover', { target: { name: 'Account menu' } }, ok({ evidence: {}, page }));
+  rec.observe('browser_press_key', { text: 'Private note for Robin' }, ok({ evidence: { typedChars: 22 }, page }));
+  const def = rec.definition();
+  const wf = wfs.normalise(def, { name: 'board' });
+  assert.equal(wf.steps.length, 5);
+  assert.deepEqual(wf.steps[1].args.from, { role: 'clickable', name: 'Card A' });
+  assert.deepEqual(wf.steps[1].args.to, { role: 'clickable', name: 'Done' });
+  assert.equal(wf.steps[1].expectChange, true, 'a drag that changed the page is waited for on replay');
+  assert.equal(wf.steps[2].tool, 'text_select');
+  assert.equal(wf.steps[3].tool, 'element_hover');
+  assert.match(wf.steps[4].args.text, /^\{\{typed_text(_\d+)?\}\}$/);
+  assert.equal(JSON.stringify(def).includes('Private note'), false, 'typed text is never stored in the workflow file');
+});
+
+test('0.9: a saved drag step needs names, not refs', () => {
+  const steps = [{ tool: 'element_drag', args: { from: { ref: 'e1' }, to: { name: 'Done' } } }];
+  assert.throws(() => wfs.normalise({ name: 'bad', origins: [ORIGIN], steps }, { name: 'bad' }), /refs only live/);
+  const good = wfs.normalise({ name: 'good', origins: [ORIGIN], steps: [{ tool: 'element_drag', args: { from: { name: 'Card A' }, by: { dx: 0, dy: 120 } } }] }, { name: 'good' });
+  assert.equal(good.steps[0].tool, 'element_drag');
+});
+
 test('a slow site while recording gives the replayed step a matching timeout, capped', () => {
   const rec = new wfs.Recorder({ name: 'slow' });
   const page = { url: `${ORIGIN}/form.html` };

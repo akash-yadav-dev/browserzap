@@ -39,6 +39,7 @@ const CONSEQUENTIAL_RISKS = new Set(['external_side_effect', 'destructive', 'fin
 /** Tools a resolver may retry in place. A read-only tool is never a workflow step. */
 const RETRYABLE_TOOLS = new Set([
   'browser_navigate', 'element_click', 'field_fill', 'select_option', 'wait_for_state', 'browser_press_key',
+  'element_hover', 'text_select', 'element_drag',
 ]);
 
 /**
@@ -261,7 +262,8 @@ function mayRetryInPlace(resolver, env, step) {
   const { code, evidence } = normalise(env);
   if (CONSEQUENTIAL_RISKS.has(evidence.risk)) return false;
   if (resolver.id === 'click_no_effect') return true;
-  if (step.tool === 'element_click' || step.tool === 'browser_press_key') {
+  // A drag can drop something somewhere: like a click, repeated only when it provably did not run.
+  if (step.tool === 'element_click' || step.tool === 'browser_press_key' || step.tool === 'element_drag') {
     return ACTION_DID_NOT_RUN_CODES.has(code);
   }
   return true;

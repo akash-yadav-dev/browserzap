@@ -100,11 +100,42 @@ export async function syncStyles(
   }
 }
 
+/**
+ * The CSS inserted early for a tab (by Chrome, before the page's first paint), so it can be taken out once the
+ * page engine has adopted the same rules. Without it a saved fix showed only after the page finished loading
+ * (every image included): a flash of the old style on each load.
+ */
+const early = new Map<number, string>();
+
+/** As soon as a page starts loading (the new document is committed): insert its fixes through Chrome. */
+export async function applyStylesEarly(tabId: number, url?: string): Promise<void> {
+  await removeEarly(tabId);
+  const { origin, fixes } = await wantedFor(tabId, url);
+  if (!origin || fixes.length === 0) return;
+  // The same text the page engine adopts later; checked when it was saved (CSS only, the overlay guard).
+  const css = fixes.map((fix) => fix.css).join('\n');
+  try {
+    await chrome.scripting.insertCSS({ target: { tabId }, css, origin: 'AUTHOR' });
+    early.set(tabId, css);
+  } catch { /* not a page we may style (chrome://, the store): the normal path skips it too */ }
+}
+
+async function removeEarly(tabId: number): Promise<void> {
+  const css = early.get(tabId);
+  if (css === undefined) return;
+  early.delete(tabId);
+  await chrome.scripting.removeCSS({ target: { tabId }, css, origin: 'AUTHOR' }).catch(() => {});
+}
+
 /** Called on every completed navigation, so a site fix is there on every load. */
 export async function applyStyles(tabId: number, url?: string): Promise<number> {
   const results = await syncStyles(tabId, { url, onlyIfAny: true });
+  // The page engine holds the fixes now (and can turn them off or report on them): the early copy goes.
+  await removeEarly(tabId);
   return results?.filter((r) => r.status === 'applied').length ?? 0;
 }
+
+chrome.tabs.onRemoved.addListener((tabId) => early.delete(tabId));
 
 /**
  * The person changed something in Settings: every open tab of an origin whose

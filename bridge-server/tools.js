@@ -542,7 +542,7 @@ const MCP_TOOLS = [
     name: 'workflow_save',
     description:
       'Save a workflow from explicit steps. Each step is { tool, args } with tool one of browser_navigate, element_click, ' +
-      'field_fill, select_option, wait_for_state, browser_press_key, browser_scroll and args exactly as that tool takes them ' +
+      'field_fill, select_option, wait_for_state, browser_press_key, browser_scroll, element_drag, text_select, element_hover and args exactly as that tool takes them ' +
       '(no refs, no approvalId). Use "{{param}}" inside strings for values given at run time. A step may also carry ' +
       'waitBeforeMs (give a slow site that long before this step), retry (repeat a group of steps on failure), ' +
       'patience or maxWaitMs (how long to wait for a blocker), and pace.waitBeforeMs is the workflow-wide default. ' +
