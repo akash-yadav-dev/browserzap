@@ -84,6 +84,9 @@ Things to try:
 - *"In my GitHub notifications, list the unread ones from this week."* (uses your existing login)
 - *"Fill in the contact form on this page with my details, but let me approve before sending."*
 - *"Open my app on localhost:3000, click Save, and tell me why it fails — check the console and the network."*
+- *"Move the 'Design review' card to the Done column."* (drag and drop)
+- *"In this Google Doc, add a heading 'Notes' and two paragraphs under it."* (canvas editors)
+- *"Select 'next week' in this draft and make it bold."* (selecting and formatting text)
 - In the side panel: **Comments → Comment on this page**, click a few elements, write notes, **Send**, then tell your
   agent *"Apply my BrowserZap feedback"*.
 
@@ -147,10 +150,14 @@ page goes to the AI client you connected, under that client's terms. Full policy
 
 ## Known limitations
 
-- Windows only so far (Chrome or Edge). macOS and Linux are planned.
+- Runs on Windows 10/11, macOS and Linux (Chrome, or Edge on Windows), tested on all three: the same install and
+  `browserzap setup` everywhere (npm installs on macOS and Linux since 0.8.6).
 - `chrome://` pages and the Chrome Web Store cannot be automated.
-- Canvas apps, some custom widgets and cross-origin frames may need you to do the step.
-- In a background tab, clicks are made inside the page; a site that requires a real user click needs the tab in front.
+- Canvas apps (Google Docs, whiteboards) can be typed into, clicked at a point and drawn on, but BrowserZap cannot read
+  their content back: the agent checks with a screenshot.
+- Cross-origin frames (some cookie banners, embedded widgets) are not inspected; the agent may need you for that step.
+- The agent's tab works in the background while you use Chrome; ask your agent to show you and it brings its tab to the
+  front.
 - Risk detection is heuristic. Approvals are there for that reason.
 
 ## Licence

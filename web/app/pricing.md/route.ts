@@ -13,7 +13,7 @@ ${SITE.earlyAccess} Vote on the Pro roadmap and join the early-access list: ${SI
 ## Early access (free, now)
 
 - Price: $0
-- Requirements: Windows 10/11, Google Chrome, ${SITE.node}
+- Requirements: Windows 10/11, macOS or Linux, Google Chrome, ${SITE.node}
 - Includes:
   - Every live browser tool for your agent (${SITE.tools} tools)
   - Exact targeting and ambiguity refusal

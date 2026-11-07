@@ -50,6 +50,21 @@ export function SiteFooter() {
           <p className="mt-2">
             <a className="text-muted" href={`mailto:${SITE.contact}`}>{SITE.contact}</a>
           </p>
+          {/* Extension Club badge, in the page source (their listing goes live when it finds the link; never add
+              rel="nofollow" or render it from JavaScript). Dark theme: their snippet exactly. Light theme: the same
+              link with theme=light. The image host is allowed in public/_headers (img-src). */}
+          <div className="mt-5">
+            <span className="hidden dark:inline-block">
+              <a href="https://www.extensionclub.com/extension/browserzap?ref=badge" target="_blank" rel="noopener">
+                <img src="https://www.extensionclub.com/api/badge/browserzap?theme=dark" alt="Featured on Extension Club" width="176" height="54" loading="lazy" />
+              </a>
+            </span>
+            <span className="inline-block dark:hidden">
+              <a href="https://www.extensionclub.com/extension/browserzap?ref=badge" target="_blank" rel="noopener">
+                <img src="https://www.extensionclub.com/api/badge/browserzap?theme=light" alt="Featured on Extension Club" width="176" height="54" loading="lazy" />
+              </a>
+            </span>
+          </div>
         </div>
 
         <nav aria-label="Product">

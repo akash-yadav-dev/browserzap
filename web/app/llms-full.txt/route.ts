@@ -1,4 +1,4 @@
-import { availability, COMPETITORS, COMPARE_PATH, DOCS, FAQS, SITE, USE_CASES, WHATS_NEW, WHATS_NEW_0_6, WHATS_NEW_0_7, vsPath } from '@/lib/site';
+import { availability, COMPETITORS, COMPARE_PATH, DOCS, FAQS, SITE, USE_CASES, WHATS_NEW, WHATS_NEW_0_6, WHATS_NEW_0_7, WHATS_NEW_0_8, vsPath } from '@/lib/site';
 
 export const dynamic = 'force-static';
 
@@ -25,6 +25,8 @@ export function GET() {
     '',
     'The npm package ships the bridge, the native messaging helper and the MCP server — not the extension; `browserzap setup` prints the store link when the extension is missing. `browserzap doctor` checks the helper, the Node path, Chrome policy, the extension id and the bridge, and works on an npm install with no bundled extension.',
     '',
+    'An agent doing the setup for a person (the same on Windows 10/11, macOS and Linux, tested on all three): check that the extension is in Chrome; if not, open its Chrome Web Store page for the person and ask them to click Add to Chrome. Then check `node --version` (22+), run `npm install -g browserzap@latest` and `browserzap setup`. Run `browserzap setup --yes` (the person agreed by pasting the setup prompt): it registers with Chrome and adds the MCP entry to Claude Code, Codex CLI and Cursor when installed. Any other MCP client: add the stdio entry `browserzap --help` prints (command `node`, args the bridge-server/index.js path). Then `browserzap doctor` (every line PASS), ask the person to restart the agent app and open the side panel, and call `browser_status`. Never ask for a token: pairing is automatic. A copyable prompt for this is on https://browserzap.com/docs.',
+    '',
     '## Docs',
     '',
     ...DOCS.map((doc) => `- [${doc.label}](${SITE.url}${doc.href}): ${doc.description}`),
@@ -33,10 +35,11 @@ export function GET() {
     '',
     ...USE_CASES.map((useCase) => `- ${useCase.title}: ${useCase.body} Example: "${useCase.example}" (${useCase.audience})`),
     '',
-    '## What is new in 0.6 and 0.7',
+    '## What is new in 0.6 to 0.8.5',
     '',
     '- 0.7: the extension is installed from the Chrome Web Store and updates itself; the npm package ships the companion program only (no bundled extension); `browserzap setup` prints the store link; the bridge reports the connected extension version and warns when the store build is older, without refusing the connection.',
-    ...WHATS_NEW.map((item) => `- 0.8 · ${item.title}: ${item.body}`),
+    ...WHATS_NEW.map((item) => `- 0.8.5 · ${item.title}: ${item.body}`),
+    ...WHATS_NEW_0_8.map((item) => `- 0.8 · ${item.title}: ${item.body}`),
     ...WHATS_NEW_0_7.map((item) => `- 0.7 · ${item.title}: ${item.body}`),
     ...WHATS_NEW_0_6.map((item) => `- 0.6 · ${item.title}: ${item.body}`),
     '',

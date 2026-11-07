@@ -34,7 +34,7 @@ file_upload { …same…, "approvalId": "a-…" }
       </pre>
 
       <p>
-        When the agent clicks a page's &quot;Choose file&quot; button itself, no Windows file picker opens (nothing could
+        When the agent clicks a page's &quot;Choose file&quot; button itself, no file picker opens (nothing could
         answer it): the result says the page asked for a file, and the agent uses <code>file_upload</code> instead. Your
         own clicks open the picker as usual.
       </p>

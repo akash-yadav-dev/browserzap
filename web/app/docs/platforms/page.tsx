@@ -2,9 +2,9 @@ import type { Metadata } from 'next';
 import { DocsPage, NextBadge } from '@/components/docs-nav';
 
 export const metadata: Metadata = {
-  title: 'Edge, WSL, macOS and Linux',
+  title: 'Windows, macOS, Linux, Edge and WSL',
   description:
-    'Where BrowserZap runs today (Windows + Chrome), Microsoft Edge and agents inside WSL, and the plan for macOS and Linux.',
+    'BrowserZap runs with Chrome on Windows, macOS and Linux, in Microsoft Edge, and for agents inside WSL. What differs between them, and how to report a problem.',
   alternates: { canonical: 'https://browserzap.com/docs/platforms' },
 };
 
@@ -12,18 +12,18 @@ export default function Platforms() {
   return (
     <DocsPage current="/docs/platforms">
       <p className="eyebrow">Docs</p>
-      <h1>Edge, WSL, macOS and Linux</h1>
+      <h1>Windows, macOS, Linux, Edge and WSL</h1>
 
       <table>
         <thead>
           <tr><th>Where</th><th>Status</th></tr>
         </thead>
         <tbody>
-          <tr><td>Windows 10 / 11 + Google Chrome</td><td>Supported</td></tr>
+          <tr><td>Windows 10 / 11 + Google Chrome</td><td>Supported and tested</td></tr>
           <tr><td>Microsoft Edge on Windows</td><td>Supported since 0.5.5 <NextBadge /></td></tr>
           <tr><td>Agent inside WSL, Chrome on Windows</td><td>Supported since 0.5.5 <NextBadge /></td></tr>
-          <tr><td>macOS</td><td>Planned; the code exists and is tested in CI, not yet on a real Mac</td></tr>
-          <tr><td>Linux</td><td>Planned; tested in CI</td></tr>
+          <tr><td>macOS + Google Chrome</td><td>Supported and tested on real Macs (companion 0.8.6 or newer)</td></tr>
+          <tr><td>Linux + Google Chrome</td><td>Supported and tested on real Linux machines (companion 0.8.6 or newer)</td></tr>
           <tr><td>ChromeOS</td><td>Not possible: it has no native messaging</td></tr>
         </tbody>
       </table>
@@ -59,9 +59,17 @@ export default function Platforms() {
 
       <h2>macOS and Linux</h2>
       <p>
-        Setup, the helper and auto-launch already have code for both, and the test suite runs on macOS and Linux on
-        every change. They become supported once they have been tested on real machines; until then the npm package
-        installs on Windows only.
+        The steps are the same as on Windows: add the extension from the Chrome Web Store, then run{' '}
+        <code>npm install -g browserzap@latest</code> and <code>browserzap setup</code> in Terminal. Setup needs no sudo.
+        It writes Chrome&apos;s helper file for your user account (on macOS under{' '}
+        <code>~/Library/Application Support/Google/Chrome/NativeMessagingHosts</code>, on Linux under{' '}
+        <code>~/.config/google-chrome/NativeMessagingHosts</code>). Your data lives in{' '}
+        <code>~/.config/BrowserZap</code>.
+      </p>
+      <p>
+        BrowserZap has been tested on real Mac and Linux machines, and the test suite runs on both on every change. If
+        anything goes wrong, please send the exact error to{' '}
+        <a href="mailto:hello@browserzap.com?subject=BrowserZap%20on%20macOS%2FLinux">hello@browserzap.com</a>.
       </p>
     </DocsPage>
   );

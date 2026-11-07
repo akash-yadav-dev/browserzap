@@ -154,6 +154,17 @@
 - **Agents do not run scripts.** There is no `execute_js` and no script tool, by decision: these shipped, read-mostly
   checks are the way to test a page in the browser (docs/releases/0.9-backlog.md §SC).
 
+## 0.8.6 — the companion installs on macOS and Linux (2026-11-06, npm only)
+
+- **npm no longer refuses macOS and Linux.** `package.json` declared `"os": ["win32"]`, so `npm install -g browserzap`
+  stopped with EBADPLATFORM outside Windows. The field is gone, so macOS and Linux install and set up the same way
+  (`browserzap setup` already registers Chrome's helper there). They are new: please report what breaks.
+- **The site**: setup by AI prompt on Getting started (any MCP app), the platforms page and every page now say
+  Windows, macOS and Linux, a lighter hero chip, and the demo fits one phone screen.
+- **No extension change.** The companion's code is the same as 0.8.5 and works with the 0.8.5 extension in the Chrome
+  Web Store (protocol 4; the companion only warns below 0.7.0). The 0.8.6 extension zip on the GitHub release is the
+  same code with the new version number and is not submitted to the store; the next store version is 0.9.0.
+
 ## 0.8.5 — typing that editors accept, fewer prompts (2026-11-05)
 
 A blocker fix for text input. On Medium (and in Gmail, LinkedIn, X, Slack and Notion) the agent's typing could look

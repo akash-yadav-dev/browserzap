@@ -118,7 +118,7 @@
 @utility eyebrow { @apply font-mono text-[11px] uppercase tracking-[0.12em] text-muted; }
 @utility ringed { box-shadow: var(--bz-ring); }
 @utility ring-card { box-shadow: var(--bz-ring); @apply rounded-2xl bg-surface; }
-@utility bento { @apply rounded-3xl bg-soft p-7 sm:p-8; }
+@utility bento { @apply min-w-0 rounded-3xl bg-soft p-7 sm:p-8; }  /* min-w-0: a grid item may shrink below its longest line (340 px phones) */
 @utility btn { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-5 text-[15px] font-medium no-underline transition duration-150; }
 @utility btn-primary { @apply btn bg-primary text-primary-fg hover:opacity-90; }
 @utility btn-ghost { @apply btn border border-line bg-surface text-fg hover:bg-soft; }
@@ -153,7 +153,7 @@
   & ul { @apply list-disc pl-5; }
   & ol { @apply list-decimal pl-5; }
   & li { @apply mb-1.5; }
-  & code { @apply rounded-md bg-soft px-1.5 py-0.5 text-[0.88em]; }
+  & code { @apply rounded-md bg-soft px-1.5 py-0.5 text-[0.88em] [overflow-wrap:anywhere]; }  /* long inline commands wrap on phones */
   & pre { @apply ring-card overflow-x-auto p-4 text-[13px] leading-6; }
   & pre code { @apply bg-transparent p-0; }
   & table { @apply block w-full overflow-x-auto text-[15px]; border-collapse: collapse; }
@@ -163,16 +163,23 @@
 
 /* ─── Product demo: CSS-only tabs (no script). Each radio shows its own panel. ─── */
 @layer components {
-  .demo-tabs label { @apply flex cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-[14px] text-muted transition-colors; }
+  .demo-tabs label { @apply flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl px-3 py-2 text-[13px] text-muted transition-colors sm:px-4 sm:text-[14px]; }
+  .demo-tabs::-webkit-scrollbar { display: none; }
   .demo-tabs label:hover { @apply text-fg; }
-  /* The playing scene's progress: a tint filling the active tab from the left (set by DemoAutoplay). */
+  /* The playing scene's progress: a thin bar along the bottom of the active tab (set by DemoAutoplay). The
+     selected tab is marked on its own (text and ring below), so it never looks half-selected mid-scene. */
   .demo-tabs label { position: relative; isolation: isolate; overflow: hidden; }
-  .demo-tabs label::before { content: ''; position: absolute; inset: 0; z-index: -1; width: 0; background: var(--bz-brand-soft); transition: width 0.1s linear; }
+  .demo-tabs label::before { content: ''; position: absolute; left: 0; bottom: 0; height: 2px; z-index: -1; width: 0; background: var(--bz-brand); transition: width 0.1s linear; }
   .demo:has(#d-click:checked) label[for="d-click"]::before,
   .demo:has(#d-approve:checked) label[for="d-approve"]::before,
   .demo:has(#d-handoff:checked) label[for="d-handoff"]::before,
   .demo:has(#d-point:checked) label[for="d-point"]::before,
   .demo:has(#d-replay:checked) label[for="d-replay"]::before { width: calc(var(--demo-progress, 0) * 100%); }
+  .demo:has(#d-click:checked) label[for="d-click"],
+  .demo:has(#d-approve:checked) label[for="d-approve"],
+  .demo:has(#d-handoff:checked) label[for="d-handoff"],
+  .demo:has(#d-point:checked) label[for="d-point"],
+  .demo:has(#d-replay:checked) label[for="d-replay"] { color: var(--color-fg); background: var(--bz-surface); box-shadow: var(--bz-ring); }
   .demo [data-panel] { display: none; }
   .demo:has(#d-click:checked) [data-panel~="click"],
   .demo:has(#d-approve:checked) [data-panel~="approve"],
@@ -193,6 +200,16 @@
   .demo-pop, .demo li[data-panel] { animation: demo-pop 0.3s ease-out 0.5s both; }
   .demo-result { animation: demo-in 0.3s ease 0.9s both; }
   @media (prefers-reduced-motion: reduce) { .demo-cursor, .demo-pop, .demo li[data-panel], .demo-result { animation: none; } }
+  /* Phone: the side panel only where it carries the scene (Point at page, Replay); see product-demo.tsx. */
+  @media (width < 40rem) {
+    .demo:not(:has(#d-point:checked, #d-replay:checked)) .demo-panel { display: none !important; }  /* beats the aside's flex utility */
+    /* Where the panel shows (Point at page, Replay), the page keeps only the shoe the scene is about (also in Your turn)
+       and drops the "agent working" pill and, in Point at page, the empty cart, so the scene still fits one screen. */
+    .demo:has(#d-point:checked, #d-replay:checked, #d-handoff:checked) .demo-row-other,
+    .demo:has(#d-point:checked, #d-replay:checked) .demo-pill,
+    .demo:has(#d-point:checked) .demo-cart { display: none !important; }
+    .demo:has(#d-point:checked, #d-replay:checked) .demo-page { padding-bottom: 1rem !important; }
+  }
   .demo-target-pass { border-color: var(--bz-brand); box-shadow: 0 0 0 3px var(--bz-brand-line); }
   .demo:has(#d-point:checked) .demo-mark-title, .demo:has(#d-point:checked) .demo-mark-price { outline: 2px dashed var(--bz-brand); outline-offset: 2px; background: var(--bz-brand-soft); }
 }

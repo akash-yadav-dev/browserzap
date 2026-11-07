@@ -1,6 +1,8 @@
 # BrowserZap — status
 
-**Living document.** Last updated **2026-11-06** · version **0.8.5 released**: the Chrome Web Store published it
+**0.8.6 (2026-11-06, npm only):** the companion drops `"os": ["win32"]` so it installs on macOS and Linux; Windows, Linux (2026-11-06) and macOS (2026-11-07) are tested on real machines. The store extension stays 0.8.5. The site says Windows, macOS and Linux everywhere and has setup by AI prompt (PR #85, #88).
+
+**Living document.** Last updated **2026-11-07** · version **0.8.5 released**: the Chrome Web Store published it
 2026-11-06 (record docs/store/0.8.5/LISTING.md, package sha256 `8ff73d02…37e4`), and the manual Release run
 (D-0.8-13) tagged `v0.8.5`, created the GitHub release with that same zip, and published npm `latest` 0.8.5. The site
 moves to 0.8.5 in PR #83 (version, 37 tools, phone and tablet layout fixes) · protocol 4 · free (early access).

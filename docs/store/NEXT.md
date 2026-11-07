@@ -9,6 +9,8 @@ Keep this file current: every pull request that changes what a user sees updates
 |---|---|---|
 | Description (0.9.0) | one new line: check a page at phone and tablet sizes and at 125 % or 150 % zoom, measure one element's layout, and run built-in checks for overflow, contrast, tap targets, images without alt text and console errors | shipped in 0.9.0; no new permissions |
 | Description (0.8.5) | one new line: typing now works in rich text editors (kinds of editor, **no product names**: the 2026-11-05 submission was rejected as keyword spam for listing six), hover reaches menus, a real wheel scrolls infinite lists; “verified” means the page kept the text; the agent keeps its tab and tells it what you changed | all shipped and tested in 0.8.5 |
+| Description (0.9, 2026-11-07) | new lines: drag and drop (cards, lists, sliders, drawing on a whiteboard); canvas editors (documents, spreadsheets, whiteboards) can be typed in, with formatting shortcuts; selecting a phrase in an editor to format or link it; cookie and consent banners named with Reject listed first and Accept asking you; popups drawn without dialog markup found with their close button; the agent works in a background tab and brings it to the front when asked. **No product names** (rule from the 2026-11-05 rejection) | all shipped and tested in 0.9 |
+| Requirements (0.9) | Windows 10 or 11, macOS or Linux (tested on all three since 0.8.6); "macOS and Linux are not supported yet" removed; canvas apps line rewritten | the old line is false since 0.8.6 |
 | Description (0.9) | one new line: style fixes — CSS your agent can try on a page, for one tab or for a whole site, with Settings → Style fixes to copy, turn off or remove it | shipped in 0.9 |
 | `scripting` justification (0.9) | one clause: also inserts the CSS of a saved style fix (CSS only, prepared locally, never executed) into the tab it belongs to, and again on each page load of the site it was saved for | shipped in 0.9 |
 | Permissions (0.8.5) | **none added** (same set as 0.8.0) | shortens review |
@@ -54,6 +56,11 @@ ONE PANEL PER TAB
 EXACT, NOT APPROXIMATE
 • Every click and every field is matched to exactly one element by its role and name. When a page has several look-alike buttons, BrowserZap names each one by its row, card or form, and refuses an ambiguous target instead of guessing.
 • It types like a keyboard, at the caret, so rich text editors keep what it writes: blog and story editors, email, social posts, chat and comment boxes. It can hover menus, use shortcuts (Ctrl+B, Ctrl+K) and attach files behind an "Add an image" button without opening a file dialog.
+• It drags and drops like a person: moves cards between columns, reorders lists, pulls sliders and draws on whiteboards. A drop that would delete something waits for you.
+• It works in documents and whiteboards drawn on a canvas: it types whole lines, uses formatting shortcuts, clicks a point and draws, and checks the result with a screenshot.
+• It selects a phrase in an editor the way you do, so the editor's own toolbar appears, and tells your agent whether the text is bold, italic or a link.
+• Cookie banners: it names Reject and Accept, lists Reject first, and accepting tracking always waits for you. Popups with a hidden close button are found and closed.
+• It works in a background tab while you use Chrome, and brings its tab to the front when you ask to watch.
 • After each step it checks what actually changed, and says so plainly: the page navigated, the dialog opened, the editor kept the text, or nothing happened.
 • When something goes wrong it says why: the site is slow, the page is still loading, the element is not there, or the site showed its own error page.
 
@@ -88,15 +95,15 @@ SETUP (about two minutes)
 Install BrowserZap from this page — Chrome keeps it updated. It needs its free companion program, installed with Node.js 22 or newer:
   npm install -g browserzap@latest
   browserzap setup
-Setup registers the companion with Chrome for your Windows user (no administrator rights) and, if you agree, adds BrowserZap to Claude Code, Codex or Cursor. Then click the BrowserZap icon on any tab: the panel says Connected. Step-by-step guide: https://browserzap.com/docs
+Setup registers the companion with Chrome for your user on Windows, macOS or Linux (no administrator rights) and, if you agree, adds BrowserZap to Claude Code, Codex or Cursor. Then click the BrowserZap icon on any tab: the panel says Connected. Step-by-step guide: https://browserzap.com/docs
 
 WHY CHROME SHOWS "BrowserZap started debugging this browser"
 BrowserZap uses Chrome's debugger interface to click and type in your tab the way a person would. Chrome shows that bar while BrowserZap is attached, so you always know an agent can act. BrowserZap lets go when the agent finishes, when you take over or close the panel, and after five idle minutes. Pressing Cancel on the bar stops the agent. Access to all sites is needed because you choose where the agent works; it acts only in tabs an agent session uses or you share, and only while you let it.
 
 REQUIREMENTS AND LIMITS
-• Windows 10 or 11 and Google Chrome. macOS and Linux are not supported yet.
+• Windows 10 or 11, macOS or Linux, with Google Chrome.
 • chrome:// pages and the Chrome Web Store cannot be automated.
-• Canvas apps, some custom widgets and cross-origin frames may need you to do the step yourself.
+• Content drawn on a canvas cannot be read back (the agent checks it with a screenshot); cross-origin frames may need you to do the step yourself.
 
 Support: hello@browserzap.com · Privacy policy: https://browserzap.com/privacy
 ```

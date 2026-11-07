@@ -13,6 +13,27 @@ export default function Changelog() {
       <p className="eyebrow">Docs</p>
       <h1>Changelog</h1>
 
+      <h2>0.8.6 (companion) · 6 November 2026</h2>
+      <ul>
+        <li><strong>macOS and Linux.</strong> <code>npm install -g browserzap@latest</code> now installs on macOS and Linux as well as Windows; before, npm refused them. Then run <code>browserzap setup</code> as usual. These systems are new, so please tell us what breaks.</li>
+        <li><strong>Let your AI agent do the setup</strong>: the <a href="/docs">getting-started guide</a> has a prompt to copy into any MCP app.</li>
+        <li>Only the npm companion changed. The Chrome Web Store extension stays 0.8.5 and works with it.</li>
+      </ul>
+
+      <h2>0.8.5 · 6 November 2026</h2>
+      <ul>
+        <li><strong>Editors keep what the agent writes.</strong> Every character is a real keystroke at the caret, as Chrome sends it for your keyboard, so blog and story editors, email, social posts, chat and comment boxes accept it. <em>Verified</em> now means the page kept the text; a list the page made from &ldquo;1. &rdquo; is reported as converted.</li>
+        <li><strong>The agent types where it clicked</strong>: click a title, then type, and the text goes into the title.</li>
+        <li><strong>Fewer prompts, same safety.</strong> Attaching a file you named goes ahead; submitting, sending, deleting and paying still ask, with <strong>Approve once</strong>, <strong>Deny</strong> or the new <strong>Always allow on this site</strong>.</li>
+        <li><strong>Settings → Permissions</strong>: Allow, Ask or Block for each kind of action, and the sites you allowed. Block always wins; payments can only ask; the agent cannot change these settings.</li>
+        <li><strong>Settings on their own page</strong>, for a wide window and a phone-width one.</li>
+        <li><strong>Uploads behind a button</strong>: &ldquo;Add an image&rdquo; buttons work without a file dialog.</li>
+        <li><strong>Hover, any key and shortcuts</strong>: new <code>element_hover</code>; <code>browser_press_key</code> takes chords such as <code>ctrl+b</code>; scrolling sends a real wheel so long lists load more. 37 tools.</li>
+        <li><strong>Your agent keeps its tab</strong> when you click or type in it, and says what changed (never the values).</li>
+        <li><strong>A clearer cursor</strong>: white with an orange outline on any page, and it follows the page when it scrolls.</li>
+        <li><strong>Store updates install without restarting Chrome.</strong> No new permissions.</li>
+      </ul>
+
       <h2>0.8.0 · 4 November 2026</h2>
       <ul>
         <li><strong>Chat with your agent in the side panel.</strong> Type to the agent working in that tab, or point at elements and ask about them in the same message. Ask it to listen to you in BrowserZap and it answers as soon as you send; replies are formatted (lists, code, links).</li>

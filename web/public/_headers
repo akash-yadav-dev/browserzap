@@ -7,7 +7,7 @@
 # Minilytics analytics). The only server code is functions/api (Cloudflare D1);
 # every page is static.
 /*
-  Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline' https://minilytics.akashdev.pro; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://minilytics.akashdev.pro; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline' https://minilytics.akashdev.pro; style-src 'self'; img-src 'self' data: https://www.extensionclub.com; font-src 'self'; connect-src 'self' https://minilytics.akashdev.pro; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin

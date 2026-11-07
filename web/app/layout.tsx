@@ -39,8 +39,9 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  // theme.js sets the light/dark class on <html> before React hydrates; that difference is expected.
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
         {/* Loaded as a file, never inline: the site's CSP is script-src 'self'. */}
         <script src="/theme.js" />
