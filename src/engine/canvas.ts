@@ -38,6 +38,19 @@ function firstVisible(selector: string): Element | null {
   return null;
 }
 
+/**
+ * Apps stack canvases (Excalidraw draws shapes on one and takes the pointer on another, above it): the surface to
+ * click is the one on top at its middle.
+ */
+function topmost(el: Element | null): Element | null {
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  const x = Math.min(Math.max(r.left + r.width / 2, 0), innerWidth - 1);
+  const y = Math.min(Math.max(r.top + r.height / 2, 0), innerHeight - 1);
+  const hit = document.elementFromPoint(x, y);
+  return hit instanceof HTMLCanvasElement && hit !== el ? hit : el;
+}
+
 /** The biggest visible canvas, when it covers enough of the viewport to be the app's surface. */
 function mainCanvas(): Element | null {
   const area = innerWidth * innerHeight;
@@ -69,7 +82,7 @@ export function canvasEditor(): CanvasEditor | null {
   for (const known of KNOWN) {
     if (!known.host.test(location.hostname) || !known.path.test(location.pathname)) continue;
     if (!document.querySelector(known.marker)) continue;
-    return { app: known.app, surface: firstVisible(known.surface), surfaceName: known.surfaceName };
+    return { app: known.app, surface: topmost(firstVisible(known.surface)), surfaceName: known.surfaceName };
   }
   // Any other app: a canvas over a large part of the screen while keys go to a hidden input.
   const canvas = mainCanvas();

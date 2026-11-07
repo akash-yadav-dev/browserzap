@@ -14,7 +14,7 @@ import { LIMITS } from '../types/limits';
 import type { ActionContext, ApprovalRequest } from '../actions/context';
 import { pageState } from '../actions/context';
 import { engine } from '../actions/engine-client';
-import { cdp, ensureDebuggerAttached } from '../actions/input';
+import { cdp, ensureDebuggerAttached, sendInput } from '../actions/input';
 import { ActionFailure, completed, fromEngine } from '../actions/results';
 import { observeAfter, type Observation } from '../actions/verify';
 import { expandPath, interpolate, MAX_PATH_POINTS, type Point } from './rules';
@@ -142,7 +142,9 @@ export async function doDrag(id: string, ctx: ActionContext, params: Params, kit
 }
 
 /**
- * Press at `start`, move through `moves`, release at the last one. Returns true when the page started a browser drag
+ * Press at `start`, move through `moves`, release at the last one. Each event waits at most INPUT_ACK_MS for Chrome's
+ * acknowledgement (sendInput): a tab in the background renders rarely, and waiting for every frame made a drag there
+ * take minutes. The events stay in order on the debugger channel. Returns true when the page started a browser drag
  * and drop: Chrome hands it to us (`Input.dragIntercepted`) and we deliver dragenter/dragover/drop like a real drag.
  */
 async function dispatchDrag(tabId: number, start: Point, moves: Point[]): Promise<boolean> {
@@ -155,21 +157,21 @@ async function dispatchDrag(tabId: number, start: Point, moves: Point[]): Promis
   let dragging = false;
   const last = moves[moves.length - 1] ?? start;
   try {
-    await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: start.x, y: start.y });
-    await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: start.x, y: start.y, button: 'left', buttons: 1, clickCount: 1 });
+    await sendInput(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: start.x, y: start.y });
+    await sendInput(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: start.x, y: start.y, button: 'left', buttons: 1, clickCount: 1 });
     for (const p of moves) {
       if (data) {
-        await cdp(tabId, 'Input.dispatchDragEvent', { type: dragging ? 'dragOver' : 'dragEnter', x: p.x, y: p.y, data });
+        await sendInput(tabId, 'Input.dispatchDragEvent', { type: dragging ? 'dragOver' : 'dragEnter', x: p.x, y: p.y, data });
         dragging = true;
       } else {
-        await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y, button: 'left', buttons: 1 });
+        await sendInput(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y, button: 'left', buttons: 1 });
       }
     }
     if (data) {
-      if (!dragging) await cdp(tabId, 'Input.dispatchDragEvent', { type: 'dragEnter', x: last.x, y: last.y, data });
-      await cdp(tabId, 'Input.dispatchDragEvent', { type: 'drop', x: last.x, y: last.y, data });
+      if (!dragging) await sendInput(tabId, 'Input.dispatchDragEvent', { type: 'dragEnter', x: last.x, y: last.y, data });
+      await sendInput(tabId, 'Input.dispatchDragEvent', { type: 'drop', x: last.x, y: last.y, data });
     }
-    await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: last.x, y: last.y, button: 'left', buttons: 0, clickCount: 1 });
+    await sendInput(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: last.x, y: last.y, button: 'left', buttons: 0, clickCount: 1 });
   } finally {
     chrome.debugger.onEvent.removeListener(listener);
     await cdp(tabId, 'Input.setInterceptDrags', { enabled: false }).catch(() => {});
