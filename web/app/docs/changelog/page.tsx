@@ -13,6 +13,18 @@ export default function Changelog() {
       <p className="eyebrow">Docs</p>
       <h1>Changelog</h1>
 
+      <h2>0.9.0</h2>
+      <ul>
+        <li><strong>Drag and drop.</strong> Your agent moves cards between columns, reorders lists, pulls sliders and draws on whiteboards, with its cursor following the drag. A drop that would delete something waits for you. Saved workflows can drag too.</li>
+        <li><strong>Google Docs and other canvas editors.</strong> The agent types whole lines, uses formatting shortcuts, clicks a point on the page and checks the result with a screenshot, even while the tab is in the background.</li>
+        <li><strong>Select, format and link text.</strong> The agent selects a phrase the way you would, so the editor shows its toolbar, and knows whether the text is bold, italic or a link.</li>
+        <li><strong>Cookie banners and popups.</strong> Reject, Accept and settings are named and listed first, in seven languages; accepting tracking always asks you. A popup with a hidden “×” is found and closed.</li>
+        <li><strong>Works in the background.</strong> The agent’s tab stays behind while you use Chrome; ask it to show you and it comes to the front. Ad-heavy pages no longer make each step wait.</li>
+        <li><strong>Check a page’s layout</strong> at phone and tablet sizes and at higher zoom, measure an element, and run built-in checks. <strong>Style fixes</strong> let your agent try CSS on a page.</li>
+        <li><strong>Settings apply on Save</strong>, with Discard to undo.</li>
+        <li>45 tools.</li>
+      </ul>
+
       <h2>0.8.6 (companion) · 6 November 2026</h2>
       <ul>
         <li><strong>macOS and Linux.</strong> <code>npm install -g browserzap@latest</code> now installs on macOS and Linux as well as Windows; before, npm refused them. Then run <code>browserzap setup</code> as usual. These systems are new, so please tell us what breaks.</li>

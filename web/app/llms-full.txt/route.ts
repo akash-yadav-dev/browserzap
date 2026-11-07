@@ -1,4 +1,4 @@
-import { availability, COMPETITORS, COMPARE_PATH, DOCS, FAQS, SITE, USE_CASES, WHATS_NEW, WHATS_NEW_0_6, WHATS_NEW_0_7, WHATS_NEW_0_8, vsPath } from '@/lib/site';
+import { availability, COMPETITORS, COMPARE_PATH, DOCS, FAQS, SITE, USE_CASES, WHATS_NEW, WHATS_NEW_0_8_5, WHATS_NEW_0_6, WHATS_NEW_0_7, WHATS_NEW_0_8, vsPath } from '@/lib/site';
 
 export const dynamic = 'force-static';
 
@@ -35,10 +35,11 @@ export function GET() {
     '',
     ...USE_CASES.map((useCase) => `- ${useCase.title}: ${useCase.body} Example: "${useCase.example}" (${useCase.audience})`),
     '',
-    '## What is new in 0.6 to 0.8.5',
+    '## What is new in 0.6 to 0.9',
     '',
     '- 0.7: the extension is installed from the Chrome Web Store and updates itself; the npm package ships the companion program only (no bundled extension); `browserzap setup` prints the store link; the bridge reports the connected extension version and warns when the store build is older, without refusing the connection.',
-    ...WHATS_NEW.map((item) => `- 0.8.5 · ${item.title}: ${item.body}`),
+    ...WHATS_NEW.map((item) => `- 0.9 · ${item.title}: ${item.body}`),
+    ...WHATS_NEW_0_8_5.map((item) => `- 0.8.5 · ${item.title}: ${item.body}`),
     ...WHATS_NEW_0_8.map((item) => `- 0.8 · ${item.title}: ${item.body}`),
     ...WHATS_NEW_0_7.map((item) => `- 0.7 · ${item.title}: ${item.body}`),
     ...WHATS_NEW_0_6.map((item) => `- 0.6 · ${item.title}: ${item.body}`),

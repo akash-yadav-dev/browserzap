@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.0 — local build (not published; 0.8.5 goes public first)
+## 0.9.0 — drag and drop, canvas editors, cookie banners and popups, work in the background (2026-11-07)
 
 **Popups the agent can see and close**
 - **A popup drawn as a plain `<div>` over the page is now a popup.** Promotions, newsletter prompts and "choose your

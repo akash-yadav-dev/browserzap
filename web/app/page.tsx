@@ -153,12 +153,12 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* What's new in 0.8.5 */}
+      {/* What's new in 0.9 */}
       <section className="border-y border-line bg-surface">
         <div className="wrap py-24 sm:py-28">
           <p className="text-center"><span className="badge-ok">New in {SITE.version}</span></p>
-          <h2 className="display mx-auto mt-3 max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Writes where you would, asks when it matters</h2>
-          <p className="lede mx-auto mt-5 max-w-xl text-center">0.8.5 types the way your keyboard does, so editors keep the text, and asks only before the step that commits.</p>
+          <h2 className="display mx-auto mt-3 max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Drags, draws and handles the popups</h2>
+          <p className="lede mx-auto mt-5 max-w-xl text-center">0.9 does what a person does with a mouse, works in documents and whiteboards, and keeps out of your way in a background tab.</p>
           <div className="mx-auto mt-12 grid max-w-4xl gap-4 sm:grid-cols-2">
             {WHATS_NEW.map((item) => (
               <div className="bento" key={item.title}>

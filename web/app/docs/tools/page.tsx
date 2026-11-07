@@ -9,7 +9,8 @@ export const metadata: Metadata = {
   alternates: { canonical: 'https://browserzap.com/docs/tools' },
 };
 
-const GROUPS: Array<{ title: string; tools: Array<[string, string, boolean?]> }> = [
+/** The third field marks a tool added in a recent release: true for 0.5.5, or the version itself. */
+const GROUPS: Array<{ title: string; tools: Array<[string, string, (boolean | string)?]> }> = [
   {
     title: 'Read the page',
     tools: [
@@ -18,6 +19,9 @@ const GROUPS: Array<{ title: string; tools: Array<[string, string, boolean?]> }>
       ['screenshot_capture', 'A JPEG of the viewport or one element, on request only; saved on your computer.'],
       ['page_console', 'Console messages, uncaught exceptions and the browser’s own messages, filtered by level or text.', true],
       ['page_network', 'The page’s requests with status, timing, size and failures. No headers, cookies or bodies.', true],
+      ['page_viewport', 'See the page at phone or tablet size, or at 125 % or 150 % zoom, and put it back.', '0.9'],
+      ['page_measure', 'One element’s size, position, spacing and font, as the browser laid it out.', '0.9'],
+      ['page_check', 'Built-in checks: overflow, contrast, tap targets, images without alt text and console errors.', '0.9'],
     ],
   },
   {
@@ -27,7 +31,10 @@ const GROUPS: Array<{ title: string; tools: Array<[string, string, boolean?]> }>
       ['element_click', 'Click exactly one element and report what changed. Ambiguous, hidden, disabled or covered targets are refused; risky clicks wait for your approval.'],
       ['field_fill', 'Replace a text field’s content or set a checkbox or radio. Sensitive fields are refused and handed to you.'],
       ['select_option', 'Pick a dropdown option by its exact label or value.'],
-      ['browser_press_key', 'One allowed key (Enter, Tab, Escape, arrows…). Enter that submits a form needs the same approval as its button.'],
+      ['element_hover', 'Move the mouse over an element to open a menu or reveal a row’s buttons, and say what appeared.', '0.8.5'],
+      ['browser_press_key', 'One key or shortcut (Enter, Escape, ctrl+b…), or a whole text typed at the cursor (Google Docs and other canvas editors). Enter that submits a form needs the same approval as its button.'],
+      ['element_drag', 'Drag like a person: drop a card on a column, reorder a list, pull a slider, or draw on a whiteboard along points. A drop that deletes waits for your approval.', '0.9'],
+      ['text_select', 'Select a phrase in an editor the way you would, so its toolbar shows; then bold, italic or link it. Says what formatting it has.', '0.9'],
       ['browser_scroll', 'Scroll the page or one element, bounded.'],
       ['file_upload', 'Attach one local file to a file input, after you approve that exact file. Secret-looking files are refused.', true],
       ['browser_downloads', 'What the browser downloaded during the session: name, size, path, still downloading or complete; can wait for one to finish.', true],
@@ -46,11 +53,26 @@ const GROUPS: Array<{ title: string; tools: Array<[string, string, boolean?]> }>
     tools: [
       ['browser_new_tab', 'Open a helper tab in the session’s group.'],
       ['browser_list_tabs', 'The session’s tabs, with which is the main tab.'],
-      ['browser_switch_tab', 'Move to another tab of this session.'],
+      ['browser_switch_tab', 'Move to another tab of this session; with no tab, bring the agent’s tab to the front when you want to watch (it works in the background otherwise).'],
       ['browser_close_tab', 'Close a helper tab and return to the main tab.'],
       ['browser_set_session_name', 'Label the session’s tab group.'],
       ['browser_list_profiles', 'The Chrome profiles that are connected.'],
       ['browser_select_profile', 'Choose which profile (account) the session acts in.'],
+    ],
+  },
+  {
+    title: 'Talk in the side panel',
+    tools: [
+      ['chat_reply', 'Answer you in the side panel of the tab you typed in.', '0.8.0'],
+      ['feedback_wait', 'Listen for your next message or notes, so you can talk to the agent from the browser.', '0.8.0'],
+    ],
+  },
+  {
+    title: 'Style fixes',
+    tools: [
+      ['style_apply', 'Try CSS on the page, for this tab or the whole site, and see which rules took effect. CSS only, never JavaScript.', '0.9'],
+      ['style_list', 'The style fixes on this tab and this site.', '0.9'],
+      ['style_remove', 'Remove one style fix.', '0.9'],
     ],
   },
   {
@@ -82,7 +104,7 @@ export default function Tools() {
       <p className="eyebrow">Docs</p>
       <h1>Tools</h1>
       <p className="text-muted">
-        BrowserZap gives your agent {SITE.tools} task-level tools; the six added in 0.5.5 are marked. There is no
+        BrowserZap gives your agent {SITE.tools} task-level tools; recent additions are marked with their release. There is no
         &quot;run this JavaScript&quot; tool and there never will be.
       </p>
 
@@ -93,7 +115,7 @@ export default function Tools() {
             <tbody>
               {group.tools.map(([name, text, next]) => (
                 <tr key={name}>
-                  <td className="whitespace-nowrap"><code>{name}</code>{next ? <NextBadge /> : null}</td>
+                  <td className="whitespace-nowrap"><code>{name}</code>{next ? <NextBadge since={typeof next === 'string' ? next : undefined} /> : null}</td>
                   <td>{text}</td>
                 </tr>
               ))}
