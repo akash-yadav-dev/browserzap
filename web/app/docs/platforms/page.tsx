@@ -19,11 +19,11 @@ export default function Platforms() {
           <tr><th>Where</th><th>Status</th></tr>
         </thead>
         <tbody>
-          <tr><td>Windows 10 / 11 + Google Chrome</td><td>Supported, the most real-world use</td></tr>
+          <tr><td>Windows 10 / 11 + Google Chrome</td><td>Supported and tested</td></tr>
           <tr><td>Microsoft Edge on Windows</td><td>Supported since 0.5.5 <NextBadge /></td></tr>
           <tr><td>Agent inside WSL, Chrome on Windows</td><td>Supported since 0.5.5 <NextBadge /></td></tr>
-          <tr><td>macOS + Google Chrome</td><td>Supported since companion 0.8.6 (new: please report problems)</td></tr>
-          <tr><td>Linux + Google Chrome</td><td>Supported since companion 0.8.6 (new: please report problems)</td></tr>
+          <tr><td>macOS + Google Chrome</td><td>Supported and tested on real Macs (companion 0.8.6 or newer)</td></tr>
+          <tr><td>Linux + Google Chrome</td><td>Supported and tested on real Linux machines (companion 0.8.6 or newer)</td></tr>
           <tr><td>ChromeOS</td><td>Not possible: it has no native messaging</td></tr>
         </tbody>
       </table>
@@ -67,8 +67,8 @@ export default function Platforms() {
         <code>~/.config/BrowserZap</code>.
       </p>
       <p>
-        The test suite runs on macOS and Linux on every change, and companion 0.8.6 is the first that npm installs there.
-        They are new, so if anything goes wrong, please send the exact error to{' '}
+        BrowserZap has been tested on real Mac and Linux machines, and the test suite runs on both on every change. If
+        anything goes wrong, please send the exact error to{' '}
         <a href="mailto:hello@browserzap.com?subject=BrowserZap%20on%20macOS%2FLinux">hello@browserzap.com</a>.
       </p>
     </DocsPage>

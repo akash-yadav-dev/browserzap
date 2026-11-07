@@ -16,17 +16,18 @@ const STORE_URL = 'https://chromewebstore.google.com/detail/bbnmhaonicbmljhbahim
 // check the agent can run itself. `browserzap setup` without a terminal only lists the client changes it would make;
 // `--yes` applies them (bridge-server/setup.js), so the agent shows the list and asks first.
 const SETUP_PROMPT = `Please set up BrowserZap on this computer (Windows, macOS or Linux), so you can use my Chrome browser through MCP.
-I have already added the BrowserZap extension to Chrome from the Chrome Web Store.
+By pasting this prompt I agree to the steps below, including adding BrowserZap to the MCP settings of the AI apps on this computer. Do not ask me again for each step; only stop when a step needs me.
 Guide: https://browserzap.com/docs
 
-Run these steps in a terminal, one at a time, and tell me the result of each:
+Run these steps one at a time and tell me the result of each:
 
-1. Check Node.js: run \`node --version\`. It must be version 22 or newer. If Node.js is missing or older, stop and ask me to install it from https://nodejs.org.
-2. Install the BrowserZap companion: run \`npm install -g browserzap@latest\`.
-3. Register it with Chrome: run \`browserzap setup\`. It needs no administrator rights or sudo. It also lists the MCP entries it can add for Claude Code, Codex CLI or Cursor. Show me that list. If I say yes, run \`browserzap setup --yes\` to add them.
-4. If the app you are running in is not in that list (for example Claude Desktop, Windsurf, Cline, Gemini CLI or VS Code), add BrowserZap to your own MCP settings as a stdio server. Run \`browserzap --help\` and use the "browserzap" entry it prints under "MCP config" (command "node" and the path it shows). Tell me which file you changed.
-5. Check the setup: run \`browserzap doctor\`. Every line should say PASS. If a line says FAIL, follow the fix it prints, then run it again.
-6. Tell me to restart this app and to click the BrowserZap icon in Chrome's toolbar. When the side panel says Connected, call the BrowserZap tool \`browser_status\` to confirm that you can reach my browser.
+1. The Chrome extension: ask me whether the BrowserZap extension is already in Chrome (its icon is in the toolbar or under the puzzle-piece menu). If it is not, or I am not sure, open https://chromewebstore.google.com/detail/bbnmhaonicbmljhbahimpgfafbjoijpe for me (on Windows \`start <url>\`, on macOS \`open <url>\`, on Linux \`xdg-open <url>\`) and ask me to click "Add to Chrome". Wait until I say it is added.
+2. Check Node.js: run \`node --version\`. It must be version 22 or newer. If Node.js is missing or older, stop and ask me to install it from https://nodejs.org.
+3. Install the BrowserZap companion: run \`npm install -g browserzap@latest\`.
+4. Register it: run \`browserzap setup --yes\`. This connects the companion to Chrome and adds the BrowserZap MCP entry to Claude Code, Codex CLI and Cursor if they are installed, so we can work together from now on. It needs no administrator rights or sudo.
+5. If the app you are running in was not in setup's list (for example Claude Desktop, Windsurf, Cline, Gemini CLI or VS Code), add BrowserZap to your own MCP settings as a stdio server: run \`browserzap --help\` and use the "browserzap" entry it prints under "MCP config" (command "node" and the path it shows). Tell me which file you changed.
+6. Check the setup: run \`browserzap doctor\`. Every line should say PASS. If a line says FAIL, follow the fix it prints, then run it again.
+7. Tell me to restart this app and to click the BrowserZap icon in Chrome's toolbar. When the side panel says Connected, call the BrowserZap tool \`browser_status\` to confirm that you can reach my browser.
 
 Do not change any other settings. Never ask me for a token or a password: BrowserZap pairs by itself.
 If a step fails, show me the exact error so I can report it to hello@browserzap.com.`;
@@ -49,8 +50,8 @@ export default function GettingStarted() {
       <h2>What you need</h2>
       <ul>
         <li>
-          Windows 10 or 11, macOS or Linux. The steps are the same on all three. macOS and Linux are new, so if something
-          goes wrong there, please tell us (see <a href="/docs/platforms">platforms</a>).
+          Windows 10 or 11, macOS or Linux, tested on all three. The steps are the same everywhere (details:{' '}
+          <a href="/docs/platforms">platforms</a>).
         </li>
         <li>Google Chrome.</li>
         <li>
@@ -86,7 +87,7 @@ export default function GettingStarted() {
       </p>
       <CopyPrompt text={SETUP_PROMPT} place="docs-setup" label="Setup prompt" />
       <p className="text-muted">
-        Read it before you paste it: it only runs the commands in Option B, plus a check. When the agent tells you to,
+        Read it before you paste it: pasting it means you agree to these steps, so the agent will not ask again for each one. It checks the extension, runs the commands in Option B with <code>--yes</code>, plus a check. When the agent tells you to,
         restart the app and open the side panel (step 3).
       </p>
 
