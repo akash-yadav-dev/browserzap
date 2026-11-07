@@ -44,7 +44,7 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 ## Platforms (owner-confirmed, do not re-ask)
 
 - **Windows 10/11: supported and tested. Linux: tested by the owner on a real machine (2026-11-06) and works.**
-  macOS: installs since 0.8.6 (npm no longer has `"os": ["win32"]`), friends are testing it; not yet confirmed.
+  **macOS: tested on real Macs by the owner's testers (confirmed 2026-11-07)**; npm installs there since 0.8.6 (no `"os": ["win32"]`).
 - The same steps everywhere: Chrome Web Store extension, then `npm install -g browserzap@latest` and `browserzap setup`.
   Details per system: `docs/SUPPORT_MATRIX.md` §1.
 
