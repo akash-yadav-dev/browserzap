@@ -5,7 +5,7 @@
 program from npm (`browserzap`; npm `latest` is 0.6.1, 0.7.0 is the public launch). **The supported
 claim is Windows 10/11 with Google Chrome.** Last full automated run: `npm run test:e2e`, **149
 tests** in Playwright's Chromium, plus the headed walkthrough; the owner's own Chrome has been
-checked too (§7). Microsoft Edge and WSL work but are not claimed; macOS and Linux are CI only.
+checked too (§7). Microsoft Edge and WSL work but are not claimed; **Linux is tested by the owner on a real machine (2026-11-06)**; **macOS is tested on real Macs (confirmed 2026-11-07)**.
 
 BrowserZap is a local-first bridge that lets an MCP-connected AI agent act on the browser tab the user
 already has open — same Chrome profile, same cookies, same session. It is a derivative (hard fork) of
@@ -29,7 +29,7 @@ already has open — same Chrome profile, same cookies, same session. It is a de
 ## 1. Operating system
 
 The supported configuration is **Windows 10 or 11, x64, with Google Chrome**. Until 0.8.5 `package.json` declared
-`os: ["win32"]`, which made npm refuse other systems; 0.8.6 removed it so macOS and Linux can be tried (early testing).
+`os: ["win32"]`, which made npm refuse other systems; 0.8.6 removed it, so npm installs on macOS and Linux.
 
 | OS | Status | Notes |
 |---|---|---|
@@ -37,8 +37,8 @@ The supported configuration is **Windows 10 or 11, x64, with Google Chrome**. Un
 | Windows 10 | **Supported** | Same code path and helper registration as Windows 11 (HKCU, no administrator rights); not separately exercised on a Windows 10 machine. |
 | Microsoft Edge | **Works, not claimed** | Setup registers the helper for Edge and the extension installs from the store; auto-launch opens Chrome only. |
 | WSL (agent inside WSL, bridge on Windows) | **Works, not claimed** | The interop command is checked from a WSL2 distro; a full session is untested. |
-| macOS | **Early testing** (since 0.8.6) | `verify` runs on macOS in CI; setup writes the helper manifest under `~/Library/Application Support`; being tried on real Macs by testers. Not claimed yet. |
-| Linux (Ubuntu) | **Early testing** (since 0.8.6) | `verify` runs on Ubuntu in CI; setup writes the helper manifest under `~/.config/google-chrome`; being tried by testers. Not claimed yet. |
+| macOS | **Tested** (since 0.8.6; owner-confirmed 2026-11-07) | `verify` runs on macOS in CI; setup writes the helper manifest under `~/Library/Application Support`; used on real Macs by testers. |
+| Linux | **Tested** (owner, real machine, 2026-11-06, companion 0.8.6 + store extension 0.8.5) | Install, `browserzap setup` and the agent working in Chrome confirmed by the owner. `verify` also runs on Ubuntu in CI. Setup writes the helper manifest under `~/.config/google-chrome`; data in `~/.config/BrowserZap`. |
 | Remote / hosted operation | **Not supported** | BrowserZap is local-first; there is no cloud/VPS mode. |
 
 ---
