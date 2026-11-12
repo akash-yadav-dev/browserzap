@@ -60,6 +60,8 @@ EXACT, NOT APPROXIMATE
 • It drags and drops like a person: moves cards between columns, reorders lists, pulls sliders and draws on whiteboards. A drop that would delete something waits for you.
 • It works in documents and whiteboards drawn on a canvas: it types whole lines, uses formatting shortcuts, clicks a point and draws, and checks the result with a screenshot.
 • It selects a phrase in an editor the way you do, so the editor's own toolbar appears, and tells your agent whether the text is bold, italic or a link.
+• It checks how a page looks on a phone, a tablet or at 125 % or 150 % zoom: it reports side-to-side overflow, text that is too small and tap targets that are too small, measures one element's layout, and runs built-in checks for overflow, contrast, tap targets, images without alt text and console errors.
+• Style fixes: your agent can try CSS on a page, for one tab or for the whole site, and Settings → Style fixes lets you copy it, turn it off or remove it. CSS only, never JavaScript.
 • Cookie banners: it names Reject and Accept, lists Reject first, and accepting tracking always waits for you. Popups with a hidden close button are found and closed.
 • It works in a background tab while you use Chrome, and brings its tab to the front when you ask to watch.
 • After each step it checks what actually changed, and says so plainly: the page navigated, the dialog opened, the editor kept the text, or nothing happened.

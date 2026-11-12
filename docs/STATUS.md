@@ -2,12 +2,12 @@
 
 **0.8.6 (2026-11-06, npm only):** the companion drops `"os": ["win32"]` so it installs on macOS and Linux; Windows, Linux (2026-11-06) and macOS (2026-11-07) are tested on real machines. The store extension stays 0.8.5. The site says Windows, macOS and Linux everywhere and has setup by AI prompt (PR #85, #88).
 
-**Living document.** Last updated **2026-11-07** · version **0.8.5 released**: the Chrome Web Store published it
-2026-11-06 (record docs/store/0.8.5/LISTING.md, package sha256 `8ff73d02…37e4`), and the manual Release run
-(D-0.8-13) tagged `v0.8.5`, created the GitHub release with that same zip, and published npm `latest` 0.8.5. The site
-moves to 0.8.5 in PR #83 (version, 37 tools, phone and tablet layout fixes) · protocol 4 · free (early access).
-**Next: 0.9.0**, built and installed locally (§2g), not published. Update this file whenever a phase,
-gate or decision changes. Earlier detail: [archive/PHASE_2_7_REPORT.md](archive/PHASE_2_7_REPORT.md) (2026-10-19).
+**Living document.** Last updated **2026-11-12** · latest public version **0.8.6 (npm) / 0.8.5 (store)**: the Chrome Web
+Store published 0.8.5 (record docs/store/0.8.5/LISTING.md, package sha256 `8ff73d02…37e4`), the manual Release run
+(D-0.8-13) tagged `v0.8.5` and published npm `latest` 0.8.5, and npm 0.8.6 followed with macOS and Linux installs.
+**0.9.0 is verified and being submitted now** (§2g): every release gate green on `release/0.9`, protocol 4, free
+(early access). Update this file whenever a phase, gate or decision changes. Earlier detail:
+[archive/PHASE_2_7_REPORT.md](archive/PHASE_2_7_REPORT.md) (2026-10-19).
 
 ---
 
@@ -449,23 +449,33 @@ production-like check (docs/RELEASE_CHECKLIST.md), store screenshots (the panel 
 indicator, Chat history row), then the owner's check in real Chrome. After the
 store publishes: `web/lib/site.ts` to 0.8.0 and 36 tools (`release:public` enforces it), tag `v0.8.0`.
 
-## 2g. 0.9.0 — responsive check, style fixes, Settings on Save (local build 2026-11-05/06, branch `release/0.9`)
+## 2g. 0.9.0 — drag and drop, canvas editors, popups and consent, background work, responsive check, style fixes, Settings on Save (`release/0.9`, 2026-11-12)
 
-Built from three feature branches (viewport checks, style fixes, settings polish) merged into `release/0.9`, then
-verified in the owner's Chrome on browserzap.com. Installed on the owner's machine from `browserzap-0.9.0.tgz`
-(`D:\projects\Browsio-0.9\installers\`) as the global `browserzap`, so every agent's existing MCP config runs 0.9.0;
-the extension is the 0.9.0 unpacked build. **Not published**: the store listing lines are in docs/store/NEXT.md.
+Built from three feature branches (viewport checks, style fixes, settings polish) plus the live-test rounds of
+2026-11-05…07, merged into `release/0.9`. Version 0.9.0 in `package.json` and `src/manifest.json`, protocol 4; the
+store listing text is `docs/store/NEXT.md`. Installed on the owner's machine from `browserzap-0.9.0.tgz`
+(`D:\projects\Browsio-0.9\installers\`) so every agent's MCP config runs 0.9.0, and the unpacked 0.9.0 extension is
+loaded in the work profile. **Verified (Chrome checks 2026-11-11) and being submitted now**: every gate green on this
+commit.
 
 | Area | What shipped | Proof |
 |---|---|---|
-| Responsive check | `page_viewport` (10 devices, custom size, per-tab zoom kept across navigation, sweep, reset, read-back), `page_measure`, `page_check`; overflow measured against the layout viewport; tap targets per WCAG 2.5.8 | `responsive.e2e.mjs`; real Chrome on browserzap.com (found 3 site layout bugs, fixed in PR #83) |
-| Style fixes | `style_apply` / `style_list` / `style_remove`; a fix is a constructed sheet after the page's (cascade like a DevTools rule, no added `!important`, CSP-proof); per-rule effect report; overlay and root guards (D-0.9-1) | `responsive.e2e.mjs` (cascade, CSP, guards), `style-fixes.test.mjs`; real Chrome |
-| Settings | One Save/Discard for every setting including Style fixes; unsaved-changes warning; dark dropdowns | `panel.e2e.mjs`, `settings-draft.test.mjs` |
-| Tests | Unit 411/411; E2E 212 (211 + the one load flake passing alone) | docs/TESTING.md |
+| Drag and drop | `element_drag` (`to` / `by` / `path`, Chrome's own drag events, the arrow follows the path and shows the drop); a drop onto an action (button, link, a short-labelled zone like "Delete item") asks, a drop onto page content does not; drag moves paced by Chrome's acknowledgements | `pointer.e2e.mjs` (8), `pointer-rules.test.mjs`; real Chrome 2026-11-11 (sortable list reordered; drop on "Delete item" asked, drop on a card did not) |
+| Canvas editors | Google Docs, Sheets, Slides, Figma and Excalidraw: the canvas is listed to click, `browser_press_key text` types a whole line at the caret, no network settle, a tiny discarded screencast keeps a hidden tab drawing, and the result says it cannot be read back | `clickable.e2e.mjs` (17), `input-fidelity.e2e.mjs`; real Google Docs in a background tab 2026-11-11 (43 chars in 273 ms, ctrl+b in 209 ms) |
+| Popups and consent | A popup drawn as a plain `<div>` is a popup: only its controls are listed and its close control is named first; with no close control the result suggests Escape; a full-screen app shell is not a popup; consent banners name Reject/Accept/settings in seven languages, Reject goes ahead, Accept asks; a banner inside another site's frame is reported as skipped | `clickable.e2e.mjs` (17), `popup-rules.test.mjs` (7); real Chrome 2026-11-11 |
+| Rich editors | `text_select` selects a phrase with the mouse so the editor shows its own toolbar; formatting at the caret is reported after ctrl+b/i/u and after a rich fill; the selection reports bold/italic/underline/link | `selection.e2e.mjs` (4), `selection-rules.test.mjs`; real Chrome 2026-11-11 |
+| Responsive check | `page_viewport` (10 devices, custom size, per-tab zoom kept across navigation, sweep, reset, read-back of overflow / wide elements / text under 12 px / tap targets under 24 px), `page_measure`, `page_check` (overflow, contrast, tap-targets, images-without-alt, console-errors); overflow measured against the layout viewport | `responsive.e2e.mjs` (9), `viewport.test.mjs` (10), `viewport-checks.test.mjs` (10); real Chrome 2026-11-11 (iPhone 15: 206 px overflow, 2 small tap targets) |
+| Style fixes | `style_apply` / `style_list` / `style_remove`; a fix is a constructed sheet after the page's (cascade like a DevTools rule, no added `!important`, CSP-proof) and is inserted before the page's first paint, so a saved site fix no longer flashes; per-rule effect report; overlay and root guards (D-0.9-1) | `responsive.e2e.mjs`, `style-fixes.test.mjs` (8); real Chrome 2026-11-11 (persisted across a reload; both guards refused) |
+| Settings | One Save/Discard for every setting including Style fixes; unsaved-changes warning; dark dropdowns; style fixes are part of the draft | `panel.e2e.mjs`, `settings-draft.test.mjs` (8) |
+| Workflows | `element_drag`, `text_select` and `element_hover` as saved and recorded steps, stored by name never by ref; text typed in one call stored as a parameter; a drag retried only when it provably did not run | `workflows.test.mjs` (50), `pointer.e2e.mjs` |
+| Background by default | The agent's tab stays hidden while it works; `browser_switch_tab` with no tab id brings it to the front when the person asks to watch | `pointer.e2e.mjs`, `session-tabs.e2e.mjs` (14) |
+| Settle | Ad networks and embedded frames no longer hold every action for 5 s | `slow-server.e2e.mjs` (9), `request-filter.test.mjs` (8) |
+| Tests | Unit **436/436**; browser **236/236** in 24 files (E2E lane); real-timer lane; headed demo **14/14**; `npm run release:check` PASS (0.9.0, protocol 4, build, package 4/4) | docs/TESTING.md |
 
-Open for 0.9 before it is public: **S-6** Settings redesign review (owner), a store listing and screenshots, the
-viewport reset on session end / Take over has no browser test yet, and a site fix appears after the page finishes
-loading (a short flash of the old style). Backlog: [releases/0.9-backlog.md](releases/0.9-backlog.md).
+Open after 0.9: the Settings design pass (**S-4/S-5**, owner) and the logged limits **L-3…L-7** — style fixes not yet
+behaving as the owner imagined, consent banners inside another site's frame, sortable items that only become draggable
+when pressed, canvas text that cannot be read back, and the side-panel recorder not capturing the person's own drags
+and selections. Backlog: [releases/0.9-backlog.md](releases/0.9-backlog.md).
 
 ## 2f. 0.8.5 — input fidelity (2026-11-04, branch `fix/0.8.5-input-fidelity`)
 
