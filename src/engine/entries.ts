@@ -2,9 +2,12 @@
  * Page engine: element references, snapshot entries, risk and verification-page detection.
  */
 
+import { widgetIsChallenge } from './challenge-rules';
+import { isChipRemove } from './chip-rules';
+import { consentChoice, looksLikeConsent } from './popup-rules';
 import type { Candidate, ChallengeInfo, Risk } from '../types/engine';
 import { nearestContainer } from './context';
-import { clip, elementsIn, norm, textOf } from './dom';
+import { clean, clip, elementsIn, norm, textOf } from './dom';
 import { accessibleName, isFormField, isInteractive, roleOf } from './names';
 import { state } from './state';
 import { clickProxy, isVisible } from './visibility';
@@ -99,6 +102,12 @@ export function riskOf(el: Element, role: string, name: string): Risk {
   // Choosing a tab, option or radio only selects it: its label's words ("Approve", "Delete") name a choice, not
   // an action. Buttons, links, checkboxes and switches keep the word rules (docs/DECISIONS.md D-0.8-3).
   if (isSelectionControl(el, role)) return 'reversible';
+  // A cookie or consent banner: Accept gives the site the person's consent, in any language, so it asks; Reject
+  // and "only necessary" share the least, so they go ahead (backlog E-9 follow-up).
+  const consent = consentChoice(name);
+  if (consent && insideConsentBanner(el)) return consent === 'accept' ? 'external_side_effect' : 'reversible';
+  // The "×" on a chip in a form being filled ("Remove Tool"): editing the form, not deleting anything (E-8).
+  if (DESTRUCTIVE_RE.test(name) && chipRemove(el, name)) return 'reversible';
   if (DESTRUCTIVE_RE.test(name)) return 'destructive';
   if (FINANCIAL_RE.test(name)) return 'financial';
   if (SIDE_EFFECT_RE.test(name)) return 'external_side_effect';
@@ -111,6 +120,43 @@ export function riskOf(el: Element, role: string, name: string): Risk {
     return form.method.toLowerCase() === 'post' ? 'external_side_effect' : 'reversible';
   }
   return 'reversible';
+}
+
+const FIELD_SELECTOR = 'input:not([type=hidden]):not([type=button]):not([type=submit]),textarea,select,[contenteditable="true"],[role=combobox],[role=textbox]';
+
+/** The facts isChipRemove decides on, measured around `el`. */
+function chipRemove(el: Element, name: string): boolean {
+  const rect = el.getBoundingClientRect();
+  const ownText = clean(textOf(el)).length;
+  let chipHeight: number | null = null;
+  let chipLabelLength = 0;
+  let chip: Element | null = null;
+  // The chip: the nearest box (two levels up at most) with a label of its own beside the button.
+  for (let node = el.parentElement, depth = 0; node && depth < 2; node = node.parentElement, depth += 1) {
+    const label = clean(textOf(node)).length - ownText;
+    if (label > 0) {
+      chip = node;
+      chipHeight = node.getBoundingClientRect().height;
+      chipLabelLength = label;
+      break;
+    }
+  }
+  let inForm = Boolean(el.closest('form'));
+  for (let node = chip?.parentElement ?? null, depth = 0; !inForm && node && depth < 5; node = node.parentElement, depth += 1) {
+    if (node.querySelector(FIELD_SELECTOR)) inForm = true;
+  }
+  const submit = (el instanceof HTMLButtonElement && el.type === 'submit' && el.form !== null) ||
+    (el instanceof HTMLInputElement && (el.type === 'submit' || el.type === 'image'));
+  return isChipRemove({ name, submit, width: rect.width, height: rect.height, chipHeight, chipLabelLength, inForm });
+}
+
+/** True when a block within a few levels above `el` talks about cookies or consent. */
+function insideConsentBanner(el: Element): boolean {
+  let node: Element | null = el;
+  for (let depth = 0; node && depth < 12; depth += 1, node = node.parentElement) {
+    if (looksLikeConsent(clean(textOf(node)).slice(0, 2000))) return true;
+  }
+  return false;
 }
 
 // Pure choices only. Checkboxes and switches keep the word rules: "I accept the terms", "Share my data" are consents.
@@ -129,10 +175,21 @@ function isSelectionControl(el: Element, role: string): boolean {
 // ─── Verification pages ──────────────────────────────────────────────────────
 
 export function detectChallenge(): ChallengeInfo | null {
-  const widget = document.querySelector(
+  const widgets = Array.from(document.querySelectorAll(
     'iframe[src*="recaptcha"],iframe[src*="hcaptcha"],iframe[src*="challenges.cloudflare.com"],' +
       'iframe[title*="captcha" i],.g-recaptcha,.h-captcha,.cf-turnstile,#challenge-form,[data-sitekey]',
-  );
+  ));
+  // Only a widget the person can see and use: background (invisible) widgets are common on working pages (E-7).
+  const widget = widgets.find((el) => {
+    const rect = el.getBoundingClientRect();
+    return widgetIsChallenge({
+      visible: isVisible(el),
+      width: rect.width,
+      height: rect.height,
+      src: el instanceof HTMLIFrameElement ? el.src : '',
+      challengeForm: el.id === 'challenge-form',
+    });
+  });
   if (widget) return { kind: 'captcha', evidence: 'a CAPTCHA widget is present' };
 
   const headings = Array.from(document.querySelectorAll('h1,h2,h3,legend,[role=heading]'))
@@ -142,7 +199,7 @@ export function detectChallenge(): ChallengeInfo | null {
   const human = `${document.title} | ${headings}`.match(HUMAN_RE);
   if (human) return { kind: 'captcha', evidence: `page asks: "${human[0]}"` };
 
-  if (document.querySelector('input[autocomplete="one-time-code"]')) {
+  if (Array.from(document.querySelectorAll('input[autocomplete="one-time-code"]')).some((el) => isVisible(el))) {
     return { kind: 'mfa', evidence: 'a one-time-code field is present' };
   }
   const mfa = headings.match(MFA_RE);

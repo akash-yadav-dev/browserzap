@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Canvas editor fixture</title>
+<style>
+  body { margin: 0; font: 14px system-ui, sans-serif; }
+  .toolbar { height: 48px; display: flex; gap: 8px; align-items: center; padding: 0 12px; border-bottom: 1px solid #ddd; }
+  /* Like Google Docs: the page is painted on a canvas, keys go to a hidden frame. */
+  #page { display: block; width: 100vw; height: calc(100vh - 49px); background: #f8f9fa; cursor: text; }
+  #input { position: absolute; left: -10000px; top: 0; width: 1px; height: 1px; border: 0; }
+  form { padding: 12px; }
+</style>
+</head>
+<body>
+<script>
+  const variant = new URLSearchParams(location.search).get('v') || 'canvas';
+  window.__typed = '';
+  window.__submitted = 0;
+</script>
+<div class="toolbar"><button type="button" id="bold">Bold</button><button type="button" id="share">Share</button></div>
+<script>
+  if (variant === 'form') {
+    // A plain form: a line break in typed text would press Enter and submit it.
+    document.body.insertAdjacentHTML('beforeend',
+      '<form id="f"><label>Search <input id="q" name="q"></label> <button type="submit">Search</button>' +
+      // A picked category as a chip with a small "×" (backlog E-8): removing it only edits the form.
+      '<p>Categories: <span id="chip" style="display:inline-flex;gap:4px;padding:2px 6px;border:1px solid #ccc;border-radius:12px">Tool ' +
+      '<button type="button" aria-label="Remove Tool" style="width:18px;height:18px;padding:0;border:0" onclick="this.parentElement.remove()">×</button></span></p></form>' +
+      '<button type="button" style="margin:12px">Delete account</button>');
+    document.getElementById('f').addEventListener('submit', (event) => { event.preventDefault(); window.__submitted++; });
+    document.getElementById('q').focus();
+  } else {
+    document.body.insertAdjacentHTML('beforeend',
+      '<canvas id="page" aria-label="Document canvas"></canvas><iframe id="input" title="Typing target"></iframe>');
+    const canvas = document.getElementById('page');
+    const frame = document.getElementById('input');
+    const draw = () => {
+      canvas.width = canvas.clientWidth;
+      canvas.height = canvas.clientHeight;
+      const g = canvas.getContext('2d');
+      g.fillStyle = '#fff';
+      g.fillRect(40, 20, canvas.width - 80, canvas.height - 40);
+      g.fillStyle = '#000';
+      g.font = '16px sans-serif';
+      window.__typed.split('\n').forEach((line, i) => g.fillText(line, 60, 50 + i * 22));
+    };
+    const doc = frame.contentDocument;
+    doc.open();
+    doc.write('<!doctype html><body contenteditable="true" style="margin:0"></body>');
+    doc.close();
+    const editable = doc.body;
+    editable.addEventListener('input', () => {
+      window.__typed = editable.innerText.replace(/\n$/, '');
+      draw();
+    });
+    // A person clicks the page to put the caret back: the click focuses the hidden frame.
+    canvas.addEventListener('mousedown', (event) => { event.preventDefault(); editable.focus(); });
+    draw();
+    editable.focus();
+  }
+</script>
+</body>
+</html>

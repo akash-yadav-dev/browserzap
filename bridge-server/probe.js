@@ -72,7 +72,7 @@ function helloProbe({ port, token, session, name, timeoutMs = 3000 }) {
             try { ws.send(JSON.stringify({ type: 'session_end', session: msg.session })); } catch { /* closing anyway */ }
             close(...args);
           };
-          finish({ ok: true, ws, session: msg.session });
+          finish({ ok: true, ws, session: msg.session, bridgeVersion: typeof msg.bridgeVersion === 'string' ? msg.bridgeVersion : null });
         }
         else if (msg.type === 'event' && msg.event === 'rejected') finish({ ok: false, code: 4002, reason: 'bridge rejected the client' });
       } catch { /* ignore unparseable frames; the timer covers a stuck handshake */ }

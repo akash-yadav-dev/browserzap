@@ -58,13 +58,13 @@ const DEFAULT_GROUP_RETRY_DELAYS_MS = [2000, 5000];
 /** Failures a group retry may recover from. */
 const GROUP_RETRY_CODES = new Set(['SITE_ERROR', 'TARGET_NOT_FOUND', 'TIMEOUT']);
 /** Steps whose success can change the page, so a later failure may be replayed from them. */
-const PAGE_CHANGE_TOOLS = new Set(['element_click', 'browser_press_key']);
+const PAGE_CHANGE_TOOLS = new Set(['element_click', 'browser_press_key', 'element_drag']);
 /**
  * Steps a workflow may mark `onFail: "skip"`: a "dismiss the banner" click, an
  * Escape, a scroll, a wait for a toast. Never a fill or a select (they change
  * data) and never a navigation (the rest of the run depends on it).
  */
-const SKIPPABLE_TOOLS = new Set(['element_click', 'browser_press_key', 'browser_scroll', 'wait_for_state']);
+const SKIPPABLE_TOOLS = new Set(['element_click', 'browser_press_key', 'browser_scroll', 'wait_for_state', 'element_hover', 'text_select']);
 /**
  * The only failures a skippable step may be skipped for: the element was not
  * there, could not be used, or the page did not get there in time. Anything
@@ -97,6 +97,8 @@ const PROFILE_WINDOW_RUNS = 10;
 const STEP_TOOLS = new Set([
   'browser_navigate', 'element_click', 'field_fill', 'select_option',
   'wait_for_state', 'browser_press_key', 'browser_scroll',
+  // 0.9: a recorded task can move a card, select a phrase to format it, or open a hover menu.
+  'element_drag', 'text_select', 'element_hover',
 ]);
 
 /**
@@ -1090,8 +1092,8 @@ function describeTarget(tool, args = {}) {
       return null;
     }
   }
-  if (tool === 'browser_press_key') return typeof args.key === 'string' ? `key ${args.key}` : null;
-  const t = args.target ?? (tool === 'wait_for_state' ? args : null);
+  if (tool === 'browser_press_key') return typeof args.key === 'string' ? `key ${args.key}` : typeof args.text === 'string' ? `text (${args.text.length} chars)` : null;
+  const t = args.target ?? (tool === 'element_drag' ? args.from : null) ?? (tool === 'wait_for_state' ? args : null);
   if (tool === 'wait_for_state' && !args.target) {
     if (args.text) return clipText(`text "${args.text}"`, 120);
     if (args.urlContains) return clipText(`url containing "${args.urlContains}"`, 120);
@@ -1313,6 +1315,16 @@ class Recorder {
 
     const stepArgs = { ...args };
     delete stepArgs.approvalId;
+    // A drag names two elements: both refs become role + name (the drop target from the result's `to`).
+    for (const key of ['from', 'to']) {
+      if (!stepArgs[key]) continue;
+      const semantic = this.semanticTarget(stepArgs[key], key === 'from' ? env : (env?.to ? { element: env.to } : null));
+      if (!semantic) {
+        this.problems.push(`step ${this.steps.length + 1} (${tool}) used ref "${args[key].ref}" for ${key}, which could not be turned into a role and name`);
+        return;
+      }
+      stepArgs[key] = semantic;
+    }
     for (const key of ['target', 'expect']) {
       if (!stepArgs[key]) continue;
       if (key === 'target') {
@@ -1343,6 +1355,14 @@ class Recorder {
       const origin = originOf(args.url);
       if (origin) this.origins.add(origin);
     }
+    if (tool === 'browser_press_key' && typeof args.text === 'string') {
+      // Typed text is a value like a fill's: a parameter, the value kept in memory only, never in the file.
+      let key = slug('typed text', `text_${this.steps.length + 1}`);
+      for (let n = 2; Object.hasOwn(this.params, key); n++) key = `typed_text_${n}`;
+      this.params[key] = { description: 'Text typed at the caret' };
+      this.values[key] = args.text;
+      stepArgs.text = `{{${key}}}`;
+    }
     if (tool === 'field_fill' && typeof env.evidence?.length === 'number') {
       // A text value: store a parameter, keep the value in memory only. Name it
       // after the field itself, not its container ("full_name", not "full_name_account_details").
@@ -1367,7 +1387,7 @@ class Recorder {
         tool === 'element_click' && !stepArgs.expect ? Number(env.evidence?.elapsedMs) || 0 : 0);
       if (observed >= SLOW_STEP_MS) stepArgs.timeoutMs = Math.min(MAX_STEP_TIMEOUT_MS, Math.max(DEFAULT_STEP_TIMEOUT_MS, Math.round(observed * 3)));
     }
-    if (tool === 'element_click' || tool === 'browser_press_key') {
+    if (tool === 'element_click' || tool === 'browser_press_key' || tool === 'element_drag') {
       if (!env.evidence?.noObservableChange) step.expectChange = true;
       // A click that navigated within the site gets its destination as a postcondition.
       if (tool === 'element_click' && !stepArgs.expect && env.evidence?.navigated && env.page?.url) {

@@ -60,6 +60,14 @@ function factsFor(el: Element, accepted: Set<Element>): ClickableFacts {
     get insideInteractive() { return up().interactive; },
     get insideClickableRegion() { return up().clickable; },
     get cursorPointer() { return selfCursor() === 'pointer'; },
+    get draggable() {
+      if (el.getAttribute('draggable') === 'true') return true;
+      const c = selfCursor();
+      if (c !== 'move' && c !== 'grab') return false;
+      // Inherited from a draggable parent: the parent is the thing to drag.
+      const p = parentEl();
+      return !(p !== null && cursorOf(p) === c);
+    },
     get inlineOnClick() { return el.hasAttribute('onclick'); },
     get tabbable() { return (el as HTMLElement).tabIndex >= 0; },
     get parentCursorPointer() {
@@ -91,11 +99,22 @@ export function isClickableElement(el: Element): boolean {
 
 /** The role an element is listed and refs are fingerprinted by. */
 export function effectiveRole(el: Element): string {
-  return plainRegions.has(el) || isClickableElement(el) ? CLICKABLE_ROLE : roleOf(el);
+  return plainRegions.has(el) || surfaces.has(el) || isClickableElement(el) ? CLICKABLE_ROLE : roleOf(el);
+}
+
+/**
+ * A canvas editor's surface (the Google Docs page): listed as a clickable region with the name the snapshot gave it,
+ * so its ref resolves to the same role and name (backlog E-11). It has no text or pointer cursor of its own.
+ */
+const surfaces = new WeakMap<Element, string>();
+export function markSurface(el: Element, name: string): void {
+  surfaces.set(el, name);
 }
 
 /** The name a ref is fingerprinted by: text for a clickable region, ARIA otherwise. */
 export function effectiveName(el: Element, role: string): { name: string; source: string } {
+  const surface = surfaces.get(el);
+  if (surface !== undefined && role === CLICKABLE_ROLE) return { name: surface, source: 'content' };
   return role === CLICKABLE_ROLE ? { name: clickableName(el), source: 'content' } : accessibleName(el);
 }
 

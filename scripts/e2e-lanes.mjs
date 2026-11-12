@@ -15,4 +15,6 @@ export const FAST = new Set([
   'misc.e2e.mjs',
   'comment-mode.e2e.mjs',
   'upload.e2e.mjs',
+  'pointer.e2e.mjs',
+  'selection.e2e.mjs',
 ]);

@@ -56,6 +56,9 @@ import {
 import { normalizeEntry, type TranscriptEntry } from '../utils/transcript';
 import { diffTabState, type TabChanges, type TabSnapshot } from './tab-changes';
 import { panelCloseAction } from './panel-release';
+import { applyStyles, applyStylesEarly, forgetTabStyles, restyleTabs } from './styles';
+import { STYLES_KEY } from '../styles/rules';
+import { emulationDetached, reapplyZoom, resetViewport, viewportList } from '../actions/emulation';
 
 // ─── State ───────────────────────────────────────────────────────────────────
 
@@ -106,10 +109,18 @@ function describeActivity(action: string, params: Record<string, unknown> | unde
     screenshot: 'Taking a screenshot',
     upload: `Attaching a file${what}`,
     press_key: 'Pressing a key',
+    drag: 'Dragging',
+    select_text: 'Selecting text',
     scroll: 'Scrolling',
     new_tab: 'Opening a tab',
     close_tab: 'Closing a tab',
     say: 'Answering you',
+    style_apply: 'Changing the page style',
+    style_list: 'Reading style fixes',
+    style_remove: 'Removing a style fix',
+    viewport: 'Changing the view',
+    measure: `Measuring${what}`,
+    check: 'Checking the page',
   };
   return (words[action] ?? null)?.slice(0, 80) || null;
 }
@@ -163,6 +174,7 @@ function getState(): ExtensionState {
     nativeError: lastNativeError(),
     ...(workflowPanel?.state() ?? {}),
     comments: commentMode?.view(),
+    viewports: viewportList(),
   };
 }
 
@@ -205,8 +217,14 @@ function addLog(entry: Omit<ActionLogEntry, 'timestamp'>): ActionLogEntry {
  */
 function redactParams(action: string, params: Record<string, unknown> | undefined): string {
   if (!params) return '';
-  const target = params.target as Record<string, unknown> | undefined;
+  // A drag names its start as the target and its drop as `onto` (names only, never page text beyond the label).
+  const target = (params.target ?? (action === 'drag' ? params.from : undefined)) as Record<string, unknown> | undefined;
   const parts: string[] = [];
+  const onto = action === 'drag' ? params.to as Record<string, unknown> | undefined : undefined;
+  if (onto) {
+    const o = onto.ref ?? onto.name ?? onto.label ?? onto.text ?? onto.href ?? onto.role;
+    if (o !== undefined) parts.push(`onto=${String(o).slice(0, 60)}`);
+  }
   if (target) {
     const t = target.ref ?? target.name ?? target.label ?? target.text ?? target.href ?? target.role;
     if (t !== undefined) parts.push(`target=${String(t).slice(0, 60)}`);
@@ -222,7 +240,15 @@ function redactParams(action: string, params: Record<string, unknown> | undefine
   }
   if (action === 'fill' && typeof params.value === 'string') parts.push(`value=<${params.value.length} chars>`);
   if (action === 'press_key' && typeof params.key === 'string') parts.push(params.key);
+  if (action === 'press_key' && typeof params.text === 'string') parts.push(`text=<${params.text.length} chars>`);
   if (action === 'pause' && typeof params.message === 'string') parts.push(params.message.slice(0, 120));
+  // A style's CSS is never logged: only its scope, label and length.
+  if (action === 'style_apply') {
+    if (typeof params.scope === 'string') parts.push(`scope=${params.scope}`);
+    if (typeof params.label === 'string') parts.push(`label=${params.label.slice(0, 40)}`);
+    if (typeof params.css === 'string') parts.push(`css=<${params.css.length} chars>`);
+  }
+  if (action === 'style_remove' && typeof params.id === 'string') parts.push(`id=${params.id.slice(0, 40)}`);
   return parts.join(' ');
 }
 
@@ -427,9 +453,15 @@ function takeControl(session: AgentSession, reason: string): void {
     if (actionId.startsWith(`${session.id}-`)) controller.abort();
   }
   if (session.activeTabId !== null) {
-    clearAgentOverlays(session.activeTabId);
-    // The person has the tab: no "debugging" bar over it. The agent's next action attaches again.
-    void detachDebugger(session.activeTabId);
+    const tabId = session.activeTabId;
+    clearAgentOverlays(tabId);
+    // A person is never left in a phone-sized tab: the emulation and zoom go
+    // with the agent's control. Clear them while the debugger is still attached,
+    // then let go of it (the person gets no "debugging" bar).
+    void resetViewport(tabId)
+      .then(({ held }) => { if (held) releaseDebugger(tabId); })
+      .catch(() => {})
+      .finally(() => { void detachDebugger(tabId); });
   }
   send({
     type: 'event',
@@ -615,15 +647,30 @@ async function cleanupSession(sessionId: string, session: AgentSession): Promise
   if (session.activeTabId !== null) clearAgentOverlays(session.activeTabId);
   // Let go of the debugger on every tab the session had, so Chrome's
   // "debugging this browser" bar goes away with the session (D-35).
-  const owned = new Set(session.ownedTabIds);
-  if (session.activeTabId !== null) owned.add(session.activeTabId);
-  for (const tabId of owned) void detachDebugger(tabId);
+  // A live session may already hold these tabs: the same agent coming straight back (a profile switch, a quick
+  // reconnect) reclaims the saved group while this cleanup is still running. Never detach or close what it now holds
+  // (backlog E-12: its first navigate failed with "Debugger is not attached", then "You stopped BrowserZap").
+  const others = [...sessions.values()].filter((other) => other !== session);
+  const heldElsewhere = (tab: { id?: number; groupId?: number }): boolean =>
+    others.some((other) =>
+      (tab.id !== undefined && (other.ownedTabIds.has(tab.id) || other.activeTabId === tab.id)) ||
+      (tab.groupId !== undefined && tab.groupId !== -1 && other.tabGroupId === tab.groupId));
+  const owned = new Set([...session.ownedTabIds].filter((id) => !heldElsewhere({ id })));
+  if (session.activeTabId !== null && !heldElsewhere({ id: session.activeTabId })) owned.add(session.activeTabId);
+  const tabs = (await sessionTabs(session)).filter((tab) => !heldElsewhere(tab));
+  for (const tab of tabs) if (tab.id !== undefined) owned.add(tab.id);
+  for (const tabId of owned) {
+    // Checked again per tab: each step below waits, and the returning session may claim a tab meanwhile.
+    if (heldElsewhere({ id: tabId })) continue;
+    // The session is over: no tab is left emulated or zoomed. Cleared while the
+    // debugger is still attached, then let go of (D-35).
+    await resetViewport(tabId).then(({ held }) => { if (held) releaseDebugger(tabId); }).catch(() => {});
+    void detachDebugger(tabId);
+  }
   clearTimeout(trimTimers.get(sessionId));
   trimTimers.delete(sessionId);
   tabNotes.delete(sessionId);
   tabSnapshots.delete(sessionId);
-  const tabs = await sessionTabs(session);
-  for (const tab of tabs) if (tab.id !== undefined && !owned.has(tab.id)) void detachDebugger(tab.id);
   const inGroup = new Set<number>();
   const close: number[] = [];
   const keep: number[] = [];
@@ -646,7 +693,8 @@ async function cleanupSession(sessionId: string, session: AgentSession): Promise
       finishedNote(id);
     }
   }
-  if (close.length > 0) await chrome.tabs.remove(close).catch(() => {});
+  const closeNow = close.filter((id) => !heldElsewhere({ id }));
+  if (closeNow.length > 0) await chrome.tabs.remove(closeNow).catch(() => {});
   for (const id of movedOut) {
     // Out of the group already (the person dragged it out): keep it, and say so.
     const tab = await chrome.tabs.get(id).catch(() => null);
@@ -667,7 +715,9 @@ async function cleanupSession(sessionId: string, session: AgentSession): Promise
   addLog({ source: 'system', session: sessionId, action: `Agent "${session.name}" disconnected`, status: 'pending' });
 }
 
-const TAB_GROUP_COLORS = ['blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange'] as const;
+// No yellow, orange or grey: they disappear against warm and grey Chrome themes (owner report 2026-11-06, an orange
+// theme hid the agent's group). An extension cannot read the theme, so the rotation keeps only colours that stand out.
+const TAB_GROUP_COLORS = ['blue', 'purple', 'green', 'red', 'cyan', 'pink'] as const;
 
 function pickColor(index: number): typeof TAB_GROUP_COLORS[number] {
   return TAB_GROUP_COLORS[index % TAB_GROUP_COLORS.length];
@@ -1430,6 +1480,21 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
     return;
   }
 
+  if (message.action === 'switch_tab' && params.tabId === undefined) {
+    // "Show me": the agent's own tab comes to the front of its window, and the window gets focus. Tabs stay in the
+    // background otherwise, so the person can keep working while the agent does.
+    const tabId = session.activeTabId;
+    const tab = tabId !== null && tabId !== undefined ? await chrome.tabs.get(tabId).catch(() => null) : null;
+    if (!tab || tabId === null || tabId === undefined) {
+      reply(sessionId, failed(message.id, 'NO_ACTIVE_TAB', 'This session has no tab yet: call browser_navigate first.'));
+      return;
+    }
+    await chrome.tabs.update(tabId, { active: true });
+    if (tab.windowId !== undefined) await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+    reply(sessionId, completed(message.id, `Brought the session tab to the front so the person can watch. Tabs stay in the background unless asked.`, {}, { url: tab.url ?? '', title: tab.title ?? '', tabId }));
+    return;
+  }
+
   if (message.action === 'switch_tab') {
     const tabId = Number(params.tabId);
     const tab = await chrome.tabs.get(tabId).catch(() => null);
@@ -1613,10 +1678,19 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
 chrome.tabs.onUpdated.addListener((tabId, info) => {
   if (info.url) noteTabUrl(tabId, info.url);
   workflowPanel?.onTabUpdated(tabId, info);
+  // A saved site fix goes in as soon as the new page is committed, before its first paint (no flash of the old
+  // style); the page engine takes over at `complete` below.
+  if (info.status === 'loading') void applyStylesEarly(tabId, info.url).catch(() => {});
   // A login redirect is the normal end of a password hand-off: the document is
   // replaced, and everything drawn on the old one is gone. While the hand-off
   // is still open the prompt is drawn again on the new document.
   if (info.status !== 'complete') return;
+  // A per-tab zoom does not survive a navigation in Chrome; the agent's view does (0.9).
+  void reapplyZoom(tabId).catch(() => {});
+  // A saved site style fix is applied again on every page load of its origin
+  // (0.9); a dynamically written style sheet cannot be registered as a
+  // content script, so this is the one mechanism that needs no new permission.
+  void applyStyles(tabId, info.url).catch(() => {});
   // A full navigation replaces the document Comment mode was drawn on: draw it again.
   if (commentMode?.view().activeTabId === tabId) void commentMode.start(tabId);
   for (const session of sessions.values()) {
@@ -1624,9 +1698,20 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
   }
 });
 
+/**
+ * Chrome cleared its emulation overrides with the debugger (idle, Stop, a
+ * Cancel on its bar): the side panel must stop saying "Viewing as…" at once.
+ */
+chrome.debugger.onDetach.addListener((source) => {
+  if (source.tabId !== undefined) emulationDetached(source.tabId);
+  broadcastState();
+});
+
 chrome.tabs.onRemoved.addListener((tabId) => {
   // Its conversation waits for the tab to come back (Ctrl+Shift+T, restore at start), never for a new tab (D-0.8-9).
   void closeTranscript(tabId);
+  // Tab-scope style fixes end with their tab (0.9).
+  void forgetTabStyles(tabId).catch(() => {});
   if (sharedTabs.delete(tabId)) persistShared();
   if (panelTabs.delete(tabId)) updateBadge();
   workflowPanel?.onTabRemoved(tabId);
@@ -1646,6 +1731,13 @@ chrome.tabs.onRemoved.addListener((tabId) => {
       promoteMainTab(session);
     }
   }
+});
+
+// Settings → Style fixes: a fix turned off or removed is taken out of the open
+// tabs of that origin, and one turned on is applied to them (0.9).
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || !changes[STYLES_KEY]) return;
+  void restyleTabs(changes[STYLES_KEY].oldValue, changes[STYLES_KEY].newValue).catch(() => {});
 });
 
 // A tab the site opens from one of the session's tabs (target="_blank",
@@ -1915,6 +2007,8 @@ async function releaseTabToPerson(tabId: number): Promise<void> {
   }
   if (!released) return;
   clearAgentOverlays(tabId);
+  // The tab is the person's again: back to its real window, then let go.
+  await resetViewport(tabId).then(({ held }) => { if (held) releaseDebugger(tabId); }).catch(() => {});
   void detachDebugger(tabId);
   persistSessions();
   addLog({ source: 'system', action: 'Side panel closed: the tab is yours again', status: 'success' });
@@ -2182,6 +2276,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
       sendResponse({ ok: true });
       break;
+    }
+
+    // The side panel's "Viewing as … · Reset": back to the real window, without
+    // waiting for the agent's next call or the end of the session.
+    case 'viewport_reset': {
+      const tabId = Number(message.tabId);
+      if (!Number.isInteger(tabId)) break;
+      resetViewport(tabId, true)
+        .then(({ held }) => { if (held) releaseDebugger(tabId); })
+        .catch(() => {})
+        .finally(() => {
+          addLog({ source: 'user', action: 'Viewport reset', status: 'success' });
+          broadcastState();
+          sendResponse({ ok: true });
+        });
+      return true;
     }
 
     case 'set_control_mode': {

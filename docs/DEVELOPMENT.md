@@ -192,8 +192,9 @@ how to roll back to a previous release: [`docs/RELEASE.md`](RELEASE.md).
 `browser_status` · `page_inspect` · `browser_navigate` · `element_click` · `field_fill` ·
 `select_option` · `wait_for_state` · `screenshot_capture` · `browser_press_key` · `browser_scroll` ·
 `task_pause` / `task_resume` · `browser_new_tab` / `browser_list_tabs` / `browser_switch_tab` ·
-`browser_set_session_name`. Every result uses one envelope (`ok`, `state`, `summary`, `evidence`,
-`nextAction`, `error.code`). Full reference: [`docs/TOOL_CONTRACT.md`](TOOL_CONTRACT.md).
+`browser_set_session_name` · `page_viewport` · `page_measure` · `page_check`. Every result uses one envelope (`ok`,
+`state`, `summary`, `evidence`, `nextAction`, `error.code`). Full reference:
+[`docs/TOOL_CONTRACT.md`](TOOL_CONTRACT.md).
 
 **Without an agent (Phase 9):** the side panel lists your workflows, runs them with new values (approving
 consequential steps in place), and can **record a task while you do it once**. See

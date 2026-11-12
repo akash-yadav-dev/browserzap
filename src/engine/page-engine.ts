@@ -26,6 +26,8 @@
  */
 
 import { busyState, loadInfo, observe } from './changes';
+import { pageCheck, viewportAudit, viewportInfo } from './checks';
+import { measure } from './measure';
 import { commentCaptureEnd, commentCaptureStart, commentPin, commentStart, commentStop, commentUnpin } from './comment';
 import { approval } from './approval';
 import { cursor } from './cursor';
@@ -34,6 +36,9 @@ import { indicator } from './indicator';
 import { note } from './note';
 import { click, fillApply, fillPrepare, fillSelect, fillVerify, selectOption } from './interact';
 import { hover, interactiveList, scrollState, tabState, targetInfo } from './fidelity';
+import { canvasInfo } from './canvas';
+import { pointerPair, pointerPoints } from '../pointer/engine';
+import { formatAtCaret, selectTextCheck, selectTextPrepare } from '../selection/engine';
 import { keyContext, pressKey, scroll } from './keys';
 import { fail } from './match';
 import { recordStart, recordStop } from './recorder';
@@ -42,17 +47,23 @@ import { fileInput } from './upload';
 import { removeStaleOverlays } from './overlay';
 import { resolve, snapshot } from './snapshot';
 import { resetMemos } from './state';
+import { styleSync } from './style-sheets';
 
 declare global {
   // eslint-disable-next-line no-var
   var __browserzapEngine: { version: number; run: (op: string, args: Record<string, unknown>) => unknown } | undefined;
 }
 
-const ENGINE_VERSION = 17;
+const ENGINE_VERSION = 22;
 
 const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   loadInfo,
   busyState,
+  measure,
+  pageCheck,
+  viewportAudit,
+  viewportInfo,
+  styleSync,
   recordStart,
   recordStop,
   commentStart,
@@ -83,6 +94,12 @@ const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   scrollState,
   observe,
   keyContext,
+  canvasInfo,
+  pointerPoints,
+  pointerPair,
+  selectTextPrepare,
+  selectTextCheck,
+  formatAtCaret,
   pressKey,
   scroll,
 };

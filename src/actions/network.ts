@@ -53,6 +53,8 @@ interface TabNetwork {
   recent: Map<string, number[]>;
   /** Keys that repeat at a near-regular interval: not work, so they never hold up a wait. */
   polling: Set<string>;
+  /** The tab's main frame (its debugger target id): documents of other frames are embeds, not the page. */
+  mainFrameId?: string;
 }
 
 const tabs = new Map<number, TabNetwork>();
@@ -107,6 +109,13 @@ export function trackTab(tabId: number): void {
       recent: new Map(),
       polling: new Set(),
     });
+    // The main frame's id is the tab's target id: requests for other frames' documents (an embedded video player, an
+    // ad frame) are not the page's own work.
+    chrome.debugger.getTargets().then((targets) => {
+      const target = targets.find((t) => t.tabId === tabId && t.type === 'page');
+      const entry = tabs.get(tabId);
+      if (target && entry) entry.mainFrameId = target.id;
+    }).catch(() => {});
   }
 }
 
@@ -180,6 +189,8 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
     // waiting on its server: counting one made a loaded page look slow and
     // blamed the antivirus host (D-32), or never let a polling page go quiet.
     if (isInjectedOrStreaming(url, p.type ?? '') || isTelemetry(url)) return;
+    // An embedded frame's document (a video player, an ad slot) loads on its own time: not the page's work.
+    if (p.type === 'Document' && tab.mainFrameId && p.frameId && p.frameId !== tab.mainFrameId) return;
     const now = Date.now();
     const key = keyFor(p.type ?? '', url);
     const times = tab.recent.get(key) ?? [];

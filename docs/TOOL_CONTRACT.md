@@ -1,6 +1,6 @@
 # BrowserZap tool contract
 
-**Protocol version 4** · **0.8.5** · plan §6 · implemented in `bridge-server/tools.js` (schemas + validation),
+**Protocol version 4** · **0.9.0 (unreleased)** · plan §6 · implemented in `bridge-server/tools.js` (schemas + validation),
 `bridge-server/mcp-server.js` (envelope), `src/actions/browser-actions.ts` (policy + verification) and
 `src/engine/page-engine.ts` (matching). `tests/contract.test.mjs` and `tests/e2e/scenarios.e2e.mjs`
 pin this document down.
@@ -22,8 +22,16 @@ pin this document down.
 | `file_upload` | Attach one local file (absolute `path`, ≤ 50 MB) to the page's `<input type="file">`, including one styled away behind its label, a hidden input a button opens, or the chooser a button such as Medium's “Add an image” creates on click (intercepted: no dialog appears; `evidence.via: "fileChooser"`); the page's own change handler sees it | Category **Attach files** (D-0.8-12): goes ahead by default, or asks / is blocked per Settings → Permissions; when it asks, the approval names the file and its size, per file and input; the MCP server checks the path first (absolute, existing regular file, `BROWSERZAP_UPLOAD_DIR` when set); attached with the debugger's DOM.setFileInputFiles; file content is never read |
 | `page_console` | Console messages of the session tab: `console.*` calls, uncaught exceptions and the browser's own messages (failed loads, CSP, deprecations), newest last; `level` (`all`/`error`/`warning`), `contains`, `limit` (≤ 200), `clear` | Read-only; the first call turns the debugger's Runtime domain on for that tab only (a signal some bot detection can notice, so never by default) and Chrome replays earlier messages; text ≤ 500 chars, labelled untrusted; never logged |
 | `page_network` | Requests the session tab made while BrowserZap was attached (every navigation attaches it): method, URL, type, status, duration, size, failure reason; `failedOnly`, `types`, `urlContains`, `limit` (≤ 200), `clear` | Read-only; headers, cookies and bodies are never read; the query string is kept for the page's own origin only (other origins: origin + path); ≤ 400 requests per tab in memory; never logged; injected long-polls/streams and telemetry beacons are left out (they are not the page working, see §4a) |
-| `browser_press_key` | One key: a named key, one printable character, or a chord (`ctrl+b`, `ctrl+alt+1`, `ctrl+enter`, `meta+shift+t`) (§4e) | The grammar is validated before the page is touched (`INVALID_ARGUMENT`); Enter with or without modifiers inside a form is treated as submitting it (same approval rule); Enter on a focused button or link is gated on that control. Evidence: `input` (`trusted`/`dom`) and `key`; on the in-page path also `defaultAction` |
+| `page_viewport` | See this tab at a built-in device (iPhone SE / 15 / 15 Pro Max, Pixel 8, Galaxy S23, iPad Mini / Air, Desktop 1280 / 1440 / 1920), a custom `width` + `height` (+ `scale`, `mobile`), a per-tab `zoom` 0.5–3, `reset: true`, or a `sweep` of up to six devices that screenshots the page once per device in one call. The result reads back horizontal overflow, the elements wider than the viewport (refs), text under 12 px and tap targets under 24 px (§4f) | Device metrics, touch input and the mobile user agent use the debugger BrowserZap already holds; zoom uses `chrome.tabs.setZoom` with per-tab scope. **No new permission.** The emulation ends when the session ends, when the person takes over (Stop / Take over / closing the panel) and on `reset`; the side panel shows "Viewing as <device> · Reset" while it is on |
+| `page_measure` | One element's box, layout-relevant computed styles (display, position, width, height, margin, padding, font-size, colour, background colour, z-index, overflow), whether it is visible and the CSS reason when it is not, whether something covers it (role and name) and whether it makes a stacking context | Read-only; resolves like `element_click` (exact target, ambiguity refused); never returns the element's text content or a field value |
+| `page_check` | Named built-in checks: `overflow`, `contrast` (WCAG AA), `tap-targets` (< 24 px), `images-without-alt`, `console-errors` | Read-only; counts and refs only — never page text or values. `console-errors` turns console capture on for the tab on its first call (Chrome replays earlier messages) |
+| `browser_press_key` | One key: a named key, one printable character, or a chord (`ctrl+b`, `ctrl+alt+1`, `ctrl+enter`, `meta+shift+t`) (§4e). Or `text` (≤ 10,000 characters) instead of `key`: typed at the caret through Chrome's trusted input in one call, a line break pressed as Enter (0.9) | The grammar is validated before the page is touched (`INVALID_ARGUMENT`); Enter with or without modifiers inside a form is treated as submitting it (same approval rule); Enter on a focused button or link is gated on that control. Evidence: `input` (`trusted`/`dom`) and `key`; on the in-page path also `defaultAction`. With `text`: `typedChars`, `lineBreaks`, never the text; `INVALID_ARGUMENT` for both or neither of `key`/`text` and for a line break that would submit a form; `TARGET_NOT_FOUND` when nothing has focus. In a canvas editor: `canvasEditor` (the app), `verified: false`, no network settle |
+| `element_drag` | Drag: press on `from`, move, release at `to`, by `{dx,dy}` or along `path` (offsets inside `from`) (0.9) | Trusted mouse events; the browser's drag-and-drop events when the page starts one; a drop onto a delete/pay/send control asks first. Evidence: `drag` (`html5`/`mouse`), `points`; in a canvas editor `canvasEditor` and `verified: false` |
+| `text_select` | Select a phrase in an editor or field (`target`, `text`, `occurrence`) (0.9) | Trusted mouse drag over the phrase, checked and corrected; evidence `method`, `selectedChars`, `format`; never echoes page text |
 | `browser_scroll` | Bounded scroll of the page or an element | Sends a trusted wheel at the target (or viewport centre) when the debugger is attached, so wheel-driven lists load more; `scrollBy` is the fallback (`input: "dom"`); ≤ 5000 px |
+| `style_apply` | Add CSS to the session tab as its own style sheet: `css`, `scope` (`tab`, the default, until the tab closes; or `site`, every page of this origin now and on later loads), optional `label`. Returns an id | CSS only, never JavaScript — nothing evaluates the value; 64 KB per site in total, 20 fixes per site; a selector naming a BrowserZap overlay host (`data-browserzap-*`) is refused; nothing leaves the computer (§4f) |
+| `style_list` | The fixes that apply to this page: the site's and this tab's, each with id, scope, label, size in bytes and whether it is on | Metadata only; the CSS text is not returned and no page content is read |
+| `style_remove` | Remove one fix by id: a tab fix from this tab, a site fix for this page's origin | Only a fix that applies to this page; a site fix is deleted, not just hidden |
 | `chat_reply` | Write to the person in the side panel's chat, as the agent's own message (an answer to a message read with `feedback_get` / `feedback_wait`, or what it is about to do); shown in the tab group the person last wrote from | Shown only on this computer; the session log records its length, never the text; allowed while the person has control or a background run is going |
 | `task_pause` / `task_resume` | Hand the tab to the user; wait (≤ 20 s per call) for them to hand back | Agent is locked out while paused; a **Your turn** prompt with **Done** is drawn on the page as well as in the side panel; resume re-observes the page and never assumes success |
 | `browser_new_tab` / `browser_list_tabs` / `browser_switch_tab` / `browser_close_tab` | Tabs inside this session's tab group, plus its **workspaces** (0.8): tabs the person joined to the session by opening the side panel there, each in its own labelled group (`role: "workspace"`, `workspace: "<agent> · <site>"`). The first tab is the **main** tab; others are **helpers** (`role` in `browser_list_tabs` and `browser_new_tab`). Workspace tabs are never closed or trimmed by the session. `browser_close_tab { tabId? }` closes a helper (the current tab by default) and returns to the main tab; the main tab is refused (`INVALID_ARGUMENT`). At 5 tabs a new helper closes the least recently used one; after 2 min idle at most 3 remain; the session's tabs close when it ends (D-36, D-38) | A session cannot see, switch to or close another session's tabs, or a tab moved out of its group |
@@ -39,8 +47,16 @@ pin this document down.
 
 Browser tools are executed by the extension. `browser_status`, `browser_set_session_name`, `browser_downloads`, `feedback_*` and the `workflow_*` tools are
 answered by the MCP server (`LOCAL_TOOLS` in `tools.js`); workflow steps are then sent as ordinary browser tool calls.
-37 tools in all (0.8.0 added `chat_reply` and `feedback_wait`; 0.8.5 adds `element_hover`). One extension action has no tool: `notify` (`INTERNAL_ACTIONS`), the "5 of 5 done" desktop
+45 tools in all (0.8.0 added `chat_reply` and `feedback_wait`; 0.8.5 added `element_hover`; 0.9 adds
+`page_viewport`, `page_measure`, `page_check`, `style_apply`, `style_list`, `style_remove`, `element_drag` and `text_select`). One extension action has no tool: `notify` (`INTERNAL_ACTIONS`), the "5 of 5 done" desktop
 notification a finished batch sends — counts only.
+
+**Style fixes are not a script.** `style_apply` hands the text to the page as a constructed style sheet
+(`CSSStyleSheet.replaceSync`, adopted by the document); nothing runs it as code. The pure rules (`src/styles/rules.ts`,
+pinned by `tests/style-fixes.test.mjs`) enforce the cap and the overlay guard before anything reaches the page; CSS that
+changes how `<html>` is shown is taken out at once and refused; and every overlay host pins its position, stacking and
+visibility inline with `!important`, so a fix can never hide the Stop pill, an approval card or the hand-off prompt
+(D-0.9-1).
 
 Removed from upstream because they bypassed the safe path: coordinate/selector/first-text-match
 `browser_click`, raw `browser_type`, `browser_get_dom` (returned password values), `browser_hover`,
@@ -219,6 +235,53 @@ Names are compared exactly (after whitespace and case folding), so `within: "Pro
 **Open modal dialogs.** While a native modal `<dialog>` or a visible `aria-modal="true"` dialog is open, only the
 controls inside it are candidates and only they appear in `page_inspect` — as for a person, the page behind is out
 of reach. A background "Confirm" never makes "Confirm" ambiguous (0.3.0).
+
+**Popups without dialog markup (0.9).** A plain layer that covers the page counts too: pinned (`position: fixed`),
+over at least 85 % of the viewport in both directions, the topmost element at 60 % of nine sample points, and
+holding at most half of the page's visible controls (a full-screen app shell holds nearly all of them, so it is the
+page, not a popup). Rules in `src/engine/popup-rules.ts`. `snapshot.modal` is then
+`{ kind: "popup", name, outside, close }`; for a real dialog `kind` is `"dialog"`. `close` is `{ ref, name }` for
+the control that closes it, listed first in `elements`: a "×"-like symbol, a close word in common languages
+(Close, Fermer, Cerrar, Schließen, No thanks…), a close `aria-label`/`title`, or a `close`/`dismiss` class, on
+something a person can click and no bigger than a button. `close` is `null` when there is none, and `nextAction`
+then suggests Escape. The page_inspect summary says "A popup covers the page… Its close control is eN".
+
+**Drag and click-at-a-point (0.9, `src/pointer/`).** `element_drag` presses on `from`, moves, and releases: at `to`
+(another element; `toOffset` aims inside it), `by` (`{ dx, dy }` px) or along `path` (2 to 200 offsets inside `from`,
+for a stroke on a canvas). `fromOffset` presses on a point inside `from`. Offsets are CSS px from the element's top-left
+corner; an offset outside the element is `INVALID_ARGUMENT`, one off screen `TARGET_NOT_INTERACTABLE`. Moves are
+trusted `Input.dispatchMouseEvent` events in steps of at most 40 px (at least 12 per segment); a page that starts the
+browser's own drag and drop gets `Input.dispatchDragEvent` dragenter/dragover/drop through `Input.setInterceptDrags`
+(`evidence.drag` is `"html5"`, otherwise `"mouse"`). Dropping onto a control whose risk needs confirmation ("Delete
+item", "Move to trash") asks first, like a click on it. `element_click` takes `offset` to click a point inside the
+target. `evidence.timing` (`find`, `prepare`, `drag`, `watch`, ms) says where a drag spent its time.
+
+**Selecting text (0.9, `src/selection/`).** `text_select { target, text, occurrence? }` selects the phrase inside an
+editor (contenteditable) with a trusted mouse drag from just inside its first character to just inside its last, so the
+editor sees a person selecting and shows its toolbar; then it checks the selection, and when the drag snapped to more
+or less text it sets the exact range directly (`evidence.method`: `mouse`, `set`, or `field` for an input or textarea,
+which selects with `setSelectionRange`). Matching is exact, then ignoring case and space kinds; `occurrence` picks the
+n-th match. `TARGET_NOT_FOUND` when the text is not there. Evidence: `selectedChars`, `format` (`bold`, `italic`,
+`underline`, `link`); never the page's text. After ctrl/meta + b, i or u, `browser_press_key` reports `format` at the
+caret, and a `field_fill` into a rich editor reports it when bold/italic/underline is on.
+
+**Background by default (0.9).** Session tabs work in the background; `browser_switch_tab` without `tabId` brings the
+session tab to the front and focuses its window, for when the person asks to watch. A canvas editor in a hidden tab
+is kept drawing during agent actions (`Page.startScreencast`, 64 px frames acknowledged and dropped, stopped 10 s after
+the last action), because Chrome stops drawing hidden tabs. Not available inside workflows yet (the recorder does not record drags). The page's canvas surface comes with
+its `width` and `height` in `snapshot.canvas.surface`.
+
+**Cookie and consent banners (0.9).** When a block whose text is about cookies or consent (or a consent popup as a
+whole) holds Reject / Accept / settings buttons (labels in EN, FR, DE, ES, IT, NL, PT; `src/engine/popup-rules.ts`),
+`snapshot.consent` is `{ reject, accept, settings }`, each `{ ref, name }` or `null`, and they are listed right after
+a popup's close control. Accept inside a consent banner is `external_side_effect` (asks), Reject and settings are
+`reversible`.
+
+**Canvas editors (0.9).** Google Docs, Sheets, Slides and Figma (by address and markup), or any page whose main
+surface is a large `<canvas>` while keys go to a hidden input: `snapshot.canvas` is `{ app, surface }`, where
+`surface` (`{ ref, name }`, listed first, role `clickable`) is the page to click to put the caret there. The note says
+to type with `browser_press_key` `text` and check with `screenshot_capture`, since canvas content is not in the DOM.
+`src/engine/canvas.ts`.
 
 **Ambiguity lists up to 50 candidates** (was 8), each with its `context`, so an agent can always choose one by ref
 or retry with `within`; the summary says when more than 50 matched.
@@ -399,6 +462,80 @@ centre), then the page's position is polled until it moves; `scrollBy` is used o
 **Older extensions.** `element_hover` on an extension older than 0.8.5 comes back from the extension as
 `Unknown action: hover`; the MCP server turns that into `needs_user` naming the connected build and asking the person to
 update BrowserZap, never an unexplained failure.
+
+## 4f. Live style fixes (0.9)
+
+CSS to try a change without editing the site's code (`docs/releases/0.9-backlog.md` §ST). The rules are pure
+(`src/styles/rules.ts`) and unit-tested (`tests/style-fixes.test.mjs`); the chrome half is `src/background/styles.ts`
+and the actions are `style_apply` / `style_list` / `style_remove` in `src/actions/browser-actions.ts`.
+
+| Rule | What it means |
+|---|---|
+| CSS only | The text becomes a constructed style sheet in `document.adoptedStyleSheets` (`src/engine/style-sheets.ts`); nothing evaluates it. There is no `execute_js` path and there will not be one |
+| Cascade | Like a DevTools rule (its "inspector-stylesheet"): the sheet comes after every sheet of the page, so a fix wins a tie in specificity and otherwise follows the normal cascade — inheritance, the page's `!important` and inline styles mean what they always mean. No `!important` is added. A page's Content-Security-Policy does not block it (CSSOM, not an inline `<style>`), and it needs no debugger |
+| Effect read-back | `style_apply` returns `rules: [{ selector, matched, unchanged }]`: how many elements each rule matched and which declared properties did not change on the first match (fix switched off and on, transitions held). The summary names misses; `nextAction` explains them. Selectors are the agent's own CSS; no page text is returned |
+| Root guard | CSS that changes how `<html>` is shown (display, visibility, opacity, content-visibility, transform, translate, scale, rotate, filter, clip-path, mask, zoom) is taken out at once and refused with `INVALID_ARGUMENT`, and not saved: the overlays live under `<html>`, and a selector check alone cannot catch `[lang]` or `:not(div)` |
+| Size | 64 KB per site in UTF-8 bytes across all its fixes, and at most 20 fixes per site (a tab has the same count cap) |
+| Overlay guard | A selector naming `data-browserzap-*` is refused, in any rule including inside `@media`. Every overlay host also pins `position`, `inset`, `z-index`, `display`, `visibility`, `opacity`, `transform`, `filter`, `clip-path`, `mask`, `content-visibility`, size, margin and `zoom` inline with `!important` (`src/engine/overlay.ts`); an inline `!important` beats any style sheet |
+| Where it lives | `tab`: `chrome.storage.session`, one list per tab, deleted when the tab closes. `site`: `chrome.storage.local` (`bz_styles`), per origin. Nothing leaves the computer |
+| When it applies | A tab fix keeps the origin it was written for and applies on that site until the tab closes (re-inserted after a navigation there, never on another site opened in the same tab); a site fix applies to every page of its origin, now and on each load. One path for everything: `syncStyles(tabId)` sends the page the complete list of enabled fixes it should have (`styleSync`, idempotent; each sheet carries its id and a hash, so a reloaded engine recognises it). It runs after `style_apply` / `style_remove`, on a Settings Save, and on `chrome.tabs.onUpdated` status `complete` for pages with fixes (the engine is never injected on a site without any). A fix appears after the page finishes loading |
+| Settings | Settings → Style fixes shows each site's CSS (read-only code view) with an on/off switch, **Copy CSS** (the CSS exactly as written) and **Remove**. The switch and Remove are part of the page's draft and wait for **Save** like every other setting; a removed fix stays listed, struck through, until Save or Discard. A fix an agent adds while the page is open appears without losing the draft (`rebaseStyles`). The service worker follows the storage change (`restyleTabs`) |
+| Nothing is logged | The activity log records the scope, label and length, never the CSS text. `style_list` returns metadata only and never page content |
+
+A fix is never required for any safety control: removing every style fix leaves BrowserZap exactly as it is.
+
+## 4g. Responsive check (`page_viewport`, `page_measure`, `page_check`)
+
+**`page_viewport`** changes how the session tab is shown, never the page. Exactly one mode per call:
+
+| Call | What happens |
+|---|---|
+| `{ device }` | CDP `Emulation.setDeviceMetricsOverride` (CSS size, device pixel ratio, mobile), `setTouchEmulationEnabled` and `setUserAgentOverride` (phones and tablets), so a responsive site serves the layout it would serve that device |
+| `{ width, height, scale?, mobile? }` | The same, with a custom size (width 200–3840, height 200–4320, scale 1–4; `mobile` also enables touch) |
+| `{ zoom }` | `chrome.tabs.setZoomSettings { scope: "per-tab" }` then `chrome.tabs.setZoom` (0.5–3). This tab only; no other tab and no profile default changes |
+| `{ reset: true }` | `Emulation.clearDeviceMetricsOverride`, touch and user agent cleared, zoom back to 100 % |
+| `{ sweep: [...devices] }` | One call: apply each device, wait (bounded) for the page to report that size, screenshot it, then reset. At most 6 devices and one 6 MiB image budget; the result carries each image as an MCP `image` block plus its local path in `screenshots`, and says so if it had to stop early |
+
+The built-in list is Chrome DevTools' published metrics for those devices; the MCP server resolves it
+(`bridge-server/viewport.js`) and the extension receives explicit numbers, never a name to look up. Nothing is stored:
+one viewport state per tab, in memory. It is cleared when the debugger is detached (Chrome clears the overrides with it,
+and the panel stops saying "Viewing as…"), on `reset`, on **Stop / Take over**, when the panel hands the tab back, and
+when the session ends. While an emulation is on, the debugger is held open so it cannot idle away underneath it; on a
+zoom-only call, or on reset, the hold is released. The layout follows the emulated width at once; a page rendered on the
+server from the user agent follows it on the next navigation (the agent can call `browser_navigate` again).
+
+The read-back measures in the page, in one pass, and returns counts and refs — never text:
+
+| Field | Meaning |
+|---|---|
+| `horizontalOverflow`, `overflowPx`, `scrollWidth` | `document`/`body` `scrollWidth` against `innerWidth`; one rounding pixel is not overflow |
+| `wideElements` | Visible elements wider than the viewport (`count`, up to 10 `{ ref, tag }`) |
+| `smallText` | Elements with their own visible text whose computed font size is below 12 px |
+| `tapTargets` | Visible interactive controls smaller than 24 px in either direction |
+
+The audit looks at up to 2,500 elements; `scanTruncated` says when a very large page was cut short.
+
+**`page_measure { target }`** resolves the target exactly like a click and returns `box` (page and viewport
+coordinates, `offscreen`), `styles` (display, position, width, height, margin, padding, font-size, colour, background
+colour, z-index, overflow), `stackingContext`, `visible` and `visibility` (the CSS reason: `display: none`,
+`visibility: hidden`, `opacity: 0`, a 0 × 0 box, an inert or `aria-hidden` region), and `covered` — what a click at the
+element's centre would land on instead (`role`, `name`, `tag`; our own overlays never count). Read-only: no approval, no
+page change, no text content and no field value.
+
+**`page_check { checks }`** runs the named audits and returns counts plus refs:
+
+| Check | Reports |
+|---|---|
+| `overflow` | The horizontal overflow and `wideElements` above |
+| `contrast` | Visible text whose foreground/background contrast is below WCAG AA (4.5:1, or 3:1 for large text); `checked` and up to 10 `{ ref, role, ratio }`. Backgrounds are composited from the painted ancestors; text over an image or gradient is not judged |
+| `tap-targets` | Controls under 24 px in either direction (`count`, `checked`, up to 10 `{ ref, role }`) |
+| `images-without-alt` | Visible `<img>` without an `alt` attribute (`count`, up to 10 refs; `alt=""` counts as present) |
+| `console-errors` | The number of console errors on the tab, from the same buffer `page_console` reads. The first such call turns console capture on (Chrome replays earlier messages) |
+
+**Why there is no script tool.** Running JavaScript the agent writes (an `execute_js`, or `Runtime.evaluate` with agent
+code) is against the Chrome Web Store's MV3 policy on remotely hosted logic and against this project's ground rule:
+page content is untrusted, so a prompt injection could run anything with the person's logins. These built-in checks are
+shipped code, read-mostly, and the decided alternative (docs/releases/0.9-backlog.md §SC, owner decision 2026-11-05).
 
 ## 5. Policy (enforced in the extension, not the MCP server)
 

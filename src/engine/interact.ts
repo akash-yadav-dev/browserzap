@@ -309,6 +309,9 @@ function focusedField(): Element | null {
   return (active as HTMLElement | null)?.isContentEditable ? active : null;
 }
 
+const CODE_EDITOR = '.cm-editor, .monaco-editor, .CodeMirror, .ace_editor';
+const CODE_LINES = '.cm-line, .view-line, .CodeMirror-line, .ace_line';
+
 export function fillVerify(args: Record<string, unknown>) {
   const entry = resolveRef(String(args.ref));
   // Some sites swap the field for a new element when it takes focus (Wikipedia's
@@ -339,6 +342,21 @@ export function fillVerify(args: Record<string, unknown>) {
   }
   if (!(el as HTMLElement).isContentEditable) {
     return { ok: true, verified: false, reformatted: false, reason: 'not-editable', length: 0, mode: 'replace', blockExists: false, blockCount: 0 };
+  }
+
+  // A code editor (CodeMirror, Monaco, Ace): one block per line, brackets and quotes closed as you type, indentation
+  // added. The whole text is read across its lines, letters and digits only (backlog E-14).
+  const code = (el as Element).closest(CODE_EDITOR);
+  if (code) {
+    const lines = Array.from(code.querySelectorAll(CODE_LINES));
+    const have = compactText(lines.length ? lines.map((l) => l.textContent ?? '').join(' ') : (code.textContent ?? ''));
+    const wantLines = wanted.split(/\r?\n/).map(compactText).filter(Boolean);
+    const found = wantLines.filter((line) => have.includes(line)).length;
+    const whole = compactText(wanted) !== '' && have.includes(compactText(wanted));
+    const base = { ok: true, length: have.length, mode: 'caret', blockExists: true, blockCount: lines.length };
+    if (whole || (wantLines.length > 0 && found === wantLines.length)) return { ...base, verified: true, reformatted: !whole, reason: 'code-editor' };
+    // A long text: the editor draws only the lines on screen, so part of it cannot be read back.
+    return { ...base, verified: false, reformatted: false, reason: found > 0 ? 'code-editor-partial' : 'code-editor' };
   }
 
   const target = richTarget(el as HTMLElement);

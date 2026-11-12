@@ -386,8 +386,24 @@ function hide(immediate: boolean): void {
   setTimeout(done, 220);
 }
 
+/** Put the arrow on `point` at once, no glide: it rides along a drag that is in progress. */
+function follow(point: Point): void {
+  const p = ensureOverlay();
+  if (!p) return;
+  stepAside(point);
+  showArrow(p);
+  cancelAnimations(p.cursor);
+  p.cursor.style.opacity = '1';
+  p.cursor.style.transform = at(point);
+  lastPoint = point;
+}
+
 /** Draw one request. `move` waits for its glide; the others return at once. */
 function paint(draw: Draw, allowCaret: boolean): Promise<void> {
+  if (draw.phase === 'follow') {
+    follow(draw.point);
+    return Promise.resolve();
+  }
   if (draw.phase === 'click' || draw.phase === 'press') {
     click(draw.point, draw.label);
     return Promise.resolve();

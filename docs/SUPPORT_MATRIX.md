@@ -177,3 +177,8 @@ DOM tools were removed.
 > tabs, screenshot, feedback tools), Comment mode end to end, and a download. The store build in a
 > clean profile is checked at launch and is not yet recorded here. Read §1–§5 as the design
 > contract, and this table as what has actually been exercised.
+
+## Editor limits (not BrowserZap's)
+
+- **Medium:** a code block cannot sit inside a numbered list item (Medium's editor does not allow it); use inline code
+  there, or end the list first. (0.9 backlog E-4.)

@@ -131,13 +131,33 @@ export function ensureHost(current: Host | null, attr: string, announce?: { role
   } else {
     el.setAttribute('aria-hidden', 'true');
   }
-  setStyle(el, {
+  // D-0.9-1: a saved style fix must never hide or bury the controls the person
+  // needs (the Stop pill, an approval card, the hand-off prompt). The selector
+  // guard keeps `data-browserzap-*` out of page CSS, and style fixes are
+  // inserted with every declaration !important (src/styles/rules.ts
+  // importantize), which beats a normal inline style. So every property that
+  // could hide, move, shrink or bury the host is set inline !important: an
+  // inline !important still beats any style sheet.
+  const HOST_STYLE: Record<string, string> = {
     position: 'fixed',
     inset: '0',
     'z-index': TOP_Z,
     'pointer-events': 'none',
     overflow: 'visible',
-  });
+    display: 'block',
+    visibility: 'visible',
+    opacity: '1',
+    transform: 'none',
+    filter: 'none',
+    'clip-path': 'none',
+    mask: 'none',
+    'content-visibility': 'visible',
+    width: 'auto',
+    height: 'auto',
+    margin: '0',
+    zoom: '1',
+  };
+  for (const [name, value] of Object.entries(HOST_STYLE)) el.style.setProperty(name, value, 'important');
   const root = el.attachShadow({ mode: 'closed' });
   parent.appendChild(el);
   return { el, root };

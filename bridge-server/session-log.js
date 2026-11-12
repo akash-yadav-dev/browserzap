@@ -41,6 +41,7 @@ const EVIDENCE_KEYS = [
 const PLAIN_ARGS = [
   'key', 'direction', 'amount', 'timeoutMs', 'maxElements', 'includeText', 'maxTextChars', 'within', 'tabId',
   'name', 'startAt', 'version', 'action', 'restoreVersion', 'limit', 'includeTab', 'waitMs', 'overwrite', 'keepValues',
+  'device', 'zoom',
 ];
 
 const mode = () => (process.env.BROWSERZAP_LOG || 'standard').toLowerCase();
@@ -73,9 +74,13 @@ function describeArgs(args = {}) {
   if (!args || typeof args !== 'object') return {};
   const out = {};
   if (args.target) out.target = targetOf(args.target);
+  if (args.from) out.from = targetOf(args.from);
+  if (args.to) out.to = targetOf(args.to);
+  if (Array.isArray(args.path)) out.pathPoints = args.path.length;
   if (args.expect && typeof args.expect === 'object') out.expect = Object.keys(args.expect);
   if (args.url !== undefined) out.url = safeUrl(args.url);
   if (args.value !== undefined) out.valueLength = String(args.value).length;
+  if (typeof args.text === 'string') out.textLength = args.text.length;
   if (args.option && typeof args.option === 'object') out.option = Object.keys(args.option);
   for (const key of PLAIN_ARGS) if (args[key] !== undefined && typeof args[key] !== 'object') out[key] = clip(args[key]);
   if (args.params && typeof args.params === 'object') out.params = Object.keys(args.params);

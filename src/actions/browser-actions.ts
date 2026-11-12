@@ -40,17 +40,45 @@ import {
 import { ActionFailure, completed, failed, fromEngine } from './results';
 import { MAX_POLL_MS, POLL_MS, poll, sleep, withTimeout } from './polling';
 import { Navigating, TARGET_POLL_START_MS, engine, engineSettled, untilTargetReady } from './engine-client';
-import { cdp, clickResolved, cursorLabel, deleteSelectionTrusted, drawCursor, ensureDebuggerAttached, selectAllTrusted, sendInput, trustedClickPoint, typeTrusted } from './input';
+import { keepRendering } from './input';
+import { cdp, clickResolved, cursorLabel, deleteSelectionTrusted, drawCursor, ensureDebuggerAttached, holdDebugger, releaseDebugger, selectAllTrusted, sendInput, trustedClickPoint, typeTrusted } from './input';
+import {
+  applyEmulation,
+  applyZoom,
+  markHeld,
+  resetViewport,
+  viewportFor,
+  type ViewportDevice,
+} from './emulation';
 import { KEY_GRAMMAR, describeKey, isSubmitKey, parseKey, putsText } from '../input/key-spec';
 import { type FillApplied, type Observation, expectationMet, observeAfter } from './verify';
 import { doNavigate } from './navigation';
 import { waitCause, withDiagnosis } from './diagnosis';
 import { type NetworkState, networkState } from './network';
 import { settleBeforeAction } from './settle';
+import { doDrag, offsetPoints, type PointerKit } from '../pointer/actions';
+import { adaptiveWatchMs } from '../pointer/rules';
+import { describeFormat, doSelectText, readFormat, type SelectionKit } from '../selection/actions';
 import { describeSiteError, recentServerError, siteErrorOn } from './site';
 import { enableConsole, findRequests, readConsole, readNetwork } from './devlog';
 import { attachThroughChooser, guardDialogs, releaseDialogs } from './dialogs';
 import { canAllowOnSite, categoryOf } from '../permissions/rules';
+import {
+  MAX_FIXES_PER_SITE,
+  addSiteStyle,
+  cssBytes,
+  findStyle,
+  newStyleId,
+  normalizeLabel,
+  removeStyle,
+  siteStyles,
+  validateCss,
+  type StyleFix,
+  type StyleScope,
+  type TabStyleFix,
+} from '../styles/rules';
+import { readStyles, readTabStyles, syncStyles, writeStyles, writeTabStyles } from '../background/styles';
+import type { RuleEffect, StyleOutcome } from '../engine/style-sheets';
 
 export type { ActionContext, ApprovalDecision, ApprovalRequest } from './context';
 export { completed, failed } from './results';
@@ -259,11 +287,38 @@ function pathTemplate(url: string): string {
 // ─── Actions ─────────────────────────────────────────────────────────────────
 
 
+/** One sentence about an open dialog or a popup covering the page (backlog E-9). */
+function modalSummary(modal: { kind?: 'dialog' | 'popup'; name: string; outside: number; close?: { ref: string; name: string } | null }): string {
+  const named = modal.name ? ` ("${modal.name}")` : '';
+  const what = modal.kind === 'popup' ? `A popup${named} covers the page` : `A modal dialog${named} is open`;
+  const close = modal.close ? ` Its close control is ${modal.close.ref} ("${modal.close.name}").` : modal.kind === 'popup' ? ' No close control was recognised.' : '';
+  return ` ${what}; only its controls are listed (${modal.outside} behind it are not reachable).${close}`;
+}
+
+/** The cookie banner's choices, by ref (backlog E-9 follow-up). */
+function consentSummary(consent: Record<'reject' | 'accept' | 'settings', { ref: string; name: string } | null>): string {
+  const parts = (['reject', 'accept', 'settings'] as const)
+    .filter((choice) => consent[choice])
+    .map((choice) => `${choice === 'settings' ? 'settings' : choice === 'reject' ? 'Reject' : 'Accept'} ${consent[choice]!.ref} ("${consent[choice]!.name}")`);
+  return ` A cookie or consent banner is shown: ${parts.join(', ')}.`;
+}
+
+const CONSENT_NEXT =
+  'A cookie banner asks for consent. Choose what the user wants; if they have not said, ask them, or pick Reject (it shares the least). Accept asks the user for approval.';
+
+function popupNext(close: { ref: string; name: string } | null): string {
+  return close
+    ? `If the popup is not what the task needs, close it: element_click { ref: "${close.ref}" }.`
+    : 'If the popup is not what the task needs, try browser_press_key "Escape"; if it stays, ask the user to close it.';
+}
+
 async function doInspect(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
   const page = await checkPage(ctx);
   const snap = await engineSettled<Record<string, unknown> & {
     ok: boolean; docId: string; challenge: ResolvedTarget['challenge']; siteError: SiteError | null;
-    counts: Record<string, number>; modal: { name: string; outside: number } | null;
+    counts: Record<string, number>;
+    modal: { kind?: 'dialog' | 'popup'; name: string; outside: number; close?: { ref: string; name: string } | null } | null;
+    consent?: Record<'reject' | 'accept' | 'settings', { ref: string; name: string } | null> | null;
   }>(
     ctx, 'snapshot',
     {
@@ -278,17 +333,22 @@ async function doInspect(id: string, ctx: ActionContext, params: Params): Promis
     snap.counts.clickable > 0
       ? ` and ${snap.counts.clickableReturned} of ${snap.counts.clickable} clickable region(s)`
       : '';
+  // `returned` holds controls and clickable regions; each is reported against its own total.
+  const controlsReturned = snap.counts.returned - (snap.counts.clickableReturned ?? 0);
   const summary =
     (params.within
-      ? `${snap.counts.returned} of ${snap.counts.inScope} controls inside "${String(params.within)}" on "${page.title || page.url}".`
-      : `${snap.counts.returned} of ${snap.counts.inScope ?? snap.counts.visible} visible controls${clickable} on "${page.title || page.url}".`) +
-    (snap.modal ? ` A modal dialog ("${snap.modal.name}") is open; only its controls are listed (${snap.modal.outside} behind it are not reachable).` : '') +
+      ? `${controlsReturned} of ${snap.counts.inScope} controls inside "${String(params.within)}" on "${page.title || page.url}".`
+      : `${controlsReturned} of ${snap.counts.inScope ?? snap.counts.visible} visible controls${clickable} on "${page.title || page.url}".`) +
+    (snap.modal ? modalSummary(snap.modal) : '') +
+    (snap.consent ? consentSummary(snap.consent) : '') +
     (challenge ? ` Verification page detected (${challenge.evidence}).` : '') +
     (snap.siteError ? ` ${describeSiteError(snap.siteError)}, so this page cannot be worked on.` : '');
   return completed(id, summary, {
     nextAction: challenge
       ? 'Call task_pause so the user can complete verification.'
-      : snap.siteError ? SITE_ERROR_NEXT : null,
+      : snap.siteError ? SITE_ERROR_NEXT
+      : snap.consent ? CONSENT_NEXT
+      : snap.modal?.kind === 'popup' ? popupNext(snap.modal.close ?? null) : null,
     payload: { snapshot: { ...snap, challenge, contentTrust: UNTRUSTED_NOTE } },
   }, await pageState(ctx.tabId));
 }
@@ -298,8 +358,8 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
   const target = params.target as Target;
   const expect = params.expect as Expectation | undefined;
   // Give the app the moment a person gives it before acting (D-34). The settle
-  // is part of the click's budget, not extra on top of it (audit AU-32).
-  const settledMs = await settleBeforeAction(ctx);
+  // is part of the click's budget, not extra on top of it (audit AU-32). A canvas editor never looks idle (E-11).
+  const { settledMs, canvas, watchMs } = await settleUnlessCanvas(ctx);
   let { resolved, reResolved, waitedMs, busyMs, slowestSeen } =
     await resolveTarget(ctx, target, 'click', Math.max(0, targetWait(params) - settledMs));
   gateChallenge(ctx, resolved);
@@ -319,6 +379,11 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
     if (!again.ok) throw fromEngine(again);
     resolved = again;
   }
+  // A point inside the element (a canvas, a map, a slider track): offset in CSS px from its top-left (E-15).
+  if (params.offset) {
+    const offset = params.offset as { x: number; y: number };
+    resolved.point = (await offsetPoints(ctx, resolved.ref, [{ x: Number(offset.x), y: Number(offset.y) }])).points[0];
+  }
 
   // Requests that go out are the page reacting: count them from before the click.
   const networkStarted = networkState(ctx.tabId).started;
@@ -332,7 +397,7 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
     ref: resolved.ref,
     state: resolved.state,
     networkStarted,
-  }, expect, watchBudget(params, expect, waitedMs + settledMs));
+  }, expect, canvas && !expect && params.timeoutMs === undefined ? watchMs : watchBudget(params, expect, waitedMs + settledMs));
   if (reResolved) evidence.reResolvedStaleRef = true;
   if (waitedMs >= TARGET_POLL_START_MS) evidence.waitedForTargetMs = waitedMs;
   if (settledMs > 0) evidence.waitedForSettleMs = settledMs;
@@ -597,7 +662,10 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
     waitedForSettleMs: settledMs || undefined,
     ...slow,
   };
-  if (readback.reformatted) evidence.note = readback.reason === 'converted' ? 'converted by the page (a list, quote or heading)' : 'reformatted by the page';
+  if (readback.reformatted) {
+    evidence.note = readback.reason === 'converted' ? 'converted by the page (a list, quote or heading)'
+      : readback.reason === 'code-editor' ? 'a code editor: brackets, quotes or indentation added as it was typed' : 'reformatted by the page';
+  }
   if (prep.fieldKind === 'rich') {
     evidence.blockExists = readback.blockExists;
     evidence.blockCount = readback.blockCount;
@@ -605,6 +673,14 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
   if (requestsStarted) evidence.requestsStarted = requestsStarted;
   if (readback.reason && readback.reason !== 'converted') evidence.reason = readback.reason;
 
+  // A code editor draws only the lines on screen: part of a long text was found, the rest is off screen (E-14).
+  if (readback.reason === 'code-editor-partial') {
+    evidence.verified = false;
+    return completed(id, `Typed into ${what}, a code editor that shows only the lines on screen, so not all of the text could be read back. Check with screenshot_capture.`, {
+      evidence,
+      payload: { ref: prep.ref, element: elementOf(prep), mode: prep.mode },
+    }, await pageState(ctx.tabId));
+  }
   if (!readback.verified && !readback.reformatted) {
     const pageDid = requestsStarted
       ? ' The page started a request after the text was typed.'
@@ -622,7 +698,12 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
       ? ' The text was typed at the caret, in the block it was already in.'
       : '';
   const reformattedNote = readback.reformatted ? ' The page reformatted it.' : '';
-  return completed(id, `Filled ${what} (${readback.length} characters) and verified it.${appendNote}${reformattedNote}`, {
+  // Bold or italic left on by an earlier shortcut carries into the typed text (E-3): say so, so it can be undone.
+  const format = prep.fieldKind === 'rich' ? await readFormat(ctx.tabId) : null;
+  const formatWords = describeFormat(format ? { ...format, link: false } : null);
+  if (format && formatWords) evidence.format = format;
+  const formatNote = formatWords ? ` It was typed ${formatWords}: press the same shortcut to turn that off before typing on.` : '';
+  return completed(id, `Filled ${what} (${readback.length} characters) and verified it.${appendNote}${reformattedNote}${formatNote}`, {
     evidence,
     payload: { ref: prep.ref, element: elementOf(prep), mode: prep.mode },
   }, await pageState(ctx.tabId));
@@ -1084,12 +1165,179 @@ interface ScrollState {
   ok: true;
   x: number;
   y: number;
+  height?: number;
   atEnd: boolean;
   point: { x: number; y: number };
 }
 
+/**
+ * Before a key or typed text: the usual settle, except in a canvas editor (Google Docs, Sheets, Slides, Figma). Such
+ * an app keeps a connection open and saves while you type, so it never looks idle and every key would wait the full
+ * SETTLE_MAX_MS (backlog E-11); typing there does not depend on the network.
+ */
+async function settleUnlessCanvas(ctx: ActionContext): Promise<{ settledMs: number; canvas: string | null; watchMs: number }> {
+  const asked = Date.now();
+  const info = await engine<{ ok: true; canvas: { app: string } | null }>(ctx.tabId, 'canvasInfo', {}).catch(() => null);
+  const canvas = info?.canvas?.app ?? null;
+  // A canvas editor in a tab the person is not looking at: keep it drawing while the agent works there, so it keeps
+  // up without bringing the tab to the front (E-20).
+  if (canvas) {
+    const tab = await chrome.tabs.get(ctx.tabId).catch(() => null);
+    if (tab && !tab.active) {
+      try {
+        await ensureDebuggerAttached(ctx.tabId);
+        await keepRendering(ctx.tabId);
+      } catch { /* the action itself reports a debugger problem */ }
+    }
+  }
+  // How long to watch afterwards: short on a fast page, longer when the page was slow to answer (never past the
+  // normal watch). Only used in a canvas editor; elsewhere the DOM tells when the page has reacted.
+  const watchMs = canvas ? adaptiveWatchMs(Date.now() - asked, LIMITS.CANVAS_WATCH_MS, LIMITS.DEFAULT_SETTLE_MS) : LIMITS.DEFAULT_SETTLE_MS;
+  return { settledMs: canvas ? 0 : await settleBeforeAction(ctx), canvas, watchMs };
+}
+
+/** What the pointer feature (src/pointer/) borrows from the dispatcher: the same rules a click follows. */
+const POINTER_KIT: PointerKit = {
+  checkPage,
+  settle: settleUnlessCanvas,
+  resolve: async (ctx, target, waitMs) => (await resolveTarget(ctx, target, 'click', waitMs)).resolved,
+  targetWait,
+  gate: gateChallenge,
+  approve: requireApproval,
+  describe: describeResolved,
+  caveat: (app) => canvasCaveat(app),
+};
+
+/** What the selection feature (src/selection/) borrows from the dispatcher. */
+const SELECTION_KIT: SelectionKit = {
+  checkPage,
+  settle: settleUnlessCanvas,
+  resolve: async (ctx, target, waitMs) => (await resolveTarget(ctx, target, 'probe', waitMs)).resolved,
+  targetWait,
+  gate: gateChallenge,
+  describe: describeResolved,
+};
+
+/** The sentence a result adds when the page is a canvas editor: the DOM is not where its text lives. */
+function canvasCaveat(app: string): string {
+  return ` ${app === 'a canvas editor' ? 'This editor' : app} draws its content on a canvas, so BrowserZap cannot read it back: check with screenshot_capture.`;
+}
+
+interface KeyContext {
+  risk: Risk;
+  docId: string;
+  url: string;
+  hidden?: boolean;
+  focused?: boolean;
+  challenge?: ResolvedTarget['challenge'];
+  point?: { x: number; y: number };
+  ref?: string;
+  submits?: { role: string; name: string; fingerprint: string };
+  sensitive?: string;
+  field?: { ref: string; role: string; name: string } | null;
+}
+
+function refuseSensitive(context: KeyContext): never {
+  throw new ActionFailure(
+    'USER_ACTION_REQUIRED',
+    `The focused field is a ${context.sensitive}. BrowserZap never types into it; ask the user to type it.`,
+    {
+      evidence: { sensitive: context.sensitive },
+      // The same hand-off as a refused field_fill starts from this (service worker, handOffSensitive).
+      payload: { target: context.field ?? undefined, sensitive: context.sensitive },
+      nextAction: 'Call task_pause with a message asking the user to type it, then task_resume.',
+    },
+  );
+}
+
+const ENTER_KEY = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, modifiers: 0 };
+
+/**
+ * browser_press_key with `text`: type a whole text at the caret through Chrome's trusted input, in one call
+ * (backlog E-11). For editors with no field to target (Google Docs draws its page on a canvas and takes keys in a
+ * hidden frame). A line break is pressed as Enter, refused when Enter would submit a form. The text is never logged
+ * or echoed: results carry its length only.
+ */
+async function doTypeText(id: string, ctx: ActionContext, text: string): Promise<ActionResult> {
+  await checkPage(ctx);
+  const { settledMs, canvas, watchMs } = await settleUnlessCanvas(ctx);
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const context = await engine<KeyContext>(ctx.tabId, 'keyContext', { key: lines.length > 1 ? 'Enter' : '' });
+  if (context.challenge) gateChallenge(ctx, { challenge: context.challenge, docId: context.docId });
+  if (context.sensitive) refuseSensitive(context);
+  if (context.focused === false && !canvas) {
+    throw new ActionFailure('TARGET_NOT_FOUND', 'Nothing on the page has the keyboard focus, so there is nowhere to type.', {
+      nextAction: 'Click the field or editor first (or use field_fill for a form field), then type.',
+    });
+  }
+  if (lines.length > 1 && context.submits) {
+    throw new ActionFailure('INVALID_ARGUMENT',
+      `A line break presses Enter, which would submit ${context.submits.role} "${context.submits.name}" here.`, {
+        nextAction: 'Type the text without line breaks, then press Enter with browser_press_key key "Enter" (it asks for approval when needed).',
+      });
+  }
+  try {
+    await ensureDebuggerAttached(ctx.tabId);
+  } catch (err) {
+    if (err instanceof ActionFailure && err.code === 'PERMISSION_REQUIRED') {
+      throw new ActionFailure('PERMISSION_REQUIRED', 'Typing text needs Chrome\'s trusted input, and the debugger could not attach to this tab.', {
+        nextAction: 'Allow BrowserZap to control the tab and retry, or use field_fill on a form field.',
+      });
+    }
+    throw err;
+  }
+  const before = await engine<Observation>(ctx.tabId, 'observe', {});
+  if (context.point) {
+    const moved = await engine<{ mutations?: number }>(ctx.tabId, 'cursor', { phase: 'move', point: context.point }, 1500).catch(() => null);
+    if (moved && typeof moved.mutations === 'number') before.mutations = moved.mutations;
+  }
+  for (let i = 0; i < lines.length; i += 1) {
+    if (i > 0) {
+      await Promise.all([
+        sendInput(ctx.tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', ...ENTER_KEY, text: '\r', unmodifiedText: '\r' }),
+        sendInput(ctx.tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...ENTER_KEY }),
+      ]);
+    }
+    // A canvas editor's hidden input takes a whole line through Chrome's text input at once; per-character key events cost about
+    // 0.1 s each there (102 characters took 13 s in Google Docs, E-16). Elsewhere keys fire per character.
+    // Only when the keys go to a hidden input (Docs): a visible text box in a canvas app (an Excalidraw label) got the
+    // line twice from a bulk insert, so it is typed key by key like any field.
+    if (canvas && !context.point && lines[i]) await sendInput(ctx.tabId, 'Input.insertText', { text: lines[i] });
+    else await typeTrusted(ctx.tabId, lines[i]);
+  }
+  const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, url: before.url }, undefined, watchMs);
+  evidence.input = 'trusted';
+  evidence.typedChars = Array.from(text).length;
+  if (lines.length > 1) evidence.lineBreaks = lines.length - 1;
+  if (settledMs > 0) evidence.waitedForSettleMs = settledMs;
+  const breaks = lines.length > 1 ? ` and ${lines.length - 1} line break(s)` : '';
+  if (canvas) {
+    evidence.canvasEditor = canvas;
+    evidence.verified = false;
+    return completed(id, `Typed ${evidence.typedChars} character(s)${breaks} in ${canvas}.${canvasCaveat(canvas)}`, { evidence }, await pageState(ctx.tabId));
+  }
+  const site = await siteErrorOn(ctx.tabId);
+  if (site) {
+    return failed(id, 'SITE_ERROR', `Typed the text, but ${describeSiteError(site)}.`, {
+      evidence: { ...evidence, siteError: site },
+      nextAction: SITE_ERROR_NEXT,
+    }, await pageState(ctx.tabId));
+  }
+  const summary = evidence.noObservableChange
+    ? `Typed ${evidence.typedChars} character(s)${breaks} at the caret, but no page change was observed.`
+    : `Typed ${evidence.typedChars} character(s)${breaks} at the caret; the page changed.`;
+  return completed(id, summary, {
+    evidence,
+    ...(evidence.noObservableChange ? { nextAction: 'Check that the right field had the focus (page_inspect or screenshot_capture); click it first if not.' } : {}),
+  }, await pageState(ctx.tabId));
+}
+
 async function doPressKey(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
-  const rawKey = String(params.key ?? '');
+  const rawKey = typeof params.key === 'string' ? params.key : '';
+  const text = typeof params.text === 'string' ? params.text : '';
+  if (rawKey && text) throw new ActionFailure('INVALID_ARGUMENT', 'Pass either key (one key or chord) or text (text to type), not both.');
+  if (!rawKey && !text) throw new ActionFailure('INVALID_ARGUMENT', 'Pass key (one key or chord, e.g. "Enter" or "ctrl+b") or text (text to type at the caret).');
+  if (text) return doTypeText(id, ctx, text);
   const explicit = Array.isArray(params.modifiers) ? (params.modifiers as string[]) : [];
   // The grammar is checked before anything touches the page (F-4): a bad key
   // is INVALID_ARGUMENT, never a half-sent chord.
@@ -1099,38 +1347,16 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
   }
 
   const page = await checkPage(ctx);
-  const settledMs = await settleBeforeAction(ctx);
+  const { settledMs, canvas, watchMs } = await settleUnlessCanvas(ctx);
   const submit = isSubmitKey(parsed);
 
   // Enter inside a form submits it, so it gets the same policy as clicking
   // that form's submit button. Ctrl+Enter often sends: same rule.
-  const context = await engine<{
-    risk: Risk;
-    docId: string;
-    url: string;
-    hidden?: boolean;
-    challenge?: ResolvedTarget['challenge'];
-    point?: { x: number; y: number };
-    ref?: string;
-    submits?: { role: string; name: string; fingerprint: string };
-    sensitive?: string;
-    field?: { ref: string; role: string; name: string } | null;
-  }>(ctx.tabId, 'keyContext', { key: submit ? 'Enter' : parsed.base });
+  const context = await engine<KeyContext>(ctx.tabId, 'keyContext', { key: submit ? 'Enter' : parsed.base });
   if (context.challenge) gateChallenge(ctx, { challenge: context.challenge, docId: context.docId });
   // Same rule as field_fill: BrowserZap never types into a password, one-time-code or card field, so a key
   // that would put text there (a character, Space, or a paste shortcut) is the person's to press.
-  if (context.sensitive && putsText(parsed)) {
-    throw new ActionFailure(
-      'USER_ACTION_REQUIRED',
-      `The focused field is a ${context.sensitive}. BrowserZap never types into it; ask the user to type it.`,
-      {
-        evidence: { sensitive: context.sensitive },
-        // The same hand-off as a refused field_fill starts from this (service worker, handOffSensitive).
-        payload: { target: context.field ?? undefined, sensitive: context.sensitive },
-        nextAction: 'Call task_pause with a message asking the user to type it, then task_resume.',
-      },
-    );
-  }
+  if (context.sensitive && putsText(parsed)) refuseSensitive(context);
   if (context.submits && CONFIRMATION_RISKS.has(context.risk)) {
     await requireApproval(ctx, {
       fingerprint: context.submits.fingerprint,
@@ -1192,7 +1418,7 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
   }
 
   const acted = Boolean(keyResult.defaultAction && keyResult.defaultAction !== 'none');
-  const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, url: before.url, acted }, undefined, LIMITS.DEFAULT_SETTLE_MS);
+  const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, url: before.url, acted }, undefined, watchMs);
   evidence.input = input;
   evidence.key = pressed;
   if (keyResult.defaultAction) evidence.defaultAction = keyResult.defaultAction;
@@ -1208,6 +1434,19 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
   if (evidence.noObservableChange && input === 'dom') {
     evidence.inputNote = 'The debugger could not attach, so the key was dispatched inside the page. ' +
       'If this site ignores untrusted key events, allow BrowserZap to control the tab and retry.';
+  }
+  if (canvas) {
+    evidence.canvasEditor = canvas;
+    return completed(id, `Pressed ${pressed} in ${canvas}.${canvasCaveat(canvas)}`, { evidence }, await pageState(ctx.tabId));
+  }
+  // Ctrl+B / Ctrl+I / Ctrl+U toggle formatting that the next typed text inherits: say what is on now (E-3).
+  if ((parsed.modifiers.includes('ctrl') || parsed.modifiers.includes('meta')) && /^[biu]$/i.test(parsed.base)) {
+    const format = await readFormat(ctx.tabId);
+    if (format) {
+      evidence.format = format;
+      const words = describeFormat(format);
+      return completed(id, `Pressed ${pressed}; at the caret now: ${words || 'plain text (no bold, italic or underline)'}.`, { evidence }, await pageState(ctx.tabId));
+    }
   }
   const summary = evidence.noObservableChange
     ? `Pressed ${pressed}, but no page change was observed.`
@@ -1300,6 +1539,9 @@ function diffInteractive(
  * infinite lists and wheel-driven widgets load more (F-6). The in-page
  * `scrollBy` stays as the fallback when the debugger cannot attach.
  */
+/** After a scroll reaches the bottom, how long to watch for the page to load more. */
+const SCROLL_GROWTH_MS = 1200;
+
 async function doScroll(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
   await checkPage(ctx);
   await settleBeforeAction(ctx);
@@ -1337,8 +1579,453 @@ async function doScroll(id: string, ctx: ActionContext, params: Params): Promise
     return { done: position.x !== before.x || position.y !== before.y, value: true };
   });
   const moved = position.x !== before.x || position.y !== before.y;
-  return completed(id, moved ? `Scrolled ${direction}.` : 'Nothing moved — already at the edge.', {
-    evidence: { moved, position, atEnd, input: 'trusted' },
+  // Reaching the bottom often makes the page load more (lazy sections, infinite lists): `atEnd` is only reported
+  // once the height has held for a moment, or the result says the page grew (backlog E-10). Bounded poll (ADR-007).
+  let grew = false;
+  if (atEnd && dy > 0) {
+    const startHeight = (await engine<ScrollState>(ctx.tabId, 'scrollState', { target: params.target }).catch(() => null))?.height;
+    if (typeof startHeight === 'number') {
+      await poll<true>({ budgetMs: SCROLL_GROWTH_MS, intervalMs: 100, signal: ctx.signal }, async () => {
+        const now = await engine<ScrollState>(ctx.tabId, 'scrollState', { target: params.target });
+        if (!now.ok) return { done: true, value: true };
+        if (typeof now.height === 'number' && now.height > startHeight + 2) {
+          grew = true;
+          atEnd = now.atEnd;
+          return { done: true, value: true };
+        }
+        return { done: false };
+      });
+    }
+  }
+  const summary = !moved ? (grew ? 'Nothing moved, but the page loaded more below: scroll again.' : 'Nothing moved — already at the edge.')
+    : grew ? `Scrolled ${direction}; the page loaded more below, so this is not the end yet: scroll again.` : `Scrolled ${direction}.`;
+  return completed(id, summary, {
+    evidence: { moved, position, atEnd, ...(grew ? { pageGrew: true } : {}), input: 'trusted' },
+  }, await pageState(ctx.tabId));
+}
+
+// ─── Live style fixes (0.9) ─────────────────────────────────────────────────
+
+/** What style_list reports about one fix: CSS metadata only, never page content. */
+function styleInfo(fix: StyleFix, scope: StyleScope, origin: string): Record<string, unknown> {
+  return {
+    id: fix.id,
+    scope,
+    origin,
+    label: fix.label,
+    size: cssBytes(fix.css),
+    enabled: fix.enabled,
+    createdAt: fix.createdAt,
+  };
+}
+
+/**
+ * `style_apply`: CSS only, never JavaScript (there is no path that evaluates
+ * it). The rules — 64 KB per site, the overlay selector guard — live in
+ * src/styles/rules.ts; this inserts the sheet and keeps the record.
+ */
+const HIDES_PAGE = 'This CSS changes how the whole page (the html element) is shown: its display, visibility, opacity, ' +
+  "transform, filter, clipping or zoom. That would also hide BrowserZap's Stop button and approval cards, so it was " +
+  'not applied. Aim the rules at elements inside the page instead.';
+
+/** What each rule did, in words an agent can act on (selectors are the agent's own CSS, never page text). */
+function describeEffects(rules: RuleEffect[] | undefined): { line: string; misses: RuleEffect[] } {
+  if (!rules?.length) return { line: '', misses: [] };
+  const short = (selector: string) => (selector.length > 60 ? `${selector.slice(0, 57)}…` : selector);
+  // A rule changed the page when it matched and at least one of its properties changed.
+  const changed = rules.filter((rule) => rule.matched > 0 && rule.unchanged.length < rule.declared).length;
+  const misses = rules.filter((rule) => rule.matched === 0 || rule.unchanged.length > 0);
+  const parts = misses.slice(0, 5).map((rule) => (rule.matched === 0
+    ? `${short(rule.selector)} matched nothing`
+    : `${short(rule.selector)}: ${rule.unchanged.join(', ')} did not change`));
+  const line = misses.length
+    ? ` ${changed} of ${rules.length} rule(s) changed the page; ${parts.join('; ')}${misses.length > 5 ? '; …' : ''}.`
+    : ` All ${rules.length} rule(s) changed the page.`;
+  return { line, misses };
+}
+
+const MISS_HINT = 'A property that did not change either already had that value, or loses to the page: a more specific ' +
+  "selector, the page's own !important, or an inline style. Make the selector more specific (as you would in DevTools), " +
+  'or use !important for that declaration.';
+
+/**
+ * Save the fix, sync the tab, and report. The fix is adopted as a style sheet
+ * after the page's own (src/engine/style-sheets.ts): normal cascade, no
+ * !important added. One that would hide the page is taken out and unsaved.
+ */
+async function doStyleApply(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
+  const page = await checkPage(ctx);
+  const checked = validateCss(params.css);
+  if (!checked.ok) throw new ActionFailure('INVALID_ARGUMENT', checked.message);
+  const label = normalizeLabel(params.label);
+  const scope: StyleScope = params.scope === 'site' ? 'site' : 'tab';
+
+  let fix: StyleFix;
+  let undo: () => Promise<void>;
+  if (scope === 'tab') {
+    const existing = await readTabStyles(ctx.tabId);
+    if (existing.length >= MAX_FIXES_PER_SITE) {
+      throw new ActionFailure('INVALID_ARGUMENT', `This tab already has ${MAX_FIXES_PER_SITE} style fixes; remove one first.`);
+    }
+    const tabFix: TabStyleFix = { id: newStyleId(), css: checked.css, label, enabled: true, createdAt: Date.now(), origin: page.origin };
+    await writeTabStyles(ctx.tabId, [...existing, tabFix]);
+    fix = tabFix;
+    undo = () => writeTabStyles(ctx.tabId, existing);
+  } else {
+    const store = await readStyles();
+    const added = addSiteStyle(store, page.origin, { css: checked.css, label });
+    if (!added.ok) throw new ActionFailure('INVALID_ARGUMENT', added.message);
+    await writeStyles(added.store);
+    fix = added.fix;
+    undo = () => writeStyles(store);
+  }
+
+  const results = await syncStyles(ctx.tabId, { check: true });
+  const outcome: StyleOutcome | undefined = results?.find((r) => r.id === fix.id);
+  if (outcome?.status === 'hides-page' || outcome?.status === 'invalid') {
+    await undo();
+    await syncStyles(ctx.tabId);
+    throw new ActionFailure('INVALID_ARGUMENT', outcome.status === 'hides-page' ? HIDES_PAGE : 'Chrome could not parse this CSS.');
+  }
+  if (!outcome && scope === 'tab') {
+    await undo();
+    throw new ActionFailure('PERMISSION_REQUIRED', 'Chrome would not add CSS to this page.');
+  }
+  const appliedNow = outcome?.status === 'applied';
+  const { line, misses } = describeEffects(outcome?.rules);
+  const where = scope === 'tab'
+    ? 'added to this tab; it lasts until the tab closes'
+    : `saved for ${page.origin}${appliedNow ? ' and applied to this page' : '; it will be applied when the page loads next'}. ` +
+      'It is applied again on every page load of this site until removed';
+  return completed(id, `Style fix ${fix.id} ${where} (${cssBytes(fix.css)} bytes).${line}`, {
+    evidence: { id: fix.id, scope, bytes: cssBytes(fix.css), appliedNow, ...(outcome?.rulesSkipped ? { rulesSkipped: outcome.rulesSkipped } : {}) },
+    payload: { style: styleInfo(fix, scope, page.origin), ...(outcome?.rules ? { rules: outcome.rules } : {}) },
+    nextAction: misses.length ? MISS_HINT : undefined,
+  }, await pageState(ctx.tabId));
+}
+
+/** `style_list`: this page's site fixes and this tab's fixes. */
+async function doStyleList(id: string, ctx: ActionContext): Promise<ActionResult> {
+  const page = await checkPage(ctx);
+  const [store, tabs] = await Promise.all([readStyles(), readTabStyles(ctx.tabId)]);
+  const site = siteStyles(store, page.origin).map((fix) => styleInfo(fix, 'site', page.origin));
+  const tab = tabs.map((fix) => styleInfo(fix, 'tab', fix.origin));
+  return completed(id, `${site.length} style fix(es) saved for ${page.origin}, ${tab.length} on this tab.`, {
+    evidence: { site: site.length, tab: tab.length },
+    payload: { origin: page.origin, site, tab },
+  }, await pageState(ctx.tabId));
+}
+
+/** `style_remove`: a tab fix from this tab, or a site fix for this page's origin. */
+async function doStyleRemove(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
+  const page = await checkPage(ctx);
+  const styleId = typeof params.id === 'string' ? params.id.trim() : '';
+  if (!styleId) throw new ActionFailure('INVALID_ARGUMENT', 'id is required.');
+
+  const tabs = await readTabStyles(ctx.tabId);
+  const inTab = tabs.find((fix) => fix.id === styleId);
+  if (inTab) {
+    await writeTabStyles(ctx.tabId, tabs.filter((fix) => fix.id !== styleId));
+    await syncStyles(ctx.tabId);
+    return completed(id, `Removed style fix ${styleId} from this tab.`, {
+      evidence: { id: styleId, scope: 'tab' },
+    }, await pageState(ctx.tabId));
+  }
+
+  const store = await readStyles();
+  const found = findStyle(store, styleId);
+  if (!found || found.origin !== page.origin) {
+    throw new ActionFailure('INVALID_ARGUMENT',
+      `No style fix with id "${styleId}" applies to this page. Call style_list to see the ones that do.`);
+  }
+  await writeStyles(removeStyle(store, styleId));
+  await syncStyles(ctx.tabId);
+  return completed(id, `Removed style fix ${styleId} from ${found.origin}; it will not be applied on that site again.`, {
+    evidence: { id: styleId, scope: 'site', origin: found.origin },
+  }, await pageState(ctx.tabId));
+}
+
+// ─── Responsive check (0.9, docs/releases/0.9-backlog.md §V) ─────────────────
+
+interface ViewportReadback {
+  width: number;
+  height: number;
+  devicePixelRatio: number;
+  horizontalOverflow: boolean;
+  overflowPx: number;
+  scrollWidth: number;
+  wideElements: { count: number; refs: Array<{ ref: string; tag: string }>; truncated: boolean };
+  smallText: { count: number; threshold: number };
+  tapTargets: { count: number; checked: number };
+  elementsScanned: number;
+  scanTruncated: boolean;
+}
+
+interface AuditResult extends ViewportReadback {
+  ok: boolean;
+  url: string;
+  viewport: { width: number; height: number; devicePixelRatio: number };
+  scanned: { elements: number; truncated: boolean };
+}
+
+/** Total base64 a sweep may carry back: the bridge's extension frame is 8 MiB. */
+const MAX_SWEEP_BASE64_TOTAL = 6 * 1024 * 1024;
+
+function readbackOf(audit: AuditResult): ViewportReadback {
+  return {
+    width: audit.viewport.width,
+    height: audit.viewport.height,
+    devicePixelRatio: audit.viewport.devicePixelRatio,
+    horizontalOverflow: audit.horizontalOverflow,
+    overflowPx: audit.overflowPx,
+    scrollWidth: audit.scrollWidth,
+    wideElements: audit.wideElements,
+    smallText: audit.smallText,
+    tapTargets: audit.tapTargets,
+    elementsScanned: audit.scanned.elements,
+    scanTruncated: audit.scanned.truncated,
+  };
+}
+
+/** How a read-back reads in the result, without any page text. */
+function describeReadback(read: ViewportReadback): string {
+  const parts: string[] = [];
+  parts.push(read.horizontalOverflow
+    ? `the page is ${read.overflowPx} px wider than the viewport (horizontal scroll)`
+    : 'no horizontal overflow');
+  if (read.wideElements.count) parts.push(`${read.wideElements.count} element(s) wider than the viewport`);
+  if (read.smallText.count) parts.push(`${read.smallText.count} element(s) with text under ${read.smallText.threshold} px`);
+  if (read.tapTargets.count) parts.push(`${read.tapTargets.count} tap target(s) under 24 px`);
+  return parts.join(', ');
+}
+
+/** Wait (bounded) until the page reports the emulated CSS size and pixel ratio. */
+async function waitForDeviceSize(ctx: ActionContext, device: ViewportDevice): Promise<boolean> {
+  const outcome = await poll<true>({ budgetMs: 3000, intervalMs: 50, maxIntervalMs: 250, signal: ctx.signal }, async () => {
+    const info = await engine<{ screenWidth?: number; screenHeight?: number; devicePixelRatio?: number }>(ctx.tabId, 'viewportInfo', {});
+    // screen.* is exactly the emulated device; the layout width can differ (a page with no viewport meta lays out at 980).
+    const ok = Math.abs(Number(info.screenWidth) - device.width) <= 1
+      && Math.abs(Number(info.screenHeight) - device.height) <= 1
+      && Math.abs(Number(info.devicePixelRatio) - device.scale) < 0.01;
+    return { done: ok };
+  });
+  return outcome.done;
+}
+
+/** The page the person would see, without our own overlays in it. */
+async function prepareForCapture(ctx: ActionContext): Promise<void> {
+  const tab = await chrome.tabs.get(ctx.tabId);
+  if (!tab.active) {
+    await chrome.tabs.update(ctx.tabId, { active: true });
+    await sleep(100, ctx.signal);
+  }
+  await engine(ctx.tabId, 'cursor', { phase: 'hide', immediate: true }, 1000).catch(() => {});
+  await engine(ctx.tabId, 'indicator', { phase: 'hide', immediate: true }, 1000).catch(() => {});
+  await engine(ctx.tabId, 'handoff', { phase: 'suppress' }, 1000).catch(() => {});
+  await engine(ctx.tabId, 'approval', { phase: 'suppress' }, 1000).catch(() => {});
+  await engine(ctx.tabId, 'note', { phase: 'hide' }, 1000).catch(() => {});
+}
+
+async function restoreAfterCapture(ctx: ActionContext): Promise<void> {
+  await engine(ctx.tabId, 'handoff', { phase: 'restore' }, 1000).catch(() => {});
+  await engine(ctx.tabId, 'approval', { phase: 'restore' }, 1000).catch(() => {});
+}
+
+async function captureViewport(ctx: ActionContext): Promise<string> {
+  const capture = await withTimeout(
+    cdp<{ data: string }>(ctx.tabId, 'Page.captureScreenshot', { format: 'jpeg', quality: 60 }),
+    SCREENSHOT_TIMEOUT_MS,
+    () => new ActionFailure('TIMEOUT', 'Chrome did not produce a screenshot in time. Is the browser window minimised?'),
+  );
+  return capture.data;
+}
+
+async function doSweep(id: string, ctx: ActionContext, devices: ViewportDevice[]): Promise<ActionResult> {
+  const held = viewportFor(ctx.tabId)?.held === true;
+  if (!held) holdDebugger(ctx.tabId);
+  const results: Array<{
+    device: string; width: number; height: number; scale: number;
+    readback: ViewportReadback; sizeUnverified?: boolean;
+  }> = [];
+  const screenshots: Array<{ device: string; data: string; format: 'jpeg' }> = [];
+  let bytes = 0;
+  let truncated: string | null = null;
+  try {
+    await prepareForCapture(ctx);
+    for (const device of devices) {
+      try {
+        await ensureDebuggerAttached(ctx.tabId);
+        await applyEmulation(ctx.tabId, device);
+      } catch (err) {
+        throw new ActionFailure('PERMISSION_REQUIRED',
+          `Chrome refused BrowserZap's debugger, so ${device.name} could not be emulated.`,
+          { nextAction: 'Ask the user to allow BrowserZap to control this tab, or to update the extension.' });
+      }
+      const sized = await waitForDeviceSize(ctx, device);
+      const audit = await engine<AuditResult>(ctx.tabId, 'viewportAudit', {});
+      const readback = readbackOf(audit);
+      const data = await captureViewport(ctx);
+      if (bytes + data.length > MAX_SWEEP_BASE64_TOTAL) {
+        truncated = `The sweep stopped after ${screenshots.length} screenshot(s): the images would not fit in one transfer. Sweep fewer devices at a time.`;
+        break;
+      }
+      bytes += data.length;
+      screenshots.push({ device: device.name, data, format: 'jpeg' });
+      results.push({
+        device: device.name,
+        width: device.width,
+        height: device.height,
+        scale: device.scale,
+        readback,
+        ...(sized ? {} : { sizeUnverified: true }),
+      });
+    }
+  } finally {
+    // One hold exists either way: the one this call took, or the one an earlier
+    // device emulation already had. The reset ends the emulation, so it goes.
+    await resetViewport(ctx.tabId, true);
+    releaseDebugger(ctx.tabId);
+    await restoreAfterCapture(ctx);
+  }
+  const names = results.map((r) => `${r.device} (${r.width} × ${r.height})`).join(', ');
+  return completed(id,
+    `Captured ${screenshots.length} screenshot(s), one per device: ${names}.${truncated ? ` ${truncated}` : ''} The tab is back to its real window.`,
+    {
+      payload: {
+        viewport: { active: false, mode: 'sweep', devices: devices.map((d) => d.name) },
+        sweep: results,
+        screenshots,
+      },
+      nextAction: truncated ?? undefined,
+    },
+    await pageState(ctx.tabId));
+}
+
+async function doViewport(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
+  await checkPage(ctx);
+  const device = (params.device ?? null) as ViewportDevice | null;
+  const devices = Array.isArray(params.sweep) ? (params.sweep as ViewportDevice[]) : null;
+  const zoom = typeof params.zoom === 'number' ? params.zoom : null;
+
+  if (devices) return doSweep(id, ctx, devices);
+
+  if (params.reset === true || (!device && zoom === null)) {
+    const before = viewportFor(ctx.tabId);
+    const { wasActive } = await resetViewport(ctx.tabId, true);
+    if (before?.held) releaseDebugger(ctx.tabId);
+    return completed(id,
+      wasActive ? 'Back to the real window: device emulation and zoom are cleared for this tab.' : 'This tab was already showing its real window; zoom is 100 %.',
+      { payload: { viewport: { active: false, mode: 'reset' } } },
+      await pageState(ctx.tabId));
+  }
+
+  if (device) {
+    const before = viewportFor(ctx.tabId);
+    try {
+      await ensureDebuggerAttached(ctx.tabId);
+      await applyEmulation(ctx.tabId, device);
+    } catch (err) {
+      throw new ActionFailure('PERMISSION_REQUIRED',
+        `Chrome refused BrowserZap's debugger, so ${device.name} could not be emulated.`,
+        { nextAction: 'Ask the user to allow BrowserZap to control this tab, or to update the extension.' });
+    }
+    if (!before?.held) holdDebugger(ctx.tabId);
+    markHeld(ctx.tabId);
+    const sized = await waitForDeviceSize(ctx, device);
+    const audit = await engine<AuditResult>(ctx.tabId, 'viewportAudit', {});
+    const read = readbackOf(audit);
+    return completed(id,
+      `Viewing as ${device.name} (${device.width} × ${device.height}, ${device.scale}×): ${describeReadback(read)}.` +
+        (sized ? '' : ' The page did not report the emulated size; the page may ignore viewport emulation.'),
+      {
+        evidence: { sizeUnverified: !sized },
+        payload: {
+          viewport: {
+            active: true, mode: 'device', device: device.name,
+            width: device.width, height: device.height, scale: device.scale, mobile: device.mobile,
+          },
+          readback: read,
+        },
+        nextAction: 'Use screenshot_capture to see the page at this size, or page_viewport { reset: true } when done. The emulation ends when the session ends or the person takes over.',
+      },
+      await pageState(ctx.tabId));
+  }
+
+  const before = viewportFor(ctx.tabId);
+  try {
+    await applyZoom(ctx.tabId, zoom as number);
+  } catch (err) {
+    throw new ActionFailure('INTERNAL', `Chrome did not change this tab's zoom: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (before?.held) releaseDebugger(ctx.tabId);
+  const percent = Math.round((zoom as number) * 100);
+  return completed(id, `Zoom ${percent} % for this tab only.`,
+    { payload: { viewport: { active: true, mode: 'zoom', zoom } } }, await pageState(ctx.tabId));
+}
+
+// ─── Read-only measurements and checks (0.9, §SC) ────────────────────────────
+
+async function doMeasure(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
+  await checkPage(ctx);
+  const measured = await engine<Record<string, unknown> & { ok: boolean; role?: string; name?: string }>(
+    ctx.tabId, 'measure', { target: params.target },
+  );
+  if (!measured.ok) throw fromEngine(measured as unknown as EngineFailure);
+  const box = measured.box as { width: number; height: number; x: number; y: number } | undefined;
+  const covered = measured.covered as { role: string; name: string; tag: string } | null | undefined;
+  const visibility = typeof measured.visibility === 'string' ? measured.visibility : null;
+  const what = `${measured.role ?? 'element'}${measured.name ? ` "${measured.name}"` : ''}`;
+  const size = box ? `${box.width} × ${box.height} px at (${box.x}, ${box.y})` : 'no visible box';
+  const notes = [
+    visibility ? `not visible: ${visibility}` : '',
+    covered ? `covered by ${covered.role}${covered.name ? ` "${covered.name}"` : ''} (${covered.tag})` : '',
+  ].filter(Boolean);
+  return completed(id, `Measured ${what}: ${size}${notes.length ? `; ${notes.join('; ')}` : ''}.`, {
+    payload: { measure: measured },
+  }, await pageState(ctx.tabId));
+}
+
+interface PageCheckResult {
+  ok: boolean;
+  viewport: { width: number; height: number; devicePixelRatio: number };
+  checks: Record<string, {
+    horizontal?: boolean;
+    overflowPx?: number;
+    wideElements?: { count: number };
+    count?: number;
+    checked?: number;
+  }>;
+  scanned: { elements: number; truncated: boolean };
+}
+
+async function doCheck(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
+  await checkPage(ctx);
+  const checks = [...new Set((Array.isArray(params.checks) ? params.checks : [])
+    .filter((name): name is string => typeof name === 'string'))];
+  if (!checks.length) throw new ActionFailure('INVALID_ARGUMENT', 'page_check needs at least one check.');
+  let consoleCount = 0;
+  let consoleStarted = false;
+  if (checks.includes('console-errors')) {
+    await ensureDebuggerAttached(ctx.tabId);
+    consoleStarted = await enableConsole(ctx.tabId, (method) => cdp(ctx.tabId, method));
+    consoleCount = readConsole(ctx.tabId, { level: 'error', limit: 1 }).total;
+  }
+  const audit = await engine<PageCheckResult>(ctx.tabId, 'pageCheck', { checks });
+  if (!audit.ok) throw fromEngine(audit as unknown as EngineFailure);
+
+  const result: Record<string, unknown> = { ...audit.checks };
+  if (checks.includes('console-errors')) result['console-errors'] = { count: consoleCount, captureStarted: consoleStarted };
+  const parts = checks.map((name) => {
+    const check = result[name] as { count?: number; horizontal?: boolean; overflowPx?: number; wideElements?: { count: number } } | undefined;
+    if (name === 'overflow') {
+      return check?.horizontal ? `horizontal overflow of ${check.overflowPx} px` : 'no horizontal overflow';
+    }
+    if (name === 'console-errors') return `${check?.count ?? 0} console error(s)`;
+    return `${check?.count ?? 0} ${name}`;
+  });
+  return completed(id, `${checks.length} check(s): ${parts.join('; ')}.`, {
+    evidence: { truncated: audit.scanned.truncated },
+    payload: { checks: result, viewport: audit.viewport, elementsScanned: audit.scanned.elements },
   }, await pageState(ctx.tabId));
 }
 
@@ -1357,7 +2044,15 @@ const HANDLERS: Record<string, (id: string, ctx: ActionContext, params: Params) 
   console: doConsole,
   network: doNetwork,
   press_key: doPressKey,
+  drag: (id: string, ctx: ActionContext, params: Params) => doDrag(id, ctx, params, POINTER_KIT),
+  select_text: (id: string, ctx: ActionContext, params: Params) => doSelectText(id, ctx, params, SELECTION_KIT),
   scroll: doScroll,
+  style_apply: doStyleApply,
+  style_list: doStyleList,
+  style_remove: doStyleRemove,
+  viewport: doViewport,
+  measure: doMeasure,
+  check: doCheck,
 };
 
 export function isPageAction(action: string): boolean {

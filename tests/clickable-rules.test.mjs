@@ -58,3 +58,9 @@ test('overlays, hidden, disabled and nameless elements are not clickable regions
   assert.equal(isClickableRegion({ ...row, enabled: false }), false);
   assert.equal(isClickableRegion({ ...row, hasText: false }), false);
 });
+
+test('a draggable item (draggable="true" or a move/grab cursor) is a target, so it can be dragged by ref', () => {
+  assert.equal(isClickableRegion({ ...row, cursorPointer: false, draggable: true }), true);
+  assert.equal(isClickableRegion({ ...row, cursorPointer: false, draggable: true, insideClickableRegion: true }), false, 'its children are not listed again');
+  assert.equal(isClickableRegion({ ...row, cursorPointer: false, draggable: true, hasText: false }), false);
+});

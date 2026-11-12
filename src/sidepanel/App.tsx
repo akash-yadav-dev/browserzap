@@ -12,6 +12,7 @@ import { Chat, type SentMessage } from './Chat';
 import { Composer, Sessions } from './Dock';
 import { ConnectionNotice, Header, PANEL_SESSION, connectionOf } from './Header';
 import { Workflows, startRecording, useLibrary } from './Workflows';
+import { STYLES_KEY, normalizeStyles, siteStyles as fixesForSite } from '../styles/rules';
 
 type Workspace = 'activity' | 'workflows';
 const TABS: Array<{ id: Workspace; label: string; panel: string }> = [
@@ -54,11 +55,71 @@ function useGroupTabs(state: unknown): Set<number> | null {
   return tabs;
 }
 
+/**
+ * "N style fixes on this site" for the tab this panel belongs to (0.9). The
+ * service worker applies the CSS; the panel only counts what Settings holds.
+ */
+function useSiteStyleCount(): number | null {
+  const [count, setCount] = useState<number | null>(null);
+  useEffect(() => {
+    const tabId = PANEL_TAB;
+    if (tabId === null) return;
+    let live = true;
+    const read = async () => {
+      try {
+        const tab = await chrome.tabs.get(tabId);
+        if (!/^https?:/i.test(tab.url ?? '')) {
+          if (live) setCount(null);
+          return;
+        }
+        const origin = new URL(tab.url as string).origin;
+        const stored = await chrome.storage.local.get(STYLES_KEY);
+        if (live) setCount(fixesForSite(normalizeStyles(stored[STYLES_KEY]), origin).length);
+      } catch {
+        if (live) setCount(null);
+      }
+    };
+    void read();
+    const onChange = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === 'local' && changes[STYLES_KEY]) void read();
+    };
+    const onUpdated = (updatedTabId: number, info: chrome.tabs.OnUpdatedInfo) => {
+      if (updatedTabId === tabId && info.status === 'complete') void read();
+    };
+    chrome.storage.onChanged.addListener(onChange);
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    return () => {
+      live = false;
+      chrome.storage.onChanged.removeListener(onChange);
+      chrome.tabs.onUpdated.removeListener(onUpdated);
+    };
+  }, []);
+  return count;
+}
+
+/**
+ * "Viewing as iPhone 15 · Reset": the agent emulated a device (or zoomed) in
+ * this tab (0.9). One line, and the person can end it without waiting for the
+ * agent or the session to finish.
+ */
+function ViewportNotice({ viewports, tabId }: { viewports?: Array<{ tabId: number; label: string }>; tabId: number | null }) {
+  if (tabId === null) return null;
+  const viewing = (viewports ?? []).find((v) => v.tabId === tabId);
+  if (!viewing) return null;
+  return (
+    <div id="viewport-notice" class="notice notice-muted flex shrink-0 items-center justify-between gap-2">
+      <span class="text-[12px]">Viewing as <strong>{viewing.label}</strong><span class="text-fg-2"> · </span></span>
+      <button class="btn shrink-0" type="button" onClick={() => sendToBackground('viewport_reset', { tabId })}>Reset</button>
+    </div>
+  );
+}
+
 export function App() {
   const state = useExtensionState();
   const library = useLibrary(state);
   const [workspace, setWorkspace] = useState<Workspace>('activity');
   const [recordError, setRecordError] = useState('');
+  const styleFixCount = useSiteStyleCount();
   const [sent, addSent] = useSentMessages();
   // This tab's stored conversation, so closing and reopening the panel (or Chrome) shows it again (D-0.8-7).
   const [history, setHistory] = useState<TranscriptEntry[]>([]);
@@ -141,6 +202,12 @@ export function App() {
     <div id="app-shell" class="flex h-screen flex-col">
       <Header connection={connection} plan={library.plan} />
       <ConnectionNotice connection={connection} detail={detail} />
+      {styleFixCount !== null && styleFixCount > 0 && (
+        <p id="style-fixes-line" class="shrink-0 border-b border-line px-3 py-1 text-[11px] text-fg-2">
+          {styleFixCount} style fix{styleFixCount === 1 ? '' : 'es'} on this site
+        </p>
+      )}
+      <ViewportNotice viewports={state?.viewports} tabId={PANEL_TAB} />
       <nav class="workspace-nav shrink-0" role="tablist" aria-label="BrowserZap workspace" onKeyDown={onTabKey}>
         {TABS.map((t) => (
           <button key={t.id} id={`workspace-tab-${t.id}`} ref={(el) => { tabRefs.current[t.id] = el; }} class="workspace-tab" type="button" role="tab"

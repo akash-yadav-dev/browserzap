@@ -3,13 +3,16 @@
  */
 
 import type { EngineFailure, ResolvedTarget, SnapshotElement, Target } from '../types/engine';
-import { collectClickable } from './clickable';
+import { canvasEditor } from './canvas';
+import { collectClickable, markSurface } from './clickable';
 import { containerChain, containerLabel, nearestContainer } from './context';
 import { clean, clip, composedContains, norm, pageHidden, textOf } from './dom';
 import { type Entry, collectInteractive, detectChallenge, pruneRefs, refFor, riskOf, visibleOf } from './entries';
-import { fail, match, notInteractable, openModal, quoted, withinMatches } from './match';
+import { fail, isDialogElement, match, notInteractable, openModal, quoted, withinMatches } from './match';
 import { accessibleName, labelsOf } from './names';
 import { isOverlayNode } from './overlay';
+import { closeControlOf, consentControlsOf } from './popup';
+import { closeName } from './popup-rules';
 import { siteErrorOf } from './site-error';
 import { type Root, state } from './state';
 import { clickProxy, controlState, firstRect, isDisabled, isVisible, sensitivity } from './visibility';
@@ -64,7 +67,59 @@ export function snapshot(args: Record<string, unknown>) {
     elements.push(item);
     return true;
   };
+  const clickables = collectClickable();
+  const reachable = modal ? clickables.filter((e) => composedContains(modal, e.el)) : clickables;
+  const clickableInScope = reachable.filter(visibleOf);
+  // A popup's close control comes first, whatever markup it uses (a "×" <div> is only a clickable region and could
+  // otherwise fall past the cap; backlog E-9).
+  const closeEl = modal ? closeControlOf(modal) : null;
+  let close: { ref: string; name: string } | null = null;
+  // A "×" <div> is a clickable region, not one of `visible`.
+  let closeOutsideControls = 0;
+  const listed = new Set<Element>();
+  if (closeEl) {
+    const known = [...visible, ...clickables].find((e) => e.el === closeEl);
+    const entry: Entry = known ?? { el: closeEl, role: 'clickable', name: clean(accessibleName(closeEl).name || textOf(closeEl)) || 'Close', source: 'content', proxy: false };
+    if (push(entry)) {
+      listed.add(closeEl);
+      if (!visible.some((e) => e.el === closeEl)) closeOutsideControls = 1;
+      close = { ref: elements[elements.length - 1].ref, name: closeName(elements[elements.length - 1].name) };
+    }
+  }
+  // A cookie or consent banner's choices come next: Reject, Accept, then its settings (they decide what the person
+  // shares, so an agent must see them at once; Accept still asks for approval like any "accept").
+  const consentFound = consentControlsOf([...visible, ...clickableInScope], modal);
+  const consent: Record<string, { ref: string; name: string } | null> | null = consentFound ? { reject: null, accept: null, settings: null } : null;
+  if (consentFound && consent) {
+    for (const choice of ['reject', 'accept', 'settings'] as const) {
+      const entry = consentFound[choice];
+      if (!entry || listed.has(entry.el) || !push(entry)) continue;
+      listed.add(entry.el);
+      if (!visible.some((e) => e.el === entry.el)) closeOutsideControls += 1;
+      consent[choice] = { ref: elements[elements.length - 1].ref, name: elements[elements.length - 1].name };
+    }
+  }
+  // A canvas editor (Google Docs, Sheets, Slides, Figma): its page has no control of its own, so the agent gets one to
+  // click to put the caret there (backlog E-11). Not inside a popup: the popup comes first.
+  const editor = modal || within ? null : canvasEditor();
+  let canvas: { app: string; surface: { ref: string; name: string; width: number; height: number } | null } | null = null;
+  if (editor) {
+    canvas = { app: editor.app, surface: null };
+    const surfaceEl = editor.surface;
+    if (surfaceEl && !listed.has(surfaceEl)) {
+      const known = [...visible, ...clickables].find((e) => e.el === surfaceEl);
+      const name = editor.app === 'a canvas editor' ? editor.surfaceName : `${editor.surfaceName} (${editor.app})`;
+      if (!known) markSurface(surfaceEl, name);
+      if (push(known ?? { el: surfaceEl, role: 'clickable', name, source: 'content', proxy: false })) {
+        listed.add(surfaceEl);
+        if (!visible.some((e) => e.el === surfaceEl)) closeOutsideControls += 1;
+        const box = surfaceEl.getBoundingClientRect();
+        canvas.surface = { ref: elements[elements.length - 1].ref, name: elements[elements.length - 1].name, width: Math.round(box.width), height: Math.round(box.height) };
+      }
+    }
+  }
   for (const entry of visible) {
+    if (listed.has(entry.el)) continue;
     if (!push(entry)) {
       truncated = true;
       break;
@@ -74,13 +129,12 @@ export function snapshot(args: Record<string, unknown>) {
   // Non-semantic clickable regions (pointer-cursor rows, cards, divs with JS
   // handlers) come after the controls, in the room `maxElements` leaves them.
   // They share the byte budget, so neither list can flood the snapshot.
-  const clickables = collectClickable();
-  const reachable = modal ? clickables.filter((e) => composedContains(modal, e.el)) : clickables;
-  const clickableInScope = reachable.filter(visibleOf);
   const clickableWanted = within ? withinMatches(clickableInScope, within) : clickableInScope;
-  let clickableReturned = 0;
+  // A close control that is a clickable region was listed first: it counts as one of them.
+  let clickableReturned = closeOutsideControls;
   let clickableTruncated = false;
   for (const entry of clickableWanted) {
+    if (listed.has(entry.el)) continue;
     if (clickableReturned >= MAX_CLICKABLE || !push(entry)) {
       clickableTruncated = true;
       break;
@@ -135,7 +189,14 @@ export function snapshot(args: Record<string, unknown>) {
       ...(modal || within ? { inScope: visible.length } : {}),
       ...(clickableWanted.length ? { clickable: clickableWanted.length, clickableReturned } : {}),
     },
-    modal: modal ? { name: clip(accessibleName(modal).name || containerLabel(modal), MAX_NAME), outside: pageVisible.length - (modal ? pageVisible.filter((e) => composedContains(modal, e.el)).length : 0) } : null,
+    modal: modal ? {
+      kind: isDialogElement(modal) ? 'dialog' : 'popup',
+      name: clip(accessibleName(modal).name || containerLabel(modal), MAX_NAME),
+      outside: pageVisible.length - pageVisible.filter((e) => composedContains(modal, e.el)).length,
+      close,
+    } : null,
+    consent,
+    canvas,
     within,
     limits: {
       truncated,
@@ -144,7 +205,9 @@ export function snapshot(args: Record<string, unknown>) {
       frames: frames.length,
       crossOriginFrames,
       note: [
-        modal ? 'A modal dialog is open: only its controls are listed and can be targeted. Close it to reach the page behind.' : '',
+        modal ? modalNote(modal, close, consent !== null) : '',
+        consent ? `A cookie or consent banner is shown: its choices are listed first (${['reject', 'accept', 'settings'].filter((c) => consent[c]).map((c) => `${c} ${consent[c]!.ref}`).join(', ')}).` : '',
+        canvas ? canvasNote(canvas) : '',
         within && visible.length === 0 && clickableWanted.length === 0 ? `No visible controls are inside "${clip(within, 80)}".` : '',
         clickableTruncated
           ? `Only ${clickableReturned} of ${clickableWanted.length} clickable region(s) are listed; use within to narrow the page.`
@@ -153,6 +216,25 @@ export function snapshot(args: Record<string, unknown>) {
       ].filter(Boolean).join(' ') || undefined,
     },
   };
+}
+
+/** How to type in a canvas editor, whose text is not in the page. */
+function canvasNote(canvas: { app: string; surface: { ref: string; name: string; width: number; height: number } | null }): string {
+  const s = canvas.surface;
+  const where = s ? `click ${s.ref} ("${s.name}") to put the caret there, then ` : '';
+  const draw = s ? ` To draw or move things, use element_drag on ${s.ref} with a path of points (CSS px inside its ${s.width}×${s.height} box), and element_click with an offset to click a point.` : '';
+  return `${canvas.app === 'a canvas editor' ? 'This is a canvas editor' : `This is ${canvas.app}`}: its content is drawn on a canvas, so it is not in this snapshot. To write, ${where}type with browser_press_key text; format with shortcuts (ctrl+b bold, ctrl+i italic, ctrl+alt+1 heading 1 in Google Docs).${draw} Check the result with screenshot_capture.`;
+}
+
+/** What the snapshot says about an open modal or popup, and how to close it. */
+function modalNote(modal: Element, close: { ref: string; name: string } | null, consent = false): string {
+  const what = isDialogElement(modal) ? 'A modal dialog is open' : 'A popup covers the page';
+  const how = close
+    ? `Close it with ref ${close.ref} ("${close.name}") to reach the page behind.`
+    : consent
+      ? 'It closes when one of its consent choices is chosen (listed first).'
+      : 'It has no close control BrowserZap can recognise: try browser_press_key Escape, or ask the user to close it.';
+  return `${what}: only its controls are listed and can be targeted. ${how}`;
 }
 
 export function resolve(args: Record<string, unknown>): ResolvedTarget | EngineFailure {

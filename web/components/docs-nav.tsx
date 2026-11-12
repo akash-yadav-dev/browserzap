@@ -14,10 +14,10 @@ export { DOCS };
 /** The release these docs features shipped in. Kept separate from the site version. */
 const FEATURE_RELEASE = '0.5.5';
 
-export function NextBadge({ short = false }: { short?: boolean }) {
+export function NextBadge({ short = false, since = FEATURE_RELEASE }: { short?: boolean; since?: string }) {
   return (
     <span className="ml-1.5 inline-block whitespace-nowrap rounded-full bg-brand-soft px-2 py-px align-middle font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-brand">
-      {short ? FEATURE_RELEASE : `since ${FEATURE_RELEASE}`}
+      {short ? since : `since ${since}`}
     </span>
   );
 }

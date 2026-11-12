@@ -19,6 +19,9 @@ export function focusedTarget(active: Element | null): { point?: { x: number; y:
   if (!isVisible(active)) return {};
   const rect = firstRect(active);
   if (rect.width <= 0 || rect.height <= 0) return {};
+  // A whole canvas or app surface has focus (a whiteboard, a document): its left edge says nothing about where the
+  // key acts, so the arrow stays parked where the last action was instead of jumping there.
+  if (rect.width > innerWidth * 0.5 && rect.height > innerHeight * 0.5) return {};
   // Beside where typing starts in a field; the middle of a small control.
   const x = Math.round(rect.left + Math.min(rect.width / 2, 18));
   const y = Math.round(rect.top + rect.height / 2);
@@ -36,7 +39,8 @@ export function keyContext(args: Record<string, unknown>) {
   const sensitive = active ? sensitivity(active, activeName) : null;
   const target = focusedTarget(active);
   const field = sensitive && active && target.ref ? { ref: target.ref, role: roleOf(active), name: clip(activeName, MAX_NAME) } : null;
-  const base = { ok: true, docId: state.docId, url: location.href, hidden: pageHidden(), ...target, ...(sensitive ? { sensitive, field } : {}) };
+  const focused = Boolean(active && active !== document.body && active !== document.documentElement);
+  const base = { ok: true, docId: state.docId, url: location.href, hidden: pageHidden(), focused, ...target, ...(sensitive ? { sensitive, field } : {}) };
   if (key !== 'Enter' || !active) return { ...base, risk: 'reversible' as Risk };
   // Enter on a focused button or link activates that control itself.
   if (active instanceof HTMLButtonElement || (active instanceof HTMLAnchorElement && active.href) ||

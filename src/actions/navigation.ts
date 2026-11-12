@@ -26,6 +26,9 @@ const DOM_PROBE_MS = 250;
 const RETRYABLE_STATUS = new Set([408, 425, 429, 502, 503, 504]);
 
 interface LoadInfo {
+  docId: string;
+  challenge?: { kind: string; evidence: string } | null;
+  editorReady?: boolean;
   readyState: string;
   httpStatus: number | null;
   ttfbMs: number | null;
@@ -70,7 +73,7 @@ async function waitForLoad(ctx: ActionContext, budgetMs: number): Promise<'full'
     if (/^https?:/.test(tab.url ?? '') && Date.now() - lastProbe >= DOM_PROBE_MS) {
       lastProbe = Date.now();
       const probeMs = Math.max(250, Math.min(2000, deadline - Date.now()));
-      const ready = await engine<LoadInfo>(ctx.tabId, 'loadInfo', {}, probeMs).then((i) => i.readyState !== 'loading', () => false);
+      const ready = await engine<LoadInfo>(ctx.tabId, 'loadInfo', {}, probeMs).then((i) => i.readyState !== 'loading' || i.editorReady === true, () => false);
       domSince = ready ? domSince || Date.now() : 0;
     }
     return domSince && Date.now() - domSince >= DOM_GRACE_MS ? { done: true, value: 'dom' } : { done: false };
@@ -132,6 +135,14 @@ export async function doNavigate(id: string, ctx: ActionContext, params: Params)
     return failed(id, 'POLICY_BLOCKED',
       `Navigation was redirected to ${finalOrigin}, outside the allowed origins. No further actions will run there.`,
       { evidence }, state);
+  }
+  // A verification page (CAPTCHA, Cloudflare's check) is the person's to pass, whatever HTTP status it came with.
+  if (info?.challenge && !ctx.challengeCleared(info.docId)) {
+    return completed(id,
+      `Navigated to ${finalOrigin}, which shows a verification page (${info.challenge.evidence}). BrowserZap does not automate CAPTCHA or MFA steps.`, {
+        evidence: { ...evidence, challenge: info.challenge },
+        nextAction: 'Call task_pause with a message asking the user to complete verification, then task_resume.',
+      }, state);
   }
   const status = info?.httpStatus ?? 0;
   if (status >= 400) {

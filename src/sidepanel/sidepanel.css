@@ -104,6 +104,16 @@
   input[type="text"], input[type="password"], input[type="number"], textarea {
     @apply w-full rounded-md border border-line bg-bg-2 px-2 py-1 text-[12px] text-fg-0 outline-none focus:border-accent;
   }
+  /* The native list follows the page's colour scheme (S-3): without this the
+   * dropdown opens white with light text in dark mode on Windows. */
+  select {
+    @apply rounded-md border border-line bg-bg-2 px-2 py-1 text-[12px] text-fg-0 outline-none focus:border-accent;
+    color-scheme: inherit;
+  }
+  select option, select optgroup {
+    background-color: var(--bz-bg-1);
+    color: var(--bz-fg-0);
+  }
   [hidden] { display: none !important; }
 }
 
@@ -158,4 +168,17 @@
   .segmented .mode-btn { @apply cursor-pointer rounded-md border-0 bg-transparent px-2 py-0.5 text-[11px] font-medium text-fg-2; }
   .segmented .mode-btn.active { @apply bg-bg-1 text-fg-0; box-shadow: var(--bz-ring); }
   .workspace-pane { @apply mt-0; }
+}
+
+/* The Settings page's unsaved-changes bar (S-1/S-4): a short rise into place,
+ * switched off when the person asks for less motion. */
+@keyframes bz-save-bar-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.save-bar { animation: bz-save-bar-in 160ms ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  .save-bar { animation: none; }
 }

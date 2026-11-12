@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Style early fixture</title>
+</head>
+<body>
+<h1 id="probe">Probe heading</h1>
+<!-- An image that arrives 4 s late keeps the page from finishing loading, like a heavy page: a saved site fix must
+     show long before that (no flash of the old style). -->
+<img alt="late" src="/__slow/4000/editor.html" width="1" height="1">
+<script>
+  window.__early = null;
+  document.addEventListener('DOMContentLoaded', () => {
+    setTimeout(() => { window.__early = getComputedStyle(document.getElementById('probe')).color; }, 400);
+  });
+</script>
+</body>
+</html>

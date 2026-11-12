@@ -54,6 +54,6 @@ export const SIDE_EFFECT_RE =
 export const SENSITIVE_RE = new RegExp(SENSITIVE_SOURCE, 'i');
 
 export const HUMAN_RE =
-  /\b(verify (that )?you('re| are) (a )?human|are you a robot|i'?m not a robot|human verification|security check|captcha|checking your browser)\b/i;
+  /\b(verify (that )?you('re| are) (a )?human|are you a robot|i'?m not a robot|human verification|security check|security verification|verifying you are human|checking if the site connection is secure|captcha|checking your browser)\b|\bjust a moment\s*(\.\.\.|…)/i;
 export const MFA_RE =
   /\b(two[- ]factor|2fa|multi[- ]factor|verification code|one[- ]time (pass)?code|authenticator app|enter the code)\b/i;

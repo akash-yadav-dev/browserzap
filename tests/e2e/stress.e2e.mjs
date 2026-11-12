@@ -80,7 +80,7 @@ function badValues(schema) {
   const wrongType = { string: 123, integer: 'x', number: 'x', boolean: 'yes', object: 'not-an-object', array: { not: 'array' } };
   if (schema.type) out.push(wrongType[schema.type]);
   if (schema.type === 'integer') out.push(1.5);
-  if (schema.maxLength !== undefined) out.push('x'.repeat(Math.min(schema.maxLength + 1, 30000)));
+  if (schema.maxLength !== undefined) out.push('x'.repeat(schema.maxLength + 1)); // one over the limit, even for style_apply's 64 KB css
   if (schema.minimum !== undefined) out.push(schema.minimum - 1);
   if (schema.maximum !== undefined) out.push(schema.maximum + 1);
   if (schema.enum) out.push(`${schema.enum[0]}-not-allowed`);

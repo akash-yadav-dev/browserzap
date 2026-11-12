@@ -14,8 +14,8 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 - `README.md` is the user guide and the npm package page; `docs/DEVELOPMENT.md` is the developer guide (build, scripts, layout); `CHANGELOG.md` holds the release notes.
 - `docs/STATUS.md` — **current status**: phases, defect log (D-20…D-34), the audit summary, latest
   results, pending work in priority order, decisions needed. Update it when any of those change.
-- `docs/TOOL_CONTRACT.md` — 37 tools, result envelope, 26-code error taxonomy, target matching.
-- `docs/DECISIONS.md` — **decisions that are easy to undo by accident** (D-0.8-1…12): no workflow cap in early access, addressed chat messages, choices vs risky words, stored profile names, 0.8 public, the site follows the store, trusted input at the caret (D-0.8-10) and the three tab rules (D-0.8-11). Read before touching those areas.
+- `docs/TOOL_CONTRACT.md` — 45 tools, result envelope, 26-code error taxonomy, target matching.
+- `docs/DECISIONS.md` — **decisions that are easy to undo by accident** (D-0.8-1…12, D-0.9-1): no workflow cap in early access, addressed chat messages, choices vs risky words, stored profile names, 0.8 public, the site follows the store, trusted input at the caret (D-0.8-10), the three tab rules (D-0.8-11) and the style-fix guardrails (D-0.9-1). Read before touching those areas.
 - `docs/AUTO_LAUNCH.md` — the first browser call opens the user's Chrome when none is connected; opt-out,
   limits, errors (`EXTENSION_NOT_CONNECTED`, `CHROME_NOT_FOUND`).
 - `docs/RELEASE_CHECKLIST.md` — **public vs internal releases** and the checklist every public release passes.
@@ -56,7 +56,7 @@ npm run release:check                   :: version/protocol agreement + verify +
 npm run build                           :: webpack -> extension/
 npm run build:e2e                       :: webpack --env e2e -> extension-e2e/ (test timers only; never shipped)
 npm run test:e2e:fast                   :: 2–3 min before a commit (needs build:e2e)
-npm run test:e2e                        :: 203 real-browser tests in twenty-one files, E2E build, ~14 min (before a PR)
+npm run test:e2e                        :: 236 real-browser tests in twenty-four files, E2E build, ~21 min (before a PR)
 npm run test:e2e:real-timers            :: the same suite against production timers, ~15 min+ (nightly/release)
 npm run compare:duplicates              :: look-alike targeting vs Playwright MCP + Chrome DevTools MCP
 npm run bench:fingerprints              :: automation signals a page sees, per tool (docs/BENCHMARKS.md)
@@ -79,6 +79,8 @@ node bridge-server/index.js --uninstall [--purge]
 |---|---|
 | `src/engine/page-engine.ts` | Isolated-world snapshot, exact matching, container naming (rows, cards), modal scoping, refs, visibility, risk, in-page click |
 | `src/engine/{overlay,cursor,indicator,handoff,approval,note}.ts` | Person-facing overlays: the synthetic cursor and its text caret, the "agent in control" border and Stop pill, the approval ring, the hand-off prompt (**Your turn** + Done), the **Approve once / Deny** card, and the "the agent finished" note. Closed shadow roots; ignored by change tracking, snapshots and targeting |
+| `src/selection/` | Select a phrase like a person (`text_select`): pure match rules, the page-side ops (`selectTextPrepare`, `selectTextCheck`, `formatAtCaret`), the action; reports formatting at the caret |
+| `src/pointer/` | Drag and click-at-a-point (0.9): pure rules, the page-side `pointerPoints` op, `element_drag` with trusted mouse and drag events; borrows target/approval rules through a kit, imports no other feature |
 | `src/actions/browser-actions.ts` | The actions and their dispatcher: policy, approvals, target resolution, `element` payload |
 | `src/actions/{polling,engine-client,input,verify,navigation,results,context}.ts` | One `poll()` for every wait; engine calls and target polling; trusted vs in-page input; postcondition watch; navigation; result shapes |
 | `src/actions/devlog.ts` | `page_console` / `page_network`: per-tab console and request buffers from the debugger connection, bounded, never logged |
@@ -100,6 +102,7 @@ node bridge-server/index.js --uninstall [--purge]
 | `bridge-server/probe.js` | "Is a bridge listening, and which protocol?" (MCP server, health, bridge:restart) |
 | `bridge-server/session-log.js` | Value-free session log |
 | `src/background/workflow-panel.ts` | Panel relay and teach-by-demonstration orchestration |
+| `src/styles/rules.ts`, `src/background/styles.ts`, `src/settings/StyleFixes.tsx` | Style fixes (D-0.9-1): CSS only, 64 KB per site, the overlay selector guard; `insertCSS` per tab and again on every page load; Settings → Style fixes |
 | `src/permissions/rules.ts`, `src/background/permissions.ts`, `src/settings/` | Permissions (D-0.8-12): preparation goes ahead, commits ask; Allow / Ask / Block per category and "Always allow on this site"; the Settings page (`settings.html`, options page) the side panel's gear opens |
 | `bridge-server/entitlements.js` | Licence verification (Ed25519, offline), plans, features, free limits |
 | `pro/` | `@browserzap/pro` (**proprietary**): history, bulk runs, reports, licence issuer |
@@ -112,8 +115,9 @@ The side panel uses **Tailwind v4, compiled at build time** (`src/sidepanel/side
 `npm run build:css` writes `dist/chrome/sidepanel.css`). The panel is **Preact** (`src/sidepanel/*.tsx`, entry
 `main.tsx`, bundled by webpack; no Next.js, no runtime CDN). Style with utility classes in the components; add an
 `@apply` component class only for a pattern repeated many times. Pass ARIA booleans as `'true'`/`'false'` strings
-(Preact writes `aria-selected={true}` as an empty attribute), and keep form fields
-(`#port-input`, `#token-input`, now on the Settings page `src/settings/`) uncontrolled: read them when the button is pressed. The E2E
+(Preact writes `aria-selected={true}` as an empty attribute). Every Settings field (`src/settings/`, ids such as
+`#port-input`, `#token-input`, `#profile-input`) is part of the page's draft and applies only on the always-visible
+**Save** (`src/settings/draft.ts`); a pasted token is held in page state and never rendered back. The E2E
 harness pairs through the same background messages (`set_token`, `connect`), not through those fields. Never load a CDN in an
 extension page (MV3 CSP, lint INV-3). Plain classes such as `.status-dot`, `.approval-btn`, `.wf-start` are
 JavaScript and test hooks: keep them.

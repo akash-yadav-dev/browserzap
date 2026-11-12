@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Editor fixture</title>
+<style>
+  body { margin: 0; padding: 24px; font: 18px Georgia, serif; }
+  #story { max-width: 640px; outline: none; line-height: 1.6; }
+  #story p { margin: 0 0 12px; }
+  /* Like Medium: a toolbar of icon-only buttons appears over a selection. */
+  #toolbar { position: absolute; display: none; gap: 4px; background: #222; padding: 4px; border-radius: 4px; }
+  #toolbar button { width: 28px; height: 28px; border: 0; background: #444; color: #fff; }
+  textarea { display: block; margin-top: 24px; width: 400px; height: 60px; }
+</style>
+</head>
+<body>
+<div id="toolbar" role="toolbar" aria-label="Formatting">
+  <button type="button" title="Bold" data-cmd="bold"><svg width="12" height="12" aria-hidden="true"><rect width="12" height="12"/></svg></button>
+  <button type="button" title="Link" data-cmd="link"><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="5"/></svg></button>
+</div>
+<article id="story" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Story">
+  <p>BrowserZap lets an agent use your own browser.</p>
+  <p>It types through Chrome, so every editor accepts it. It types through Chrome again here.</p>
+</article>
+<textarea aria-label="Notes">first draft of the notes, first try</textarea>
+<script>
+  window.__toolbar = 0;
+  const toolbar = document.getElementById('toolbar');
+  const story = document.getElementById('story');
+  const show = () => {
+    const sel = getSelection();
+    if (!sel || sel.isCollapsed || !story.contains(sel.anchorNode)) { toolbar.style.display = 'none'; return; }
+    const r = sel.getRangeAt(0).getBoundingClientRect();
+    toolbar.style.display = 'flex';
+    toolbar.style.left = `${r.left + scrollX}px`;
+    toolbar.style.top = `${r.top + scrollY - 40}px`;
+    window.__toolbar++;
+  };
+  // Medium shows its toolbar when the mouse button comes up over a selection.
+  document.addEventListener('mouseup', () => setTimeout(show, 0));
+  document.addEventListener('selectionchange', () => setTimeout(show, 0));
+  toolbar.addEventListener('mousedown', (e) => e.preventDefault());
+  toolbar.addEventListener('click', (e) => {
+    const cmd = e.target.closest('button')?.dataset.cmd;
+    if (cmd === 'bold') document.execCommand('bold');
+    if (cmd === 'link') document.execCommand('createLink', false, 'https://browserzap.com/');
+  });
+</script>
+</body>
+</html>

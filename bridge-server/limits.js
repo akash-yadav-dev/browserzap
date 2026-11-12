@@ -22,6 +22,7 @@ const LIMITS = Object.freeze({
   APPROVAL_HOLD_MS: 20000,
   /** A click or key press without `expect` watches this long for the page to react. */
   DEFAULT_SETTLE_MS: 1500,
+  CANVAS_WATCH_MS: 300,
   /**
    * After a click started a request, how long to keep watching for a navigation
    * once the page has settled. A form POST in a background tab can navigate a
@@ -103,6 +104,10 @@ function callDeadlineMs(tool, args = {}) {
         + (asked ?? (args?.expect ? LIMITS.DEFAULT_EXPECT_TIMEOUT_MS : LIMITS.DEFAULT_SETTLE_MS))
         + LIMITS.NAVIGATION_FOLLOW_MS;
       break;
+    case 'element_drag':
+      // find both ends, maybe hold for an approval (a drop on "Trash"), then watch the result
+      waits = 2 * (asked ?? LIMITS.DEFAULT_TARGET_WAIT_MS) + LIMITS.APPROVAL_HOLD_MS + LIMITS.DEFAULT_SETTLE_MS;
+      break;
     case 'browser_press_key':
       waits = LIMITS.APPROVAL_HOLD_MS + LIMITS.DEFAULT_SETTLE_MS;
       break;
@@ -115,6 +120,11 @@ function callDeadlineMs(tool, args = {}) {
       break;
     case 'task_resume':
       waits = Number.isFinite(args?.waitMs) ? args.waitMs : 20_000;
+      break;
+    case 'page_viewport':
+      // A sweep applies each device, waits (bounded) for the page to report that
+      // size and screenshots it. One device costs at most a few seconds.
+      waits = Array.isArray(args?.sweep) ? args.sweep.length * 8000 : 0;
       break;
     default:
       waits = 0;

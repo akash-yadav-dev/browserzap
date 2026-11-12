@@ -205,6 +205,11 @@ site allowances are listed and can be removed. Typing, ordinary clicks and readi
 4. Every action allowed or blocked by a setting is logged in the panel ("Allowed by your settings") and the agent is
    told (`POLICY_BLOCKED … blocked by the user's settings`). Saved workflows use the same path (`requireApproval`).
 
+**0.9.0 — settings apply on Save.** The Settings page keeps every choice as a draft and writes it when the person
+presses **Save**; **Discard** restores the stored values. A change made elsewhere while the page is open — “Always
+allow on this site” on an approval card, or another settings tab — updates the saved baseline without discarding the
+draft. The safe defaults are unchanged, and a mis-click no longer changes a safety setting on its own.
+
 **Why.** Writing a Medium story asked four times for four images the person had already named; long forms and
 repetitive work (deleting dummy data on staging) need fewer prompts, while publishing and paying must still wait for
 the person. Rules by button name and per-site categories were considered and left out until real users ask.
@@ -231,3 +236,35 @@ the same run again on `main`, the store build), docs-only PRs included.
 
 **Do not:** rename `release.yml` or the `npm-release` environment (npm Trusted Publishing is bound to both), add
 `push: tags` back, or re-add a `push: main` CI run.
+
+## D-0.9-1 · Style fixes are CSS, bounded, and can never hide BrowserZap (2026-11-05, 0.9)
+
+`style_apply`, `style_list` and `style_remove` let an agent try a CSS change without touching the site's code
+(docs/releases/0.9-backlog.md §ST). The rules are pure (`src/styles/rules.ts`, `tests/style-fixes.test.mjs`); the
+chrome half is `src/background/styles.ts`. Three guardrails, and none is to be relaxed to make a fix "just work":
+
+1. **CSS only.** The value becomes a constructed style sheet (`document.adoptedStyleSheets`, `src/engine/style-sheets.ts`)
+   and is never evaluated. There is no JavaScript path, on purpose (the AGENTS.md ground rule and the store's MV3 policy
+   both say so).
+2. **Bounded.** 64 KB per site in total and at most 20 fixes per site. `tab` fixes live in `chrome.storage.session`
+   (one list per tab, gone with the tab) and keep the origin they were written for, so a fix made for one site never
+   styles whatever else the person opens in the same tab; `site` fixes live in `chrome.storage.local` (`bz_styles`,
+   per origin). Nothing leaves the computer, and the CSS text never reaches the activity log.
+3. **The person's controls stay visible.** A selector naming a BrowserZap overlay host (`data-browserzap-*`) is
+   refused; every overlay host pins its position, stacking and visibility inline with `!important`
+   (`src/engine/overlay.ts`); and CSS that changes how `<html>` itself is shown is taken out at once and refused (the
+   hosts live under it, and `[lang]` or `:not(div)` match it without naming it). Without all three, a "fix" could hide
+   the Stop pill or an approval card.
+
+**How a fix reaches the page (changed 2026-11-05, found in the owner's Chrome).** The first build inserted fixes with
+`chrome.scripting.insertCSS` as `USER` styles, which lose to every normal page rule, so `.tabs { flex-wrap: nowrap }`
+did nothing on browserzap.com; `AUTHOR` styles still lost ties (Chrome cascades injected sheets before the page's); and
+adding `!important` to every declaration made them win but broke what CSS authors expect (inheritance, the page's inline
+styles, a deliberate `!important`). A fix is now a constructed sheet adopted by the document, as DevTools'
+inspector-stylesheet is: after the page's sheets, normal cascade, unchanged CSS, CSP-proof, no debugger. Do not go back
+to `insertCSS` or to added `!important`. `style_apply` reports each rule's effect so a fix that loses is visible.
+
+A site fix is synced on every completed navigation (`chrome.tabs.onUpdated`), because Chrome cannot register
+dynamically written CSS as a content script — that would need a permission (and a store review) for a mechanism this
+small. Settings → Style fixes is the only place a fix is turned off or removed by the person; the service worker
+follows the storage change (`restyleTabs`). No safety control depends on a style fix.

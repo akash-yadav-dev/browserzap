@@ -10,6 +10,7 @@ import { sleep, withTimeout } from './polling';
 import { Navigating, engine } from './engine-client';
 import { trackTab, untrackTab } from './network';
 import { devlogDetached, startDevlog } from './devlog';
+import { emulationDetached, emulationForgotten } from './emulation';
 import type { EngineFailure } from '../types/engine';
 import { LIMITS } from '../types/limits';
 import { MODIFIER_BITS, printableSpec } from '../input/key-spec';
@@ -17,6 +18,14 @@ import { MODIFIER_BITS, printableSpec } from '../input/key-spec';
 const attachedTabs = new Set<number>();
 /** Tabs where the user pressed "Cancel" on Chrome's debugging bar. Never re-attach silently. */
 const userDetachedTabs = new Set<number>();
+/** When BrowserZap last attached to each tab: a "canceled" detach right after it is Chrome's, not the person's. */
+const attachedAt = new Map<number, number>();
+/**
+ * Chrome can end a fresh debugger session with reason `canceled_by_user` while its "started debugging" bar from
+ * an earlier session is still going away (backlog E-12: a new session's first navigate failed, then every call said
+ * "You stopped BrowserZap"). Nobody presses Cancel within this long of the bar appearing.
+ */
+const CANCEL_GRACE_MS = 2000;
 
 /**
  * The debugger already on this tab may be BrowserZap's own, left over from a
@@ -59,11 +68,13 @@ export async function ensureDebuggerAttached(tabId: number): Promise<void> {
             return;
           }
           attachedTabs.add(tabId);
+          attachedAt.set(tabId, Date.now());
           resolve();
         });
         return;
       }
       attachedTabs.add(tabId);
+      attachedAt.set(tabId, Date.now());
       resolve();
     });
   });
@@ -91,6 +102,7 @@ export function markDetached(tabId: number): void {
   attachedTabs.delete(tabId);
   untrackTab(tabId);
   devlogDetached(tabId);
+  emulationForgotten(tabId);
   userDetachedTabs.delete(tabId);
   clearTimeout(idleTimers.get(tabId));
   idleTimers.delete(tabId);
@@ -114,6 +126,7 @@ export async function detachDebugger(tabId: number): Promise<void> {
   idleTimers.delete(tabId);
   attachedTabs.delete(tabId);
   untrackTab(tabId);
+  emulationDetached(tabId);
   await new Promise<void>((resolve) => {
     // Not attached, or the tab is gone: nothing to let go of.
     chrome.debugger.detach({ tabId }, () => { void chrome.runtime.lastError; resolve(); });
@@ -155,10 +168,31 @@ chrome.debugger.onDetach.addListener((source, reason) => {
   attachedTabs.delete(source.tabId);
   untrackTab(source.tabId);
   devlogDetached(source.tabId);
-  if (reason === 'canceled_by_user') userDetachedTabs.add(source.tabId);
+  // Chrome clears its emulation overrides with the debugger: the record must go too.
+  emulationDetached(source.tabId);
+  inUse.delete(source.tabId);
+  // A cancel within moments of our own attach is Chrome's bar quirk, not the person (E-12): the next action attaches again.
+  const sinceAttach = Date.now() - (attachedAt.get(source.tabId) ?? 0);
+  attachedAt.delete(source.tabId);
+  if (reason === 'canceled_by_user' && sinceAttach >= CANCEL_GRACE_MS) userDetachedTabs.add(source.tabId);
 });
 
-export function cdp<T = unknown>(tabId: number, method: string, params: Record<string, unknown> = {}): Promise<T> {
+/**
+ * One debugger command. If Chrome dropped the session on its own ("Debugger is not attached", E-12), attach again
+ * once and resend; a tab the person took back stays theirs (ensureDebuggerAttached refuses).
+ */
+export async function cdp<T = unknown>(tabId: number, method: string, params: Record<string, unknown> = {}): Promise<T> {
+  try {
+    return await cdpOnce<T>(tabId, method, params);
+  } catch (err) {
+    if (!(err instanceof Error) || !/Debugger is not attached/i.test(err.message)) throw err;
+    attachedTabs.delete(tabId);
+    await ensureDebuggerAttached(tabId);
+    return cdpOnce<T>(tabId, method, params);
+  }
+}
+
+function cdpOnce<T>(tabId: number, method: string, params: Record<string, unknown>): Promise<T> {
   return new Promise((resolve, reject) => {
     chrome.debugger.sendCommand({ tabId }, method, params, (result) => {
       const err = chrome.runtime.lastError;
@@ -178,6 +212,46 @@ export function cdp<T = unknown>(tabId: number, method: string, params: Record<s
  * detached — still surfaces, because it arrives inside the bound.
  */
 const INPUT_ACK_MS = 150;
+
+// ─── Keep a hidden canvas editor drawing (backlog E-20) ─────────────────────
+//
+// Chrome stops drawing a tab nobody is looking at. Google Docs handles typing and clicks as it draws, so in a hidden
+// tab a click took 43 s. Asking Chrome for a tiny screencast keeps the tab drawing, the way DevTools does when it
+// shows a page; the frames (64 px, lowest quality) are acknowledged and dropped, never stored or sent anywhere. Only
+// while the agent works in a canvas editor in a hidden tab, and stopped KEEP_RENDERING_MS after its last action.
+
+const KEEP_RENDERING_MS = 10_000;
+const rendering = new Map<number, ReturnType<typeof setTimeout>>();
+
+chrome.debugger.onEvent.addListener((source, method, params) => {
+  if (method !== 'Page.screencastFrame' || source.tabId === undefined || !rendering.has(source.tabId)) return;
+  const sessionId = (params as { sessionId?: number } | undefined)?.sessionId;
+  if (sessionId !== undefined) cdp(source.tabId, 'Page.screencastFrameAck', { sessionId }).catch(() => {});
+});
+
+function stopRendering(tabId: number): void {
+  const timer = rendering.get(tabId);
+  if (timer) clearTimeout(timer);
+  rendering.delete(tabId);
+  cdp(tabId, 'Page.stopScreencast', {}).catch(() => {});
+}
+
+/** Keep `tabId` drawing for the next KEEP_RENDERING_MS (extended by each call). The debugger must be attached. */
+export async function keepRendering(tabId: number): Promise<void> {
+  const running = rendering.get(tabId);
+  if (running) clearTimeout(running);
+  rendering.set(tabId, setTimeout(() => stopRendering(tabId), KEEP_RENDERING_MS));
+  if (running) return;
+  await cdp(tabId, 'Page.startScreencast', { format: 'jpeg', quality: 1, maxWidth: 64, maxHeight: 64, everyNthFrame: 2 }).catch(() => {
+    rendering.delete(tabId);
+  });
+}
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  const timer = rendering.get(tabId);
+  if (timer) clearTimeout(timer);
+  rendering.delete(tabId);
+});
 
 export async function sendInput(tabId: number, method: string, params: Record<string, unknown>): Promise<void> {
   const sent = cdp(tabId, method, params);

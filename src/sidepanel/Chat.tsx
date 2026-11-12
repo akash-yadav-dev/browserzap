@@ -38,7 +38,8 @@ const LOG_DOT: Record<string, string> = { success: 'bg-ok', error: 'bg-danger', 
  * conversation says what happened in words. Display only: nothing new is read.
  */
 function describe(action: string, details?: string): { text: string; detail: string } {
-  const target = /target=(.+?)(?= within=| value=|$)/.exec(details ?? '')?.[1];
+  const target = /target=(.+?)(?= within=| value=| onto=|$)/.exec(details ?? '')?.[1];
+  const onto = /onto=(.+?)(?= target=| within=|$)/.exec(details ?? '')?.[1];
   const what = target ? `“${target}”` : '';
   const url = action === 'navigate' ? (details ?? '').replace(/^https?:\/\//, '') : '';
   const words: Record<string, string> = {
@@ -52,7 +53,11 @@ function describe(action: string, details?: string): { text: string; detail: str
     upload: what ? `Attached a file to ${what}` : 'Attached a file',
     console: 'Read the console',
     network: 'Read the network requests',
-    press_key: `Pressed ${(details ?? '').replace(/target=.*$/, '').trim() || 'a key'}`,
+    press_key: /^text=/.test(details ?? '') ? 'Typed text at the cursor'
+      : `Pressed ${(details ?? '').replace(/target=.*$/, '').trim() || 'a key'}`,
+    drag: what ? `Dragged ${what}${onto ? ` onto “${onto}”` : ''}` : 'Dragged',
+    select_text: what ? `Selected text in ${what}` : 'Selected text',
+    hover: what ? `Pointed at ${what}` : 'Pointed at an element',
     scroll: 'Scrolled',
     new_tab: 'Opened a helper tab',
     close_tab: 'Closed a helper tab',

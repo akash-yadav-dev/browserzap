@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Popup fixture</title>
+<style>
+  body { margin: 0; font: 16px system-ui, sans-serif; }
+  header, main, footer { padding: 24px; }
+  main { min-height: 1400px; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .grid a { display: block; padding: 24px; border: 1px solid #ccc; }
+  /* Like the dealer site (backlog E-9): a fixed <div> over the whole page, no role, a "×" <div> to close it. */
+  .newModalPopup { position: fixed; inset: 0; z-index: 9999; background: rgba(0, 0, 0, .5); display: flex; align-items: center; justify-content: center; }
+  .modelPopup { position: relative; width: 600px; height: 394px; background: #fff; }
+  .modelPopup img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .modelPopup .slide { position: absolute; top: 50%; padding: 8px; cursor: pointer; }
+  .closebtn { position: absolute; top: 6px; right: 2px; width: 26px; height: 26px; font-size: 26px; line-height: 26px; text-align: center; cursor: pointer; z-index: 99999; }
+  /* A full-screen app shell: fixed, covers the viewport, holds every control. Not a popup. */
+  .shell { position: fixed; inset: 0; overflow: auto; background: #fafafa; }
+</style>
+</head>
+<body>
+<script>
+  const variant = new URLSearchParams(location.search).get('v') || 'close';
+  window.__closed = 0;
+  window.__behindClicks = 0;
+</script>
+<div id="page">
+  <header><a href="#top">Logo</a> <a href="#new">New cars</a> <a href="#used">Used cars</a> <a href="#service">Service</a></header>
+  <main>
+    <h1>Dealer home</h1>
+    <div class="grid">
+      <a href="#a" onclick="window.__behindClicks++">Discover our range</a>
+      <a href="#b" onclick="window.__behindClicks++">Buy a used car</a>
+      <a href="#c" onclick="window.__behindClicks++">Opening hours</a>
+      <a href="#d" onclick="window.__behindClicks++">Book a service</a>
+    </div>
+    <button type="button" onclick="window.__behindClicks++">Show more</button>
+  </main>
+  <footer><h2>Footer</h2><a href="#legal">Legal notice</a> <a href="#privacy">Privacy</a></footer>
+</div>
+<script>
+  if (variant === 'cookie-bar') {
+    // A bottom cookie bar (OneTrust-style): does not cover the page, but its choices must be easy to find.
+    const bar = document.createElement('div');
+    bar.id = 'cookie-bar';
+    bar.style.cssText = 'position:fixed;left:0;right:0;bottom:0;padding:16px;background:#222;color:#fff;z-index:1000';
+    bar.innerHTML = '<p>We use cookies to improve your experience and for analytics.</p>' +
+      '<button type="button" id="b-manage">Manage cookies</button> <button type="button" id="b-reject">Reject all</button> <button type="button" id="b-accept">Accept all</button>';
+    bar.querySelector('#b-reject').onclick = () => { window.__consent = 'rejected'; bar.remove(); };
+    bar.querySelector('#b-accept').onclick = () => { window.__consent = 'accepted'; bar.remove(); };
+    document.body.appendChild(bar);
+  } else if (variant === 'cookie-wall') {
+    // A full-page consent wall (Didomi-style, in French): covers the page, plain <span> close, two choices.
+    const wall = document.createElement('div');
+    wall.className = 'newModalPopup';
+    wall.innerHTML = '<div class="modelPopup" style="height:auto;padding:24px"><span class="didomi-popup-close" style="position:absolute;top:8px;right:12px;cursor:pointer">✕</span>' +
+      '<h2>Vos choix concernant les cookies</h2><p>Nous et nos partenaires utilisons des cookies pour mesurer l&#39;audience.</p>' +
+      '<button type="button" id="w-reject">Continuer sans accepter</button> <button type="button" id="w-accept">Accepter et fermer</button></div>';
+    wall.querySelector('#w-reject').onclick = () => { window.__consent = 'rejected'; wall.remove(); };
+    wall.querySelector('#w-accept').onclick = () => { window.__consent = 'accepted'; wall.remove(); };
+    wall.querySelector('.didomi-popup-close').onclick = () => { window.__consent = 'closed'; wall.remove(); };
+    document.body.appendChild(wall);
+  } else if (variant === 'cookie-deep') {
+    // Like Le Monde: the reject choice is a link inside the cookie text, the Accept button sits many levels away from it.
+    const wall = document.createElement('div');
+    wall.className = 'newModalPopup';
+    let nested = '<button type="button" id="d-accept">Accept</button>';
+    for (let i = 0; i < 14; i += 1) nested = '<div>' + nested + '</div>';
+    wall.innerHTML = '<div class="modelPopup" style="height:auto;padding:24px"><div><p>We and our partners use cookies. ' +
+      '<a href="#" id="d-reject">Reject all cookies</a></p></div>' + nested + '</div>';
+    wall.querySelector('#d-reject').onclick = (event) => { event.preventDefault(); window.__consent = 'rejected'; wall.remove(); };
+    wall.querySelector('#d-accept').onclick = () => { window.__consent = 'accepted'; wall.remove(); };
+    document.body.appendChild(wall);
+  } else if (variant === 'shell') {
+    // Move the whole page into a fixed full-screen shell: the layer covers the viewport but holds everything.
+    const shell = document.createElement('div');
+    shell.className = 'shell';
+    shell.appendChild(document.getElementById('page'));
+    document.body.appendChild(shell);
+  } else {
+    const layer = document.createElement('div');
+    layer.className = 'newModalPopup';
+    const box = document.createElement('div');
+    box.className = 'modelPopup';
+    box.innerHTML = '<a href="#promo"><img alt="Extended warranty offer" src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22600%22 height=%22394%22%3E%3Crect width=%22600%22 height=%22394%22 fill=%22%2329b0b0%22/%3E%3C/svg%3E"></a>' +
+      '<div class="slide" style="left:4px">‹</div><div class="slide" style="right:4px">›</div>';
+    if (variant === 'close') {
+      const close = document.createElement('div');
+      close.className = 'closebtn _closebtn_rd7vi_1';
+      close.innerHTML = '<span>×</span>';
+      close.onclick = () => { layer.remove(); window.__closed++; };
+      box.appendChild(close);
+    } else {
+      // No close control at all: only Escape closes it.
+      document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && layer.isConnected) { layer.remove(); window.__closed++; } });
+    }
+    layer.appendChild(box);
+    document.body.appendChild(layer);
+  }
+</script>
+</body>
+</html>

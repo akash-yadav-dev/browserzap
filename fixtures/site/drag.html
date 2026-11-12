@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Drag fixture</title>
+<style>
+  body { margin: 0; padding: 16px; font: 15px system-ui, sans-serif; }
+  ul { list-style: none; padding: 0; display: flex; gap: 8px; margin: 0 0 16px; }
+  li { padding: 12px 18px; border: 1px solid #999; background: #fff; cursor: grab; }
+  #track { position: relative; width: 300px; height: 12px; background: #ddd; margin: 24px 0; }
+  #thumb { position: absolute; top: -6px; left: 0; width: 24px; height: 24px; background: #36c; border-radius: 50%; cursor: pointer; }
+  #board { display: block; border: 1px solid #333; cursor: crosshair; }
+  #trash { display: inline-block; margin-top: 16px; padding: 20px; border: 2px dashed #c33; }
+  .cm-editor { margin-top: 16px; border: 1px solid #333; font: 13px monospace; }
+  .cm-content { min-height: 60px; padding: 4px; outline: none; }
+</style>
+</head>
+<body>
+<h1>Drag fixture</h1>
+<!-- A sortable list with the browser's own drag and drop (draggable + drop handlers). -->
+<ul id="list">
+  <li draggable="true" data-id="A">Card A</li>
+  <li draggable="true" data-id="B">Card B</li>
+  <li draggable="true" data-id="C">Card C</li>
+</ul>
+<!-- A custom slider driven by pointer events (no <input type=range>). -->
+<div id="track" role="slider" aria-label="Volume" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="thumb" aria-label="Volume handle" role="button" tabindex="0"></div></div>
+<!-- A drawing canvas that records strokes and clicks, like a whiteboard. -->
+<canvas id="board" width="400" height="240" tabindex="0" role="button" aria-label="Drawing area"></canvas>
+<div id="trash" role="button" tabindex="0" aria-label="Delete item">Drop here to delete</div>
+<!-- A drop zone below the fold: resolving it scrolls the page, and the start point must be measured again (E-22). -->
+<div style="height:260px"></div>
+<div id="far" role="button" tabindex="0" aria-label="Far bin" style="padding:20px;border:2px dashed #36c">Far bin</div>
+<!-- A code editor shaped like CodeMirror 6: one .cm-line per line, rebuilt after every edit. -->
+<div class="cm-editor"><div class="cm-content" contenteditable="true" role="textbox" aria-label="Diagram source" aria-multiline="true"><div class="cm-line"><br></div></div></div>
+<script>
+  window.__order = 'ABC';
+  window.__value = 0;
+  window.__strokes = [];
+  window.__clicks = [];
+  window.__deleted = 0;
+  window.__source = '';
+
+  const list = document.getElementById('list');
+  let dragged = null;
+  list.addEventListener('dragstart', (e) => { dragged = e.target.closest('li'); e.dataTransfer.setData('text/plain', dragged.dataset.id); });
+  list.addEventListener('dragover', (e) => e.preventDefault());
+  list.addEventListener('drop', (e) => {
+    e.preventDefault();
+    const over = e.target.closest('li');
+    if (dragged && over && over !== dragged) over.after(dragged);
+    window.__order = [...list.children].map((li) => li.dataset.id).join('');
+  });
+  const far = document.getElementById('far');
+  far.addEventListener('dragover', (e) => e.preventDefault());
+  far.addEventListener('drop', (e) => { e.preventDefault(); window.__far = e.dataTransfer.getData('text/plain'); });
+  const trash = document.getElementById('trash');
+  trash.addEventListener('dragover', (e) => e.preventDefault());
+  trash.addEventListener('drop', (e) => { e.preventDefault(); window.__deleted++; });
+
+  const track = document.getElementById('track');
+  const thumb = document.getElementById('thumb');
+  let sliding = false;
+  const setFrom = (x) => {
+    const r = track.getBoundingClientRect();
+    const v = Math.max(0, Math.min(100, Math.round(((x - r.left) / r.width) * 100)));
+    window.__value = v;
+    thumb.style.left = `calc(${v}% - 12px)`;
+    track.setAttribute('aria-valuenow', String(v));
+  };
+  thumb.addEventListener('pointerdown', (e) => { sliding = true; thumb.setPointerCapture(e.pointerId); });
+  thumb.addEventListener('pointermove', (e) => { if (sliding) setFrom(e.clientX); });
+  thumb.addEventListener('pointerup', () => { sliding = false; });
+
+  const board = document.getElementById('board');
+  const g = board.getContext('2d');
+  let stroke = null;
+  const local = (e) => { const r = board.getBoundingClientRect(); return { x: Math.round(e.clientX - r.left), y: Math.round(e.clientY - r.top) }; };
+  board.addEventListener('pointerdown', (e) => { stroke = [local(e)]; });
+  board.addEventListener('pointermove', (e) => {
+    if (!stroke) return;
+    const p = local(e);
+    const q = stroke[stroke.length - 1];
+    g.beginPath(); g.moveTo(q.x, q.y); g.lineTo(p.x, p.y); g.stroke();
+    stroke.push(p);
+  });
+  board.addEventListener('pointerup', (e) => {
+    if (stroke && stroke.length > 1) window.__strokes.push(stroke);
+    else window.__clicks.push(local(e));
+    stroke = null;
+  });
+
+  // Rebuild the lines like CodeMirror does, and close brackets as they are typed.
+  const content = document.querySelector('.cm-content');
+  content.addEventListener('input', () => {
+    const text = content.innerText.replace(/\n$/, '');
+    window.__source = text;
+    clearTimeout(content.__t);
+    content.__t = setTimeout(() => {
+      content.replaceChildren(...text.split('\n').map((line) => {
+        const div = document.createElement('div');
+        div.className = 'cm-line';
+        div.textContent = line.replace(/\[$/, '[]');
+        if (!line) div.appendChild(document.createElement('br'));
+        return div;
+      }));
+    }, 30);
+  });
+</script>
+</body>
+</html>
