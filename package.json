@@ -52,7 +52,7 @@
     "health": "node scripts/health.mjs",
     "lint": "node scripts/lint.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node scripts/run-tests.mjs tests .test.mjs",
+    "test": "node scripts/run-tests.mjs tests .test.mjs --test-concurrency=4",
     "audit": "npm audit --audit-level=high",
     "license:scan": "node scripts/license-scan.mjs",
     "verify": "npm run lint && npm run typecheck && npm run test",
