@@ -94,7 +94,7 @@ test('an agent that reads a message from a tab nobody owns is told to answer in 
 
 test('a message from the side panel wakes a waiting feedback_wait at once, not on its next poll', async () => {
   const home = fs.mkdtempSync(path.join(sandbox, 'home-'));
-  const s = await startStdioStack({ sandbox, home, onAction: (_msg, reply) => reply({ success: true, data: { summary: 'ok', evidence: {} } }) });
+  const s = await startStdioStack({ sandbox, home, env: { BROWSERZAP_FEEDBACK_POLL_MS: '10000' }, onAction: (_msg, reply) => reply({ success: true, data: { summary: 'ok', evidence: {} } }) });
   // The bridge runs in this process: it must store the batch in the folder the MCP server child reads.
   const before = process.env.BROWSERZAP_HOME;
   process.env.BROWSERZAP_HOME = home;
@@ -109,8 +109,9 @@ test('a message from the side panel wakes a waiting feedback_wait at once, not o
       const ms = Date.now() - sentAt;
       assert.equal(got.envelope.ok, true);
       assert.match(JSON.stringify(got.envelope), new RegExp(`wake ${i}`));
-      // The folder poll alone takes up to FEEDBACK_POLL_MS (500 ms); the bridge's nudge is a local socket hop.
-      assert.ok(ms < 250, `answered ${ms} ms after the message was sent`);
+      // The poll is stretched to 10 s for this test, so only the bridge's nudge (a local socket hop) can answer; the
+      // bound leaves room for a busy machine running the whole unit suite in parallel.
+      assert.ok(ms < 2000, `answered ${ms} ms after the message was sent`);
     }
     assert.match(s.stderr(), /feedback_nudged/, 'the bridge nudged the waiting call');
   } finally {

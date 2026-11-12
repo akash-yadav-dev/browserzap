@@ -138,7 +138,11 @@ function callDeadlineMs(tool, args = {}) {
  */
 const FEEDBACK_WAIT_DEFAULT_MS = 60_000;
 const FEEDBACK_WAIT_MAX_MS = 300_000;
-const FEEDBACK_POLL_MS = 500;
+// 500 ms in use. A test may stretch it (tests/chat-listener.test.mjs) so the nudge, a local socket hop, can be told
+// apart from the poll while the whole unit suite runs in parallel on a busy machine.
+const FEEDBACK_POLL_MS = Number(process.env.BROWSERZAP_FEEDBACK_POLL_MS) > 0
+  ? Number(process.env.BROWSERZAP_FEEDBACK_POLL_MS)
+  : 500;
 
 module.exports = {
   LIMITS,
