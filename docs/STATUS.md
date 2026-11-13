@@ -477,6 +477,11 @@ behaving as the owner imagined, consent banners inside another site's frame, sor
 when pressed, canvas text that cannot be read back, and the side-panel recorder not capturing the person's own drags
 and selections. Backlog: [releases/0.9-backlog.md](releases/0.9-backlog.md).
 
+The website is updated for 0.9 (45 tools, what's new, FAQ, changelog, `llms-full.txt`, the 236-test figure) and builds
+clean with `npm run build:site`; the SEO check reports 28/28 pages and no problems. It is **not deployed yet**: while the
+store shows 0.8.5, `web/lib/site.ts` keeps `released: false`, so the banner reads "0.9.0 is in final testing · 0.8.6 is on
+npm". It deploys after the npm publish, with `released: true` and the publish date (RELEASE_CHECKLIST §5).
+
 ## 2f. 0.8.5 — input fidelity (2026-11-04, branch `fix/0.8.5-input-fidelity`)
 
 **2026-11-05 additions (owner-approved, same release):** real keystrokes for every character (B-30: Medium ignored

@@ -6,7 +6,7 @@ import { SITE } from '@/lib/site';
 export const metadata: Metadata = {
   title: { absolute: 'Getting started: connect your AI agent to Chrome — BrowserZap' },
   description:
-    'Add BrowserZap from the Chrome Web Store, then let your AI agent finish the setup with one copied prompt, or run two commands yourself. Works with Claude Code, Codex, Cursor and any MCP app. About five minutes on Windows, macOS or Linux.',
+    'Install BrowserZap from the Chrome Web Store, then let your AI agent run the setup from one prompt or two commands, with any MCP app. Windows, macOS and Linux.',
   alternates: { canonical: 'https://browserzap.com/docs' },
 };
 

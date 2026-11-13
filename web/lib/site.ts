@@ -14,10 +14,10 @@ export const SITE = {
   longDescription:
     'BrowserZap lets an AI agent (Claude Code, Codex CLI, Cursor or any MCP client) work in the Chrome you already use, with your logins and under your approval. It targets one exact element and refuses ambiguity, asks before anything that submits, sends, deletes or pays, hands passwords and one-time codes to you, and records a task once so it can be replayed with new values. A Chrome extension, a loopback bridge and an MCP server run locally: there is no BrowserZap server and no telemetry. Version 0.6 added a resolver engine that waits for what a step is blocked on and retries that step in place, learned per-step timing, recorded step expectations and re-runs that resume at the failed step. Version 0.7 installs the extension from the Chrome Web Store (npm ships the companion program only), gives each tab its own side panel, lets you hand the agent the tab you are on, and hands a tab back the moment you close its panel. Version 0.8 lets you chat with your agent in the side panel of each tab (it can listen and reply there at once), keeps every conversation with its own tab, and keeps the connection up through extension updates and reconnects. Version 0.8.5 types through Chrome’s own input at the caret, so rich text editors keep what the agent writes, lets preparation go ahead while a final action still asks (with Always allow on this site and per-category Allow / Ask / Block), and moves Settings to its own page. Version 0.9 adds drag and drop, canvas editors such as Google Docs, selecting and formatting text, cookie banner and popup handling, and work in a background tab.',
   version: '0.9.0',
-  released: true,
-  previousVersion: '0.8.0',
+  released: false,
+  previousVersion: '0.8.6',
   releasedAt: '2026-11-06',
-  lastUpdated: '2026-11-06',
+  lastUpdated: '2026-11-13',
   npm: 'browserzap',
   npmUrl: 'https://www.npmjs.com/package/browserzap',
   storeUrl: 'https://chromewebstore.google.com/detail/bbnmhaonicbmljhbahimpgfafbjoijpe',
@@ -31,7 +31,7 @@ export const SITE = {
   platforms: 'Windows 10/11, macOS and Linux with Google Chrome, tested on all three; Microsoft Edge and WSL work too',
   node: 'Node.js 22 or newer',
   tools: 45,
-  tests: 149,
+  tests: 236,
   license: 'Proprietary, free to start',
 } as const;
 
