@@ -107,13 +107,15 @@ const versions = fs.readdirSync(STORE, { withFileTypes: true })
 const tabs = [
   { id: 'next', label: 'Next listing', html: markdown(read(path.join(STORE, 'NEXT.md')), 'next') },
   ...versions.map((v) => {
+    const listing = read(path.join(STORE, v, 'LISTING.md'));
     const images = fs.existsSync(path.join(STORE, v, 'images'))
       ? fs.readdirSync(path.join(STORE, v, 'images')).filter((f) => f.endsWith('.png'))
       : [];
     const gallery = images.length
       ? `<h3>Images as uploaded</h3><div class="gallery">${images.map((f) => `<figure><img src="${v}/images/${f}" alt="${esc(f)}" loading="lazy"><figcaption>${esc(f)}</figcaption></figure>`).join('')}</div>`
       : '';
-    return { id: `v${v}`, label: `${v} (submitted)`, html: markdown(read(path.join(STORE, v, 'LISTING.md')), `v${v}`) + gallery };
+    const state = /\*\*[^*]*Published[^*]*\*\*/.test(listing) ? 'published' : 'submitted';
+    return { id: `v${v}`, label: `${v} (${state})`, html: markdown(listing, `v${v}`) + gallery };
   }),
   { id: 'checklist', label: 'Release checklist', html: markdown(read(path.join(ROOT, 'docs', 'RELEASE_CHECKLIST.md')), 'check') },
   { id: 'rules', label: 'How this works', html: markdown(read(path.join(STORE, 'README.md')), 'rules') },

@@ -178,8 +178,8 @@ ad-heavy pages no longer holding every action for 5 s; saved workflows can now d
 
 | Item | Value |
 |---|---|
-| Status | Not submitted yet |
-| Decided on | |
-| Reviewer notes | |
-| Published on | |
-| Follow-up | |
+| Status | **Published** |
+| Decided on | 2026-11-13 |
+| Reviewer notes | Approved; the live item shows Version 0.9.0 |
+| Published on | 2026-11-13 |
+| Follow-up | None. npm 0.9.0 and browserzap.com went out the same day (STATUS.md §2g). |
