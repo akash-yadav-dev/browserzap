@@ -35,10 +35,11 @@ docs/store/
    brands. The 0.8.5 submission (2026-11-05) was rejected as keyword spam (violation "Yellow Argon") for
    "Medium, Gmail, LinkedIn, X, Slack, Notion". Naming the AI apps BrowserZap connects to (Claude Code, Codex, Cursor)
    is a compatibility statement and was accepted in 0.7.0 and 0.8.0.
-8. **Tag every line of the change list.** In "What changed since the last submission" write **NEW**, **CHANGED**,
-   **REPLACE**, **REMOVED** or **UNCHANGED** as bold words; `node scripts/store-page.mjs` renders each as a colored badge
-   (green, amber, blue, red, grey), so whoever updates the dashboard can see at a glance what to add, edit, upload or
-   leave alone. The tags are record-only and never go into the dashboard. See `TEMPLATE.md`.
+8. **Tag every field that changes.** In the listing tables write **NEW**, **CHANGED**, **REPLACE** or **REMOVED** as bold
+   words; `node scripts/store-page.mjs` renders each as a colored badge (green, amber, blue, red), placed on the field
+   itself so whoever updates the dashboard sees at a glance what to add, edit or re-upload. An unchanged field carries no
+   tag — the tagged rows are exactly the work. The tags are record-only and never go into the dashboard. See
+   `TEMPLATE.md`.
 
 The release checklist that uses these files is [docs/RELEASE_CHECKLIST.md](../RELEASE_CHECKLIST.md).
 
