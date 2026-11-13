@@ -2,11 +2,11 @@
 
 **0.8.6 (2026-11-06, npm only):** the companion drops `"os": ["win32"]` so it installs on macOS and Linux; Windows, Linux (2026-11-06) and macOS (2026-11-07) are tested on real machines. The store extension stays 0.8.5. The site says Windows, macOS and Linux everywhere and has setup by AI prompt (PR #85, #88).
 
-**Living document.** Last updated **2026-11-12** · latest public version **0.8.6 (npm) / 0.8.5 (store)**: the Chrome Web
-Store published 0.8.5 (record docs/store/0.8.5/LISTING.md, package sha256 `8ff73d02…37e4`), the manual Release run
-(D-0.8-13) tagged `v0.8.5` and published npm `latest` 0.8.5, and npm 0.8.6 followed with macOS and Linux installs.
-**0.9.0 is verified and being submitted now** (§2g): every release gate green on `release/0.9`, protocol 4, free
-(early access). Update this file whenever a phase, gate or decision changes. Earlier detail:
+**Living document.** Last updated **2026-11-13** · **0.9.0 released (2026-11-13)**: the Chrome Web Store published it
+(record docs/store/0.9.0/LISTING.md, package sha256 `14b0a482…79205`), the manual Release run (D-0.8-13) tagged `v0.9.0`,
+created the GitHub release with the same zip and published npm `latest` 0.9.0 through Trusted Publishing, and
+browserzap.com was deployed on 0.9.0. Protocol 4 · free (early access). **Next:** 0.10 and the Pro groundwork
+([ROADMAP_1.0.md](ROADMAP_1.0.md)). Update this file whenever a phase, gate or decision changes. Earlier detail:
 [archive/PHASE_2_7_REPORT.md](archive/PHASE_2_7_REPORT.md) (2026-10-19).
 
 ---
@@ -449,14 +449,14 @@ production-like check (docs/RELEASE_CHECKLIST.md), store screenshots (the panel 
 indicator, Chat history row), then the owner's check in real Chrome. After the
 store publishes: `web/lib/site.ts` to 0.8.0 and 36 tools (`release:public` enforces it), tag `v0.8.0`.
 
-## 2g. 0.9.0 — drag and drop, canvas editors, popups and consent, background work, responsive check, style fixes, Settings on Save (`release/0.9`, 2026-11-12)
+## 2g. 0.9.0 — drag and drop, canvas editors, popups and consent, background work, responsive check, style fixes, Settings on Save (released 2026-11-13)
 
 Built from three feature branches (viewport checks, style fixes, settings polish) plus the live-test rounds of
 2026-11-05…07, merged into `release/0.9`. Version 0.9.0 in `package.json` and `src/manifest.json`, protocol 4; the
 store listing text is `docs/store/NEXT.md`. Installed on the owner's machine from `browserzap-0.9.0.tgz`
 (`D:\projects\Browsio-0.9\installers\`) so every agent's MCP config runs 0.9.0, and the unpacked 0.9.0 extension is
-loaded in the work profile. **Verified (Chrome checks 2026-11-11) and being submitted now**: every gate green on this
-commit.
+loaded in the work profile. **Released 2026-11-13**: the store published it, the Release run tagged `v0.9.0` and published
+npm 0.9.0, and the site was deployed on 0.9.0. Every gate was green on the release commit.
 
 | Area | What shipped | Proof |
 |---|---|---|
@@ -477,10 +477,9 @@ behaving as the owner imagined, consent banners inside another site's frame, sor
 when pressed, canvas text that cannot be read back, and the side-panel recorder not capturing the person's own drags
 and selections. Backlog: [releases/0.9-backlog.md](releases/0.9-backlog.md).
 
-The website is updated for 0.9 (45 tools, what's new, FAQ, changelog, `llms-full.txt`, the 236-test figure) and builds
-clean with `npm run build:site`; the SEO check reports 28/28 pages and no problems. It is **not deployed yet**: while the
-store shows 0.8.5, `web/lib/site.ts` keeps `released: false`, so the banner reads "0.9.0 is in final testing · 0.8.6 is on
-npm". It deploys after the npm publish, with `released: true` and the publish date (RELEASE_CHECKLIST §5).
+The website was updated for 0.9 and deployed on 2026-11-13 (45 tools, what's new, FAQ, changelog, `llms-full.txt`, the
+236-test figure); `npm run build:site` compiles all 35 routes and the SEO check reports 28/28 pages with no problems. The
+live site shows "Version 0.9.0" and the whole install path (store + `npm install -g browserzap@latest`) on 0.9.0.
 
 ## 2f. 0.8.5 — input fidelity (2026-11-04, branch `fix/0.8.5-input-fidelity`)
 

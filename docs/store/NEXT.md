@@ -1,5 +1,8 @@
 # Next Chrome Web Store submission — draft
 
+> **0.9.0 was published on 2026-11-13.** The text below is that submission's draft, kept for reference; start the next
+> listing here, following the tag vocabulary in `TEMPLATE.md` (only the fields that change carry a badge).
+
 **For:** the 0.9.0 package submission (extension version `0.9.0`; same permissions as 0.8.5, protocol 4).
 Keep this file current: every pull request that changes what a user sees updates it (docs/store/README.md, rule 4).
 
