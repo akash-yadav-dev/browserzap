@@ -19,8 +19,8 @@ const STORE = path.join(ROOT, 'docs', 'store');
 const read = (file) => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-/** Change-list tags a record may use. Each renders as a colored badge, never as bold text. */
-const TAGS = new Set(['NEW', 'CHANGED', 'REPLACE', 'REMOVED', 'UNCHANGED']);
+/** Change-list tags a record may use. Each renders as a colored badge, never as bold text. Unchanged fields carry no tag. */
+const TAGS = new Set(['NEW', 'CHANGED', 'REPLACE', 'REMOVED']);
 
 /** Inline Markdown: code, change tags, bold, links. */
 function inline(text) {
@@ -154,7 +154,6 @@ button.copy.done { color:var(--ok); border-color:var(--ok); }
 .badge.changed { color:#8a4b00; background:#fdf1e2; border-color:#f0d3ab; }
 .badge.replace { color:#3f3fae; background:#eeeefd; border-color:#cfcff7; }
 .badge.removed { color:#9b1c1c; background:#fdeaea; border-color:#f3c4c4; }
-.badge.unchanged { color:var(--muted); background:var(--code); border-color:var(--line); }
 @media (prefers-color-scheme: dark) {
   .badge.new { color:#86efac; background:#12271a; border-color:#1f5132; }
   .badge.changed { color:#fcd34d; background:#2a2110; border-color:#5b4416; }

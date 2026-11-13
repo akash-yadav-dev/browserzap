@@ -56,8 +56,8 @@ and put the uploaded images in `docs/store/<version>/images/`. Start from `docs/
 
 ## What changed since the last submission
 
-Tag every line, so nothing is missed and `docs/store/index.html` can show it at a glance. The tags are bold words in
-Markdown; the page renders each one as a colored badge. They never go into the dashboard.
+Tag every field that changes, so nothing is missed and `docs/store/index.html` can show it at a glance. The tags are bold
+words in Markdown; the page renders each one as a colored badge. They never go into the dashboard.
 
 | Tag | Means | Badge |
 |---|---|---|
@@ -65,18 +65,15 @@ Markdown; the page renders each one as a colored badge. They never go into the d
 | **CHANGED** | an existing line to replace, or a field to edit | amber |
 | **REPLACE** | an asset to upload again under the same name | blue |
 | **REMOVED** | something to delete from the listing | red |
-| **UNCHANGED** | checked and left as it is (say why, briefly) | grey |
 
-Start with one row per dashboard area, then itemise: every description line (with the section it sits in and the live
-text it replaces), every permission justification, every image. A paste-ready block in the record already contains the
-final text; the tables are there to review it and to find what changed.
+An unchanged field carries **no tag**: the tagged rows are exactly the work to do. Put the badge on the field itself — in
+the Store listing tab, the Privacy practices tab and the image table — not only in a list at the end.
 
-| What | Tag | Scope | Action |
-|---|---|---|---|
-| Description field | **CHANGED** | the whole field | Paste the block above over it |
-| Privacy practices tab | **NEW** | 1 clause | Add … |
-| Images | **REPLACE** | 1 of 5 | Same name, new content |
-| Everything else | **UNCHANGED** | — | Name, Summary, Category, Language, Homepage, Support, Privacy policy, other permissions |
+| Field | Tag | Action |
+|---|---|---|
+| Description | **CHANGED** | Paste the block above over it |
+| `scripting` justification | **NEW** | Add one clause |
+| Images | **REPLACE** | Same name, new content |
 
 ## Review
 
