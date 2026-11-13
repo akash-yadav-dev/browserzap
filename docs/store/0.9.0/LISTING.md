@@ -133,49 +133,52 @@ person's computer except what the person's AI app reads under its own terms.
 
 ## What changed since the last submission
 
-Tags are for this record only. **NEW** = a line the dashboard does not have yet. **CHANGED** = an existing line to
-replace. **UNCHANGED** = leave as it is. The description inside the `text` block above is already the final text; use
-its Copy button and paste it over the whole Description field.
+The tags render as colored badges in `docs/store/index.html` and are for this record only — they never go into the
+dashboard. This is **everything** that changes, in the order the dashboard asks for it:
 
-### Description field — 7 NEW bullets, all in `EXACT, NOT APPROXIMATE`, directly after the "It types like a keyboard…" bullet
+| What | Tag | Scope | Action |
+|---|---|---|---|
+| Description field | **CHANGED** | the whole field | Press Copy on the block above and paste it over the field. It already contains the 7 new bullets and the 3 replaced lines itemised below |
+| Privacy practices tab | **CHANGED** | 1 clause | Add one sentence to the `scripting` justification |
+| Images | **CHANGED** | 5 of 5 | Replace all five (1–3 new content, 4–5 new subjects) |
+| Everything else | **UNCHANGED** | — | Name, Summary, Category, Language, Homepage, Support, Privacy policy; every other permission justification; Single purpose; Data usage; Remote code; promotional tile |
 
-| Tag | Text to add |
-|---|---|
-| **NEW** | • It drags and drops like a person: moves cards between columns, reorders lists, pulls sliders and draws on whiteboards. A drop that would delete something waits for you. |
-| **NEW** | • It works in documents and whiteboards drawn on a canvas: it types whole lines, uses formatting shortcuts, clicks a point and draws, and checks the result with a screenshot. |
-| **NEW** | • It selects a phrase in an editor the way you do, so the editor's own toolbar appears, and tells your agent whether the text is bold, italic or a link. |
-| **NEW** | • It checks how a page looks on a phone, a tablet or at 125 % or 150 % zoom: it reports side-to-side overflow, text that is too small and tap targets that are too small, measures one element's layout, and runs built-in checks for overflow, contrast, tap targets, images without alt text and console errors. |
-| **NEW** | • Style fixes: your agent can try CSS on a page, for one tab or for the whole site, and Settings → Style fixes lets you copy it, turn it off or remove it. CSS only, never JavaScript. |
-| **NEW** | • Cookie banners: it names Reject and Accept, lists Reject first, and accepting tracking always waits for you. Popups with a hidden close button are found and closed. |
-| **NEW** | • It works in a background tab while you use Chrome, and brings its tab to the front when you ask to watch. |
+### Description — 7 bullets added (**NEW**)
 
-### Description field — 3 CHANGED lines (the current dashboard text is now false)
+All seven go in `EXACT, NOT APPROXIMATE`, in this order, directly after the existing "It types like a keyboard…" bullet.
+The paste in the block above already places them; this table is for review.
 
-| Tag | Where | Replace this | With this |
+| Tag | # | Text added |
+|---|---|---|
+| **NEW** | 1 | • It drags and drops like a person: moves cards between columns, reorders lists, pulls sliders and draws on whiteboards. A drop that would delete something waits for you. |
+| **NEW** | 2 | • It works in documents and whiteboards drawn on a canvas: it types whole lines, uses formatting shortcuts, clicks a point and draws, and checks the result with a screenshot. |
+| **NEW** | 3 | • It selects a phrase in an editor the way you do, so the editor's own toolbar appears, and tells your agent whether the text is bold, italic or a link. |
+| **NEW** | 4 | • It checks how a page looks on a phone, a tablet or at 125 % or 150 % zoom: it reports side-to-side overflow, text that is too small and tap targets that are too small, measures one element's layout, and runs built-in checks for overflow, contrast, tap targets, images without alt text and console errors. |
+| **NEW** | 5 | • Style fixes: your agent can try CSS on a page, for one tab or for the whole site, and Settings → Style fixes lets you copy it, turn it off or remove it. CSS only, never JavaScript. |
+| **NEW** | 6 | • Cookie banners: it names Reject and Accept, lists Reject first, and accepting tracking always waits for you. Popups with a hidden close button are found and closed. |
+| **NEW** | 7 | • It works in a background tab while you use Chrome, and brings its tab to the front when you ask to watch. |
+
+### Description — 3 lines replaced (**CHANGED**) — the live text is now false
+
+| Tag | Section | Live text (remove) | New text (paste) |
 |---|---|---|---|
 | **CHANGED** | `SETUP` | Setup registers the companion with Chrome for your **Windows** user (no administrator rights) and, if you agree, adds BrowserZap… | Setup registers the companion with Chrome for your **user on Windows, macOS or Linux** (no administrator rights) and, if you agree, adds BrowserZap… |
 | **CHANGED** | `REQUIREMENTS AND LIMITS` | • Windows 10 or 11 and Google Chrome. **macOS and Linux are not supported yet.** | • Windows 10 or 11, macOS or Linux, with Google Chrome. |
 | **CHANGED** | `REQUIREMENTS AND LIMITS` | • **Canvas apps, some custom widgets and** cross-origin frames may need you to do the step yourself. | • **Content drawn on a canvas cannot be read back (the agent checks it with a screenshot);** cross-origin frames may need you to do the step yourself. |
 
-### Store listing tab — unchanged fields
+### Privacy practices — 1 clause appended (**CHANGED**)
 
-| Tag | Field |
-|---|---|
-| **UNCHANGED** | Name, Summary, Category, Language, Homepage, Support, Privacy policy |
-
-### Privacy practices tab
-
-| Tag | Field | What to do |
+| Tag | Permission | What to do |
 |---|---|---|
-| **CHANGED** | `scripting` justification | Append one sentence: "It also inserts the CSS of a saved style fix (CSS only, prepared locally, never executed) into the tab it belongs to and again on each page load of the site it was saved for." |
-| **UNCHANGED** | `debugger`, `tabs`, `tabGroups`, `sidePanel`, `storage`, `notifications`, `alarms`, `nativeMessaging`, host access `<all_urls>` | Leave as submitted for 0.8.5 (now includes drags and device emulation under `debugger`) |
+| **CHANGED** | `scripting` | Append one sentence: "It also inserts the CSS of a saved style fix (CSS only, prepared locally, never executed) into the tab it belongs to and again on each page load of the site it was saved for." |
+| **UNCHANGED** | `debugger`, `tabs`, `tabGroups`, `sidePanel`, `storage`, `notifications`, `alarms`, `nativeMessaging`, host access `<all_urls>` | Leave as submitted for 0.8.5 (`debugger` already covers drags and device emulation) |
 | **UNCHANGED** | Single purpose, data usage disclosures, remote code (No) | Leave as submitted for 0.8.5 |
 
-### Images
+### Images — 5 files (**REPLACE** / **NEW**)
 
 | Tag | File | Action |
 |---|---|---|
-| **REPLACE** | `1-agent-in-your-chrome.png`, `2-approve-before-risky.png`, `3-passwords-stay-yours.png` | Same names, regenerated content |
+| **REPLACE** | `1-agent-in-your-chrome.png`, `2-approve-before-risky.png`, `3-passwords-stay-yours.png` | Upload the new file of the same name |
 | **NEW** | `4-drag-and-drop.png` | Replaces `4-point-at-the-page.png` |
 | **NEW** | `5-cookie-banners.png` | Replaces `5-record-and-replay.png` |
 | **UNCHANGED** | Promotional tile (440×280) | Leave as submitted for 0.8.5 |

@@ -19,11 +19,17 @@ const STORE = path.join(ROOT, 'docs', 'store');
 const read = (file) => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-/** Inline Markdown: code, bold, links. */
+/** Change-list tags a record may use. Each renders as a colored badge, never as bold text. */
+const TAGS = new Set(['NEW', 'CHANGED', 'REPLACE', 'REMOVED', 'UNCHANGED']);
+
+/** Inline Markdown: code, change tags, bold, links. */
 function inline(text) {
   return esc(text)
     .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*\*([^*]+)\*\*/g, (_, word) => {
+      const tag = word.trim();
+      return TAGS.has(tag) ? `<span class="badge ${tag.toLowerCase()}">${tag}</span>` : `<strong>${word}</strong>`;
+    })
     .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, href) => {
       const target = href.endsWith('.md') ? '#' : href;
       return `<a href="${target}">${label}</a>`;
@@ -143,6 +149,18 @@ tr:last-child td { border-bottom:0; } th { background:var(--code); font-weight:6
 button.copy { position:absolute; top:7px; right:8px; border:1px solid var(--line); background:var(--surface); color:var(--fg); border-radius:7px; padding:3px 10px; font:inherit; font-size:12px; cursor:pointer; }
 button.copy.cell { position:static; margin-left:8px; padding:1px 7px; }
 button.copy.done { color:var(--ok); border-color:var(--ok); }
+.badge { display:inline-block; min-width:74px; text-align:center; font-size:11px; font-weight:700; letter-spacing:.05em; padding:2px 9px; border-radius:999px; border:1px solid var(--line); background:var(--code); color:var(--muted); white-space:nowrap; }
+.badge.new { color:#0b6b2f; background:#e7f6ec; border-color:#b7e2c4; }
+.badge.changed { color:#8a4b00; background:#fdf1e2; border-color:#f0d3ab; }
+.badge.replace { color:#3f3fae; background:#eeeefd; border-color:#cfcff7; }
+.badge.removed { color:#9b1c1c; background:#fdeaea; border-color:#f3c4c4; }
+.badge.unchanged { color:var(--muted); background:var(--code); border-color:var(--line); }
+@media (prefers-color-scheme: dark) {
+  .badge.new { color:#86efac; background:#12271a; border-color:#1f5132; }
+  .badge.changed { color:#fcd34d; background:#2a2110; border-color:#5b4416; }
+  .badge.replace { color:#c4b5fd; background:#1e1a33; border-color:#3f3568; }
+  .badge.removed { color:#fca5a5; background:#2a1414; border-color:#5b2020; }
+}
 li.check { list-style:none; margin-left:-22px; } li.check label { display:flex; gap:8px; cursor:pointer; }
 li.check input { margin-top:5px; } li.check input:checked + span { color:var(--muted); text-decoration:line-through; }
 .gallery { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:14px; }

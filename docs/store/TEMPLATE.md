@@ -56,9 +56,27 @@ and put the uploaded images in `docs/store/<version>/images/`. Start from `docs/
 
 ## What changed since the last submission
 
-- Features users will notice:
-- Listing text changes:
-- Images changed:
+Tag every line, so nothing is missed and `docs/store/index.html` can show it at a glance. The tags are bold words in
+Markdown; the page renders each one as a colored badge. They never go into the dashboard.
+
+| Tag | Means | Badge |
+|---|---|---|
+| **NEW** | a line, bullet or field the dashboard does not have yet | green |
+| **CHANGED** | an existing line to replace, or a field to edit | amber |
+| **REPLACE** | an asset to upload again under the same name | blue |
+| **REMOVED** | something to delete from the listing | red |
+| **UNCHANGED** | checked and left as it is (say why, briefly) | grey |
+
+Start with one row per dashboard area, then itemise: every description line (with the section it sits in and the live
+text it replaces), every permission justification, every image. A paste-ready block in the record already contains the
+final text; the tables are there to review it and to find what changed.
+
+| What | Tag | Scope | Action |
+|---|---|---|---|
+| Description field | **CHANGED** | the whole field | Paste the block above over it |
+| Privacy practices tab | **NEW** | 1 clause | Add … |
+| Images | **REPLACE** | 1 of 5 | Same name, new content |
+| Everything else | **UNCHANGED** | — | Name, Summary, Category, Language, Homepage, Support, Privacy policy, other permissions |
 
 ## Review
 
