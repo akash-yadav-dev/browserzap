@@ -133,17 +133,61 @@ person's computer except what the person's AI app reads under its own terms.
 
 ## What changed since the last submission
 
-- **Features users will notice:** drag and drop (cards, lists, sliders, whiteboards) with a drop onto an action waiting
-  for the person; canvas editors (Google Docs, Sheets, Slides, Figma, Excalidraw) typed into line by line and kept
-  drawing in a hidden tab; cookie and consent banners named with Reject first and Accept asking; popups drawn without
-  dialog markup found with their close control; selecting a phrase in an editor to format or link it; checking a page at
-  phone/tablet sizes and at 125 % or 150 % zoom; style fixes per tab or per site; the agent working in a background tab
-  and coming to the front when asked; ad-heavy pages no longer holding every action for 5 s; saved workflows can now
-  drag, select text and hover.
-- **Listing text changes:** the description gains lines for drag and drop, canvas editors, text selection, the
-  responsive check and style fixes; requirements now say macOS and Linux (true since 0.8.6).
-- **Images changed:** all five regenerated from a real agent session; #4 (drag and drop) and #5 (cookie banners) are new
-  and replace "Point at the page" and "Record and replay".
+Tags are for this record only. **NEW** = a line the dashboard does not have yet. **CHANGED** = an existing line to
+replace. **UNCHANGED** = leave as it is. The description inside the `text` block above is already the final text; use
+its Copy button and paste it over the whole Description field.
+
+### Description field — 7 NEW bullets, all in `EXACT, NOT APPROXIMATE`, directly after the "It types like a keyboard…" bullet
+
+| Tag | Text to add |
+|---|---|
+| **NEW** | • It drags and drops like a person: moves cards between columns, reorders lists, pulls sliders and draws on whiteboards. A drop that would delete something waits for you. |
+| **NEW** | • It works in documents and whiteboards drawn on a canvas: it types whole lines, uses formatting shortcuts, clicks a point and draws, and checks the result with a screenshot. |
+| **NEW** | • It selects a phrase in an editor the way you do, so the editor's own toolbar appears, and tells your agent whether the text is bold, italic or a link. |
+| **NEW** | • It checks how a page looks on a phone, a tablet or at 125 % or 150 % zoom: it reports side-to-side overflow, text that is too small and tap targets that are too small, measures one element's layout, and runs built-in checks for overflow, contrast, tap targets, images without alt text and console errors. |
+| **NEW** | • Style fixes: your agent can try CSS on a page, for one tab or for the whole site, and Settings → Style fixes lets you copy it, turn it off or remove it. CSS only, never JavaScript. |
+| **NEW** | • Cookie banners: it names Reject and Accept, lists Reject first, and accepting tracking always waits for you. Popups with a hidden close button are found and closed. |
+| **NEW** | • It works in a background tab while you use Chrome, and brings its tab to the front when you ask to watch. |
+
+### Description field — 3 CHANGED lines (the current dashboard text is now false)
+
+| Tag | Where | Replace this | With this |
+|---|---|---|---|
+| **CHANGED** | `SETUP` | Setup registers the companion with Chrome for your **Windows** user (no administrator rights) and, if you agree, adds BrowserZap… | Setup registers the companion with Chrome for your **user on Windows, macOS or Linux** (no administrator rights) and, if you agree, adds BrowserZap… |
+| **CHANGED** | `REQUIREMENTS AND LIMITS` | • Windows 10 or 11 and Google Chrome. **macOS and Linux are not supported yet.** | • Windows 10 or 11, macOS or Linux, with Google Chrome. |
+| **CHANGED** | `REQUIREMENTS AND LIMITS` | • **Canvas apps, some custom widgets and** cross-origin frames may need you to do the step yourself. | • **Content drawn on a canvas cannot be read back (the agent checks it with a screenshot);** cross-origin frames may need you to do the step yourself. |
+
+### Store listing tab — unchanged fields
+
+| Tag | Field |
+|---|---|
+| **UNCHANGED** | Name, Summary, Category, Language, Homepage, Support, Privacy policy |
+
+### Privacy practices tab
+
+| Tag | Field | What to do |
+|---|---|---|
+| **CHANGED** | `scripting` justification | Append one sentence: "It also inserts the CSS of a saved style fix (CSS only, prepared locally, never executed) into the tab it belongs to and again on each page load of the site it was saved for." |
+| **UNCHANGED** | `debugger`, `tabs`, `tabGroups`, `sidePanel`, `storage`, `notifications`, `alarms`, `nativeMessaging`, host access `<all_urls>` | Leave as submitted for 0.8.5 (now includes drags and device emulation under `debugger`) |
+| **UNCHANGED** | Single purpose, data usage disclosures, remote code (No) | Leave as submitted for 0.8.5 |
+
+### Images
+
+| Tag | File | Action |
+|---|---|---|
+| **REPLACE** | `1-agent-in-your-chrome.png`, `2-approve-before-risky.png`, `3-passwords-stay-yours.png` | Same names, regenerated content |
+| **NEW** | `4-drag-and-drop.png` | Replaces `4-point-at-the-page.png` |
+| **NEW** | `5-cookie-banners.png` | Replaces `5-record-and-replay.png` |
+| **UNCHANGED** | Promotional tile (440×280) | Leave as submitted for 0.8.5 |
+
+### Features users will notice (for the release notes, not the dashboard)
+
+Drag and drop (cards, lists, sliders, whiteboards) with a drop onto an action waiting for the person; canvas editors
+(Google Docs, Sheets, Slides, Figma, Excalidraw) typed into line by line and kept drawing in a hidden tab; cookie and
+consent banners named with Reject first and Accept asking; popups drawn without dialog markup found with their close
+control; selecting a phrase in an editor to format or link it; checking a page at phone/tablet sizes and at 125 % or
+150 % zoom; style fixes per tab or per site; the agent working in a background tab and coming to the front when asked;
+ad-heavy pages no longer holding every action for 5 s; saved workflows can now drag, select text and hover.
 
 ## Review
 
