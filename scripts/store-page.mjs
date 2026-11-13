@@ -160,9 +160,12 @@ function show(id) {
   for (const t of tabs) t.setAttribute('aria-selected', String(t.dataset.tab === id));
   for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== id;
   try { localStorage.setItem('bz-store-tab', id); } catch {}
+  try { history.replaceState(null, '', '#' + id); } catch {}
 }
 tabs.forEach((t) => t.addEventListener('click', () => show(t.dataset.tab)));
-try { const last = localStorage.getItem('bz-store-tab'); if (last && document.getElementById(last)) show(last); } catch {}
+const fromHash = location.hash.slice(1);
+if (fromHash && document.getElementById(fromHash)) show(fromHash);
+else try { const last = localStorage.getItem('bz-store-tab'); if (last && document.getElementById(last)) show(last); } catch {}
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('button.copy');
   if (!b) return;
