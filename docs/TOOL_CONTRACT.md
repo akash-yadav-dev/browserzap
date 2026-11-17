@@ -71,6 +71,35 @@ asked, `page_dialog` answers a dialog, and `page_emulate` changes how the tab is
 `screenshot_capture` (`fullPage`, `format`)). One extension action has no tool: `notify` (`INTERNAL_ACTIONS`), the "5 of 5 done" desktop
 notification a finished batch sends — counts only.
 
+**Lean tool profiles (`BROWSERZAP_TOOLS`).** The whole tool list is re-sent on **every** request, so its size is a
+per-turn cost: 54 tools cost ~67.8 kB (~17k tokens) today. A profile narrows what `tools/list` offers, by family
+(`TOOL_FAMILIES` in `tools.js`). Default is `full`, so nothing changes unless someone opts in.
+
+| `BROWSERZAP_TOOLS` | Tools | Bytes | Saves | Contains |
+|---|---|---|---|---|
+| `full` (default) | 54 | 67,830 | — | everything |
+| `core+workflow` | 39 | 53,758 | 21% | core plus workflows |
+| `core+debug` | 37 | 49,363 | 27% | core plus the debugging reads |
+| `core` | 30 | 42,290 | 38% | page, styles, tabs, files, task |
+| `core-lite` | 20 | 35,111 | 48% | page and task only |
+
+Five rules make a profile safe, each pinned by `tests/tools-profiles.test.mjs`:
+
+1. **A family is a name for a line that already existed**, not a new grouping: every one of the 54 tools belongs to
+   exactly one, and the test fails if a new tool is added without one (it would otherwise vanish from `core`).
+2. **No tool is ever renamed.** A saved workflow stores each step's tool **by name** on disk, so a rename would silently
+   invalidate every workflow a user already has; and all 54 names together are ~908 B, so prefixing them would *cost*
+   bytes for no saving.
+3. **`MCP_TOOLS` is never spliced.** `tests/contract.test.mjs` pins its length against this document and
+   `workflow-service.js` resolves saved steps through it; the profile filters a **copy** in the `tools/list` handler.
+4. **Hidden is not unreachable.** A profile controls *discovery*, not *access*: a client with a cached list, and any
+   workflow whose step is hidden, keep working.
+5. **Nothing disappears silently.** `page_inspect`, `browser_status`, `element_click`, `page_dialog`, `task_pause` and
+   `task_resume` are in **every** profile (an unhandled dialog or hand-off turns into a timeout otherwise);
+   `initialize.instructions` names the hidden families and the exact fix; `browser_status` reports
+   `evidence.tools: { profile, tools, hidden, hiddenFamilies, enableWith }`; and a typo in the variable falls back to
+   `full` with a line on stderr rather than quietly hiding tools.
+
 **Style fixes are not a script.** `style_apply` hands the text to the page as a constructed style sheet
 (`CSSStyleSheet.replaceSync`, adopted by the document); nothing runs it as code. The pure rules (`src/styles/rules.ts`,
 pinned by `tests/style-fixes.test.mjs`) enforce the cap and the overlay guard before anything reaches the page; CSS that
