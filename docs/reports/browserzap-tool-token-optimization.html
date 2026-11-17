@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BrowserZap — how the tool list gets smaller (explained)</title>
+<style>
+  :root{
+    --bg:#f7f7f5; --surface:#fff; --ink:#1c1c1a; --muted:#5d5d58; --line:#e2e1dc;
+    --accent:#2f5bd8; --accent-soft:#edf1ff; --ok:#1f7a4a; --ok-bg:#e9f4ee;
+    --warn:#8a5300; --warn-bg:#fbf1e0; --bad:#a62922; --bad-bg:#fbe9e7; --code:#f1f0ec;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#131312; --surface:#1c1c1a; --ink:#ecebe6; --muted:#a3a29b; --line:#32312d;
+      --accent:#9bb3ff; --accent-soft:#1e2536; --ok:#7fd6a2; --ok-bg:#132a1d;
+      --warn:#f0b558; --warn-bg:#2b2311; --bad:#ff9c93; --bad-bg:#2e1513; --code:#232320; }
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.62 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  main{max-width:1060px;margin:0 auto;padding:44px 22px 96px}
+  h1{font-size:clamp(1.85rem,4.4vw,2.7rem);line-height:1.12;letter-spacing:-.03em;margin:10px 0 14px}
+  h2{font-size:1.38rem;letter-spacing:-.02em;margin:50px 0 14px;padding-top:18px;border-top:1px solid var(--line)}
+  h3{font-size:1.04rem;margin:22px 0 8px}
+  p{margin:9px 0}
+  .eyebrow{font-size:.75rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+  .dek{font-size:1.08rem;color:var(--muted);max-width:78ch}
+  a{color:var(--accent);text-decoration:none} a:hover{text-decoration:underline}
+  a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+  .hero{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:24px 26px;margin:18px 0 0}
+  .hero h2{border:0;padding:0;margin:8px 0;font-size:1.26rem}
+  .grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin:16px 0}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .card .k{font-size:.73rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .big{font-size:1.65rem;font-weight:700;letter-spacing:-.02em;margin:2px 0}
+  .big.ok{color:var(--ok)} .big.warn{color:var(--warn)}
+  .small{font-size:.85rem;color:var(--muted)}
+  .wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface);margin:16px 0}
+  table{width:100%;border-collapse:collapse;min-width:620px;font-size:.88rem}
+  th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--line)}
+  th{font-size:.71rem;text-transform:uppercase;letter-spacing:.055em;color:var(--muted);background:var(--code);font-weight:700}
+  tr:last-child td{border-bottom:0}
+  td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+  tr.total td{font-weight:700;background:var(--accent-soft)}
+  code{font:12.5px ui-monospace,SFMono-Regular,Consolas,monospace;background:var(--code);padding:1px 5px;border-radius:4px}
+  pre{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:13px 15px;overflow-x:auto;
+    font:12.5px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;margin:12px 0;white-space:pre-wrap}
+  pre.bad{border-left:3px solid var(--bad)} pre.good{border-left:3px solid var(--ok)}
+  .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:.71rem;font-weight:700;letter-spacing:.03em}
+  .pill.ok{background:var(--ok-bg);color:var(--ok)}
+  .pill.warn{background:var(--warn-bg);color:var(--warn)}
+  .pill.bad{background:var(--bad-bg);color:var(--bad)}
+  .note{border-left:3px solid var(--accent);background:var(--surface);padding:12px 16px;border-radius:0 10px 10px 0;margin:16px 0}
+  .note.warn{border-left-color:var(--warn)} .note.bad{border-left-color:var(--bad)} .note.ok{border-left-color:var(--ok)}
+  ul,ol{margin:8px 0;padding-left:22px} li{margin:5px 0}
+  footer{max-width:1060px;margin:0 auto;padding:8px 22px 64px;color:var(--muted);font-size:.83rem}
+  .toc{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 20px;margin:22px 0}
+  .toc ol{margin:6px 0;columns:2;column-gap:26px}
+  .bar{position:relative;height:26px;border-radius:6px;background:var(--code);overflow:hidden;margin:6px 0}
+  .bar > span{display:block;height:100%;border-radius:6px 0 0 6px}
+  .bar b{position:absolute;left:8px;top:50%;transform:translateY(-50%);font:12px/1 ui-monospace,Consolas,monospace}
+  .duo{display:grid;gap:12px;grid-template-columns:1fr 1fr;margin:12px 0}
+  @media(max-width:760px){.duo{grid-template-columns:1fr} .toc ol{columns:1}}
+  .duo .h{font-size:.75rem;font-weight:800;letter-spacing:.07em;text-transform:uppercase;margin-bottom:4px}
+  .card.bad .h{color:var(--bad)} .card.good .h{color:var(--ok)}
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <div class="eyebrow">Explained · 17 November 2026 · no product code changed</div>
+  <h1>Why the tool list costs 20k tokens,<br>and how it becomes 13k — in plain terms.</h1>
+  <p class="dek">Every message your agent receives has the full tool manual attached to it. Today that manual is
+    <strong>~80,000 characters ≈ 20,000 tokens</strong>, on every single turn. This page explains, with the real text,
+    where that size comes from and exactly what each fix removes.</p>
+</header>
+
+<nav class="toc">
+  <strong>Contents</strong>
+  <ol>
+    <li><a href="#idea">1. The problem, in one idea</a></li>
+    <li><a href="#example">2. One real tool, before and after</a></li>
+    <li><a href="#four">3. The four fixes</a></li>
+    <li><a href="#ladder">4. The whole list, step by step</a></li>
+    <li><a href="#groups">5. Grouping and your naming idea</a></li>
+    <li><a href="#latency">6. Will this add delay?</a></li>
+    <li><a href="#no">7. What we must not do</a></li>
+    <li><a href="#total">8. Total result — confirm this</a></li>
+    <li><a href="#plan">9. The plan</a></li>
+    <li><a href="#ask">10. What I need from you</a></li>
+  </ol>
+</nav>
+
+<h2 id="idea">1. The problem, in one idea</h2>
+
+<p>When you talk to your AI agent, the agent does not "remember" what tools exist — the <em>whole manual</em> is
+  attached to every message you send. Turn 1 and turn 40 cost the same for that manual.</p>
+
+<div class="note">
+  <strong>So if the manual is written wastefully, you pay that waste on every turn.</strong> A 40-step session pays
+  for it roughly 40 times.
+</div>
+
+<p>And the manual is not written badly — it is written <em>redundantly</em>. The same definitions are reprinted in full
+  over and over. That is the whole finding.</p>
+
+<div class="grid">
+  <div class="card"><div class="k">Today</div><div class="big warn">20.0k</div><div class="small">tokens, every turn, all 54 tools</div></div>
+  <div class="card"><div class="k">After the four fixes</div><div class="big ok">13.3k</div><div class="small">−33.5%, still 54 tools</div></div>
+  <div class="card"><div class="k">If a family is turned off</div><div class="big ok">6.7k</div><div class="small">−66.3%, 26 tools, opt-in</div></div>
+  <div class="card"><div class="k">Behaviour change</div><div class="big ok">none</div><div class="small">same tools, same names, same rules</div></div>
+</div>
+
+<h2 id="example">2. One real tool, before and after</h2>
+
+<p>Everything below is the actual shipped text of <code>element_click</code>, not an illustration.</p>
+
+<h3>Today: 4,602 characters for one tool</h3>
+<pre class="bad">In the person's own signed-in Chrome (the browser the person is using), not a separate
+automation browser. Click one uniquely identified element and report what changed. Waits
+(polling, up to timeoutMs, default 5 s) for the target to appear and become clickable, so
+slow pages need no extra wait call. Refuses ambiguous, hidden, disabled or covered
+targets. Clicks that submit, send, pay, delete or publish need the user to approve them in
+the BrowserZap side panel: the first call returns USER_CONFIRMATION_REQUIRED with an
+approvalId; repeat the same call with that approvalId after the user approves. Pass
+`expect` to verify the outcome.</pre>
+
+<p>Then its rule sheet ("schema") adds another 3,962 characters. Inside it, this block appears <strong>three times</strong>
+  — as <code>target</code>, as <code>expect.target</code>, and as <code>expect.targetGone</code>:</p>
+
+<pre class="bad">{
+  "type": "object",
+  "description": "Which element. Prefer `ref` from the latest page_inspect. Otherwise
+    give an exact accessible `name` (optionally with `role`), a field `label`, a link
+    `href`, or exact visible `text`. Add `within` (the name of the enclosing section,
+    form or dialog) to disambiguate. Matching is exact and case-insensitive; if more
+    than one element matches, nothing happens and candidates are returned.",
+  "properties": {
+    "ref":    { "type": "string", "maxLength": 32,   "description": "Element ref from page_inspect, e.g. \"e12\"." },
+    "role":   { "type": "string", "maxLength": 32,   "description": "ARIA role, e.g. button, link, textbox, checkbox, combobox." },
+    "name":   { "type": "string", "maxLength": 200,  "description": "Exact accessible name." },
+    "label":  { "type": "string", "maxLength": 200,  "description": "Exact label text of a form field." },
+    "text":   { "type": "string", "maxLength": 200,  "description": "Exact visible text (or placeholder) of the element." },
+    "href":   { "type": "string", "maxLength": 2048, "description": "Exact link URL or path." },
+    "within": { "type": "string", "maxLength": 200,  "description": "Accessible name of the enclosing section/form/dialog." }
+  }
+}</pre>
+
+<div class="note bad">
+  <strong>That same 1,170-character block is printed <em>18 times</em> across the tool list.</strong>
+  Not once. Eighteen times: three times inside <code>element_click</code>, twice in <code>element_drag</code>, three
+  times in <code>wait_for_state</code>, and once each in <code>element_hover</code>, <code>field_fill</code>,
+  <code>select_option</code>, <code>text_select</code>, <code>screenshot_capture</code>, <code>browser_scroll</code>,
+  <code>workflow_save</code>, <code>file_upload</code>, <code>page_measure</code> and <code>page_styles</code>.
+  <br><br>It is a recipe book that reprints the definition of "a cup" on every page.
+</div>
+
+<h3>After: 2,534 characters — 45% smaller, same tool</h3>
+<pre class="good">In the user's own Chrome. Click one element and report what changed. A click that
+submits, sends, pays or deletes needs the user to approve it: the first call returns
+USER_CONFIRMATION_REQUIRED with an approvalId; repeat with that id after they approve.</pre>
+
+<pre class="good">"target": {
+  "type": "object", "additionalProperties": false, "minProperties": 1,
+  "description": "Which element: ref from page_inspect, or an exact name.",
+  "properties": {
+    "ref": { "type": "string", "maxLength": 32 },
+    "name": { "type": "string", "maxLength": 200 },
+    "role": { "type": "string", "maxLength": 32 },
+    "label": { "type": "string", "maxLength": 200 },
+    "text": { "type": "string", "maxLength": 200 },
+    "href": { "type": "string", "maxLength": 2048 },
+    "within": { "type": "string", "maxLength": 200 }
+  }
+}</pre>
+
+<div class="duo">
+  <div class="card bad"><div class="h">Today</div>
+    <div class="big warn">4,602</div>
+    <div class="small">640 description + 3,962 schema</div></div>
+  <div class="card good"><div class="h">After</div>
+    <div class="big ok">2,534</div>
+    <div class="small">253 description + 2,281 schema — 45% smaller</div></div>
+</div>
+
+<p class="small">What is <em>kept</em>: every argument the tool accepts, the exact matching rules, and the one thing a
+  model cannot guess — that a risky click must ask the human first. What is <em>removed</em>: the repeated browser
+  sentence, prose that restated the schema, and 17 duplicate copies of the same block.</p>
+
+<h2 id="four">3. The four fixes</h2>
+
+<div class="wrap"><table>
+  <thead><tr><th>#</th><th>What is wrong</th><th>What we do</th><th class="num">Saves</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><strong>Fix 1</strong></td>
+      <td>Every one of the 54 descriptions opens with the same 107-character sentence: “In the person's own signed-in
+        Chrome (the browser the person is using), not a separate automation browser.”</td>
+      <td>Say it once where the agent already reads it, and keep a 5-word reminder on each tool.</td>
+      <td class="num">−5.6%</td>
+    </tr>
+    <tr>
+      <td><strong>Fix 2</strong></td>
+      <td>The title is stored twice, byte-identical: <code>title</code> and <code>annotations.title</code> both say
+        “Click element”.</td>
+      <td>Delete the duplicate. Nothing is lost.</td>
+      <td class="num">−1.8%</td>
+    </tr>
+    <tr>
+      <td><strong>Fix 3</strong></td>
+      <td>Descriptions restate what the schema already states (wait behaviour, default timeouts) in long prose.</td>
+      <td>One sentence of purpose, one of the non-obvious behaviour. Keep every “ask the human” / “this is untrusted
+        data” warning.</td>
+      <td class="num">−11.9%</td>
+    </tr>
+    <tr>
+      <td><strong>Fix 4</strong></td>
+      <td>The <code>target</code> block is printed 18 times; property notes are paragraphs.</td>
+      <td>One short <code>target</code> shape reused everywhere; one-line notes.</td>
+      <td class="num">−19.6%<br><span class="small">(−9.2 + −10.4)</span></td>
+    </tr>
+  </tbody>
+</table></div>
+
+<h2 id="ladder">4. The whole list, step by step</h2>
+<p>Each row is measured by applying the fix to the real 54-tool list and re-measuring it.</p>
+
+<div class="wrap"><table>
+  <thead><tr><th>Step</th><th>What it removes</th><th class="num">Total</th><th class="num">Tokens</th><th class="num">Saved</th></tr></thead>
+  <tbody>
+    <tr><td>Today</td><td>—</td><td class="num">79,921 B</td><td class="num">19,980</td><td class="num">—</td></tr>
+    <tr><td>+ Fix 2</td><td>the duplicate title</td><td class="num">78,469 B</td><td class="num">19,617</td><td class="num">−1.8%</td></tr>
+    <tr><td>+ Fix 1</td><td>54× the repeated sentence</td><td class="num">74,095 B</td><td class="num">18,524</td><td class="num">−5.6%</td></tr>
+    <tr><td>+ Fix 3</td><td>padded descriptions</td><td class="num">65,249 B</td><td class="num">16,312</td><td class="num">−11.9%</td></tr>
+    <tr><td>+ Fix 4a</td><td>paragraph-long property notes</td><td class="num">59,262 B</td><td class="num">14,816</td><td class="num">−9.2%</td></tr>
+    <tr><td>+ Fix 4b</td><td>17 duplicate <code>target</code> copies</td><td class="num">53,124 B</td><td class="num">13,281</td><td class="num">−10.4%</td></tr>
+    <tr class="total"><td><strong>All four fixes</strong></td><td>still 54 tools, same names, same behaviour</td><td class="num">53,124 B</td><td class="num">13,281</td><td class="num">−33.5%</td></tr>
+  </tbody>
+</table></div>
+
+<p class="small">Fix 3 and Fix 4a are a mechanical cap in this measurement (cut at a sentence boundary). A hand-written
+  rewrite — Fix 3's real deliverable — is what closes the remaining gap toward 38%.</p>
+
+<h2 id="groups">5. Grouping and your naming idea</h2>
+
+<p>The four fixes make the manual <em>thinner</em>. Grouping makes it <em>shorter</em> — chapters you are not using are
+  not sent at all.</p>
+
+<div class="note ok">
+  <strong>This is your idea, and it is already half-built.</strong> The code already has these families
+  (<code>PAGE_TOOLS</code>, <code>LOCAL_TOOLS</code>). Every one of the 54 tools already belongs to exactly one family.
+  So this is not new structure — it is naming structure that exists.
+</div>
+
+<div class="wrap"><table>
+  <thead><tr><th>Profile</th><th>What it contains</th><th class="num">Tools</th><th class="num">Tokens</th><th class="num">vs today</th></tr></thead>
+  <tbody>
+    <tr><td><code>full</code> <span class="pill ok">default</span></td><td>Everything — what ships today</td><td class="num">54</td><td class="num">13,281</td><td class="num">−33.5%</td></tr>
+    <tr><td><code>core+workflow</code></td><td>core, plus saved workflows</td><td class="num">35</td><td class="num">9,277</td><td class="num">−53.6%</td></tr>
+    <tr><td><code>core+debug</code></td><td>core, plus console / network / storage</td><td class="num">33</td><td class="num">8,086</td><td class="num">−59.5%</td></tr>
+    <tr><td><code>core</code></td><td>Act on a page, control tabs, files, pause/resume</td><td class="num">26</td><td class="num">6,728</td><td class="num">−66.3%</td></tr>
+    <tr><td><code>core-lite</code></td><td>Act on a page, plus pause/resume only</td><td class="num">19</td><td class="num">5,770</td><td class="num">−71.1%</td></tr>
+  </tbody>
+</table></div>
+
+<h3>Exactly which tools each profile keeps</h3>
+<p><strong><code>core-lite</code> — 19 tools:</strong> <code>browser_status</code>, <code>page_inspect</code>,
+  <code>browser_navigate</code>, <code>element_click</code>, <code>element_hover</code>, <code>text_select</code>,
+  <code>element_drag</code>, <code>field_fill</code>, <code>select_option</code>, <code>wait_for_state</code>,
+  <code>screenshot_capture</code>, <code>browser_press_key</code>, <code>browser_scroll</code>,
+  <code>style_apply</code>, <code>style_list</code>, <code>style_remove</code>, <code>page_dialog</code>,
+  <code>task_pause</code>, <code>task_resume</code>.</p>
+<p><strong><code>core</code> — 26 tools</strong> adds: <code>browser_new_tab</code>, <code>browser_list_tabs</code>,
+  <code>browser_switch_tab</code>, <code>browser_close_tab</code>, <code>browser_set_session_name</code>,
+  <code>browser_downloads</code>, <code>file_upload</code>.</p>
+
+<h3>Your naming idea — the honest answer</h3>
+<p>Grouping by family: <strong>yes</strong>. Renaming tools (<code>tab_open_new</code>, <code>workflow_create_new</code>):
+  <strong>no</strong> — and the reasons are measured, not stylistic.</p>
+<div class="wrap"><table>
+  <thead><tr><th>Question</th><th>Answer</th><th>Evidence</th></tr></thead>
+  <tbody>
+    <tr><td>Would prefixing names save tokens?</td><td><strong>No — it costs them.</strong></td>
+      <td>All 54 names together are only 908 bytes (~227 tokens). A 5-character prefix on every name <em>adds</em>
+        ~378 bytes.</td></tr>
+    <tr><td>Is renaming safe?</td><td><strong>No — it silently breaks saved workflows.</strong></td>
+      <td>A saved workflow stores each step's tool <em>by name</em> on disk (<code>workflows.js</code> keeps
+        <code>step.tool</code> and validates against a fixed set). Rename any tool that can be a workflow step and every
+        workflow already saved on a user's machine stops validating.</td></tr>
+    <tr><td>Is grouping by family safe?</td><td><strong>Yes.</strong></td>
+      <td>The families already exist in code, and every tool already belongs to one. Nothing on disk refers to a
+        family name.</td></tr>
+  </tbody>
+</table></div>
+<div class="note warn">
+  <strong>The better version of your idea:</strong> group by profile (done above), and let the <em>detail</em> live in
+  the contract document the agent can already follow (<code>TOOL_CONTRACT.md</code>), instead of restating it in every
+  tool. That is Fix 3 and Fix 4 — and it gets the same ergonomic win without touching a single name.
+</div>
+
+<h2 id="latency">6. Will this add delay?</h2>
+<div class="wrap"><table>
+  <thead><tr><th>Change</th><th>Effect</th><th>Why</th></tr></thead>
+  <tbody>
+    <tr><td>Fixes 1–4</td><td><span class="pill ok">faster</span></td><td>Same single response, fewer characters to process; no new calls</td></tr>
+    <tr><td>Grouping</td><td><span class="pill ok">faster</span></td><td>Fewer tool definitions in the same one response</td></tr>
+    <tr><td>Byte-ceiling test</td><td><span class="pill ok">none</span></td><td>CI only</td></tr>
+    <tr><td>On-demand discovery <span class="pill warn">not recommended</span></td><td><span class="pill warn">adds a round trip</span></td><td>The agent must search, then call — a real cost</td></tr>
+  </tbody>
+</table></div>
+<p><strong>No delay.</strong> The manual is sent once per connection; making it smaller can only be faster.</p>
+
+<h2 id="no">7. What we must not do</h2>
+<div class="wrap"><table>
+  <thead><tr><th>Idea</th><th>Why not</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Cloudflare Code Mode</strong> — 2 tools, the model writes code, a sandbox runs it (−94%)</td>
+      <td>Its mechanism is model-written code execution. Lint invariant <strong>INV-1</strong> fails the build on it,
+        <code>AGENTS.md</code> forbids it, and it is both a Chrome Web Store <strong>MV3 remotely-hosted-code</strong>
+        violation and a prompt-injection hole. The <em>insight</em> (don't pay for everything up front) is what grouping
+        does; the <em>mechanism</em> is not available to us.</td></tr>
+    <tr><td>One generic tool with an <code>action</code> parameter</td>
+      <td>Destroys per-tool hints the client uses to decide when to ask the human
+        (<code>element_click</code> is marked destructive, <code>element_hover</code> is read-only). One combined tool
+        must claim the worst case, so every hover would look like a click. Saves ~7%.</td></tr>
+    <tr><td>Define <code>target</code> once via JSON <code>$ref</code></td>
+      <td>Our own validator does not resolve <code>$ref</code>: an unknown key inside <code>target</code> would
+        <em>pass</em> validation instead of being refused — silently disabling the checks the tests exist to protect.
+        One short inlined shape is ~1.5 kB bigger and safe.</td></tr>
+    <tr><td>Several MCP servers, one per family</td>
+      <td>Each server opens its own browser session, and sessions own tab groups that close when they end. Several would
+        fight over one Chrome window: “tab busy” errors and duplicate “the agent finished” notes.</td></tr>
+    <tr><td>Paginate the tool list</td><td>Cursor only registers the first page — tools would simply vanish.</td></tr>
+    <tr><td>Put a lean profile behind Pro</td><td>The project rule is that a safety or usability control is never paid.</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="total">8. Total result — confirm this</h2>
+<div class="wrap"><table>
+  <thead><tr><th>Configuration</th><th class="num">Tools</th><th class="num">Bytes</th><th class="num">Tokens / turn</th><th class="num">vs today</th><th class="num">40-turn session</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Today</strong></td><td class="num">54</td><td class="num">79,921</td><td class="num">19,980</td><td class="num">—</td><td class="num">~799k</td></tr>
+    <tr><td><strong>The four fixes</strong> <span class="pill ok">recommended</span></td><td class="num">54</td><td class="num">53,124</td><td class="num">13,281</td><td class="num">−33.5%</td><td class="num">~531k</td></tr>
+    <tr><td>The four fixes + <code>core</code></td><td class="num">26</td><td class="num">26,910</td><td class="num">6,728</td><td class="num">−66.3%</td><td class="num">~269k</td></tr>
+    <tr><td>The four fixes + <code>core-lite</code></td><td class="num">19</td><td class="num">23,080</td><td class="num">5,770</td><td class="num">−71.1%</td><td class="num">~231k</td></tr>
+  </tbody>
+</table></div>
+
+<div class="bar"><span style="width:100%;background:#c9c8c2"></span><b>Today · 19,980</b></div>
+<div class="bar"><span style="width:66.5%;background:#2f5bd8"></span><b>Four fixes · 13,281</b></div>
+<div class="bar"><span style="width:33.7%;background:#1f7a4a"></span><b>+ core · 6,728</b></div>
+<div class="bar"><span style="width:28.9%;background:#15803d"></span><b>+ core-lite · 5,770</b></div>
+
+<div class="note ok">
+  <strong>What this means for a real user.</strong> The four fixes alone remove roughly <strong>268,000 input
+  tokens</strong> from a 40-turn session — the difference between a conversation that fits comfortably and one that
+  starts summarising early. Same tools, same names, same behaviour.
+</div>
+
+<h2 id="plan">9. The plan</h2>
+<div class="wrap"><table>
+  <thead><tr><th>Phase</th><th>Work</th><th class="num">After</th><th>Gate</th></tr></thead>
+  <tbody>
+    <tr><td><strong>P0</strong></td><td>A test that fails the build if the tool list exceeds a byte ceiling, and prints
+      the per-tool table when it does. This is the only thing that stops the size creeping back — today the count is
+      pinned but the <em>size</em> is not, which is how it grew from 24 to 54 tools.</td>
+      <td class="num">79,921</td><td><code>npm run verify</code></td></tr>
+    <tr><td><strong>P1</strong></td><td>Fixes 1 and 2 (duplicate title, repeated sentence).</td>
+      <td class="num">74,095</td><td>budget test</td></tr>
+    <tr><td><strong>P2</strong></td><td>Fix 3: rewrite all 54 descriptions. Keep every safety sentence.</td>
+      <td class="num">65,249</td><td><strong>accuracy test, not bytes</strong></td></tr>
+    <tr><td><strong>P3</strong></td><td>Fix 4: one short <code>target</code> shape, one-line property notes.</td>
+      <td class="num">53,124</td><td>existing validation tests</td></tr>
+    <tr><td><strong>P4</strong></td><td>Grouping profiles, filtered when the list is served. A hidden tool still works
+      if named.</td>
+      <td class="num">6,728</td><td>hidden-tool test</td></tr>
+  </tbody>
+</table></div>
+
+<h3>How we prove the saving is real, and that nothing broke</h3>
+<ul>
+  <li><strong>Measure the wire, not the source:</strong> start the server, ask for <code>tools/list</code>, count the
+    exact bytes. A byte ceiling per phase in CI.</li>
+  <li><strong>Measure accuracy, not just size:</strong> the project already drives a real Claude Code and a real Codex
+    CLI against test pages, checking the <em>page state</em> rather than the model's wording. Four tasks × two versions
+    × three repeats ≈ 24 local runs is enough to catch a description-compression regression. The task that degrades
+    first: “type my name into the search box” — the agent must still choose <code>field_fill</code>, not a key press.</li>
+</ul>
+
+<h2 id="ask">10. What I need from you</h2>
+<div class="note">
+  <ol>
+    <li><strong>Approve P0–P3?</strong> That is the 13.3k result (−33.5%) on the same 54 tools. Fix 3 carries the only
+      real risk, and it ships behind the accuracy test.</li>
+    <li><strong>Do you want P4's profiles at all</strong> — and would <em>you</em> set <code>core</code> (26 tools,
+      6.7k)? If not, we stop at 13.3k and skip that support surface.</li>
+  </ol>
+</div>
+
+</main>
+<footer>
+  BrowserZap · tool-list size, explained · 2026-11-17 · written against <code>release/0.9</code> at 0.9.1.
+  Every number measured on this checkout by applying each fix to the real tool list and re-measuring it; the
+  <code>element_click</code> before/after text is the shipped description and schema. No product code was changed to
+  produce this page.
+</footer>
+</body>
+</html>

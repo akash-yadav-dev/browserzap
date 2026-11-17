@@ -1,6 +1,6 @@
 # BrowserZap tool contract
 
-**Protocol version 4** · **0.9.0 (unreleased)** · plan §6 · implemented in `bridge-server/tools.js` (schemas + validation),
+**Protocol version 4** · **0.9.1 (unreleased)** · plan §6 · implemented in `bridge-server/tools.js` (schemas + validation),
 `bridge-server/mcp-server.js` (envelope), `src/actions/browser-actions.ts` (policy + verification) and
 `src/engine/page-engine.ts` (matching). `tests/contract.test.mjs` and `tests/e2e/scenarios.e2e.mjs`
 pin this document down.
@@ -10,14 +10,18 @@ pin this document down.
 | Tool | What it does | Safety behaviour |
 |---|---|---|
 | `browser_status` | Bridge + extension health, session tab support, whether auto-launch is on and whether this session opened Chrome | No URL unless `includeTab: true`; never starts Chrome (docs/AUTO_LAUNCH.md) |
-| `page_inspect` | Bounded semantic snapshot: interactive elements (role, accessible name, state, `context` = nearest section / form / fieldset / dialog / table row / card, `ref`), non-semantic **clickable regions** (`role: "clickable"`), headings, visible text. `within` lists one part of the page only (its controls and headings) | Never returns field values (only `filled`); ≤ 400 elements (clickable regions share that cap, ≤ 60 of them), ≤ 96 KiB of elements, ≤ 20 000 chars of text; labelled untrusted; flags verification pages; while a modal dialog is open, lists only its controls (`snapshot.modal`) |
-| `browser_navigate` | Go to an http(s) URL and wait until it is usable | Blocks other schemes and `user:pass@`; reports redirects and cross-origin hops; re-checks the origin allowlist after redirects; an HTTP 4xx/5xx page is `NAVIGATION_FAILED` with `httpStatus`; a 200 that is the site's own error page is `SITE_ERROR` (§4d) |
+| `browser_list_profiles` | Every profile that can be selected: `id`, `label`, `browser`, `connected`, `connectedAt`, `lastSeenAt`, `selected`, `buildId` (`store`/`dev`), `extensionVersion`, `supported` (extension 0.9.1 or newer), and the names it answers to (`aliases`, `acceptedNames`); plus a top-level `known` list of profiles that connected before and are not connected now, each with the one hint that fixes it (open Chrome with that profile / open its side panel once to pair / update BrowserZap there) | Local: reads no page; never starts Chrome (docs/MULTI_PROFILE.md) |
+| `browser_select_profile` | Bind the session to one profile, by `id`, `label` or `alias` — case- and space-insensitive, a unique substring accepted. Ambiguous input returns the candidates and the exact names to use. `rebind: true` moves a session that has already acted | Local. A move ends the old profile's session and cleans up its tab group, so the tabs it had there close; without `rebind` a session that has acted is refused once with `REBIND_REQUIRED` and told the count (docs/MULTI_PROFILE.md) |
+| `browser_profile_info` | `{ profile }`: read-only context for one profile — `openTabCount`, `activeHost`, `topHosts` (≤ 5, with counts), `incognitoWindows` | **Local tool**: answered through the bridge for that profile, never a page action and never in the session's tab group. Hosts only — never titles or full URLs. Extension 0.9.1+; an older one answers `UNSUPPORTED` ("update BrowserZap") |
+| `browser_profile_probe` | `{ url, profiles? }`: read-only; one background tab per profile (≤ 4, ≤ 10 s each, one at a time), `signedIn` / `signedOut` / `unknown` from a named signal, the tab closed every time, and one recommendation for the set. Profiles beyond the fourth are named in `notProbed`, never silently dropped | **Local tool**: never clicks, types or approves, never moves the session or its tab group, and answers `TAB_BUSY` while a background run drives this session's tab. Extension 0.9.1+ in every profile it reads |
+| `page_inspect` | Bounded semantic snapshot: interactive elements (role, accessible name, state, `context` = nearest section / form / fieldset / dialog / table row / card, `ref`), non-semantic **clickable regions** (`role: "clickable"`), headings, visible text. `within` lists one part of the page only (its controls and headings) | Never returns field values (only `filled`); ≤ 400 elements (clickable regions share that cap, ≤ 60 of them), ≤ 96 KiB of elements, ≤ 20 000 chars of text; labelled untrusted; flags verification pages; while a modal dialog is open, lists only its controls (`snapshot.modal`); a dialog open inside another overlay is read as the **innermost** one, with `snapshot.modal.stack` (outermost to innermost, at most 5) and a note, and a single modal behaves exactly as before; a snapshot cut short at a limit carries a `nextAction` (call it again with `within` for one section, or raise `maxElements`) |
+| `browser_navigate` | Go to an http(s) URL and wait until it is usable. `history` (`back` / `forward` / `reload`) walks the tab's own history instead of taking a URL, and `ignoreCache` bypasses the HTTP cache for this navigation (with `history: "reload"` or with a `url`, the way a developer's hard reload is) | Blocks other schemes and `user:pass@`; reports redirects and cross-origin hops; re-checks the origin allowlist after redirects; an HTTP 4xx/5xx page is `NAVIGATION_FAILED` with `httpStatus`; a 200 that is the site's own error page is `SITE_ERROR` (§4d) |
 | `element_click` | Click exactly one element, observe what changed | Refuses ambiguous / hidden / disabled / covered targets; consequential clicks need side-panel approval; optional `expect` postcondition; a click that lands on the site's own error page is `SITE_ERROR`, never "the page changed" (§4d); before acting, waits for the app to settle (§4a) |
 | `element_hover` | Move the pointer over exactly one element with a trusted `mouseMoved` and report what appeared (a menu, tooltip, or controls a row reveals on hover) | Read-only, no approval; resolves and refuses exactly like `element_click`; `evidence.appeared` lists new visible controls (role + name), `targetState` the hovered control's state (§4e) |
 | `field_fill` | Replace a text field's content, or set a checkbox/radio. Text is typed through Chrome's trusted input channel at the caret (§4e) | Refuses sensitive fields; never rewrites an editor's DOM; a multi-block rich editor is appended to, never cleared (`mode: "append"`); read back after a bounded settle: `verified`, or `verified` with `note: "reformatted by the page"`, or `POSTCONDITION_NOT_MET`; value never logged or echoed |
 | `select_option` | Pick a `<select>` option by exact label or value | Ambiguous option labels are refused; selection verified |
 | `wait_for_state` | Wait for URL / text / element appear / disappear, an element to become usable, a spinner to go, the network to go quiet, or a specific request to answer | Bounded (≤ 120 s), cancellable, no fixed sleeps; several conditions must all hold at once; a failed wait on the site's own error page says `likelyCause: "site_error"`; the resolver kinds report `notReady` (what it was waiting on) and end early with `stalled: true` when the condition has not moved for 3 s and nothing is in flight |
-| `screenshot_capture` | JPEG of the viewport or one element | On demand only; brings the session tab to the front (Chrome does not render hidden tabs) |
+| `screenshot_capture` | A JPEG (the default) or a PNG (`format: "png"`) of the viewport, of the whole page (`fullPage`), or of one element | On demand only; for a canvas, a chart or visual layout (the initialize instructions say so; never to find a button); brings the session tab to the front (Chrome does not render hidden tabs); the first screenshot of a session taken before any `page_inspect` carries one sentence saying what a snapshot gives that a picture does not — once per session, never after an inspection |
 | `browser_downloads` | Files the browser downloaded during this session (or since `since`): name, size, full path, `in_progress`/`complete`, from the Downloads folder (Windows known folder; `BROWSERZAP_DOWNLOAD_DIR` overrides). `waitForMs` (≤ 120 s) waits until one has arrived and none is in progress. `element_click` and `browser_press_key` add `evidence.downloads` and a summary note when they start one | Answered by the MCP server (no extension permission); lists only files that arrived after the session started or `since`; never reads file contents |
 | `file_upload` | Attach one local file (absolute `path`, ≤ 50 MB) to the page's `<input type="file">`, including one styled away behind its label, a hidden input a button opens, or the chooser a button such as Medium's “Add an image” creates on click (intercepted: no dialog appears; `evidence.via: "fileChooser"`); the page's own change handler sees it | Category **Attach files** (D-0.8-12): goes ahead by default, or asks / is blocked per Settings → Permissions; when it asks, the approval names the file and its size, per file and input; the MCP server checks the path first (absolute, existing regular file, `BROWSERZAP_UPLOAD_DIR` when set); attached with the debugger's DOM.setFileInputFiles; file content is never read |
 | `page_console` | Console messages of the session tab: `console.*` calls, uncaught exceptions and the browser's own messages (failed loads, CSP, deprecations), newest last; `level` (`all`/`error`/`warning`), `contains`, `limit` (≤ 200), `clear` | Read-only; the first call turns the debugger's Runtime domain on for that tab only (a signal some bot detection can notice, so never by default) and Chrome replays earlier messages; text ≤ 500 chars, labelled untrusted; never logged |
@@ -25,6 +29,13 @@ pin this document down.
 | `page_viewport` | See this tab at a built-in device (iPhone SE / 15 / 15 Pro Max, Pixel 8, Galaxy S23, iPad Mini / Air, Desktop 1280 / 1440 / 1920), a custom `width` + `height` (+ `scale`, `mobile`), a per-tab `zoom` 0.5–3, `reset: true`, or a `sweep` of up to six devices that screenshots the page once per device in one call. The result reads back horizontal overflow, the elements wider than the viewport (refs), text under 12 px and tap targets under 24 px (§4f) | Device metrics, touch input and the mobile user agent use the debugger BrowserZap already holds; zoom uses `chrome.tabs.setZoom` with per-tab scope. **No new permission.** The emulation ends when the session ends, when the person takes over (Stop / Take over / closing the panel) and on `reset`; the side panel shows "Viewing as <device> · Reset" while it is on |
 | `page_measure` | One element's box, layout-relevant computed styles (display, position, width, height, margin, padding, font-size, colour, background colour, z-index, overflow), whether it is visible and the CSS reason when it is not, whether something covers it (role and name) and whether it makes a stacking context | Read-only; resolves like `element_click` (exact target, ambiguity refused); never returns the element's text content or a field value |
 | `page_check` | Named built-in checks: `overflow`, `contrast` (WCAG AA), `tap-targets` (< 24 px), `images-without-alt`, `console-errors` | Read-only; counts and refs only — never page text or values. `console-errors` turns console capture on for the tab on its first call (Chrome replays earlier messages) |
+| `page_request` | One captured request in detail: the request's and the response's **headers**, and the **response body** (64 KB cap). `index` (a record from `page_network`), `urlContains`, `part` (`headers` / `body` / `all`) | Read-only. `Authorization`, `Cookie` and `Set-Cookie` are **redacted**; the body stops at 64 KB, and the result says when it did |
+| `page_stream` | WebSocket frames and EventSource messages of the session tab, from a bounded ring buffer (oldest dropped first): `kind` (`ws` / `sse`), `urlContains`, `limit` | Read-only. **Playwright MCP and Chrome DevTools MCP do not expose stream frames** — this is the one capture no other browser server can answer |
+| `page_har` | HAR 1.2 of the tab's captured requests (the same request table `page_network` reads). `save: true` writes it into the screenshots folder and returns the path | Writes one local file when asked; nothing leaves the computer |
+| `page_dialog` | Answer a **pending** dialog — `alert`, `confirm`, `prompt` or `beforeunload`: `action` (`accept` / `dismiss`), `promptText` (the text a `prompt` is accepted with) | An unhandled dialog freezes the page: nothing the agent sends runs and the next action `TIMEOUT`s. Every result that finds one carries `evidence.pendingDialog`, so a dialog is answered with this tool, never by retrying the action that timed out |
+| `page_emulate` | Network throttling and emulation: `offline`, `latencyMs`, `downloadKbps`, `uploadKbps`, `cpuRate` (CPU slowdown), `mediaType`, `colorScheme`, `reducedMotion`, `forcedColors`, `contrast`, `geolocation`, `timezone`, `locale`, `reset` | Same reset semantics as `page_viewport`: `reset: true` clears every override, it ends with the session, and the person taking the tab (Stop / Take over / closing the panel) ends it. **No new permission** |
+| `page_styles` | `{ target }`: the CSS rules that match one element, **highest precedence first**, with the declarations that were overridden marked, custom properties resolved to the values that applied, and the source `url` and line when known | Read-only; resolves like `element_click` (exact target, ambiguity refused); returns CSS, never page text or a field value |
+| `page_storage` | `{ kind, key?, limit? }` (`cookies` / `local` / `session`): cookie **metadata** (name, domain, path, expiry, flags) and storage keys **with their sizes** | Read-only, and **values are never returned**: no cookie value, no stored value; never logged |
 | `browser_press_key` | One key: a named key, one printable character, or a chord (`ctrl+b`, `ctrl+alt+1`, `ctrl+enter`, `meta+shift+t`) (§4e). Or `text` (≤ 10,000 characters) instead of `key`: typed at the caret through Chrome's trusted input in one call, a line break pressed as Enter (0.9) | The grammar is validated before the page is touched (`INVALID_ARGUMENT`); Enter with or without modifiers inside a form is treated as submitting it (same approval rule); Enter on a focused button or link is gated on that control. Evidence: `input` (`trusted`/`dom`) and `key`; on the in-page path also `defaultAction`. With `text`: `typedChars`, `lineBreaks`, never the text; `INVALID_ARGUMENT` for both or neither of `key`/`text` and for a line break that would submit a form; `TARGET_NOT_FOUND` when nothing has focus. In a canvas editor: `canvasEditor` (the app), `verified: false`, no network settle |
 | `element_drag` | Drag: press on `from`, move, release at `to`, by `{dx,dy}` or along `path` (offsets inside `from`) (0.9) | Trusted mouse events; the browser's drag-and-drop events when the page starts one; a drop onto a delete/pay/send control asks first. Evidence: `drag` (`html5`/`mouse`), `points`; in a canvas editor `canvasEditor` and `verified: false` |
 | `text_select` | Select a phrase in an editor or field (`target`, `text`, `occurrence`) (0.9) | Trusted mouse drag over the phrase, checked and corrected; evidence `method`, `selectedChars`, `format`; never echoes page text |
@@ -47,8 +58,17 @@ pin this document down.
 
 Browser tools are executed by the extension. `browser_status`, `browser_set_session_name`, `browser_downloads`, `feedback_*` and the `workflow_*` tools are
 answered by the MCP server (`LOCAL_TOOLS` in `tools.js`); workflow steps are then sent as ordinary browser tool calls.
-45 tools in all (0.8.0 added `chat_reply` and `feedback_wait`; 0.8.5 added `element_hover`; 0.9 adds
-`page_viewport`, `page_measure`, `page_check`, `style_apply`, `style_list`, `style_remove`, `element_drag` and `text_select`). One extension action has no tool: `notify` (`INTERNAL_ACTIONS`), the "5 of 5 done" desktop
+`browser_profile_info` and `browser_profile_probe` are local in the sense that matters: the bridge answers them for one
+named profile, so they are never page actions and never move the session's tab group. The debugging tools —
+`page_request`, `page_stream`, `page_har`, `page_dialog`, `page_emulate`, `page_styles` and `page_storage` — are the
+opposite case: ordinary **page actions answered by the extension** in the session tab (never local tools), and
+`page_request`, `page_stream`, `page_styles` and `page_storage` are read-only (`page_har` writes one local file only when
+asked, `page_dialog` answers a dialog, and `page_emulate` changes how the tab is shown). **54 tools in all** (0.8.0 added
+`chat_reply` and `feedback_wait`; 0.8.5 added `element_hover`; 0.9 adds
+`page_viewport`, `page_measure`, `page_check`, `style_apply`, `style_list`, `style_remove`, `element_drag` and `text_select`;
+0.9.1 adds `browser_profile_info` and `browser_profile_probe`, the seven debugging tools above, new fields on
+`browser_list_profiles` and `browser_select_profile`, and new options on `browser_navigate` (`history`, `ignoreCache`) and
+`screenshot_capture` (`fullPage`, `format`)). One extension action has no tool: `notify` (`INTERNAL_ACTIONS`), the "5 of 5 done" desktop
 notification a finished batch sends — counts only.
 
 **Style fixes are not a script.** `style_apply` hands the text to the page as a constructed style sheet
@@ -100,6 +120,7 @@ Every tool returns one text block containing:
 | `waitedForSettleMs` | How long the action waited for the page to settle before acting (only when it waited; a quiet page pays nothing) |
 | `siteError` | `{ status, text }` — the site's own error page, when the page is showing one (§4d) |
 | `fieldFilled` | `task_resume` after a sensitive hand-off: whether the field now has content — a boolean, never the value |
+| `pendingDialog` | A dialog is waiting on the tab (`kind`: alert / confirm / prompt / beforeunload, and its message). Nothing the agent sends runs until `page_dialog` answers it, so a `TIMEOUT` on a page with one is this, not a slow site |
 
 Click, fill and select results also carry `ref` and `element: { role, name, context }` (the element acted on; `role` is
 omitted for `select_option`). Workflow recording uses it to replace a short-lived ref with a stable target.
@@ -141,7 +162,8 @@ did so in this session (docs/AUTO_LAUNCH.md).
 | Code | State | Typical cause | What the agent should do |
 |---|---|---|---|
 | `INVALID_ARGUMENT` | failed | Schema violation, unknown parameter | Fix the call — nothing reached the browser |
-| `PROFILE_REQUIRED` | failed | More than one Chrome profile is connected and this session has not chosen one; nothing was done (docs/MULTI_PROFILE.md) | `browser_list_profiles`, then `browser_select_profile` (ask the user which account if unclear) |
+| `PROFILE_REQUIRED` | failed | More than one Chrome profile is connected and this session has not chosen one; nothing was done. The result carries the profile objects, the names each one answers to and a three-step `nextAction` (docs/MULTI_PROFILE.md) | Follow the `nextAction`: `browser_list_profiles`, match the person's words to a `label`, an alias or a unique substring, then `browser_select_profile` — `browser_profile_probe` when they said "logged in". Private/Incognito is never a profile |
+| `REBIND_REQUIRED` | failed | `browser_select_profile` asked to move a session that has already acted, without `rebind: true`. Nothing changed. Its tabs in the old profile close when the move is made, because that profile's session ends (`bindSession` → `session_end` → its tab group is cleaned up). `evidence.rebindRequired: true` | Say which tabs will close and to whom, then repeat with the same profile and `rebind: true` — or start a new session in that profile |
 | `NO_ACTIVE_TAB` | failed | Session tab closed, or another tab of the session's group became active (the user clicked it, or Chrome activated it after a close). Reported **once**, nothing done (D-21) | `browser_list_tabs` + `browser_switch_tab`, or `browser_new_tab` / `browser_navigate`, then `page_inspect` |
 | `UNSUPPORTED_PAGE` | failed | `about:blank`, `chrome://`, Web Store, error page | Navigate to an http(s) page |
 | `PERMISSION_REQUIRED` | failed | User pressed *Cancel* on Chrome's debugging bar; tab of another session | Ask the user |
@@ -150,6 +172,7 @@ did so in this session (docs/AUTO_LAUNCH.md).
 | `TARGET_NOT_INTERACTABLE` | failed | Hidden, disabled, read-only, covered by another element | Change page state or hand off |
 | `STALE_SNAPSHOT` | failed | Ref's element removed/renamed, or page reloaded | `page_inspect` again |
 | `UNSUPPORTED_CONTROL` | failed | Custom combobox in `select_option`, non-text field in `field_fill` | Use clicks, or hand off |
+| `UNSUPPORTED` | failed | A 0.9.1-only answer was asked of a profile whose extension is older than 0.9.1 (`profile_info`, `profile_probe`); nothing was read or opened. The profile is listed with `supported: false` | Ask the person to update BrowserZap in that Chrome profile (`chrome://extensions` → Update), then repeat the call |
 | `POLICY_BLOCKED` | failed | Origin outside allowlist, blocked scheme, user denied approval, approval used for a different element, or the kind of action is set to Block in the user's Settings → Permissions | Do not retry |
 | `USER_ACTION_REQUIRED` | needs_user | Sensitive field, CAPTCHA/MFA page, user has control | A sensitive field starts a hand-off: `pauseId` is returned and the person is asked in the page itself. Call `task_resume` (waits ≤ 20 s) until they press **Done**, then continue |
 | `USER_CONFIRMATION_REQUIRED` | needs_user | Consequential action; `approvalId` returned | Ask the user to press **Approve once** on the page card beside the element (or in the side panel), then repeat the call with `approvalId` |
@@ -159,7 +182,7 @@ did so in this session (docs/AUTO_LAUNCH.md).
 | `TIMEOUT` | failed | Bounded wait expired; page unresponsive | Inspect before repeating anything |
 | `CANCELLED` | failed | MCP `notifications/cancelled` | — |
 | `TAB_BUSY` | failed | Another session holds the tab lock | Retry later |
-| `BRIDGE_DISCONNECTED` | failed | Bridge or extension not reachable | `browser_status`, then `npm run health` |
+| `BRIDGE_DISCONNECTED` | failed | Bridge or extension not reachable | `browser_status`, then ask the person to run `browserzap doctor` |
 | `EXTENSION_NOT_CONNECTED` | needs_user | No Chrome profile with the BrowserZap extension is connected and BrowserZap could not get one (auto-launch off, Chrome already running with the extension disabled, or it did not connect within `CHROME_LAUNCH_WAIT_MS`). Nothing was done | Ask the user to load or enable the BrowserZap extension and pair it from its side panel, then repeat the call (docs/AUTO_LAUNCH.md) |
 | `CHROME_NOT_FOUND` | needs_user | No profile is connected and Google Chrome is not installed where BrowserZap can find it. Nothing was done | Ask the user to install Google Chrome (or open it themselves) with the extension loaded |
 | `WORKFLOW_NOT_FOUND` | failed | No saved workflow (or version) by that name | `workflow_list` / `workflow_history` |
@@ -367,8 +390,11 @@ any change, so a click is noticed settling at once and a one-minute wait costs t
 ## 4b. MCP metadata
 
 Every tool has a `title` and MCP `annotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`).
-`element_click`, `browser_press_key`, `workflow_run` and `workflow_delete` are marked potentially destructive. The
-server negotiates MCP `2025-06-18`, `2025-03-26` and `2024-11-05`. See MCP_COMPATIBILITY.md.
+`element_click`, `browser_press_key`, `workflow_run`, `workflow_delete` and `page_dialog` are marked potentially
+destructive — accepting a `confirm` can submit, delete or leave the page. The seven debugging tools carry the same
+annotations as their neighbours (`page_request`, `page_stream`, `page_har`, `page_styles` and `page_storage` are
+read-only; `page_emulate` is not). The server negotiates MCP `2025-06-18`, `2025-03-26` and `2024-11-05`. See
+MCP_COMPATIBILITY.md.
 
 ## 4c. When no extension is connected (auto-launch)
 
@@ -377,6 +403,7 @@ connected, the MCP server opens the user's own Google Chrome once (never with an
 or a temporary profile) and polls for an extension for up to `CHROME_LAUNCH_WAIT_MS` (**20 s**, in
 `bridge-server/limits.js`). If Chrome is already running, it waits **3 s** instead. A call that is cancelled
 during the wait stops it. Local tools (`workflow_*`, `browser_list_profiles`, `browser_select_profile`,
+`browser_profile_info`, `browser_profile_probe`,
 `browser_set_session_name`) and `browser_status` never start Chrome. The wait sends MCP progress when the
 client supplied a `progressToken`. Failures are `EXTENSION_NOT_CONNECTED` or `CHROME_NOT_FOUND`, both
 `needs_user`. `BROWSERZAP_AUTO_LAUNCH=0` turns it off. Full behaviour and opt-out: [AUTO_LAUNCH.md](AUTO_LAUNCH.md).
@@ -461,7 +488,11 @@ centre), then the page's position is polled until it moves; `scrollBy` is used o
 
 **Older extensions.** `element_hover` on an extension older than 0.8.5 comes back from the extension as
 `Unknown action: hover`; the MCP server turns that into `needs_user` naming the connected build and asking the person to
-update BrowserZap, never an unexplained failure.
+update BrowserZap, never an unexplained failure. The 0.9.1 additions follow the same rule: `browser_profile_info` and
+`browser_profile_probe` against an extension older than 0.9.1 answer `UNSUPPORTED` ("update BrowserZap") rather than
+waiting, and the profile they name is listed with `supported: false`; the seven debugging tools answer the same way on an
+extension older than 0.9.1. The new options on `browser_navigate` and `screenshot_capture` are additive — an older
+extension must not turn a working call into a failure.
 
 ## 4f. Live style fixes (0.9)
 
@@ -552,8 +583,8 @@ shipped code, read-mostly, and the decided alternative (docs/releases/0.9-backlo
 
 ## 6. Wire protocol (bridge ↔ extension)
 
-`hello` must be the first frame and carry `protocolVersion: 3` and the pairing token; a different
-version closes with **4005** and both the side panel and `npm run health` say "version mismatch".
+`hello` must be the first frame and carry `protocolVersion: 4` and the pairing token; a different
+version closes with **4005**, and both the side panel and `browserzap doctor` say "version mismatch".
 New message type: `cancel { id }`. Action ids are always namespaced `<session>-…` by the bridge, so
 a session can neither address nor cancel another session's actions. Protocol 3 adds the side-panel workflow messages: `panel_request { id, op, args }` (extension → bridge, accepted from
 the authenticated extension socket only; ops `list`, `get`, `run`, `continue`, `cancel`, `save`, `delete`),

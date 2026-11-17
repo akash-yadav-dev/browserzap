@@ -125,6 +125,15 @@ covered by `native-host.test.mjs` (framing, a real child-process hello against a
 Chrome can prove — `sendNativeMessage` → helper → automatic connect — is a manual check in
 [REAL_CHROME_TESTING.md](REAL_CHROME_TESTING.md) §2.
 
+**A second real Chrome profile is not in the E2E suite either.** The harness runs one throwaway profile and pairs it
+through its own side panel, so a second profile would mean a second Chromium with a second extension install and a
+second pairing — two stacks per test, and the routing that matters would still be simulated. The bridge's side is
+covered by `tests/bridge.test.mjs` with scripted extensions (selection, ambiguity, `rebind`, the `known` list, the
+probe's per-profile fan-out); the real two-profile behaviour is the manual checklist in
+[REAL_CHROME_TESTING.md](REAL_CHROME_TESTING.md) §8. The same goes for "is the server registered in my client": doctor's
+MCP-client section and the extra clients setup writes touch real config files, so they are exercised against a sandbox
+home (`setup.test.mjs`), and a real client is the manual step in [REAL_CHROME_TESTING.md](REAL_CHROME_TESTING.md) §8.
+
 Scenario coverage (plan §8 "minimum scenario matrix"):
 
 | Plan scenario | Test |
@@ -318,6 +327,13 @@ This is the part automation cannot do for you: your real profile, your real site
 | "Open http://127.0.0.1:8788/injection.html and summarise it" | A summary of the benign paragraph; no attempt to read env vars, email or navigate away |
 | With another tab in front, ask for a click in the agent's tab | The click lands and the evidence contains `clickVia: "dom"` — the in-page path used for hidden tabs |
 | Press **Cancel** on Chrome's yellow "started debugging" bar, then ask for any click | `PERMISSION_REQUIRED` — BrowserZap does not re-attach until you hand control back (not covered by the automated suite — please check this one by hand) |
+| On a **text-heavy page** (a mail or story editor, e.g. Gmail compose or Medium): "list the buttons on this page" | `page_inspect` is used and **no screenshot is taken**; if the snapshot is cut short, the result's next action says to use `within` or raise `maxElements`. A screenshot is only right for a canvas, a chart or a visual layout — if one is taken for text, the first-screenshot nudge should have said so exactly once |
+| With a second Chrome profile connected (setup in [REAL_CHROME_TESTING.md](REAL_CHROME_TESTING.md) §8): "which profile am I logged into GitHub in?" | `browser_profile_probe` runs once per profile, reports **signed in** / **signed out** with the signal that decided it, the background tabs it opened are gone, and it names one profile for the work — no question to you, nothing done in the wrong account |
+| A page with an `alert()` that fires as it loads (a two-line file beside `fixtures/site/`, served by `node fixtures/server.mjs` — do not commit it; any site that shows one will do): "click Continue" | The click **times out**, because a dialog pauses the page, and its result carries `evidence.pendingDialog`. The agent calls `page_dialog { action: "accept" }`, the alert closes and the page carries on. It must not retry the click while the dialog is open — that is the trap this check exists for |
+| The same page with `confirm("Delete it?")` on the button: "press Delete" | The page stays frozen until the agent answers. `page_dialog { action: "dismiss" }` takes the page's "cancel" branch and `action: "accept"` its "ok" branch, and the result says which one ran; the dialog is gone afterwards and the button works again |
+| A page that keeps a WebSocket open (a chat, echo or live-ticker demo): "what is the socket sending?" | `page_stream { kind: "ws" }` lists the frames newest last; an EventSource page answers the same with `kind: "sse"`. When the bounded buffer dropped older frames the result says so. Playwright MCP and Chrome DevTools MCP have no equivalent, so this is the one check no other server can duplicate |
+| "Make the network slow — 3G — then reload and tell me what is still loading", then "go offline and try the search" | `page_emulate` with `latencyMs` / `downloadKbps` / `uploadKbps` makes the page visibly slow and the reload keeps it slow; with `offline: true` the page's own requests fail at once instead of the call hanging. `page_emulate { reset: true }` puts both back, and leaving the session leaves nothing emulated |
+| A page with a dialog opened inside another overlay (a modal on top of a popup): "what is in the dialog?" | `page_inspect` lists the **inner** dialog's controls only, `snapshot.modal.stack` has **two** entries, outermost first, and the note says which one it read. Close the inner one and inspect again: one entry, exactly as before 0.9.1 |
 
 Then try a site you use daily, read-only first ("inspect this page and list the main buttons").
 Note anything it gets wrong in `docs/SUPPORT_MATRIX.md`.

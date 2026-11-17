@@ -61,6 +61,30 @@ const LIMITS = Object.freeze({
 });
 
 /**
+ * Per-profile requests (0.9.1, B4/B6): the bridge asks one extension at a time
+ * and bounds every wait, so an extension older than 0.9.1 answers
+ * "update BrowserZap" instead of leaving the caller to hang
+ * (docs/MULTI_PROFILE.md).
+ *
+ * `browser_profile_probe` opens one background tab per profile, so one call
+ * reads at most MAX_PROBE_PROFILES of them, one after another, each within
+ * PROFILE_PROBE_TIMEOUT_MS.
+ *
+ * PROFILE_PROBE_TIMEOUT_MS is the extension's own bound (PROBE_READY_MS in
+ * src/background/service-worker.ts: 10 s to open the tab, load it and read it).
+ * The bridge waits that plus PROFILE_REPLY_MARGIN_MS, so the extension's own
+ * answer — "TIMEOUT, the page did not finish loading" with its reason — arrives
+ * before the bridge gives up. Waiting exactly as long as the extension does
+ * made the bridge's generic timeout win every time.
+ */
+const MAX_PROBE_PROFILES = 4;
+const PROFILE_PROBE_TIMEOUT_MS = 10_000;
+/** Slack on top of one profile_action before the bridge stops waiting for it. */
+const PROFILE_REPLY_MARGIN_MS = 2_000;
+/** How long the bridge waits for one `profile_action` answer. */
+const PROFILE_ACTION_TIMEOUT_MS = PROFILE_PROBE_TIMEOUT_MS + PROFILE_REPLY_MARGIN_MS;
+
+/**
  * The least time any call to the extension gets before the caller gives up.
  * Calls that ask for long waits get more: see callDeadlineMs.
  */
@@ -74,6 +98,46 @@ const STATUS_DEADLINE_MS = 4_000;
  * person (an approval in the side panel) does not count (audit AU-05).
  */
 const RUN_DEADLINE_MS = 600_000;
+
+/**
+ * The debugging surface of 0.9.1 (`page_request`, `page_stream`, `page_har`,
+ * `page_styles`, `page_storage`). Bridge-side bounds only: what one call may
+ * carry back, so a HAR or a socket log can never arrive unbounded. Not part of
+ * LIMITS, which is mirrored in src/types/limits.ts and contract-tested.
+ *
+ * Each number is the same number the extension enforces, and is used by the
+ * tool schema (tools.js) and by the handler (mcp-server.js) from here:
+ *
+ *   PAGE_REQUEST_LIST_LIMIT  requests `page_request` can address, newest last
+ *                            (the extension lists the newest 50: PAGE_LIST_LIMIT
+ *                            in src/actions/network-detail.ts)
+ *   DEFAULT_STREAM_MESSAGES  frames/messages one `page_stream` call returns when
+ *                            `limit` is not given (STREAM_LIMIT_DEFAULT)
+ *   MAX_STREAM_MESSAGES      frames/messages one call returns at most
+ *                            (STREAM_LIMIT_MAX)
+ *   DEFAULT_STORAGE_ITEMS    cookie or storage-key rows one `page_storage` call
+ *                            returns when `limit` is not given (DEFAULT_LIMIT in
+ *                            src/actions/storage-view.ts)
+ *   MAX_STORAGE_ITEMS        rows one call returns at most (MAX_LIMIT there)
+ *   MAX_HAR_BYTES            the largest HAR 1.2 JSON `page_har` produces, and
+ *                            the cap `save: true` enforces before writing
+ *                            (HAR_MAX_BYTES in src/actions/network-detail.ts)
+ */
+const PAGE_REQUEST_LIST_LIMIT = 50;
+const DEFAULT_STREAM_MESSAGES = 50;
+const MAX_STREAM_MESSAGES = 200;
+const DEFAULT_STORAGE_ITEMS = 50;
+const MAX_STORAGE_ITEMS = 100;
+const MAX_HAR_BYTES = 4 * 1024 * 1024;
+
+/**
+ * Device and network emulation (`page_emulate`): applying throttling, offline,
+ * a CPU slowdown, media, geolocation, timezone or locale is a DevTools round
+ * trip on a page that may now be slow on purpose, so it gets its own bound.
+ * Clearing them (`reset: true`) never waits on the page.
+ */
+const EMULATION_TIMEOUT_MS = 10_000;
+const EMULATION_RESET_TIMEOUT_MS = 5_000;
 
 /**
  * Resolver engine bounds (`bridge-server/resolvers.js`, 0.6.0, D-37).
@@ -126,6 +190,11 @@ function callDeadlineMs(tool, args = {}) {
       // size and screenshots it. One device costs at most a few seconds.
       waits = Array.isArray(args?.sweep) ? args.sweep.length * 8000 : 0;
       break;
+    case 'page_emulate':
+      // Network throttling and offline make the page slow on purpose: the wait
+      // is the emulation's own bound, not the page's.
+      waits = args?.reset === true ? EMULATION_RESET_TIMEOUT_MS : EMULATION_TIMEOUT_MS;
+      break;
     default:
       waits = 0;
   }
@@ -146,6 +215,18 @@ const FEEDBACK_POLL_MS = Number(process.env.BROWSERZAP_FEEDBACK_POLL_MS) > 0
 
 module.exports = {
   LIMITS,
+  MAX_PROBE_PROFILES,
+  PROFILE_PROBE_TIMEOUT_MS,
+  PROFILE_REPLY_MARGIN_MS,
+  PROFILE_ACTION_TIMEOUT_MS,
+  PAGE_REQUEST_LIST_LIMIT,
+  DEFAULT_STREAM_MESSAGES,
+  MAX_STREAM_MESSAGES,
+  DEFAULT_STORAGE_ITEMS,
+  MAX_STORAGE_ITEMS,
+  MAX_HAR_BYTES,
+  EMULATION_TIMEOUT_MS,
+  EMULATION_RESET_TIMEOUT_MS,
   CALL_DEADLINE_MS,
   FEEDBACK_WAIT_DEFAULT_MS,
   FEEDBACK_WAIT_MAX_MS,

@@ -44,6 +44,109 @@ export function isBlockingLayer(f: LayerFacts): boolean {
   return true;
 }
 
+// ─── Nested layers: which one a person is actually using (0.9.1) ─────────────
+
+/** Candidate layers measured per snapshot. Bounded work: the queries and hit tests stop here. */
+export const MAX_LAYER_CANDIDATES = 12;
+/** How many entries `modal.stack` reports (a deeper chain keeps its innermost entries). */
+export const MAX_LAYER_STACK = 5;
+/**
+ * A layer nested inside another one counts as a layer a person uses only if it is at least this share of the
+ * viewport: a 2×2 badge with `role="dialog"` inside a dialog is content, not a panel.
+ */
+export const MIN_NESTED_AREA = 0.01;
+
+/** What a candidate layer is, as `modal.stack` reports it. */
+export type ModalLayerRole = 'dialog' | 'alertdialog' | 'popup';
+
+/** What the adapter measures about one candidate layer (`[role=dialog]`, `[aria-modal]`, a plain layer over the page). */
+export interface ModalLayerFacts {
+  role: ModalLayerRole;
+  /** How many other candidates contain it: 0 is an outermost layer, 1 sits in one overlay, and so on. */
+  depth: number;
+  /** Share of the viewport it covers (0..1). */
+  areaShare: number;
+  /** Covers the viewport in both directions, like the pinned layers of `isBlockingLayer`. */
+  covers: boolean;
+  /** Its own computed z-index (0 for `auto`): the stacking rank among layers at the same depth. */
+  zIndex: number;
+  /** In the browser's top layer (a `<dialog>` opened with `showModal()`): painted above every z-index. */
+  topLayer: boolean;
+  /** Topmost at its own centre, BrowserZap's overlays skipped: nothing of the page covers it there. */
+  onTop: boolean;
+  /** Document order: later paints above on a tie. */
+  order: number;
+  /** A plain layer pinned over the page with no dialog markup: already vetted by `isBlockingLayer`. */
+  plain: boolean;
+  /** The modal signal `openModal()` accepted before nested layers existed: `showModal()`, or `aria-modal` on a dialog. */
+  modal: boolean;
+  /** Another candidate is painted below it (see `paintsAbove`). */
+  aboveOther: boolean;
+  /** It covers the page and holds most of the page's controls: an app shell, not a popup (backlog E-9). */
+  appShell: boolean;
+}
+
+/** True when `a` is painted above `b`: the browser's top layer first, then z-index, then document order. */
+export function paintsAbove(a: ModalLayerFacts, b: ModalLayerFacts): boolean {
+  if (a.topLayer !== b.topLayer) return a.topLayer;
+  if (a.zIndex !== b.zIndex) return a.zIndex > b.zIndex;
+  return a.order > b.order;
+}
+
+/**
+ * Whether a candidate is a layer a person is being asked to act in.
+ *
+ * Everything `openModal()` accepted before is accepted unchanged: a modal dialog, an `aria-modal` dialog, a plain
+ * layer `isBlockingLayer` vetted. A dialog role with no modal signal of its own counts only when it is really
+ * reachable and really over something — nested in another layer, covering the page, or painted above another
+ * candidate. That last case is the confirm drawn over a cookie wall (0.9.1); a small `role="dialog"` panel
+ * floating in the page with nothing over it stays part of the page, as it was.
+ */
+export function isPopupLayer(f: ModalLayerFacts): boolean {
+  if (f.appShell) return false;
+  if (f.modal || f.plain) return true;
+  if (!f.onTop) return false;
+  if (f.depth > 0 && f.areaShare >= MIN_NESTED_AREA) return true;
+  if (f.covers) return true;
+  return f.aboveOther;
+}
+
+/** True when `a` is the layer a person is looking at rather than `b`: the innermost wins, then the one painted above. */
+export function sitsAbove(a: ModalLayerFacts, b: ModalLayerFacts): boolean {
+  if (a.depth !== b.depth) return a.depth > b.depth;
+  if (a.onTop !== b.onTop) return a.onTop;
+  if (a.topLayer !== b.topLayer) return a.topLayer;
+  if (a.zIndex !== b.zIndex) return a.zIndex > b.zIndex;
+  if (a.order !== b.order) return a.order > b.order;
+  if (a.areaShare !== b.areaShare) return a.areaShare > b.areaShare;
+  // A dialog with markup beats a plain <div> when nothing else separates them.
+  return b.plain && !a.plain;
+}
+
+/**
+ * The index of the layer to scope a snapshot to — the topmost innermost candidate — or -1 when nothing covers the
+ * page. With one candidate this is that candidate, so a single modal behaves exactly as before.
+ */
+export function pickLayer(facts: ModalLayerFacts[]): number {
+  let pick = -1;
+  for (let i = 0; i < facts.length; i += 1) {
+    if (!isPopupLayer(facts[i])) continue;
+    if (pick < 0 || sitsAbove(facts[i], facts[pick])) pick = i;
+  }
+  return pick;
+}
+
+/**
+ * The nesting chain to report: every candidate that contains the chosen one, before it, outermost first, at most
+ * `MAX_LAYER_STACK` entries. The innermost entries are the ones an agent needs, so the outermost go first.
+ */
+export function layerStack(facts: ModalLayerFacts[], chosen: number, contains: boolean[]): number[] {
+  if (chosen < 0) return [];
+  const chain = facts.map((_, i) => i).filter((i) => i === chosen || contains[i]);
+  chain.sort((a, b) => facts[a].depth - facts[b].depth || facts[a].order - facts[b].order);
+  return chain.slice(-MAX_LAYER_STACK);
+}
+
 /** Symbols sites use for a close button. */
 const CLOSE_SYMBOLS = new Set(['×', '✕', '✖', '✗', '╳', 'x', '⨯', '🗙', '❌', '✘']);
 

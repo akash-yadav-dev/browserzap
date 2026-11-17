@@ -454,6 +454,41 @@ test('setup without --yes and without a terminal changes no client file', () => 
 
 // ─── Doctor ─────────────────────────────────────────────────────────────────
 
+test('a client BrowserZap was never configured in is reported, not counted as a failure (E1)', async () => {
+  const box = makeSandbox();
+  // Windsurf's folder exists as soon as the app has run, before it has a config
+  // file; the same is true of a project folder with no `.mcp.json`. Neither is
+  // a broken BrowserZap setup, so `doctor` must still pass (it failed before).
+  writeFile(path.join(box.home, '.codeium', 'windsurf', 'memories', 'keep.txt'), '');
+  try {
+    const { checkMcpClient } = require('../bridge-server/setup.js');
+    const noFile = await checkMcpClient({
+      id: 'windsurf', label: 'Windsurf', file: path.join(box.home, '.codeium', 'windsurf', 'mcp_config.json'), kind: 'json',
+    });
+    assert.equal(noFile.pass, true, 'a client with no config file yet is not a failure');
+    assert.equal(noFile.configured, false);
+    assert.match(noFile.detail, /not configured/);
+
+    const noEntry = await checkMcpClient({ id: 'cursor', label: 'Cursor', file: path.join(box.home, 'no-entry.json'), kind: 'json' });
+    assert.equal(noEntry.pass, true);
+
+    // An entry that is present but unusable is still a failure.
+    const broken = path.join(box.home, 'broken.json');
+    writeFile(broken, JSON.stringify({ mcpServers: { browserzap: { args: [] } } }));
+    const unusable = await checkMcpClient({ id: 'cursor', label: 'Cursor', file: broken, kind: 'json' });
+    assert.equal(unusable.pass, false, 'an entry with no command is a real failure');
+    assert.equal(unusable.configured, false);
+
+    // A file that does not parse is never silently passed either.
+    const bad = path.join(box.home, 'bad.json');
+    writeFile(bad, '{ not json');
+    const unparsable = await checkMcpClient({ id: 'cursor', label: 'Cursor', file: bad, kind: 'json' });
+    assert.equal(unparsable.pass, false, 'an unparsable config is reported, never passed');
+  } finally {
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
+});
+
 test('doctor passes every setup check against a sandbox manifest and a live bridge', async () => {
   const box = makeSandbox();
   const secret = 'e'.repeat(64);

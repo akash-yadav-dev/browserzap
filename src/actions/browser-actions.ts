@@ -45,6 +45,7 @@ import { cdp, clickResolved, cursorLabel, deleteSelectionTrusted, drawCursor, en
 import {
   applyEmulation,
   applyZoom,
+  doEmulate,
   markHeld,
   resetViewport,
   viewportFor,
@@ -61,7 +62,11 @@ import { adaptiveWatchMs } from '../pointer/rules';
 import { describeFormat, doSelectText, readFormat, type SelectionKit } from '../selection/actions';
 import { describeSiteError, recentServerError, siteErrorOn } from './site';
 import { enableConsole, findRequests, readConsole, readNetwork } from './devlog';
-import { attachThroughChooser, guardDialogs, releaseDialogs } from './dialogs';
+import { attachThroughChooser, doDialogs, guardDialogs, pendingDialog, releaseDialogs } from './dialogs';
+// 0.9.1 feature modules (each owned by its own module; this layer only wires them).
+import { doHar, doRequestDetail, doStreams } from './network-detail';
+import { doStyles } from './css-styles';
+import { doStorage } from './storage-view';
 import { canAllowOnSite, categoryOf } from '../permissions/rules';
 import {
   MAX_FIXES_PER_SITE,
@@ -974,49 +979,111 @@ async function doWaitFor(id: string, ctx: ActionContext, params: Params): Promis
 }
 
 
+/** A screenshot's image format: jpeg (the default, small enough to transfer) or png (lossless). */
+function screenshotFormat(value: unknown): 'png' | 'jpeg' {
+  if (value === undefined || value === null || value === '') return 'jpeg';
+  if (value === 'png' || value === 'jpeg') return value;
+  throw new ActionFailure('INVALID_ARGUMENT', 'format must be "png" or "jpeg".');
+}
+
+/** The document's own CSS size, for a capture of the whole page (never the viewport's). */
+async function documentSize(ctx: ActionContext): Promise<{ width: number; height: number }> {
+  const metrics = await cdp<{ cssContentSize?: { width: number; height: number }; contentSize?: { width: number; height: number } }>(
+    ctx.tabId, 'Page.getLayoutMetrics', {},
+  );
+  const size = metrics.cssContentSize ?? metrics.contentSize;
+  if (!size || !(size.width > 0) || !(size.height > 0)) {
+    throw new ActionFailure('INTERNAL', 'Chrome did not report the page size, so the whole page cannot be captured.');
+  }
+  return { width: Math.ceil(size.width), height: Math.ceil(size.height) };
+}
+
+/**
+ * screenshot_capture: the viewport, one element (`target`), or the whole
+ * document (`fullPage`), as jpeg or png. A full-page image that would not fit
+ * in one transfer falls back to the viewport and says so (0.9.1).
+ */
 async function doScreenshot(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
   await checkPage(ctx);
+  const format = screenshotFormat(params.format);
+  const fullPage = params.fullPage === true;
+  if (fullPage && params.target) {
+    throw new ActionFailure('INVALID_ARGUMENT', 'Pass either target (one element) or fullPage (the whole document), not both.');
+  }
   await ensureDebuggerAttached(ctx.tabId);
-  const shot: Record<string, unknown> = { format: 'jpeg', quality: 70 };
+  const shot: Record<string, unknown> = { format, ...(format === 'jpeg' ? { quality: 70 } : {}) };
   if (params.target) {
     const { resolved } = await resolveTarget(ctx, params.target as Target, 'probe');
     if (!resolved.pageRect) throw new ActionFailure('TARGET_NOT_INTERACTABLE', 'The target has no visible area.');
     shot.clip = { ...resolved.pageRect, scale: 1 };
     shot.captureBeyondViewport = true;
   }
-  // Chrome renders no frames for a background tab, so a capture there waits
-  // ~25 s for one. A screenshot is an explicit request to look at the page:
-  // bring the session tab to the front of its window first.
+  // Read here only for the summary ("the session tab was brought to the front");
+  // the move itself is one flow for every capture (prepareForCapture).
   const tab = await chrome.tabs.get(ctx.tabId);
-  if (!tab.active) {
-    await chrome.tabs.update(ctx.tabId, { active: true });
-    await sleep(100, ctx.signal);
-  }
-  // The cursor and the "agent in control" indicator are person-facing effects;
-  // never let them appear in a screenshot the agent is about to reason about.
-  await engine(ctx.tabId, 'cursor', { phase: 'hide', immediate: true }, 1000).catch(() => {});
-  await engine(ctx.tabId, 'indicator', { phase: 'hide', immediate: true }, 1000).catch(() => {});
-  // A pending hand-off prompt is the person's, not the page's: it is hidden for
-  // the capture only, and put back afterwards so the ask never disappears.
-  await engine(ctx.tabId, 'handoff', { phase: 'suppress' }, 1000).catch(() => {});
-  // The on-page approval card belongs to the person too: hidden for the capture.
-  await engine(ctx.tabId, 'approval', { phase: 'suppress' }, 1000).catch(() => {});
-  await engine(ctx.tabId, 'note', { phase: 'hide' }, 1000).catch(() => {});
   try {
-    const capture = await withTimeout(
-      cdp<{ data: string }>(ctx.tabId, 'Page.captureScreenshot', shot),
+    // Chrome renders no frames for a background tab, so a capture there waits
+    // ~25 s for one. A screenshot is an explicit request to look at the page:
+    // prepareForCapture brings the session tab to the front, takes the cursor and
+    // the "agent in control" indicator down, and suppresses the person's own
+    // overlays (a hand-off prompt, the approval card) for the capture only. The
+    // whole-page capture and the viewport capture it falls back to both run
+    // inside it, so neither can skip a step (0.9.1).
+    await prepareForCapture(ctx);
+    const capture = (options: Record<string, unknown>) => withTimeout(
+      cdp<{ data: string }>(ctx.tabId, 'Page.captureScreenshot', options),
       SCREENSHOT_TIMEOUT_MS,
       () => new ActionFailure('TIMEOUT', 'Chrome did not produce a screenshot in time. Is the browser window minimised?'),
     );
-    if (capture.data.length > MAX_SCREENSHOT_BASE64) {
+    let data: string;
+    let fullPageTaken = false;
+    let note = '';
+    if (fullPage) {
+      // The whole document: a clip of its own CSS size, rendered past the
+      // viewport. Chrome's own capture limits, and this call's transfer budget,
+      // are why a page too big for one image gets the viewport instead.
+      try {
+        const size = await documentSize(ctx);
+        data = (await capture({
+          ...shot,
+          clip: { x: 0, y: 0, width: size.width, height: size.height, scale: 1 },
+          captureBeyondViewport: true,
+        })).data;
+        fullPageTaken = true;
+        if (data.length > MAX_SCREENSHOT_BASE64) {
+          // Too large to transfer: the viewport capture of the same flow.
+          data = (await capture(shot)).data;
+          fullPageTaken = false;
+          note = ` The whole page (${size.width} × ${size.height}) does not fit in one ${format} image, so only the visible part was captured.`;
+        }
+      } catch (err) {
+        if (err instanceof ActionFailure && err.code === 'TIMEOUT') throw err;
+        data = (await capture(shot)).data;
+        note = ` The whole page could not be captured (${err instanceof Error ? err.message : String(err)}), ` +
+          'so only the visible part was captured.';
+      }
+    } else {
+      data = (await capture(shot)).data;
+    }
+    if (data.length > MAX_SCREENSHOT_BASE64) {
       throw new ActionFailure('INTERNAL', 'The screenshot was too large to transfer. Capture a smaller target.');
     }
-    return completed(id, `Captured a screenshot${tab.active ? '' : ' (the session tab was brought to the front)'}.`, {
-      payload: { screenshot: capture.data, format: 'jpeg' },
-    }, await pageState(ctx.tabId));
+    return completed(id,
+      `Captured a screenshot${fullPageTaken ? ' of the whole page' : ''} in ${format === 'png' ? 'PNG' : 'JPEG'}` +
+        `${tab.active ? '' : ' (the session tab was brought to the front)'}.${note}`, {
+        evidence: {
+          format,
+          fullPage: fullPageTaken,
+          ...(fullPage && !fullPageTaken ? { fullPageFallback: true } : {}),
+        },
+        payload: { screenshot: data, format, fullPage: fullPageTaken },
+      }, await pageState(ctx.tabId));
   } finally {
-    await engine(ctx.tabId, 'handoff', { phase: 'restore' }, 1000).catch(() => {});
-    await engine(ctx.tabId, 'approval', { phase: 'restore' }, 1000).catch(() => {});
+    // Whatever the capture did — the whole page, the viewport because the whole
+    // page did not fit, an image too large to send, or an error — the person's
+    // own overlays come back: nothing is ever left suppressed (0.9.1). This
+    // covers prepareForCapture itself, so a failure there restores too.
+    await restoreAfterCapture(ctx);
   }
 }
 
@@ -2053,6 +2120,14 @@ const HANDLERS: Record<string, (id: string, ctx: ActionContext, params: Params) 
   viewport: doViewport,
   measure: doMeasure,
   check: doCheck,
+  // 0.9.1: wired to the module that owns the behaviour; nothing is implemented here.
+  request_detail: doRequestDetail,
+  streams: doStreams,
+  har: doHar,
+  dialogs: doDialogs,
+  emulate: doEmulate,
+  styles: doStyles,
+  storage: doStorage,
 };
 
 export function isPageAction(action: string): boolean {
@@ -2080,6 +2155,24 @@ export async function executeAction(action: AgentAction, ctx: ActionContext): Pr
           nextAction: result.data.nextAction ?? 'To attach a file, call file_upload with that file input as the target and the file path.',
         },
       };
+    }
+  }
+  // A JavaScript dialog the page opened (alert / confirm / prompt) outlives the
+  // action that asked for it: only the person can answer it, and an unanswered
+  // one freezes the renderer, so a dialog is the most likely cause of a call that
+  // timed out. Every result that could be showing one therefore carries
+  // evidence.pendingDialog (page_dialog's contract) — the click or key press that
+  // opened it, and any action that failed, including the timeout it caused.
+  // The dialogs module reports a dialog only while it is still open: the record
+  // goes when Chrome says it closed, when the debugger detaches and when the tab
+  // goes away, so a closed dialog can never appear on a later result. It is added
+  // once — a value the action's own module already put there is left exactly as
+  // it is, and unknown evidence fields are never stripped or rewritten here.
+  if (result.data && (guarded || !result.success)) {
+    const evidence = (result.data.evidence as Record<string, unknown> | undefined) ?? {};
+    if (evidence.pendingDialog === undefined) {
+      const pending = await pendingDialog(ctx.tabId);
+      if (pending) result = { ...result, data: { ...result.data, evidence: { ...evidence, pendingDialog: pending } } };
     }
   }
   // A failed wait says what the page was doing (likelyCause, audit AU-12).

@@ -43,6 +43,14 @@ export default function PrivacyPolicyPage() {
           </li>
         </ul>
 
+        <h2>Who is responsible</h2>
+        <p>
+          Everything runs on your computer. BrowserZap has no server and collects nothing, so there
+          is no copy of your data on our side to look after. What your agent reads goes to the AI app
+          you chose, under that app&apos;s terms. You are responsible for what you ask the agent to do
+          and for the data you choose to share with that AI app.
+        </p>
+
         <h2>What BrowserZap handles, locally</h2>
         <p>
           To act on the tab your agent works in, BrowserZap reads what it needs from that page:

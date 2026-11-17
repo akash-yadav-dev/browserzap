@@ -94,6 +94,10 @@ export const FAQS: Faq[] = [
     a: 'Consequential actions wait for a one-time approval; password, card and one-time-code fields are handed to you; Stop takes control at any moment; there is no arbitrary JavaScript tool; and the bridge is loopback-only and authenticated.',
   },
   {
+    q: 'Who is responsible for what the agent does?',
+    a: 'You are, the person directing it. BrowserZap asks before the agent submits, sends, deletes or pays, and you approve or deny each one; an approval is a safety aid, not a guarantee, so read the card. The tool never acts on its own and makes no decisions of its own.',
+  },
+  {
     q: 'Can it record and replay a workflow?',
     a: 'Yes. Record a task once and replay it with new values from the side panel, the agent or the terminal. Replays are confined to the recorded origins, verify each step, wait for what is blocking a step, retry it in place and resume at the failed step.',
   },

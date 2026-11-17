@@ -5,14 +5,15 @@
  *
  * Since 0.9 the page keeps every editable setting as a draft: permission
  * categories, site allowances, Reset to defaults, chat history, the profile
- * name, style fixes, the bridge port and a new pairing token all wait for one
- * Save (src/settings/draft.ts). The Save bar is always on screen: Save and
- * Discard are off until something changes. Actions that are not settings keep
- * their own button: Reconnect, Copy CSS, and the licence box's Activate.
+ * name and its other names, style fixes, the bridge port and a new pairing
+ * token all wait for one Save (src/settings/draft.ts). The Save bar is always
+ * on screen: Save and Discard are off until something changes. Actions that are
+ * not settings keep their own button: Reconnect, Copy CSS, and the licence box's
+ * Activate.
  *
- * Field ids (#port-input, #token-input, #profile-input, #history-days, …) are
- * kept from the old side-panel sheet. A pasted token is held in page state
- * until Save and never rendered back.
+ * Field ids (#port-input, #token-input, #profile-input, #profile-aliases-input,
+ * #history-days, …) are kept from the old side-panel sheet. A pasted token is
+ * held in page state until Save and never rendered back.
  */
 
 import type { ComponentChildren } from 'preact';
@@ -38,6 +39,7 @@ import {
 import { PermissionsSection } from './Permissions';
 import { StyleFixesSection } from './StyleFixes';
 import { STYLES_KEY, normalizeStyles, type StyleStore } from '../styles/rules';
+import { PROFILE_ALIASES_KEY, MAX_PROFILE_ALIAS_LENGTH, MAX_PROFILE_ALIASES, aliasText, normalizeAliases } from './aliases';
 
 const SITE = 'https://browserzap.com';
 
@@ -79,15 +81,20 @@ function ChangedMark({ changed }: { changed: boolean }) {
   );
 }
 
-function General({ connected, label, profileLabel, historyDays, profileDraft, onProfileChange, onHistoryChange }: {
+function General({ connected, label, profileLabel, historyDays, profileDraft, aliasesDraft, onProfileChange, onAliasesChange, onHistoryChange }: {
   connected: boolean;
   label: string;
   profileLabel: string;
   historyDays: number;
   profileDraft: string;
+  aliasesDraft: string;
   onProfileChange: (value: string) => void;
+  onAliasesChange: (value: string) => void;
   onHistoryChange: (days: number) => void;
 }) {
+  // "Other names" (B1): one comma-separated field; the list is parsed on save,
+  // so a half-typed name never reaches the bridge.
+  const aliasCount = normalizeAliases(aliasesDraft).length;
   return (
     <>
       <p class="m-0 flex flex-wrap items-center gap-1.5 text-[13px]">
@@ -100,6 +107,12 @@ function General({ connected, label, profileLabel, historyDays, profileDraft, on
         : 'A name tells your agent which account is which when BrowserZap runs in several Chrome profiles.'}>
         <input type="text" id="profile-input" class="max-w-md" placeholder={profileLabel || 'e.g. Work'} maxLength={40} autocomplete="off"
           value={profileDraft} onInput={(e) => onProfileChange((e.target as HTMLInputElement).value)} />
+      </Field>
+      <Field label="Other names" htmlFor="profile-aliases-input"
+        hint={`Something you might call this profile — “office”, “work laptop”. Your agent matches these too. Up to ${MAX_PROFILE_ALIASES} names, ${MAX_PROFILE_ALIAS_LENGTH} characters each, separated by commas${aliasCount > 1 ? ` (${aliasCount} names)` : ''}.`}>
+        <input type="text" id="profile-aliases-input" class="max-w-md" placeholder="e.g. office, work laptop" autocomplete="off" spellcheck={false}
+          maxLength={MAX_PROFILE_ALIASES * (MAX_PROFILE_ALIAS_LENGTH + 2)} value={aliasesDraft}
+          onInput={(e) => onAliasesChange((e.target as HTMLInputElement).value)} />
       </Field>
       <Field label="Chat history" htmlFor="history-days" hint="Your conversation with the agent is kept on this computer, compressed, one file per tab. Never uploaded, and never a form value.">
         <select id="history-days" class="max-w-md" value={String(historyDays)} onChange={(e) => {
@@ -228,6 +241,7 @@ export function SettingsApp() {
           permissions: changes[PERMISSIONS_KEY] ? normalizePermissions(changes[PERMISSIONS_KEY].newValue) : current.saved.permissions,
           historyDays: changes[HISTORY_DAYS_KEY] ? normalizeHistoryDays(changes[HISTORY_DAYS_KEY].newValue) : current.saved.historyDays,
           profileLabel: changes[PROFILE_LABEL_KEY] ? normalizeProfileLabel(changes[PROFILE_LABEL_KEY].newValue) : current.saved.profileLabel,
+          profileAliases: changes[PROFILE_ALIASES_KEY] ? aliasText(changes[PROFILE_ALIASES_KEY].newValue) : current.saved.profileAliases,
           styles: changes[STYLES_KEY] ? normalizeStyles(changes[STYLES_KEY].newValue) : current.saved.styles,
           bridgePort: changes[BRIDGE_PORT_KEY] ? normalizeBridgePort(changes[BRIDGE_PORT_KEY].newValue) : current.saved.bridgePort,
         };
@@ -275,6 +289,7 @@ export function SettingsApp() {
       permissions: normalizePermissions(model.draft.permissions),
       historyDays: normalizeHistoryDays(model.draft.historyDays),
       profileLabel: normalizeProfileLabel(model.draft.profileLabel),
+      profileAliases: aliasText(model.draft.profileAliases),
       styles: normalizeStyles(model.draft.styles),
       bridgePort: normalizeBridgePort(model.draft.bridgePort),
     };
@@ -282,7 +297,9 @@ export function SettingsApp() {
       const portChanged = target.bridgePort !== model.saved.bridgePort;
       await chrome.storage.local.set({ [PERMISSIONS_KEY]: target.permissions, [STYLES_KEY]: target.styles, [BRIDGE_PORT_KEY]: target.bridgePort });
       await sendToBackground('set_history_days', { days: target.historyDays });
-      await sendToBackground('set_profile_label', { label: target.profileLabel });
+      // The name and its other names travel together: the bridge stores both per
+      // install and matches an alias as well as the label (B1).
+      await sendToBackground('set_profile_label', { label: target.profileLabel, aliases: normalizeAliases(target.profileAliases) });
       const token = pendingToken.trim();
       if (token) await sendToBackground('set_token', { token });
       if (portChanged || token) {
@@ -310,6 +327,9 @@ export function SettingsApp() {
   };
   const updateProfile = (profileLabel: string) => {
     setModel((current) => ({ ...current, draft: { ...current.draft, profileLabel } }));
+  };
+  const updateAliases = (profileAliases: string) => {
+    setModel((current) => ({ ...current, draft: { ...current.draft, profileAliases } }));
   };
   const updateStyles = (styles: StyleStore) => {
     setModel((current) => ({ ...current, draft: { ...current.draft, styles } }));
@@ -404,8 +424,8 @@ export function SettingsApp() {
         <main class="flex min-w-0 flex-col gap-5">
           <Card id="general" title="General">
             <General connected={connection.ok} label={connection.label} profileLabel={state?.profile?.label ?? model.saved.profileLabel}
-              historyDays={model.draft.historyDays} profileDraft={model.draft.profileLabel}
-              onProfileChange={updateProfile} onHistoryChange={updateHistory} />
+              historyDays={model.draft.historyDays} profileDraft={model.draft.profileLabel} aliasesDraft={model.draft.profileAliases}
+              onProfileChange={updateProfile} onAliasesChange={updateAliases} onHistoryChange={updateHistory} />
           </Card>
           <Card id="permissions" title="Permissions">
             <PermissionsSection permissions={model.draft.permissions} onChange={updatePermissions} />

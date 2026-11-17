@@ -22,6 +22,11 @@ export const AGENT_ACTIONS = [
   'new_tab', 'list_tabs', 'switch_tab', 'close_tab', 'notify', 'upload',
   'console', 'network', 'say', 'viewport', 'measure', 'check',
   'style_apply', 'style_list', 'style_remove', 'drag', 'select_text',
+  // 0.9.1: what a page does that the tool schemas could only describe before —
+  // one request in detail, streams, a HAR export, the dialogs BrowserZap
+  // answers, device/CSS emulation, the stylesheets in force, and web storage.
+  // Additive: the protocol version stays 4.
+  'request_detail', 'streams', 'har', 'dialogs', 'emulate', 'styles', 'storage',
 ] as const;
 
 export type AgentActionName = typeof AGENT_ACTIONS[number];
@@ -157,19 +162,98 @@ export interface HelloMessage {
   instanceId?: string;
   /** Extension only: the name the person gave this Chrome profile (protocol 4). */
   label?: string;
+  /** Extension only: other names an agent may match (B1; additive, 0.9.1). */
+  aliases?: string[];
   /** Extension only: this build's Chrome extension id (B-05; additive, 0.8). */
   extensionId?: string;
   session?: string;
   name?: string;
 }
 
-/** Extension → bridge: the person renamed this Chrome profile (protocol 4). */
+/**
+ * Extension → bridge: the person renamed this Chrome profile, or gave it other
+ * names an agent may match (protocol 4; `aliases` is additive, 0.9.1).
+ */
 export interface ProfileUpdateMessage {
   type: 'profile_update';
-  label: string;
+  label?: string;
+  /** Up to 5 other names, 32 characters each (B1). An older bridge ignores them. */
+  aliases?: string[];
 }
 
-/** One connected Chrome profile, as the bridge describes it to every extension (B-05). */
+/** The read-only questions a bridge may ask one specific extension (B4, B6; 0.9.1). */
+export type ProfileActionName = 'profile_info' | 'profile_probe';
+
+/**
+ * Bridge → extension: describe this Chrome profile (open tabs, hosts), or look
+ * at one page in a background tab and say whether it is signed in. Never an
+ * action in the person's session: no tab group, no clicks, no values.
+ */
+export interface ProfileActionMessage {
+  type: 'profile_action';
+  id: string;
+  action: ProfileActionName;
+  args: Record<string, unknown>;
+}
+
+/** Extension → bridge: the answer to one profile_action. */
+export interface ProfileReplyMessage {
+  type: 'profile_reply';
+  id: string;
+  ok: boolean;
+  data?: Record<string, unknown>;
+  error?: { code: string; message: string };
+}
+
+// ─── Agent → bridge (protocol 4; profiles, answered by the bridge itself) ────
+// These never reach an extension as an action: the bridge answers them on the
+// `bridge_reply` channel, and only browser_profile_info / browser_profile_probe
+// turn into a `profile_action` for one profile (0.9.1, B4/B6).
+
+/** The questions an agent asks the bridge about the connected Chrome profiles. */
+export type BridgeRequestName = 'profiles_list' | 'profile_select' | 'profile_info' | 'profile_probe';
+
+export interface BridgeRequestMessage {
+  type: BridgeRequestName;
+  id: string;
+  /** profile_select / profile_info: an id, a label, an alias, or a unique part of one. */
+  profile?: string;
+  /** profile_probe: the http(s) page to read, and optionally which profiles to read it in. */
+  url?: string;
+  profiles?: string[];
+  /** profile_select: move a session that has already acted (ends it in the old profile). */
+  rebind?: boolean;
+}
+
+/** Bridge → agent: the answer to one BridgeRequestMessage. */
+export interface BridgeReplyMessage {
+  type: 'bridge_reply';
+  id: string;
+  ok: boolean;
+  data?: {
+    profiles?: ProfileSummary[];
+    selected?: string | null;
+    known?: KnownProfileSummary[];
+    profile?: { id: string; label: string };
+    /** profile_info: open tabs, hosts and counts — never a title or a full URL. */
+    info?: Record<string, unknown>;
+    /** profile_probe: one entry per profile read, and the profiles that were not reached. */
+    url?: string;
+    host?: string;
+    recommendation?: string;
+    results?: Array<Record<string, unknown>>;
+    notProbed?: Array<Record<string, unknown>>;
+    current?: string;
+    requested?: string;
+    rebindRequired?: boolean;
+  };
+  error?: { code: string; message: string };
+}
+
+/**
+ * One connected Chrome profile, as the bridge describes it to every extension
+ * (B-05) and to an agent through `browser_list_profiles` (A2, A6, B1).
+ */
 export interface ProfileSummary {
   id: string;
   label: string;
@@ -180,6 +264,30 @@ export interface ProfileSummary {
   extensionVersion: string | null;
   /** The Chrome extension id; null for an older build. */
   extensionId: string | null;
+  /** Whether the profile is connected now (a profile the bridge remembers is listed as `known`, separately). */
+  connected?: boolean;
+  /** When this profile was last seen on the bridge: a reconnect refreshes it, a disconnect keeps the last value. */
+  lastSeenAt?: string;
+  /** Which build runs there: the store one or a developer build, from `extensionId`. */
+  buildId?: 'store' | 'dev';
+  /** Other names this profile answers to (B1, 0.9.1; additive, up to 5 of 32 characters). */
+  aliases?: string[];
+  /** `label` plus `aliases`: every name an agent may pass to `browser_select_profile`. */
+  acceptedNames?: string[];
+  /**
+   * Whether this build answers the 0.9.1 per-profile reads (`browser_profile_info`,
+   * `browser_profile_probe`): `extensionVersion >= 0.9.1`. A build that reported no version counts as
+   * unsupported, because asking it would only time out.
+   */
+  supported?: boolean;
+}
+
+/** A profile the bridge remembers that is not connected now (A2): name only, never page data. */
+export interface KnownProfileSummary {
+  id: string;
+  label: string;
+  aliases: string[];
+  lastSeenAt: string;
 }
 
 /** Bridge → extensions: the connected profiles changed (connect, disconnect, rename). */
@@ -191,8 +299,8 @@ export interface ProfilesEvent {
 
 // ─── Union Types ─────────────────────────────────────────────────────────────
 
-export type AgentMessage = AgentAction | CancelMessage | PingMessage | SessionStartMessage | SessionEndMessage | SessionUpdateMessage;
-export type ExtensionMessage = ActionResult | ExtensionEvent | PongMessage | SessionStartMessage | SessionEndMessage | HelloMessage | PanelRequestMessage | ProfileUpdateMessage;
+export type AgentMessage = AgentAction | CancelMessage | PingMessage | SessionStartMessage | SessionEndMessage | SessionUpdateMessage | ProfileActionMessage;
+export type ExtensionMessage = ActionResult | ExtensionEvent | PongMessage | SessionStartMessage | SessionEndMessage | HelloMessage | PanelRequestMessage | ProfileUpdateMessage | ProfileReplyMessage;
 
 // ─── Side panel workflows (protocol 3, Phase 9) ──────────────────────────────
 

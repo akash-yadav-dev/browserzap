@@ -1,6 +1,6 @@
 # MCP compatibility — using BrowserZap from any MCP client
 
-**Last checked:** 2026-10-22 · 0.3.0
+**Last checked:** 2026-11-17 · 0.9.1
 
 BrowserZap is a standard **stdio MCP server**. Any client that can launch a local stdio server can use it. Print a
 ready-made snippet for your client with `npm run config` (it writes nothing):
@@ -38,8 +38,9 @@ their config formats are in `npm run config`, but they have not been driven end 
 
 ## Notes for client authors and power users
 
-- 37 tools cost about 7 k tokens in every request's tool list. A leaner profile is planned
-  (design/RECORD_ONCE_REPLAY_MANY.md §6).
+- **54 tools cost about 20 k tokens** in every request's tool list (measured 2026-11-17: the 54 tool schemas and
+  descriptions are ~80 KB of JSON). A leaner profile is planned (design/RECORD_ONCE_REPLAY_MANY.md §6); until then a
+  client with a small context budget should expect that overhead.
 - Every page action is bounded. A call's own waits can be up to 120 s (`timeoutMs`); the MCP server waits for each
   call as long as those waits add up to, plus 15 s, and never less than 45 s (`bridge-server/limits.js`
   `callDeadlineMs`). `workflow_run` may use 10 minutes of active time. **Send a `progressToken`** if your client

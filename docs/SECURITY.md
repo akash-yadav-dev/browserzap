@@ -203,7 +203,7 @@ best-effort basis.
 
 Built (tests: `tests/contract.test.mjs`, `tests/e2e/scenarios.e2e.mjs`):
 
-- **Task-level tool contract** with schema validation (own-property lookups only, D-22), one envelope and a 26-code taxonomy
+- **Task-level tool contract** with schema validation (own-property lookups only, D-22), one envelope and a 28-code taxonomy
   ([TOOL_CONTRACT.md](TOOL_CONTRACT.md)).
 - **Policy layer in the extension** (the component the user trusts; an MCP client cannot skip it):
   exact target matching with ambiguity refusal; side-panel approval for submit/send/pay/delete-class

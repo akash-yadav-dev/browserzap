@@ -4,8 +4,9 @@
  *
  * `browserzap setup` writes the host manifest and a launcher next to it, then
  * registers that manifest with Chrome under HKCU (no administrator rights).
- * It can also add the MCP server entry to Claude Code, Codex CLI and Cursor,
- * but only after showing the exact change and getting an explicit yes.
+ * It can also add the MCP server entry to Claude Code, Codex CLI, Cursor,
+ * Windsurf, Claude Desktop, Gemini CLI or a project `.mcp.json`, but only after
+ * showing the exact change and getting an explicit yes.
  *
  * Everything here takes its paths and its registry runner as options, so the
  * tests write to a sandbox and never touch the real HKCU or real client
@@ -19,8 +20,9 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 
+const { version: PACKAGE_VERSION } = require('../package.json');
 const { configDir } = require('./secret');
 const { isListening, helloProbe } = require('./probe');
 const { DEFAULT_PORT } = require('./server');
@@ -282,57 +284,307 @@ function codexBlock({ nodePath, serverPath }) {
   return `[mcp_servers.browserzap]\ncommand = "${tomlPath(nodePath)}"\nargs = ["${tomlPath(serverPath)}"]\n`;
 }
 
+/** `%APPDATA%` on Windows, Application Support on macOS, the XDG folder elsewhere. */
+function appSupportDir({ home = os.homedir(), platform = process.platform } = {}) {
+  if (platform === 'win32') return path.join(home, 'AppData', 'Roaming');
+  if (platform === 'darwin') return path.join(home, 'Library', 'Application Support');
+  return path.join(home, '.config');
+}
+
+/** Folders that make the folder `setup` runs in a project, for a project-scope `.mcp.json`. */
+const PROJECT_MARKERS = ['.git', 'package.json'];
+
+/** Every `[mcp_servers.<name>]` table in a Codex CLI config, by name (no TOML parser, no new dependency). */
+function tomlServers(text) {
+  const servers = {};
+  let name = null;
+  let block = [];
+  const flush = () => {
+    if (name === null) return;
+    const body = block.join('\n');
+    const command = /^\s*command\s*=\s*"([^"]*)"/m.exec(body)?.[1] ?? null;
+    const argsText = /^\s*args\s*=\s*\[([\s\S]*?)\]/m.exec(body)?.[1] ?? '';
+    servers[name] = { command, args: [...argsText.matchAll(/"([^"]*)"/g)].map((match) => match[1]) };
+  };
+  for (const line of String(text).split(/\r?\n/)) {
+    const header = /^\s*\[mcp_servers\.([A-Za-z0-9_-]+)\]\s*$/.exec(line);
+    if (header) {
+      flush();
+      name = header[1];
+      block = [];
+      continue;
+    }
+    if (/^\s*\[/.test(line)) {
+      flush();
+      name = null;
+      block = [];
+      continue;
+    }
+    if (name !== null) block.push(line);
+  }
+  flush();
+  return servers;
+}
+
+/**
+ * Every MCP client setup knows about, and the file each one reads.
+ *
+ * `folder` is the client's own folder: it is there once the client has run,
+ * even before it has a config file, so setup can offer to create one. A client
+ * whose file cannot be parsed is never written to (it is reported instead).
+ */
+function mcpClientFiles({ home = os.homedir(), platform = process.platform, cwd = process.cwd() } = {}) {
+  const windsurf = path.join(home, '.codeium', 'windsurf', 'mcp_config.json');
+  const claudeDesktop = path.join(appSupportDir({ home, platform }), 'Claude', 'claude_desktop_config.json');
+  return [
+    { id: 'claude-code', label: 'Claude Code', file: path.join(home, '.claude.json'), kind: 'json', folder: path.join(home, '.claude') },
+    { id: 'codex', label: 'Codex CLI', file: path.join(home, '.codex', 'config.toml'), kind: 'toml', folder: path.join(home, '.codex') },
+    { id: 'cursor', label: 'Cursor', file: path.join(home, '.cursor', 'mcp.json'), kind: 'json', folder: path.join(home, '.cursor') },
+    { id: 'windsurf', label: 'Windsurf', file: windsurf, kind: 'json', folder: path.dirname(windsurf) },
+    { id: 'claude-desktop', label: 'Claude Desktop', file: claudeDesktop, kind: 'json', folder: path.dirname(claudeDesktop) },
+    { id: 'gemini-cli', label: 'Gemini CLI', file: path.join(home, '.gemini', 'settings.json'), kind: 'json', folder: path.join(home, '.gemini') },
+    // Project scope: the `.mcp.json` of the folder `setup` was run in. Only
+    // offered where there is a project to hold one, and never in BrowserZap's
+    // own checkout — that one has `npm run config` to print a snippet.
+    { id: 'project', label: 'Project .mcp.json', file: path.join(cwd, '.mcp.json'), kind: 'json', markers: PROJECT_MARKERS },
+  ];
+}
+
+/** Whether a client is on this computer at all: its file, its folder, or a project marker. */
+function clientDetected(client, { cwd = process.cwd() } = {}) {
+  if (fs.existsSync(client.file)) return true;
+  if (client.folder && fs.existsSync(client.folder)) return true;
+  if (!client.markers) return false;
+  if (path.resolve(cwd) === path.resolve(path.join(__dirname, '..'))) return false;
+  return client.markers.some((marker) => fs.existsSync(path.join(cwd, marker)));
+}
+
+/**
+ * The `browserzap` entry in one client's config, or why there is none:
+ * `present` is the file, `parses` its shape. Reads only — an unparsable file is
+ * reported and never rewritten.
+ */
+function mcpClientEntry(client) {
+  if (!fs.existsSync(client.file)) return { ok: false, present: false, parses: true, unconfigured: true, detail: 'no config file yet' };
+  if (client.kind === 'toml') {
+    let text = '';
+    try { text = fs.readFileSync(client.file, 'utf8'); } catch { return { ok: false, present: true, parses: false, detail: 'the file cannot be read' }; }
+    const entry = tomlServers(text).browserzap;
+    if (!entry) return { ok: false, present: true, parses: true, unconfigured: true, detail: 'no browserzap entry' };
+    if (!entry.command) return { ok: false, present: true, parses: true, detail: 'the browserzap entry has no command' };
+    return { ok: true, present: true, parses: true, command: entry.command, args: entry.args };
+  }
+  const config = readJson(client.file);
+  if (!config || typeof config !== 'object') return { ok: false, present: true, parses: false, detail: 'not valid JSON — left unchanged' };
+  const entry = config.mcpServers?.browserzap;
+  if (!entry) return { ok: false, present: true, parses: true, unconfigured: true, detail: 'no browserzap entry' };
+  if (typeof entry.command !== 'string' || !entry.command) return { ok: false, present: true, parses: true, detail: 'the browserzap entry has no command' };
+  return { ok: true, present: true, parses: true, command: entry.command, args: Array.isArray(entry.args) ? entry.args.map(String) : [] };
+}
+
+/**
+ * Whether a configured command is a file on this computer: an absolute path
+ * must exist, any other value is looked up on PATH (a bare `node` or `npx`).
+ */
+function commandOnDisk(command, { env = process.env, platform = process.platform } = {}) {
+  if (typeof command !== 'string' || !command) return false;
+  if (path.isAbsolute(command) || command.includes('/') || command.includes('\\')) return fs.existsSync(command);
+  const extensions = platform === 'win32' ? ['', ...(env.PATHEXT ?? '.EXE;.CMD;.BAT').split(';').filter(Boolean)] : [''];
+  const folders = String(env.PATH ?? env.Path ?? '').split(path.delimiter).filter(Boolean);
+  return folders.some((folder) => extensions.some((ext) => fs.existsSync(path.join(folder, `${command}${ext}`))));
+}
+
+/** The MCP revision this handshake asks for; the server negotiates down if it knows an older one. */
+const MCP_PROTOCOL_VERSION = '2025-06-18';
+/** The whole live check, from spawn to answer: two seconds (E1). */
+const MCP_INITIALIZE_TIMEOUT_MS = 2000;
+const HANDSHAKE_ID = 1;
+
+/**
+ * One MCP `initialize` over stdio, and one line back (E1). The child is
+ * stopped whatever the answer, so a doctor run leaves no server behind. Never
+ * prints the environment or the pairing secret: only a short reason.
+ */
+function mcpHandshake({ command, args = [], timeoutMs = MCP_INITIALIZE_TIMEOUT_MS, spawnProcess = spawn } = {}) {
+  return new Promise((resolve) => {
+    let child = null;
+    let buffer = '';
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { child?.stdin?.end(); } catch { /* already closed */ }
+      try { child?.kill(); } catch { /* already gone */ }
+      resolve(result);
+    };
+    const timer = setTimeout(() => finish({ ok: false, reason: `no answer in ${Math.round(timeoutMs / 1000)} s` }), timeoutMs);
+    try {
+      child = spawnProcess(command, args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+    } catch {
+      finish({ ok: false, reason: 'the command could not be started' });
+      return;
+    }
+    child.on('error', () => finish({ ok: false, reason: 'the command could not be started' }));
+    // 'close' rather than 'exit': every line the server wrote has been read by then.
+    child.on('close', (code) => finish({ ok: false, reason: `the server stopped (${code ?? 'no exit code'}) before it answered` }));
+    child.stdout?.on('data', (chunk) => {
+      buffer += String(chunk);
+      for (let newline = buffer.indexOf('\n'); newline !== -1; newline = buffer.indexOf('\n')) {
+        const line = buffer.slice(0, newline).trim();
+        buffer = buffer.slice(newline + 1);
+        if (!line) continue;
+        let message = null;
+        try { message = JSON.parse(line); } catch { continue; } // a log line on stdout: keep reading
+        if (message?.id !== HANDSHAKE_ID) continue;
+        if (message.error) finish({ ok: false, reason: `initialize refused (${message.error.code ?? 'no code'})` });
+        else finish({ ok: true });
+        return;
+      }
+    });
+    child.stdin?.on('error', () => finish({ ok: false, reason: 'the server closed its input' }));
+    try {
+      const request = {
+        jsonrpc: '2.0',
+        id: HANDSHAKE_ID,
+        method: 'initialize',
+        params: { protocolVersion: MCP_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: 'browserzap-doctor', version: PACKAGE_VERSION } },
+      };
+      child.stdin.write(`${JSON.stringify(request)}\n`);
+    } catch {
+      finish({ ok: false, reason: 'the server closed its input' });
+    }
+  });
+}
+
+/**
+ * Everything one MCP client's registration is checked for: the file parses, the
+ * `browserzap` entry is there, its command is on disk, and a live `initialize`
+ * is answered.
+ */
+async function checkMcpClient(client, { platform = process.platform, spawnProcess = spawn, timeoutMs = MCP_INITIALIZE_TIMEOUT_MS, env = process.env } = {}) {
+  const entry = mcpClientEntry(client);
+  const check = {
+    id: client.id,
+    label: client.label,
+    file: client.file,
+    parses: entry.parses,
+    entry: entry.ok,
+    // `configured` is false when BrowserZap is simply not set up in this client
+    // yet (no config file, or no browserzap entry in it). That is not a broken
+    // setup — `doctor` reports it as information, not as a failed check — while
+    // an entry that is present but unusable still fails (E1).
+    configured: entry.ok,
+    commandExists: false,
+    handshake: false,
+    pass: false,
+  };
+  // Nothing to check when BrowserZap was never added here (E1): either there is
+  // no config file, or it has no `browserzap` entry. A file that does not
+  // parse, or an entry that is present but unusable, is still a failure below.
+  if (!entry.ok && entry.unconfigured) {
+    return { ...check, pass: true, detail: 'BrowserZap is not configured in this client yet', nextAction: 'Run: browserzap setup to add BrowserZap to this client' };
+  }
+  if (!entry.ok) return { ...check, detail: entry.detail, nextAction: 'Run: browserzap setup' };
+  if (!commandOnDisk(entry.command, { env, platform })) {
+    return {
+      ...check,
+      detail: `the entry runs ${entry.command}, which is not on this computer`,
+      nextAction: 'Node or BrowserZap moved (a Node version switch with fnm, Volta or nvm, or a reinstall). Run: browserzap setup',
+    };
+  }
+  check.commandExists = true;
+  const answer = await mcpHandshake({ command: entry.command, args: entry.args, spawnProcess, timeoutMs });
+  if (answer.ok) return { ...check, handshake: true, pass: true, detail: 'entry present, initialize answered' };
+  return {
+    ...check,
+    detail: `the entry runs, but initialize went unanswered: ${answer.reason}`,
+    nextAction: 'Start the client once and run browserzap doctor again; if it still fails, run: browserzap setup',
+  };
+}
+
+/**
+ * Every client setup knows about that is on this computer, checked the way
+ * that client reads it (E1). A file that cannot be parsed is reported, never
+ * written to.
+ */
+async function checkMcpClients({ home = os.homedir(), platform = process.platform, cwd = process.cwd(), spawnProcess = spawn, timeoutMs = MCP_INITIALIZE_TIMEOUT_MS, env = process.env } = {}) {
+  const checks = [];
+  for (const client of mcpClientFiles({ home, platform, cwd })) {
+    if (!clientDetected(client, { cwd })) continue;
+    checks.push(await checkMcpClient(client, { platform, spawnProcess, timeoutMs, env }));
+  }
+  return checks;
+}
+
+/** Servers that drive a browser of their own: named, never touched (C4). */
+const OTHER_BROWSER_MCP = /playwright|chrome-devtools|browser-use|puppeteer|stagehand/i;
+
+/** Every server one client has configured, by name: `mcpServers` in JSON, `[mcp_servers.*]` in TOML. */
+function clientServers(client) {
+  if (client.kind === 'toml') {
+    let text = '';
+    try { text = fs.readFileSync(client.file, 'utf8'); } catch { return {}; }
+    return tomlServers(text);
+  }
+  const config = readJson(client.file);
+  const servers = config?.mcpServers;
+  return servers && typeof servers === 'object' ? servers : {};
+}
+
+/**
+ * The name of another browser MCP server a detected client already has, or
+ * null. Detection only: nothing of another server's entry is changed, and it
+ * is never read for more than its name and command (C4).
+ */
+function otherBrowserServer({ home = os.homedir(), platform = process.platform, cwd = process.cwd() } = {}) {
+  for (const client of mcpClientFiles({ home, platform, cwd })) {
+    if (!clientDetected(client, { cwd })) continue;
+    for (const [name, server] of Object.entries(clientServers(client))) {
+      if (name === 'browserzap') continue;
+      const command = typeof server?.command === 'string' ? server.command : '';
+      const args = Array.isArray(server?.args) ? server.args.join(' ') : '';
+      if (OTHER_BROWSER_MCP.test(name) || OTHER_BROWSER_MCP.test(command) || OTHER_BROWSER_MCP.test(args)) return name;
+    }
+  }
+  return null;
+}
+
 /**
  * What `setup` would change in each installed MCP client. `before`/`after` are
  * the exact snippets printed for confirmation; `file` is only written when the
  * person says yes.
  */
-function planMcpClients({ home = os.homedir(), nodePath = process.execPath, serverPath = MCP_ENTRY } = {}) {
+function planMcpClients({ home = os.homedir(), platform = process.platform, cwd = process.cwd(), nodePath = process.execPath, serverPath = MCP_ENTRY } = {}) {
   const server = { command: nodePath, args: [serverPath] };
   const plans = [];
 
-  const claudeFile = path.join(home, '.claude.json');
-  if (fs.existsSync(claudeFile) || fs.existsSync(path.join(home, '.claude'))) {
-    const config = readJson(claudeFile);
+  for (const client of mcpClientFiles({ home, platform, cwd })) {
+    if (!clientDetected(client, { cwd })) continue;
+    const plan = {
+      id: client.id,
+      label: client.label,
+      file: client.file,
+      kind: client.kind,
+      action: 'create',
+      snippet: client.kind === 'toml' ? codexBlock({ nodePath, serverPath }).trimEnd() : JSON.stringify({ browserzap: server }, null, 2),
+    };
+    if (client.kind === 'toml') {
+      let content = '';
+      try { content = fs.readFileSync(client.file, 'utf8'); } catch { /* new file */ }
+      const configured = Boolean(tomlServers(content).browserzap);
+      plans.push({
+        ...plan,
+        action: configured ? 'skip' : (content ? 'update' : 'create'),
+        ...(configured ? { note: 'already configured' } : {}),
+      });
+      continue;
+    }
+    const config = readJson(client.file);
     const existing = config?.mcpServers?.browserzap;
     plans.push({
-      id: 'claude-code',
-      label: 'Claude Code',
-      file: claudeFile,
-      kind: 'json',
-      action: !jsonUsable(claudeFile) ? 'invalid' : existing ? 'skip' : (config ? 'update' : 'create'),
-      snippet: JSON.stringify({ browserzap: server }, null, 2),
-      ...(existing ? { note: 'already configured' } : {}),
-    });
-  }
-
-  const codexFile = path.join(home, '.codex', 'config.toml');
-  if (fs.existsSync(codexFile) || fs.existsSync(path.join(home, '.codex'))) {
-    let content = '';
-    try { content = fs.readFileSync(codexFile, 'utf8'); } catch { /* new file */ }
-    const configured = /^\s*\[mcp_servers\.browserzap\]/m.test(content);
-    plans.push({
-      id: 'codex',
-      label: 'Codex CLI',
-      file: codexFile,
-      kind: 'toml',
-      action: configured ? 'skip' : (content ? 'update' : 'create'),
-      snippet: codexBlock({ nodePath, serverPath }).trimEnd(),
-      ...(configured ? { note: 'already configured' } : {}),
-    });
-  }
-
-  const cursorFile = path.join(home, '.cursor', 'mcp.json');
-  if (fs.existsSync(cursorFile) || fs.existsSync(path.join(home, '.cursor'))) {
-    const config = readJson(cursorFile);
-    const existing = config?.mcpServers?.browserzap;
-    plans.push({
-      id: 'cursor',
-      label: 'Cursor',
-      file: cursorFile,
-      kind: 'json',
-      action: !jsonUsable(cursorFile) ? 'invalid' : existing ? 'skip' : (config ? 'update' : 'create'),
-      snippet: JSON.stringify({ browserzap: server }, null, 2),
+      ...plan,
+      action: !jsonUsable(client.file) ? 'invalid' : existing ? 'skip' : (config ? 'update' : 'create'),
       ...(existing ? { note: 'already configured' } : {}),
     });
   }
@@ -378,9 +630,21 @@ function extensionManifestPath(root = path.join(__dirname, '..')) {
   return fs.existsSync(source) ? source : null;
 }
 
+/** The last line of setup and doctor: a client reads its config when its session starts (E3). */
+const RESTART_NOTICE = 'Restart your client (or start a new session): a session that started before setup never sees a new server.';
+const DOWNLOAD_NOTE = 'Chrome asks where to save each download: a download an agent starts opens a "Save as" dialog it cannot answer.';
+const DOWNLOAD_FIX = 'Turn off "Ask where to save each file before downloading" in chrome://settings/downloads';
+
+/** A stable id for a check in `doctor --json` (E4): "Launcher finds Node" → "launcher-finds-node". */
+function checkId(name) {
+  return String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+}
+
 /**
  * `browserzap doctor`: every check setup can make, with the next action for a
- * failure. Read-only apart from creating no files at all.
+ * failure. This file writes nothing. The one thing it starts is each MCP
+ * client's own server, for the two-second handshake in "MCP clients" (E1), and
+ * that server then does what it does on any client start.
  */
 async function doctor({
   dir = configDir(),
@@ -390,10 +654,13 @@ async function doctor({
   register = true,
   port = DEFAULT_PORT,
   extensionManifest = extensionManifestPath(),
+  cwd = process.cwd(),
+  spawnProcess = spawn,
+  json = false,
   out = write,
 } = {}) {
   const results = [];
-  const record = (name, ok, detail, nextAction) => results.push({ name, ok, detail, nextAction });
+  const record = (name, ok, detail, nextAction, extra = {}) => results.push({ name, ok, detail, nextAction, ...extra });
 
   // Windows registers a manifest from the config folder; macOS and Linux
   // register the file placed in Chrome's own user-level directory.
@@ -542,21 +809,73 @@ async function doctor({
   }
   record('Extension version', true, extensionVersion);
 
-  let width = 0;
-  for (const r of results) width = Math.max(width, r.name.length);
-  out('BrowserZap doctor');
-  for (const r of results) {
-    out(`  ${r.ok ? 'PASS' : 'FAIL'}  ${r.name.padEnd(width)}  ${r.detail}`);
-    if (!r.ok && r.nextAction) out(`        ${' '.repeat(width)}  → ${r.nextAction}`);
-  }
+  // Every client setup knows about, read the way that client reads it: the
+  // file parses, the entry is there, its command is on this computer, and a
+  // two-second `initialize` is answered (E1). A client whose config a session
+  // started before setup cannot see is the one that says "MCP is not
+  // registered"; this section names it and its file.
+  const clientChecks = await checkMcpClients({ home, platform, cwd, spawnProcess });
+  const mcpChecks = clientChecks.map((check) => ({
+    id: `mcp-client:${check.id}`,
+    name: check.label,
+    ok: check.pass,
+    // A client BrowserZap is simply not configured in is not "PASS": it prints
+    // "—" (see `line` below) so the output never claims a registration that is
+    // not there. `configured` is what tells the two apart.
+    configured: check.configured,
+    detail: `${check.file} — ${check.detail}`,
+    nextAction: check.nextAction,
+    file: check.file,
+  }));
+
+  const checks = [...results, ...mcpChecks];
+  const failed = checks.filter((check) => !check.ok);
   const asks = require('./downloads').asksWhereToSave({ dataDir: require('./chrome-launcher').userDataDir({ platform, home }) });
-  if (asks) {
-    out('  NOTE  Chrome asks where to save each download: a download an agent starts opens a "Save as" dialog it cannot answer.');
-    out('        → Turn off "Ask where to save each file before downloading" in chrome://settings/downloads');
+  const notes = asks ? [DOWNLOAD_NOTE, DOWNLOAD_FIX] : [];
+
+  if (json) {
+    // The same checks as one object, so an agent can report which client lacks
+    // the entry instead of describing text (E4).
+    out(JSON.stringify({
+      ok: failed.length === 0,
+      checks: checks.map((check) => ({
+        id: check.id ?? checkId(check.name),
+        label: check.name,
+        pass: check.ok,
+        ...(check.configured === undefined ? {} : { configured: check.configured }),
+        detail: check.detail,
+        ...(check.file ? { file: check.file } : {}),
+        ...(check.nextAction ? { nextAction: check.nextAction } : {}),
+      })),
+      notes,
+    }, null, 2));
+    return failed.length === 0 ? 0 : 1;
   }
-  const failed = results.filter((r) => !r.ok);
+
+  let width = 0;
+  for (const check of checks) width = Math.max(width, check.name.length);
+  const line = (check) => {
+    // A client that was never configured is neither PASS nor FAIL: it prints
+    // "—" so a reader never mistakes "not set up" for "registered and healthy".
+    const mark = check.configured === false ? '—   ' : (check.ok ? 'PASS' : 'FAIL');
+    out(`  ${mark}  ${check.name.padEnd(width)}  ${check.detail}`);
+    if (!check.ok && check.nextAction) out(`        ${' '.repeat(width)}  → ${check.nextAction}`);
+  };
+  out('BrowserZap doctor');
+  for (const check of results) line(check);
+  out('');
+  out('MCP clients');
+  if (mcpChecks.length === 0) {
+    out(`  none found (${mcpClientFiles({ home, platform, cwd }).map((client) => client.label).join(', ')})`);
+  }
+  for (const check of mcpChecks) line(check);
+  if (asks) {
+    out(`  NOTE  ${DOWNLOAD_NOTE}`);
+    out(`        → ${DOWNLOAD_FIX}`);
+  }
   out('');
   out(failed.length === 0 ? 'All checks passed.' : `${failed.length} check(s) failed.`);
+  out(RESTART_NOTICE);
   return failed.length === 0 ? 0 : 1;
 }
 
@@ -639,7 +958,7 @@ async function setupCommand(args = [], { extensionPath = null, dir = configDir()
   if (!skipClients) {
     const plans = planMcpClients();
     if (plans.length === 0) {
-      write('MCP clients: none detected (Claude Code, Codex CLI or Cursor).');
+      write(`MCP clients: none detected (${mcpClientFiles().map((client) => client.label).join(', ')}).`);
     } else {
       write('MCP clients');
       for (const plan of plans) {
@@ -665,6 +984,13 @@ async function setupCommand(args = [], { extensionPath = null, dir = configDir()
         write(`    ${applied.changed ? 'added' : 'unchanged'}: ${applied.file}`);
       }
     }
+    // Another browser MCP server would answer the same "open X" request with a
+    // browser of its own. Named, so the person can route the agent; never
+    // changed (C4).
+    const other = otherBrowserServer();
+    if (other) {
+      write(`Another browser MCP server is configured (${other}): tell your agent to use BrowserZap when you mean your own Chrome.`);
+    }
     write('');
   }
 
@@ -687,6 +1013,8 @@ async function setupCommand(args = [], { extensionPath = null, dir = configDir()
   if (!dev && extensionPath) {
     write('  (To connect an unpacked build instead, run: browserzap setup --dev)');
   }
+  write('');
+  write(RESTART_NOTICE);
   return result.ok || !result.registryKey ? 0 : 1;
 }
 
@@ -730,8 +1058,18 @@ module.exports = {
   unregisterNativeHost,
   readRegisteredManifest,
   defaultRegistryRunner,
+  mcpClientFiles,
+  clientDetected,
   planMcpClients,
   applyMcpPlan,
+  tomlServers,
+  mcpClientEntry,
+  checkMcpClient,
+  checkMcpClients,
+  commandOnDisk,
+  mcpHandshake,
+  otherBrowserServer,
+  RESTART_NOTICE,
   extensionManifestPath,
   doctor,
   setupCommand,

@@ -37,8 +37,10 @@ const pairing = require('./pairing');
 const { version: BRIDGE_VERSION } = require('../package.json');
 const { createPanelRunner } = require('./panel');
 const feedback = require('./feedback');
-const { createProfileLabels } = require('./profile-labels');
-const { LIMITS } = require('./limits');
+const { createProfileLabels, nameKey } = require('./profile-labels');
+const { LIMITS, MAX_PROBE_PROFILES, PROFILE_PROBE_TIMEOUT_MS, PROFILE_ACTION_TIMEOUT_MS } = require('./limits');
+const { compareVersions } = require('./extension-version');
+const { STORE_EXTENSION_ID } = require('./extension-id');
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
@@ -78,6 +80,10 @@ const VALID_AGENT_ACTIONS = new Set([
   'new_tab', 'list_tabs', 'switch_tab', 'close_tab', 'notify', 'upload',
   'console', 'network', 'say', 'viewport', 'measure', 'check',
   'style_apply', 'style_list', 'style_remove', 'drag', 'select_text',
+  // The debugging surface of 0.9.1 (page_request, page_stream, page_har, page_dialog, page_emulate,
+  // page_styles, page_storage). Additive: protocol stays 4, and an older extension answers
+  // "Unknown action", which the MCP server reports as "update BrowserZap".
+  'request_detail', 'streams', 'har', 'dialogs', 'emulate', 'styles', 'storage',
 ]);
 
 const VALID_MESSAGE_TYPES = new Set([
@@ -88,7 +94,22 @@ const VALID_MESSAGE_TYPES = new Set([
   'panel_request',
   // Multi-profile (protocol 4): an extension renames its profile; an agent lists or chooses one.
   'profile_update', 'profiles_list', 'profile_select',
+  // Per-profile reads (0.9.1, B4/B6): an agent asks the bridge, the bridge asks one extension
+  // (profile_action) and that extension answers (profile_reply). Both extension-only where they go to a
+  // browser; an older extension never sees them, it is answered UNSUPPORTED instead.
+  'profile_info', 'profile_probe', 'profile_action', 'profile_reply',
 ]);
+
+/** The requests an agent makes of the bridge itself, answered with { type: 'bridge_reply' }. */
+const BRIDGE_REQUEST_TYPES = new Set(['profiles_list', 'profile_select', 'profile_info', 'profile_probe']);
+
+/**
+ * The extension build that answers `profile_action` (0.9.1, B4/B6). The store build can lag npm by a review
+ * cycle, so an older one is asked nothing: the bridge answers UNSUPPORTED and the agent says "update
+ * BrowserZap in that profile" (ADR-013). Protocol stays 4: the new messages are additive.
+ */
+const PROFILE_ACTION_MIN_VERSION = '0.9.1';
+const PROFILE_ACTIONS = new Set(['profile_info', 'profile_probe']);
 
 // Agent-chosen session ids end up in extension UI and in action ids.
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -112,6 +133,9 @@ function isValidMessage(msg) {
   if (msg.type === 'cancel' && (typeof msg.id !== 'string' || !msg.id)) return false;
   if (msg.type === 'session_start' && typeof msg.name !== 'string') return false;
   if (msg.type === 'session_update' && typeof msg.name !== 'string' && typeof msg.listening !== 'boolean' && !Number.isInteger(msg.chatTabId)) return false;
+  // A per-profile request the bridge forwards (0.9.1): a known action and an id to match the answer with.
+  if (msg.type === 'profile_action' && (typeof msg.id !== 'string' || !msg.id || !PROFILE_ACTIONS.has(msg.action))) return false;
+  if (msg.type === 'profile_reply' && (typeof msg.id !== 'string' || !msg.id || typeof msg.ok !== 'boolean')) return false;
   return true;
 }
 
@@ -196,12 +220,264 @@ function createBridgeServer(options = {}) {
     const p = id ? profiles.get(id) : undefined;
     return p && p.ws.readyState === WebSocket.OPEN ? p.ws : null;
   };
-  const profileList = (selected) => [...profiles.entries()].map(([id, p]) => ({
-    id, label: p.label, browser: p.browser, connectedAt: new Date(p.connectedAt).toISOString(), selected: id === selected,
-    // What the build said in its hello; null for a build older than 0.7.0 / 0.8.0.
-    extensionVersion: p.extensionVersion ?? null,
-    extensionId: p.extensionId ?? null,
-  }));
+
+  /**
+   * Whether that build answers `profile_action` (0.9.1+). A build that reports no version at all is older
+   * than 0.9.1: "unknown" is treated as "not supported", because asking it would only time out.
+   */
+  function supportsProfileActions(version) {
+    return typeof version === 'string' && version.trim() !== '' && compareVersions(version, PROFILE_ACTION_MIN_VERSION) >= 0;
+  }
+
+  /**
+   * The connected profiles as an agent sees them (A2, A6, B1): `acceptedNames` is every name that profile
+   * answers to, `buildId` tells a store build from a developer one, and `supported` says whether
+   * browser_profile_info / browser_profile_probe can work in it.
+   */
+  const profileList = (selected) => [...profiles.entries()].map(([id, p]) => {
+    const aliases = labels.getAliases(id);
+    return {
+      id, label: p.label, browser: p.browser, connectedAt: new Date(p.connectedAt).toISOString(), selected: id === selected,
+      // What the build said in its hello; null for a build older than 0.7.0 / 0.8.0.
+      extensionVersion: p.extensionVersion ?? null,
+      extensionId: p.extensionId ?? null,
+      connected: true,
+      lastSeenAt: new Date(p.connectedAt).toISOString(),
+      buildId: p.extensionId === STORE_EXTENSION_ID ? 'store' : 'dev',
+      aliases,
+      acceptedNames: [p.label, ...aliases],
+      supported: supportsProfileActions(p.extensionVersion),
+    };
+  });
+
+  /**
+   * Profiles that connected before and are not connected now (A2): an agent can say "known, not connected"
+   * instead of quietly working in another account. Remembers only what this bridge ever saw, no page data.
+   */
+  const knownProfiles = () => labels.known()
+    .filter((entry) => !profiles.has(entry.id))
+    .map((entry) => ({
+      id: entry.id,
+      label: entry.label,
+      aliases: entry.aliases,
+      lastSeenAt: new Date(entry.seen).toISOString(),
+    }));
+
+  /**
+   * The connected profiles a person's words name (B1): id, label or alias, ignoring case and spacing, and a
+   * unique part of a name also matches ("work profile", "office"). Every candidate is returned, so the caller
+   * can list them instead of guessing.
+   *
+   * Only connected profiles are ever returned, so a session can never be bound to one that is known and not
+   * connected. And a name that belongs exactly to such a profile is not answered by a fuzzy match to a different
+   * connected one either: with "Work" connected and "Work laptop" known but closed, "work laptop" must not quietly
+   * start acting in "Work". No match here means the caller lists the profiles and says which one to open instead.
+   */
+  function matchProfiles(wanted) {
+    const key = nameKey(wanted);
+    if (!key) return [];
+    const exact = [];
+    const partial = [];
+    for (const [id, p] of profiles) {
+      const keys = [id, p.label, ...labels.getAliases(id)].map(nameKey).filter(Boolean);
+      if (keys.includes(key)) {
+        exact.push([id, p]);
+        continue;
+      }
+      // A part of a name, both ways round: "work profile" finds "Work", and "the work one" finds "work profile".
+      if (key.length >= 2 && keys.some((k) => k.length >= 2 && (k.includes(key) || key.includes(k)))) partial.push([id, p]);
+    }
+    if (exact.length) return exact;
+    const belongsToClosed = knownProfiles().some((entry) => [entry.label, ...entry.aliases].map(nameKey).includes(key));
+    return belongsToClosed ? [] : partial;
+  }
+
+  /** "Work" (work, office), "Profile 1" — every name a caller may use, for an error that has to be actionable. */
+  const acceptedNamesText = () => {
+    const list = profileList(null);
+    if (list.length === 0) return 'none';
+    return list.map((p) => `"${p.label}"${p.aliases.length ? ` (${p.aliases.join(', ')})` : ''}`).join(', ');
+  };
+
+  /** The reply for a name that matches no single connected profile, with the names to use instead. */
+  function noUniqueProfile(wanted, session) {
+    const match = matchProfiles(wanted);
+    const known = knownProfiles();
+    const knownNote = known.length
+      ? ` Previously connected and not connected now: ${known.map((k) => `"${k.label}"`).join(', ')} — open Chrome with that profile (or its BrowserZap side panel once to pair it).`
+      : '';
+    return {
+      ok: false,
+      error: match.length
+        ? {
+          code: 'TARGET_AMBIGUOUS',
+          message: `"${wanted}" matches ${match.length} connected profiles: ${match.map(([, p]) => `"${p.label}"`).join(', ')}. Use one of the accepted names: ${acceptedNamesText()}.`,
+        }
+        : {
+          code: 'INVALID_ARGUMENT',
+          message: `No connected profile matches "${wanted}". Accepted names: ${acceptedNamesText()}.${knownNote}`,
+        },
+      data: {
+        profiles: profileList(session?.profile ?? null),
+        known,
+        // The candidates for an ambiguous name: exactly the names to choose between.
+        ...(match.length ? { candidates: match.map(([id, p]) => ({ id, label: p.label, aliases: labels.getAliases(id) })) } : {}),
+      },
+    };
+  }
+
+  /**
+   * Replies to profile_action requests, by id (B4, B6). Every entry is bounded and cleared on timeout and on
+   * that extension's disconnect, so a build that cannot answer never leaves a caller waiting.
+   * @type {Map<string, { ws: WebSocket, resolve: (body: object) => void, timer: NodeJS.Timeout }>}
+   */
+  const profileActionWaiters = new Map();
+  let profileActionSeq = 0;
+
+  /**
+   * Ask one profile's extension for something only 0.9.1 can answer (B4, B6), and wait at most timeoutMs.
+   * Resolves { ok: true, data } or { ok: false, code, message } — never rejects, so a caller always has an
+   * answer it can put in an error envelope.
+   *
+   * The default is PROFILE_ACTION_TIMEOUT_MS: the extension's own 10 s bound plus a margin (limits.js), so its
+   * precise answer — "TIMEOUT, the page did not finish loading" — arrives before this one gives up.
+   */
+  function askProfile(profileId, action, args = {}, timeoutMs = PROFILE_ACTION_TIMEOUT_MS) {
+    const p = profiles.get(profileId);
+    if (!p) return Promise.resolve({ ok: false, code: 'INVALID_ARGUMENT', message: 'That Chrome profile is not connected.' });
+    if (!supportsProfileActions(p.extensionVersion)) {
+      return Promise.resolve({
+        ok: false,
+        code: 'UNSUPPORTED',
+        message: `The BrowserZap extension in "${p.label}" is ${p.extensionVersion ? `${p.extensionVersion}, older than ${PROFILE_ACTION_MIN_VERSION}` : `older than ${PROFILE_ACTION_MIN_VERSION}`} and cannot do ${action}. Update BrowserZap in that profile (chrome://extensions → Update) and try again.`,
+      });
+    }
+    const ext = profileSocket(profileId);
+    if (!ext) return Promise.resolve({ ok: false, code: 'BRIDGE_DISCONNECTED', message: `"${p.label}" disconnected from the bridge.` });
+    return new Promise((resolve) => {
+      const id = `pa-${++profileActionSeq}`;
+      const settle = (body) => {
+        const waiter = profileActionWaiters.get(id);
+        if (!waiter) return;
+        profileActionWaiters.delete(id);
+        clearTimeout(waiter.timer);
+        resolve(body);
+      };
+      const timer = setTimeout(() => settle({
+        ok: false,
+        code: 'TIMEOUT',
+        message: `"${p.label}" did not answer ${action} within ${Math.round(PROFILE_PROBE_TIMEOUT_MS / 1000)} s. Open its BrowserZap side panel once and try again.`,
+      }), timeoutMs);
+      if (typeof timer.unref === 'function') timer.unref();
+      profileActionWaiters.set(id, { ws: ext, resolve: settle, timer });
+      safeSend(ext, { type: 'profile_action', id, action, args });
+    });
+  }
+
+  /** One profile's answer to browser_profile_probe, with a classification this bridge can reason about (B6). */
+  function probeResult(profileId, label, answer) {
+    const profile = { id: profileId, label };
+    if (!answer.ok) return { profile, ok: false, code: answer.code, message: answer.message };
+    const data = answer.data ?? {};
+    // Accept both shapes: the 0.9.1 extension answers `verdict` + `signals[]`; `classification` + `signal` is the
+    // bridge's own vocabulary, so either side can be extended without a protocol change.
+    const verdict = [data.classification, data.verdict].find((v) => ['signedIn', 'signedOut', 'unknown'].includes(v));
+    const signal = typeof data.signal === 'string' && data.signal
+      ? data.signal
+      : Array.isArray(data.signals) && typeof data.signals[0] === 'string' && data.signals[0]
+        ? data.signals.join('; ')
+        : 'the extension reported no signal';
+    return {
+      profile,
+      ok: true,
+      classification: verdict ?? 'unknown',
+      signal,
+      ...(typeof data.finalUrl === 'string' ? { finalUrl: data.finalUrl } : {}),
+      ...(Number.isFinite(data.elapsedMs) ? { elapsedMs: data.elapsedMs } : {}),
+    };
+  }
+
+  /**
+   * browser_profile_probe (B6): the same URL read once per connected profile, one at a time, read-only. The
+   * extension opens one background tab outside any tab group, reads it, classifies it and closes it; the
+   * bridge only collects those answers and says which profile the set points at. At most MAX_PROBE_PROFILES.
+   */
+  async function probeProfiles(msg, session) {
+    const url = typeof msg.url === 'string' ? msg.url.trim() : '';
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch {
+      parsed = null;
+    }
+    if (!parsed || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) {
+      return {
+        ok: false,
+        error: { code: 'INVALID_ARGUMENT', message: 'url must be an http(s) URL, e.g. https://example.com/account.' },
+        data: { profiles: profileList(session?.profile ?? null) },
+      };
+    }
+    const wanted = Array.isArray(msg.profiles) ? msg.profiles.filter((name) => typeof name === 'string' && name.trim()) : [];
+    let targets = [...profiles.entries()];
+    if (wanted.length) {
+      targets = [];
+      for (const name of wanted) {
+        const match = matchProfiles(name);
+        if (match.length !== 1) {
+          const refusal = noUniqueProfile(name, session);
+          return { ok: false, error: refusal.error, data: refusal.data };
+        }
+        if (!targets.some(([id]) => id === match[0][0])) targets.push(match[0]);
+      }
+    }
+    // One background tab each, one after another: the rest are named rather than silently dropped.
+    const notProbed = targets.slice(MAX_PROBE_PROFILES).map(([, p]) => ({
+      profile: { label: p.label },
+      reason: `at most ${MAX_PROBE_PROFILES} profiles are read in one call; ask again for the rest`,
+    }));
+    const host = parsed.host;
+    const results = [];
+    for (const [profileId, p] of targets.slice(0, MAX_PROBE_PROFILES)) {
+      results.push(probeResult(profileId, p.label, await askProfile(profileId, 'profile_probe', { url })));
+    }
+    if (results.length === 0) {
+      // No profile at all is not "choose one" (PROFILE_REQUIRED is about several connected profiles): it is the
+      // same problem every other browser call has, and it has the same fix.
+      return {
+        ok: false,
+        error: {
+          code: 'EXTENSION_NOT_CONNECTED',
+          message: 'No Chrome profile with the BrowserZap extension is connected, so there is nothing to read.',
+        },
+        data: { profiles: profileList(session?.profile ?? null) },
+      };
+    }
+    const read = results.filter((r) => r.ok);
+    // Nothing could be read at all (every build too old, every profile gone): one code the caller can act on,
+    // so an old store build answers "update BrowserZap" instead of a probe that reports nothing.
+    if (read.length === 0) {
+      const first = results[0];
+      const same = results.every((r) => r.code === first.code);
+      return {
+        ok: false,
+        error: {
+          code: same ? first.code : 'INTERNAL',
+          message: results.length === 1 ? first.message : `No profile could be read: ${results.map((r) => `"${r.profile.label}" (${r.message})`).join('; ')}.`,
+        },
+        data: { url, host, results, notProbed, profiles: profileList(session?.profile ?? null) },
+      };
+    }
+    const signedIn = read.filter((r) => r.classification === 'signedIn');
+    let recommendation;
+    if (signedIn.length === 1) {
+      recommendation = `Only "${signedIn[0].profile.label}" is signed in on ${host}: act in that profile.`;
+    } else if (signedIn.length > 1) {
+      recommendation = `${signedIn.map((r) => `"${r.profile.label}"`).join(' and ')} are signed in on ${host}: ask the person which account to use.`;
+    } else {
+      recommendation = `No profile BrowserZap could read looks signed in on ${host}${read.length ? '' : ' (no profile answered)'}.`;
+    }
+    return { ok: true, data: { url, host, results, recommendation, notProbed } };
+  }
 
   /**
    * The extension view of the connected profiles, sent on every change so each
@@ -254,8 +530,27 @@ function createBridgeServer(options = {}) {
     safeSend(agentWs, { type: 'result', id, session, success: false, code, error: message, ...(data ? { data } : {}) });
   }
 
+  /**
+   * The actions 0.9.1 added to the extension. A 0.9.0 build answers them with "Unknown action", which reads like a
+   * bad call rather than an old build, so the bridge answers with the fix instead of forwarding (protocol 4, additive).
+   */
+  const NEEDS_0_9_1 = new Set(['request_detail', 'streams', 'har', 'dialogs', 'emulate', 'styles', 'storage']);
+
   function deliverTo(ext, msg, agentWs) {
+    if (msg.type === 'action' && NEEDS_0_9_1.has(msg.action)) {
+      // The socket tells us the profile even when the session has not chosen one yet.
+      const profile = [...profiles.values()].find((p) => p.ws === ext);
+      if (profile && !supportsProfileActions(profile.extensionVersion)) {
+        failAction(agentWs, msg.id, msg.session,
+          `${msg.action} needs BrowserZap 0.9.1 in Chrome. Update BrowserZap in that Chrome profile (chrome://extensions → Update), then try again.`,
+          'UNSUPPORTED');
+        return;
+      }
+    }
     inflight.set(msg.id, { agentWs, session: msg.session, extension: ext });
+    // This session has really worked in its profile: moving it elsewhere now closes tabs (B5).
+    const session = agentSessions.get(msg.session);
+    if (session) session.acted = true;
     ext.send(JSON.stringify(msg));
   }
 
@@ -289,11 +584,15 @@ function createBridgeServer(options = {}) {
   }
 
   function failAmbiguous(agentWs, msg) {
-    const names = [...profiles.values()].map((p) => `"${p.label}"`).join(', ');
     failAction(agentWs, msg.id, msg.session,
-      `More than one Chrome profile is connected (${names}). BrowserZap will not guess which account to act in.`,
+      `More than one Chrome profile is connected (${acceptedNamesText()}). BrowserZap will not guess which account to act in.`,
       'PROFILE_REQUIRED',
-      { state: 'failed', nextAction: 'Call browser_list_profiles, then browser_select_profile with the one the user means.', profiles: profileList(null) });
+      {
+        state: 'failed',
+        nextAction: 'Call browser_list_profiles, match the person\'s words to a label or alias, then call browser_select_profile with it. Private/Incognito is not a profile; BrowserZap cannot act in Incognito.',
+        profiles: profileList(null),
+        known: knownProfiles(),
+      });
   }
 
   function flushPending() {
@@ -337,27 +636,61 @@ function createBridgeServer(options = {}) {
     const reply = (body) => safeSend(ws, { type: 'bridge_reply', id: msg.id, ...body });
     const session = agentSessions.get(sessionId);
     if (msg.type === 'profiles_list') {
-      reply({ ok: true, data: { profiles: profileList(session?.profile ?? null), selected: session?.profile ?? null } });
-      return;
-    }
-    // profile_select: by id or by label (exact, case-insensitive)
-    const wanted = typeof msg.profile === 'string' ? msg.profile.trim() : '';
-    const match = [...profiles.entries()].filter(([id, p]) => id === wanted || p.label.toLowerCase() === wanted.toLowerCase());
-    if (match.length !== 1) {
       reply({
-        ok: false,
-        error: {
-          code: match.length ? 'TARGET_AMBIGUOUS' : 'INVALID_ARGUMENT',
-          message: match.length
-            ? `More than one profile is called "${wanted}". Use its id.`
-            : `No connected profile is called "${wanted}". Connected: ${[...profiles.values()].map((p) => `"${p.label}"`).join(', ') || 'none'}.`,
-        },
-        data: { profiles: profileList(session?.profile ?? null) },
+        ok: true,
+        data: { profiles: profileList(session?.profile ?? null), selected: session?.profile ?? null, known: knownProfiles() },
       });
       return;
     }
-    bindSession(sessionId, match[0][0]);
-    reply({ ok: true, data: { profiles: profileList(match[0][0]), selected: match[0][0] } });
+    if (msg.type === 'profile_info') {
+      const wanted = typeof msg.profile === 'string' ? msg.profile.trim() : '';
+      const match = matchProfiles(wanted);
+      if (match.length !== 1) {
+        reply(noUniqueProfile(wanted, session));
+        return;
+      }
+      const [profileId, p] = match[0];
+      const data = { profile: { id: profileId, label: p.label }, profiles: profileList(session?.profile ?? null) };
+      askProfile(profileId, 'profile_info').then((answer) => {
+        reply(answer.ok
+          ? { ok: true, data: { ...data, info: answer.data } }
+          : { ok: false, error: { code: answer.code, message: answer.message }, data });
+      });
+      return;
+    }
+    if (msg.type === 'profile_probe') {
+      probeProfiles(msg, session)
+        .then(reply)
+        .catch((err) => {
+          log(`Profile probe failed: ${err.message}`);
+          reply({ ok: false, error: { code: 'INTERNAL', message: 'The profile probe failed before it could read anything.' } });
+        });
+      return;
+    }
+    // profile_select: by id, label or alias, or a unique part of one (B1).
+    const wanted = typeof msg.profile === 'string' ? msg.profile.trim() : '';
+    const match = matchProfiles(wanted);
+    if (match.length !== 1) {
+      reply(noUniqueProfile(wanted, session));
+      return;
+    }
+    const [profileId, target] = match[0];
+    // Switching ends the session in the profile it works in, and with it the tabs it opened there (B5). A
+    // session that has not acted yet loses nothing, so it may still move.
+    const current = session?.profile ?? null;
+    if (session?.acted && current && current !== profileId && msg.rebind !== true) {
+      reply({
+        ok: false,
+        error: {
+          code: 'REBIND_REQUIRED',
+          message: `This session is already working in "${profiles.get(current)?.label ?? current}". Switching to "${target.label}" ends the session in the old profile and closes the tabs it opened there. Say so to the person, then repeat with rebind: true — or start a new session.`,
+        },
+        data: { profiles: profileList(current), current, requested: profileId, rebindRequired: true },
+      });
+      return;
+    }
+    bindSession(sessionId, profileId);
+    reply({ ok: true, data: { profiles: profileList(profileId), selected: profileId, known: knownProfiles() } });
   }
 
   // ─── Connections ───────────────────────────────────────────────────────────
@@ -477,14 +810,37 @@ function createBridgeServer(options = {}) {
           return;
         }
         if (msg.type === 'profile_update') {
-          const label = sanitizeSessionName(msg.label);
           const p = profiles.get(fromProfile);
           if (p) {
-            // An empty name gives this install back its own "Profile N"; no other profile changes.
-            p.label = label ? labels.rename(fromProfile, label) : labels.reset(fromProfile);
-            log(`Profile renamed to "${p.label}"`);
+            // 0.9.1 (B1): the person also gave this profile other names to be found by. Only this install is
+            // touched; a message without `aliases` leaves them as they are.
+            if (Array.isArray(msg.aliases)) {
+              const aliases = labels.setAliases(fromProfile, msg.aliases);
+              log(`Profile "${p.label}" also answers to ${aliases.length} name(s)`);
+            }
+            const label = sanitizeSessionName(msg.label);
+            if (msg.label !== undefined) {
+              // An empty name gives this install back its own "Profile N"; no other profile changes.
+              p.label = label ? labels.rename(fromProfile, label) : labels.reset(fromProfile);
+              log(`Profile renamed to "${p.label}"`);
+            }
             broadcastProfiles();
           }
+          return;
+        }
+        // A per-profile read answered by the extension the request went to (0.9.1, B4/B6): only that socket
+        // may answer, so one profile can never speak for another.
+        if (msg.type === 'profile_reply') {
+          const waiter = profileActionWaiters.get(msg.id);
+          if (!waiter || waiter.ws !== ws) return;
+          const error = msg.error;
+          waiter.resolve(msg.ok === true
+            ? { ok: true, data: msg.data && typeof msg.data === 'object' ? msg.data : {} }
+            : {
+              ok: false,
+              code: (error && typeof error === 'object' && typeof error.code === 'string' ? error.code : 'INTERNAL'),
+              message: (error && typeof error === 'object' && typeof error.message === 'string' ? error.message : typeof error === 'string' && error ? error : 'The BrowserZap extension in that profile could not do this.'),
+            });
           return;
         }
         if (msg.type === 'result' && typeof msg.id === 'string') inflight.delete(msg.id);
@@ -501,9 +857,9 @@ function createBridgeServer(options = {}) {
       // ── Route: from an agent ──
       const sessionId = socketToSession.get(ws);
       if (!sessionId) return;
-      // Only an extension may talk to the panel runner or rename a profile.
-      if (msg.type === 'panel_request' || msg.type === 'profile_update') return;
-      if (msg.type === 'profiles_list' || msg.type === 'profile_select') {
+      // Only an extension may talk to the panel runner, rename a profile, or answer a per-profile request.
+      if (msg.type === 'panel_request' || msg.type === 'profile_update' || msg.type === 'profile_action' || msg.type === 'profile_reply') return;
+      if (BRIDGE_REQUEST_TYPES.has(msg.type)) {
         if (typeof msg.id === 'string') handleBridgeRequest(ws, sessionId, msg);
         return;
       }
@@ -562,6 +918,15 @@ function createBridgeServer(options = {}) {
 
     ws.on('close', () => {
       clearTimeout(handshakeTimer);
+      // A per-profile request that socket never answered can never be answered now (0.9.1).
+      for (const waiter of [...profileActionWaiters.values()]) {
+        if (waiter.ws !== ws) continue;
+        waiter.resolve({
+          ok: false,
+          code: 'BRIDGE_DISCONNECTED',
+          message: 'That Chrome profile disconnected before it answered. Open its BrowserZap side panel once and try again.',
+        });
+      }
       // A replaced extension connection is no longer its profile's socket, but
       // whatever was sent to it is lost all the same.
       for (const [id, entry] of inflight) {
@@ -572,6 +937,11 @@ function createBridgeServer(options = {}) {
         } else if (entry.agentWs === ws) {
           inflight.delete(id);
         }
+      }
+      // Queued requests from an agent that has gone can never be delivered: drop them here rather than leaving them
+      // for the one-second reaper (which would fail them to a closed socket).
+      for (let i = pendingForExtension.length - 1; i >= 0; i--) {
+        if (pendingForExtension[i].agentWs === ws) pendingForExtension.splice(i, 1);
       }
       const profileId = socketToProfile.get(ws);
       if (profileId) {
@@ -739,6 +1109,20 @@ function createBridgeServer(options = {}) {
   async function close() {
     clearInterval(reaper);
     for (const session of agentSessions.values()) clearTimeout(session.graceTimer);
+    // Every waiter gets an answer before the bridge goes: a promise that never settles would hold the caller's
+    // reply (and its request) open for as long as the process lived.
+    for (const waiter of [...profileActionWaiters.values()]) {
+      waiter.resolve({
+        ok: false,
+        code: 'BRIDGE_DISCONNECTED',
+        message: 'The BrowserZap bridge is shutting down before that Chrome profile answered. Start the agent again.',
+      });
+    }
+    // settle() clears the timer and removes the entry; this is the belt for one that resolved nothing.
+    for (const waiter of profileActionWaiters.values()) clearTimeout(waiter.timer);
+    profileActionWaiters.clear();
+    pendingForExtension.length = 0;
+    inflight.clear();
     panel?.close();
     for (const client of wss.clients) {
       try { client.close(1001, 'server-shutdown'); } catch { /* best effort */ }
@@ -816,6 +1200,8 @@ module.exports = {
   sanitizeSessionName,
   VALID_AGENT_ACTIONS,
   VALID_MESSAGE_TYPES,
+  BRIDGE_REQUEST_TYPES,
+  PROFILE_ACTION_MIN_VERSION,
   PROTOCOL_VERSION,
   BIND_HOST,
   DEFAULT_PORT,

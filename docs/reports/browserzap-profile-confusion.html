@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BrowserZap — why agents get confused about Chrome profiles</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --surface: #ffffff; --fg: #0a0a0a; --muted: #5b5b66; --line: #e3e5e8;
+    --accent: #3f5fe8; --ok: #15803d; --warn: #8a4b00; --bad: #9b1c1c; --code: #f1f3f6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0d0d0d; --surface: #171717; --fg: #f2f2f2; --muted: #a1a1aa; --line: #2a2a2a;
+      --accent: #8ea2ff; --ok: #4ade80; --warn: #fcd34d; --bad: #fca5a5; --code: #1f1f1f; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.65 "Segoe UI", system-ui, sans-serif; }
+  header { position: sticky; top: 0; z-index: 2; background: var(--surface); border-bottom: 1px solid var(--line); }
+  .bar { max-width: 960px; margin: 0 auto; padding: 16px 20px; }
+  .bar h1 { margin: 0; font-size: 20px; letter-spacing: -0.01em; }
+  .bar p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+  main { max-width: 960px; margin: 0 auto; padding: 8px 20px 90px; }
+  h2 { font-size: 22px; margin: 34px 0 10px; }
+  h3 { font-size: 17px; margin: 24px 0 8px; }
+  p, li { max-width: 78ch; }
+  a { color: var(--accent); }
+  code { background: var(--code); padding: 1px 5px; border-radius: 4px; font: 13px ui-monospace, Consolas, monospace; }
+  pre { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; overflow-x: auto;
+        font: 12.5px/1.55 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; margin: 12px 0 18px; background: var(--surface);
+          border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  th, td { text-align: left; vertical-align: top; padding: 9px 11px; border-bottom: 1px solid var(--line); }
+  tr:last-child td { border-bottom: 0; }
+  th { background: var(--code); font-weight: 600; }
+  .badge { display: inline-block; min-width: 44px; text-align: center; font-size: 11px; font-weight: 700;
+           letter-spacing: .05em; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line);
+           background: var(--code); color: var(--muted); white-space: nowrap; }
+  .badge.p0 { color: #9b1c1c; background: #fdeaea; border-color: #f3c4c4; }
+  .badge.p1 { color: #8a4b00; background: #fdf1e2; border-color: #f0d3ab; }
+  .badge.p2 { color: #3f3fae; background: #eeeefd; border-color: #cfcff7; }
+  .badge.ok { color: #0b6b2f; background: #e7f6ec; border-color: #b7e2c4; }
+  @media (prefers-color-scheme: dark) {
+    .badge.p0 { color: #fca5a5; background: #2a1414; border-color: #5b2020; }
+    .badge.p1 { color: #fcd34d; background: #2a2110; border-color: #5b4416; }
+    .badge.p2 { color: #c4b5fd; background: #1e1a33; border-color: #3f3568; }
+    .badge.ok { color: #86efac; background: #12271a; border-color: #1f5132; }
+  }
+  .lede { font-size: 16.5px; color: var(--fg); }
+  .note { border-left: 3px solid var(--accent); background: var(--surface); padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 14px 0; }
+  .warn { border-left: 3px solid var(--warn); }
+  .toc { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 18px; margin: 18px 0; }
+  .toc ol { margin: 6px 0; padding-left: 20px; }
+  .toc li { margin: 2px 0; }
+  .small { color: var(--muted); font-size: 13px; }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .card h4 { margin: 0 0 6px; font-size: 14px; }
+  .card p { margin: 0; font-size: 13.5px; color: var(--muted); }
+  footer { max-width: 960px; margin: 0 auto; padding: 10px 20px 60px; color: var(--muted); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<header><div class="bar">
+  <h1>Why agents get confused about Chrome profiles</h1>
+  <p>BrowserZap 0.9.0 · analysis of the real tool output and code · 2026-11-13</p>
+</div></header>
+
+<main>
+
+<p class="lede">Short version: the product is not broken. The interface asks the agent to name a profile it cannot possibly
+know, gives it exactly one way to find out (ask the person), and then makes the penalty for guessing a wall of
+<code>PROFILE_REQUIRED</code> errors. Fixing this is a design change in three small places, not a new subsystem.</p>
+
+<div class="toc">
+  <strong>Contents</strong>
+  <ol>
+    <li><a href="#today">What agents see today (real output)</a></li>
+    <li><a href="#causes">The nine causes of confusion</a></li>
+    <li><a href="#probe">The feature you asked for: "open it in both, keep the logged-in one"</a></li>
+    <li><a href="#plan">The fix, in three tiers</a></li>
+    <li><a href="#today-fix">What works right now, before any code changes</a></li>
+    <li><a href="#not">What we should not do</a></li>
+  </ol>
+</div>
+
+<h2 id="today">1. What agents see today</h2>
+
+<p>Two profiles connected. The agent's first browser call comes back like this — this is copied from a real session:</p>
+
+<pre>{
+  "ok": false,
+  "state": "failed",
+  "summary": "2 Chrome profiles are connected (\"Profile 1\", \"work\"). Choose one first.",
+  "error": { "code": "PROFILE_REQUIRED", ... },
+  "nextAction": "Call browser_select_profile with the profile the user means."
+}</pre>
+
+<p>And the only listing tool returns this shape (again, real output):</p>
+
+<pre>"profiles": [
+  { "id": "b0def95f-…", "label": "Profile 1", "browser": "chrome",
+    "connectedAt": "2026-11-11T04:39:18.565Z", "selected": false,
+    "extensionVersion": "0.8.5", "extensionId": "bbnmhaonicbmljhbahimpgfafbjoijpe" },
+  { "id": "695c77b8-…", "label": "work", "browser": "chrome",
+    "connectedAt": "2026-11-11T07:46:56.604Z", "selected": false,
+    "extensionVersion": "0.9.0", "extensionId": "gienkaoaimdjmcjdejjanmbkpfakmkno" }
+]</pre>
+
+<p>That is everything the agent can know: two names, a timestamp and an extension version. Nothing about what is signed
+in, what tabs are open, or which one the person means by <em>"private"</em>.</p>
+
+<h3>How the name is produced</h3>
+<table>
+  <tr><th>Step</th><th>What happens</th></tr>
+  <tr><td>1</td><td>A Chrome profile connects. The extension sends a label <em>if the person set one</em> in
+      Settings → Profile name in that profile's side panel.</td></tr>
+  <tr><td>2</td><td>If no label was sent, the bridge assigns <code>Profile N</code> once and remembers it per install
+      (<code>bridge-server/profile-labels.js</code>). Numbers are never reused.</td></tr>
+  <tr><td>3</td><td>Chrome's own profile name or email is <strong>never read</strong>: that would need the
+      <code>identity</code> permission, which BrowserZap does not request
+      (<code>docs/MULTI_PROFILE.md</code> → Limits).</td></tr>
+</table>
+
+<p>So in practice a user who installs the extension in two profiles, and does not dig into Settings, has two profiles
+called <code>Profile 1</code> and <code>Profile 2</code> — names that mean nothing to them and even less to the agent.</p>
+
+<h2 id="causes">2. The nine causes of confusion</h2>
+
+<table>
+  <tr><th>#</th><th>Cause</th><th>What the agent does wrong</th></tr>
+  <tr><td>C1</td><td><strong>The label is not the person's word.</strong> Labels come from a Settings field, not from
+      Chrome, and default to <code>Profile 1</code>. The person says "work", "private", "office", "izmo".</td>
+      <td>Fails the exact match, then guesses among meaningless names, or gives up and asks a question that repeats the
+      person's own ambiguity.</td></tr>
+  <tr><td>C2</td><td><strong>"Private" is overloaded.</strong> In Chrome, "private" usually means Incognito. BrowserZap
+      drives a normal profile; Incognito is not supported and nothing says so.</td>
+      <td>Looks for a profile named "private", or tells the person to install in Incognito, or selects any profile and
+      starts acting in the wrong account.</td></tr>
+  <tr><td>C3</td><td><strong>No evidence about content.</strong> <code>browser_list_profiles</code> returns no hosts, no
+      tabs, no signed-in hint. The only way to learn which account is logged in is to act — but acting requires choosing
+      first.</td>
+      <td>Guesses on the label, then works in the wrong account and only notices when a page is signed out.</td></tr>
+  <tr><td>C4</td><td><strong>The error is a dead end.</strong> <code>nextAction</code> says "Call browser_select_profile
+      with the profile the user means" — it never says to list first, never mentions aliases, never explains Incognito.</td>
+      <td>Retries the same call, or calls <code>select_profile</code> with a made-up name, gets
+      <code>INVALID_ARGUMENT</code>, and loops.</td></tr>
+  <tr><td>C5</td><td><strong>The instruction channel is silent.</strong> The MCP <code>initialize</code> text describes
+      tabs, feedback, console, downloads and uploads in detail — and never mentions profiles at all.</td>
+      <td>Discovers profiles only after a failed call, mid-task, when it is least able to reason about them.</td></tr>
+  <tr><td>C6</td><td><strong>Exact match only.</strong> Selection accepts an id or an exact, case-insensitive label.
+      "Work profile", "work-2", "office" and "the one I'm logged into" all fail.</td>
+      <td>Concludes the profile does not exist, or asks a question the person already answered.</td></tr>
+  <tr><td>C7</td><td><strong>Re-selecting mid-task ends the session in the old profile.</strong> Selecting again rebinds
+      the session immediately, and <code>bindSession</code> sends <code>session_end</code> to the previous profile, whose
+      <code>session_end</code> cleans up that session's tab group — so the tabs the agent had open there close.</td>
+      <td>Believes it can carry on where it was, then finds its tabs gone and has to start again in the new profile.</td></tr>
+  <tr><td>C8</td><td><strong>Two builds look like two profiles.</strong> The store build and an unpacked developer build
+      are two extension ids and can both connect.</td>
+      <td>Treats one physical Chrome profile as two accounts.</td></tr>
+  <tr><td>C9</td><td><strong>Naming is hidden.</strong> It lives in Settings → Profile name in each profile, and nothing
+      asks the person to name a profile when it first connects.</td>
+      <td>Nobody sets a name, so the default survives, and every session repeats the same confusion.</td></tr>
+</table>
+
+<div class="note warn">
+  <strong>The underlying design mismatch.</strong> BrowserZap's safety rule is "never guess which account to act in", and
+  that is correct. But the interface implements that rule as <em>"refuse and ask"</em>, while the information needed to
+  obey it is not available. A rule that requires information the agent cannot get is a rule the agent will break.
+</div>
+
+<h2 id="probe">3. The feature you asked for: open in both, keep the logged-in one</h2>
+
+<p>"Open the link in both profiles and use the one that is logged in" is the right instinct, and it is buildable without
+weakening any safety rule. Sketch:</p>
+
+<h3><code>browser_profile_probe { url, profiles? }</code> — read-only, never binds the session</h3>
+<ol>
+  <li>For each connected profile (or the named subset): open <strong>one helper tab</strong>, navigate to <code>url</code>,
+      wait for it to be usable, and call <code>page_inspect</code> there.</li>
+  <li>Classify conservatively from what the page shows — never from cookies or storage:
+      <ul>
+        <li><span class="badge ok">signed in</span> an account/avatar/menu control is present, or the page kept the URL
+            the person asked for;</li>
+        <li><span class="badge p0">signed out</span> the URL redirected to a sign-in path
+            (<code>/login</code>, <code>/signin</code>, <code>/sso</code>, <code>accounts.</code>) or the only primary
+            controls are "Sign in" / "Log in" / "Sign up";</li>
+        <li><span class="badge p1">unknown</span> anything else — and say so rather than guess.</li>
+      </ul>
+  </li>
+  <li>Close the helper tab in every profile, always, including on failure.</li>
+  <li>Return, per profile: <code>label</code>, <code>finalUrl</code>, <code>verdict</code>,
+      <code>signals</code> (which control or redirect decided it), <code>elapsedMs</code>, and one
+      <code>recommendation</code> for the whole set: <em>"both signed in"</em>, <em>"only 'work' is signed in"</em>,
+      <em>"neither is signed in"</em>, <em>"cannot tell"</em>.</li>
+  <li>The agent then calls <code>browser_select_profile</code> with the recommendation — and, when the person is present,
+      with one sentence of confirmation instead of a question.</li>
+</ol>
+
+<div class="note">
+  <strong>Why not just try an action in each profile?</strong> Because an action can commit something. The probe only
+  reads, opens a tab and closes it. Nothing is clicked, approved or typed, and the session's bound profile never changes.
+</div>
+
+<h3>Limits we should document, not hide</h3>
+<ul>
+  <li><strong>It is a heuristic.</strong> A site can look signed out and be signed in, or the reverse. Verdicts are
+      "likely", with the signal named, so a wrong answer is explainable.</li>
+  <li><strong>It costs a tab and a page load per profile.</strong> Bounded: at most 4 profiles, ~10 s each, one at a
+      time, and it refuses to run while a workflow drives a tab.</li>
+  <li><strong>It is not "disconnect the other profile".</strong> The bridge routes messages; it does not own the
+      extension's socket, and the person may be using that profile. The honest result is <em>"this session acts in
+      'work'; 'Profile 1' is untouched"</em>, plus a session-scoped <code>browser_forget_profile</code> if the agent
+      needs it out of the way.</li>
+</ul>
+
+<h2 id="plan">4. The fix, in three tiers</h2>
+
+<table>
+  <tr><th>#</th><th>Tier</th><th>Change</th><th>Why it solves it</th></tr>
+  <tr><td>1</td><td><span class="badge p0">P0</span></td>
+      <td><strong>Mention profiles in the MCP instructions.</strong> Two sentences in the <code>initialize</code> text:
+          "If more than one Chrome profile is connected, never guess: <code>browser_list_profiles</code>, match the
+          person's words to a label or alias, then <code>browser_select_profile</code>. Incognito is not a profile."</td>
+      <td>C5. Every agent learns the rule before its first call, not after a failed one.</td></tr>
+  <tr><td>2</td><td><span class="badge p0">P0</span></td>
+      <td><strong>Make <code>PROFILE_REQUIRED</code> actionable.</strong> Include the profile objects (not just names),
+          the accepted names, and a three-step <code>nextAction</code>: list → match → select, with the Incognito note and
+          the "ask only if still ambiguous" rule.</td>
+      <td>C2, C4. Turns a wall into a path, and prevents the Incognito misread.</td></tr>
+  <tr><td>3</td><td><span class="badge p0">P0</span></td>
+      <td><strong>Aliases and tolerant matching in <code>browser_select_profile</code>.</strong> A profile accepts
+          <code>aliases: ["work", "office", "izmo"]</code>, set in Settings; matching ignores case and spacing and accepts
+          a unique substring. Ambiguous input returns the candidates and the exact labels to use.</td>
+      <td>C1, C6. The person's own words become valid, and a near miss stops being a dead end.</td></tr>
+  <tr><td>4</td><td><span class="badge p0">P0</span></td>
+      <td><strong>Give the agent context in <code>browser_list_profiles</code>:</strong> per profile, the visible tabs
+          (count, plus up to three hosts and titles), the active host, <code>lastUsedAt</code>, and the aliases. All
+          read-only, all already known to the extension.</td>
+      <td>C3. "The profile with github.com and jira open" is a decision an agent can make and explain.</td></tr>
+  <tr><td>5</td><td><span class="badge p1">P1</span></td>
+      <td><strong><code>browser_profile_probe { url }</code></strong> as designed in §3, with <code>signedIn</code> /
+          <code>signedOut</code> / <code>unknown</code> verdicts and a recommendation.</td>
+      <td>Answers "which one am I logged into?" with evidence instead of a question to the person.</td></tr>
+  <tr><td>6</td><td><span class="badge p1">P1</span></td>
+      <td><strong>Explicit rebinding.</strong> <code>browser_select_profile { profile, rebind: true }</code> when a
+          session already acted: say plainly that switching closes this profile's N tabs, that the move needs
+          <code>rebind: true</code>, and that starting a new session is the other way. Refuse a silent move.</td>
+      <td>C7. Makes the destructive part of a move visible instead of silent.</td></tr>
+  <tr><td>7</td><td><span class="badge p1">P1</span></td>
+      <td><strong>One profile, one MCP entry.</strong> Document (and let setup write) one server per profile:
+          <code>browserzap-work</code>, <code>browserzap-personal</code>, each with <code>BROWSERZAP_PROFILE</code>. Then
+          most sessions never see a choice at all.</td>
+      <td>Prevents the ambiguity entirely for people who always want one account.</td></tr>
+  <tr><td>8</td><td><span class="badge p2">P2</span></td>
+      <td><strong>Name the profile at first connect.</strong> The side panel asks once, with Work / Personal / Other
+          presets and free text; "Profile 1" becomes rare.</td>
+      <td>C9. Fixes the vocabulary at the source.</td></tr>
+  <tr><td>9</td><td><span class="badge p2">P2</span></td>
+      <td><strong>Read Chrome's own profile name</strong> through <code>chrome.identity</code> (adds the
+          <code>identity</code> permission and a store review line). Evaluate after 8; likely not worth the permission.</td>
+      <td>C1, without asking the person anything.</td></tr>
+  <tr><td>10</td><td><span class="badge p2">P2</span></td>
+      <td><strong>Docs and agent guidance:</strong> a "Profiles" known-trap in <code>AGENTS.md</code>, worked examples in
+          <code>MULTI_PROFILE.md</code> ("use my work profile", "the one I'm logged into"), and a line in
+          <code>llms.txt</code>.</td>
+      <td>Every coding agent that reads the repo gets the same rule.</td></tr>
+</table>
+
+<h3>What the result looks like for the person</h3>
+<p>Before: <em>"use my private profile"</em> → the agent lists <code>Profile 1</code> and <code>work</code>, guesses,
+gets it wrong, and asks a question the person already answered.</p>
+<p>After: the agent lists, sees <code>work</code> and <code>Profile 1</code>, finds no alias "private", probes the URL in
+both, learns that <code>work</code> is signed in and <code>Profile 1</code> redirects to a sign-in page, and says:
+<em>"I'm using 'work' (already signed in); 'Profile 1' is signed out, so I left it alone."</em></p>
+
+<h2 id="today-fix">5. What works right now</h2>
+<ul>
+  <li><strong>Name both profiles</strong> in each profile's side panel: Settings → Profile name (<code>work</code>,
+      <code>personal</code>). Anyone who does this never sees <code>Profile 1</code> again.</li>
+  <li><strong>Say the label, not the idea:</strong> "use the BrowserZap profile named work" beats "use my work profile",
+      which competes with the window you have open.</li>
+  <li><strong>"Private" needs a clarification:</strong> say "the second Chrome profile, not Incognito" — BrowserZap
+      cannot act in Incognito.</li>
+  <li><strong>Pin a client to one profile</strong> with <code>BROWSERZAP_PROFILE</code> (one MCP entry per profile,
+      <code>docs/MULTI_PROFILE.md</code>); then there is no choice to get wrong.</li>
+  <li><strong>If an agent guesses wrong,</strong> it can call <code>browser_list_profiles</code> and
+      <code>browser_select_profile</code> again — the session rebinds, and the old profile's tabs close with its session,
+      so start the task fresh in the new profile.</li>
+</ul>
+
+<h2 id="not">6. What we should not do</h2>
+<table>
+  <tr><th>Idea</th><th>Why not</th></tr>
+  <tr><td>Pick the first profile automatically</td><td>It is a guess with a stranger's logins behind it. The rule "never
+      guess which account" is right; the fix is to make the answer discoverable, not to guess faster.</td></tr>
+  <tr><td>Disconnect the other profile</td><td>The bridge does not own the extension's connection and the other profile
+      may be in use. Closing its socket just makes the extension reconnect. Report it as untouched instead.</td></tr>
+  <tr><td>Scan every profile's tabs by default</td><td>Titles and URLs are the person's data. Show hosts and counts, cap
+      the list, and only look closely when a probe is asked for.</td></tr>
+  <tr><td>Read cookies or the profile's account from disk</td><td>Not possible from an MV3 extension without more
+      permissions, and it would be reading credentials to avoid a question.</td></tr>
+</table>
+
+<div class="note">
+  <strong>Recommended order.</strong> Items 1–4 are small, need no new permission and no store change, and remove most of
+  the confusion: instruction text, the <code>PROFILE_REQUIRED</code> payload, aliases with tolerant matching, and tab
+  context in the listing. Item 5 (<code>browser_profile_probe</code>) is the feature that makes "the one I'm logged into"
+  answerable without asking the person, and it is a natural companion to 0.10.
+</div>
+
+<p class="small">Sources: <code>bridge-server/mcp-server.js</code> (<code>profileTool</code>, <code>statusTool</code>,
+initialize instructions), <code>bridge-server/server.js</code> (<code>profiles_list</code>, <code>profile_select</code>,
+<code>bindSession</code>), <code>bridge-server/profile-labels.js</code>, <code>bridge-server/tools.js</code>
+(tool descriptions), <code>docs/MULTI_PROFILE.md</code>, and a live session with two connected profiles on 2026-11-11.</p>
+
+</main>
+<footer>BrowserZap · internal analysis · 2026-11-13</footer>
+</body>
+</html>

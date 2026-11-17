@@ -1,5 +1,96 @@
 # Changelog
 
+## 0.9.1 — profiles an agent can use, and being the obvious browser (unreleased)
+
+**Profiles**
+- **The profile list says what each profile is.** `browser_list_profiles` now reports, for every profile, whether it is
+  connected and when it was last seen, whether it is the Chrome Web Store build or a developer build, and every name it
+  answers to. A profile that has connected before and is not connected now is listed too, with the one thing that brings
+  it back: open Chrome with that profile, open its BrowserZap side panel once to pair it, or update BrowserZap there.
+  "Not installed" and "installed, but not connected" finally look different.
+- **Any name you use works.** `browser_select_profile` accepts the profile's id, its name or any of its other names,
+  ignoring capitals and spacing, and part of a name when only one profile matches it. When two match, it lists both and
+  says what to type — it never guesses. A profile whose BrowserZap is older than 0.9.1 is marked as unsupported, and
+  asking it for the new details answers "update BrowserZap" instead of timing out.
+- **Switching profiles says what it costs.** A session that has already worked in one profile will not move silently:
+  the result says that switching closes the tabs it has open in the current profile and asks for `rebind: true`. The old
+  profile's session ends there and its tab group is cleaned up, so those tabs really do close — now you are told before
+  it happens instead of finding out afterwards.
+- **"Which one am I logged into?" is answered, not asked.** New `browser_profile_probe { url }` opens one background tab
+  per profile (at most 4, 10 seconds each, one at a time), reads it, says **signed in**, **signed out** or **cannot
+  tell** together with the signal that decided it, closes the tab and recommends one profile for the whole set. It
+  never clicks, types or approves, it opens its tabs in the background and outside your agent's tab group, and it waits
+  rather than running while a workflow is using a tab.
+- **New `browser_profile_info { profile }`.** Read-only: how many tabs are open, the site in front, the five sites open
+  most, and whether an Incognito window is open. Sites only — never page titles or addresses.
+- **`PROFILE_REQUIRED` is a path, not a wall.** It now carries the profiles themselves, every name each one answers to,
+  and a three-step next action: list them, match what the person said, then select. It also says plainly that
+  Private/Incognito is not a profile and that BrowserZap cannot act in Incognito.
+- **New `browserzap profiles`.** Connected and known profiles, their extension versions and builds, the bridge port and
+  the same one-line fixes — plus `--json` for an agent that has to read them.
+
+**Reading pages**
+- **Read the page first; screenshot only what is visual.** The instructions an agent receives now put `page_inspect`
+  first and screenshots where they belong: a canvas, a chart or a visual layout. Never a screenshot to find a button.
+- **A cut-short snapshot says what to do.** When `page_inspect` stops at its limit, the result carries a next action:
+  call it again with `within` for one section, or raise `maxElements`.
+- **One nudge, once.** The first screenshot of a session, taken before any `page_inspect`, adds one sentence about what
+  a snapshot gives that a picture does not: the controls, by name and section. It is never repeated after an inspection.
+
+**Debugging a web app**
+- **Look inside one request.** New `page_request` shows one captured request in full: the request's and the response's
+  headers, and the response body (up to 64 KB). `Authorization`, `Cookie` and `Set-Cookie` are redacted, so the agent can
+  see that they are there and never what they hold — no token, no cookie, no session.
+- **Watch what a live connection sends.** New `page_stream` lists WebSocket frames and EventSource messages, newest kept
+  in a bounded buffer that drops the oldest first, filtered by `kind` (`ws` or `sse`) and by address. Playwright MCP and
+  Chrome DevTools MCP do not expose stream frames at all, so this is something only BrowserZap can answer.
+- **Hand over the whole capture.** New `page_har` returns the tab's captured requests as a HAR 1.2 file — the format
+  browser dev tools and bug reports read. `save: true` writes it into the screenshots folder and tells the agent where it
+  is.
+- **A dialog is no longer mistaken for a broken page.** An `alert`, a `confirm`, a `prompt` or a "leave this page?" dialog
+  pauses the page, so the next thing the agent does times out and it blamed the site. New `page_dialog { action,
+  promptText? }` accepts or dismisses it — and every result that finds one waiting now carries `evidence.pendingDialog`,
+  so the agent answers it instead of retrying.
+- **Slow networks, slow machines, other places.** New `page_emulate`: offline, added latency, download and upload speed,
+  CPU slowdown, dark mode, reduced motion, forced colours, higher contrast, another timezone, another language, another
+  location. `reset: true` puts everything back, the same way `page_viewport` does, and it never outlives the session.
+- **Why is it blue?** New `page_styles { target }` lists the CSS rules that apply to one element, highest precedence
+  first, marks the declarations something else overrode, resolves custom properties to the values that actually applied,
+  and gives the source file and line where it knows them. Read-only.
+- **What is stored, without the values.** New `page_storage` lists a site's cookies — name, domain, path, expiry, flags,
+  and never the value — and its local and session storage keys with their size, never what is in them.
+- **Back, forward, reload, and a bigger picture.** `browser_navigate` can now go `back`, `forward` or `reload`, and skip
+  the cache with `ignoreCache`. `screenshot_capture` can take the whole page (`fullPage`) and save PNG as well as JPEG
+  (JPEG is still the default).
+- **A dialog inside a dialog.** When one dialog opens on top of another overlay, `page_inspect` now reads the innermost
+  one and reports the stack (`modal.stack`, outermost to innermost, at most five) instead of mixing both together. A
+  single dialog behaves exactly as it did.
+
+**Registration**
+- **`browserzap doctor` checks your MCP clients.** A new "MCP clients" section reports, per client, whether the entry is
+  there, whether the command it names exists, whether the file parses, and a 2-second initialize handshake against the
+  configured path — with the exact file. `browserzap doctor --json` gives the same facts, so an agent can say which
+  client is missing the entry instead of guessing. A client BrowserZap is simply **not configured in yet** (no config
+  file, or no `browserzap` entry) prints "—" and never fails the run; only an entry that is there but unusable does. So
+  `doctor` no longer exits 1 on a healthy machine just because, say, Windsurf's folder exists and its config does not.
+- **`browserzap setup` reaches more clients**: Windsurf, Claude Desktop, Gemini CLI and a project `.mcp.json`, as well
+  as Claude Code, Codex and Cursor. A file it cannot parse is never written to, and it says which client was skipped and
+  why.
+- **The restart rule, where it is needed.** Setup and doctor end with: "Restart your client (or start a new session): a
+  session that started before setup never sees a new server."
+
+**Which browser the agent uses**
+- **"Use browser app" means this one.** The instructions an agent receives say so in the person's own words: when the
+  person says "use browser app", "my Chrome" or "BrowserZap", use these tools and not a separate Playwright or headless
+  browser.
+- **Two browser servers never compete silently.** If `setup` finds another browser MCP server configured (Playwright,
+  Chrome DevTools, browser-use, Puppeteer, Stagehand) it prints one line saying to tell the agent to use BrowserZap when
+  you mean your own Chrome. Nothing in any config file is changed.
+
+**Compatibility**
+- **Protocol stays 4, and there is no new permission.** Every addition is additive, and the companion keeps working
+  with an older store build: the 0.9.1-only answers say "update BrowserZap" rather than failing in an unexplained way.
+
 ## 0.9.0 — drag and drop, canvas editors, cookie banners and popups, work in the background (2026-11-13)
 
 **Popups the agent can see and close**

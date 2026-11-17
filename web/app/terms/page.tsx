@@ -37,13 +37,30 @@ export default function TermsPage() {
           have already paid for.
         </p>
 
-        <h2>You are in control, and responsible</h2>
+        <h2>Your responsibility</h2>
         <p>
-          BrowserZap acts in your browser on instructions from an AI agent that you choose and
-          configure. You are responsible for what you ask it to do, for the sites you use it on, and
-          for following those sites' terms. BrowserZap asks for your approval before actions it
-          recognises as consequential (submitting, sending, deleting, paying), but it cannot
-          recognise every risky action. Review what your agent does.
+          BrowserZap is a tool that you direct through an AI agent you choose and configure. It does
+          not decide what to do on a page and does not act on its own. You are in control of the tab:
+          Stop on the page and Take over in the side panel are yours to press, and the agent cannot
+          press either.
+        </p>
+        <p>
+          You are responsible for what you ask it to do, for the actions your agent takes in your
+          browser, and for approving or denying the actions BrowserZap asks you about. BrowserZap asks
+          for your approval before actions it recognises as consequential (submitting, sending,
+          deleting, paying), but it cannot recognise every risky action. An approval is a safety aid,
+          not a guarantee: read what it asks you about before you approve it, and review what the
+          agent did afterwards. You are also responsible for the sites you use it on and for following
+          those sites' terms.
+        </p>
+        <p>
+          Use BrowserZap lawfully and within the terms of the sites you visit. It does not bypass
+          CAPTCHAs, paywalls, sign-in checks or access controls: when a page asks for one of those,
+          BrowserZap hands that step to you and waits.
+        </p>
+        <p>
+          Content on other people's sites, the behaviour of those sites, and the output of the AI
+          model behind your agent are outside BrowserZap's control, and we cannot vouch for them.
         </p>
 
         <h2>No warranty</h2>

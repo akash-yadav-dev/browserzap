@@ -190,6 +190,14 @@ Read your client's and model provider's privacy terms as well as this one.
 
 ---
 
+## 8a. Who is responsible
+
+Everything runs on your computer: BrowserZap has no server and collects nothing, so there is no BrowserZap copy of
+your data to look after. What your agent reads on a page goes to the AI app you chose, under that app's terms. **You
+are responsible for what you ask the agent to do and for the data you choose to share with that AI app.**
+
+---
+
 ## 9. How to delete your local data
 
 BrowserZap keeps no server-side copy of anything — there is nothing to delete on a BrowserZap side. To
