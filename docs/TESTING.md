@@ -15,24 +15,46 @@ node -e "const os=require('os');console.log((os.freemem()/1073741824).toFixed(1)
 
 - **≥ 3 GB free:** run the lane you need.
 - **< 3 GB free:** do not start the full suite. Use `npm run test:e2e:fast` (2–3 min, the file-level lane), or wait.
-  A previous run that was killed can leave a Chromium behind; the harness's own processes are the ones to close (see
-  *Stopping a run*).
+  A previous run that was killed can leave a Chromium behind; see *Stopping a run*.
 - **Sharing the machine with a meeting:** run one file at a time (`node --test tests/e2e/<file>.e2e.mjs` after
   `npm run build:e2e`), or hand it to CI. A half-finished suite that froze the person's call is worse than no run.
+
+### Where that memory actually goes (measured 2026-11-17)
+
+Worth knowing before blaming the suite, because the biggest term is usually not the suite:
+
+| Term | Measured |
+|---|---|
+| One stack = 1 Chromium tree + 3 node processes (fixtures, bridge, MCP) + the test file | ~5 processes per file |
+| A **stopped** run, before the fixes below | left a node child holding **1.28 GB** for a minute, its Chromium still alive |
+| Leftover profile folders on this machine | **40 folders, 6,962 files, 246.6 MB** on disk |
+| Harness cleanup records | **88/88 failed to remove their temp dir** (Windows keeps handles on a killed profile) |
+| Process leaks when `stop()` does run | **0 of 88** — a normal run does clean up |
+| On the machine measured: `Code.exe` across 17 processes | **~6 GB** — larger than any test-suite term |
+
+So: `stop()` is sound, but it was only reached on the happy path, and temp dirs were never reclaimed. Both are fixed
+(2026-11-17) — `killTree` kills the whole tree, `onInterrupt` runs the same cleanup when a run is signalled, and
+`npm run test:e2e:clean` reclaims leftovers older than an hour.
 
 ### Stopping a run
 
 Stop a lane when the person needs the machine, and **say so** rather than leaving it to look like a hang. Two things
 are then left behind: the Chromium the harness started, and the `extension-e2e/` build folder.
 
-- **Close only the harness's Chromium.** Match it on the `extension-e2e` path in its command line — never by process
-  name, and never the person's own Chrome, which is not yours to close.
-- **Delete `extension-e2e/` only if you are not resuming**; `npm run build:e2e` rebuilds it in about 30 s.
+- **The harness now cleans up on its own.** `killTree` kills the whole process tree (a plain `kill()` leaves Chromium's
+  children on Windows) and `onInterrupt` runs the same cleanup on SIGINT/SIGTERM, so an interrupted run no longer strands
+  a node child. One limit, measured: on Windows `child.kill()` is `TerminateProcess`, which never runs the child's JS, so
+  a *shell* kill cannot trigger that handler — the tree kill in `stop()` and in `startStack`'s error path is what
+  protects the run there.
+- **Reclaim what an older run left** (temp profiles Windows kept a handle on):
 
 ```cmd
-rem what the harness started (look before you close anything)
-powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | Where-Object { $_.CommandLine -like '*extension-e2e*' } | Select-Object ProcessId, CommandLine"
+npm run test:e2e:leftovers        :: report only — what is there, how old, how big
+npm run test:e2e:clean            :: remove the ones older than an hour
 ```
+
+Only the harness's own `browserzap-e2e-*` folders are considered, a folder younger than an hour is kept (it may be a
+live run), and no process is ever closed — it acts on the filesystem, never on process names.
 
 ### Resuming
 

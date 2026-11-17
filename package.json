@@ -79,6 +79,8 @@
     "bridge:restart": "node scripts/bridge-restart.mjs",
     "site:data": "npm --prefix web run data --",
     "test:e2e:rerun-failed": "node scripts/run-tests.mjs tests/e2e .e2e.mjs --test-concurrency=1 --e2e-limits --rerun-failures",
+    "test:e2e:clean": "node scripts/e2e-clean.mjs --yes",
+    "test:e2e:leftovers": "node scripts/e2e-clean.mjs",
     "release:changes": "node scripts/changes-since.mjs",
     "release:public": "node scripts/release-public.mjs",
     "release:internal": "node scripts/release-internal.mjs"
