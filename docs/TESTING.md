@@ -3,6 +3,43 @@
 Four layers, from fastest to most realistic. Run the first two before every commit; run the browser
 suite after any change under `src/`.
 
+## Check the machine before the browser suite (this is not optional)
+
+The full suite starts its own Chromium and **needs about 3 GB free**. On a laptop that is also running Chrome, Docker
+and other agents, starting it anyway is what froze the machine in a meeting: the run does not just fail, it takes the
+whole system down with it.
+
+```cmd
+node -e "const os=require('os');console.log((os.freemem()/1073741824).toFixed(1)+' GB free')"
+```
+
+- **≥ 3 GB free:** run the lane you need.
+- **< 3 GB free:** do not start the full suite. Use `npm run test:e2e:fast` (2–3 min, the file-level lane), or wait.
+  A previous run that was killed can leave a Chromium behind; the harness's own processes are the ones to close (see
+  *Stopping a run*).
+- **Sharing the machine with a meeting:** run one file at a time (`node --test tests/e2e/<file>.e2e.mjs` after
+  `npm run build:e2e`), or hand it to CI. A half-finished suite that froze the person's call is worse than no run.
+
+### Stopping a run
+
+Stop a lane when the person needs the machine, and **say so** rather than leaving it to look like a hang. Two things
+are then left behind: the Chromium the harness started, and the `extension-e2e/` build folder.
+
+- **Close only the harness's Chromium.** Match it on the `extension-e2e` path in its command line — never by process
+  name, and never the person's own Chrome, which is not yours to close.
+- **Delete `extension-e2e/` only if you are not resuming**; `npm run build:e2e` rebuilds it in about 30 s.
+
+```cmd
+rem what the harness started (look before you close anything)
+powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | Where-Object { $_.CommandLine -like '*extension-e2e*' } | Select-Object ProcessId, CommandLine"
+```
+
+### Resuming
+
+The suite is per-file, so a run stopped partway re-starts from the files that did not pass:
+`npm run test:e2e:rerun-failed` (never a release lane — a release runs the whole thing). Say which files were already
+green when you report back, so nobody assumes coverage that did not happen.
+
 | Layer | Command | Needs | Time | What it proves |
 |---|---|---|---|---|
 | Static | `npm run lint` · `npm run typecheck` · `npm run audit` · `npm run license:scan` | Node | ~10 s | Syntax (core, scripts and `pro/`), 8 security invariants, types, 0 known vulnerabilities, licence policy |

@@ -206,6 +206,43 @@ consequential steps in place), and can **record a task while you do it once**. S
 
 ---
 
+## Adding a tool: the standing rule
+
+The router in [`TOOL_CONTRACT.md`](TOOL_CONTRACT.md#6-wire-protocol-bridge--extension) is pointed at from
+`initialize.instructions`, so every agent reads it. That means **the tool list is a user-facing cost, not an internal
+detail**: it is re-sent on *every* request, and 54 tools already make it the largest fixed item in a session's context
+(~67.8 kB ≈ 17k tokens). A new tool therefore ships with four things, and CI enforces all four:
+
+1. **A family.** Add it to `TOOL_FAMILIES` in `bridge-server/tools.js`. `tests/tools-profiles.test.mjs` **fails** on a
+   tool with no family, because it would silently vanish from every lean profile.
+2. **Short prose.** A description is **one sentence of purpose plus one sentence of non-obvious behaviour**, and stays
+   inside the family's budget: `tests/tools-budget.test.mjs` fails above its ceiling and prints the per-tool table so the
+   offender is named. Do not restate what the schema already states (waits, defaults, limits) — the model reads both.
+3. **A closed schema the validator implements.** `additionalProperties: false`, and only keywords `check()` reads. The
+   same test fails if a schema uses a keyword the validator ignores, because it would validate as *unconstrained*. If
+   you add a keyword, add it to `check()` **and** to the test's list, with a case proving it is enforced.
+4. **A behaviour test.** `tests/tools-budget.test.mjs` pins that no name or required field moved; add an acceptance and a
+   refusal case for the new tool where it fits, so a later shrink cannot quietly make it permissive.
+
+**Shortening an existing tool.** Descriptions are shared, so a trim is measured: run
+`node --test tests/tools-budget.test.mjs` and read the `[tools-budget]` line. Lower a ceiling only with the new
+measurement beside it. **Never** shorten a sentence that carries an approval, `USER_ACTION_REQUIRED`, untrusted-data,
+sensitive-field or `REBIND_REQUIRED` warning — those are behaviour, not prose.
+
+**Two things that look like optimisations and are not:**
+
+- **Do not rename a tool** to group it. A saved workflow stores each step's tool **by name** on disk
+  (`bridge-server/workflows.js`), so a rename silently invalidates every workflow a user already has. All 54 names
+  together are ~908 B, so a prefix would *cost* bytes anyway. Group by **profile**, not by name.
+- **Do not use JSON `$ref`** to share a schema. `check()` does not resolve references, so a typo inside the referenced
+  object would pass validation instead of being refused. Inline a short shared const (`TARGET`, `EXPECT`) — it is
+  ~1.5 kB larger and safe.
+
+**Never splice `MCP_TOOLS`.** `tests/contract.test.mjs` pins its length against the docs and
+`workflow-service.js` resolves saved steps through it; a profile filters a **copy** in the `tools/list` handler.
+
+---
+
 ## Free and Pro
 
 | Free plan | Pro (licence + `@browserzap/pro`) |
