@@ -1382,6 +1382,112 @@ function crossFieldProblem(toolName, args) {
 }
 
 /**
+ * Tool families, for the lean profiles (docs/reports/browserzap-tool-token-optimization.html).
+ *
+ * These are not new groupings invented for the profiles: PAGE_TOOLS and LOCAL_TOOLS already draw most of these lines,
+ * and every one of the 54 tools belongs to exactly one family. Naming them is what a profile can then be expressed in.
+ *
+ * Names are never changed by a profile. A saved workflow stores each step's tool BY NAME on disk
+ * (github workflows.js `step.tool`), so a rename would silently invalidate every workflow users already saved, and all
+ * 54 names together cost only ~908 B — prefixing them would ADD bytes for no saving.
+ */
+const TOOL_FAMILIES = Object.freeze({
+  /** Opening a page and acting on it: the part every session needs. */
+  page: [
+    'browser_status', 'page_inspect', 'browser_navigate', 'element_click', 'element_hover', 'text_select',
+    'element_drag', 'field_fill', 'select_option', 'wait_for_state', 'screenshot_capture', 'browser_press_key',
+    'browser_scroll', 'page_dialog', 'page_viewport', 'page_emulate', 'page_measure', 'page_check',
+  ],
+  /** Living style fixes on one site. */
+  styles: ['style_apply', 'style_list', 'style_remove'],
+  /** Tab and session management. */
+  tabs: ['browser_new_tab', 'browser_list_tabs', 'browser_switch_tab', 'browser_close_tab', 'browser_set_session_name'],
+  /** Choosing WHICH Chrome profile (account) to act in. */
+  profiles: ['browser_list_profiles', 'browser_select_profile', 'browser_profile_info', 'browser_profile_probe'],
+  /** Files. */
+  files: ['browser_downloads', 'file_upload'],
+  /** Debugging a page: console, requests, streams, styles, storage. */
+  debug: ['page_console', 'page_network', 'page_request', 'page_stream', 'page_har', 'page_styles', 'page_storage'],
+  /** Recording and replaying workflows. */
+  workflow: [
+    'workflow_record', 'workflow_save', 'workflow_list', 'workflow_get', 'workflow_run', 'workflow_status',
+    'workflow_delete', 'workflow_history', 'workflow_reports',
+  ],
+  /** The person's notes and messages to the agent. */
+  feedback: ['feedback_list', 'feedback_get', 'feedback_wait', 'chat_reply'],
+  /** Hand-off: give control to the person and take it back. Safety, so every profile keeps these. */
+  task: ['task_pause', 'task_resume'],
+});
+
+/** Families no profile may ever hide: an unhandled dialog or hand-off otherwise turns into a timeout. */
+const ALWAYS_ON = Object.freeze(['page_inspect', 'browser_status', 'element_click', 'page_dialog', 'task_pause', 'task_resume']);
+
+/**
+ * The profiles a person can select with BROWSERZAP_TOOLS. Each is a list of families, and `full` is everything.
+ * `core-lite` is deliberately the smallest surface that can still complete an ordinary task.
+ */
+const TOOL_PROFILES = Object.freeze({
+  full: null, // every family
+  core: ['page', 'styles', 'tabs', 'files', 'task'],
+  'core-lite': ['page', 'task'],
+  'core+debug': ['page', 'styles', 'tabs', 'files', 'task', 'debug'],
+  'core+workflow': ['page', 'styles', 'tabs', 'files', 'task', 'workflow'],
+});
+
+const PROFILE_NAMES = Object.freeze(Object.keys(TOOL_PROFILES));
+
+/** Which family a tool belongs to, or null when a new tool was added without one. */
+function familyOf(name) {
+  for (const [family, names] of Object.entries(TOOL_FAMILIES)) if (names.includes(name)) return family;
+  return null;
+}
+
+/**
+ * The profile this server was started with, from BROWSERZAP_TOOLS. An unknown value is never silently ignored: it is
+ * reported to stderr and the safe, complete profile is used, because a typo must not quietly hide tools.
+ */
+function configuredProfile(raw = process.env.BROWSERZAP_TOOLS) {
+  const value = String(raw ?? '').trim().toLowerCase();
+  if (!value) return { name: 'full', requested: null, error: null };
+  if (PROFILE_NAMES.includes(value)) return { name: value, requested: value, error: null };
+  return {
+    name: 'full',
+    requested: value,
+    error: `BROWSERZAP_TOOLS="${raw}" is not a profile; using "full". Known profiles: ${PROFILE_NAMES.join(', ')}.`,
+  };
+}
+
+/**
+ * The tools `tools/list` should answer with, for this profile.
+ *
+ * Two invariants that matter more than the byte count:
+ *   - `MCP_TOOLS` itself is never spliced. contract.test.mjs pins its length against the docs, and
+ *     workflow-service.js resolves saved steps through it — filtering a copy is what keeps replay working.
+ *   - A hidden tool stays CALLABLE: the profile controls discovery, not access, so a client that cached an older list
+ *     (or a saved workflow that names a workflow_* step) keeps working.
+ */
+function toolsForProfile({ name = configuredProfile().name, tools = MCP_TOOLS } = {}) {
+  const families = TOOL_PROFILES[name];
+  if (!families) return tools.slice();
+  const allowed = new Set([...families.flatMap((f) => TOOL_FAMILIES[f] ?? []), ...ALWAYS_ON]);
+  return tools.filter((tool) => allowed.has(tool.name));
+}
+
+/** What one profile hides, for `browser_status` and the docs: names only, never a silent gap. */
+function profileSummary(name = configuredProfile().name) {
+  const all = MCP_TOOLS.map((t) => t.name);
+  const visible = new Set(toolsForProfile({ name }).map((t) => t.name));
+  const hidden = all.filter((n) => !visible.has(n));
+  return {
+    profile: name,
+    tools: visible.size,
+    hidden,
+    hiddenFamilies: [...new Set(hidden.map(familyOf).filter(Boolean))],
+    ...(hidden.length ? { enableWith: 'BROWSERZAP_TOOLS=full' } : {}),
+  };
+}
+
+/**
  * Returns a human-readable problem, or null when the arguments are valid.
  * Unknown tool names get no answer here: the caller looks the tool up first.
  */
@@ -1411,6 +1517,14 @@ module.exports = {
   INTERNAL_ACTIONS,
   PAGE_TOOLS,
   LOCAL_TOOLS,
+  TOOL_FAMILIES,
+  TOOL_PROFILES,
+  PROFILE_NAMES,
+  ALWAYS_ON,
+  familyOf,
+  configuredProfile,
+  toolsForProfile,
+  profileSummary,
   validateArguments,
   crossFieldProblem,
   check,

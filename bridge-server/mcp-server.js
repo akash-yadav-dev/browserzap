@@ -36,7 +36,7 @@ const {
 } = require('./limits');
 const chromeLauncher = require('./chrome-launcher');
 const { MIN_EXTENSION_VERSION, isOlderThan } = require('./extension-version');
-const { MCP_TOOLS, LOCAL_TOOLS, validateArguments } = require('./tools');
+const { MCP_TOOLS, LOCAL_TOOLS, validateArguments, configuredProfile, toolsForProfile, profileSummary } = require('./tools');
 const { planViewport } = require('./viewport');
 const { currentPlan, hasFeature } = require('./entitlements');
 const { envelope, errorEnvelope, executeStep, createActionClient } = require('./executor');
@@ -60,6 +60,14 @@ const sessionLog = createSessionLog({ session: SESSION_ID, client: () => session
 
 // Optional: always act in this Chrome profile (its name or id; docs/MULTI_PROFILE.md).
 const PREFERRED_PROFILE = (process.env.BROWSERZAP_PROFILE || '').trim() || null;
+
+// ─── Lean tool profile (BROWSERZAP_TOOLS, docs/reports/browserzap-tool-token-optimization.html §5) ────────────
+// The whole tool list is re-sent on EVERY request, so a smaller list is a per-turn saving for the person.
+// Resolved once at start: a list that changed mid-session would break prompt caching, and most clients read it once.
+const TOOL_PROFILE = configuredProfile();
+if (TOOL_PROFILE.error) process.stderr.write(`[browserzap] ${TOOL_PROFILE.error}\n`);
+/** What `tools/list` answers with — never MCP_TOOLS itself: contract tests and workflow replay resolve through that. */
+const VISIBLE_TOOLS = toolsForProfile({ name: TOOL_PROFILE.name });
 
 // Optional self-restriction: only act on these origins (comma-separated).
 // Enforced by the extension for every page action and after every navigation.
@@ -1632,6 +1640,9 @@ async function statusTool(traceId, args) {
     evidence.profiles = reply.data?.profiles ?? null;
     evidence.known = reply.data?.known ?? [];
   } catch { /* an older bridge: no profile list */ }
+  // Which lean profile this server is serving (BROWSERZAP_TOOLS). Reported so a missing tool is never a mystery: the
+  // agent can tell the person exactly how to get the rest back instead of guessing or working around it.
+  evidence.tools = profileSummary(TOOL_PROFILE.name);
   evidence.extensionVersion = relevantProfile(evidence.profiles)?.extensionVersion ?? null;
   if (Array.isArray(evidence.profiles) && evidence.profiles.length > 1 && !evidence.profiles.some((p) => p.selected)) {
     // The extension did answer (with its profile list), so the version notice
@@ -1752,7 +1763,14 @@ async function handleRequest(request) {
           'If a result says a dialog is pending (evidence.pendingDialog), call page_dialog before anything else, ' +
           'because an unhandled dialog freezes the page and makes the next action time out. ' +
           'When the person is debugging an app, page_request, page_stream, page_har, page_styles and page_storage ' +
-          'answer "why is this broken" without touching page text or values.',
+          'answer "why is this broken" without touching page text or values. ' +
+          // P4 (0.9.1): the lean profile is a discovery filter, so say how to get the rest back, once, here.
+          (TOOL_PROFILE.name === 'full'
+            ? ''
+            : `This server is serving the "${TOOL_PROFILE.name}" tool profile, so some tools are not listed: ` +
+              `${profileSummary(TOOL_PROFILE.name).hiddenFamilies.join(', ')}. If a task needs one of them, ask the ` +
+              'person to set BROWSERZAP_TOOLS=full and restart rather than working around it; browser_status reports ' +
+              'the same facts as evidence.tools. '),
       });
       break;
     }
@@ -1771,7 +1789,7 @@ async function handleRequest(request) {
     }
 
     case 'tools/list':
-      sendResult(id, { tools: MCP_TOOLS });
+      sendResult(id, { tools: VISIBLE_TOOLS });
       break;
 
     case 'tools/call': {
