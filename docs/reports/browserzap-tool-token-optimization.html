@@ -235,7 +235,8 @@ USER_CONFIRMATION_REQUIRED with an approvalId; repeat with that id after they ap
     <tr><td>+ Fix 3</td><td>padded descriptions</td><td class="num">65,249 B</td><td class="num">16,312</td><td class="num">−11.9%</td></tr>
     <tr><td>+ Fix 4a</td><td>paragraph-long property notes</td><td class="num">59,262 B</td><td class="num">14,816</td><td class="num">−9.2%</td></tr>
     <tr><td>+ Fix 4b</td><td>17 duplicate <code>target</code> copies</td><td class="num">53,124 B</td><td class="num">13,281</td><td class="num">−10.4%</td></tr>
-    <tr class="total"><td><strong>All four fixes</strong></td><td>still 54 tools, same names, same behaviour</td><td class="num">53,124 B</td><td class="num">13,281</td><td class="num">−33.5%</td></tr>
+    <tr class="total"><td><strong>All four fixes — projected</strong></td><td>what the model below expected</td><td class="num">53,124 B</td><td class="num">13,281</td><td class="num">−33.5%</td></tr>
+    <tr class="total"><td><strong>All four fixes — measured 2026-11-18</strong></td><td>same 54 tools; the difference is 28 descriptions that cannot lose more facts</td><td class="num">62,293 B</td><td class="num">15,573</td><td class="num">−22.1%</td></tr>
   </tbody>
 </table></div>
 
@@ -256,7 +257,7 @@ USER_CONFIRMATION_REQUIRED with an approvalId; repeat with that id after they ap
 <div class="wrap"><table>
   <thead><tr><th>Profile</th><th>What it contains</th><th class="num">Tools</th><th class="num">Tokens</th><th class="num">vs today</th></tr></thead>
   <tbody>
-    <tr><td><code>full</code> <span class="pill ok">default</span></td><td>Everything — what ships today</td><td class="num">54</td><td class="num">13,281</td><td class="num">−33.5%</td></tr>
+    <tr><td><code>full</code> <span class="pill ok">default</span></td><td>Everything — what ships today</td><td class="num">54</td><td class="num">15,573</td><td class="num">−22.1%</td></tr>
     <tr><td><code>core+workflow</code></td><td>core, plus saved workflows</td><td class="num">35</td><td class="num">9,277</td><td class="num">−53.6%</td></tr>
     <tr><td><code>core+debug</code></td><td>core, plus console / network / storage</td><td class="num">33</td><td class="num">8,086</td><td class="num">−59.5%</td></tr>
     <tr><td><code>core</code></td><td>Act on a page, control tabs, files, pause/resume</td><td class="num">26</td><td class="num">6,728</td><td class="num">−66.3%</td></tr>
@@ -341,14 +342,14 @@ USER_CONFIRMATION_REQUIRED with an approvalId; repeat with that id after they ap
   <thead><tr><th>Configuration</th><th class="num">Tools</th><th class="num">Bytes</th><th class="num">Tokens / turn</th><th class="num">vs today</th><th class="num">40-turn session</th></tr></thead>
   <tbody>
     <tr><td><strong>Today</strong></td><td class="num">54</td><td class="num">79,921</td><td class="num">19,980</td><td class="num">—</td><td class="num">~799k</td></tr>
-    <tr><td><strong>The four fixes</strong> <span class="pill ok">recommended</span></td><td class="num">54</td><td class="num">53,124</td><td class="num">13,281</td><td class="num">−33.5%</td><td class="num">~531k</td></tr>
+    <tr><td><strong>The four fixes</strong> <span class="pill ok">recommended</span></td><td class="num">54</td><td class="num">62,293</td><td class="num">15,573</td><td class="num">−22.1%</td><td class="num">~623k</td></tr>
     <tr><td>The four fixes + <code>core</code></td><td class="num">26</td><td class="num">26,910</td><td class="num">6,728</td><td class="num">−66.3%</td><td class="num">~269k</td></tr>
     <tr><td>The four fixes + <code>core-lite</code></td><td class="num">19</td><td class="num">23,080</td><td class="num">5,770</td><td class="num">−71.1%</td><td class="num">~231k</td></tr>
   </tbody>
 </table></div>
 
 <div class="bar"><span style="width:100%;background:#c9c8c2"></span><b>Today · 19,980</b></div>
-<div class="bar"><span style="width:66.5%;background:#2f5bd8"></span><b>Four fixes · 13,281</b></div>
+<div class="bar"><span style="width:66.5%;background:#2f5bd8"></span><b>Four fixes · 15,573</b></div>
 <div class="bar"><span style="width:33.7%;background:#1f7a4a"></span><b>+ core · 6,728</b></div>
 <div class="bar"><span style="width:28.9%;background:#15803d"></span><b>+ core-lite · 5,770</b></div>
 
@@ -371,7 +372,7 @@ USER_CONFIRMATION_REQUIRED with an approvalId; repeat with that id after they ap
     <tr><td><strong>P2</strong></td><td>Fix 3: rewrite all 54 descriptions. Keep every safety sentence.</td>
       <td class="num">65,249</td><td><strong>accuracy test, not bytes</strong></td></tr>
     <tr><td><strong>P3</strong></td><td>Fix 4: one short <code>target</code> shape, one-line property notes.</td>
-      <td class="num">53,124</td><td>existing validation tests</td></tr>
+      <td class="num">62,293</td><td>existing validation tests</td></tr>
     <tr><td><strong>P4</strong></td><td>Grouping profiles, filtered when the list is served. A hidden tool still works
       if named.</td>
       <td class="num">6,728</td><td>hidden-tool test</td></tr>
