@@ -31,9 +31,9 @@ const { MCP_TOOLS, validateArguments } = require('../bridge-server/tools.js');
  *   80_500  baseline before the four fixes (79,921 B measured)
  *   75_000  after Fix 1 (short clause) + Fix 2 (duplicate title)
  *   69_000  after Fix 4 (one shared `target` shape, one-line property notes)
- *   54_500  target once Fix 3 (all 54 descriptions rewritten) lands
+ *   63_500  after Fix 3 (all 54 descriptions rewritten by hand) — 62,293 B measured
  */
-const BUDGET_BYTES = 69_000;
+const BUDGET_BYTES = 63_500;
 
 const payload = () => Buffer.byteLength(JSON.stringify(MCP_TOOLS), 'utf8');
 const tokens = (b) => Math.round(b / 4);
@@ -125,6 +125,33 @@ test('a declared schema constraint is actually enforced by the validator', () =>
     'a one-point path is refused',
   );
   assert.equal(validateArguments(drag, { from, path: [{ x: 0, y: 0 }, { x: 5, y: 5 }] }), null, 'two points are fine');
+});
+
+test('a description still names the tool or code the agent must act on next', () => {
+  // Shortening a description is how a shrink silently becomes a regression: the first pass of Fix 3 dropped
+  // "POSTCONDITION_NOT_MET" from element_click and every tool name from workflow_save. These are the facts an agent
+  // cannot infer from the schema, so they are pinned here.
+  const REQUIRED_IN = {
+    element_click: ['USER_CONFIRMATION_REQUIRED', 'POSTCONDITION_NOT_MET'],
+    field_fill: ['USER_ACTION_REQUIRED'],
+    browser_select_profile: ['REBIND_REQUIRED'],
+    browser_list_profiles: ['PROFILE_REQUIRED', 'browser_select_profile'],
+    style_apply: ['style_remove'],
+    browser_profile_info: ['UNSUPPORTED'],
+    page_inspect: ['untrusted', 'never'],
+  };
+  for (const [name, facts] of Object.entries(REQUIRED_IN)) {
+    const tool = MCP_TOOLS.find((t) => t.name === name);
+    for (const fact of facts) {
+      assert.ok(tool.description.includes(fact), `${name} must still mention ${fact}`);
+    }
+  }
+  // A workflow can only contain these step tools, so the list must stay complete.
+  const save = MCP_TOOLS.find((t) => t.name === 'workflow_save');
+  for (const step of ['browser_navigate', 'element_click', 'field_fill', 'select_option', 'wait_for_state',
+    'browser_press_key', 'browser_scroll', 'element_drag', 'text_select', 'element_hover']) {
+    assert.ok(save.description.includes(step), `workflow_save must name the step tool ${step}`);
+  }
 });
 
 test('the schema keywords the validator implements are still the only ones used', () => {
