@@ -2,12 +2,10 @@
 
 **0.8.6 (2026-11-06, npm only):** the companion drops `"os": ["win32"]` so it installs on macOS and Linux; Windows, Linux (2026-11-06) and macOS (2026-11-07) are tested on real machines. The store extension stays 0.8.5. The site says Windows, macOS and Linux everywhere and has setup by AI prompt (PR #85, #88).
 
-**Living document.** Last updated **2026-11-19** · **0.9.1 pending** (not submitted: store listing, site and
-changelog are ready in the 0.9.1 branch; owner's real-Chrome check outstanding) · **0.9.0 released (2026-11-13)**: the Chrome Web Store published it
+**Living document.** Last updated **2026-11-26** · **0.9.1 submitted to the Chrome Web Store (2026-11-26), in review**: merged to `main` in #96 (`3c61023`), store package sha256 `43490c7c…4b2580` (CI artifact = local build), record [store/0.9.1/LISTING.md](store/0.9.1/LISTING.md). npm 0.9.1 and the site wait for the store to publish it (release order store → npm → site; the steps are in that record). **0.9.0 released (2026-11-13)**: the Chrome Web Store published it
 (record docs/store/0.9.0/LISTING.md, package sha256 `14b0a482…79205`), the manual Release run (D-0.8-13) tagged `v0.9.0`,
 created the GitHub release with the same zip and published npm `latest` 0.9.0 through Trusted Publishing, and
-browserzap.com was deployed on 0.9.0. Protocol 4 · free (early access). **Next:** **0.9.1 in progress** — unreleased, scope
-and files in §2h; then 0.10 and the Pro groundwork
+browserzap.com was deployed on 0.9.0. Protocol 4 · free (early access). **Next:** publish 0.9.1 on npm and the site once the store approves it, then the owner's real-Chrome two-profile check on the store build; then 0.10 and the Pro groundwork
 ([ROADMAP_1.0.md](ROADMAP_1.0.md)). Update this file whenever a phase, gate or decision changes. Earlier detail:
 [archive/PHASE_2_7_REPORT.md](archive/PHASE_2_7_REPORT.md) (2026-10-19).
 
@@ -483,7 +481,7 @@ The website was updated for 0.9 and deployed on 2026-11-13 (45 tools, what's new
 236-test figure); `npm run build:site` compiles all 35 routes and the SEO check reports 28/28 pages with no problems. The
 live site shows "Version 0.9.0" and the whole install path (store + `npm install -g browserzap@latest`) on 0.9.0.
 
-## 2h. 0.9.1 — unreleased
+## 2h. 0.9.1 — submitted to the store 2026-11-26 (in review)
 
 Four interface problems, no engine work: an agent cannot find or choose the right Chrome profile; it picks Playwright
 even when the person says "use browser app"; it screenshots a text page instead of reading it; and the server is
@@ -506,7 +504,7 @@ throttling and emulation, CSS and storage — page actions answered by the exten
 | Network detail | New `page_request` (one captured request: request and response headers plus the response body, 64 KB cap; `Authorization` / `Cookie` / `Set-Cookie` redacted) and `page_har` (HAR 1.2 of the tab's captured requests; `save: true` writes it to the screenshots folder and returns the path) |
 | Streams | New `page_stream { kind: ws\|sse, urlContains?, limit? }`: WebSocket frames and EventSource messages from a bounded ring buffer, read-only. Playwright MCP and Chrome DevTools MCP expose no stream frames, so this is a capability only BrowserZap has |
 | Dialogs | New `page_dialog { action: accept\|dismiss, promptText? }` answers a pending alert / confirm / prompt / beforeunload. An unhandled dialog freezes the page, so the next action `TIMEOUT`s; every result that finds one carries `evidence.pendingDialog` |
-| Throttling and emulation | New `page_emulate`: `offline`, `latencyMs`, `downloadKbps`, `uploadKbps`, `cpuRate`, `mediaType`, `colorScheme`, `reducedMotion`, `forcedColors`, `contrast`, `geolocation`, `timezone`, `locale`, `reset` — same reset and end-of-session semantics as `page_viewport` |
+| Throttling and emulation | New `page_emulate`: `offline`, `latencyMs`, `downloadKbps`, `uploadKbps`, `cpuRate`, `mediaType`, `colorScheme`, `reducedMotion`, `forcedColors`, `contrast`, `geolocation`, `reset` (time zone and locale were dropped: Chrome refuses them to extensions, a2e0c01) — same reset and end-of-session semantics as `page_viewport` |
 | CSS and storage | New `page_styles { target }` (matched rules highest precedence first, overridden declarations marked, custom properties resolved, source url/line when known) and `page_storage { kind: cookies\|local\|session, key?, limit? }` (cookie metadata and storage key sizes, never values). Both read-only |
 | Page options | `browser_navigate` gains `history` (`back` / `forward` / `reload`) and `ignoreCache`; `screenshot_capture` gains `fullPage` and `format` (`png` / `jpeg`, JPEG the default) |
 | Nested modals | `page_inspect` picks the **innermost** dialog when one is open inside another overlay, reports `modal.stack` (outermost to innermost, max 5) and a note; single-modal behaviour is unchanged |
