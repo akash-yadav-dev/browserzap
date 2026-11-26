@@ -1655,7 +1655,9 @@ async function profileProbe(rawUrl: unknown, rawAllowed?: unknown, rawFind?: unk
       if (read) signals = read;
       // Without find, the first reading answers. With find, an app renders its list late: keep reading until the
       // target is there or the time is up, and answer with the last reading.
-      if (signals && (!find || (signals.exact ?? 0) > 0)) break;
+      // An app that has drawn nothing yet (a dashboard behind its spinner) is read again rather than answered empty.
+      const drawn = Boolean(signals && (signals.controls.length > 0 || signals.account || signals.signIn));
+      if (signals && drawn && (!find || (signals.exact ?? 0) > 0)) break;
     }
     if (!signals) {
       throw new ProfileProbeFailure('TIMEOUT', lastFailure instanceof Error

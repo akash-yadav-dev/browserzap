@@ -99,3 +99,9 @@ test('hints: site → profile only (never what was searched), expire, can be for
   assert.equal(hints.get('__proto__'), null);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('a profile that could not tell is never reported as signed out', () => {
+  const unsure = { profile: work, ok: true, classification: 'unknown', found: 'none' };
+  assert.match(pf.decideFind([unsure], { find: 'xyz' }).reason, /could not be told whether "work" is signed in/);
+  assert.match(pf.decideFind([{ ...unsure, found: undefined }], { find: null }).reason, /could not be told/);
+});

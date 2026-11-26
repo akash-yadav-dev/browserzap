@@ -69,7 +69,8 @@ function decideFind(results, { find }) {
     const signedIn = read.filter((r) => r.classification === 'signedIn');
     if (signedIn.length === 1) return { action: 'select', profile: signedIn[0].profile, reason: 'the only profile signed in' };
     if (signedIn.length > 1) return { action: 'ask', profiles: signedIn.map((r) => r.profile), reason: 'more than one profile is signed in' };
-    return { action: 'report', reason: 'no profile looks signed in' };
+    if (read.some((r) => r.classification === 'unknown')) return { action: 'report', reason: 'it could not be told whether a profile is signed in (no sign-in or account control showed in time)' };
+    return { action: 'report', reason: read.length ? 'no profile looks signed in' : 'no profile could be read' };
   }
   const exact = read.filter((r) => r.found === 'exact');
   if (exact.length === 1) return { action: 'select', profile: exact[0].profile, reason: `"${find}" is only in this profile` };
@@ -80,6 +81,9 @@ function decideFind(results, { find }) {
   }
   if (read.some((r) => r.classification === 'signedIn')) {
     return { action: 'report', reason: `"${find}" is not on this page in any profile that is signed in; try the page that lists it` };
+  }
+  if (read.some((r) => r.classification === 'unknown')) {
+    return { action: 'report', reason: `"${find}" was not found, and it could not be told whether ${read.filter((r) => r.classification === 'unknown').map((r) => `"${r.profile.label}"`).join(', ')} is signed in (the page showed no sign-in or account control in time)` };
   }
   return { action: 'report', reason: read.length ? 'no profile is signed in on this site' : 'no profile could be read' };
 }
