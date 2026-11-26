@@ -32,7 +32,7 @@ const GROUPS: Array<{ title: string; tools: Array<[string, string, (boolean | st
       ['page_har', 'The tab’s network log as a HAR file, to read or save; credentials redacted.', '0.9.1'],
       ['page_styles', 'The CSS rules that style one element, strongest first, with the ones that lose marked.', '0.9.1'],
       ['page_storage', 'Cookies and stored keys by name and size. Never their values.', '0.9.1'],
-      ['page_emulate', 'Dark mode, offline, a slow network or CPU, another time zone or language, reduced motion; one reset puts it back.', '0.9.1'],
+      ['page_emulate', 'Dark mode, offline, a slow network or CPU, reduced motion, a location; one reset puts it back.', '0.9.1'],
       ['page_dialog', 'Answer a page’s alert, confirm or prompt, which otherwise freezes the page.', '0.9.1'],
     ],
   },

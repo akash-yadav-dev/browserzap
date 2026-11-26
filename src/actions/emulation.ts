@@ -740,7 +740,7 @@ export async function doEmulate(id: string, ctx: ActionContext, params: Params):
     const state = conditions.get(tabId) ?? null;
     return completed(id,
       state ? `This tab is emulated (${conditionLabel(state)}). Give a condition to change, or reset: true to clear it.`
-        : 'No emulated condition was set on this tab. Give a condition (offline, latencyMs, cpuRate, colorScheme, geolocation, timezone, locale…) or reset: true.',
+        : 'No emulated condition was set on this tab. Give a condition (offline, latencyMs, cpuRate, colorScheme, geolocation…) or reset: true.',
       { payload: { emulation: { active: Boolean(state), mode: 'unchanged', applied, notApplied, state: state ? stateSummary(state) : null } } },
       await pageState(tabId));
   }
@@ -774,6 +774,14 @@ export async function doEmulate(id: string, ctx: ActionContext, params: Params):
       : '',
     notes.join(' '),
   ].filter(Boolean).join(' ');
+
+  // Nothing took effect: say so as a failure, never as a success the agent then builds on.
+  if (!applied.length) {
+    return failed(id, 'UNSUPPORTED_CONTROL', summary, {
+      evidence: { applied, notApplied: notApplied.map((entry) => entry.field) },
+      nextAction: 'Chrome refused every condition asked for in this tab; do not retry the same ones. Test them another way or tell the user.',
+    }, await pageState(tabId));
+  }
 
   return completed(id, summary, {
     evidence: { applied, notApplied: notApplied.map((entry) => entry.field) },

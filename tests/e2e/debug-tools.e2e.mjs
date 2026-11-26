@@ -207,12 +207,16 @@ e2e('page_styles: the matched rules for an element, highest precedence first, ea
   }
 });
 
-e2e('page_emulate: dark mode and a time zone the page sees, offline, and reset', async () => {
-  const dark = await call('page_emulate', { colorScheme: 'dark', timezone: 'Asia/Tokyo' });
+e2e('page_emulate: dark mode the page sees, offline, and reset; no time zone or locale is offered', async () => {
+  // Real Chrome refuses time zone and locale overrides to an extension ("only available to trusted clients"),
+  // although headless Chromium allows them: they are not offered, so an agent is never told they worked.
+  const zone = await call('page_emulate', { timezone: 'Asia/Tokyo' });
+  assert.equal(zone.ok, false);
+  assert.equal(zone.error.code, 'INVALID_ARGUMENT');
+  const dark = await call('page_emulate', { colorScheme: 'dark' });
   assert.equal(dark.ok, true, dark.summary);
   assert.equal((await call('browser_navigate', { url: `${base}/debug-tools.html` })).ok, true);
   assert.equal((await call('wait_for_state', { text: 'Scheme: dark' })).ok, true);
-  assert.equal((await call('wait_for_state', { text: 'Time zone: Asia/Tokyo' })).ok, true);
 
   const offline = await call('page_emulate', { offline: true });
   assert.equal(offline.ok, true, offline.summary);

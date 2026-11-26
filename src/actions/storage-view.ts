@@ -149,7 +149,8 @@ async function readCookies(tabId: number, url: string): Promise<CdpCookie[]> {
  * No cookie value and no stored value is ever read into the result or logged.
  */
 export async function doStorage(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
-  const kindParam = params.kind;
+  // No kind: cookies, the usual question ("is the login set?"); one call fewer for the agent.
+  const kindParam = params.kind ?? 'cookies';
   const kind: StorageKind | null = kindParam === 'cookies'
     ? 'cookies'
     : kindParam === 'local'

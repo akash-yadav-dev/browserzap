@@ -97,7 +97,7 @@
   person's approval (`USER_CONFIRMATION_REQUIRED`, then repeat with `approvalId`), under the same Settings → Permissions
   as a click. The page is paused, so the side panel and the notification ask. Dismissing never asks.
 - **Slow networks, slow machines, other places.** New `page_emulate`: offline, added latency, download and upload speed,
-  CPU slowdown, dark mode, reduced motion, forced colours, higher contrast, another timezone, another language, another
+  CPU slowdown, dark mode, reduced motion, forced colours, higher contrast, print media, another
   location. `reset: true` puts everything back, the same way `page_viewport` does, and it never outlives the session.
 - **Why is it blue?** New `page_styles { target }` lists the CSS rules that apply to one element, highest precedence
   first, marks the declarations something else overrode, resolves custom properties to the values that actually applied,

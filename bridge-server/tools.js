@@ -914,7 +914,7 @@ const MCP_TOOLS = [
     name: 'page_emulate',
     description:
       'Emulate conditions page_viewport does not: offline, network throttling, CPU slowdown, dark mode, reduced ' +
-      'motion, forced colours, contrast, timezone, locale, geolocation — then read what breaks. reset: true ' +
+      'motion, forced colours, contrast, print media, geolocation — then read what breaks. reset: true ' +
       'clears everything. Ends with the session, on Stop, or via the panel Reset.',
     inputSchema: {
       type: 'object',
@@ -942,9 +942,7 @@ const MCP_TOOLS = [
             accuracy: { type: 'number', minimum: 0, maximum: 100000, description: 'Accuracy in metres (default 0).' },
           },
         },
-        timezone: { type: 'string', maxLength: 100, description: 'IANA time zone id, e.g. America/New_York or Asia/Tokyo.' },
-        locale: { type: 'string', maxLength: 35, description: 'BCP 47 language tag, e.g. fr-FR, to test translated pages.' },
-        reset: { type: 'boolean', description: 'Back to the real conditions: clears network, CPU, media, geolocation, timezone and locale.' },
+        reset: { type: 'boolean', description: 'Back to the real conditions: clears network, CPU, media and geolocation.' },
       },
     },
   },
@@ -970,9 +968,9 @@ const MCP_TOOLS = [
     inputSchema: {
       type: 'object',
       additionalProperties: false,
-      required: ['kind'],
+      
       properties: {
-        kind: { type: 'string', enum: ['cookies', 'local', 'session'], description: 'cookies, localStorage or sessionStorage.' },
+        kind: { type: 'string', enum: ['cookies', 'local', 'session'], description: 'cookies (default), localStorage or sessionStorage.' },
         key: { type: 'string', minLength: 1, maxLength: 200, description: 'Only the cookie or key with this name.' },
         limit: {
           type: 'integer', minimum: 1, maximum: MAX_STORAGE_ITEMS,

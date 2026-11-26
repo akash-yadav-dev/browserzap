@@ -64,7 +64,7 @@ export default function Debugging() {
         <li><code>page_har</code>: the tab&apos;s network log as HAR 1.2; <code>{'{ "save": true }'}</code> also writes the file to BrowserZap&apos;s screenshots folder and returns its path.</li>
         <li><code>page_styles</code>: the CSS rules behind one element, strongest first, with overridden declarations marked.</li>
         <li><code>page_storage</code>: cookies, localStorage or sessionStorage by name and size.</li>
-        <li><code>page_emulate</code>: dark mode, offline, throttled network or CPU, time zone, language, reduced motion; <code>{'{ "reset": true }'}</code> puts it back.</li>
+        <li><code>page_emulate</code>: dark mode, offline, throttled network or CPU, reduced motion, print media, a location; <code>{'{ "reset": true }'}</code> puts it back.</li>
         <li><code>page_dialog</code>: a click that opens an alert, confirm or prompt returns at once with <code>evidence.pendingDialog</code>; answer it with <code>accept</code> or <code>dismiss</code>. Until then other calls fail with <code>DIALOG_OPEN</code>. Accepting one that deletes, pays or sends asks you first in the side panel, like the button would.</li>
       </ul>
 

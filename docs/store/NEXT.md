@@ -9,7 +9,7 @@ Keep it current: every pull request that changes what a user sees updates it (do
 
 | Field | Tag | Action | Why |
 |---|---|---|---|
-| Description | **CHANGED** | Paste the block below over it: one new section, DEBUG YOUR OWN APP (requests and responses, live WebSocket and server-sent data, a HAR export, the CSS rules behind an element, cookie and storage metadata, page dialogs, dark mode / offline / slow network / time zone), one new line in PRIVATE BY DESIGN (credentials are redacted from what the agent reads), one new line under setup (the agent guide) | shipped and tested in 0.9.1 (`tests/e2e/debug-tools.e2e.mjs`); reviewers compare the listing with what the `debugger` permission can do, so the new reads are named, not left out |
+| Description | **CHANGED** | Paste the block below over it: one new section, DEBUG YOUR OWN APP (requests and responses, live WebSocket and server-sent data, a HAR export, the CSS rules behind an element, cookie and storage metadata, page dialogs, dark mode / offline / slow network / location), one new line in PRIVATE BY DESIGN (credentials are redacted from what the agent reads), one new line under setup (the agent guide) | shipped and tested in 0.9.1 (`tests/e2e/debug-tools.e2e.mjs`); reviewers compare the listing with what the `debugger` permission can do, so the new reads are named, not left out |
 | `debugger` justification | **CHANGED** | Replace with the row in "Privacy practices tab" below: adds reading the tab's own network responses, live connections, matched CSS and storage metadata for debugging, and answering a page's alert/confirm/prompt | the permission is the same; what it is used for grew |
 | Data usage disclosures | **CHANGED** (wording only) | Website content: add "network responses, live connection messages and storage key names of the tab the agent works in, for debugging". Authentication information stays **not collected**: cookie and storage values are never read, and tokens, API keys, passwords and session ids in headers, URLs, bodies and messages are replaced with [redacted] before the agent sees them | keeps the answer true with the new tools |
 | Permissions | — | **none added** (same set as 0.9.0) | shortens review |
@@ -59,7 +59,7 @@ DEBUG YOUR OWN APP
 • Your agent can see why a page misbehaves the way a developer would: what it logged, every request with its status and timing, the headers and response of one request, and the messages on its live connections (WebSocket and server-sent events).
 • It exports the tab's network log as a standard HAR file, shows the CSS rules that style one element and which of them win, and lists cookies and stored keys by name and size — never their values.
 • It can answer a page's alert, confirm or prompt, which would otherwise freeze the page, and it says so the moment one appears.
-• It can show the page in dark mode, offline, on a slow network or CPU, in another time zone or language, or with reduced motion, and put everything back with one reset.
+• It can show the page in dark mode, offline, on a slow network or CPU, at another location, or with reduced motion, and put everything back with one reset.
 
 YOU STAY IN CONTROL
 • Submitting a form, sending, deleting, posting and paying wait for you, on a card next to the button and in the side panel: Approve once, Deny, or Always allow on this site. You press it; the agent then presses the button itself. Typing, ordinary clicks and attaching a file you named go ahead.
