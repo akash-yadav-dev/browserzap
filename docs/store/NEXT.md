@@ -9,7 +9,7 @@ Keep it current: every pull request that changes what a user sees updates it (do
 
 | Field | Tag | Action | Why |
 |---|---|---|---|
-| Description | **CHANGED** | Paste the block below over it: one new section, DEBUG YOUR OWN APP (requests and responses, live WebSocket and server-sent data, a HAR export, the CSS rules behind an element, cookie and storage metadata, page dialogs, dark mode / offline / slow network / location), one new line in PRIVATE BY DESIGN (credentials are redacted from what the agent reads), one new line under setup (the agent guide) | shipped and tested in 0.9.1 (`tests/e2e/debug-tools.e2e.mjs`); reviewers compare the listing with what the `debugger` permission can do, so the new reads are named, not left out |
+| Description | **CHANGED** | Paste the block below over it: one new section, DEBUG YOUR OWN APP (requests and responses, live WebSocket and server-sent data, a HAR export, the CSS rules behind an element, cookie and storage metadata, page dialogs, dark mode / offline / slow network / location), one new line in PRIVATE BY DESIGN (credentials are redacted from what the agent reads), one new line under setup (the agent guide), one new line in ONE PANEL PER TAB (finding the right Chrome profile, with the Settings opt-out) | shipped and tested in 0.9.1 (`tests/e2e/debug-tools.e2e.mjs`); reviewers compare the listing with what the `debugger` permission can do, so the new reads are named, not left out |
 | `debugger` justification | **CHANGED** | Replace with the row in "Privacy practices tab" below: adds reading the tab's own network responses, live connections, matched CSS and storage metadata for debugging, and answering a page's alert/confirm/prompt | the permission is the same; what it is used for grew |
 | Data usage disclosures | **CHANGED** (wording only) | Website content: add "network responses, live connection messages and storage key names of the tab the agent works in, for debugging". Authentication information stays **not collected**: cookie and storage values are never read, and tokens, API keys, passwords and session ids in headers, URLs, bodies and messages are replaced with [redacted] before the agent sees them | keeps the answer true with the new tools |
 | Permissions | — | **none added** (same set as 0.9.0) | shortens review |
@@ -41,6 +41,7 @@ ONE PANEL PER TAB
 • Close the panel and the tab is yours again: BrowserZap stops everything it was doing there and leaves the page exactly as it is.
 • Open BrowserZap on another tab and your agent gets that tab too, in its own labelled tab group (up to four).
 • Running two agents? Each keeps to its own tab groups, and the panel asks which agent a new tab is for.
+• Several Chrome profiles, such as work and personal? Your agent can check which one has the site or project you named and work there, instead of asking you. It opens a background tab, reads only whether you are signed in and whether the name is there, and closes it again. Settings → "Keep this profile out of agent searches" turns it off for a profile.
 
 EXACT, NOT APPROXIMATE
 • Every click and every field is matched to exactly one element by its role and name. When a page has several look-alike buttons, BrowserZap names each one by its row, card or form, and refuses an ambiguous target instead of guessing.
