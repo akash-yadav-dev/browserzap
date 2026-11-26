@@ -45,9 +45,29 @@ export function killTree(child, signal = 'SIGTERM') {
     try { child.kill(); } catch { /* gone */ }
     return;
   }
-  // POSIX: the child leads its own group (tests spawn detached groups), so a group signal reaches every descendant.
-  try { process.kill(-child.pid, signal); } catch { /* group already gone */ }
+  // POSIX: the children are not in a group of their own, so every descendant is found (pgrep -P, deepest first)
+  // and signalled, then the process itself. A group signal is still sent for a child that does lead one.
+  for (const pid of descendantsOf(child.pid).reverse()) {
+    try { process.kill(pid, signal); } catch { /* gone */ }
+  }
+  try { process.kill(-child.pid, signal); } catch { /* not a group leader, or gone */ }
   try { child.kill(signal); } catch { /* gone */ }
+}
+
+/** Every descendant pid of a process, parents before their children (POSIX, via pgrep). */
+function descendantsOf(pid) {
+  const out = [];
+  const queue = [pid];
+  while (queue.length && out.length < 500) {
+    const parent = queue.shift();
+    let listed = '';
+    try { listed = spawnSync('pgrep', ['-P', String(parent)], { encoding: 'utf8' }).stdout ?? ''; } catch { /* no pgrep */ }
+    for (const line of listed.split('\n')) {
+      const kid = Number(line.trim());
+      if (Number.isInteger(kid) && kid > 0) { out.push(kid); queue.push(kid); }
+    }
+  }
+  return out;
 }
 
 /** Whether a pid is still alive. */

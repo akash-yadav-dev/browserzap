@@ -420,7 +420,8 @@ function commandOnDisk(command, { env = process.env, platform = process.platform
   if (path.isAbsolute(command) || command.includes('/') || command.includes('\\')) return fs.existsSync(command);
   const extensions = platform === 'win32' ? ['', ...(env.PATHEXT ?? '.EXE;.CMD;.BAT').split(';').filter(Boolean)] : [''];
   const folders = String(env.PATH ?? env.Path ?? '').split(path.delimiter).filter(Boolean);
-  return folders.some((folder) => extensions.some((ext) => fs.existsSync(path.join(folder, `${command}${ext}`))));
+  return folders.some((folder) => extensions.some((ext) => fs.existsSync(path.join(folder, `${command}${ext}`))
+    || fs.existsSync(path.join(folder, `${command}${ext.toLowerCase()}`))));
 }
 
 /**
@@ -434,7 +435,9 @@ function windowsBatch(command, { env = process.env, platform = process.platform 
   if (path.extname(command) || path.isAbsolute(command) || command.includes('/') || command.includes('\\')) return false;
   const extensions = (env.PATHEXT ?? '.EXE;.CMD;.BAT').split(';').filter(Boolean);
   for (const folder of String(env.PATH ?? env.Path ?? '').split(path.delimiter).filter(Boolean)) {
-    const found = extensions.find((ext) => fs.existsSync(path.join(folder, `${command}${ext}`)));
+    // Windows file names ignore case; checking both spellings keeps this right on a case-sensitive disk too.
+    const found = extensions.find((ext) => fs.existsSync(path.join(folder, `${command}${ext}`))
+      || fs.existsSync(path.join(folder, `${command}${ext.toLowerCase()}`)));
     if (found) return /^\.(cmd|bat)$/i.test(found);
   }
   return false;
