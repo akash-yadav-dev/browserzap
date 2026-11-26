@@ -14,6 +14,7 @@
  */
 
 import { WebSocketBridge } from '../bridge/websocket-bridge';
+import { PROBE_ACTIVITY_KEY, PROBE_OPT_OUT_KEY } from '../settings/probe-keys';
 import { lastNativeError, requestNativeHello } from '../bridge/native-messaging';
 import { LIMITS } from '../types/limits';
 import {
@@ -1504,6 +1505,25 @@ interface ProbeSignals {
   signIn: string | null;
   /** Names of the visible primary controls, at most 20. */
   controls: string[];
+  /** With `find`: how many link, button, heading or list-item names equal it, and how many only contain it. */
+  exact?: number;
+  partial?: number;
+}
+
+/** A probe's `find`: 3–100 characters, compared ignoring case and spacing. */
+function probeFind(raw: unknown): string | null {
+  const text = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
+  return text.length >= 3 && text.length <= 100 ? text : null;
+}
+
+
+/** The person's last few probes in this profile, site only, so a search from another profile is never invisible. */
+async function recordProbeActivity(site: string, outcome: string): Promise<void> {
+  try {
+    const stored = await chrome.storage.local.get(PROBE_ACTIVITY_KEY);
+    const list = Array.isArray(stored[PROBE_ACTIVITY_KEY]) ? stored[PROBE_ACTIVITY_KEY] as unknown[] : [];
+    await chrome.storage.local.set({ [PROBE_ACTIVITY_KEY]: [{ at: Date.now(), site, outcome }, ...list].slice(0, 20) });
+  } catch { /* a record that cannot be written never fails the probe */ }
 }
 
 /**
@@ -1512,7 +1532,7 @@ interface ProbeSignals {
  * accessible names of its controls, and nothing else: an input's typed value is
  * never read, page text is never read, and nothing is clicked, typed or approved.
  */
-function collectProbeSignals(): ProbeSignals {
+function collectProbeSignals(find: string | null = null): ProbeSignals {
   const SELECTOR = 'button, a, [role="button"], [role="link"], [role="menuitem"], [role="tab"], input[type="button"], input[type="submit"]';
   const visible = (el: Element): boolean => {
     const rect = el.getBoundingClientRect();
@@ -1542,7 +1562,24 @@ function collectProbeSignals(): ProbeSignals {
       account = name;
     }
   }
-  return { url: location.href, account, signIn, controls };
+  // find: names of links, buttons, headings and list/tree items only (a project, an account, a document), never body
+  // text, and only counts leave the page — never a name.
+  if (!find) return { url: location.href, account, signIn, controls };
+  const wanted = find.toLowerCase();
+  const NAMED = 'a, button, [role="button"], [role="link"], [role="menuitem"], [role="tab"], [role="treeitem"], ' +
+    '[role="option"], [role="listitem"], [role="row"], h1, h2, h3, h4, h5, h6, [role="heading"], li, option';
+  let exact = 0;
+  let partial = 0;
+  for (const el of Array.from(document.querySelectorAll(NAMED)).slice(0, 3000)) {
+    const label = el.getAttribute('aria-label') ?? '';
+    // An item's own name: its label, or its text when short (a list item holding a whole card is not one name).
+    const own = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+    const name = (label || (own.length <= 200 ? own : '')).replace(/\s+/g, ' ').trim().toLowerCase();
+    if (!name || !visible(el)) continue;
+    if (name === wanted) exact++;
+    else if (name.includes(wanted)) partial++;
+  }
+  return { url: location.href, account, signIn, controls, exact, partial };
 }
 
 /** B6's verdict from named signals only, so the agent can say why. */
@@ -1572,9 +1609,16 @@ function classifyProbe(signals: ProbeSignals): { verdict: 'signedIn' | 'signedOu
  * it waits for the page with a bounded 250 ms poll (never a fixed sleep) and is
  * closed in a finally block whatever happens.
  */
-async function profileProbe(rawUrl: unknown, rawAllowed?: unknown): Promise<Record<string, unknown>> {
+async function profileProbe(rawUrl: unknown, rawAllowed?: unknown, rawFind?: unknown): Promise<Record<string, unknown>> {
   const url = typeof rawUrl === 'string' ? rawUrl.trim() : '';
   if (!isSafeUrl(url)) throw new ProfileProbeFailure('INVALID_ARGUMENT', 'A profile_probe needs an http(s) url.');
+  const find = rawFind === undefined ? null : probeFind(rawFind);
+  if (rawFind !== undefined && !find) throw new ProfileProbeFailure('INVALID_ARGUMENT', 'find must be 3 to 100 characters.');
+  // The person can keep this profile out of every agent search (Settings → Permissions); an agent cannot change it.
+  const optOut = await chrome.storage.local.get(PROBE_OPT_OUT_KEY).catch(() => ({} as Record<string, unknown>));
+  if (optOut[PROBE_OPT_OUT_KEY] === true) {
+    throw new ProfileProbeFailure('POLICY_BLOCKED', 'The person keeps this profile out of agent searches (BrowserZap Settings in that profile).');
+  }
   // The session's origin limit holds here too: a probe opens the page in a profile the session is not bound to.
   if (Array.isArray(rawAllowed)) {
     const allowed = rawAllowed.filter((origin): origin is string => typeof origin === 'string');
@@ -1600,15 +1644,18 @@ async function profileProbe(rawUrl: unknown, rawAllowed?: unknown): Promise<Reco
       // A heavy app (a dashboard that keeps loading) may never report "complete": after half the time, read the page
       // as it is. A page without the signals yet is "cannot tell", never a guess.
       if (current.status !== 'complete' && Date.now() < started + PROBE_READY_MS / 2) continue;
+      let read: ProbeSignals | null = null;
       try {
-        const [frame] = await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, func: collectProbeSignals });
-        signals = (frame?.result as ProbeSignals | undefined) ?? null;
+        const [frame] = await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, func: collectProbeSignals, args: [find] });
+        read = (frame?.result as ProbeSignals | undefined) ?? null;
       } catch (err) {
         // A document being replaced cannot be scripted yet: read the tab again.
         lastFailure = err;
-        signals = null;
       }
-      if (signals) break;
+      if (read) signals = read;
+      // Without find, the first reading answers. With find, an app renders its list late: keep reading until the
+      // target is there or the time is up, and answer with the last reading.
+      if (signals && (!find || (signals.exact ?? 0) > 0)) break;
     }
     if (!signals) {
       throw new ProfileProbeFailure('TIMEOUT', lastFailure instanceof Error
@@ -1619,7 +1666,12 @@ async function profileProbe(rawUrl: unknown, rawAllowed?: unknown): Promise<Reco
     // Origin and path only: a redirect's query can carry an OAuth code or a token.
     let finalUrl = '';
     try { const u = new URL(signals.url); finalUrl = `${u.origin}${u.pathname}`; } catch { /* left empty */ }
-    return { verdict: classified.verdict, finalUrl, signals: classified.signals, elapsedMs: Date.now() - started };
+    const found = !find ? undefined : (signals.exact ?? 0) > 0 ? 'exact' : (signals.partial ?? 0) > 0 ? 'partial' : 'none';
+    await recordProbeActivity(new URL(url).host, find ? `searched (${found})` : classified.verdict);
+    return {
+      verdict: classified.verdict, finalUrl, signals: classified.signals, elapsedMs: Date.now() - started,
+      ...(find ? { found, matches: { exact: signals.exact ?? 0, partial: signals.partial ?? 0 } } : {}),
+    };
   } finally {
     if (tabId !== undefined) await chrome.tabs.remove(tabId).catch(() => {});
   }
@@ -1640,7 +1692,7 @@ async function handleProfileAction(message: ProfileActionMessage): Promise<void>
     }
     if (message.action === 'profile_probe') {
       const args = message.args ?? {};
-      send({ type: 'profile_reply', id: message.id, ok: true, data: await profileProbe(args.url, args.allowedOrigins) });
+      send({ type: 'profile_reply', id: message.id, ok: true, data: await profileProbe(args.url, args.allowedOrigins, args.find) });
       return;
     }
     fail('INVALID_ARGUMENT', `Unknown profile action: ${String(message.action)}`);

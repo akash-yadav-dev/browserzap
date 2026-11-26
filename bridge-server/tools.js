@@ -557,9 +557,9 @@ const MCP_TOOLS = [
   {
     name: 'browser_profile_probe',
     description:
-      'Read one http(s) URL in each connected profile and report which is signed in, so "which account am I ' +
-      'logged into?" is answered with evidence. Opens one background tab per profile, classifies signedIn / ' +
-      'signedOut / unknown from a named signal, closes it. Read-only: never clicks, types or approves.',
+      'Find which profile has a site, project or document instead of asking the user: reads the URL in every ' +
+      'profile at once (background tabs, read-only, closed after) — signed in, and with `find` whether a link, ' +
+      'button, heading or list item has that name. select: true switches to the one exact match. Never page text.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -570,6 +570,9 @@ const MCP_TOOLS = [
           type: 'array', maxItems: MAX_PROBE_PROFILES, items: { type: 'string', minLength: 1, maxLength: 80 },
           description: `Only these profiles (id, label or alias). Default: every connected profile, up to ${MAX_PROBE_PROFILES}.`,
         },
+        find: { type: 'string', minLength: 3, maxLength: 100, description: 'The name as the site shows it, e.g. a project.' },
+        select: { type: 'boolean', description: 'Switch when exactly one profile matches.' },
+        fresh: { type: 'boolean', description: 'Ignore the profile remembered for this site.' },
       },
     },
   },

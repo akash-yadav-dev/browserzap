@@ -392,6 +392,14 @@ function printProfiles(data = {}, { port = null, out = (line = '') => process.st
  * already runs answers in about a second.
  */
 async function profilesCommand(rest = [], { out = (line = '') => process.stdout.write(`${line}\n`) } = {}) {
+  // --forget: drop every remembered "site → profile" answer of browser_profile_probe { find } (no bridge needed).
+  if (rest.includes('--forget')) {
+    const hints = require('./profile-find').createHintStore({ file: path.join(configDir(), 'profile-hints.json') });
+    const count = hints.list().length;
+    hints.clear();
+    out(`Forgot ${count} remembered site(s); the next search looks in every profile.`);
+    return 0;
+  }
   const portIdx = rest.indexOf('--port');
   const envPort = parseInt(process.env.BROWSERZAP_BRIDGE_PORT ?? process.env.BRIDGE_PORT ?? '', 10);
   const port = portIdx !== -1 && rest[portIdx + 1] ? parseInt(rest[portIdx + 1], 10) : (Number.isFinite(envPort) ? envPort : DEFAULT_PORT);
@@ -660,6 +668,7 @@ Usage:
   browserzap doctor                     Check the host manifest, registry, extension id, bridge and MCP clients
   browserzap doctor --json              The same checks as one JSON object (id, label, pass, detail, file)
   browserzap profiles [--json]          Chrome profiles the bridge can act in now, and the ones it knew before
+  browserzap profiles --forget          Forget which profile each site was found in (browser_profile_probe find)
                                         but cannot see (--json prints the bridge's own answer)
   browserzap restart-bridge             Replace a bridge that will not pair (another secret or version)
   browserzap uninstall [--purge]        Remove the host registration, installed extension copy

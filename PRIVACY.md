@@ -94,7 +94,7 @@ Captured traffic, stream messages and response bodies are dropped as soon as the
 | Tool | What the agent gets | What it never gets |
 |---|---|---|
 | `browser_profile_info` | For one profile: how many tabs are open, the site (host name) in front, the five sites open most, and whether an Incognito window is open | Page addresses, titles or content |
-| `browser_profile_probe` | For one site, in up to 4 profiles: opens it in a background tab of each, reports *signed in / signed out / cannot tell* with the signal that decided it, then closes the tab. The final address is reported without its query or fragment | Anything typed, clicked or approved: the probe only reads. It never opens a site outside `BROWSERZAP_ALLOWED_ORIGINS` when that is set |
+| `browser_profile_probe` | For one site, in up to 6 profiles at once: opens it in a background tab of each, reports *signed in / signed out / cannot tell* and, when the agent names something to find, only whether a link, button, heading or list item has that name and how many — then closes the tab. The address is reported without its query, and its path only for the profile chosen. Each search is listed in that profile's BrowserZap Settings, where you can keep the profile out of searches. Which profile a site was found in (site only, never what was searched) is kept on your computer for 30 days; `browserzap profiles --forget` clears it | Anything typed, clicked or approved: the probe only reads. It never opens a site outside `BROWSERZAP_ALLOWED_ORIGINS` when that is set |
 
 Each use of either tool is written to the companion's log on your computer (the site's origin and the profile names,
 never page content).

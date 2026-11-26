@@ -71,7 +71,7 @@ const GROUPS: Array<{ title: string; tools: Array<[string, string, (boolean | st
       ['browser_list_profiles', 'The Chrome profiles that are connected.'],
       ['browser_select_profile', 'Choose which profile (account) the session acts in.'],
       ['browser_profile_info', 'What one profile has open: tab count and the most common sites. Hosts only, never titles or pages.', '0.9.1'],
-      ['browser_profile_probe', 'Which profile is signed in to a site, with the reason, without touching your tabs.', '0.9.1'],
+      ['browser_profile_probe', 'Which profile has a site or project (find), read-only in every profile at once, and switches to it.', '0.9.1'],
     ],
   },
   {

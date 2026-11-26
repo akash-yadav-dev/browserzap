@@ -67,8 +67,8 @@ const LIMITS = Object.freeze({
  * (docs/MULTI_PROFILE.md).
  *
  * `browser_profile_probe` opens one background tab per profile, so one call
- * reads at most MAX_PROBE_PROFILES of them, one after another, each within
- * PROFILE_PROBE_TIMEOUT_MS.
+ * reads at most MAX_PROBE_PROFILES of them, all at once (each profile is its own
+ * Chrome process), each within PROFILE_PROBE_TIMEOUT_MS: about 10 s at worst.
  *
  * PROFILE_PROBE_TIMEOUT_MS is the extension's own bound (PROBE_READY_MS in
  * src/background/service-worker.ts: 10 s to open the tab, load it and read it).
@@ -77,7 +77,7 @@ const LIMITS = Object.freeze({
  * before the bridge gives up. Waiting exactly as long as the extension does
  * made the bridge's generic timeout win every time.
  */
-const MAX_PROBE_PROFILES = 4;
+const MAX_PROBE_PROFILES = 6;
 const PROFILE_PROBE_TIMEOUT_MS = 10_000;
 /** Slack on top of one profile_action before the bridge stops waiting for it. */
 const PROFILE_REPLY_MARGIN_MS = 2_000;

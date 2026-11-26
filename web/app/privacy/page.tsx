@@ -116,10 +116,13 @@ export default function PrivacyPolicyPage() {
             names only: never page addresses, titles or content.
           </li>
           <li>
-            <code>browser_profile_probe</code> opens one site in a background tab of up to four
-            profiles, reports signed in, signed out or cannot tell, and closes the tab. It only reads,
-            reports the final address without its query, and never opens a site outside{' '}
-            <code>BROWSERZAP_ALLOWED_ORIGINS</code> when that is set.
+            <code>browser_profile_probe</code> opens one site in a background tab of up to six
+            profiles, reports signed in, signed out or cannot tell and, when the agent names something
+            to find, only whether a link, button, heading or list item has that name, and closes the tab.
+            It only reads, never returns page text, never opens a log-out or one-time link, never opens a
+            site outside <code>BROWSERZAP_ALLOWED_ORIGINS</code> when that is set, and each search is
+            listed in that profile&apos;s BrowserZap Settings, where you can turn searches off. Which
+            profile a site was found in (never what was searched) is kept on your computer for 30 days.
           </li>
           <li>Each use is written to the companion&apos;s log on your computer.</li>
         </ul>

@@ -80,6 +80,23 @@ e2e('browser_profile_info and browser_profile_probe: hosts only, and a signed-ou
   // The account control's text (a person's name or email, in another profile's page) never reaches the agent.
   assert.ok(!JSON.stringify(signedIn).includes('Account menu'), JSON.stringify(signedIn.results[0]));
 
+  // Find across profiles: a name on a heading is an exact match, part of it is partial, and the result carries
+  // verdicts and counts only. select: true switches to the one match; an address whose opening acts is refused.
+  const found = await call('browser_profile_probe', { url: `${base}/account.html?fresh`, find: 'Store', select: true, fresh: true });
+  assert.equal(found.ok, true, found.summary);
+  assert.equal(found.results[0].found, 'exact', JSON.stringify(found.results[0]));
+  assert.equal(found.decision.action, 'select');
+  assert.match(found.summary, /this session now acts in/);
+  assert.ok(!JSON.stringify(found).includes('Account menu'), 'no page text from the probed profile');
+  const part = await call('browser_profile_probe', { url: `${base}/account.html`, find: 'Sto', fresh: true });
+  assert.equal(part.results[0].found, 'partial', JSON.stringify(part.results[0]));
+  assert.equal(part.decision.action, 'report');
+  const none = await call('browser_profile_probe', { url: `${base}/account.html`, find: 'Project xyz', fresh: true });
+  assert.equal(none.results[0].found, 'none');
+  const risky = await call('browser_profile_probe', { url: `${base}/logout`, find: 'Store' });
+  assert.equal(risky.ok, false);
+  assert.equal(risky.error.code, 'POLICY_BLOCKED');
+
   const info = await call('browser_profile_info', { profile: label });
   assert.equal(info.ok, true, info.summary);
   assert.ok(info.info.openTabCount >= 1);

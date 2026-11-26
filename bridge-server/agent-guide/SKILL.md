@@ -35,6 +35,9 @@ downloads. The tools come from the `browserzap` MCP server (in some clients they
   they finish. For a sign-in you need, `task_pause` hands them the tab. Never type a password yourself.
 - `evidence.pendingDialog` in a result: call `page_dialog` first.
 - One main tab per session. `browser_new_tab` only for a side trip; close it with `browser_close_tab`.
+- Several Chrome profiles and you do not know which has the site or project: do not ask first. Call
+  `browser_profile_probe { url, find: "<name as the site shows it>", select: true }`; it reads every profile
+  (read-only) and switches to the one that has it. It asks only when two have it or none does.
 
 ## Debugging the person's app
 

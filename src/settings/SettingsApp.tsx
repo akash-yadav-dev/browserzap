@@ -37,6 +37,7 @@ import {
   valuesFromStorage,
 } from './draft';
 import { PermissionsSection } from './Permissions';
+import { ProfileSearchSection } from './ProfileSearch';
 import { StyleFixesSection } from './StyleFixes';
 import { STYLES_KEY, normalizeStyles, type StyleStore } from '../styles/rules';
 import { PROFILE_ALIASES_KEY, MAX_PROFILE_ALIAS_LENGTH, MAX_PROFILE_ALIASES, aliasText, normalizeAliases } from './aliases';
@@ -429,6 +430,7 @@ export function SettingsApp() {
           </Card>
           <Card id="permissions" title="Permissions">
             <PermissionsSection permissions={model.draft.permissions} onChange={updatePermissions} />
+            <ProfileSearchSection />
           </Card>
           <Card id="styles" title="Style fixes">
             <StyleFixesSection store={model.draft.styles} saved={model.saved.styles} onChange={updateStyles} />

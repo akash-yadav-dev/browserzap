@@ -52,9 +52,13 @@ Tools:
 - `browser_profile_info { "profile": "Work" }`: read-only context for one profile — `openTabCount`, `activeHost`,
   `topHosts` (up to five, with counts) and `incognitoWindows`. Hosts only; never page titles or full URLs.
 - `browser_profile_probe { "url": "https://github.com" }`: read-only; one background tab per connected profile (or the
-  ones named in `profiles`), classified `signedIn` / `signedOut` / `unknown` from a named signal, the tab closed every
-  time, and one recommendation for the set. At most 4 profiles, 10 s each, one at a time; it never clicks, types or
-  approves, and it answers `TAB_BUSY` while a background workflow run drives this session's tab.
+  ones named in `profiles`), classified `signedIn` / `signedOut` / `unknown`, the tab closed every time, and one
+  decision for the set. At most 6 profiles, all at once, 10 s each; it never clicks, types or approves, and it answers
+  `TAB_BUSY` while a background workflow run drives this session's tab.
+- **Find across profiles** — `browser_profile_probe { "url": "https://dash.cloudflare.com/", "find": "xyz", "select": true }`:
+  the agent does not ask which profile holds project xyz; each profile reports whether a link, button, heading or list
+  item is named `xyz` (exact / partial / none, counts only), and the session switches to the one exact match. Two
+  matches ask the person; partial matches never switch. Rules, limits and security: docs/design/FIND_ACROSS_PROFILES.md.
 - `browser_status`: also lists `evidence.profiles`, and answers `PROFILE_REQUIRED` while the choice is open.
 
 `browser_profile_info` and `browser_profile_probe` are **local** tools: the bridge answers them for one named profile,

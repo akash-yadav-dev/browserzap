@@ -2,6 +2,17 @@
 
 ## 0.9.1 — profiles an agent can use, and being the obvious browser (unreleased)
 
+**Find across profiles**
+- **The agent finds which profile has it, instead of asking you.** `browser_profile_probe { url, find, select: true }`
+  reads the site in every connected profile at once (background tabs, read-only, closed after), reports whether a
+  link, button, heading or list item is named `find` there, and switches the session to the one profile with an exact
+  match. Two matches ask you; a partial match never switches; another profile's page text never reaches the agent.
+- **Safe by construction.** Log-out, unsubscribe, confirm and one-time links are never opened; at most 6 searches per
+  session per 10 minutes; each search is listed in that profile's Settings, where **Keep this profile out of agent
+  searches** turns it off. A clear answer is remembered as site → profile for 30 days (`browserzap profiles --forget`).
+- Heavy apps (dashboards that keep loading) are read after half the time instead of failing, and the account control's
+  text (often your name or email) is no longer returned.
+
 **Cheaper for agents**
 - **The tool list an agent receives is 15% smaller** (61.0 kB → 51.6 kB, about 2,400 tokens less on every request; the
   lean profiles shrink the same way: `core+debug` 37.8 kB, `core-lite` 26.4 kB). The seven one-line notes repeated in

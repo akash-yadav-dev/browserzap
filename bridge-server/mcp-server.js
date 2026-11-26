@@ -1478,39 +1478,162 @@ function describeProfileInfo(label, info) {
   return `"${label}": ${parts.join('; ')}.`;
 }
 
+// ─── Find across profiles (browser_profile_probe, 0.9.1) ─────────────────────
+
+const profileFind = require('./profile-find');
+/** Searches this session may run (bridge-server/profile-find.js): `find` must not become an oracle on other accounts. */
+const probeLimiter = profileFind.createRateLimiter();
+/** "This site was in that profile", site only, 30 days (bridge-server/profile-find.js). */
+const profileHints = profileFind.createHintStore({ file: path.join(configDir(), 'profile-hints.json') });
+
+/** A probe answer with the page path kept only for the chosen profile: another account's path can name its account. */
+function trimProbeResults(results, chosenId) {
+  return results.map((r) => {
+    if (!r || typeof r.finalUrl !== 'string' || r.profile?.id === chosenId) return r;
+    let site = null;
+    try { site = new URL(r.finalUrl).origin; } catch { /* dropped */ }
+    const { finalUrl: _path, ...rest } = r;
+    return { ...rest, ...(site ? { site } : {}) };
+  });
+}
+
+async function probeTool(traceId, args) {
+  const url = String(args.url ?? '').trim();
+  const checked = profileFind.checkFind(args.find);
+  if (!checked.ok) return errorEnvelope(traceId, 'INVALID_ARGUMENT', checked.message, 'Repeat with find set to the exact name the site shows (3–100 characters).');
+  const find = checked.find;
+  let origin = null;
+  try { origin = new URL(url).origin; } catch { /* refused below */ }
+  // Never outside BROWSERZAP_ALLOWED_ORIGINS (the extension checks again), never an address whose opening acts.
+  if (ALLOWED_ORIGINS && (!origin || !ALLOWED_ORIGINS.includes(origin))) {
+    return errorEnvelope(traceId, 'POLICY_BLOCKED',
+      'That site is outside BROWSERZAP_ALLOWED_ORIGINS, so no profile will open it.',
+      `Probe a site this session may use: ${ALLOWED_ORIGINS.join(', ')}.`);
+  }
+  const risk = profileFind.probeUrlRisk(url);
+  if (risk) {
+    return errorEnvelope(traceId, 'POLICY_BLOCKED', `That address is never opened in another profile: ${risk}.`,
+      'Probe the site\'s home or list page instead (e.g. https://dash.cloudflare.com/), without one-time codes or tokens.');
+  }
+  const running = backgroundRuns.active();
+  if (running) {
+    return errorEnvelope(traceId, 'TAB_BUSY',
+      `A background run of "${running.workflow}" (${running.runId}) is driving this session's tab, so BrowserZap will not read other profiles as well.`,
+      `Call workflow_status with runId "${running.runId}" to follow it, or with cancel: true to stop it first.`);
+  }
+  const waitMs = probeLimiter.take();
+  if (waitMs !== null) {
+    return errorEnvelope(traceId, 'POLICY_BLOCKED',
+      `This session has searched other profiles ${profileFind.RATE_MAX} times in ${profileFind.RATE_WINDOW_MS / 60000} minutes, the limit.`,
+      `Use the answers you have, or ask the person which profile to use; another search is possible in ${Math.ceil(waitMs / 1000)} s.`);
+  }
+  const [type, timeoutMs] = PROFILE_TOOL_REQUEST.browser_profile_probe;
+  const base = { url, ...(find ? { find } : {}), ...(ALLOWED_ORIGINS ? { allowedOrigins: ALLOWED_ORIGINS } : {}) };
+  const ask = async (profiles) => bridgeRequest(type, { ...base, ...(profiles ? { profiles } : {}) }, timeoutMs);
+
+  let reply;
+  let remembered = null;
+  try {
+    // A remembered answer is checked first and alone; it stands only on the same clear result, otherwise every
+    // profile is searched.
+    const hint = find && args.fresh !== true && !Array.isArray(args.profiles) && origin ? profileHints.get(origin) : null;
+    if (hint) {
+      const first = await ask([hint.profileId]).catch(() => null);
+      const only = first?.ok && Array.isArray(first.data?.results) ? first.data.results[0] : null;
+      if (only?.ok && only.found === 'exact') {
+        reply = first;
+        remembered = hint;
+      } else {
+        profileHints.forget(origin);
+      }
+    }
+    if (!reply) reply = await ask(Array.isArray(args.profiles) ? args.profiles : null);
+  } catch (err) {
+    return errorEnvelope(traceId, err.code || 'BRIDGE_DISCONNECTED', err.message, 'Ask the user to run "browserzap doctor".');
+  }
+  const known = reply.data?.known ?? [];
+  if (!reply.ok) {
+    const code = reply.error?.code ?? 'INVALID_ARGUMENT';
+    const env = errorEnvelope(traceId, code, reply.error?.message ?? 'Could not read the profiles.', profileErrorNext(code));
+    env.evidence = {
+      ...(Array.isArray(reply.data?.results) ? { results: trimProbeResults(reply.data.results, null), notProbed: reply.data.notProbed ?? [] } : {}),
+      ...(known.length ? { known } : {}),
+    };
+    return env;
+  }
+  const raw = Array.isArray(reply.data?.results) ? reply.data.results : [];
+  const decision = profileFind.decideFind(raw, { find });
+  const chosen = decision.action === 'select' ? decision.profile : null;
+  const results = trimProbeResults(raw, chosen?.id ?? null);
+  const host = reply.data?.host ?? (origin ? new URL(origin).host : null);
+  const notProbed = [
+    ...(reply.data?.notProbed ?? []),
+    ...(remembered ? [{ profile: { label: 'every other profile' }, reason: `not searched: "${remembered.label}" had it last time (fresh: true searches all)` }] : []),
+  ];
+  const payload = {
+    url, host, ...(find ? { find } : {}),
+    decision: {
+      action: decision.action, reason: decision.reason,
+      ...(chosen ? { profile: chosen } : {}), ...(decision.profiles ? { profiles: decision.profiles } : {}),
+    },
+    results, notProbed, known,
+  };
+  const unread = results.filter((r) => r.ok === false);
+  const unreadNote = unread.length ? ` Not read: ${unread.map((r) => `"${r.profile.label}" (${r.message})`).join('; ')}.` : '';
+  const chosenPath = chosen ? results.find((r) => r.profile?.id === chosen.id)?.finalUrl ?? url : url;
+
+  if (chosen && find && !remembered) profileHints.remember(origin, chosen);
+  if (chosen && args.select === true) {
+    const [selectType, selectTimeout] = PROFILE_TOOL_REQUEST.browser_select_profile;
+    let switched;
+    try {
+      switched = await bridgeRequest(selectType, { profile: chosen.id }, selectTimeout);
+    } catch (err) {
+      switched = { ok: false, error: { code: err.code, message: err.message } };
+    }
+    if (switched.ok) {
+      const env = okEnvelope(traceId,
+        `Found on ${host} in "${chosen.label}" (${decision.reason}); this session now acts in "${chosen.label}". ` +
+        `The other profiles were only read, and their tabs are closed.${unreadNote}`, payload);
+      env.nextAction = `Call browser_navigate with ${chosenPath} and carry on there.`;
+      return env;
+    }
+    const env = okEnvelope(traceId,
+      `Found on ${host} in "${chosen.label}" (${decision.reason}), but this session was not switched: ` +
+      `${switched.error?.message ?? 'the switch was refused'}${unreadNote}`,
+      { ...payload, ...(switched.data?.rebindRequired ? { rebindRequired: true } : {}) });
+    env.nextAction = switched.data?.rebindRequired
+      ? `Tell the person that switching to "${chosen.label}" closes the tabs this session opened in its current profile, then call browser_select_profile { profile: "${chosen.label}", rebind: true }.`
+      : `Call browser_select_profile with "${chosen.label}".`;
+    return env;
+  }
+  const what = find ? `"${find}" is` : 'Signed in';
+  const summary = chosen
+    ? `${what} on ${host} only in "${chosen.label}".${unreadNote}`
+    : decision.action === 'ask'
+      ? `${what} on ${host} in ${decision.profiles.map((p) => `"${p.label}"`).join(' and ')}.${unreadNote}`
+      : `On ${host}: ${decision.reason}.${unreadNote}`;
+  const env = okEnvelope(traceId, summary, payload);
+  env.nextAction = chosen
+    ? `Call browser_select_profile with "${chosen.label}" (or repeat with select: true to switch in one call), then browser_navigate to ${chosenPath}.`
+    : decision.action === 'ask'
+      ? 'Ask the person which of these accounts they mean, then call browser_select_profile with that label.'
+      : unread.length
+        ? 'A profile that could not be read needs its BrowserZap updated or its side panel opened once; then repeat.'
+        : find
+          ? 'Probe the page that lists it (a deeper URL) or a different name; if it is still nowhere, ask the person where it is.'
+          : 'Say that no profile looks signed in there; the person may need to sign in first (task_pause) before you act.';
+  return env;
+}
+
 async function profileTool(traceId, toolName, args) {
+  if (toolName === 'browser_profile_probe') return probeTool(traceId, args);
   const [type, timeoutMs] = PROFILE_TOOL_REQUEST[toolName];
   let payload = {};
   if (toolName === 'browser_select_profile') {
     payload = { profile: args.profile, ...(args.rebind === true ? { rebind: true } : {}) };
   } else if (toolName === 'browser_profile_info') {
     payload = { profile: args.profile };
-  } else if (toolName === 'browser_profile_probe') {
-    payload = {
-      url: args.url,
-      ...(Array.isArray(args.profiles) ? { profiles: args.profiles } : {}),
-      // The extension checks it again: a probe reaches profiles this session is not bound to.
-      ...(ALLOWED_ORIGINS ? { allowedOrigins: ALLOWED_ORIGINS } : {}),
-    };
-  }
-  // A probe opens a page in every profile it is given: never outside BROWSERZAP_ALLOWED_ORIGINS, and never while a
-  // background run drives this session's tab.
-  if (toolName === 'browser_profile_probe') {
-    if (ALLOWED_ORIGINS) {
-      let origin = null;
-      try { origin = new URL(String(args.url)).origin; } catch { /* refused below */ }
-      if (!origin || !ALLOWED_ORIGINS.includes(origin)) {
-        return errorEnvelope(traceId, 'POLICY_BLOCKED',
-          'That site is outside BROWSERZAP_ALLOWED_ORIGINS, so no profile will open it.',
-          `Probe a site this session may use: ${ALLOWED_ORIGINS.join(', ')}.`);
-      }
-    }
-    const running = backgroundRuns.active();
-    if (running) {
-      return errorEnvelope(traceId, 'TAB_BUSY',
-        `A background run of "${running.workflow}" (${running.runId}) is driving this session's tab, so BrowserZap will not read other profiles as well.`,
-        `Call workflow_status with runId "${running.runId}" to follow it, or with cancel: true to stop it first.`);
-    }
   }
   let reply;
   try {
@@ -1546,22 +1669,6 @@ async function profileTool(traceId, toolName, args) {
         incognitoWindows: Number.isInteger(info.incognitoWindows) ? info.incognitoWindows : 0,
       },
     });
-  }
-  if (toolName === 'browser_profile_probe') {
-    const results = Array.isArray(reply.data?.results) ? reply.data.results : [];
-    const env = okEnvelope(traceId,
-      reply.data?.recommendation ?? `Read ${results.length} profile(s).`,
-      { url: reply.data?.url ?? args.url, host: reply.data?.host ?? null, results, notProbed: reply.data?.notProbed ?? [], known });
-    const signedIn = results.filter((r) => r.classification === 'signedIn');
-    const unread = results.filter((r) => r.ok === false).length;
-    env.nextAction = signedIn.length === 1
-      ? `Act in "${signedIn[0].profile.label}": call browser_select_profile with that label.`
-      : unread
-        ? 'A profile that could not be read needs its BrowserZap side panel opened once (or updated), then repeat the call for it.'
-        : signedIn.length > 1
-          ? 'Ask the person which account they meant, then call browser_select_profile with that label.'
-          : 'Say that no profile looks signed in there; the person may need to sign in first (task_pause) before you act.';
-    return env;
   }
   const chosen = profiles.find((p) => p.selected);
   const summary = toolName === 'browser_select_profile'
@@ -1684,9 +1791,10 @@ async function statusTool(traceId, args) {
       ...errorEnvelope(traceId, 'PROFILE_REQUIRED',
         `${evidence.profiles.length} Chrome profiles are connected (${evidence.profiles.map((p) => `"${p.label}"`).join(', ')}). Choose one first.`,
         // B2 (0.9.1): a path, not an instruction — list, match the person's words, select.
-        'Do this: (1) call browser_list_profiles; (2) match the person\'s words to a label or one of its aliases ' +
-        '(a unique part of a name counts too); (3) call browser_select_profile with that name. Never guess which ' +
-        'account to use. Private/Incognito is not a profile; BrowserZap cannot act in Incognito.'),
+        'If the person named a profile: call browser_list_profiles, match their words to a label or alias (a unique ' +
+        'part of a name counts too) and call browser_select_profile. If not, do not ask: call browser_profile_probe ' +
+        '{ url, find: the project or page you need, select: true } — it searches every profile and picks the one ' +
+        'that has it. Never guess an account. Private/Incognito is not a profile.'),
       // Every name the agent may pass, so step 3 needs no second question.
       evidence: { ...evidence, extension: 'connected', acceptedNames: allAcceptedNames(evidence.profiles) },
       ...(notice ? { notice } : {}),
@@ -1778,7 +1886,8 @@ async function handleRequest(request) {
           // B3 (0.9.1): profiles — never guess which account.
           'When the person names a Chrome profile ("my work profile", "the one I use for the office"), call ' +
           'browser_list_profiles and match their words to a label or alias — a unique part of a name works too — and ' +
-          'never guess an account. browser_profile_probe { url } says which profile is signed in to a site. ' +
+          'never guess an account. When they did not say and you do not know, do not ask first: browser_profile_probe ' +
+          '{ url, find, select: true } finds the one profile that has the site or project and switches to it. ' +
           'Switching profile mid-task ends the session in the old profile and closes the tabs it opened there, so say ' +
           'so before you switch. Private/Incognito is not a profile. ' +
           'For a task the user repeats, record it once with workflow_record and replay it with workflow_run. ' +

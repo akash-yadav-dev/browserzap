@@ -404,7 +404,7 @@ function createBridgeServer(options = {}) {
   }
 
   /** One profile's answer to browser_profile_probe, with a classification this bridge can reason about (B6). */
-  function probeResult(profileId, label, answer) {
+  function probeResult(profileId, label, answer, find = null) {
     const profile = { id: profileId, label };
     if (!answer.ok) return { profile, ok: false, code: answer.code, message: answer.message };
     const data = answer.data ?? {};
@@ -424,6 +424,14 @@ function createBridgeServer(options = {}) {
       // Origin and path only: a redirect's query can carry an OAuth code or a token from another account.
       ...(typeof data.finalUrl === 'string' ? { finalUrl: originAndPath(data.finalUrl) } : {}),
       ...(Number.isFinite(data.elapsedMs) ? { elapsedMs: data.elapsedMs } : {}),
+      // find: only a verdict and counts. An extension without find support answers no `found`: "unknown", not "none".
+      ...(find ? {
+        found: ['exact', 'partial', 'none'].includes(data.found) ? data.found : 'unknown',
+        matches: {
+          exact: Number.isInteger(data.matches?.exact) ? data.matches.exact : 0,
+          partial: Number.isInteger(data.matches?.partial) ? data.matches.partial : 0,
+        },
+      } : {}),
     };
   }
 
@@ -460,7 +468,7 @@ function createBridgeServer(options = {}) {
         if (!targets.some(([id]) => id === match[0][0])) targets.push(match[0]);
       }
     }
-    // One background tab each, one after another: the rest are named rather than silently dropped.
+    // One background tab each, all at once: the rest are named rather than silently dropped.
     const notProbed = targets.slice(MAX_PROBE_PROFILES).map(([, p]) => ({
       profile: { label: p.label },
       reason: `at most ${MAX_PROBE_PROFILES} profiles are read in one call; ask again for the rest`,
@@ -469,13 +477,12 @@ function createBridgeServer(options = {}) {
     const allowedOrigins = Array.isArray(msg.allowedOrigins)
       ? msg.allowedOrigins.filter((origin) => typeof origin === 'string')
       : null;
-    const results = [];
     const probed = targets.slice(0, MAX_PROBE_PROFILES);
-    // Opened in background tabs outside the session, so it is at least on the record.
-    log(`Profile probe: ${parsed.origin} in ${probed.map(([, p]) => p.label).join(', ') || 'no profile'}`);
-    for (const [profileId, p] of probed) {
-      results.push(probeResult(profileId, p.label, await askProfile(profileId, 'profile_probe', { url, ...(allowedOrigins ? { allowedOrigins } : {}) })));
-    }
+    const find = typeof msg.find === 'string' && msg.find ? msg.find : null;
+    // Opened in background tabs outside the session, so it is at least on the record (never the text searched for).
+    log(`Profile probe: ${parsed.origin}${find ? ' (find)' : ''} in ${probed.map(([, p]) => p.label).join(', ') || 'no profile'}`);
+    const args = { url, ...(allowedOrigins ? { allowedOrigins } : {}), ...(find ? { find } : {}) };
+    const results = await Promise.all(probed.map(async ([profileId, p]) => probeResult(profileId, p.label, await askProfile(profileId, 'profile_probe', args), find)));
     if (results.length === 0) {
       // No profile at all is not "choose one" (PROFILE_REQUIRED is about several connected profiles): it is the
       // same problem every other browser call has, and it has the same fix.
@@ -625,7 +632,7 @@ function createBridgeServer(options = {}) {
       'PROFILE_REQUIRED',
       {
         state: 'failed',
-        nextAction: 'Call browser_list_profiles, match the person\'s words to a label or alias, then call browser_select_profile with it. Private/Incognito is not a profile; BrowserZap cannot act in Incognito.',
+        nextAction: 'If the person named a profile, call browser_list_profiles, match their words to a label or alias and call browser_select_profile. If not, do not ask: call browser_profile_probe { url, find: what you are looking for, select: true } and it picks the profile that has it. Private/Incognito is not a profile.',
         profiles: profileList(null),
         known: knownProfiles(),
       });
