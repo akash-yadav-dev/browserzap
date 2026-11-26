@@ -32,7 +32,7 @@ export const SITE = {
   platforms: 'Windows 10/11, macOS and Linux with Google Chrome, tested on all three; Microsoft Edge and WSL work too',
   node: 'Node.js 22 or newer',
   tools: 54,
-  tests: 246,
+  tests: 247,
   license: 'Proprietary, free to start',
 } as const;
 

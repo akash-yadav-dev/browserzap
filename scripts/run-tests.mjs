@@ -11,6 +11,9 @@
  *   --e2e-limits      load extension-e2e/ and use the 2–3 s test timers
  *   --real-timers     load extension/ and use the production timers
  *   --rerun-failures  let node re-run failed tests and keep the state file
+ *   --per-file        one `node --test` process per file, one after another: a busy or small machine runs the whole
+ *                     suite without one long process holding every file's memory (0.9.1: the full run was stopped
+ *                     for low memory twice, while every file passed on its own)
  *
  * Every run writes a per-file/per-test timing summary to
  * artifacts/e2e-timings.json and reserves artifacts/e2e-failures/ for bundles.
@@ -28,12 +31,14 @@ let fast = false;
 let e2eLimits = false;
 let realTimers = false;
 let rerunFailures = false;
+let perFile = false;
 
 for (const arg of argv) {
   if (arg === '--fast') fast = true;
   else if (arg === '--e2e-limits') e2eLimits = true;
   else if (arg === '--real-timers') realTimers = true;
   else if (arg === '--rerun-failures') rerunFailures = true;
+  else if (arg === '--per-file') perFile = true;
   else if (arg.startsWith('--')) nodeFlags.push(arg);
   else positional.push(arg);
 }
@@ -95,12 +100,39 @@ process.stdout.write(
     `${fast ? ', fast lane' : ''}\n`,
 );
 const started = Date.now();
-const result = spawnSync(process.execPath, ['--test', ...nodeFlags, ...files], { stdio: 'inherit', env });
+let result;
+let merged = null;
+if (perFile) {
+  // Each file in its own process; the timing summaries are merged so the report below reads the same.
+  merged = { files: [], tests: 0, failed: 0, totalMs: 0 };
+  let failedFiles = 0;
+  for (const file of files) {
+    process.stdout.write(`\n[e2e] ${path.basename(file)}\n`);
+    fs.rmSync(timingsPath, { force: true });
+    const one = spawnSync(process.execPath, ['--test', ...nodeFlags, file], { stdio: 'inherit', env });
+    if (one.status !== 0) failedFiles += 1;
+    try {
+      const part = JSON.parse(fs.readFileSync(timingsPath, 'utf8'));
+      merged.files.push(...part.files);
+      merged.tests += part.tests;
+      merged.failed += part.failed;
+      merged.totalMs += part.totalMs;
+    } catch {
+      merged.files.push({ file, tests: 0, failed: 1, ms: 0 });
+      merged.failed += 1;
+    }
+  }
+  merged.files.sort((a, b) => b.ms - a.ms);
+  fs.writeFileSync(timingsPath, JSON.stringify(merged, null, 2));
+  result = { status: failedFiles ? 1 : 0 };
+} else {
+  result = spawnSync(process.execPath, ['--test', ...nodeFlags, ...files], { stdio: 'inherit', env });
+}
 const wallMs = Date.now() - started;
 
 if (fs.existsSync(timingsPath)) {
   try {
-    const summary = JSON.parse(fs.readFileSync(timingsPath, 'utf8'));
+    const summary = merged ?? JSON.parse(fs.readFileSync(timingsPath, 'utf8'));
     const rows = summary.files.map((file) => {
       const name = path.basename(file.file);
       return `  ${name.padEnd(28)} ${String(file.tests).padStart(3)} tests  ${String(file.failed).padStart(2)} failed  ${(file.ms / 1000).toFixed(1)} s`;

@@ -36,7 +36,7 @@ const {
 } = require('./limits');
 const chromeLauncher = require('./chrome-launcher');
 const { MIN_EXTENSION_VERSION, isOlderThan } = require('./extension-version');
-const { MCP_TOOLS, LOCAL_TOOLS, validateArguments, configuredProfile, toolsForProfile, profileSummary } = require('./tools');
+const { MCP_TOOLS, LOCAL_TOOLS, validateArguments, configuredProfile, toolsForProfile, publishedTools, profileSummary } = require('./tools');
 const { planViewport } = require('./viewport');
 const { currentPlan, hasFeature } = require('./entitlements');
 const { envelope, errorEnvelope, executeStep, createActionClient } = require('./executor');
@@ -67,7 +67,7 @@ const PREFERRED_PROFILE = (process.env.BROWSERZAP_PROFILE || '').trim() || null;
 const TOOL_PROFILE = configuredProfile();
 if (TOOL_PROFILE.error) process.stderr.write(`[browserzap] ${TOOL_PROFILE.error}\n`);
 /** What `tools/list` answers with — never MCP_TOOLS itself: contract tests and workflow replay resolve through that. */
-const VISIBLE_TOOLS = toolsForProfile({ name: TOOL_PROFILE.name });
+const VISIBLE_TOOLS = publishedTools(toolsForProfile({ name: TOOL_PROFILE.name }));
 
 // Optional self-restriction: only act on these origins (comma-separated).
 // Enforced by the extension for every page action and after every navigation.

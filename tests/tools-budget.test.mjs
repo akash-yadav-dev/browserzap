@@ -209,3 +209,41 @@ test('the benchmark is reproducible from the checkout alone', () => {
   assert.ok(fs.existsSync(path.join(root, 'bridge-server', 'tools.js')));
   assert.equal(payload(), Buffer.byteLength(JSON.stringify(MCP_TOOLS), 'utf8'));
 });
+
+// ─── The list an agent receives (tools/list) ─────────────────────────────────
+
+const { publishedTools } = require('../bridge-server/tools.js');
+
+/**
+ * What tools/list really sends: MCP_TOOLS minus the repeated `target` field notes and the length caps.
+ *   53_000  published list introduced (51,6xx B measured; MCP_TOOLS itself 62,xxx B)
+ */
+const PUBLISHED_BUDGET_BYTES = 53_000;
+
+test('the published tool list stays inside its own budget', () => {
+  const bytes = Buffer.byteLength(JSON.stringify(publishedTools(MCP_TOOLS)), 'utf8');
+  assert.ok(bytes <= PUBLISHED_BUDGET_BYTES, `published tools/list is ${bytes} B (~${tokens(bytes)} tokens), budget ${PUBLISHED_BUDGET_BYTES} B`);
+});
+
+test('publishing never changes a tool: same names, descriptions, required fields and property names', () => {
+  const keysDeep = (node, out = [], at = '') => {
+    if (!node || typeof node !== 'object') return out;
+    if (Array.isArray(node)) { node.forEach((n, i) => keysDeep(n, out, `${at}[${i}]`)); return out; }
+    for (const [key, value] of Object.entries(node)) {
+      if (['maxLength', 'minLength', 'maxItems', 'description'].includes(key) && typeof value !== 'object') continue;
+      out.push(`${at}.${key}${typeof value === 'object' ? '' : `=${JSON.stringify(value)}`}`);
+      keysDeep(value, out, `${at}.${key}`);
+    }
+    return out;
+  };
+  const published = publishedTools(MCP_TOOLS);
+  assert.equal(published.length, MCP_TOOLS.length);
+  for (const [i, tool] of MCP_TOOLS.entries()) {
+    const copy = published[i];
+    assert.equal(copy.name, tool.name);
+    assert.equal(copy.description, tool.description, `${tool.name}: the tool description is never trimmed`);
+    assert.deepEqual(keysDeep(copy.inputSchema), keysDeep(tool.inputSchema), `${tool.name}: same shape, types, enums and bounds`);
+  }
+  // MCP_TOOLS itself is untouched: the validator keeps every length cap.
+  assert.equal(MCP_TOOLS.find((t) => t.name === 'element_click').inputSchema.properties.target.properties.ref.maxLength, 32);
+});

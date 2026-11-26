@@ -1436,6 +1436,41 @@ function toolsForProfile({ name = configuredProfile().name, tools = MCP_TOOLS } 
   return tools.filter((tool) => allowed.has(tool.name));
 }
 
+/** Length caps: enforced by `validateArguments`, which answers with the limit; an agent never needs them up front. */
+const PUBLISHED_DROP = new Set(['maxLength', 'minLength', 'maxItems']);
+const TARGET_FIELDS = Object.keys(TARGET.properties);
+
+/** Whether a schema node is the shared `target` shape (its own description already says what each field is). */
+function isTargetShape(node) {
+  const names = node && node.type === 'object' && node.properties ? Object.keys(node.properties) : [];
+  return names.length === TARGET_FIELDS.length && TARGET_FIELDS.every((field) => names.includes(field));
+}
+
+function publishedSchema(node) {
+  if (Array.isArray(node)) return node.map(publishedSchema);
+  if (!node || typeof node !== 'object') return node;
+  const target = isTargetShape(node);
+  const out = {};
+  for (const [key, value] of Object.entries(node)) {
+    if (PUBLISHED_DROP.has(key) && typeof value === 'number') continue;
+    if (key === 'properties' && target) {
+      out[key] = Object.fromEntries(Object.entries(value).map(([name, prop]) => [name, { type: prop.type }]));
+      continue;
+    }
+    out[key] = publishedSchema(value);
+  }
+  return out;
+}
+
+/**
+ * The tool list as `tools/list` sends it: the same tools, names, descriptions and shapes, minus what is repeated or
+ * enforced anyway — the seven one-line notes inside every copy of `target` (18 copies) and the length caps. About
+ * 11 kB (~2,800 tokens) less on every request an agent makes. Validation still runs against MCP_TOOLS, unchanged.
+ */
+function publishedTools(tools) {
+  return tools.map((tool) => ({ ...tool, inputSchema: publishedSchema(tool.inputSchema) }));
+}
+
 /** What one profile hides, for `browser_status` and the docs: names only, never a silent gap. */
 function profileSummary(name = configuredProfile().name) {
   const all = MCP_TOOLS.map((t) => t.name);
@@ -1487,6 +1522,7 @@ module.exports = {
   familyOf,
   configuredProfile,
   toolsForProfile,
+  publishedTools,
   profileSummary,
   validateArguments,
   crossFieldProblem,

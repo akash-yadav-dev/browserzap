@@ -58,6 +58,7 @@
     "verify": "npm run lint && npm run typecheck && npm run test",
     "release:check": "node scripts/release-check.mjs",
     "test:e2e": "node scripts/run-tests.mjs tests/e2e .e2e.mjs --test-concurrency=1 --e2e-limits",
+    "test:e2e:per-file": "node scripts/run-tests.mjs tests/e2e .e2e.mjs --test-concurrency=1 --e2e-limits --per-file",
     "test:e2e:fast": "node scripts/run-tests.mjs tests/e2e .e2e.mjs --test-concurrency=1 --e2e-limits --fast",
     "test:e2e:real-timers": "node scripts/run-tests.mjs tests/e2e .e2e.mjs --test-concurrency=1 --real-timers",
     "config": "node scripts/mcp-config.mjs",

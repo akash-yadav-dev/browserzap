@@ -2,6 +2,14 @@
 
 ## 0.9.1 — profiles an agent can use, and being the obvious browser (unreleased)
 
+**Cheaper for agents**
+- **The tool list an agent receives is 15% smaller** (61.0 kB → 51.6 kB, about 2,400 tokens less on every request; the
+  lean profiles shrink the same way: `core+debug` 37.8 kB, `core-lite` 26.4 kB). The seven one-line notes repeated in
+  every copy of `target` (18 copies) and the length caps are left out of `tools/list`; names, descriptions, types,
+  enums and bounds are unchanged, and the server still enforces every limit and answers with it.
+- **Result sizes are measured and held** by a test: a navigate is ~130 tokens, a scroll ~80, `browser_status` ~330,
+  `page_inspect` ~400–1,000 on an ordinary page and ~5,600 on a 150-control page.
+
 **Pre-release review fixes**
 - **Safety:** `page_dialog` asks before accepting "will be permanently deleted", clear, reset, wipe and "cannot be
   undone" confirms, checks the whole message, and treats an unknown dialog type as a confirm. An approval covers only
