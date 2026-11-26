@@ -1,7 +1,7 @@
 # Testing BrowserZap in your own Chrome
 
 All automated tests use Playwright's Chromium in a throwaway profile. This is how to try BrowserZap in **your everyday
-Chrome**, with your profile and logins. Windows commands; run them in the project folder (`D:\projects\Browsio`).
+Chrome**, with your profile and logins. Windows commands; run them in the project folder (`D:\projects\browserzap`).
 
 > **Developer path only.** Users install the extension from the Chrome Web Store and the companion program from npm;
 > nothing below is needed for that. This page is the maintainer's check of a **source checkout**, with `npm run build`
@@ -21,7 +21,7 @@ extension, and this unpacked build is refused. From a checkout without a global 
 `node bridge-server\index.js setup --dev`.
 
 1. Open `chrome://extensions`, switch on **Developer mode** (top right).
-2. **Load unpacked** → choose `D:\projects\Browsio\extension`.
+2. **Load unpacked** → choose `D:\projects\browserzap\extension`.
    If an older "Browsio" or "BrowserZap" card is already there from this folder, press its **reload** icon instead.
 3. Pin the extension and click its icon to open the **side panel**.
 

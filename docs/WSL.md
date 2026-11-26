@@ -23,7 +23,7 @@ stdio as usual.
    path, which needs no cmd quoting:
 
    ```bash
-   claude mcp add browserzap -- '/mnt/c/Program Files/nodejs/node.exe' 'D:\projects\Browsio\bridge-server\index.js'
+   claude mcp add browserzap -- '/mnt/c/Program Files/nodejs/node.exe' 'D:\projects\browserzap\bridge-server\index.js'
    ```
 
 That is all: the MCP server runs as a Windows process, finds the bridge on Windows loopback, and auto-launch opens the

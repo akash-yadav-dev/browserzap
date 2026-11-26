@@ -69,7 +69,7 @@ For trying work on the owner's own machine before it is public. **It must never 
 
 - [ ] No open or draft pull request belongs to this release (`gh pr list`); stale ones are merged or closed with a
       reason, and their branches deleted.
-- [ ] Nothing was merged to `main` after the store zip was built (or the Release run's sha256 equals the store record's).
+- [ ] Nothing that goes into the extension was merged to `main` after the store zip was built (docs-only merges are fine) (or the Release run's sha256 equals the store record's).
 - [ ] Run **Release** by hand on `main` (`gh workflow run release.yml --ref main -f version=<version> -f store_published=true`).
       It creates the tag and the GitHub release; never push a `v*` tag from a laptop.
 - [ ] Approve the `npm-release` environment; check `npm view browserzap version` and that `npm pack browserzap@<version>`
