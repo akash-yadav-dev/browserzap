@@ -2,6 +2,8 @@
 
 **0.8.6 (2026-11-06, npm only):** the companion drops `"os": ["win32"]` so it installs on macOS and Linux; Windows, Linux (2026-11-06) and macOS (2026-11-07) are tested on real machines. The store extension stays 0.8.5. The site says Windows, macOS and Linux everywhere and has setup by AI prompt (PR #85, #88).
 
+**Repository housekeeping (2026-11-26):** one working folder, `D:\projects\browserzap` (renamed from `D:\projects\Browsio`), and one branch, `main`, locally and on GitHub. Every other branch had merged and was deleted; the `Browsio-0.9` worktrees and the `browserzap-wt`, `browserzap-builds`, `browserzap-backups` and `bz-wt` folders were removed. A bundle of every branch and tag from before the cleanup is in `artifacts/backups/` (ignored), next to the 2026-11-02 one. The submitted 0.9.1 store zip (`browserzap-extension-0.9.1.zip`) and its `.sha256` are in the repo root (ignored), with the earlier store zips.
+
 **Living document.** Last updated **2026-11-26** · **0.9.1 submitted to the Chrome Web Store (2026-11-26), in review**: merged to `main` in #96 (`3c61023`), store package sha256 `43490c7c…4b2580` (CI artifact = local build), record [store/0.9.1/LISTING.md](store/0.9.1/LISTING.md). npm 0.9.1 and the site wait for the store to publish it (release order store → npm → site; the steps are in that record). **0.9.0 released (2026-11-13)**: the Chrome Web Store published it
 (record docs/store/0.9.0/LISTING.md, package sha256 `14b0a482…79205`), the manual Release run (D-0.8-13) tagged `v0.9.0`,
 created the GitHub release with the same zip and published npm `latest` 0.9.0 through Trusted Publishing, and

@@ -180,7 +180,7 @@ Approve it in the GitHub UI once the store shows the version. By hand, from the 
 terminal (npm asks for the two-factor code there; Claude Code's shell cannot answer it):
 
 ```cmd
-cd /d D:\projects\Browsio
+cd /d D:\projects\browserzap
 npm run release:check
 npm publish --dry-run          :: read the file list: no extension/, no .map, no pro/, no docs/
 npm publish
