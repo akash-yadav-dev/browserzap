@@ -4,7 +4,7 @@ import { DocsPage, NextReleaseNote } from '@/components/docs-nav';
 export const metadata: Metadata = {
   title: 'Console and network',
   description:
-    'Let your coding agent read the page’s console errors and network requests while it debugs your app — read-only, bounded, with no headers, cookies or bodies.',
+    'Let your coding agent debug your app in your own Chrome: console, requests, live data, CSS, storage and dialogs. Read-only, credentials redacted.',
   alternates: { canonical: 'https://browserzap.com/docs/debugging' },
 };
 
@@ -57,9 +57,22 @@ export default function Debugging() {
         <li>If nothing is recorded, navigate or reload the page and ask again.</li>
       </ul>
 
+      <h2>Going deeper (0.9.1)</h2>
+      <ul>
+        <li><code>page_request</code>: one request in detail, picked by its position in <code>page_network</code> or a URL fragment — request and response headers, and the response body (up to 64 KB).</li>
+        <li><code>page_stream</code>: messages on the page&apos;s live connections, <code>{'{ "kind": "ws" }'}</code> for WebSocket frames sent and received, <code>{'{ "kind": "sse" }'}</code> for server-sent events.</li>
+        <li><code>page_har</code>: the tab&apos;s network log as HAR 1.2; <code>{'{ "save": true }'}</code> also writes the file to BrowserZap&apos;s screenshots folder and returns its path.</li>
+        <li><code>page_styles</code>: the CSS rules behind one element, strongest first, with overridden declarations marked.</li>
+        <li><code>page_storage</code>: cookies, localStorage or sessionStorage by name and size.</li>
+        <li><code>page_emulate</code>: dark mode, offline, throttled network or CPU, reduced motion, print media, a location; <code>{'{ "reset": true }'}</code> puts it back.</li>
+        <li><code>page_dialog</code>: a click that opens an alert, confirm or prompt returns at once with <code>evidence.pendingDialog</code>; answer it with <code>accept</code> or <code>dismiss</code>. Until then other calls fail with <code>DIALOG_OPEN</code>. Accepting one that deletes, pays or sends asks you first in the side panel, like the button would.</li>
+      </ul>
+
       <h2>Privacy</h2>
       <ul>
-        <li>Headers, cookies and request or response bodies are never read.</li>
+        <li>Cookie and storage values are never read, and neither are request bodies or form posts.</li>
+        <li>Credentials are replaced with <code>[redacted]</code> before anything is kept: cookie, authorization and API-key headers, credential query values (<code>?token=</code>, <code>?code=</code>, <code>?key=</code>, also in redirects and <code>#access_token=</code> fragments), credential fields in responses and messages (<code>access_token</code>, <code>password</code>, …), and JWT or Bearer tokens anywhere. A result says how many values it hid.</li>
+        <li>Redaction is a safety net, not a guarantee: a site can store a secret under a name BrowserZap does not recognise. Use these tools on your own apps and test accounts.</li>
         <li>Query strings are kept only for requests to the page&apos;s own site; other sites show address and path only.</li>
         <li>Kept in memory per tab (up to 300 messages and 400 requests), never written to a log.</li>
         <li>Message text comes from the page and is labelled untrusted for the agent.</li>

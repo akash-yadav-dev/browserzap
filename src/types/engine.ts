@@ -26,6 +26,8 @@ export type ErrorCode =
   | 'TIMEOUT'
   | 'CANCELLED'
   | 'TAB_BUSY'
+  /** A JavaScript dialog (alert, confirm, prompt) is open and the page is paused until page_dialog answers it. */
+  | 'DIALOG_OPEN'
   | 'BRIDGE_DISCONNECTED'
   | 'INTERNAL';
 

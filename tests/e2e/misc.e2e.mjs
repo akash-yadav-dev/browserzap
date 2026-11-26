@@ -175,3 +175,34 @@ e2e('npm run check:chrome passes every check against a paired browser', async ()
     acting = false;
   }
 });
+
+// ─── Result sizes (0.9.1): what an agent pays per call, measured ─────────────
+
+/** Bytes of the text an agent receives for one call. */
+async function sized(name, args = {}) {
+  const response = await mcp.request('tools/call', { name, arguments: args });
+  const text = response.result.content.at(-1).text;
+  return { bytes: Buffer.byteLength(text, 'utf8'), result: JSON.parse(text) };
+}
+
+e2e('result sizes: navigate, inspect and a click stay inside their token budgets', async (t) => {
+  const sizes = {};
+  for (const page of ['form.html', 'store-board.html', 'duplicates.html']) {
+    const nav = await sized('browser_navigate', { url: `${base}/${page}` });
+    assert.equal(nav.result.ok, true, nav.result.summary);
+    const inspect = await sized('page_inspect', {});
+    assert.equal(inspect.result.ok, true, inspect.result.summary);
+    sizes[`navigate ${page}`] = nav.bytes;
+    sizes[`inspect ${page}`] = inspect.bytes;
+  }
+  const scroll = await sized('browser_scroll', { direction: 'down' });
+  sizes['scroll'] = scroll.bytes;
+  const status = await sized('browser_status', {});
+  sizes['status'] = status.bytes;
+  for (const [what, bytes] of Object.entries(sizes)) t.diagnostic(`${what.padEnd(28)} ${String(bytes).padStart(6)} B  ~${Math.round(bytes / 4)} tokens`);
+  // Ceilings: set from the first measurement with headroom; a jump past one is a token regression to explain.
+  for (const [what, bytes] of Object.entries(sizes)) {
+    const ceiling = what.startsWith('inspect') ? 24_000 : 6_000;
+    assert.ok(bytes <= ceiling, `${what} is ${bytes} B, over its ${ceiling} B ceiling`);
+  }
+});

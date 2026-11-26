@@ -1,0 +1,2 @@
+# Shipped agent files: front matter is parsed by other tools, keep LF on every checkout.
+bridge-server/agent-guide/SKILL.md text eol=lf

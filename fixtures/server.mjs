@@ -42,7 +42,10 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { WebSocketServer } from 'ws';
 
+/** The credential every debugging fixture sends; tests assert it never reaches an agent. */
+const FIXTURE_SECRET = 'fixture-secret-9f8e7d6c5b4a';
 const SITE_ROOT = resolve(fileURLToPath(new URL('./site', import.meta.url)));
 const HOST = '127.0.0.1';
 const DEFAULT_PORT = 8788;
@@ -330,6 +333,41 @@ function createFixtureServer(port) {
       return;
     }
 
+    // 0.9.1 debugging tools (tests/e2e/debug-tools.e2e.mjs): a response that carries credentials in its body,
+    // headers and Set-Cookie, so the test can prove page_request / page_har never hand them on.
+    if (pathname === '/__token') {
+      const body = JSON.stringify({ access_token: FIXTURE_SECRET, token_type: 'Bearer', expires_in: 3599, user: { id: 7, name: 'Pat' } });
+      res.writeHead(200, {
+        ...baseHeaders(),
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Length': Buffer.byteLength(body),
+        'X-Api-Key': FIXTURE_SECRET,
+        'Set-Cookie': `sid=${FIXTURE_SECRET}; Path=/; HttpOnly`,
+      });
+      res.end(method === 'HEAD' ? undefined : body);
+      log(port, `${method} ${pathname} 200 token`);
+      return;
+    }
+
+    // Server-sent events: one ordinary message and one that carries a token, then the stream stays open.
+    if (pathname === '/__sse') {
+      res.writeHead(200, { ...baseHeaders(), 'Content-Type': 'text/event-stream', Connection: 'keep-alive' });
+      res.write(`event: tick
+id: 1
+data: {"count":1}
+
+`);
+      res.write(`event: auth
+id: 2
+data: {"token":"${FIXTURE_SECRET}"}
+
+`);
+      hanging.add(res);
+      res.on('close', () => hanging.delete(res));
+      log(port, `${method} ${pathname} sse`);
+      return;
+    }
+
     if (pathname.startsWith('/__hang/')) {
       hanging.add(res);
       res.on('close', () => hanging.delete(res));
@@ -379,6 +417,18 @@ const servers = [
 ];
 
 const listeners = servers.map(({ port: listenPort }) => createFixtureServer(listenPort));
+
+// WebSocket at /__ws on both origins: greets with a token-bearing frame, then echoes every text frame.
+for (const server of listeners) {
+  const wss = new WebSocketServer({ noServer: true });
+  server.on('upgrade', (req, socket, head) => {
+    if (!String(req.url ?? '').startsWith('/__ws')) { socket.destroy(); return; }
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      ws.send(JSON.stringify({ type: 'hello', session_token: FIXTURE_SECRET }));
+      ws.on('message', (data, isBinary) => ws.send(data, { binary: isBinary }));
+    });
+  });
+}
 
 let listening = 0;
 let exiting = false;

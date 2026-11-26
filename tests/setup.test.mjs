@@ -454,6 +454,41 @@ test('setup without --yes and without a terminal changes no client file', () => 
 
 // ─── Doctor ─────────────────────────────────────────────────────────────────
 
+test('a client BrowserZap was never configured in is reported, not counted as a failure (E1)', async () => {
+  const box = makeSandbox();
+  // Windsurf's folder exists as soon as the app has run, before it has a config
+  // file; the same is true of a project folder with no `.mcp.json`. Neither is
+  // a broken BrowserZap setup, so `doctor` must still pass (it failed before).
+  writeFile(path.join(box.home, '.codeium', 'windsurf', 'memories', 'keep.txt'), '');
+  try {
+    const { checkMcpClient } = require('../bridge-server/setup.js');
+    const noFile = await checkMcpClient({
+      id: 'windsurf', label: 'Windsurf', file: path.join(box.home, '.codeium', 'windsurf', 'mcp_config.json'), kind: 'json',
+    });
+    assert.equal(noFile.pass, true, 'a client with no config file yet is not a failure');
+    assert.equal(noFile.configured, false);
+    assert.match(noFile.detail, /not configured/);
+
+    const noEntry = await checkMcpClient({ id: 'cursor', label: 'Cursor', file: path.join(box.home, 'no-entry.json'), kind: 'json' });
+    assert.equal(noEntry.pass, true);
+
+    // An entry that is present but unusable is still a failure.
+    const broken = path.join(box.home, 'broken.json');
+    writeFile(broken, JSON.stringify({ mcpServers: { browserzap: { args: [] } } }));
+    const unusable = await checkMcpClient({ id: 'cursor', label: 'Cursor', file: broken, kind: 'json' });
+    assert.equal(unusable.pass, false, 'an entry with no command is a real failure');
+    assert.equal(unusable.configured, false);
+
+    // A file that does not parse is never silently passed either.
+    const bad = path.join(box.home, 'bad.json');
+    writeFile(bad, '{ not json');
+    const unparsable = await checkMcpClient({ id: 'cursor', label: 'Cursor', file: bad, kind: 'json' });
+    assert.equal(unparsable.pass, false, 'an unparsable config is reported, never passed');
+  } finally {
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
+});
+
 test('doctor passes every setup check against a sandbox manifest and a live bridge', async () => {
   const box = makeSandbox();
   const secret = 'e'.repeat(64);
@@ -467,6 +502,7 @@ test('doctor passes every setup check against a sandbox manifest and a live brid
   process.env.BROWSERZAP_HOME = box.config;
   try {
     const { code, text } = await doctorOutput({ extensionManifest: SOURCE_MANIFEST,
+      home: box.home, // a sandbox home: never the real agent configs (and never a real MCP server to spawn)
       dir: box.config,
       platform: 'win32',
       port,
@@ -695,4 +731,79 @@ test('WSL: an Azure VM kernel is not WSL, the distro variable is', () => {
   assert.equal(insideWsl({ platform: 'linux', env: {}, readFile: () => 'Linux version 6.8.0-1017-azure (buildd@lcy02-amd64-033) (x86_64-linux-gnu-gcc-13)' }), false);
   assert.equal(insideWsl({ platform: 'linux', env: { WSL_DISTRO_NAME: 'Ubuntu' }, readFile: () => '' }), true);
   assert.equal(insideWsl({ platform: 'linux', env: {}, readFile: () => 'Linux version 4.4.0-19041-Microsoft (Microsoft@Microsoft.com)' }), true);
+});
+
+test('Command Code and OpenCode get browserzap in their own shapes; other entries survive (0.9.1)', () => {
+  const box = makeSandbox();
+  try {
+    writeFile(path.join(box.home, '.commandcode', 'mcp.json'), JSON.stringify({ mcpServers: { playwright: { command: 'npx', args: ['@playwright/mcp'] } } }));
+    writeFile(path.join(box.home, '.config', 'opencode', 'opencode.json'), JSON.stringify({ theme: 'opencode', mcp: { other: { type: 'local', command: ['other'] } } }));
+    const plans = planMcpClients({ home: box.home, cwd: box.root, nodePath: process.execPath, serverPath: CLI });
+    assert.deepEqual(plans.map((p) => p.id), ['command-code', 'opencode']);
+    assert.ok(plans.every((p) => p.action === 'update'));
+    for (const plan of plans) applyMcpPlan(plan);
+
+    const cc = JSON.parse(fs.readFileSync(path.join(box.home, '.commandcode', 'mcp.json'), 'utf8'));
+    assert.deepEqual(cc.mcpServers.browserzap, { transport: 'stdio', enabled: true, command: process.execPath, args: [CLI] });
+    assert.deepEqual(cc.mcpServers.playwright, { command: 'npx', args: ['@playwright/mcp'] }, 'another server is never changed');
+
+    const oc = JSON.parse(fs.readFileSync(path.join(box.home, '.config', 'opencode', 'opencode.json'), 'utf8'));
+    assert.deepEqual(oc.mcp.browserzap, { type: 'local', command: [process.execPath, CLI], enabled: true });
+    assert.equal(oc.theme, 'opencode');
+    assert.deepEqual(oc.mcp.other, { type: 'local', command: ['other'] });
+
+    const again = planMcpClients({ home: box.home, cwd: box.root, nodePath: process.execPath, serverPath: CLI });
+    assert.ok(again.every((p) => p.action === 'skip'), 'a second run changes nothing');
+  } finally {
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
+});
+
+test('OpenCode: an opencode.jsonc in use is the file edited, and one with comments is left unchanged', () => {
+  const box = makeSandbox();
+  try {
+    const jsonc = path.join(box.home, '.config', 'opencode', 'opencode.jsonc');
+    writeFile(jsonc, '{\n  // my settings\n  "theme": "x"\n}\n');
+    const [plan] = planMcpClients({ home: box.home, cwd: box.root, nodePath: process.execPath, serverPath: CLI });
+    assert.equal(plan.file, jsonc, 'no second opencode.json next to it');
+    assert.equal(plan.action, 'invalid', 'comments do not parse, so it is reported, not rewritten');
+    assert.equal(fs.existsSync(path.join(box.home, '.config', 'opencode', 'opencode.json')), false);
+
+    writeFile(jsonc, '{ "theme": "x" }');
+    const [plain] = planMcpClients({ home: box.home, cwd: box.root, nodePath: process.execPath, serverPath: CLI });
+    assert.equal(plain.action, 'update');
+    applyMcpPlan(plain);
+    assert.deepEqual(JSON.parse(fs.readFileSync(jsonc, 'utf8')).mcp.browserzap.command, [process.execPath, CLI]);
+  } finally {
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
+});
+
+test('doctor: an npx entry on Windows is a batch shim and is started through cmd.exe (not reported broken)', async () => {
+  const { windowsBatch, mcpHandshake } = require('../bridge-server/setup.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bz-batch-'));
+  fs.writeFileSync(path.join(dir, 'npx.cmd'), '@echo off');
+  fs.writeFileSync(path.join(dir, 'node.exe'), '');
+  const env = { PATH: dir, PATHEXT: '.COM;.EXE;.BAT;.CMD' };
+  assert.equal(windowsBatch('npx', { env, platform: 'win32' }), true);
+  assert.equal(windowsBatch('node', { env, platform: 'win32' }), false);
+  assert.equal(windowsBatch('C:/tools/run.cmd', { env, platform: 'win32' }), true);
+  assert.equal(windowsBatch('npx', { env, platform: 'linux' }), false, 'only Windows needs a shell');
+  let seen = null;
+  const fake = (command, args, options) => {
+    seen = { command, args, options };
+    const { EventEmitter } = require('node:events');
+    const child = new EventEmitter();
+    child.stdin = Object.assign(new EventEmitter(), { write() {}, end() {} });
+    child.stdout = new EventEmitter();
+    child.kill = () => {};
+    setImmediate(() => child.emit('error', new Error('stub')));
+    return child;
+  };
+  await mcpHandshake({ command: 'npx', args: ['-y', 'browserzap@latest', 'mcp'], spawnProcess: fake, batch: true, timeoutMs: 200 });
+  assert.match(seen.command, /cmd(\.exe)?$/i);
+  assert.deepEqual(seen.args.slice(0, 3), ['/d', '/s', '/c']);
+  assert.equal(seen.args[3], '"npx -y browserzap@latest mcp"');
+  assert.equal(seen.options.windowsVerbatimArguments, true);
+  fs.rmSync(dir, { recursive: true, force: true });
 });

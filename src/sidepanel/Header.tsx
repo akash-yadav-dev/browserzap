@@ -51,7 +51,10 @@ export function connectionOf(state: ExtensionState | null, port: number, agents:
       label: state.paired ? 'token rejected' : 'not paired',
       ok: false,
       notice: {
-        message: state.authorizationError ? 'The bridge rejected the saved pairing token' : 'Finish setup to connect your agent',
+        // The bridge's own reason, stored by the bridge's close handler
+        // (websocket-bridge.ts), names the one action that fixes a refusal: a
+        // rejected token says to run setup (A5).
+        message: state.authorizationError || 'Finish setup to connect your agent',
         hint: hostMissing ? '' : state.nativeHost === null ? 'Starting the BrowserZap helper…' : 'The bridge only accepts authenticated connections from this machine.',
         command: hostMissing ? 'npm install -g browserzap && browserzap setup' : '',
         tone: 'warn',

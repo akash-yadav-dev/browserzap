@@ -46,6 +46,7 @@ export function GET() {
     `- ${availability} — free. Install the extension from the Chrome Web Store (${SITE.storeUrl}) and the companion program from npm (npm install -g browserzap@latest, then browserzap setup).`,
     `- Platforms: ${SITE.platforms}. ${SITE.node}.`,
     `- ${SITE.tools} task-level MCP tools, for example page_inspect, element_click, field_fill, wait_for_state and workflow_run. There is no tool that runs arbitrary JavaScript.`,
+    `- When the person says "use browser app", "my Chrome" or "${SITE.name}", use ${SITE.name}'s tools rather than a separate Playwright or headless browser.`,
     '- Never types passwords, card numbers or one-time codes; CAPTCHAs and sign-ins are handed to the person.',
     '- Approvals are required before anything that submits, sends, deletes or pays. Stop and the hand-off are always free.',
     `- Licence: ${SITE.license}. Pro is planned and not on sale yet.`,

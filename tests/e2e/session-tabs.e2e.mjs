@@ -296,6 +296,34 @@ e2e("a tab the person shares is the agent's next tab instead of a new one, and i
   await stack.closePage('st=share1');
 });
 
+e2e("a zoom the agent set is undone when the session ends, even after BrowserZap's service worker restarted", async () => {
+  // The person's own tab, shared with the agent, so it is kept when the session ends.
+  const tabId = await stack.panelEval(`chrome.tabs.create({ url: ${JSON.stringify(`${base}/index.html?st=zoomkept`)}, active: true }).then((t) => t.id)`);
+  await until(async () => (await stack.panelEval(`chrome.tabs.get(${tabId}).then((t) => t.status)`)) === 'complete', { what: "the person's tab" });
+  const bg = (type, data = {}) => stack.panelEval(`chrome.runtime.sendMessage(${JSON.stringify({ source: 'sidepanel', type, ...data })})`);
+  assert.equal((await bg('share_tab', { tabId, share: true })).ok, true);
+  const zoomOf = () => stack.panelEval(`chrome.tabs.getZoom(${tabId})`);
+
+  const mcp = await connect();
+  try {
+    const zoomed = await mcp.call('page_viewport', { zoom: 1.5 });
+    assert.equal(zoomed.ok, true, zoomed.summary);
+    await until(async () => Math.abs((await zoomOf()) - 1.5) < 0.01, { what: 'the agent zoom' });
+    // Chrome suspends an idle worker: every in-memory record of that zoom is gone.
+    await stack.suspendServiceWorker();
+    await until(() => stack.panelEval(`chrome.runtime.sendMessage({ source: 'sidepanel', type: 'get_state' }).then((s) => !!s && s.sessions.some((x) => x.name !== 'BrowserZap workflows'))`), {
+      timeout: 20000, what: 'the agent session to come back',
+    });
+  } finally {
+    await mcp.stop();
+  }
+  await until(async () => (await agentSessionCount()) === 0, { what: 'the session to end' });
+  assert.equal(await tabsWith('st=zoomkept'), 1, 'the shared tab is kept');
+  // Before 0.9.1 the reset found no record and left the person's tab at 150 %.
+  await until(async () => Math.abs((await zoomOf()) - 1) < 0.01, { what: "the person's tab back at 100 %" });
+  await stack.closePage('st=zoomkept');
+});
+
 e2e('sharing a tab with the one agent at work moves it there: told once, its own tab kept', async () => {
   const mcp = await connect();
   try {

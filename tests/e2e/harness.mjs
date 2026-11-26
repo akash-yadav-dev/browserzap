@@ -20,13 +20,61 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const { WebSocket } = require('ws');
 
 export const ROOT = path.resolve(import.meta.dirname, '..', '..');
+
+// ─── Killing a whole process tree ────────────────────────────────────────────
+/**
+ * Kill a process AND its children.
+ *
+ * `child.kill()` signals one process. Chromium is a tree (browser, GPU, renderer, utility), and on Windows the
+ * children are re-parented rather than dying with their parent, so a plain `kill()` leaves most of a browser behind.
+ * Measured on this machine: a run whose shell was stopped left a node child holding 1.28 GB and its Chromium still
+ * alive, because `stop()` is never reached when the run is interrupted.
+ */
+export function killTree(child, signal = 'SIGTERM') {
+  if (!child || typeof child.pid !== 'number') return;
+  if (process.platform === 'win32') {
+    // /T kills the tree, /F forces it: a headless Chromium ignores a plain taskkill otherwise.
+    try { spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); } catch { /* gone */ }
+    try { child.kill(); } catch { /* gone */ }
+    return;
+  }
+  // POSIX: the children are not in a group of their own, so every descendant is found (pgrep -P, deepest first)
+  // and signalled, then the process itself. A group signal is still sent for a child that does lead one.
+  for (const pid of descendantsOf(child.pid).reverse()) {
+    try { process.kill(pid, signal); } catch { /* gone */ }
+  }
+  try { process.kill(-child.pid, signal); } catch { /* not a group leader, or gone */ }
+  try { child.kill(signal); } catch { /* gone */ }
+}
+
+/** Every descendant pid of a process, parents before their children (POSIX, via pgrep). */
+function descendantsOf(pid) {
+  const out = [];
+  const queue = [pid];
+  while (queue.length && out.length < 500) {
+    const parent = queue.shift();
+    let listed = '';
+    try { listed = spawnSync('pgrep', ['-P', String(parent)], { encoding: 'utf8' }).stdout ?? ''; } catch { /* no pgrep */ }
+    for (const line of listed.split('\n')) {
+      const kid = Number(line.trim());
+      if (Number.isInteger(kid) && kid > 0) { out.push(kid); queue.push(kid); }
+    }
+  }
+  return out;
+}
+
+/** Whether a pid is still alive. */
+export function isAlive(pid) {
+  if (!pid) return false;
+  try { process.kill(pid, 0); return true; } catch { return false; }
+}
 
 /**
  * Which build the lanes run (T2): the normal build keeps production timers;
@@ -264,13 +312,41 @@ export function startMcp({ home, port, env = {}, nodeArgs = [] }) {
 
 export async function startStack() {
   const cleanup = [];
+  // An interrupted run must tear its stack down too: `stop()` is only reached on the happy path, and a killed run used
+  // to leave its Chromium and node children alive (measured: 1.28 GB held for a minute after the shell was stopped).
+  const uninterrupt = onInterrupt(() => {
+    for (const fn of cleanup.reverse()) try { fn(); } catch { /* best effort */ }
+  });
   try {
-    return await launch(cleanup);
+    const stack = await launch(cleanup);
+    if (stack && typeof stack.stop === 'function') {
+      const stop = stack.stop;
+      stack.stop = async () => { uninterrupt(); return stop(); };
+    }
+    return stack;
   } catch (err) {
     // Never leave a browser, fixture server or bridge behind after a failed start.
     for (const fn of cleanup.reverse()) await Promise.resolve().then(fn).catch(() => {});
+    uninterrupt();
     throw err;
   }
+}
+
+/**
+ * Run `fn` when this process is interrupted, so a stopped run still tears its stack down.
+ *
+ * This is the defect that cost the most: `stop()` is only reached on the happy path, so killing a run left a node child
+ * holding 1.28 GB and its Chromium alive. The handler runs the same cleanup, then lets the signal through.
+ * Returns an unregister function.
+ */
+export function onInterrupt(fn) {
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+  const handler = () => {
+    for (const signal of signals) process.off(signal, handler);
+    try { fn(); } catch { /* best effort */ }
+  };
+  for (const signal of signals) process.once(signal, handler);
+  return () => { for (const signal of signals) process.off(signal, handler); };
 }
 
 async function launch(cleanup) {
@@ -301,7 +377,7 @@ async function launch(cleanup) {
   cleanup.push(() => fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
 
   const fixtures = await startFixtures();
-  cleanup.push(() => fixtures.child.kill());
+  cleanup.push(() => killTree(fixtures.child));
   const bridgePort = await freePort();
 
   process.env.BROWSERZAP_HOME = home;
@@ -342,7 +418,7 @@ async function launch(cleanup) {
     // the owner's own Chrome could no longer pair (D-45).
     env: { ...process.env, BROWSERZAP_HOME: home, BROWSERZAP_BRIDGE_PORT: String(bridgePort) },
   });
-  cleanup.push(() => browser.kill());
+  cleanup.push(() => killTree(browser));
 
   const portFile = path.join(profile, 'DevToolsActivePort');
   const [cdpPort, browserPath] = await until(() => {
@@ -797,21 +873,24 @@ async function launch(cleanup) {
 
   async function stop() {
     try { cdp.close(); } catch { /* gone */ }
-    try { browser.kill(); } catch { /* gone */ }
-    try { fixtures.child.kill(); } catch { /* gone */ }
+    // Whole tree: a plain kill() leaves Chromium's children behind on Windows (measured: 1.28 GB stranded).
+    killTree(browser);
+    killTree(fixtures.child);
     await bridge.close().catch(() => {});
     await sleep(500);
 
     // Orphan scan (T7): a process this stack started must be gone; a temp folder
     // Windows still holds open is reported but cannot fail an otherwise good run.
-    const alive = (pid) => {
-      if (!pid) return false;
-      try { process.kill(pid, 0); return true; } catch { return false; }
-    };
     const leftovers = [];
     for (const [label, pid] of [['chromium', browser.pid], ['fixtures', fixtures.child.pid]]) {
-      if (alive(pid)) {
-        await until(() => !alive(pid), { timeout: 2000, interval: 100, what: `${label} to exit` }).catch(() => leftovers.push(label));
+      if (isAlive(pid)) {
+        await until(() => !isAlive(pid), { timeout: 5000, interval: 100, what: `${label} to exit` })
+          .catch(async () => {
+            // One more attempt, then report the pid so it can be closed rather than leaking silently.
+            killTree({ pid });
+            await sleep(500);
+            if (isAlive(pid)) leftovers.push(`${label}:${pid}`);
+          });
       }
     }
     try { fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { leftovers.push('temp-dir'); }

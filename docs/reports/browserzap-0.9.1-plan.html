@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BrowserZap 0.9.1 — profiles an agent can use, and being the obvious browser</title>
+<style>
+  :root {
+    --bg:#f6f7f9; --surface:#fff; --fg:#0a0a0a; --muted:#5b5b66; --line:#e3e5e8;
+    --accent:#3f5fe8; --ok:#15803d; --warn:#8a4b00; --bad:#9b1c1c; --code:#f1f3f6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0d0d0d; --surface:#171717; --fg:#f2f2f2; --muted:#a1a1aa; --line:#2a2a2a;
+      --accent:#8ea2ff; --ok:#4ade80; --warn:#fcd34d; --bad:#fca5a5; --code:#1f1f1f; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.65 "Segoe UI", system-ui, sans-serif; }
+  header { position:sticky; top:0; z-index:2; background:var(--surface); border-bottom:1px solid var(--line); }
+  .bar { max-width:980px; margin:0 auto; padding:16px 20px; }
+  .bar h1 { margin:0; font-size:20px; letter-spacing:-.01em; }
+  .bar p { margin:4px 0 0; color:var(--muted); font-size:13px; }
+  main { max-width:980px; margin:0 auto; padding:8px 20px 90px; }
+  h2 { font-size:22px; margin:36px 0 10px; }
+  h3 { font-size:17px; margin:26px 0 8px; }
+  p, li { max-width:80ch; }
+  a { color:var(--accent); }
+  code { background:var(--code); padding:1px 5px; border-radius:4px; font:13px ui-monospace, Consolas, monospace; }
+  pre { background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:12px 14px; overflow-x:auto;
+        font:12.5px/1.55 ui-monospace, Consolas, monospace; white-space:pre-wrap; word-break:break-word; }
+  table { border-collapse:collapse; width:100%; font-size:14px; margin:12px 0 18px; background:var(--surface);
+          border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  th,td { text-align:left; vertical-align:top; padding:9px 11px; border-bottom:1px solid var(--line); }
+  tr:last-child td { border-bottom:0; }
+  th { background:var(--code); font-weight:600; }
+  .badge { display:inline-block; min-width:52px; text-align:center; font-size:11px; font-weight:700; letter-spacing:.05em;
+           padding:2px 8px; border-radius:999px; border:1px solid var(--line); background:var(--code); color:var(--muted); white-space:nowrap; }
+  .badge.a { color:#9b1c1c; background:#fdeaea; border-color:#f3c4c4; }
+  .badge.b { color:#8a4b00; background:#fdf1e2; border-color:#f0d3ab; }
+  .badge.c { color:#3f3fae; background:#eeeefd; border-color:#cfcff7; }
+  .badge.ok { color:#0b6b2f; background:#e7f6ec; border-color:#b7e2c4; }
+  @media (prefers-color-scheme: dark) {
+    .badge.a { color:#fca5a5; background:#2a1414; border-color:#5b2020; }
+    .badge.b { color:#fcd34d; background:#2a2110; border-color:#5b4416; }
+    .badge.c { color:#c4b5fd; background:#1e1a33; border-color:#3f3568; }
+    .badge.ok { color:#86efac; background:#12271a; border-color:#1f5132; }
+  }
+  .lede { font-size:16.5px; }
+  .note { border-left:3px solid var(--accent); background:var(--surface); padding:10px 14px; border-radius:0 8px 8px 0; margin:14px 0; }
+  .warn { border-left-color:var(--warn); }
+  .toc { background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:12px 18px; margin:18px 0; }
+  .toc ol { margin:6px 0; padding-left:20px; }
+  .toc li { margin:2px 0; }
+  .small { color:var(--muted); font-size:13px; }
+  .meta { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:10px; margin:16px 0 4px; }
+  .meta div { background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:9px 12px; }
+  .meta dt { color:var(--muted); font-size:12px; margin:0 0 2px; }
+  .meta dd { margin:0; font-size:14px; font-weight:600; }
+  .checklist { list-style:none; padding-left:0; }
+  .checklist li { border-bottom:1px solid var(--line); padding:10px 0; margin:0; }
+  .checklist li:last-child { border-bottom:0; }
+  .checklist strong { display:block; margin-bottom:2px; }
+  footer { max-width:980px; margin:0 auto; padding:10px 20px 60px; color:var(--muted); font-size:12.5px; }
+</style>
+</head>
+<body>
+<header><div class="bar">
+  <h1>BrowserZap 0.9.1 — profiles an agent can use, and being the obvious browser</h1>
+  <p>Approved scope plan · 2026-11-13 · no code changes in this document</p>
+</div></header>
+
+<main>
+
+<p class="lede">Four interface problems in one patch release: agents cannot find or choose the right Chrome profile; agents
+pick Playwright even when the person says "use browser app"; agents screenshot a page instead of reading it with the
+tools; and the server is sometimes not registered in the client at all. None of them is an engine problem. No protocol
+bump, no new permission, no new store listing keywords.</p>
+
+<dl class="meta">
+  <div><dt>Release</dt><dd>0.9.1 (patch)</dd></div>
+  <div><dt>Protocol</dt><dd>stays 4 (additive only)</dd></div>
+  <div><dt>New permissions</dt><dd>none</dd></div>
+  <div><dt>Store listing</dt><dd>two lines + one permission clause</dd></div>
+  <div><dt>Revised</dt><dd>2026-11-13 · workstreams D and E added</dd></div>
+  <div><dt>Companion</dt><dd>npm 0.9.1, after the store</dd></div>
+  <div><dt>Site</dt><dd>follows the store, as for 0.9.0</dd></div>
+</dl>
+
+<div class="toc">
+  <strong>Contents</strong>
+  <ol>
+    <li><a href="#evidence">Evidence</a></li>
+    <li><a href="#a">Workstream A — connection and discovery</a></li>
+    <li><a href="#b">Workstream B — identification and switching</a></li>
+    <li><a href="#c">Workstream C — being the obvious browser</a></li>
+    <li><a href="#d">Workstream D — reading the page instead of screenshotting it</a></li>
+    <li><a href="#e">Workstream E — the server actually being registered</a></li>
+    <li><a href="#compat">Compatibility and release</a></li>
+    <li><a href="#accept">Acceptance criteria</a></li>
+    <li><a href="#files">Files, and the order of work</a></li>
+  </ol>
+</div>
+
+<h2 id="evidence">1. Evidence</h2>
+
+<table>
+  <tr><th>What agents get today</th><th>Where it is in the code</th></tr>
+  <tr>
+    <td><code>browser_list_profiles</code> returns only <code>id, label, browser, connectedAt, selected,
+        extensionVersion, extensionId</code> — no tabs, no hosts, no signed-in state.</td>
+    <td><code>bridge-server/mcp-server.js</code> <code>profileTool</code>; <code>server.js</code> <code>profileList</code></td>
+  </tr>
+  <tr>
+    <td><code>browser_select_profile</code> matches an id or an <strong>exact</strong> label, case-insensitive. "work
+        profile", "office", "the one I'm logged in" all fail with <code>INVALID_ARGUMENT</code>.</td>
+    <td><code>server.js</code> <code>handleBridgeRequest</code></td>
+  </tr>
+  <tr>
+    <td><code>PROFILE_REQUIRED</code>: "Call browser_select_profile with the profile the user means" — never says to
+        list first, never explains Incognito, lists names only.</td>
+    <td><code>mcp-server.js</code> <code>statusTool</code></td>
+  </tr>
+  <tr>
+    <td>The MCP <code>initialize</code> instructions describe tabs, chat, console, downloads and uploads in detail and
+        never mention profiles.</td>
+    <td><code>mcp-server.js</code>, instructions string</td>
+  </tr>
+  <tr>
+    <td>Profile names come from Settings → Profile name, else <code>Profile N</code>. Chrome's own profile name is
+        never read (no <code>identity</code> permission).</td>
+    <td><code>profile-labels.js</code>, <code>docs/MULTI_PROFILE.md</code></td>
+  </tr>
+  <tr>
+    <td><strong>Re-selecting a profile mid-task closes the tabs the agent had open in the old one</strong>:
+        <code>bindSession</code> sends <code>session_end</code> to the previous profile, and that cleans up its tab
+        group.</td>
+    <td><code>server.js</code> <code>bindSession</code>; <code>service-worker.ts</code> <code>session_end</code></td>
+  </tr>
+  <tr>
+    <td><code>serverInfo</code> is <code>{ name: 'browserzap', version }</code> — no title, no description. Tool
+        descriptions start with the action, never with "this acts in the person's own Chrome". Playwright MCP exposes
+        the same <code>browser_*</code> names.</td>
+    <td><code>mcp-server.js</code>; <code>tools.js</code></td>
+  </tr>
+  <tr>
+    <td>A profile that is installed but asleep, never paired, or rejected (<code>4003</code>/<code>4005</code>) is
+        simply absent from the list — "not installed" and "installed, not connected" look identical.</td>
+    <td><code>websocket-bridge.ts</code>, <code>server.js</code></td>
+  </tr>
+</table>
+
+<div class="note warn">
+  The product's rule — <em>"never guess which account to act in"</em> — is right. Today it is implemented as
+  <em>"refuse and ask"</em>, while the information needed to obey it is not available to the agent. This release
+  supplies the information and keeps the rule.
+</div>
+
+<h2 id="a">2. <span class="badge a">A</span> Workstream A — connection and discovery</h2>
+
+<table>
+  <tr><th>#</th><th>Change</th><th>Done when</th></tr>
+  <tr><td>A1</td>
+      <td><strong>Reproduce and instrument first.</strong> With the owner's two profiles (dev build in <code>work</code>,
+          store build in the private profile), log every connection attempt — id, label, extension version, close code,
+          bridge port. No behaviour change before the cause is known.</td>
+      <td>The log says whether the private profile is asleep, never paired, or rejected, and with which code.</td></tr>
+  <tr><td>A2</td>
+      <td><strong><code>browser_list_profiles</code> gains state</strong>: <code>connected</code>,
+          <code>lastSeenAt</code>, <code>buildId</code> (store/dev), and a top-level <code>known</code> list for profiles
+          that connected before but are absent now (<code>profile-labels.json</code> already holds that registry).</td>
+      <td>Each entry carries the one hint that fixes it: open Chrome with that profile, open its side panel once to
+          pair, or update BrowserZap there.</td></tr>
+  <tr><td>A3</td>
+      <td><strong><code>browserzap profiles</code> CLI</strong> plus a <code>doctor</code> line: connected and known
+          profiles, extension versions, build ids, bridge port, the same hints; <code>--json</code> for agents.</td>
+      <td>Running it with one profile connected names the other profile and why it is missing.</td></tr>
+  <tr><td>A4</td>
+      <td><strong>Panel</strong>: "This profile: &lt;label&gt; · N connected"; one line under Settings → Profile name
+          when another profile is known but not connected, with the fix.</td>
+      <td>A person can see, without asking an agent, which profiles are live.</td></tr>
+  <tr><td>A5</td>
+      <td><strong>Extension</strong>: verify connect on install / update / startup and after a worker restart; surface
+          the bridge's reject code in the panel and the value-free log (<code>4003</code> token, <code>4005</code>
+          version, <code>4002</code> port owned by another install).</td>
+      <td>Every rejection has a readable reason in the UI, and no profile silently disappears.</td></tr>
+  <tr><td>A6</td>
+      <td><strong>Two builds</strong>: mark <code>buildId</code> in the list (the panel already warns) so a dev + store
+          pair is never read as two accounts.</td>
+      <td>The list never shows one physical profile as two accounts without saying so.</td></tr>
+</table>
+
+<h2 id="b">3. <span class="badge b">B</span> Workstream B — identification and switching</h2>
+
+<table>
+  <tr><th>#</th><th>Change</th><th>Done when</th></tr>
+  <tr><td>B1</td>
+      <td><strong>Aliases.</strong> Settings → Profile name gains "Other names" (up to 5, 32 characters). Matched by id,
+          label or alias, ignoring case and spacing, with a unique substring accepted. Ambiguity returns the candidates
+          and the exact names — never a guess.</td>
+      <td>"work profile", "office" and "izmo" all select the same profile; "pro" returns the candidates.</td></tr>
+  <tr><td>B2</td>
+      <td><strong><code>PROFILE_REQUIRED</code> becomes a path</strong>: the profile objects, the accepted names, and a
+          three-step <code>nextAction</code> (list → match the person's words → select), plus "Private/Incognito is not
+          a profile; BrowserZap cannot act in Incognito".</td>
+      <td>A first-time agent recovers from the error in two calls, without a question to the person.</td></tr>
+  <tr><td>B3</td>
+      <td><strong>MCP instructions gain a profiles paragraph</strong>: never guess; alias or substring match; if the
+          person says "logged in", probe; switching mid-task closes the old profile's tabs.</td>
+      <td>The rule reaches every agent at <code>initialize</code>, before its first call.</td></tr>
+  <tr><td>B4</td>
+      <td><strong>Per-profile context.</strong> New extension action <code>profile_info</code> (bridge → one extension,
+          read-only): <code>openTabCount</code>, <code>activeHost</code>, <code>topHosts</code> (≤ 5 with counts),
+          <code>incognitoWindows</code>. Hosts only — never titles or full URLs.</td>
+      <td>"The profile with github.com and jira open" is a decision an agent can make and explain.</td></tr>
+  <tr><td>B5</td>
+      <td><strong>Explicit rebinding.</strong> <code>browser_select_profile { profile, rebind?: true }</code>. With
+          tabs already open, refuse a silent move: "switching closes this profile's N tabs; repeat with
+          <code>rebind: true</code>, or start a new session."</td>
+      <td>No profile switch ever closes tabs without the agent having said so.</td></tr>
+  <tr><td>B6</td>
+      <td><strong><code>browser_profile_probe { url }</code></strong> — for each connected profile (or a named subset):
+          one <strong>background tab outside any group</strong>, navigate, <code>page_inspect</code>, classify
+          <code>signedIn</code> / <code>signedOut</code> / <code>unknown</code> with the signal named (redirect to a
+          sign-in path; a "Sign in" control versus an account menu), close the tab, and recommend for the set. Read-only:
+          no clicks, no approvals, no typing; ≤ 4 profiles, ≤ 10 s each, one at a time; refuses while a workflow drives
+          a tab.</td>
+      <td>"Which one am I logged into?" is answered with evidence, not a question.</td></tr>
+  <tr><td>B7</td>
+      <td><strong>Name on first connect</strong>: the side panel asks once with Work / Personal / Other plus free text,
+          so <code>Profile 1</code> stops being the default.</td>
+      <td>A fresh install has a meaningful label before an agent ever asks.</td></tr>
+</table>
+
+<h2 id="c">4. <span class="badge c">C</span> Workstream C — being the obvious browser</h2>
+
+<table>
+  <tr><th>#</th><th>Change</th><th>Done when</th></tr>
+  <tr><td>C1</td>
+      <td><code>serverInfo</code> gains <code>title: "BrowserZap — the person's own Chrome"</code> and a description
+          (supporting clients display it; older ones ignore it).</td>
+      <td>The server is identifiable as "the person's own browser", not a generic automation harness.</td></tr>
+  <tr><td>C2</td>
+      <td><code>instructions</code> gain the routing sentence, in the person's words: "When the person says <em>use
+          browser app</em>, <em>my Chrome</em>, <em>the browser we use</em> or <em>BrowserZap</em>, use these tools. Do
+          not open a separate Playwright or headless browser for that task."</td>
+      <td>With both servers configured, "use browser app to open X" goes through BrowserZap.</td></tr>
+  <tr><td>C3</td>
+      <td>One shared leading clause added once in <code>tools.js</code> to <em>every</em> tool description: "In the
+          person's own signed-in Chrome (the browser the person is using), not a separate automation browser."</td>
+      <td>A tool read in isolation still says what it is for.</td></tr>
+  <tr><td>C4</td>
+      <td><code>browserzap setup</code> notices another browser MCP server in the client configs it already inspects
+          (<code>playwright</code>, <code>chrome-devtools</code>, <code>browser-use</code>, …) and prints one line telling
+          the agent which to use. Detection only — no config is changed.</td>
+      <td>Two browser servers installed never silently compete for "open this URL".</td></tr>
+  <tr><td>C5</td>
+      <td>Docs: <code>AGENTS.md</code> "Which browser MCP to use", a <code>README.md</code> FAQ line, and the same
+          sentence in <code>llms.txt</code>.</td>
+      <td>Every coding agent that reads the repo gets the rule.</td></tr>
+</table>
+
+<h2 id="d">5. <span class="badge a">D</span> Workstream D — reading the page instead of screenshotting it</h2>
+
+<p>Observed: even with the browser connected, an agent sometimes never calls <code>page_inspect</code> and instead
+takes an inline screenshot — of our browser, or of whatever tool it reached for first — then reasons from the image.</p>
+
+<table>
+  <tr><th>Why it happens</th><th>Evidence</th></tr>
+  <tr>
+    <td><strong>A screenshot "works" for a vision model.</strong> One call returns an image the model can read, while
+        reading the page properly takes a snapshot call and a matching step.</td>
+    <td><code>screenshot_capture</code> returns the JPEG inline (<code>payload.screenshot</code>), so the habit pays off
+        immediately.</td>
+  </tr>
+  <tr>
+    <td><strong>The snapshot can look incomplete.</strong> <code>page_inspect</code> is bounded — 150 elements, 4 000
+        characters of text — and a truncated result carries no instruction about what to do next.</td>
+    <td><code>tools.js</code> <code>page_inspect</code> schema (<code>maxElements</code> default 150,
+        <code>maxTextChars</code> default 4 000)</td>
+  </tr>
+  <tr>
+    <td><strong>Canvas pages teach the wrong lesson.</strong> For Google Docs and whiteboards the correct answer really
+        is a screenshot, and agents generalise it to ordinary pages.</td>
+    <td><code>snapshot.ts</code> canvas note; <code>page_inspect</code> <code>limits.note</code></td>
+  </tr>
+  <tr>
+    <td><strong>Playwright is one call away.</strong> If both servers are configured, its screenshot tool is right
+        there.</td>
+    <td>Same root as workstream C</td>
+  </tr>
+  <tr>
+    <td><strong>Nothing notices the pattern.</strong> A screenshot taken before any <code>page_inspect</code> is not
+        counted, warned about, or mentioned in the result.</td>
+    <td><code>mcp-server.js</code> has no per-session tool-use counter</td>
+  </tr>
+</table>
+
+<table>
+  <tr><th>#</th><th>Change</th><th>Done when</th></tr>
+  <tr><td>D1</td>
+      <td><strong>A read order in the instructions</strong>: <code>page_inspect</code> first; <code>screenshot_capture</code>
+          only for a canvas, a chart or visual layout; never take a screenshot to find a button.</td>
+      <td>The rule is in the text every agent receives at <code>initialize</code>.</td></tr>
+  <tr><td>D2</td>
+      <td><strong>A truncated snapshot says what to do</strong>: <code>nextAction</code> = "snapshot truncated (150 of N
+          elements): call <code>page_inspect { within }</code> for one section, or raise <code>maxElements</code>."</td>
+      <td>An agent that hits the bound has a next step that is not "screenshot it".</td></tr>
+  <tr><td>D3</td>
+      <td><strong>A one-line nudge on the first screenshot of a session</strong> when no <code>page_inspect</code> has
+          run: "page_inspect lists the controls by name and section; a screenshot shows only what is visible." Counted
+          per session, never repeated after an inspect.</td>
+      <td>The pattern is caught at the moment it happens, without nagging.</td></tr>
+  <tr><td>D4</td>
+      <td><strong>Keep the canvas exception sharp</strong>: the canvas note and the screenshot guidance stay exactly as
+          they are, and are the only place a screenshot is recommended.</td>
+      <td>A canvas page still reads with screenshots, and says why.</td></tr>
+  <tr><td>D5</td>
+      <td><strong>A manual scenario in <code>docs/TESTING.md</code></strong>: on a text-heavy page (a mail or story
+          editor) ask "list the buttons"; pass = <code>page_inspect</code> used and no screenshot taken.</td>
+      <td>The behaviour is checked by a person, not assumed.</td></tr>
+</table>
+
+<h2 id="e">6. <span class="badge a">E</span> Workstream E — the server actually being registered</h2>
+
+<p>Observed: "the MCP server is not registered in this session". That message is about the <em>client's</em> view of its
+own configuration, so the causes are all on the registration path, not in the browser.</p>
+
+<table>
+  <tr><th>Why it happens</th><th>Evidence</th></tr>
+  <tr>
+    <td><strong>Setup writes only three clients, and only if their folder exists at that moment</strong>: Claude Code
+        (<code>~/.claude.json</code>), Codex (<code>~/.codex/config.toml</code>), Cursor (<code>~/.cursor/mcp.json</code>).</td>
+    <td><code>setup.js</code> <code>planMcpClients</code></td>
+  </tr>
+  <tr>
+    <td><strong>A session that started before setup never sees the server.</strong> Clients read MCP configuration at
+        start; there is no reload.</td>
+    <td>Client behaviour; nothing in our output or docs says "restart"</td>
+  </tr>
+  <tr>
+    <td><strong>Clients we claim on the site are never configured</strong>: Windsurf, Claude Desktop, Gemini CLI, Cline,
+        and any project-scope <code>.mcp.json</code>.</td>
+    <td><code>setup.js</code>; compare with the site's client list</td>
+  </tr>
+  <tr>
+    <td><strong>A malformed config is skipped silently as "invalid"</strong>, with no repair and no explanation.</td>
+    <td><code>setup.js</code> <code>jsonUsable</code> → <code>action: 'invalid'</code></td>
+  </tr>
+  <tr>
+    <td><strong>The entry stores an absolute Node path</strong>: a Node upgrade, nvm switch or uninstall breaks every
+        client at once, and the client only says "failed".</td>
+    <td><code>setup.js</code> <code>{ command: nodePath, args: [serverPath] }</code></td>
+  </tr>
+  <tr>
+    <td><strong><code>doctor</code> checks the host, registry, extension id and bridge — it never checks a single MCP
+        client entry.</strong></td>
+    <td><code>setup.js</code> doctor output: six checks, none about clients</td>
+  </tr>
+</table>
+
+<table>
+  <tr><th>#</th><th>Change</th><th>Done when</th></tr>
+  <tr><td>E1</td>
+      <td><strong><code>doctor</code> gains "MCP clients"</strong>: for each known client — is there an entry, does the
+          configured command exist, does the file parse, and a 2-second <code>initialize</code> handshake against the
+          configured path. Pass or fail per client, with the exact file.</td>
+      <td>A failing entry is named, with the file and the reason, instead of a generic "not registered".</td></tr>
+  <tr><td>E2</td>
+      <td><strong>Setup detects and offers more clients</strong>: Windsurf, Claude Desktop, Gemini CLI, Cline and a
+          project-scope <code>.mcp.json</code>, in addition to the three it has. Never write to an unparsable file; say
+          which client was skipped and why.</td>
+      <td>Every client the site claims can be configured by the same command.</td></tr>
+  <tr><td>E3</td>
+      <td><strong>The restart rule, everywhere</strong>: setup output and <code>doctor</code> end with "Restart your
+          client (or start a new session): a session that started before setup never sees a new server."</td>
+      <td>The most common report has a one-line answer in the tool that produced it.</td></tr>
+  <tr><td>E4</td>
+      <td><strong><code>browserzap doctor --json</code></strong> exposes the same facts, so an agent can report which
+          client lacks the entry instead of guessing.</td>
+      <td>An agent can diagnose registration without opening any config by hand.</td></tr>
+  <tr><td>E5</td>
+      <td><strong>A startup record:</strong> the MCP server writes one value-free line when it starts (version, Node
+          path, server path, bridge port) and keeps running when the bridge is down, answering
+          <code>BRIDGE_DISCONNECTED</code> rather than exiting.</td>
+      <td>A client that shows "failed" can be told apart from a server that started and found no browser.</td></tr>
+  <tr><td>E6</td>
+      <td><strong>Docs:</strong> a per-client table with the exact config path on Windows and macOS/Linux, and the
+          restart rule in <code>README.md</code> and the site's setup page.</td>
+      <td>Registration is a documented path, not tribal knowledge.</td></tr>
+</table>
+
+<h2 id="compat">7. Compatibility and release</h2>
+
+<ul>
+  <li><strong>Protocol stays 4.</strong> New fields and tools are additive; no version bump.</li>
+  <li><strong>Capability detection:</strong> the bridge compares <code>extensionVersion</code> before asking for
+      <code>profile_info</code> or <code>browser_profile_probe</code>. Against 0.9.0 or older it answers "update
+      BrowserZap" in the existing pattern — never a timeout.</li>
+  <li><strong>Transition risk (ADR-013):</strong> a new bridge with the old store extension for the window between npm
+      and store publication. Every new call must degrade cleanly.</li>
+  <li><strong>Records and docs:</strong> <code>CHANGELOG.md</code> (0.9.1), <code>docs/MULTI_PROFILE.md</code> (aliases,
+      probe, what "not connected" means), <code>docs/TOOL_CONTRACT.md</code> (new fields and tool),
+      <code>docs/STATUS.md</code>, <code>docs/store/NEXT.md</code> and the 0.9.1 store record.</li>
+  <li><strong>Release order:</strong> 0.9.1 extension to the store → npm 0.9.1 → site, with the site's
+      <code>released</code> flag flipped only when the store shows 0.9.1.</li>
+</ul>
+
+<h2 id="accept">8. Acceptance criteria</h2>
+
+<ul class="checklist">
+  <li><strong>1. "Use my private profile", two profiles connected.</strong> The agent lists, finds no alias, probes the
+      URL, learns <code>work</code> is signed in and <code>Profile 1</code> redirects to a sign-in page, and says so —
+      one action, no question, no wrong-account work.</li>
+  <li><strong>2. The private profile is installed but not connected.</strong> The list says "known, not connected" with
+      the one fix; the agent tells the person instead of silently working in <code>work</code>.</li>
+  <li><strong>3. BrowserZap and Playwright both configured.</strong> "Use browser app to open X" goes through
+      BrowserZap.</li>
+  <li><strong>4. Switching profiles mid-task.</strong> The result states that N tabs will close, and does not close them
+      silently.</li>
+  <li><strong>5. Against the 0.9.0 store extension.</strong> Every new call answers "update BrowserZap" rather than
+      hanging.</li>
+  <li><strong>6. A text-heavy page.</strong> "List the buttons" is answered from <code>page_inspect</code>; no
+      screenshot is taken for text. A canvas page still uses a screenshot and says why.</li>
+  <li><strong>7. A session started before setup.</strong> <code>doctor</code> names the client and the file, and the
+      output says to restart, instead of the client reporting "MCP is not registered".</li>
+</ul>
+
+<h2 id="files">9. Files, and the order of work</h2>
+
+<div class="meta">
+  <div><dt>Bridge</dt><dd>server.js · mcp-server.js · tools.js · profile-labels.js · setup.js · limits.js</dd></div>
+  <div><dt>Extension</dt><dd>service-worker.ts · websocket-bridge.ts · settings/* · sidepanel/* · types/protocol.ts</dd></div>
+  <div><dt>CLI and doctor</dt><dd>index.js · doctor (MCP-client checks, <code>--json</code>) · setup client table</dd></div>
+  <div><dt>Tests</dt><dd>bridge.test.mjs · profile-labels cases · session-tabs.e2e.mjs · two-profile checklist · the
+      text-heavy-page scenario</dd></div>
+  <div><dt>Docs</dt><dd>MULTI_PROFILE.md · TOOL_CONTRACT.md · TESTING.md · STATUS.md · store record · the analysis report
+      (C7)</dd></div>
+</div>
+
+<ol>
+  <li><strong>A1 first</strong> — reproduce and instrument. The answer may change A2–A6.</li>
+  <li><strong>No extension change yet:</strong> B2, B1, B3, C1–C3, D1, D2, E1, E3 — ships most of the value, no store
+      dependency.</li>
+  <li><strong>Bridge and extension together:</strong> B4, B5, B6, A2–A4, D3, E5.</li>
+  <li><strong>Polish and release:</strong> B7, C4, E2, E4, E6, D4, D5, docs, store record, store → npm → site.</li>
+</ol>
+
+<div class="note">
+  <strong>Before A1 can run:</strong> Chrome open on both profiles, and the private profile's BrowserZap side panel
+  opened once so it pairs. That is what tells us whether it was a pairing problem, a version problem or an idle-worker
+  problem — before any behaviour is changed.
+</div>
+
+<p class="small">Full plan text: <code>~/.commandcode/plans/0.9.1-profiles-and-tool-selection.md</code>. Analysis behind
+it: <code>docs/reports/browserzap-profile-confusion.html</code>. This document describes planned work only; no code has
+been changed for 0.9.1 yet.</p>
+
+</main>
+<footer>BrowserZap · 0.9.1 scope plan · 2026-11-13</footer>
+</body>
+</html>

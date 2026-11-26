@@ -6,7 +6,7 @@
 import type { ResolvedTarget } from '../types/engine';
 import type { ActionContext } from './context';
 import { ActionFailure, fromEngine } from './results';
-import { sleep, withTimeout } from './polling';
+import { withTimeout } from './polling';
 import { Navigating, engine } from './engine-client';
 import { trackTab, untrackTab } from './network';
 import { devlogDetached, startDevlog } from './devlog';
@@ -20,6 +20,30 @@ const attachedTabs = new Set<number>();
 const userDetachedTabs = new Set<number>();
 /** When BrowserZap last attached to each tab: a "canceled" detach right after it is Chrome's, not the person's. */
 const attachedAt = new Map<number, number>();
+/**
+ * The attach-and-set-up work already running for a tab. Two actions that attach at
+ * the same moment share it, so a domain is never enabled twice with different
+ * parameters (the second `Network.enable` would replace the first one's buffers).
+ */
+const attaching = new Map<number, Promise<void>>();
+/** Tabs whose Network domain this worker turned on, with the buffers below. Cleared with the session. */
+const networkOn = new Set<number>();
+/** The `Network.enable` in flight for a tab, so two callers share one command. */
+const networkEnabling = new Map<number, Promise<void>>();
+
+/**
+ * The one `Network.enable` in this extension. The response buffer is what
+ * `page_request` and `page_har` read a body back from, so every module that needs
+ * the domain asks for it here (`ensureNetworkDomain`) instead of sending its own
+ * `Network.enable` — a second call with no buffers would leave capture on but drop
+ * the bodies another module depends on.
+ */
+export const NETWORK_ENABLE_PARAMS = {
+  maxTotalBufferSize: 5_000_000,
+  maxResourceBufferSize: 1_000_000,
+  /** Post data is never read: it can be a password or a card number. */
+  maxPostDataSize: 0,
+} as const;
 /**
  * Chrome can end a fresh debugger session with reason `canceled_by_user` while its "started debugging" bar from
  * an earlier session is still going away (backlog E-12: a new session's first navigate failed, then every call said
@@ -48,6 +72,19 @@ const SETUP_COMMAND_MS = 3000;
 
 export async function ensureDebuggerAttached(tabId: number): Promise<void> {
   if (attachedTabs.has(tabId)) return;
+  const running = attaching.get(tabId);
+  if (running) return running;
+  const work = attachAndSetUp(tabId).finally(() => { attaching.delete(tabId); });
+  attaching.set(tabId, work);
+  return work;
+}
+
+/**
+ * Attach, then switch on the domains the action layer relies on. Idempotent by
+ * construction: it is only reached when the tab is not in `attachedTabs`, and only
+ * one of these runs per tab at a time (`attaching`).
+ */
+async function attachAndSetUp(tabId: number): Promise<void> {
   if (userDetachedTabs.has(tabId)) {
     throw new ActionFailure(
       'PERMISSION_REQUIRED',
@@ -89,24 +126,82 @@ export async function ensureDebuggerAttached(tabId: number): Promise<void> {
   const setup = <T>(p: Promise<T>) => withTimeout(p, SETUP_COMMAND_MS, () => new Error('debugger setup timed out'));
   await setup(cdp(tabId, 'Emulation.setFocusEmulationEnabled', { enabled: true })).catch(() => {});
   // Watch the page's own requests so a slow step can say what it waited for
-  // (network.ts). Best effort: without it, diagnosis just says less.
+  // (network.ts). A bounded buffer also keeps response bodies Chrome would
+  // otherwise discard, so page_request and page_har can read them (0.9.1);
+  // post data is never read. Best effort: without it, diagnosis just says less.
   trackTab(tabId);
-  await setup(cdp(tabId, 'Network.enable', { maxTotalBufferSize: 0, maxResourceBufferSize: 0 })).catch(() => untrackTab(tabId));
+  await setup(enableNetworkDomain(tabId)).catch(() => untrackTab(tabId));
   // page_console / page_network (devlog.ts): the browser's own messages are collected from now on.
   await setup(startDevlog(tabId, (method) => cdp(tabId, method))).catch(() => {});
   // A tab attached outside a held action (one it switched to mid-call) still gets let go of.
   scheduleIdleDetach(tabId);
 }
 
-export function markDetached(tabId: number): void {
+/**
+ * Turn the Network domain on for this tab with the buffers above, once per
+ * session. Every other module's `Network.enable` goes through here: a second
+ * enable with different parameters is what would reset the response buffer
+ * `page_request` and `page_har` rely on.
+ */
+async function enableNetworkDomain(tabId: number): Promise<void> {
+  if (networkOn.has(tabId)) return;
+  const running = networkEnabling.get(tabId);
+  if (running) return running;
+  const work = (async () => {
+    await cdp(tabId, 'Network.enable', NETWORK_ENABLE_PARAMS);
+    networkOn.add(tabId);
+  })();
+  networkEnabling.set(tabId, work);
+  try {
+    await work;
+  } finally {
+    networkEnabling.delete(tabId);
+  }
+}
+
+/**
+ * Make sure this tab's Network domain is on, for a module that needs it but does
+ * not own the attachment (`page_storage` reading cookies). Idempotent, and it
+ * never sends `Network.enable` twice, so it cannot clear the capture buffers.
+ */
+export async function ensureNetworkDomain(tabId: number): Promise<void> {
+  await ensureDebuggerAttached(tabId);
+  await enableNetworkDomain(tabId);
+}
+
+/**
+ * Everything this worker remembers about one tab's debugger session. The
+ * person's own "Cancel" is the one thing that outlives it (`forgetCancel`).
+ */
+function clearSession(tabId: number, { forgetCancel = false }: { forgetCancel?: boolean } = {}): void {
   attachedTabs.delete(tabId);
-  untrackTab(tabId);
-  devlogDetached(tabId);
-  emulationForgotten(tabId);
-  userDetachedTabs.delete(tabId);
+  if (forgetCancel) userDetachedTabs.delete(tabId);
+  attachedAt.delete(tabId);
+  attaching.delete(tabId);
+  networkOn.delete(tabId);
+  networkEnabling.delete(tabId);
   clearTimeout(idleTimers.get(tabId));
   idleTimers.delete(tabId);
   inUse.delete(tabId);
+}
+
+/**
+ * Modules that keep per-tab debugger state and cannot be imported here (they import this file): told when BrowserZap
+ * lets a tab go itself. Chrome fires no onDetach for our own detach, so without this a dialog record outlives it.
+ */
+const releaseHooks: Array<(tabId: number) => void> = [];
+export function onTabReleased(hook: (tabId: number) => void): void {
+  releaseHooks.push(hook);
+}
+
+export function markDetached(tabId: number): void {
+  clearSession(tabId, { forgetCancel: true });
+  untrackTab(tabId);
+  devlogDetached(tabId);
+  emulationForgotten(tabId);
+  for (const hook of releaseHooks) {
+    try { hook(tabId); } catch { /* one module's clean-up never stops the others */ }
+  }
 }
 
 // ─── Detaching (D-35) ────────────────────────────────────────────────────────
@@ -122,9 +217,7 @@ const idleTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
 /** Detach now. Safe on a tab that is not attached; keeps a "Cancel" the person pressed. */
 export async function detachDebugger(tabId: number): Promise<void> {
-  clearTimeout(idleTimers.get(tabId));
-  idleTimers.delete(tabId);
-  attachedTabs.delete(tabId);
+  clearSession(tabId);
   untrackTab(tabId);
   emulationDetached(tabId);
   await new Promise<void>((resolve) => {
@@ -165,15 +258,13 @@ export function clearUserDetached(): void {
 
 chrome.debugger.onDetach.addListener((source, reason) => {
   if (!source.tabId) return;
-  attachedTabs.delete(source.tabId);
+  // A cancel within moments of our own attach is Chrome's bar quirk, not the person (E-12): the next action attaches again.
+  const sinceAttach = Date.now() - (attachedAt.get(source.tabId) ?? 0);
+  clearSession(source.tabId);
   untrackTab(source.tabId);
   devlogDetached(source.tabId);
   // Chrome clears its emulation overrides with the debugger: the record must go too.
   emulationDetached(source.tabId);
-  inUse.delete(source.tabId);
-  // A cancel within moments of our own attach is Chrome's bar quirk, not the person (E-12): the next action attaches again.
-  const sinceAttach = Date.now() - (attachedAt.get(source.tabId) ?? 0);
-  attachedAt.delete(source.tabId);
   if (reason === 'canceled_by_user' && sinceAttach >= CANCEL_GRACE_MS) userDetachedTabs.add(source.tabId);
 });
 
@@ -233,6 +324,10 @@ function stopRendering(tabId: number): void {
   const timer = rendering.get(tabId);
   if (timer) clearTimeout(timer);
   rendering.delete(tabId);
+  // Only while the session is still ours: `cdp` attaches again when Chrome says
+  // "Debugger is not attached", and re-attaching just to stop a screencast would
+  // put Chrome's "started debugging" bar back on a tab nobody is acting on.
+  if (!attachedTabs.has(tabId)) return;
   cdp(tabId, 'Page.stopScreencast', {}).catch(() => {});
 }
 
@@ -251,12 +346,32 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   const timer = rendering.get(tabId);
   if (timer) clearTimeout(timer);
   rendering.delete(tabId);
+  // The tab is gone: nothing that is keyed by it may outlive it here. The service
+  // worker calls markDetached on the same event; this keeps the sets correct even
+  // when a tab closes while another path (a panel, a profile probe) is mid-call.
+  clearSession(tabId, { forgetCancel: true });
 });
+
+/**
+ * Wait for `work` at most `ms`, and stop the timer the moment `work` settles: a
+ * `Promise.race` with `sleep()` leaves its timeout behind, and the keystroke path
+ * would keep one for up to 30 s per call. Failures are the caller's to observe
+ * through `work`; the bound itself never rejects.
+ */
+async function bounded<T>(work: Promise<T>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<void>((resolve) => { timer = setTimeout(resolve, ms); });
+  try {
+    await Promise.race([work.then(() => undefined, () => undefined), deadline]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
 
 export async function sendInput(tabId: number, method: string, params: Record<string, unknown>): Promise<void> {
   const sent = cdp(tabId, method, params);
   sent.catch(() => {});
-  await Promise.race([sent, sleep(INPUT_ACK_MS)]);
+  await bounded(sent, INPUT_ACK_MS);
 }
 
 interface ClickOutcome {
@@ -349,7 +464,7 @@ async function mouseClick(tabId: number, point: { x: number; y: number }): Promi
   const sent = Promise.all(events.map((event) => cdp(tabId, 'Input.dispatchMouseEvent', event)));
   // Keep the fast-failure path: a detached debugger rejects inside the bound.
   sent.catch(() => {});
-  await Promise.race([sent, sleep(INPUT_ACK_MS)]);
+  await bounded(sent, INPUT_ACK_MS);
 }
 
 /** Select the focused field's text (Ctrl+A): email/number inputs have no selection API. */
@@ -425,5 +540,5 @@ export async function typeTrusted(tabId: number, text: string): Promise<void> {
   // means the text is in. Bounded so a slow ack cannot hold the action.
   const all = Promise.all(pending);
   all.catch(() => {});
-  await Promise.race([all, sleep(Math.min(TYPE_ACK_MAX_MS, TYPE_ACK_MS + chars.length * TYPE_ACK_PER_CHAR_MS))]);
+  await bounded(all, Math.min(TYPE_ACK_MAX_MS, TYPE_ACK_MS + chars.length * TYPE_ACK_PER_CHAR_MS));
 }

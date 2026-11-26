@@ -150,7 +150,12 @@ test('every tool carries a title and MCP annotations that match what it does', a
   t.after(() => stop(server));
   const { tools } = (await server.request('tools/list', {})).result;
   for (const tool of tools) {
-    assert.ok(tool.title && tool.annotations?.title, `${tool.name} has a title`);
+    // `title` is the MCP-spec field and is what a client displays. It used to be
+    // repeated inside `annotations` byte for byte (~1.4 kB of an 80 kB payload
+    // sent on every request), so `annotations.title` is now optional and only
+    // written when it differs (tools.js; tests/tools-budget.test.mjs).
+    assert.ok(tool.title, `${tool.name} has a title`);
+    if (tool.annotations?.title !== undefined) assert.equal(tool.annotations.title, tool.title, `${tool.name} annotations.title does not contradict title`);
     for (const hint of ['readOnlyHint', 'openWorldHint']) assert.equal(typeof tool.annotations[hint], 'boolean', `${tool.name}.${hint}`);
   }
   const byName = Object.fromEntries(tools.map((t2) => [t2.name, t2.annotations]));

@@ -14,6 +14,7 @@
  */
 
 import { WebSocketBridge } from '../bridge/websocket-bridge';
+import { PROBE_ACTIVITY_KEY, PROBE_OPT_OUT_KEY } from '../settings/probe-keys';
 import { lastNativeError, requestNativeHello } from '../bridge/native-messaging';
 import { LIMITS } from '../types/limits';
 import {
@@ -41,6 +42,7 @@ import type {
   ExtensionMessage,
   ExtensionState,
   PendingApproval,
+  ProfileActionMessage,
   ProfileSummary,
 } from '../types/protocol';
 import { isSafeUrl } from '../utils/url-utils';
@@ -58,7 +60,9 @@ import { diffTabState, type TabChanges, type TabSnapshot } from './tab-changes';
 import { panelCloseAction } from './panel-release';
 import { applyStyles, applyStylesEarly, forgetTabStyles, restyleTabs } from './styles';
 import { STYLES_KEY } from '../styles/rules';
+import { PROFILE_ALIASES_KEY, normalizeAliases } from '../settings/aliases';
 import { emulationDetached, reapplyZoom, resetViewport, viewportList } from '../actions/emulation';
+import { dialogIsOpen, forgetDialogs } from '../actions/dialogs';
 
 // ─── State ───────────────────────────────────────────────────────────────────
 
@@ -79,6 +83,12 @@ let conflictReason: string | null = null;
  * panel warns and says to turn one off.
  */
 let connectedProfiles: ProfileSummary[] = [];
+/**
+ * The other names an agent may match for this Chrome profile beside its label
+ * (B1). Sent in the hello and in every profile_update, so a rename and an alias
+ * change travel together and the bridge stores both.
+ */
+let profileAliases: string[] = [];
 let authorizationError: string | null = null;
 let versionError: string | null = null;
 /** null until the native messaging host has answered once; false means `browserzap setup` is needed. */
@@ -105,7 +115,9 @@ function describeActivity(action: string, params: Record<string, unknown> | unde
     fill: `Typing${what}`,
     select_option: `Choosing${what}`,
     wait_for: 'Waiting for the page',
-    navigate: 'Opening a page',
+    navigate: params?.history === 'back' ? 'Going back'
+      : params?.history === 'forward' ? 'Going forward'
+        : params?.history === 'reload' ? 'Reloading the page' : 'Opening a page',
     screenshot: 'Taking a screenshot',
     upload: `Attaching a file${what}`,
     press_key: 'Pressing a key',
@@ -121,6 +133,14 @@ function describeActivity(action: string, params: Record<string, unknown> | unde
     viewport: 'Changing the view',
     measure: `Measuring${what}`,
     check: 'Checking the page',
+    // 0.9.1
+    request_detail: 'Reading one request',
+    streams: 'Reading the media streams',
+    har: 'Collecting the network log',
+    dialogs: 'Looking at a dialog',
+    emulate: params?.device ? `Emulating ${String(params.device).slice(0, 40)}` : 'Changing the emulation',
+    styles: 'Reading the stylesheets',
+    storage: 'Reading site storage',
   };
   return (words[action] ?? null)?.slice(0, 80) || null;
 }
@@ -211,9 +231,37 @@ function addLog(entry: Omit<ActionLogEntry, 'timestamp'>): ActionLogEntry {
 }
 
 /**
+ * A target (or a drag's `onto`) as the activity log may show it: the ref the
+ * agent used, or the name/label/text/role it named. A URL target is shown as its
+ * origin and path only — a query string can carry a search term or a token, and
+ * the log is visible in the side panel.
+ */
+function targetField(target: Record<string, unknown>): string | null {
+  const named = target.ref ?? target.name ?? target.label ?? target.text;
+  if (named !== undefined) return String(named).slice(0, 60);
+  if (typeof target.href === 'string') {
+    try {
+      const url = new URL(target.href);
+      return `${url.origin}${url.pathname}`.slice(0, 60);
+    } catch {
+      return '(invalid url)';
+    }
+  }
+  return target.role === undefined ? null : String(target.role).slice(0, 60);
+}
+
+/**
  * Log-safe summary of action parameters. Values the agent types, approval ids
  * and anything not on this list are dropped — the log is visible in the side
  * panel and must never show form values (plan §7).
+ *
+ * Nothing outside this allowlist can reach the log, which is what keeps the
+ * 0.9.1 actions clean: page_dialog's `promptText`, page_storage's `key`,
+ * page_request/page_stream's `urlContains`, page_har's `save` and page_styles'
+ * selectors are named by no branch below, so they are never written. A URL never
+ * arrives with its query: navigate logs its origin and path, and a target that
+ * is an href is reduced the same way. A page's own text is only ever the label of
+ * the control the agent acted on.
  */
 function redactParams(action: string, params: Record<string, unknown> | undefined): string {
   if (!params) return '';
@@ -222,12 +270,12 @@ function redactParams(action: string, params: Record<string, unknown> | undefine
   const parts: string[] = [];
   const onto = action === 'drag' ? params.to as Record<string, unknown> | undefined : undefined;
   if (onto) {
-    const o = onto.ref ?? onto.name ?? onto.label ?? onto.text ?? onto.href ?? onto.role;
-    if (o !== undefined) parts.push(`onto=${String(o).slice(0, 60)}`);
+    const o = targetField(onto);
+    if (o !== null) parts.push(`onto=${o}`);
   }
   if (target) {
-    const t = target.ref ?? target.name ?? target.label ?? target.text ?? target.href ?? target.role;
-    if (t !== undefined) parts.push(`target=${String(t).slice(0, 60)}`);
+    const t = targetField(target);
+    if (t !== null) parts.push(`target=${t}`);
     if (target.within) parts.push(`within=${String(target.within).slice(0, 40)}`);
   }
   if (action === 'navigate' && typeof params.url === 'string') {
@@ -237,6 +285,10 @@ function redactParams(action: string, params: Record<string, unknown> | undefine
     } catch {
       parts.push('(invalid url)');
     }
+  }
+  // A history move names no URL: the log says which move it was, never a page value.
+  if (action === 'navigate' && typeof params.history === 'string') {
+    parts.push(`history=${params.history.slice(0, 20)}${params.ignoreCache === true ? ' (ignoreCache)' : ''}`);
   }
   if (action === 'fill' && typeof params.value === 'string') parts.push(`value=<${params.value.length} chars>`);
   if (action === 'press_key' && typeof params.key === 'string') parts.push(params.key);
@@ -377,6 +429,8 @@ function reply(sessionId: string, result: ActionResult): void {
 
 /** The person-facing "agent in control" indicator, drawn by the page engine. */
 function indicator(tabId: number, phase: 'show' | 'idle' | 'hide' | 'ringHide'): void {
+  // Only drawing waits for an open dialog: a hide must still land when it closes, or the border outlives the agent.
+  if (phase === 'show' && dialogIsOpen(tabId)) return;
   runEngine(tabId, 'indicator', { phase }).catch(() => {});
 }
 
@@ -452,6 +506,17 @@ function takeControl(session: AgentSession, reason: string): void {
   for (const [actionId, controller] of inflight) {
     if (actionId.startsWith(`${session.id}-`)) controller.abort();
   }
+  // A hand-off the person stops out of is over: its card is taken off the page
+  // below, so no Done button is left for them to press, and the agent must not
+  // sit in a task_resume waiting for one. The pause is dropped rather than marked
+  // done, so nobody is ever told the person handed control back when they took it.
+  if (session.pause) {
+    pauseWaiters.get(session.pause.id)?.splice(0).forEach((wake) => wake());
+    pauseWaiters.delete(session.pause.id);
+    session.pause = null;
+    session.pendingUserAction = null;
+    chrome.notifications.clear(`user-action-${session.id}`).catch(() => {});
+  }
   if (session.activeTabId !== null) {
     const tabId = session.activeTabId;
     clearAgentOverlays(tabId);
@@ -461,7 +526,15 @@ function takeControl(session: AgentSession, reason: string): void {
     void resetViewport(tabId)
       .then(({ held }) => { if (held) releaseDebugger(tabId); })
       .catch(() => {})
-      .finally(() => { void detachDebugger(tabId); });
+      .finally(() => {
+        void detachDebugger(tabId);
+        // The tab's agent buffers go with the agent's control: its request log,
+        // page-stream rings and cached bodies, its network watcher and its
+        // emulation records (0.9.1). Detaching the debugger also drops the
+        // pending-dialog record, which Chrome does not report for a detach we asked for (dialogs.ts).
+        markDetached(tabId);
+        forgetDialogs(tabId);
+      });
   }
   send({
     type: 'event',
@@ -662,15 +735,38 @@ async function cleanupSession(sessionId: string, session: AgentSession): Promise
   for (const tabId of owned) {
     // Checked again per tab: each step below waits, and the returning session may claim a tab meanwhile.
     if (heldElsewhere({ id: tabId })) continue;
-    // The session is over: no tab is left emulated or zoomed. Cleared while the
-    // debugger is still attached, then let go of (D-35).
+    // The session is over: no tab is left emulated or zoomed, and no condition
+    // page_emulate set is left on it. Cleared while the debugger is still
+    // attached, then let go of (D-35).
     await resetViewport(tabId).then(({ held }) => { if (held) releaseDebugger(tabId); }).catch(() => {});
     void detachDebugger(tabId);
+    // Everything a module keeps for this tab goes with the session: markDetached
+    // is the one entry point that releases them all (0.9.1) — the request log,
+    // the page-stream rings and the cached bodies (devlog.ts), the network
+    // watcher (network.ts) and the emulation records (emulation.ts), plus this
+    // tab's idle-detach countdown. A tab the person keeps is theirs to use with
+    // no agent buffer left in it, and no stale hold on the debugger.
+    markDetached(tabId);
+    forgetDialogs(tabId);
   }
   clearTimeout(trimTimers.get(sessionId));
   trimTimers.delete(sessionId);
   tabNotes.delete(sessionId);
   tabSnapshots.delete(sessionId);
+  // The one-line status ("● Claude is working: …") belongs to the session that
+  // set it: a session that ended must not leave the panel spinning.
+  clearActivity(sessionId);
+  // An open hand-off is over with the session: its waiters would otherwise stay
+  // in the map for good, waiting for a Done button that is no longer drawn.
+  if (session.pause) {
+    pauseWaiters.get(session.pause.id)?.splice(0).forEach((wake) => wake());
+    pauseWaiters.delete(session.pause.id);
+    session.pause = null;
+    session.pendingUserAction = null;
+  }
+  // The helper reminder is per tab, not per session: a tab the next agent gets
+  // (a kept hand-off tab, a shared tab) must be reminded about again.
+  for (const tabId of owned) remindedTabs.delete(tabId);
   const inGroup = new Set<number>();
   const close: number[] = [];
   const keep: number[] = [];
@@ -803,6 +899,8 @@ const SHARED_KEY = 'bz_shared_tabs';
 const tabSnapshots = new Map<string, Map<number, TabSnapshot>>();
 
 async function readTabSnapshot(tabId: number): Promise<TabSnapshot | null> {
+  // A JavaScript dialog pauses the page: the engine could not answer, and waiting for it would hold page_dialog up.
+  if (dialogIsOpen(tabId)) return null;
   try {
     const snapshot = await runEngine<TabSnapshot & { ok: boolean }>(tabId, 'tabState');
     if (!snapshot.ok) return null;
@@ -1172,6 +1270,13 @@ async function handleResume(message: AgentAction, session: AgentSession, signal:
     pauseWaiters.set(pause.id, list);
     await waitFor(list, waitMs, signal);
   }
+  // The person pressed Stop (or the session ended) while this call waited: the pause is gone, not "still waiting".
+  if (session.pause !== pause) {
+    reply(session.id, failed(message.id, 'CANCELLED', 'The person stopped the agent and took over the tab; the hand-off was cancelled.', {
+      nextAction: 'Do not continue the task in this tab. Ask the person what they want to do next.',
+    }));
+    return;
+  }
   if (!pause.done) {
     reply(session.id, completed(message.id, 'Still waiting for the user.', {
       state: 'needs_user',
@@ -1237,6 +1342,14 @@ async function withTabLock<T>(tabId: number, sessionId: string, run: () => Promi
 // ─── Message Handling ────────────────────────────────────────────────────────
 
 async function handleBridgeMessage(message: AgentMessage): Promise<void> {
+  // A read-only question about this Chrome profile rather than about a session
+  // (B4, B6; 0.9.1). It is answered on its own channel and never blocks the
+  // session messages behind it — a probe may take seconds.
+  if (message.type === 'profile_action') {
+    void handleProfileAction(message);
+    return;
+  }
+
   if (message.type === 'ping') {
     send({ type: 'pong' } as ExtensionMessage);
     return;
@@ -1316,6 +1429,277 @@ async function handleBridgeMessage(message: AgentMessage): Promise<void> {
     if (heldTab !== null) releaseDebugger(heldTab);
     if (session.activeTabId !== null) session.tabLastUsed[session.activeTabId] = Date.now();
     if (sessions.get(sessionId) === session) scheduleIdleTrim(session);
+  }
+}
+
+// ─── Profile context and probe (B4, B6; 0.9.1) ───────────────────────────────
+//
+// Two read-only questions a bridge may ask one specific extension, so an agent
+// can tell two Chrome profiles apart without guessing: what this profile has
+// open, and whether a page here is signed in. Neither enters a session, a tab
+// group or the action log, and neither ever reads a field value or page text.
+
+/** How many open tabs the profile scan looks at; a browser can have hundreds. */
+const PROFILE_SCAN_TABS = 500;
+/** A probe tab must be usable within this, read every PROBE_POLL_MS (never a fixed sleep). */
+const PROBE_READY_MS = 10_000;
+const PROBE_POLL_MS = 250;
+/** A final URL on one of these paths is a sign-in page (B6). */
+const PROBE_SIGN_IN_PATH = /login|signin|sign-in|auth|sso|accounts\./i;
+
+/** A probe that could not be answered: `code` travels to the bridge (the panel shows nothing). */
+class ProfileProbeFailure extends Error {
+  code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = 'ProfileProbeFailure';
+    this.code = code;
+  }
+}
+
+/** The host of a tab, or null for anything that is not a web page. Never a path or a query. */
+function hostOf(url: string | undefined): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.hostname || null : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * B4: what this Chrome profile has open — hosts only, never a title and never a
+ * full URL. Bounded to PROFILE_SCAN_TABS, so a browser with hundreds of tabs
+ * answers in one pass.
+ */
+async function profileInfo(): Promise<Record<string, unknown>> {
+  const tabs = await chrome.tabs.query({});
+  const perHost = new Map<string, number>();
+  for (const tab of tabs.slice(0, PROFILE_SCAN_TABS)) {
+    const host = hostOf(tab.url);
+    if (host) perHost.set(host, (perHost.get(host) ?? 0) + 1);
+  }
+  const topHosts = [...perHost.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 5)
+    .map(([host, count]) => ({ host, count }));
+  // The host in front of the person, in the window they are looking at.
+  const [focused] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  const windows = await chrome.windows.getAll({ populate: false });
+  return {
+    openTabCount: tabs.length,
+    activeHost: hostOf(focused?.url),
+    topHosts,
+    incognitoWindows: windows.filter((win) => win.incognito).length,
+  };
+}
+
+/** What a probe tab reports. Control names only: never a field value, never page text. */
+interface ProbeSignals {
+  /** The address the page ended on. */
+  url: string;
+  /** The name of an account/avatar control, or null. */
+  account: string | null;
+  /** The name of a "Sign in" / "Log in" / "Sign up" control, or null. */
+  signIn: string | null;
+  /** Names of the visible primary controls, at most 20. */
+  controls: string[];
+  /** With `find`: how many link, button, heading or list-item names equal it, and how many only contain it. */
+  exact?: number;
+  partial?: number;
+}
+
+/** A probe's `find`: 3–100 characters, compared ignoring case and spacing. */
+function probeFind(raw: unknown): string | null {
+  const text = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
+  return text.length >= 3 && text.length <= 100 ? text : null;
+}
+
+
+/** The person's last few probes in this profile, site only, so a search from another profile is never invisible. */
+async function recordProbeActivity(site: string, outcome: string): Promise<void> {
+  try {
+    const stored = await chrome.storage.local.get(PROBE_ACTIVITY_KEY);
+    const list = Array.isArray(stored[PROBE_ACTIVITY_KEY]) ? stored[PROBE_ACTIVITY_KEY] as unknown[] : [];
+    await chrome.storage.local.set({ [PROBE_ACTIVITY_KEY]: [{ at: Date.now(), site, outcome }, ...list].slice(0, 20) });
+  } catch { /* a record that cannot be written never fails the probe */ }
+}
+
+/**
+ * Runs inside the probe tab's isolated world, so it must stay self-contained
+ * (chrome.scripting serialises it). It reads the document's address and the
+ * accessible names of its controls, and nothing else: an input's typed value is
+ * never read, page text is never read, and nothing is clicked, typed or approved.
+ */
+function collectProbeSignals(find: string | null = null): ProbeSignals {
+  const SELECTOR = 'button, a, [role="button"], [role="link"], [role="menuitem"], [role="tab"], input[type="button"], input[type="submit"]';
+  const visible = (el: Element): boolean => {
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 1 || rect.height < 1) return false;
+    const style = getComputedStyle(el);
+    return style.visibility !== 'hidden' && style.display !== 'none' && style.opacity !== '0';
+  };
+  // The control's own name: its aria-label, its title, or the words on it. An
+  // input contributes only its label attributes, so a value is never read.
+  const nameOf = (el: Element): string => {
+    const label = el.getAttribute('aria-label') ?? el.getAttribute('title') ?? '';
+    const own = el.tagName === 'INPUT' ? '' : (el.textContent ?? '');
+    return (label || own).replace(/\s+/g, ' ').trim().slice(0, 40);
+  };
+  let account: string | null = null;
+  let signIn: string | null = null;
+  const controls: string[] = [];
+  for (const el of Array.from(document.querySelectorAll(SELECTOR)).slice(0, 400)) {
+    if (!visible(el)) continue;
+    const name = nameOf(el);
+    if (!name) continue;
+    if (controls.length < 20 && !controls.includes(name)) controls.push(name);
+    if (!/account|profile|avatar|sign in|log in|sign up/i.test(`${name} ${el.getAttribute('role') ?? ''}`)) continue;
+    if (/sign in|sign-in|signin|log in|log-in|login|sign up|signup|register|create account/i.test(name)) {
+      if (!signIn) signIn = name;
+    } else if (!account) {
+      account = name;
+    }
+  }
+  // find: names of links, buttons, headings and list/tree items only (a project, an account, a document), never body
+  // text, and only counts leave the page — never a name.
+  if (!find) return { url: location.href, account, signIn, controls };
+  const wanted = find.toLowerCase();
+  const NAMED = 'a, button, [role="button"], [role="link"], [role="menuitem"], [role="tab"], [role="treeitem"], ' +
+    '[role="option"], [role="listitem"], [role="row"], h1, h2, h3, h4, h5, h6, [role="heading"], li, option';
+  let exact = 0;
+  let partial = 0;
+  for (const el of Array.from(document.querySelectorAll(NAMED)).slice(0, 3000)) {
+    const label = el.getAttribute('aria-label') ?? '';
+    // An item's own name: its label, or its text when short (a list item holding a whole card is not one name).
+    const own = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+    const name = (label || (own.length <= 200 ? own : '')).replace(/\s+/g, ' ').trim().toLowerCase();
+    if (!name || !visible(el)) continue;
+    if (name === wanted) exact++;
+    else if (name.includes(wanted)) partial++;
+  }
+  return { url: location.href, account, signIn, controls, exact, partial };
+}
+
+/** B6's verdict from named signals only, so the agent can say why. */
+function classifyProbe(signals: ProbeSignals): { verdict: 'signedIn' | 'signedOut' | 'unknown'; signals: string[] } {
+  let signInPath = false;
+  try {
+    const parsed = new URL(signals.url);
+    signInPath = PROBE_SIGN_IN_PATH.test(`${parsed.hostname}${parsed.pathname}`);
+  } catch {
+    signInPath = false;
+  }
+  const found: string[] = [];
+  if (signInPath) found.push('the page ended on a sign-in path');
+  // What kind of control decided it, never its text: an account control's name is often the person's name or email,
+  // and this page belongs to another profile.
+  if (signals.account) found.push('an account control');
+  if (signals.signIn) found.push(`a sign-in control: ${/sign up|signup|register|create account/i.test(signals.signIn) ? 'Sign up' : 'Sign in'}`);
+  found.push(`${signals.controls.length} visible control${signals.controls.length === 1 ? '' : 's'}`);
+  if (signInPath || (signals.signIn && !signals.account)) return { verdict: 'signedOut', signals: found };
+  if (signals.account) return { verdict: 'signedIn', signals: found };
+  return { verdict: 'unknown', signals: found };
+}
+
+/**
+ * B6: read one page in a single background tab and say whether this profile is
+ * signed in there. The tab is never activated, never grouped, never clicked in;
+ * it waits for the page with a bounded 250 ms poll (never a fixed sleep) and is
+ * closed in a finally block whatever happens.
+ */
+async function profileProbe(rawUrl: unknown, rawAllowed?: unknown, rawFind?: unknown): Promise<Record<string, unknown>> {
+  const url = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!isSafeUrl(url)) throw new ProfileProbeFailure('INVALID_ARGUMENT', 'A profile_probe needs an http(s) url.');
+  const find = rawFind === undefined ? null : probeFind(rawFind);
+  if (rawFind !== undefined && !find) throw new ProfileProbeFailure('INVALID_ARGUMENT', 'find must be 3 to 100 characters.');
+  // The person can keep this profile out of every agent search (Settings → Permissions); an agent cannot change it.
+  const optOut = await chrome.storage.local.get(PROBE_OPT_OUT_KEY).catch(() => ({} as Record<string, unknown>));
+  if (optOut[PROBE_OPT_OUT_KEY] === true) {
+    throw new ProfileProbeFailure('POLICY_BLOCKED', 'The person keeps this profile out of agent searches (BrowserZap Settings in that profile).');
+  }
+  // The session's origin limit holds here too: a probe opens the page in a profile the session is not bound to.
+  if (Array.isArray(rawAllowed)) {
+    const allowed = rawAllowed.filter((origin): origin is string => typeof origin === 'string');
+    if (!allowed.includes(new URL(url).origin)) {
+      throw new ProfileProbeFailure('POLICY_BLOCKED', 'That site is outside the origins this session may use.');
+    }
+  }
+  const started = Date.now();
+  const deadline = started + PROBE_READY_MS;
+  let tabId: number | undefined;
+  // A tab opened at an address by us is not a closed tab coming back (tabs.onCreated).
+  agentTabUrls.add(url);
+  try {
+    const tab = await chrome.tabs.create({ url, active: false }).finally(() => agentTabUrls.delete(url));
+    tabId = tab.id;
+    if (tabId === undefined) throw new ProfileProbeFailure('INTERNAL', 'Chrome did not open a tab.');
+    let signals: ProbeSignals | null = null;
+    let lastFailure: unknown = null;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, PROBE_POLL_MS));
+      const current = await chrome.tabs.get(tabId).catch(() => null);
+      if (!current) throw new ProfileProbeFailure('TAB_CLOSED', 'The tab closed before the page could be read.');
+      // A heavy app (a dashboard that keeps loading) may never report "complete": after half the time, read the page
+      // as it is. A page without the signals yet is "cannot tell", never a guess.
+      if (current.status !== 'complete' && Date.now() < started + PROBE_READY_MS / 2) continue;
+      let read: ProbeSignals | null = null;
+      try {
+        const [frame] = await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, func: collectProbeSignals, args: [find] });
+        read = (frame?.result as ProbeSignals | undefined) ?? null;
+      } catch (err) {
+        // A document being replaced cannot be scripted yet: read the tab again.
+        lastFailure = err;
+      }
+      if (read) signals = read;
+      // Without find, the first reading answers. With find, an app renders its list late: keep reading until the
+      // target is there or the time is up, and answer with the last reading.
+      // An app that has drawn nothing yet (a dashboard behind its spinner) is read again rather than answered empty.
+      const drawn = Boolean(signals && (signals.controls.length > 0 || signals.account || signals.signIn));
+      if (signals && drawn && (!find || (signals.exact ?? 0) > 0)) break;
+    }
+    if (!signals) {
+      throw new ProfileProbeFailure('TIMEOUT', lastFailure instanceof Error
+        ? `The page could not be read within ${PROBE_READY_MS} ms (${lastFailure.message}).`
+        : `The page did not finish loading within ${PROBE_READY_MS} ms.`);
+    }
+    const classified = classifyProbe(signals);
+    // Origin and path only: a redirect's query can carry an OAuth code or a token.
+    let finalUrl = '';
+    try { const u = new URL(signals.url); finalUrl = `${u.origin}${u.pathname}`; } catch { /* left empty */ }
+    const found = !find ? undefined : (signals.exact ?? 0) > 0 ? 'exact' : (signals.partial ?? 0) > 0 ? 'partial' : 'none';
+    await recordProbeActivity(new URL(url).host, find ? `searched (${found})` : classified.verdict);
+    return {
+      verdict: classified.verdict, finalUrl, signals: classified.signals, elapsedMs: Date.now() - started,
+      ...(find ? { found, matches: { exact: signals.exact ?? 0, partial: signals.partial ?? 0 } } : {}),
+    };
+  } finally {
+    if (tabId !== undefined) await chrome.tabs.remove(tabId).catch(() => {});
+  }
+}
+
+/**
+ * Answer one profile_action (B4, B6). Every path answers, so the bridge never
+ * waits on a timeout: a failure is ok:false with a code and a short message.
+ */
+async function handleProfileAction(message: ProfileActionMessage): Promise<void> {
+  const fail = (code: string, text: string) => send({
+    type: 'profile_reply', id: message.id, ok: false, error: { code, message: text },
+  });
+  try {
+    if (message.action === 'profile_info') {
+      send({ type: 'profile_reply', id: message.id, ok: true, data: await profileInfo() });
+      return;
+    }
+    if (message.action === 'profile_probe') {
+      const args = message.args ?? {};
+      send({ type: 'profile_reply', id: message.id, ok: true, data: await profileProbe(args.url, args.allowedOrigins, args.find) });
+      return;
+    }
+    fail('INVALID_ARGUMENT', `Unknown profile action: ${String(message.action)}`);
+  } catch (err) {
+    fail(err instanceof ProfileProbeFailure ? err.code : 'INTERNAL', err instanceof Error ? err.message : String(err));
   }
 }
 
@@ -2095,12 +2479,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     case 'set_profile_label': {
       // The person names this Chrome profile so an agent can tell "Work" from
-      // "Personal" when both are connected (docs/MULTI_PROFILE.md).
+      // "Personal" when both are connected (docs/MULTI_PROFILE.md) — and gives it
+      // the other names an agent may match (B1). The name and the aliases are
+      // sent together, so a rename keeps the aliases and an alias change keeps
+      // the name. A message without `aliases` (an older page) keeps what is stored.
       const label = typeof message.label === 'string' ? message.label.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 40) : '';
-      Promise.all([chrome.storage.local.set({ bz_profile_label: label }), getInstanceId(), chrome.storage.local.get(['bridgeToken'])])
-        .then(([, instanceId, stored]) => {
-          bridge.setIdentity({ browser: 'chrome', instanceId, token: typeof stored.bridgeToken === 'string' ? stored.bridgeToken : '', label: label || undefined });
-          bridge.send({ type: 'profile_update', label });
+      const aliasesGiven = Array.isArray(message.aliases);
+      Promise.all([getInstanceId(), chrome.storage.local.get(['bridgeToken', PROFILE_ALIASES_KEY])])
+        .then(async ([instanceId, stored]) => {
+          const aliases = aliasesGiven ? normalizeAliases(message.aliases) : normalizeAliases(stored[PROFILE_ALIASES_KEY]);
+          profileAliases = aliases;
+          await chrome.storage.local.set({ bz_profile_label: label, [PROFILE_ALIASES_KEY]: aliases });
+          bridge.setIdentity({
+            browser: 'chrome', instanceId, token: typeof stored.bridgeToken === 'string' ? stored.bridgeToken : '',
+            label: label || undefined, aliases,
+          });
+          bridge.send({ type: 'profile_update', label, aliases });
           if (bridge.profileInfo && label) bridge.profileInfo.label = label;
           addLog({ source: 'user', action: label ? `Profile named "${label}"` : 'Profile name cleared', status: 'success' });
           broadcastState();
@@ -2117,8 +2511,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const token = typeof message.token === 'string' ? message.token.trim() : '';
       getInstanceId().then(async (instanceId) => {
         await chrome.storage.local.set({ bridgeToken: token });
-        const { bz_profile_label: label } = await chrome.storage.local.get(['bz_profile_label']);
-        bridge.setIdentity({ browser: 'chrome', instanceId, token, label: typeof label === 'string' ? label : undefined });
+        const stored = await chrome.storage.local.get(['bz_profile_label', PROFILE_ALIASES_KEY]);
+        profileAliases = normalizeAliases(stored[PROFILE_ALIASES_KEY]);
+        bridge.setIdentity({
+          browser: 'chrome', instanceId, token,
+          label: typeof stored.bz_profile_label === 'string' ? stored.bz_profile_label : undefined,
+          aliases: profileAliases,
+        });
         authorizationError = null;
         addLog({
           source: 'user',
@@ -2338,17 +2737,19 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 void pruneTranscripts();
 
 Promise.all([
-  chrome.storage.local.get(['bridgePort', 'bridgeToken', 'bz_profile_label']),
+  chrome.storage.local.get(['bridgePort', 'bridgeToken', 'bz_profile_label', PROFILE_ALIASES_KEY]),
   getInstanceId(),
 ]).then(([storage, instanceId]) => {
   if (typeof storage.bridgePort === 'number') {
     bridge.setPort(storage.bridgePort as number);
   }
+  profileAliases = normalizeAliases(storage[PROFILE_ALIASES_KEY]);
   bridge.setIdentity({
     browser: 'chrome',
     instanceId,
     token: typeof storage.bridgeToken === 'string' ? storage.bridgeToken : '',
     label: typeof storage.bz_profile_label === 'string' ? storage.bz_profile_label : undefined,
+    aliases: profileAliases,
   });
   bridge.connect();
 });

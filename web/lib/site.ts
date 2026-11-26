@@ -13,11 +13,12 @@ export const SITE = {
     'MCP browser automation for Claude Code, Codex, Cursor or any AI agent — in your own Chrome, with approval before risky actions and replayable workflows. Free on npm.',
   longDescription:
     'BrowserZap lets an AI agent (Claude Code, Codex CLI, Cursor or any MCP client) work in the Chrome you already use, with your logins and under your approval. It targets one exact element and refuses ambiguity, asks before anything that submits, sends, deletes or pays, hands passwords and one-time codes to you, and records a task once so it can be replayed with new values. A Chrome extension, a loopback bridge and an MCP server run locally: there is no BrowserZap server and no telemetry. Version 0.6 added a resolver engine that waits for what a step is blocked on and retries that step in place, learned per-step timing, recorded step expectations and re-runs that resume at the failed step. Version 0.7 installs the extension from the Chrome Web Store (npm ships the companion program only), gives each tab its own side panel, lets you hand the agent the tab you are on, and hands a tab back the moment you close its panel. Version 0.8 lets you chat with your agent in the side panel of each tab (it can listen and reply there at once), keeps every conversation with its own tab, and keeps the connection up through extension updates and reconnects. Version 0.8.5 types through Chrome’s own input at the caret, so rich text editors keep what the agent writes, lets preparation go ahead while a final action still asks (with Always allow on this site and per-category Allow / Ask / Block), and moves Settings to its own page. Version 0.9 adds drag and drop, canvas editors such as Google Docs, selecting and formatting text, cookie banner and popup handling, and work in a background tab.',
-  version: '0.9.0',
-  released: true,
-  previousVersion: '0.8.6',
+  version: '0.9.1',
+  // false until the store and npm both have 0.9.1; flip it in the release PR (docs/RELEASE_CHECKLIST.md).
+  released: false,
+  previousVersion: '0.9.0',
   releasedAt: '2026-11-13',
-  lastUpdated: '2026-11-13',
+  lastUpdated: '2026-11-19',
   npm: 'browserzap',
   npmUrl: 'https://www.npmjs.com/package/browserzap',
   storeUrl: 'https://chromewebstore.google.com/detail/bbnmhaonicbmljhbahimpgfafbjoijpe',
@@ -30,8 +31,8 @@ export const SITE = {
   author: { name: 'Akash Yadav', url: 'https://x.com/akashyadav_dev' },
   platforms: 'Windows 10/11, macOS and Linux with Google Chrome, tested on all three; Microsoft Edge and WSL work too',
   node: 'Node.js 22 or newer',
-  tools: 45,
-  tests: 236,
+  tools: 54,
+  tests: 247,
   license: 'Proprietary, free to start',
 } as const;
 
@@ -94,6 +95,10 @@ export const FAQS: Faq[] = [
     a: 'Consequential actions wait for a one-time approval; password, card and one-time-code fields are handed to you; Stop takes control at any moment; there is no arbitrary JavaScript tool; and the bridge is loopback-only and authenticated.',
   },
   {
+    q: 'Who is responsible for what the agent does?',
+    a: 'You are, the person directing it. BrowserZap asks before the agent submits, sends, deletes or pays, and you approve or deny each one; an approval is a safety aid, not a guarantee, so read the card. The tool never acts on its own and makes no decisions of its own.',
+  },
+  {
     q: 'Can it record and replay a workflow?',
     a: 'Yes. Record a task once and replay it with new values from the side panel, the agent or the terminal. Replays are confined to the recorded origins, verify each step, wait for what is blocking a step, retry it in place and resume at the failed step.',
   },
@@ -119,7 +124,7 @@ export const FAQS: Faq[] = [
   },
   {
     q: 'What changed in 0.9?',
-    a: 'Your agent can drag and drop (cards, lists, sliders, drawing on whiteboards), work in editors drawn on a canvas such as Google Docs, select a phrase to bold or link it, and handle cookie banners (Reject listed first; Accept always asks you) and popups with a hidden close button. It works in a background tab while you use Chrome and comes to the front when you ask. It can also check a page at phone and tablet sizes and try CSS fixes. 45 tools.',
+    a: 'Your agent can drag and drop (cards, lists, sliders, drawing on whiteboards), work in editors drawn on a canvas such as Google Docs, select a phrase to bold or link it, and handle cookie banners (Reject listed first; Accept always asks you) and popups with a hidden close button. It works in a background tab while you use Chrome and comes to the front when you ask. It can also check a page at phone and tablet sizes, try CSS fixes, and debug your app: requests and responses, live data, CSS rules, storage and page dialogs, with credentials redacted. 54 tools.',
   },
   {
     q: 'What changed in 0.8.5?',

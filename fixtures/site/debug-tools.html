@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Debug tools fixture</title>
+  <!-- tests/e2e/debug-tools.e2e.mjs: page_request, page_stream, page_har, page_styles, page_storage,
+       page_dialog and page_emulate. Every credential this page touches is FIXTURE_SECRET in server.mjs. -->
+  <style>
+    body { font: 16px/1.4 system-ui, sans-serif; margin: 24px; }
+    .hero { color: rgb(200, 0, 0); padding: 12px; }
+    #hero { font-weight: 700; }
+    .hero.muted { color: rgb(90, 90, 90); }
+    @media (prefers-color-scheme: dark) { body { background: rgb(10, 10, 10); } }
+  </style>
+</head>
+<body>
+  <h1 id="hero" class="hero">Debug tools</h1>
+  <p>Network: <output id="net">waiting</output> · Socket: <output id="ws">waiting</output> · SSE: <output id="sse">waiting</output></p>
+  <p>Scheme: <output id="scheme"></output> · Online: <output id="online"></output> · Time zone: <output id="tz"></output></p>
+  <button type="button" id="alert">Show alert</button>
+  <button type="button" id="confirm">Open the draft question</button>
+  <button type="button" id="prompt">Ask for a name</button>
+  <button type="button" id="send">Ping the socket</button>
+  <p>Dialog result: <output id="dialog-result">none</output></p>
+  <script>
+    const FIXTURE_SECRET = 'fixture-secret-9f8e7d6c5b4a';
+    document.cookie = 'theme=dark; path=/';
+    document.cookie = 'signed_in=1; path=/';
+    document.cookie = `csrf_token=${FIXTURE_SECRET}; path=/`;
+    localStorage.setItem('draft', `secret draft ${FIXTURE_SECRET}`);
+    sessionStorage.setItem('step', '2');
+
+    const facts = () => {
+      document.getElementById('scheme').textContent = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.getElementById('online').textContent = String(navigator.onLine);
+      document.getElementById('tz').textContent = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    };
+    facts();
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', facts);
+    addEventListener('online', facts);
+    addEventListener('offline', facts);
+
+    fetch(`/__token?code=${FIXTURE_SECRET}&page=2`, { headers: { 'X-Api-Key': FIXTURE_SECRET } })
+      .then((r) => r.json()).then(() => { document.getElementById('net').textContent = 'loaded'; });
+
+    const socket = new WebSocket(`ws://${location.host}/__ws`);
+    socket.onmessage = () => { document.getElementById('ws').textContent = 'connected'; };
+    document.getElementById('send').onclick = () => socket.send(JSON.stringify({ say: 'ping', password: FIXTURE_SECRET }));
+
+    const events = new EventSource('/__sse');
+    events.addEventListener('auth', () => { document.getElementById('sse').textContent = 'received'; });
+
+    const result = (text) => { document.getElementById('dialog-result').textContent = text; };
+    document.getElementById('alert').onclick = () => { alert('Saved'); result('alert closed'); };
+    document.getElementById('confirm').onclick = () => { result(confirm('Delete the draft?') ? 'confirmed' : 'cancelled'); };
+    document.getElementById('prompt').onclick = () => { result(`name: ${prompt('Your name?', '')}`); };
+  </script>
+</body>
+</html>

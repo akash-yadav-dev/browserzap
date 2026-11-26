@@ -66,6 +66,26 @@ test('the bridge and the extension agree on the protocol version', () => {
   assert.equal(Number(match?.[1]), PROTOCOL_VERSION);
 });
 
+// The docs an agent reads are part of the contract: a stale count or a stale
+// protocol number there is a real defect (it was "37 tools" and "protocol 3"
+// while the code had 45 and 4). These assertions fail the build instead of
+// leaving the drift for the next reader to notice.
+test('the documented tool count and protocol version match the code', () => {
+  const contract = fs.readFileSync(path.join(root, 'docs', 'TOOL_CONTRACT.md'), 'utf8');
+  const documented = /(\d+) tools in all/.exec(contract);
+  assert.ok(documented, 'TOOL_CONTRACT.md must state the tool count ("N tools in all")');
+  assert.equal(Number(documented[1]), MCP_TOOLS.length, 'TOOL_CONTRACT.md tool count matches bridge-server/tools.js');
+
+  const protocolClaim = /carry `protocolVersion: (\d+)`/.exec(contract);
+  assert.ok(protocolClaim, 'TOOL_CONTRACT.md must state the wire protocol version');
+  assert.equal(Number(protocolClaim[1]), PROTOCOL_VERSION, 'TOOL_CONTRACT.md wire protocol matches server.js');
+
+  const agents = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8');
+  const agentsCount = /docs\/TOOL_CONTRACT\.md` — (\d+) tools/.exec(agents);
+  assert.ok(agentsCount, 'AGENTS.md must name the tool count next to TOOL_CONTRACT.md');
+  assert.equal(Number(agentsCount[1]), MCP_TOOLS.length, 'AGENTS.md tool count matches bridge-server/tools.js');
+});
+
 test('every tool schema is closed and documented', () => {
   for (const tool of MCP_TOOLS) {
     assert.equal(tool.inputSchema.type, 'object', tool.name);

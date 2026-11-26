@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Account fixture</title>
+  <!-- tests/e2e/debug-tools.e2e.mjs: browser_profile_probe. Signed in when the `signed_in` cookie is set
+       (debug-tools.html sets it), so one profile can show both verdicts. -->
+</head>
+<body>
+  <h1>Store</h1>
+  <nav id="nav"></nav>
+  <script>
+    const signedIn = document.cookie.split('; ').includes('signed_in=1');
+    document.getElementById('nav').innerHTML = signedIn
+      ? '<button type="button" aria-label="Account menu">Pat</button>'
+      : '<a href="/account.html?login=1">Sign in</a>';
+  </script>
+</body>
+</html>

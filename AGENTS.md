@@ -14,7 +14,7 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 - `README.md` is the user guide and the npm package page; `docs/DEVELOPMENT.md` is the developer guide (build, scripts, layout); `CHANGELOG.md` holds the release notes.
 - `docs/STATUS.md` — **current status**: phases, defect log (D-20…D-34), the audit summary, latest
   results, pending work in priority order, decisions needed. Update it when any of those change.
-- `docs/TOOL_CONTRACT.md` — 45 tools, result envelope, 26-code error taxonomy, target matching.
+- `docs/TOOL_CONTRACT.md` — 54 tools, result envelope, 28-code error taxonomy, target matching.
 - `docs/DECISIONS.md` — **decisions that are easy to undo by accident** (D-0.8-1…12, D-0.9-1): no workflow cap in early access, addressed chat messages, choices vs risky words, stored profile names, 0.8 public, the site follows the store, trusted input at the caret (D-0.8-10), the three tab rules (D-0.8-11) and the style-fix guardrails (D-0.9-1). Read before touching those areas.
 - `docs/AUTO_LAUNCH.md` — the first browser call opens the user's Chrome when none is connected; opt-out,
   limits, errors (`EXTENSION_NOT_CONNECTED`, `CHROME_NOT_FOUND`).
@@ -23,7 +23,8 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
   is the next listing, updated in the same PR as any user-visible change.
 - `docs/DOMAIN_AND_HOSTING.md`, `docs/STORE_LISTING.md` — browserzap.com on Cloudflare (Pages, Email Routing, DNS) and the Chrome Web Store submission draft. The website is `site/` (`npm run build:site`, `npm run deploy:site`).
 - `docs/WSL.md` — agents inside WSL start the Windows MCP server through interop; the bridge stays on Windows loopback.
-- `docs/MULTI_PROFILE.md` — several Chrome profiles at once (protocol 4): one connection per profile, sessions bound to one, `PROFILE_REQUIRED`.
+- `docs/MULTI_PROFILE.md` — several Chrome profiles at once (protocol 4): one connection per profile, sessions bound to
+  one, `PROFILE_REQUIRED`, and since 0.9.1 aliases, the read-only probe and what "not connected" means.
 - `docs/TARGETING_COMPARISON.md` — duplicate-heavy pages vs Playwright MCP and Chrome DevTools MCP.
 - `docs/WORKFLOWS.md` — record/replay: what is stored, how a run stays safe, file format.
 - `docs/PRO.md` — free vs Pro, licence tokens, issuing, signing keys, packaging, payments.
@@ -48,6 +49,14 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 - The same steps everywhere: Chrome Web Store extension, then `npm install -g browserzap@latest` and `browserzap setup`.
   Details per system: `docs/SUPPORT_MATRIX.md` §1.
 
+## Which browser MCP to use
+
+When the person says "use browser app", "my Chrome", "the browser we use" or "BrowserZap", use **BrowserZap's tools** —
+they act in the person's own signed-in Chrome. Do not open a separate Playwright, Puppeteer or headless browser for that
+task, even when one is configured next to us: it has none of their logins, and the result is a different browser than
+the one they meant. `browserzap setup` prints one line when it finds another browser MCP server configured
+(`playwright`, `chrome-devtools`, `browser-use`, `puppeteer`, `stagehand`) — detection only, no config is changed.
+
 ## Verify before changing
 
 ```cmd
@@ -56,7 +65,8 @@ npm run release:check                   :: version/protocol agreement + verify +
 npm run build                           :: webpack -> extension/
 npm run build:e2e                       :: webpack --env e2e -> extension-e2e/ (test timers only; never shipped)
 npm run test:e2e:fast                   :: 2–3 min before a commit (needs build:e2e)
-npm run test:e2e                        :: 236 real-browser tests in twenty-four files, E2E build, ~21 min (before a PR)
+npm run test:e2e                        :: 247 real-browser tests in twenty-five files, E2E build, ~20 min (before a PR)
+npm run test:e2e:per-file               :: the same, one process per file (a busy or small machine; same result)
 npm run test:e2e:real-timers            :: the same suite against production timers, ~15 min+ (nightly/release)
 npm run compare:duplicates              :: look-alike targeting vs Playwright MCP + Chrome DevTools MCP
 npm run bench:fingerprints              :: automation signals a page sees, per tool (docs/BENCHMARKS.md)
@@ -68,7 +78,8 @@ node scripts/demo-report.mjs            :: -> artifacts/browserzap-demo-report.h
 node bridge-server/index.js --license-status
 node bridge-server/index.js setup           :: register the native messaging host (npx browserzap setup)
 node bridge-server/index.js run <wf> --params <file.csv>  :: run a saved workflow per row, no agent (Pro for >1 row)
-node bridge-server/index.js doctor          :: host manifest, registry, extension id, bridge
+node bridge-server/index.js doctor          :: host manifest, registry, extension id, bridge, MCP clients (--json)
+node bridge-server/index.js profiles        :: connected and known Chrome profiles, versions, builds, bridge port (--json)
 node bridge-server/index.js --extension     :: plant the built extension under the user's profile
 node bridge-server/index.js --uninstall [--purge]
 ```
@@ -84,6 +95,9 @@ node bridge-server/index.js --uninstall [--purge]
 | `src/actions/browser-actions.ts` | The actions and their dispatcher: policy, approvals, target resolution, `element` payload |
 | `src/actions/{polling,engine-client,input,verify,navigation,results,context}.ts` | One `poll()` for every wait; engine calls and target polling; trusted vs in-page input; postcondition watch; navigation; result shapes |
 | `src/actions/devlog.ts` | `page_console` / `page_network`: per-tab console and request buffers from the debugger connection, bounded, never logged |
+| `src/actions/secret-redact.ts` | Credential redaction for every network debugging result (headers, URLs, bodies, frames, SSE, HAR), applied at capture; pure, unit-tested |
+| `src/actions/{network-detail,dialogs,storage-view,css-styles,emulation}.ts` | 0.9.1 debugging tools: `page_request`/`page_stream`/`page_har`, `page_dialog` (and the dialog race in `executeAction`), `page_storage`, `page_styles`, `page_emulate` |
+| `bridge-server/agent-guide.js`, `bridge-server/agent-guide/SKILL.md` | The agent guide `setup` installs: a `browserzap` skill and a marked rule block, so agents pick BrowserZap over Playwright; removed by `uninstall` |
 | `src/actions/{settle,site}.ts` ↔ `src/engine/site-error*.ts` | Settle before acting (network quiet, bounded); the site's own error page: pure rules, DOM adapter, and the `SITE_ERROR` results |
 | `src/types/limits.ts` ↔ `bridge-server/limits.js` | Every time limit, mirrored and checked by a contract test |
 | `src/background/service-worker.ts` | Sessions, tab groups, approvals, pause/resume, per-tab locks, `tabNotice` |
@@ -137,6 +151,13 @@ JavaScript and test hooks: keep them.
   choose without saying so. Since 0.8.5 that rule is D-0.8-11, not D-21: the agent's own tab stays its tab when the
   person clicks, types or navigates in it or activates another tab of the group (no `NO_ACTIVE_TAB` for a moved focus);
   the next result carries a value-free `tabChanges` note and says to `page_inspect` first.
+- **A JavaScript dialog pauses the renderer.** While an alert/confirm/prompt is open, every engine call and many CDP
+  `Page.*` commands wait until it is answered. Any wait that can run while one is open must be bounded, and the worker
+  must not read the page (`dialogIsOpen`). An action that opens one returns at once (`raceDialog`); anything else gets
+  `DIALOG_OPEN` until `page_dialog` answers it. `tests/e2e/debug-tools.e2e.mjs` pins the timing.
+- **Redact at capture, never at return.** Network headers, URLs, bodies, frames and SSE text go through
+  `secret-redact.ts` before they enter a buffer or the body cache, so no path (result, HAR, saved file) can hand on a
+  credential. Do not add a debugging read that bypasses it, and keep cookie and storage *values* unread.
 - **Validator lookups** must use own properties (`Object.hasOwn`), never `schema.properties[key]`
   (D-22).
 - **The Stop pill must never be reachable by the agent.** The pill is the one overlay part that takes
@@ -179,6 +200,24 @@ JavaScript and test hooks: keep them.
   ungrouped, kept, `tabNotice`); an agent-owned tab keeps its agent, and either way Comment mode and a recording on that
   tab end. A tab switch hides the panel and releases nothing. Tests open the panel as a page without `?tab`, which
   shows every session.
+- **Profiles: never guess; list → alias → select.** More than one Chrome profile connected and no choice made is
+  `PROFILE_REQUIRED`, and its `nextAction` is the path: `browser_list_profiles` (each entry carries `connected`,
+  `lastSeenAt`, `buildId`, the names it answers to and `supported`; `known` lists profiles that connected before and are
+  not connected now, with the one fix), match the person's words to a label, an alias or a unique substring, then
+  `browser_select_profile`. Ambiguous input returns candidates — never pick one. `browser_profile_probe { url }` answers
+  "which one am I logged into" read-only (one background tab per profile, ≤ 4, ≤ 10 s each, verdicts name their signal);
+  `browser_profile_info` gives hosts and counts, never titles. **Switching closes tabs**: `bindSession` sends
+  `session_end` to the previous profile and its tab group is cleaned up, so a session that has already acted moves only
+  with `rebind: true` and is told the count first. **Private/Incognito is not a profile** — BrowserZap cannot act there.
+- **A dialog pauses the renderer, so a `TIMEOUT` may be an unhandled dialog.** An `alert`, `confirm`, `prompt` or
+  `beforeunload` blocks the tab's main thread: nothing the agent sends runs, so the next action times out and the site
+  gets blamed. Every result that finds one carries `evidence.pendingDialog`; answer it with
+  `page_dialog { action: "accept" | "dismiss", promptText? }` and never retry the timed-out action first. An unhandled
+  dialog also looks like a blank snapshot, so check `pendingDialog` before re-resolving a target.
+- **`page_request`, `page_stream` and `page_har` read network detail, never values or credentials.** `page_request`
+  redacts `Authorization`, `Cookie` and `Set-Cookie` and caps the body at 64 KB, `page_storage` returns cookie metadata
+  and storage key sizes only, and none of it is logged — keep it that way: a header that arrives redacted stays
+  redacted, and no result ever carries a cookie value, a field value or page text.
 - **Test streams.** In tests, do not `close()` a second `readline` on a child's stdout; it pauses the
   shared stream. Use a `data` listener.
 - **The npm package has no `extension/`, and the store owns the protocol clock.** The Chrome Web Store

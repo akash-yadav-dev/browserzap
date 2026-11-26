@@ -141,3 +141,40 @@ Workflows are in `%LOCALAPPDATA%\BrowserZap\workflows\`, logs in `%LOCALAPPDATA%
 | **Not paired** / **token rejected** | Section 2; `npx browserzap doctor` first, then the token fallback |
 | A click "had no visible effect" on some site | That site ignores clicks in background tabs: bring the BrowserZap tab to the front and retry (TROUBLESHOOTING.md §17) |
 | Anything else | `npm run health`, `npm run logs`, then TROUBLESHOOTING.md |
+
+## 8. Two Chrome profiles, and the client that never saw the server (0.9.1)
+
+These are the two things the automated suite cannot reach (see TESTING.md): a second real Chrome profile, and a real
+MCP client's own registration.
+
+### Two profiles
+
+1. Install BrowserZap in the second profile from the Chrome Web Store (each profile needs its own install), open its
+   side panel once so it pairs, and name each profile in **Settings → Profile name** (`work`, `personal`) — plus one or
+   two **Other names** if you call one of them something else.
+2. `npx browserzap profiles` — both are listed with their extension version and build (`store`/`dev`) and the bridge
+   port; `--json` gives the same for an agent.
+3. With both connected, ask your agent *"use my private profile"*. Expect `browser_list_profiles` first and no guess, a
+   `browser_profile_probe` of the site you are asking about, **signed in** / **signed out** per profile with the signal
+   that decided it, then `browser_select_profile`. The probe clicks, types and approves nothing, and its background tabs
+   are gone afterwards.
+4. With the session already working in one profile, ask it to switch. Expect a refusal that says how many tabs the move
+   would close and asks for `rebind: true`; with `rebind: true` the old profile's session ends, its tab group is cleaned
+   up (those tabs close) and the work continues in the new profile.
+5. Quit Chrome in one profile. That profile moves to the `known` list with the one fix — open Chrome with that profile,
+   open its side panel once to pair, or update BrowserZap there — instead of disappearing without a word.
+6. Leave one profile on the 0.9.0 store build: its entry is `supported: false`, and `browser_profile_info` /
+   `browser_profile_probe` answer "update BrowserZap" rather than hanging.
+
+### The client that never saw the server
+
+1. In a new terminal, run `npx browserzap setup`. It detects Claude Code, Codex, Cursor, Windsurf, Claude Desktop,
+   Gemini CLI and a project `.mcp.json`, never writes to a file it cannot parse, says which client it skipped and why,
+   and prints one line if another browser MCP server (Playwright, Chrome DevTools, browser-use, Puppeteer, Stagehand) is
+   configured. Nothing else is changed.
+2. `npx browserzap doctor` — the **MCP clients** section passes per client: the entry is present, the command it names
+   exists, the file parses, and a 2-second initialize handshake against the configured path, with the exact file.
+   `browserzap doctor --json` gives the same facts.
+3. Both end with the restart rule: *"Restart your client (or start a new session): a session that started before setup
+   never sees a new server."* Check it: an agent that was already running does not list the tools until it is restarted,
+   and `doctor` names the client and the file instead of the client saying "MCP is not registered".

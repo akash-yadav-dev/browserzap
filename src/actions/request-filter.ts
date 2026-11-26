@@ -41,6 +41,19 @@ export const STREAMING_PATH_TOKENS: readonly string[] = ['longpoll', 'longpoolin
 const STREAMING_TYPES = new Set(['eventsource', 'websocket']);
 
 /**
+ * Is this resource a stream — a WebSocket or an EventSource?
+ *
+ * A stream is never "the page still loading": an open socket would otherwise
+ * hold every step up for ever, so it is excluded from settle and from the
+ * `page_network` list. It is still captured, in its own ring buffer
+ * (`devlog.ts` streams) and read by `page_stream`, because what comes down a
+ * socket is exactly what an agent debugging a live app needs to see.
+ */
+export function isStreamType(type: string): boolean {
+  return STREAMING_TYPES.has(type.toLowerCase());
+}
+
+/**
  * Hosts that are not the page's work and never explain a slow page: analytics
  * and telemetry beacons. They are kept in `page_network` for debugging, but they
  * never count as "the page is still busy" — a dashboard that reports every few
@@ -113,7 +126,7 @@ export function requestPathMatches(path: string, pattern: string): boolean {
 }
 
 export function isInjectedOrStreaming(rawUrl: string, type: string): boolean {
-  if (STREAMING_TYPES.has(type.toLowerCase())) return true;
+  if (isStreamType(type)) return true;
   let url: URL;
   try {
     url = new URL(rawUrl);

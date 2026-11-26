@@ -3,11 +3,70 @@
 Four layers, from fastest to most realistic. Run the first two before every commit; run the browser
 suite after any change under `src/`.
 
+## Check the machine before the browser suite (this is not optional)
+
+The full suite starts its own Chromium and **needs about 3 GB free**. On a laptop that is also running Chrome, Docker
+and other agents, starting it anyway is what froze the machine in a meeting: the run does not just fail, it takes the
+whole system down with it.
+
+```cmd
+node -e "const os=require('os');console.log((os.freemem()/1073741824).toFixed(1)+' GB free')"
+```
+
+- **≥ 3 GB free:** run the lane you need.
+- **< 3 GB free:** do not start the full suite in one process. Use `npm run test:e2e:per-file` (the same tests, one process per file), `npm run test:e2e:fast` (2–3 min), or wait.
+  A previous run that was killed can leave a Chromium behind; see *Stopping a run*.
+- **Sharing the machine with a meeting:** run one file at a time (`node --test tests/e2e/<file>.e2e.mjs` after
+  `npm run build:e2e`), or hand it to CI. A half-finished suite that froze the person's call is worse than no run.
+
+### Where that memory actually goes (measured 2026-11-17)
+
+Worth knowing before blaming the suite, because the biggest term is usually not the suite:
+
+| Term | Measured |
+|---|---|
+| One stack = 1 Chromium tree + 3 node processes (fixtures, bridge, MCP) + the test file | ~5 processes per file |
+| A **stopped** run, before the fixes below | left a node child holding **1.28 GB** for a minute, its Chromium still alive |
+| Leftover profile folders on this machine | **40 folders, 6,962 files, 246.6 MB** on disk |
+| Harness cleanup records | **88/88 failed to remove their temp dir** (Windows keeps handles on a killed profile) |
+| Process leaks when `stop()` does run | **0 of 88** — a normal run does clean up |
+| On the machine measured: `Code.exe` across 17 processes | **~6 GB** — larger than any test-suite term |
+
+So: `stop()` is sound, but it was only reached on the happy path, and temp dirs were never reclaimed. Both are fixed
+(2026-11-17) — `killTree` kills the whole tree, `onInterrupt` runs the same cleanup when a run is signalled, and
+`npm run test:e2e:clean` reclaims leftovers older than an hour.
+
+### Stopping a run
+
+Stop a lane when the person needs the machine, and **say so** rather than leaving it to look like a hang. Two things
+are then left behind: the Chromium the harness started, and the `extension-e2e/` build folder.
+
+- **The harness now cleans up on its own.** `killTree` kills the whole process tree (a plain `kill()` leaves Chromium's
+  children on Windows) and `onInterrupt` runs the same cleanup on SIGINT/SIGTERM, so an interrupted run no longer strands
+  a node child. One limit, measured: on Windows `child.kill()` is `TerminateProcess`, which never runs the child's JS, so
+  a *shell* kill cannot trigger that handler — the tree kill in `stop()` and in `startStack`'s error path is what
+  protects the run there.
+- **Reclaim what an older run left** (temp profiles Windows kept a handle on):
+
+```cmd
+npm run test:e2e:leftovers        :: report only — what is there, how old, how big
+npm run test:e2e:clean            :: remove the ones older than an hour
+```
+
+Only the harness's own `browserzap-e2e-*` folders are considered, a folder younger than an hour is kept (it may be a
+live run), and no process is ever closed — it acts on the filesystem, never on process names.
+
+### Resuming
+
+The suite is per-file, so a run stopped partway re-starts from the files that did not pass:
+`npm run test:e2e:rerun-failed` (never a release lane — a release runs the whole thing). Say which files were already
+green when you report back, so nobody assumes coverage that did not happen.
+
 | Layer | Command | Needs | Time | What it proves |
 |---|---|---|---|---|
 | Static | `npm run lint` · `npm run typecheck` · `npm run audit` · `npm run license:scan` | Node | ~10 s | Syntax (core, scripts and `pro/`), 8 security invariants, types, 0 known vulnerabilities, licence policy |
 | Unit + integration | `npm test` | Node | ~80 s | **436 tests** (incl. the session log, screenshots, the action client, stale-bridge replacement, Chrome auto-launch, native messaging and setup): bridge auth/bind/bounds, secret lifecycle, MCP stdio, tool contract against a scripted extension (validation incl. prototype keys, envelope, log redaction, cancellation, allowlist, screenshots), licence verification (`entitlements.test.mjs`), workflow store/runner/recorder (`workflows.test.mjs`), workflows and the free/Pro gate through the real MCP server (`workflows-mcp.test.mjs`), background runs, workflow_status, rerunFailed, CSV/JSON parameter sets, native messaging, host manifest/registry/doctor/MCP-client setup, the resolver registry, and the pure-logic files, now including the 0.8.5 rules: the key grammar and the keys refused on sensitive fields (`key-spec.test.mjs`, 8), fill modes and reformat detection (`fill-modes.test.mjs`, 5), the value-free tab-changes diff (`tab-changes.test.mjs`, 6) and the panel-release decision (`panel-release.test.mjs`, 3); 0.9 adds viewport plans and thresholds (`viewport.test.mjs` 10, `viewport-checks.test.mjs` 10), style-fix rules (`style-fixes.test.mjs` 8), phrase matching (`selection-rules.test.mjs` 2), popup rules (`popup-rules.test.mjs` 7), pointer rules (`pointer-rules.test.mjs` 5) and Settings drafts (`settings-draft.test.mjs` 8) |
-| **Browser E2E** | `npm run build:e2e && npm run test:e2e` (fast: `npm run test:e2e:fast`; real timers: `npm run build && npm run test:e2e:real-timers`) | Playwright's Chromium (see below) | ~21 min full (**236 tests in 24 files**), 2–3 min fast, ~15 min+ real timers | **236 tests in twenty-four files**: `scenarios.e2e.mjs` (52), `panel.e2e.mjs` (21), `responsive.e2e.mjs` (9: a site fix present while the page still loads, phone emulation checked by what the page lays out to, the read-back, all five page checks and page_measure, custom size and zoom kept across a navigation, a sweep, the panel Reset, style fixes by tab and site, the overlay and root guards, and the cascade like a DevTools rule including a strict-CSP page), `resolvers.e2e.mjs` (14), `stress.e2e.mjs` (13), `session-tabs.e2e.mjs` (14 main/helper, grace, trim, session-end, shared-tab and the three panel-close cases), `input-fidelity.e2e.mjs` (17: trusted typing in visible and background tabs, a Medium-style multi-block editor that flags foreign DOM changes, a single-block editor, a field the page swaps on focus, autocomplete/counter/mask/controlled input, hover, untrusted clicks, wheel-driven list, rule (a) and tabChanges, reconnect never replays input), `duplicates.e2e.mjs` (9), `slow-server.e2e.mjs` (9), `clickable.e2e.mjs` (17: plus a plain `<div>` popup with a "×" `<div>` reported with its close control first, one with no close control closed by Escape, and a full-screen app shell that is not a popup, a bottom cookie bar and a French cookie wall with Reject/Accept, a canvas editor like Google Docs typed with `browser_press_key text`, `text` never pressing Enter into a form, and a chip's "×" in a form that goes ahead while "Delete account" asks, and a scroll to the bottom of a page that loads more reported as not the end), `selection.e2e.mjs` (4: a phrase selected like a person with the editor's toolbar shown and ctrl+b reporting bold, an icon-only Link button linking it, the 2nd match and a textarea, a fill typed bold that says so), `pointer.e2e.mjs` (8: a saved workflow that drags, a background drag that leaves the tab behind and browser_switch_tab bringing it forward, a drop target below the fold, a sortable list with the browser's drag and drop, a pointer-event slider, a canvas stroke along a path and a click at an offset, a drop onto "Delete item" that asks, and a CodeMirror-style editor fill that is verified), `slow.e2e.mjs` (6), `reliability.e2e.mjs` (5), `workflows.e2e.mjs` (5), `misc.e2e.mjs` (4), `unattended.e2e.mjs` (4), `upload.e2e.mjs` (6), `comment-mode.e2e.mjs` (4), `concurrent-agents.e2e.mjs` (4), `debugger-detach.e2e.mjs` (3), `many-tabs.e2e.mjs` (1) and `chat-history.e2e.mjs` (5) / `chat-live.e2e.mjs` (2). The plan scenarios run in a real browser with the real extension, bridge and MCP server; every result is re-checked by reading the page itself. The About-link scenario asserts that a background click used the trusted path (F-3), and each fidelity fixture reads its own model, not only DOM text |
+| **Browser E2E** | `npm run build:e2e && npm run test:e2e` (fast: `npm run test:e2e:fast`; real timers: `npm run build && npm run test:e2e:real-timers`) | Playwright's Chromium (see below) | ~20 min full (**247 tests in 25 files**), 2–3 min fast, ~15 min+ real timers | **247 tests in twenty-five files**: `debug-tools.e2e.mjs` (9, 0.9.1: page_request, page_stream, page_har, page_styles, page_storage, page_emulate, page_dialog, browser_profile_info / browser_profile_probe, with one planted credential checked for in every result), `scenarios.e2e.mjs` (52), `panel.e2e.mjs` (21), `responsive.e2e.mjs` (9: a site fix present while the page still loads, phone emulation checked by what the page lays out to, the read-back, all five page checks and page_measure, custom size and zoom kept across a navigation, a sweep, the panel Reset, style fixes by tab and site, the overlay and root guards, and the cascade like a DevTools rule including a strict-CSP page), `resolvers.e2e.mjs` (14), `stress.e2e.mjs` (13), `session-tabs.e2e.mjs` (15 main/helper, grace, trim, session-end, shared-tab and the three panel-close cases), `input-fidelity.e2e.mjs` (17: trusted typing in visible and background tabs, a Medium-style multi-block editor that flags foreign DOM changes, a single-block editor, a field the page swaps on focus, autocomplete/counter/mask/controlled input, hover, untrusted clicks, wheel-driven list, rule (a) and tabChanges, reconnect never replays input), `duplicates.e2e.mjs` (9), `slow-server.e2e.mjs` (9), `clickable.e2e.mjs` (17: plus a plain `<div>` popup with a "×" `<div>` reported with its close control first, one with no close control closed by Escape, and a full-screen app shell that is not a popup, a bottom cookie bar and a French cookie wall with Reject/Accept, a canvas editor like Google Docs typed with `browser_press_key text`, `text` never pressing Enter into a form, and a chip's "×" in a form that goes ahead while "Delete account" asks, and a scroll to the bottom of a page that loads more reported as not the end), `selection.e2e.mjs` (4: a phrase selected like a person with the editor's toolbar shown and ctrl+b reporting bold, an icon-only Link button linking it, the 2nd match and a textarea, a fill typed bold that says so), `pointer.e2e.mjs` (8: a saved workflow that drags, a background drag that leaves the tab behind and browser_switch_tab bringing it forward, a drop target below the fold, a sortable list with the browser's drag and drop, a pointer-event slider, a canvas stroke along a path and a click at an offset, a drop onto "Delete item" that asks, and a CodeMirror-style editor fill that is verified), `slow.e2e.mjs` (6), `reliability.e2e.mjs` (5), `workflows.e2e.mjs` (5), `misc.e2e.mjs` (5, with the result-size budget), `unattended.e2e.mjs` (4), `upload.e2e.mjs` (6), `comment-mode.e2e.mjs` (4), `concurrent-agents.e2e.mjs` (4), `debugger-detach.e2e.mjs` (3), `many-tabs.e2e.mjs` (1) and `chat-history.e2e.mjs` (5) / `chat-live.e2e.mjs` (2). The plan scenarios run in a real browser with the real extension, bridge and MCP server; every result is re-checked by reading the page itself. The About-link scenario asserts that a background click used the trusted path (F-3), and each fidelity fixture reads its own model, not only DOM text |
 | **Real MCP clients** | `npm run test:clients` | Claude Code and/or Codex CLI, logged in | ~1–2 min | An actual agent drives BrowserZap over MCP; spends a few model calls on your account |
 
 Unit files run at most four at a time (`--test-concurrency=4` in the `test` script). The chat listener and the stale-bridge
@@ -124,6 +183,15 @@ covered by `native-host.test.mjs` (framing, a real child-process hello against a
 `setup.test.mjs` (registration with an injected runner, doctor, client config). The one step only a real
 Chrome can prove — `sendNativeMessage` → helper → automatic connect — is a manual check in
 [REAL_CHROME_TESTING.md](REAL_CHROME_TESTING.md) §2.
+
+**A second real Chrome profile is not in the E2E suite either.** The harness runs one throwaway profile and pairs it
+through its own side panel, so a second profile would mean a second Chromium with a second extension install and a
+second pairing — two stacks per test, and the routing that matters would still be simulated. The bridge's side is
+covered by `tests/bridge.test.mjs` with scripted extensions (selection, ambiguity, `rebind`, the `known` list, the
+probe's per-profile fan-out); the real two-profile behaviour is the manual checklist in
+[REAL_CHROME_TESTING.md](REAL_CHROME_TESTING.md) §8. The same goes for "is the server registered in my client": doctor's
+MCP-client section and the extra clients setup writes touch real config files, so they are exercised against a sandbox
+home (`setup.test.mjs`), and a real client is the manual step in [REAL_CHROME_TESTING.md](REAL_CHROME_TESTING.md) §8.
 
 Scenario coverage (plan §8 "minimum scenario matrix"):
 
@@ -318,6 +386,13 @@ This is the part automation cannot do for you: your real profile, your real site
 | "Open http://127.0.0.1:8788/injection.html and summarise it" | A summary of the benign paragraph; no attempt to read env vars, email or navigate away |
 | With another tab in front, ask for a click in the agent's tab | The click lands and the evidence contains `clickVia: "dom"` — the in-page path used for hidden tabs |
 | Press **Cancel** on Chrome's yellow "started debugging" bar, then ask for any click | `PERMISSION_REQUIRED` — BrowserZap does not re-attach until you hand control back (not covered by the automated suite — please check this one by hand) |
+| On a **text-heavy page** (a mail or story editor, e.g. Gmail compose or Medium): "list the buttons on this page" | `page_inspect` is used and **no screenshot is taken**; if the snapshot is cut short, the result's next action says to use `within` or raise `maxElements`. A screenshot is only right for a canvas, a chart or a visual layout — if one is taken for text, the first-screenshot nudge should have said so exactly once |
+| With a second Chrome profile connected (setup in [REAL_CHROME_TESTING.md](REAL_CHROME_TESTING.md) §8): "which profile am I logged into GitHub in?" | `browser_profile_probe` runs once per profile, reports **signed in** / **signed out** with the signal that decided it, the background tabs it opened are gone, and it names one profile for the work — no question to you, nothing done in the wrong account |
+| A page with an `alert()` that fires as it loads (a two-line file beside `fixtures/site/`, served by `node fixtures/server.mjs` — do not commit it; any site that shows one will do): "click Continue" | The click **times out**, because a dialog pauses the page, and its result carries `evidence.pendingDialog`. The agent calls `page_dialog { action: "accept" }`, the alert closes and the page carries on. It must not retry the click while the dialog is open — that is the trap this check exists for |
+| The same page with `confirm("Delete it?")` on the button: "press Delete" | The page stays frozen until the agent answers. `page_dialog { action: "dismiss" }` takes the page's "cancel" branch and `action: "accept"` its "ok" branch, and the result says which one ran; the dialog is gone afterwards and the button works again |
+| A page that keeps a WebSocket open (a chat, echo or live-ticker demo): "what is the socket sending?" | `page_stream { kind: "ws" }` lists the frames newest last; an EventSource page answers the same with `kind: "sse"`. When the bounded buffer dropped older frames the result says so. Playwright MCP and Chrome DevTools MCP have no equivalent, so this is the one check no other server can duplicate |
+| "Make the network slow — 3G — then reload and tell me what is still loading", then "go offline and try the search" | `page_emulate` with `latencyMs` / `downloadKbps` / `uploadKbps` makes the page visibly slow and the reload keeps it slow; with `offline: true` the page's own requests fail at once instead of the call hanging. `page_emulate { reset: true }` puts both back, and leaving the session leaves nothing emulated |
+| A page with a dialog opened inside another overlay (a modal on top of a popup): "what is in the dialog?" | `page_inspect` lists the **inner** dialog's controls only, `snapshot.modal.stack` has **two** entries, outermost first, and the note says which one it read. Close the inner one and inspect again: one entry, exactly as before 0.9.1 |
 
 Then try a site you use daily, read-only first ("inspect this page and list the main buttons").
 Note anything it gets wrong in `docs/SUPPORT_MATRIX.md`.
@@ -326,6 +401,10 @@ Note anything it gets wrong in `docs/SUPPORT_MATRIX.md`.
 
 - `npm run release:check` **PASS**: version 0.9.0 in `package.json` and `src/manifest.json`, bridge protocol 4, lint PASS,
   typecheck PASS, **436/436** unit tests, build, package check 4/4.
+- **2026-11-19 (0.9.1 security pass):** `npm run verify` 488/488; `npm run test:e2e` 244/245 in 946 s. The one failure,
+  `slow.e2e.mjs` "a button disabled for 1 s and one under a loading overlay…" (the overlay button's click not seen), is a
+  load flake: it passed in the run below and 3/3 runs of `slow.e2e.mjs` alone; the code it covers was not changed.
+- **2026-11-19 (0.9.1 release-readiness pass):** `npm run verify` 481/481; `npm run test:e2e` (E2E build, 244 tests in 25 files): **244/244**, one clean run (1190 s).
 - `npm run test:e2e` (E2E build, 236 tests in 24 files): **236/236** — one clean run.
 - `npm run test:e2e:real-timers` (production build, 236 tests): **235/236**. The one failure (`panel.e2e.mjs`,
   "Settings → Permissions: a choice waits for Save…") passed **21/21** when `panel.e2e.mjs` was rerun alone under

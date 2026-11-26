@@ -2,10 +2,12 @@
 
 **0.8.6 (2026-11-06, npm only):** the companion drops `"os": ["win32"]` so it installs on macOS and Linux; Windows, Linux (2026-11-06) and macOS (2026-11-07) are tested on real machines. The store extension stays 0.8.5. The site says Windows, macOS and Linux everywhere and has setup by AI prompt (PR #85, #88).
 
-**Living document.** Last updated **2026-11-13** · **0.9.0 released (2026-11-13)**: the Chrome Web Store published it
+**Living document.** Last updated **2026-11-19** · **0.9.1 pending** (not submitted: store listing, site and
+changelog are ready in the 0.9.1 branch; owner's real-Chrome check outstanding) · **0.9.0 released (2026-11-13)**: the Chrome Web Store published it
 (record docs/store/0.9.0/LISTING.md, package sha256 `14b0a482…79205`), the manual Release run (D-0.8-13) tagged `v0.9.0`,
 created the GitHub release with the same zip and published npm `latest` 0.9.0 through Trusted Publishing, and
-browserzap.com was deployed on 0.9.0. Protocol 4 · free (early access). **Next:** 0.10 and the Pro groundwork
+browserzap.com was deployed on 0.9.0. Protocol 4 · free (early access). **Next:** **0.9.1 in progress** — unreleased, scope
+and files in §2h; then 0.10 and the Pro groundwork
 ([ROADMAP_1.0.md](ROADMAP_1.0.md)). Update this file whenever a phase, gate or decision changes. Earlier detail:
 [archive/PHASE_2_7_REPORT.md](archive/PHASE_2_7_REPORT.md) (2026-10-19).
 
@@ -480,6 +482,101 @@ and selections. Backlog: [releases/0.9-backlog.md](releases/0.9-backlog.md).
 The website was updated for 0.9 and deployed on 2026-11-13 (45 tools, what's new, FAQ, changelog, `llms-full.txt`, the
 236-test figure); `npm run build:site` compiles all 35 routes and the SEO check reports 28/28 pages with no problems. The
 live site shows "Version 0.9.0" and the whole install path (store + `npm install -g browserzap@latest`) on 0.9.0.
+
+## 2h. 0.9.1 — unreleased
+
+Four interface problems, no engine work: an agent cannot find or choose the right Chrome profile; it picks Playwright
+even when the person says "use browser app"; it screenshots a text page instead of reading it; and the server is
+sometimes not in the client's own config at all. Approved plan: [reports/browserzap-0.9.1-plan.html](reports/browserzap-0.9.1-plan.html).
+**Protocol stays 4, no new permission, no new store keywords.** Code is landing on `main` by three agents in parallel;
+this table is the scope those docs are written against, not a release record. A second code round landing at the same time
+adds the seven **debugging tools** and the nested-modal fix (rows below, after the CLI): network detail, streams, dialogs,
+throttling and emulation, CSS and storage — page actions answered by the extension, read-only where noted.
+
+| Area | What 0.9.1 does |
+|---|---|
+| Profile list | `browser_list_profiles` gains `connected`, `lastSeenAt`, `buildId` (`store`/`dev`), `aliases`, `acceptedNames`, `supported` (extension ≥ 0.9.1) per profile, and a top-level `known` list of profiles that connected before but are not connected now, each with the one hint that fixes it (open Chrome with that profile / open its side panel once to pair / update BrowserZap there) |
+| Selection | `browser_select_profile` matches `id`, `label` or alias, case- and space-insensitive, unique substring accepted; ambiguous input returns the candidates. `rebind: true` is required to move a session that has already acted, because a move ends the session in the old profile and cleans up its tab group (those tabs close) |
+| Per-profile context | New `browser_profile_info { profile }`: read-only, `openTabCount`, `activeHost`, `topHosts` (≤ 5), `incognitoWindows`. Hosts only, never titles or URLs |
+| Probe | New `browser_profile_probe { url, profiles? }`: read-only; one background tab per profile, `signedIn` / `signedOut` / `unknown` from a named signal, the tab closed, ≤ 4 profiles and 10 s each, one at a time; never clicks, types or approves; answers `UNSUPPORTED` ("update BrowserZap") against an older extension |
+| PROFILE_REQUIRED | Now carries the profile objects, the accepted names and a three-step `nextAction` (list → match → select), and says Private/Incognito is not a profile |
+| Reading pages | The `initialize` instructions put `page_inspect` first and screenshots only for a canvas, a chart or visual layout; a truncated `page_inspect` returns a `nextAction` (`within`, or raise `maxElements`); the first screenshot of a session taken before any `page_inspect` gets one nudge sentence, once |
+| Registration | `browserzap doctor` gains an **MCP clients** section (entry present, command exists, file parses, 2 s initialize handshake, exact file) and `--json`; a client BrowserZap is not configured in yet prints "—" and does not fail the run, while an entry that is present but unusable still does; `setup` detects Windsurf, Claude Desktop, Gemini CLI and a project `.mcp.json` as well as Claude Code, Codex and Cursor; both end with the restart rule ("a session that started before setup never sees a new server"); setup prints one line if another browser MCP server (playwright, chrome-devtools, browser-use, puppeteer, stagehand) is configured |
+| CLI | New `browserzap profiles` (human output and `--json`): connected and known profiles, versions, builds, bridge port and the same hints |
+| Network detail | New `page_request` (one captured request: request and response headers plus the response body, 64 KB cap; `Authorization` / `Cookie` / `Set-Cookie` redacted) and `page_har` (HAR 1.2 of the tab's captured requests; `save: true` writes it to the screenshots folder and returns the path) |
+| Streams | New `page_stream { kind: ws\|sse, urlContains?, limit? }`: WebSocket frames and EventSource messages from a bounded ring buffer, read-only. Playwright MCP and Chrome DevTools MCP expose no stream frames, so this is a capability only BrowserZap has |
+| Dialogs | New `page_dialog { action: accept\|dismiss, promptText? }` answers a pending alert / confirm / prompt / beforeunload. An unhandled dialog freezes the page, so the next action `TIMEOUT`s; every result that finds one carries `evidence.pendingDialog` |
+| Throttling and emulation | New `page_emulate`: `offline`, `latencyMs`, `downloadKbps`, `uploadKbps`, `cpuRate`, `mediaType`, `colorScheme`, `reducedMotion`, `forcedColors`, `contrast`, `geolocation`, `timezone`, `locale`, `reset` — same reset and end-of-session semantics as `page_viewport` |
+| CSS and storage | New `page_styles { target }` (matched rules highest precedence first, overridden declarations marked, custom properties resolved, source url/line when known) and `page_storage { kind: cookies\|local\|session, key?, limit? }` (cookie metadata and storage key sizes, never values). Both read-only |
+| Page options | `browser_navigate` gains `history` (`back` / `forward` / `reload`) and `ignoreCache`; `screenshot_capture` gains `fullPage` and `format` (`png` / `jpeg`, JPEG the default) |
+| Nested modals | `page_inspect` picks the **innermost** dialog when one is open inside another overlay, reports `modal.stack` (outermost to innermost, max 5) and a note; single-modal behaviour is unchanged |
+
+Files it touches: bridge `server.js`, `mcp-server.js`, `tools.js`, `profile-labels.js`, `setup.js`, `limits.js`,
+`index.js`; extension `src/background/service-worker.ts`, `src/bridge/websocket-bridge.ts`, `src/settings/*`,
+`src/sidepanel/*`, `src/types/protocol.ts` (`profile_info`, `profile_probe`), plus the extension's action and page-engine
+halves for the debugging round (request and stream capture, dialogs, emulation, matched styles, storage metadata, the
+nested-modal stack); tests `tests/bridge.test.mjs`, the profile-labels cases and `tests/e2e/session-tabs.e2e.mjs`
+(close-on-rebind). Docs in this release: `CHANGELOG.md`, [MULTI_PROFILE.md](MULTI_PROFILE.md),
+[TOOL_CONTRACT.md](TOOL_CONTRACT.md) (54 tools), [TESTING.md](TESTING.md) (the
+text-heavy-page, two-profile, dialog, stream, throttle and nested-modal scenarios, and why the suite cannot cover a second
+real profile),
+[REAL_CHROME_TESTING.md](REAL_CHROME_TESTING.md) §8 (the two-profile and registration checklists), `AGENTS.md` (the
+Profiles trap and which browser MCP to use), `README.md`, the `llms.txt` sentence and the correction to C7 in
+[reports/browserzap-profile-confusion.html](reports/browserzap-profile-confusion.html). Release order is unchanged:
+0.9.1 to the store, then npm, then the site.
+
+**Release-readiness pass 2026-11-19, with tests for each:**
+- **The nine new tools now have behavioural tests** (`tests/e2e/debug-tools.e2e.mjs`, 8 real-Chromium tests; fixtures
+  `debug-tools.html`, `account.html`, `/__token`, `/__ws`, `/__sse`). One secret is planted in a body, headers, a
+  query, a cookie, a frame, an SSE message and localStorage, and every result is checked for it. Writing them found
+  three defects, all fixed:
+  - **`page_dialog` never worked.** A click that opened an alert waited 45 s (`releaseDialogs` sent an unbounded CDP
+    command Chrome holds while a dialog is up) and kept the tab lock, so `page_dialog` queued behind it and timed out
+    too. Now the action races the dialog (`whenDialogOpens`) and returns at once with `evidence.pendingDialog`, the
+    release is bounded, the worker skips its engine reads while a dialog is open, and any other call fails fast with the
+    new code **`DIALOG_OPEN`**.
+  - **`page_storage` `local` / `session` always failed**: Chrome does not give an extension's debugger the DOMStorage
+    domain. Keys and sizes are now read by a fixed function in the page's isolated world; values never leave the page.
+  - **`page_styles` refused ordinary elements**: a second `DOM.getDocument` invalidated the node ids it had just found,
+    and a hit test can land on an overlay. It now reads the tree once, finds the node by a structural path from the
+    engine (hit test as fallback), and lists each authored declaration once (Chrome's parsed copies dropped).
+- **Credential redaction widened** (`src/actions/secret-redact.ts`, `tests/secret-redact.test.mjs`): before, only four
+  headers were redacted while response bodies, frames and query strings went to the agent as they were. Now credential
+  headers, query values, JSON/form fields and JWT/Bearer tokens are redacted in headers, URLs, bodies, frames, SSE and
+  HAR, at capture. PRIVACY.md §3b and the site's privacy and debugging pages say so.
+- **Agents pick BrowserZap** (`bridge-server/agent-guide.js`, `tests/agent-guide.test.mjs`): `setup` offers a
+  `browserzap` skill and a marked rule block per detected client; `setup` also learned **Command Code** and **OpenCode**;
+  `doctor` reports the guide, `uninstall` removes it. Cause found on the owner's machine: Command Code has Playwright MCP
+  registered next to BrowserZap, and browser skills (`browse`, `qa`, `scrape`) are installed in every agent, while
+  BrowserZap shipped nothing agents read on every turn.
+- **Copy matches the build:** `docs/store/NEXT.md` rewritten for 0.9.1 (debugging section, `debugger` justification,
+  data disclosures), `web/lib/site.ts` 0.9.1 / not released / 54 tools, `/docs/tools` lists the 9 new tools,
+  `/docs/debugging` no longer says headers and bodies are never read, CHANGELOG has the tool count and tool-list cut.
+  Descriptions corrected: `page_har` said "header values are redacted" (all of them, which was never true).
+- **Security pass before the push** (each with a test):
+  - **`page_dialog` could accept "Delete …?" with no approval.** A harmless button can open `confirm("Delete all your
+    drafts?")`; accepting a confirm/prompt whose message deletes, pays or sends now asks like that button would
+    (`src/actions/dialog-risk.ts`, `tests/dialog-risk.test.mjs`, e2e approval through the side panel; dismissing never
+    asks). The in-page card cannot draw on a paused page, so the side panel and the notification ask.
+  - **Redaction gaps:** `Location`/`Referer` headers (an OAuth redirect's `?code=`), `#access_token=` fragments and a
+    body cut inside a credential value were passed through; all three are redacted now.
+  - **`setup` and OpenCode's `opencode.jsonc`:** setup now edits the `.jsonc` in use (left unchanged when it has
+    comments) instead of adding a second file; Command Code and OpenCode setup now have tests.
+  - **The `doctor` flake was a test-isolation bug:** one test ran `doctor` without a sandbox `home`, so it read the real
+    agent configs and spawned the real MCP server with a 2 s budget, which missed under parallel load. Sandboxed.
+
+**Fixed 2026-11-17 (agent-facing cleanup pass), with a regression test each:**
+- **`doctor` failed on a healthy machine.** A detected MCP client that BrowserZap was simply never configured in (Windsurf
+  here: its folder exists, `mcp_config.json` does not) was reported `FAIL`, so `browserzap doctor` exited 1 and the suite
+  failed in `install.test.mjs` and `setup.test.mjs`. It now prints "—" with `configured: false` (also in `--json`) and
+  does not count toward the failure total; an entry that is present but unusable, or a file that does not parse, still
+  fails. `tests/setup.test.mjs` pins all three cases.
+- **Docs an agent reads were stale.** `TOOL_CONTRACT.md` said `protocolVersion: 3` while the code is 4, and two
+  agent-facing next-actions said `npm run health` (source-only; D-44 — npm users and agents cannot run it) instead of
+  `browserzap doctor`. `MCP_COMPATIBILITY.md` still claimed "37 tools ≈ 7 k tokens" and "last checked 0.3.0"; it is 54
+  tools at ~20 k tokens (~80 KB of schemas and descriptions), now stated as measured. `tests/contract.test.mjs` reads the
+  docs and fails the build on a stale tool count, wire-protocol number or `AGENTS.md` count, so this drift cannot return
+  unnoticed.
 
 ## 2f. 0.8.5 — input fidelity (2026-11-04, branch `fix/0.8.5-input-fidelity`)
 

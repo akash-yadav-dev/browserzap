@@ -5,12 +5,11 @@
 import type { EngineFailure, ErrorCode, Target } from '../types/engine';
 import { collectClickable, clickableLeafMatches, effectiveName, effectiveRole, plainTextMatches } from './clickable';
 import { containerChain, nearestContainer } from './context';
-import { clip, composedContains, norm, textOf, topModalDialog } from './dom';
-import { coveringLayer } from './popup';
+import { clip, composedContains, norm, textOf } from './dom';
+import { interactiveLayer } from './popup';
 import { type Entry, collectByRole, collectInteractive, describe, fingerprint, visibleOf } from './entries';
 import { isFormField } from './names';
 import { state } from './state';
-import { isVisible } from './visibility';
 import { INTERACTIVE_ROLES, MAX_AMBIGUOUS_CANDIDATES, MAX_CANDIDATES } from './vocabulary';
 
 // ─── Matching ────────────────────────────────────────────────────────────────
@@ -30,16 +29,26 @@ export function notInteractable(what: string, why: string, extra: Partial<Engine
 }
 
 /**
- * The topmost open modal: a native `<dialog>` shown modally, a visible `aria-modal` dialog, or a plain layer pinned
- * over the whole page (a promo popup with no dialog markup, popup.ts; backlog E-9).
+ * The layer a person is interacting with: the modal a native `<dialog>` drawn with `showModal()`, an `aria-modal`
+ * dialog, or a plain layer pinned over the whole page (a promo popup with no dialog markup, popup.ts; backlog E-9).
+ *
+ * Since 0.9.1 this is the very element `page_inspect` scoped its list to — `interactiveLayer()`, the chosen layer of
+ * `modalLayers()` — so listing and targeting cannot disagree. They could: a dialog drawn over another one (a confirm
+ * over a cookie wall, a dialog opened from a dialog) was listed by the snapshot, which scopes to the innermost layer,
+ * and then scoped away here, which took the first `:modal` dialog it found, so every ref of the inner dialog existed
+ * and matched nothing by name or role.
+ *
+ * A page with one modal behaves exactly as before: `modalLayers()` measures the same three signals in the same order
+ * and returns the same element when there is only one candidate.
+ *   - `<dialog>` in the top layer: `:modal`, ranked above every z-index (`topLayer`), so nothing else can outrank it;
+ *   - `aria-modal` dialog: its modal signal is the one this function accepted before, so geometry cannot reject it;
+ *   - plain covering layer: found by the same `coveringLayer()` (`isBlockingLayer`) and kept as `plain`, the one layer
+ *     with no markup.
+ * One candidate is always the chosen one; the only modal that is no longer scoped is one with no rendered box, which
+ * a person cannot see and which used to hide every control on the page.
  */
 export function openModal(): Element | null {
-  const native = topModalDialog();
-  if (native) return native;
-  const aria = Array.from(document.querySelectorAll('[aria-modal="true"]'))
-    .filter((d) => d.matches('dialog,[role=dialog],[role=alertdialog]') && isVisible(d));
-  if (aria.length) return aria[aria.length - 1];
-  return coveringLayer();
+  return interactiveLayer();
 }
 
 /** True when `modal` is a real dialog, false for a plain covering layer (the snapshot words its note differently). */

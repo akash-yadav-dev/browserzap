@@ -8,11 +8,11 @@ import { collectClickable, markSurface } from './clickable';
 import { containerChain, containerLabel, nearestContainer } from './context';
 import { clean, clip, composedContains, norm, pageHidden, textOf } from './dom';
 import { type Entry, collectInteractive, detectChallenge, pruneRefs, refFor, riskOf, visibleOf } from './entries';
-import { fail, isDialogElement, match, notInteractable, openModal, quoted, withinMatches } from './match';
+import { fail, isDialogElement, match, notInteractable, quoted, withinMatches } from './match';
 import { accessibleName, labelsOf } from './names';
 import { isOverlayNode } from './overlay';
-import { closeControlOf, consentControlsOf } from './popup';
-import { closeName } from './popup-rules';
+import { type ModalLayer, closeControlOf, consentControlsOf, modalLayers } from './popup';
+import { type ModalLayerRole, closeName } from './popup-rules';
 import { siteErrorOf } from './site-error';
 import { type Root, state } from './state';
 import { clickProxy, controlState, firstRect, isDisabled, isVisible, sensitivity } from './visibility';
@@ -28,10 +28,12 @@ export function snapshot(args: Record<string, unknown>) {
   state.snapshotId += 1;
   const all = collectInteractive();
   const pageVisible = all.filter(visibleOf);
-  // Only what the user can reach: inside an open modal, and inside `within`.
+  // Only what the user can reach: inside the layer that is actually on top (an inner dialog wins over the overlay it
+  // sits in), and inside `within`.
   // On a page with hundreds of look-alike controls this keeps the snapshot
   // small and puts the dialog's own buttons first instead of past the cap.
-  const modal = openModal();
+  const layers = modalLayers();
+  const modal = layers?.chosen ?? null;
   let visible = modal ? pageVisible.filter((e) => composedContains(modal, e.el)) : pageVisible;
   const within = typeof args.within === 'string' && args.within ? args.within : null;
   if (within) visible = withinMatches(visible, within);
@@ -142,6 +144,8 @@ export function snapshot(args: Record<string, unknown>) {
     clickableReturned += 1;
   }
 
+  // The nesting the scoped layer sits in, named once for both `modal.stack` and the note.
+  const stack = modal ? stackEntries(layers) : [];
   const wantedScope = within ? norm(within) : null;
   const headings = Array.from(document.querySelectorAll('h1,h2,h3,h4,h5,h6'))
     .filter((h) => isVisible(h))
@@ -194,6 +198,8 @@ export function snapshot(args: Record<string, unknown>) {
       name: clip(accessibleName(modal).name || containerLabel(modal), MAX_NAME),
       outside: pageVisible.length - pageVisible.filter((e) => composedContains(modal, e.el)).length,
       close,
+      // The overlays the scoped layer sits in, outermost first (0.9.1). One entry when nothing is nested.
+      stack,
     } : null,
     consent,
     canvas,
@@ -206,6 +212,8 @@ export function snapshot(args: Record<string, unknown>) {
       crossOriginFrames,
       note: [
         modal ? modalNote(modal, close, consent !== null) : '',
+        // A layer inside another one: say so, or an agent reads the short list as the whole page (0.9.1).
+        stack.length > 1 ? nestedNote(stack) : '',
         consent ? `A cookie or consent banner is shown: its choices are listed first (${['reject', 'accept', 'settings'].filter((c) => consent[c]).map((c) => `${c} ${consent[c]!.ref}`).join(', ')}).` : '',
         canvas ? canvasNote(canvas) : '',
         within && visible.length === 0 && clickableWanted.length === 0 ? `No visible controls are inside "${clip(within, 80)}".` : '',
@@ -235,6 +243,28 @@ function modalNote(modal: Element, close: { ref: string; name: string } | null, 
       ? 'It closes when one of its consent choices is chosen (listed first).'
       : 'It has no close control BrowserZap can recognise: try browser_press_key Escape, or ask the user to close it.';
   return `${what}: only its controls are listed and can be targeted. ${how}`;
+}
+
+/**
+ * `modal.stack`: the overlays the scoped layer sits in, outermost first, each named the way the modal itself is
+ * named. Empty when nothing covers the page.
+ */
+function stackEntries(layers: { stack: ModalLayer[] } | null): Array<{ name: string; role: ModalLayerRole; depth: number }> {
+  return (layers?.stack ?? []).map((layer) => ({
+    name: clip(accessibleName(layer.el).name || containerLabel(layer.el), MAX_NAME),
+    role: layer.role,
+    depth: layer.depth,
+  }));
+}
+
+/** The nested-layer sentence: which layer this snapshot is scoped to, and the order that opens the page up again. */
+function nestedNote(stack: Array<{ name: string; role: ModalLayerRole }>): string {
+  const inner = stack[stack.length - 1];
+  const outer = stack[0];
+  const what = inner.role === 'popup' ? 'A popup is open inside another overlay' : 'A dialog is open inside another overlay';
+  const innerName = inner.name ? `"${inner.name}"` : 'the inner layer';
+  const outerName = outer.name ? `"${outer.name}"` : 'the outer one';
+  return `${what} (${innerName} inside ${outerName}); only its controls are listed. Close it first (or its outer layer) before reaching the page.`;
 }
 
 export function resolve(args: Record<string, unknown>): ResolvedTarget | EngineFailure {

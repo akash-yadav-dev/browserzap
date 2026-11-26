@@ -1,34 +1,19 @@
 # Next Chrome Web Store submission — draft
 
-> **0.9.0 was published on 2026-11-13.** The text below is that submission's draft, kept for reference; start the next
-> listing here, following the tag vocabulary in `TEMPLATE.md` (only the fields that change carry a badge).
+**For:** the 0.9.1 package submission (extension version `0.9.1`; **same permissions as 0.9.0**, protocol 4).
+Start from this file, following the tag vocabulary in `TEMPLATE.md` (only the fields that change carry a tag).
+Keep it current: every pull request that changes what a user sees updates it (docs/store/README.md, rule 4).
+0.9.0's listing as submitted is in [0.9.0/LISTING.md](0.9.0/LISTING.md).
 
-**For:** the 0.9.0 package submission (extension version `0.9.0`; same permissions as 0.8.5, protocol 4).
-Keep this file current: every pull request that changes what a user sees updates it (docs/store/README.md, rule 4).
+## What changes against 0.9.0's listing
 
-## What changes against 0.8.0's listing
-
-| Field | Change | Why |
-|---|---|---|
-| Description (0.9.0) | one new line: check a page at phone and tablet sizes and at 125 % or 150 % zoom, measure one element's layout, and run built-in checks for overflow, contrast, tap targets, images without alt text and console errors | shipped in 0.9.0; no new permissions |
-| Description (0.8.5) | one new line: typing now works in rich text editors (kinds of editor, **no product names**: the 2026-11-05 submission was rejected as keyword spam for listing six), hover reaches menus, a real wheel scrolls infinite lists; “verified” means the page kept the text; the agent keeps its tab and tells it what you changed | all shipped and tested in 0.8.5 |
-| Description (0.9, 2026-11-07) | new lines: drag and drop (cards, lists, sliders, drawing on a whiteboard); canvas editors (documents, spreadsheets, whiteboards) can be typed in, with formatting shortcuts; selecting a phrase in an editor to format or link it; cookie and consent banners named with Reject listed first and Accept asking you; popups drawn without dialog markup found with their close button; the agent works in a background tab and brings it to the front when asked. **No product names** (rule from the 2026-11-05 rejection) | all shipped and tested in 0.9 |
-| Requirements (0.9) | Windows 10 or 11, macOS or Linux (tested on all three since 0.8.6); "macOS and Linux are not supported yet" removed; canvas apps line rewritten | the old line is false since 0.8.6 |
-| Description (0.9) | one new line: style fixes — CSS your agent can try on a page, for one tab or for a whole site, with Settings → Style fixes to copy, turn off or remove it | shipped in 0.9 |
-| `scripting` justification (0.9) | one clause: also inserts the CSS of a saved style fix (CSS only, prepared locally, never executed) into the tab it belongs to, and again on each page load of the site it was saved for | shipped in 0.9 |
-| Permissions (0.8.5) | **none added** (same set as 0.8.0) | shortens review |
-| Description (0.8.5, permissions) | one new line in the approvals section: attaching a file you named no longer asks; final actions ask with Approve once, Deny or Always allow on this site; Settings → Permissions sets each kind to Allow, Ask or Block | shipped and tested in 0.8.5 (D-0.8-12) |
-| `storage` justification (0.8.5) | also keeps the permission choices from Settings → Permissions | shipped in 0.8.5 |
-| Options page (0.8.5) | the extension now declares `options_ui` (settings.html): not a permission, no review impact expected | Settings moved out of the side panel |
-| Summary | unchanged | still accurate |
-| Description | rewritten sections: the side panel, approvals, Stop/Take over, the debugging bar, setup | describes the 0.7 panel: one panel per tab, Point at page, share a tab, closing the panel hands the tab back |
-| `sidePanel` justification | updated | the panel is per tab now |
-| `storage` justification | updated | also keeps the ids of tabs the person shared with their agent (session storage) |
-| Description (0.8.0) | adds workspaces and several agents to ONE PANEL PER TAB; new TALK TO YOUR AGENT section (chat, listening, delivery status, conversation kept per tab with 7/30-day retention); workflows unlimited during early access; the approval card wording | all shipped and tested in 0.8.0 |
-| `storage` justification (0.8.0) | also keeps the tab's own chat history on this computer (gzipped, 7 days by default, never uploaded) | |
-| Images (0.9) | **regenerated** 2026-11-07 (`node scripts/store-screenshots.mjs`): 1 agent in your Chrome, 2 approvals, 3 passwords stay yours, **4 drag and drop** (new), **5 cookie banners** (new); "Point at the page" and "Record and replay" left out to stay at five | the two biggest 0.9 features shown |
-| Images | **regenerated** for 0.8.0: `artifacts/store/` (five 1280×800 screenshots and the promo tile) | the cursor (gold), the panel and Settings changed |
-| Permissions | **none added** (same set as 0.7.0) | shortens review |
+| Field | Tag | Action | Why |
+|---|---|---|---|
+| Description | **CHANGED** | Paste the block below over it: one new section, DEBUG YOUR OWN APP (requests and responses, live WebSocket and server-sent data, a HAR export, the CSS rules behind an element, cookie and storage metadata, page dialogs, dark mode / offline / slow network / location), one new line in PRIVATE BY DESIGN (credentials are redacted from what the agent reads), one new line under setup (the agent guide), one new line in ONE PANEL PER TAB (finding the right Chrome profile, with the Settings opt-out) | shipped and tested in 0.9.1 (`tests/e2e/debug-tools.e2e.mjs`); reviewers compare the listing with what the `debugger` permission can do, so the new reads are named, not left out |
+| `debugger` justification | **CHANGED** | Replace with the row in "Privacy practices tab" below: adds reading the tab's own network responses, live connections, matched CSS and storage metadata for debugging, and answering a page's alert/confirm/prompt | the permission is the same; what it is used for grew |
+| Data usage disclosures | **CHANGED** (wording only) | Website content: add "network responses, live connection messages and storage key names of the tab the agent works in, for debugging". Authentication information stays **not collected**: cookie and storage values are never read, and tokens, API keys, passwords and session ids in headers, URLs, bodies and messages are replaced with [redacted] before the agent sees them | keeps the answer true with the new tools |
+| Permissions | — | **none added** (same set as 0.9.0) | shortens review |
+| Summary, images | — | unchanged | still accurate |
 
 ## Store listing tab
 
@@ -56,6 +41,7 @@ ONE PANEL PER TAB
 • Close the panel and the tab is yours again: BrowserZap stops everything it was doing there and leaves the page exactly as it is.
 • Open BrowserZap on another tab and your agent gets that tab too, in its own labelled tab group (up to four).
 • Running two agents? Each keeps to its own tab groups, and the panel asks which agent a new tab is for.
+• Several Chrome profiles, such as work and personal? Your agent can check which one has the site or project you named and work there, instead of asking you. It opens a background tab, reads only whether you are signed in and whether the name is there, and closes it again. Settings → "Keep this profile out of agent searches" turns it off for a profile.
 
 EXACT, NOT APPROXIMATE
 • Every click and every field is matched to exactly one element by its role and name. When a page has several look-alike buttons, BrowserZap names each one by its row, card or form, and refuses an ambiguous target instead of guessing.
@@ -69,6 +55,12 @@ EXACT, NOT APPROXIMATE
 • It works in a background tab while you use Chrome, and brings its tab to the front when you ask to watch.
 • After each step it checks what actually changed, and says so plainly: the page navigated, the dialog opened, the editor kept the text, or nothing happened.
 • When something goes wrong it says why: the site is slow, the page is still loading, the element is not there, or the site showed its own error page.
+
+DEBUG YOUR OWN APP
+• Your agent can see why a page misbehaves the way a developer would: what it logged, every request with its status and timing, the headers and response of one request, and the messages on its live connections (WebSocket and server-sent events).
+• It exports the tab's network log as a standard HAR file, shows the CSS rules that style one element and which of them win, and lists cookies and stored keys by name and size — never their values.
+• It can answer a page's alert, confirm or prompt, which would otherwise freeze the page, and it says so the moment one appears.
+• It can show the page in dark mode, offline, on a slow network or CPU, at another location, or with reduced motion, and put everything back with one reset.
 
 YOU STAY IN CONTROL
 • Submitting a form, sending, deleting, posting and paying wait for you, on a card next to the button and in the side panel: Approve once, Deny, or Always allow on this site. You press it; the agent then presses the button itself. Typing, ordinary clicks and attaching a file you named go ahead.
@@ -95,13 +87,14 @@ RECORD ONCE, REPLAY MANY TIMES
 PRIVATE BY DESIGN
 • The extension talks only to the BrowserZap companion program on your own computer (127.0.0.1), over an authenticated connection. It makes no other network requests.
 • No account, no telemetry, no analytics. Form values, passwords and cookies are never logged.
+• When your agent reads network traffic or storage, credentials are removed first: cookie and storage values are never read, and tokens, API keys, passwords and session ids in headers, addresses, responses and messages are replaced with [redacted].
 • What the agent reads on a page goes to the AI app you connected, under that app's terms.
 
 SETUP (about two minutes)
 Install BrowserZap from this page — Chrome keeps it updated. It needs its free companion program, installed with Node.js 22 or newer:
   npm install -g browserzap@latest
   browserzap setup
-Setup registers the companion with Chrome for your user on Windows, macOS or Linux (no administrator rights) and, if you agree, adds BrowserZap to Claude Code, Codex or Cursor. Then click the BrowserZap icon on any tab: the panel says Connected. Step-by-step guide: https://browserzap.com/docs
+Setup registers the companion with Chrome for your user on Windows, macOS or Linux (no administrator rights) and, if you agree, adds BrowserZap to Claude Code, Codex, Cursor and other AI coding apps it finds, with a short guide that tells your agent to use your Chrome for browser tasks. Then click the BrowserZap icon on any tab: the panel says Connected. Step-by-step guide: https://browserzap.com/docs
 
 WHY CHROME SHOWS "BrowserZap started debugging this browser"
 BrowserZap uses Chrome's debugger interface to click and type in your tab the way a person would. Chrome shows that bar while BrowserZap is attached, so you always know an agent can act. BrowserZap lets go when the agent finishes, when you take over or close the panel, and after five idle minutes. Pressing Cancel on the bar stops the agent. Access to all sites is needed because you choose where the agent works; it acts only in tabs an agent session uses or you share, and only while you let it.
@@ -118,11 +111,16 @@ Support: hello@browserzap.com · Privacy policy: https://browserzap.com/privacy
 
 | Permission | Justification for the reviewer |
 |---|---|
+| `debugger` **CHANGED** | The core function: driving the tab the user's agent works in, inside the user's existing logged-in session, the way DevTools does (reading the page's structure, dispatching clicks and key presses as real input). For debugging the user's own app it also reads that tab's console, network requests and responses, live connection messages, the CSS rules of one element and cookie/storage metadata, answers a page's alert/confirm/prompt, and emulates conditions such as dark mode or offline. Credentials are redacted before anything reaches the agent; cookie and storage values are never read. Used only on tabs an agent session acts on, only while it acts. Chrome's "started debugging this browser" bar stays visible; the user can press Cancel and BrowserZap will not re-attach on its own. |
 | `sidePanel` | The control surface, one panel per tab: the agent's steps, approvals, hand-offs, take-over, notes on page elements and saved workflows. It is enabled only on the tab where the person opens it and on tabs an agent session works in. |
-| `storage` | Local settings: the pairing token, the bridge port, the profile name, recording state, for the browser session only the ids of tabs the person shared with their agent, each tab's own side-panel conversation with the agent (compressed, kept on this computer for 7 days by default, never uploaded), and the person's permission choices (Allow, Ask or Block per kind of action, and the sites they allowed). Never synced. |
+| `storage` | Local settings: the pairing token, the bridge port, the profile name, recording state, for the browser session only the ids of tabs the person shared with their agent and of tabs whose zoom or device view the agent changed (so it can be undone), each tab's own side-panel conversation with the agent (compressed, kept on this computer for 7 days by default, never uploaded), the person's permission choices (Allow, Ask or Block per kind of action, and the sites they allowed), and whether this profile may be searched by an agent working in another profile, with the last 20 such searches (time, site and outcome only). Never synced. |
+
+**Data usage disclosures** **CHANGED** (wording only; the boxes ticked do not change): Website content — page structure and text needed to act on the page, and for debugging the tab's network responses, live connection messages and storage key names, sent to the companion program on the user's computer and from there to the user's chosen AI agent. Authentication information: **not collected** — password and one-time-code fields are refused, cookie and storage values are never read, and tokens, API keys, passwords and session ids in headers, URLs, response bodies and messages are replaced with [redacted] before they leave the extension.
 
 Everything else in the privacy tab stays as in [0.7.0/LISTING.md](0.7.0/LISTING.md).
 
 ## Not in this listing
 
-Release tooling and faster tests (not user-visible). Feature folders (0.9).
+Release tooling and faster tests (not user-visible). Feature folders (0.9). The smaller tool list and the
+`BROWSERZAP_TOOLS` profiles (0.9.1) are in the npm companion, not the extension. The agent guide is written by the npm
+companion's `setup`, not by the extension.

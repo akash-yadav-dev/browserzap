@@ -27,7 +27,8 @@ const { configDir } = require('./secret');
 const DEFAULT_KEEP_DAYS = 7;
 const MAX_FILES = 200;
 const LEGACY_PREFIX = 'browserzap-screenshots-';
-const FILE_RE = /^screenshot-\d+-[0-9a-f]{8}\.(jpg|png)$/;
+// HAR exports (page_har { save }) live beside the screenshots and share their retention.
+const FILE_RE = /^(?:screenshot-\d+-[0-9a-f]{8}\.(?:jpg|png)|har-\d+-[0-9a-f]{8}\.har)$/;
 
 const screenshotDir = () => path.join(configDir(), 'screenshots');
 

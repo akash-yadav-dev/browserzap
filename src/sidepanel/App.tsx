@@ -175,6 +175,13 @@ export function App() {
   const port = 9334;
   const connection = connectionOf(state, port, agents.length, agents.filter(inThisTab).length);
   const detail = state?.authorizationError ?? state?.conflictReason ?? '';
+  // Which Chrome profile this panel is in, and how many are connected (A4). Both
+  // arrive with the handshake and the bridge's profiles list (service-worker.ts,
+  // connectedProfiles): no extra request, no poll.
+  const connectedProfiles = state?.connectedProfiles?.length || state?.profile?.connected || 0;
+  const profileLine = state?.connected && state.profile?.label
+    ? `This profile: ${state.profile.label} · ${connectedProfiles} connected`
+    : null;
 
   const activate = (id: Workspace, focus = false) => {
     setWorkspace(id);
@@ -202,6 +209,9 @@ export function App() {
     <div id="app-shell" class="flex h-screen flex-col">
       <Header connection={connection} plan={library.plan} />
       <ConnectionNotice connection={connection} detail={detail} />
+      {profileLine && (
+        <p id="profile-line" class="shrink-0 border-b border-line px-3 py-1 text-[11px] text-fg-2">{profileLine}</p>
+      )}
       {styleFixCount !== null && styleFixCount > 0 && (
         <p id="style-fixes-line" class="shrink-0 border-b border-line px-3 py-1 text-[11px] text-fg-2">
           {styleFixCount} style fix{styleFixCount === 1 ? '' : 'es'} on this site

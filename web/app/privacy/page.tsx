@@ -15,7 +15,7 @@ export default function PrivacyPolicyPage() {
       <article className="prose-doc max-w-3xl">
         <h1>Privacy policy</h1>
         <p className="text-muted">
-          Effective 29 October 2026 · applies to the BrowserZap Chrome extension, the BrowserZap
+          Effective 19 November 2026 · applies to the BrowserZap Chrome extension, the BrowserZap
           bridge and MCP server, BrowserZap Pro, and browserzap.com.
         </p>
 
@@ -43,6 +43,14 @@ export default function PrivacyPolicyPage() {
           </li>
         </ul>
 
+        <h2>Who is responsible</h2>
+        <p>
+          Everything runs on your computer. BrowserZap has no server and collects nothing, so there
+          is no copy of your data on our side to look after. What your agent reads goes to the AI app
+          you chose, under that app&apos;s terms. You are responsible for what you ask the agent to do
+          and for the data you choose to share with that AI app.
+        </p>
+
         <h2>What BrowserZap handles, locally</h2>
         <p>
           To act on the tab your agent works in, BrowserZap reads what it needs from that page:
@@ -66,6 +74,57 @@ export default function PrivacyPolicyPage() {
             <strong>Screenshots</strong> are taken only when your agent asks for one, or when you save a
             note in Comment mode (of that element only, with password, card and code fields covered).
           </li>
+        </ul>
+
+        <h2 id="debugging">When your agent debugs a page</h2>
+        <p>
+          When you ask your agent to debug a page, it can also read that tab&apos;s requests (address,
+          status, timing, headers, and the response of one request it asks for), the messages on its
+          live connections, the CSS rules of one element, and the names and sizes of its cookies and
+          stored keys. It goes the same way as page content: to the companion on your computer and
+          then to your AI app, held in memory only, never logged.
+        </p>
+        <ul>
+          <li>
+            Cookie and storage <strong>values are never read</strong>. Request bodies and form posts
+            are never read.
+          </li>
+          <li>
+            <strong>Credentials are redacted first</strong>: cookie, authorization and API-key
+            headers, credential values in addresses and redirects (<code>?token=</code>,{' '}
+            <code>?code=</code>, <code>#access_token=</code>),
+            credential fields in responses and messages (<code>access_token</code>,{' '}
+            <code>password</code>, …) and tokens such as JWTs are replaced with{' '}
+            <code>[redacted]</code> before the agent sees them.
+          </li>
+          <li>
+            Redaction is a safety net, not a guarantee: a site can store a secret under a name
+            BrowserZap does not recognise. Use the debugging tools on your own apps and test accounts.
+          </li>
+          <li>
+            Captured traffic and response bodies are dropped as soon as the agent&apos;s control of the
+            tab ends, so a tab you keep never hands the next session what you did in it.
+          </li>
+        </ul>
+
+        <h2>Profile tools</h2>
+        <p>When more than one Chrome profile has BrowserZap connected:</p>
+        <ul>
+          <li>
+            <code>browser_profile_info</code> tells the agent, for one profile, how many tabs are open,
+            the site in front, the five sites open most and whether an Incognito window is open. Host
+            names only: never page addresses, titles or content.
+          </li>
+          <li>
+            <code>browser_profile_probe</code> opens one site in a background tab of up to six
+            profiles, reports signed in, signed out or cannot tell and, when the agent names something
+            to find, only whether a link, button, heading or list item has that name, and closes the tab.
+            It only reads, never returns page text, never opens a log-out or one-time link, never opens a
+            site outside <code>BROWSERZAP_ALLOWED_ORIGINS</code> when that is set, and each search is
+            listed in that profile&apos;s BrowserZap Settings, where you can turn searches off. Which
+            profile a site was found in (never what was searched) is kept on your computer for 30 days.
+          </li>
+          <li>Each use is written to the companion&apos;s log on your computer.</li>
         </ul>
 
         <h2>What is stored on your computer</h2>

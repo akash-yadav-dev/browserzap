@@ -31,6 +31,13 @@ const POLL_GAP_TOLERANCE = 0.25;
 const POLL_RECENT_MAX = 5;
 /** `type url` keys remembered per document: a page that puts ids in its paths must not grow this for ever. */
 const POLL_KEYS_MAX = 200;
+/**
+ * Requests remembered as in flight. A page that starts more than this without any
+ * of them finishing (a site that opens a request per keystroke and abandons them)
+ * would otherwise grow the map until a read pruned the old ones: the oldest is
+ * forgotten instead.
+ */
+const MAX_PENDING = 500;
 
 interface Pending {
   url: string;
@@ -123,6 +130,11 @@ export function untrackTab(tabId: number): void {
   tabs.delete(tabId);
 }
 
+// The tab itself is gone: `trackTab` is the only thing that creates an entry, and a
+// service worker that never saw the detach (`chrome.debugger.onDetach` is best
+// effort across a worker restart) must not keep one for a tab that no longer exists.
+chrome.tabs.onRemoved.addListener((tabId) => { tabs.delete(tabId); });
+
 export function networkState(tabId: number): NetworkState {
   const tab = tabs.get(tabId);
   if (!tab) return { tracked: false, pending: 0, quietMs: 0, started: 0 };
@@ -208,6 +220,13 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
     if (!tab.polling.has(key) && looksRegular(times)) tab.polling.add(key);
     // A learned poll is not work: it never counts as pending and never resets quiet.
     if (tab.polling.has(key)) return;
+    // Bounded: an abandoned request that never finishes is forgotten rather than
+    // kept for ever (networkState prunes by age on every read; this is the cap
+    // between two reads).
+    if (tab.pending.size >= MAX_PENDING) {
+      const oldest = tab.pending.keys().next().value;
+      if (oldest !== undefined) tab.pending.delete(oldest);
+    }
     tab.started += 1;
     tab.pending.set(p.requestId, { url: shortUrl(url), type: p.type ?? '', startedAt: now, key });
     tab.lastActivity = now;

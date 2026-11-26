@@ -1,10 +1,10 @@
 # Privacy Policy — BrowserZap
 
-**Status:** 0.4.0, first public release on npm (no Chrome Web Store listing yet) · last reviewed 2026-10-28.
+**Status:** covers 0.9.1 (Chrome Web Store extension and the npm companion) · last reviewed 2026-11-19.
 The public version of this policy is <https://browserzap.com/privacy>. The paths it describes are exercised by the
-automated suites (111 unit/integration tests and 80 real-Chromium end-to-end tests, including checks that typed
-values never reach logs, results or reports). Branded Chrome with a real profile has not yet been run by the automated suite; see
-`docs/TESTING.md` → *Manual check*.
+automated suites (488 unit/integration tests and 245 real-Chromium end-to-end tests, including checks that typed
+values never reach logs, results or reports, and that a planted credential never comes back from the debugging tools).
+Branded Chrome with a real profile is checked by hand before each release; see `docs/TESTING.md` → *Manual check*.
 
 **What BrowserZap is.** A local-first bridge that lets an MCP-connected AI agent act on the browser tab
 you already have open — the same Chrome profile, the same cookies, the same session. No cookie
@@ -67,6 +67,37 @@ How the browser is actually controlled: `chrome.debugger.attach({tabId}, '1.3')`
 mechanism the DevTools protocol uses on the tab you are already logged into — which is the whole
 point of BrowserZap: it acts on your existing, authorised session instead of copying cookies or logging
 in again.
+
+---
+
+## 3b. Debugging tools (0.9.1)
+
+When you ask your agent to debug a page, it can read more of the tab it works in than it needs to click and type.
+All of it goes the same way as page content (the companion on your computer, then the AI app you chose), is held in
+memory per tab only, and is never logged:
+
+| Tool | What the agent gets | What it never gets |
+|---|---|---|
+| `page_network`, `page_request`, `page_har` | Each request's method, address, status, timing and headers; the response body of one request the agent asks for (64 KB at most); a HAR file of the tab's requests, saved only when asked, in BrowserZap's screenshots folder | Request bodies and form posts (never read). Cookie, Set-Cookie, Authorization and other credential headers (`X-Api-Key`, `X-CSRF-Token`, …); credential query values (`?token=`, `?code=`, `?key=`), also in `Location`/`Referer` headers and `#access_token=` fragments; credential fields in a response (`access_token`, `password`, `client_secret`, …); JWTs and Bearer tokens anywhere — each replaced with `[redacted]` before it is kept |
+| `page_stream` | Text of WebSocket and server-sent-event messages on the tab (a preview) | Binary message content (size and a fingerprint only); credentials inside a message, redacted as above |
+| `page_storage` | Cookie names with domain, path, expiry, flags and size; localStorage and sessionStorage key names with sizes | Any cookie or storage **value**: values are not read (storage sizes are measured inside the page and never leave it) |
+| `page_styles`, `page_emulate`, `page_dialog` | The CSS rules of one element; emulated conditions (dark mode, offline, a location, …) on that tab, cleared when the session ends; answering a page's alert, confirm or prompt (accepting one that deletes, pays or sends asks you first) | The text the agent types into a prompt is never echoed back or logged |
+
+Redaction is a safety net, not a guarantee: a site can put a secret under a name BrowserZap does not recognise. Use
+the debugging tools on your own apps and test accounts, and remember that what the agent reads goes to your AI app.
+
+Captured traffic, stream messages and response bodies are dropped as soon as the agent's control of the tab ends
+(session end, Stop, or taking the tab back), so a tab you keep never hands the next session what you did in it.
+
+**Profile tools (0.9.1).** When more than one Chrome profile has BrowserZap connected:
+
+| Tool | What the agent gets | What it never gets |
+|---|---|---|
+| `browser_profile_info` | For one profile: how many tabs are open, the site (host name) in front, the five sites open most, and whether an Incognito window is open | Page addresses, titles or content |
+| `browser_profile_probe` | For one site, in up to 6 profiles at once: opens it in a background tab of each, reports *signed in / signed out / cannot tell* and, when the agent names something to find, only whether a link, button, heading or list item has that name and how many — then closes the tab. The address is reported without its query, and its path only for the profile chosen. Each search is listed in that profile's BrowserZap Settings, where you can keep the profile out of searches. Which profile a site was found in (site only, never what was searched) is kept on your computer for 30 days; `browserzap profiles --forget` clears it | Anything typed, clicked or approved: the probe only reads. It never opens a site outside `BROWSERZAP_ALLOWED_ORIGINS` when that is set |
+
+Each use of either tool is written to the companion's log on your computer (the site's origin and the profile names,
+never page content).
 
 ---
 
@@ -190,6 +221,14 @@ Read your client's and model provider's privacy terms as well as this one.
 
 ---
 
+## 8a. Who is responsible
+
+Everything runs on your computer: BrowserZap has no server and collects nothing, so there is no BrowserZap copy of
+your data to look after. What your agent reads on a page goes to the AI app you chose, under that app's terms. **You
+are responsible for what you ask the agent to do and for the data you choose to share with that AI app.**
+
+---
+
 ## 9. How to delete your local data
 
 BrowserZap keeps no server-side copy of anything — there is nothing to delete on a BrowserZap side. To
@@ -233,4 +272,5 @@ hosted Pro feature (docs/ADR/ADR-006-free-pro-boundary.md → *Later*).
 | Date | Change |
 |---|---|
 | 2026-10-22 | 0.3.0: workflows, run reports and the offline licence file (§1, §3a, §9); status updated; contact set |
+| 2026-11-19 | 0.9.1: §3b — the debugging tools (network responses, live messages, HAR, storage metadata, styles, emulation, dialogs) and their credential redaction. No new destination: still only the companion on your computer and the AI app you chose |
 | 2026-10-28 | 0.4.0: no new data or destination. A workflow step that fails keeps a screenshot in the existing screenshots folder; a finished batch shows a desktop notification with counts only; run reports keep `{{placeholders}}`, never parameter values |

@@ -16,8 +16,12 @@ import type { NativeHello } from './native-messaging';
 
 const VALID_AGENT_ACTIONS: ReadonlySet<string> = new Set(AGENT_ACTIONS);
 
+// Read-only questions about this Chrome profile (B4, B6; 0.9.1). An older
+// bridge never sends them, and an unknown type here is still ignored safely.
+const VALID_PROFILE_ACTIONS: ReadonlySet<string> = new Set(['profile_info', 'profile_probe']);
+
 const VALID_INBOUND_TYPES = new Set([
-  'action', 'cancel', 'ping', 'session_start', 'session_end', 'session_update',
+  'action', 'cancel', 'ping', 'session_start', 'session_end', 'session_update', 'profile_action',
 ]);
 
 function isValidAgentMessage(msg: unknown): msg is AgentMessage {
@@ -29,6 +33,10 @@ function isValidAgentMessage(msg: unknown): msg is AgentMessage {
     if (typeof m.action !== 'string' || !VALID_AGENT_ACTIONS.has(m.action)) return false;
   }
   if (m.type === 'cancel' && (typeof m.id !== 'string' || typeof m.session !== 'string')) return false;
+  if (m.type === 'profile_action') {
+    if (typeof m.id !== 'string' || !m.id) return false;
+    if (typeof m.action !== 'string' || !VALID_PROFILE_ACTIONS.has(m.action)) return false;
+  }
   return true;
 }
 
@@ -67,6 +75,8 @@ export interface BridgeIdentity {
   token: string;
   /** What to call this Chrome profile when several are connected ("Work", "Personal"). */
   label?: string;
+  /** Other names an agent may match for this profile (B1; additive, 0.9.1). */
+  aliases?: string[];
 }
 
 /** What the bridge said about this profile when it accepted the connection (protocol 4). */
@@ -290,6 +300,9 @@ export class WebSocketBridge {
       browser: this.identity.browser,
       instanceId: this.identity.instanceId,
       label: this.identity.label || undefined,
+      // The other names an agent may match (B1). Additive: an older bridge
+      // ignores an unknown hello field, exactly as it ignores the ones above.
+      aliases: this.identity.aliases?.length ? this.identity.aliases : undefined,
     }));
   }
 
@@ -443,7 +456,7 @@ export class WebSocketBridge {
           clearInterval(this.pollTimer);
           this.pollTimer = null;
         }
-        this.setStatus('mismatch', event.reason || 'Bridge and extension versions differ. Rebuild and reload both.');
+        this.setStatus('mismatch', event.reason || 'Extension and bridge versions differ: update BrowserZap.');
         return;
       }
       if (event.code === CLOSE_CODE_UNAUTHORIZED) {
@@ -466,9 +479,11 @@ export class WebSocketBridge {
           this.pollTimer = null;
         }
         this.pendingRejectionReason = null;
+        // A short reason with no token in it, shown in the side panel: the one
+        // action that fixes it is the setup command (A5).
         this.setStatus('unauthorized', this.identity.token
-          ? 'The bridge rejected the stored pairing token. Clear it and reload the extension to pair again.'
-          : 'Pairing is closed on this install. Run "browserzap setup" (or "browserzap --bridge --pair" to pair another profile), then reload the extension.');
+          ? 'Bridge rejected this profile\'s token: run browserzap setup.'
+          : 'Pairing is closed on this install: run browserzap setup (or browserzap --bridge --pair to pair another profile), then reload the extension.');
         return;
       }
       if (event.code === CLOSE_CODE_CONFLICT) {
@@ -491,12 +506,12 @@ export class WebSocketBridge {
             try { chrome.alarms.create(POLL_ALARM_NAMES[2], { periodInMinutes: POLL_ALARM_PERIOD_MINUTES }); } catch {}
           }, POLL_ALARM_STAGGER_MS * 2);
         }
-        const reason =
-          this.pendingRejectionReason ||
-          event.reason ||
-          'Another browser extension is already connected to this bridge.';
+        // The panel shows the port by name: changing it is the one action that
+        // fixes a port another install already owns (A5). The bridge's own
+        // reason, when it sent one, follows in brackets.
+        const detail = (this.pendingRejectionReason || event.reason || '').trim();
         this.pendingRejectionReason = null;
-        this.setStatus('conflict', reason);
+        this.setStatus('conflict', `Another install owns port ${this.port}: change the port in Settings.${detail ? ` (${detail})` : ''}`);
         return;
       }
       this.pendingRejectionReason = null;
