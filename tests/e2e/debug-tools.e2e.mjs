@@ -77,6 +77,8 @@ e2e('browser_profile_info and browser_profile_probe: hosts only, and a signed-ou
   assert.equal((await call('browser_navigate', { url: `${base}/debug-tools.html` })).ok, true);
   const signedIn = await call('browser_profile_probe', { url: `${base}/account.html` });
   assert.equal(signedIn.results[0].classification, 'signedIn', JSON.stringify(signedIn.results[0]));
+  // The account control's text (a person's name or email, in another profile's page) never reaches the agent.
+  assert.ok(!JSON.stringify(signedIn).includes('Account menu'), JSON.stringify(signedIn.results[0]));
 
   const info = await call('browser_profile_info', { profile: label });
   assert.equal(info.ok, true, info.summary);

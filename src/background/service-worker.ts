@@ -1556,8 +1556,10 @@ function classifyProbe(signals: ProbeSignals): { verdict: 'signedIn' | 'signedOu
   }
   const found: string[] = [];
   if (signInPath) found.push('the page ended on a sign-in path');
-  if (signals.account) found.push(`an account control: ${signals.account}`);
-  if (signals.signIn) found.push(`a sign-in control: ${signals.signIn}`);
+  // What kind of control decided it, never its text: an account control's name is often the person's name or email,
+  // and this page belongs to another profile.
+  if (signals.account) found.push('an account control');
+  if (signals.signIn) found.push(`a sign-in control: ${/sign up|signup|register|create account/i.test(signals.signIn) ? 'Sign up' : 'Sign in'}`);
   found.push(`${signals.controls.length} visible control${signals.controls.length === 1 ? '' : 's'}`);
   if (signInPath || (signals.signIn && !signals.account)) return { verdict: 'signedOut', signals: found };
   if (signals.account) return { verdict: 'signedIn', signals: found };
@@ -1595,7 +1597,9 @@ async function profileProbe(rawUrl: unknown, rawAllowed?: unknown): Promise<Reco
       await new Promise((resolve) => setTimeout(resolve, PROBE_POLL_MS));
       const current = await chrome.tabs.get(tabId).catch(() => null);
       if (!current) throw new ProfileProbeFailure('TAB_CLOSED', 'The tab closed before the page could be read.');
-      if (current.status !== 'complete') continue;
+      // A heavy app (a dashboard that keeps loading) may never report "complete": after half the time, read the page
+      // as it is. A page without the signals yet is "cannot tell", never a guess.
+      if (current.status !== 'complete' && Date.now() < started + PROBE_READY_MS / 2) continue;
       try {
         const [frame] = await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, func: collectProbeSignals });
         signals = (frame?.result as ProbeSignals | undefined) ?? null;
