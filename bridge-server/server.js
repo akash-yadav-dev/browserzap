@@ -123,6 +123,16 @@ const CLOSE_VERSION = 4005;
 
 // ─── Message Validation ──────────────────────────────────────────────────────
 
+/** A URL without its query, fragment or credentials; null-safe for anything unparsable. */
+function originAndPath(value) {
+  try {
+    const u = new URL(value);
+    return `${u.origin}${u.pathname}`;
+  } catch {
+    return '';
+  }
+}
+
 function isValidMessage(msg) {
   if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return false;
   if (!VALID_MESSAGE_TYPES.has(msg.type)) return false;
@@ -273,19 +283,38 @@ function createBridgeServer(options = {}) {
    * connected one either: with "Work" connected and "Work laptop" known but closed, "work laptop" must not quietly
    * start acting in "Work". No match here means the caller lists the profiles and says which one to open instead.
    */
+  /** "Work laptop" -> ["work", "laptop"]. */
+  function nameWords(name) {
+    return String(name ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  }
+
+  /** Whether `inner` appears as consecutive words of `outer`. */
+  function containsRun(outer, inner) {
+    if (!inner.length || inner.length > outer.length) return false;
+    for (let i = 0; i + inner.length <= outer.length; i++) {
+      if (inner.every((word, j) => outer[i + j] === word)) return true;
+    }
+    return false;
+  }
+
   function matchProfiles(wanted) {
     const key = nameKey(wanted);
     if (!key) return [];
     const exact = [];
     const partial = [];
+    const wantedWords = nameWords(wanted);
     for (const [id, p] of profiles) {
-      const keys = [id, p.label, ...labels.getAliases(id)].map(nameKey).filter(Boolean);
+      const names = [id, p.label, ...labels.getAliases(id)];
+      const keys = names.map(nameKey).filter(Boolean);
       if (keys.includes(key)) {
         exact.push([id, p]);
         continue;
       }
-      // A part of a name, both ways round: "work profile" finds "Work", and "the work one" finds "work profile".
-      if (key.length >= 2 && keys.some((k) => k.length >= 2 && (k.includes(key) || key.includes(k)))) partial.push([id, p]);
+      // Whole words of a name, both ways round: "work profile" finds "Work", and "the work one" finds "Work". Never
+      // part of a word: "Profile 12" must not find "Profile 1", nor "home" find "Me" (never guess an account).
+      if (names.some((name) => { const w = nameWords(name); return w.length && (containsRun(wantedWords, w) || containsRun(w, wantedWords)); })) {
+        partial.push([id, p]);
+      }
     }
     if (exact.length) return exact;
     const belongsToClosed = knownProfiles().some((entry) => [entry.label, ...entry.aliases].map(nameKey).includes(key));
@@ -392,7 +421,8 @@ function createBridgeServer(options = {}) {
       ok: true,
       classification: verdict ?? 'unknown',
       signal,
-      ...(typeof data.finalUrl === 'string' ? { finalUrl: data.finalUrl } : {}),
+      // Origin and path only: a redirect's query can carry an OAuth code or a token from another account.
+      ...(typeof data.finalUrl === 'string' ? { finalUrl: originAndPath(data.finalUrl) } : {}),
       ...(Number.isFinite(data.elapsedMs) ? { elapsedMs: data.elapsedMs } : {}),
     };
   }
@@ -436,9 +466,15 @@ function createBridgeServer(options = {}) {
       reason: `at most ${MAX_PROBE_PROFILES} profiles are read in one call; ask again for the rest`,
     }));
     const host = parsed.host;
+    const allowedOrigins = Array.isArray(msg.allowedOrigins)
+      ? msg.allowedOrigins.filter((origin) => typeof origin === 'string')
+      : null;
     const results = [];
-    for (const [profileId, p] of targets.slice(0, MAX_PROBE_PROFILES)) {
-      results.push(probeResult(profileId, p.label, await askProfile(profileId, 'profile_probe', { url })));
+    const probed = targets.slice(0, MAX_PROBE_PROFILES);
+    // Opened in background tabs outside the session, so it is at least on the record.
+    log(`Profile probe: ${parsed.origin} in ${probed.map(([, p]) => p.label).join(', ') || 'no profile'}`);
+    for (const [profileId, p] of probed) {
+      results.push(probeResult(profileId, p.label, await askProfile(profileId, 'profile_probe', { url, ...(allowedOrigins ? { allowedOrigins } : {}) })));
     }
     if (results.length === 0) {
       // No profile at all is not "choose one" (PROFILE_REQUIRED is about several connected profiles): it is the
@@ -651,6 +687,8 @@ function createBridgeServer(options = {}) {
       }
       const [profileId, p] = match[0];
       const data = { profile: { id: profileId, label: p.label }, profiles: profileList(session?.profile ?? null) };
+      // It reads the hosts of that profile's open tabs: on the record, like a probe.
+      log(`Profile info read: ${p.label}`);
       askProfile(profileId, 'profile_info').then((answer) => {
         reply(answer.ok
           ? { ok: true, data: { ...data, info: answer.data } }

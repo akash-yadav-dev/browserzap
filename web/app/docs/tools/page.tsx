@@ -5,7 +5,7 @@ import { SITE } from '@/lib/site';
 export const metadata: Metadata = {
   title: 'Tools',
   description:
-    'Every MCP tool BrowserZap gives your agent: page reading, exact clicks, waits, tabs, hand-offs, workflows, Comment mode, console, network and uploads.',
+    'Every MCP tool BrowserZap gives your agent: reading the page, exact clicks, waits, tabs, profiles, hand-offs, workflows, Comment mode and debugging.',
   alternates: { canonical: 'https://browserzap.com/docs/tools' },
 };
 
@@ -22,6 +22,18 @@ const GROUPS: Array<{ title: string; tools: Array<[string, string, (boolean | st
       ['page_viewport', 'See the page at phone or tablet size, or at 125 % or 150 % zoom, and put it back.', '0.9'],
       ['page_measure', 'One element’s size, position, spacing and font, as the browser laid it out.', '0.9'],
       ['page_check', 'Built-in checks: overflow, contrast, tap targets, images without alt text and console errors.', '0.9'],
+    ],
+  },
+  {
+    title: 'Debug your app',
+    tools: [
+      ['page_request', 'One request in detail: headers and the response body. Credentials are replaced with [redacted].', '0.9.1'],
+      ['page_stream', 'Messages on the page’s live connections (WebSocket, server-sent events), tokens redacted.', '0.9.1'],
+      ['page_har', 'The tab’s network log as a HAR file, to read or save; credentials redacted.', '0.9.1'],
+      ['page_styles', 'The CSS rules that style one element, strongest first, with the ones that lose marked.', '0.9.1'],
+      ['page_storage', 'Cookies and stored keys by name and size. Never their values.', '0.9.1'],
+      ['page_emulate', 'Dark mode, offline, a slow network or CPU, another time zone or language, reduced motion; one reset puts it back.', '0.9.1'],
+      ['page_dialog', 'Answer a page’s alert, confirm or prompt, which otherwise freezes the page.', '0.9.1'],
     ],
   },
   {
@@ -58,6 +70,8 @@ const GROUPS: Array<{ title: string; tools: Array<[string, string, (boolean | st
       ['browser_set_session_name', 'Label the session’s tab group.'],
       ['browser_list_profiles', 'The Chrome profiles that are connected.'],
       ['browser_select_profile', 'Choose which profile (account) the session acts in.'],
+      ['browser_profile_info', 'What one profile has open: tab count and the most common sites. Hosts only, never titles or pages.', '0.9.1'],
+      ['browser_profile_probe', 'Which profile is signed in to a site, with the reason, without touching your tabs.', '0.9.1'],
     ],
   },
   {

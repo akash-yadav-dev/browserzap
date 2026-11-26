@@ -22,7 +22,8 @@ npm run config -- cursor       :: one client: claude-code, codex, claude-desktop
 | Tool schemas | JSON Schema with `type`, `properties`, `required`, `enum`, `minimum`/`maximum`, `minLength`/`maxLength`, `maxItems`, `minProperties`, `additionalProperties: false`. No `$ref`, `oneOf`, `anyOf` or formats, so they are accepted by strict schema subsets |
 | Tool metadata | Every tool has a `title` and `annotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`), so clients can choose when to ask their user |
 | Results | One text block with the JSON envelope (`ok`, `state`, `summary`, `evidence`, `nextAction`, `error`); `isError` equals `!ok`. Screenshots add an `image` block |
-| Instructions | `initialize` returns short usage instructions for the agent |
+| Instructions | `initialize` returns short usage instructions for the agent. Not every client passes them to the model, so `browserzap setup` also offers the **agent guide** (a `browserzap` skill and a marked rule block in the global `AGENTS.md` / `GEMINI.md`, `bridge-server/agent-guide.js`): the routing rule "my Chrome → BrowserZap, never another browser unless named" then reaches the model on every turn |
+| Client configs `setup` writes | Claude Code, Codex CLI (TOML), Cursor, Windsurf, Claude Desktop, Gemini CLI, Command Code (`~/.commandcode/mcp.json`, `mcpServers` with `transport: "stdio"`), OpenCode (`~/.config/opencode/opencode.json`, `mcp.browserzap = { type: "local", command: [node, server], enabled: true }`), a project `.mcp.json` |
 
 ## Verified
 

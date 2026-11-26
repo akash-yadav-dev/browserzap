@@ -2,7 +2,8 @@
 
 **0.8.6 (2026-11-06, npm only):** the companion drops `"os": ["win32"]` so it installs on macOS and Linux; Windows, Linux (2026-11-06) and macOS (2026-11-07) are tested on real machines. The store extension stays 0.8.5. The site says Windows, macOS and Linux everywhere and has setup by AI prompt (PR #85, #88).
 
-**Living document.** Last updated **2026-11-13** · **0.9.0 released (2026-11-13)**: the Chrome Web Store published it
+**Living document.** Last updated **2026-11-19** · **0.9.1 pending** (not submitted: store listing, site and
+changelog are ready in the 0.9.1 branch; owner's real-Chrome check outstanding) · **0.9.0 released (2026-11-13)**: the Chrome Web Store published it
 (record docs/store/0.9.0/LISTING.md, package sha256 `14b0a482…79205`), the manual Release run (D-0.8-13) tagged `v0.9.0`,
 created the GitHub release with the same zip and published npm `latest` 0.9.0 through Trusted Publishing, and
 browserzap.com was deployed on 0.9.0. Protocol 4 · free (early access). **Next:** **0.9.1 in progress** — unreleased, scope
@@ -523,6 +524,46 @@ real profile),
 Profiles trap and which browser MCP to use), `README.md`, the `llms.txt` sentence and the correction to C7 in
 [reports/browserzap-profile-confusion.html](reports/browserzap-profile-confusion.html). Release order is unchanged:
 0.9.1 to the store, then npm, then the site.
+
+**Release-readiness pass 2026-11-19, with tests for each:**
+- **The nine new tools now have behavioural tests** (`tests/e2e/debug-tools.e2e.mjs`, 8 real-Chromium tests; fixtures
+  `debug-tools.html`, `account.html`, `/__token`, `/__ws`, `/__sse`). One secret is planted in a body, headers, a
+  query, a cookie, a frame, an SSE message and localStorage, and every result is checked for it. Writing them found
+  three defects, all fixed:
+  - **`page_dialog` never worked.** A click that opened an alert waited 45 s (`releaseDialogs` sent an unbounded CDP
+    command Chrome holds while a dialog is up) and kept the tab lock, so `page_dialog` queued behind it and timed out
+    too. Now the action races the dialog (`whenDialogOpens`) and returns at once with `evidence.pendingDialog`, the
+    release is bounded, the worker skips its engine reads while a dialog is open, and any other call fails fast with the
+    new code **`DIALOG_OPEN`**.
+  - **`page_storage` `local` / `session` always failed**: Chrome does not give an extension's debugger the DOMStorage
+    domain. Keys and sizes are now read by a fixed function in the page's isolated world; values never leave the page.
+  - **`page_styles` refused ordinary elements**: a second `DOM.getDocument` invalidated the node ids it had just found,
+    and a hit test can land on an overlay. It now reads the tree once, finds the node by a structural path from the
+    engine (hit test as fallback), and lists each authored declaration once (Chrome's parsed copies dropped).
+- **Credential redaction widened** (`src/actions/secret-redact.ts`, `tests/secret-redact.test.mjs`): before, only four
+  headers were redacted while response bodies, frames and query strings went to the agent as they were. Now credential
+  headers, query values, JSON/form fields and JWT/Bearer tokens are redacted in headers, URLs, bodies, frames, SSE and
+  HAR, at capture. PRIVACY.md §3b and the site's privacy and debugging pages say so.
+- **Agents pick BrowserZap** (`bridge-server/agent-guide.js`, `tests/agent-guide.test.mjs`): `setup` offers a
+  `browserzap` skill and a marked rule block per detected client; `setup` also learned **Command Code** and **OpenCode**;
+  `doctor` reports the guide, `uninstall` removes it. Cause found on the owner's machine: Command Code has Playwright MCP
+  registered next to BrowserZap, and browser skills (`browse`, `qa`, `scrape`) are installed in every agent, while
+  BrowserZap shipped nothing agents read on every turn.
+- **Copy matches the build:** `docs/store/NEXT.md` rewritten for 0.9.1 (debugging section, `debugger` justification,
+  data disclosures), `web/lib/site.ts` 0.9.1 / not released / 54 tools, `/docs/tools` lists the 9 new tools,
+  `/docs/debugging` no longer says headers and bodies are never read, CHANGELOG has the tool count and tool-list cut.
+  Descriptions corrected: `page_har` said "header values are redacted" (all of them, which was never true).
+- **Security pass before the push** (each with a test):
+  - **`page_dialog` could accept "Delete …?" with no approval.** A harmless button can open `confirm("Delete all your
+    drafts?")`; accepting a confirm/prompt whose message deletes, pays or sends now asks like that button would
+    (`src/actions/dialog-risk.ts`, `tests/dialog-risk.test.mjs`, e2e approval through the side panel; dismissing never
+    asks). The in-page card cannot draw on a paused page, so the side panel and the notification ask.
+  - **Redaction gaps:** `Location`/`Referer` headers (an OAuth redirect's `?code=`), `#access_token=` fragments and a
+    body cut inside a credential value were passed through; all three are redacted now.
+  - **`setup` and OpenCode's `opencode.jsonc`:** setup now edits the `.jsonc` in use (left unchanged when it has
+    comments) instead of adding a second file; Command Code and OpenCode setup now have tests.
+  - **The `doctor` flake was a test-isolation bug:** one test ran `doctor` without a sandbox `home`, so it read the real
+    agent configs and spawned the real MCP server with a 2 s budget, which missed under parallel load. Sandboxed.
 
 **Fixed 2026-11-17 (agent-facing cleanup pass), with a regression test each:**
 - **`doctor` failed on a healthy machine.** A detected MCP client that BrowserZap was simply never configured in (Windsurf

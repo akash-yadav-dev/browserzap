@@ -282,7 +282,7 @@ keys and payments: [`docs/PRO.md`](PRO.md). Decision record: [ADR-006](ADR/ADR-0
 | `npm run audit` | `npm audit --audit-level=high` |
 | `npm run license:scan` | fails on copyleft / restricted / unlicensed dependencies |
 | `npm run bridge` | start the standalone bridge |
-| `npx browserzap setup [--dev]` | one-time setup: native messaging host + registry key, and optionally the MCP entry in Claude Code / Codex CLI / Cursor (`--yes`, `--no-clients`, `--no-registry`). `--dev` also accepts this checkout's unpacked build; a plain `setup` goes back to store-only |
+| `npx browserzap setup [--dev]` | one-time setup: native messaging host + registry key, and optionally the MCP entry in Claude Code / Codex CLI / Cursor (`--yes`, `--project`, `--no-clients`, `--no-registry`; `--yes` never writes a project `.mcp.json`, `--project` does). `--dev` also accepts this checkout's unpacked build; a plain `setup` goes back to store-only |
 | `npx browserzap doctor` | check host manifest, allowed origin, launcher, HKCU value, extension id and bridge reachability; works on an npm install with no bundled extension |
 | `npx browserzap uninstall [--purge]` | remove the host registration, a developer's extension copy, and (with `--purge`) the config folder |
 | `npm run bridge -- --print-token` | fallback only: print the pairing token when native messaging is unavailable |

@@ -62,7 +62,7 @@ import { adaptiveWatchMs } from '../pointer/rules';
 import { describeFormat, doSelectText, readFormat, type SelectionKit } from '../selection/actions';
 import { describeSiteError, recentServerError, siteErrorOn } from './site';
 import { enableConsole, findRequests, readConsole, readNetwork } from './devlog';
-import { attachThroughChooser, doDialogs, guardDialogs, pendingDialog, releaseDialogs } from './dialogs';
+import { attachThroughChooser, dialogIsOpen, doDialogs, guardDialogs, pendingDialog, releaseDialogs, whenDialogOpens } from './dialogs';
 // 0.9.1 feature modules (each owned by its own module; this layer only wires them).
 import { doHar, doRequestDetail, doStreams } from './network-detail';
 import { doStyles } from './css-styles';
@@ -2130,6 +2130,63 @@ const HANDLERS: Record<string, (id: string, ctx: ActionContext, params: Params) 
   storage: doStorage,
 };
 
+function article(word: string): string {
+  return /^[aeiou]/i.test(word) ? 'an' : 'a';
+}
+
+/** Actions that work while a dialog pauses the page: they answer it, or never ask the renderer anything. */
+const DIALOG_SAFE_ACTIONS = new Set(['dialogs', 'network', 'request_detail', 'streams', 'har']);
+
+/**
+ * Run an action, but stop waiting on it the moment the page opens a JavaScript dialog: the action did its part
+ * (the click or key that opened it landed), and everything left — verification, settle, a snapshot — would only
+ * wait on a paused renderer. The handler keeps running in the background and its late result is dropped; it can do
+ * nothing on the page until the dialog is answered, and nothing it does after that is consequential (the input was
+ * already sent).
+ */
+/** Work an action left running when a dialog cut its wait short; the tab's next action waits for it. */
+const lingering = new Map<number, Promise<void>>();
+
+async function raceDialog(action: AgentAction, ctx: ActionContext, run: (ctx: ActionContext) => Promise<ActionResult>): Promise<ActionResult> {
+  if (DIALOG_SAFE_ACTIONS.has(action.action)) return run(ctx);
+  // Two calls never act on one tab at once: a repeated "Pay" with the same approvalId must find the first one done
+  // (and its approval spent), not wake beside it and click a second time.
+  const earlier = lingering.get(ctx.tabId);
+  if (earlier) await earlier;
+  // A dialog that opens while the action still waits for the person's approval did not come from its input: the
+  // input has not been sent, so the action is waited for rather than reported done.
+  let approving = 0;
+  const watched: ActionContext = {
+    ...ctx,
+    approve: async (request, approvalId) => {
+      approving++;
+      try { return await ctx.approve(request, approvalId); } finally { approving--; }
+    },
+  };
+  const waiter = whenDialogOpens(ctx.tabId);
+  const work = run(watched);
+  try {
+    const first = await Promise.race([work.then((result) => ({ result })), waiter.promise.then((dialog) => ({ dialog }))]);
+    if ('result' in first) return first.result;
+    if (approving > 0) return await work;
+    const settled: Promise<void> = work.then(() => {}, () => {}).finally(() => {
+      if (lingering.get(ctx.tabId) === settled) lingering.delete(ctx.tabId);
+    });
+    lingering.set(ctx.tabId, settled);
+    const { dialog } = first;
+    const quoted = dialog.message ? ` ("${dialog.message.length > 80 ? `${dialog.message.slice(0, 79)}…` : dialog.message}")` : '';
+    return completed(action.id,
+      `The page opened ${dialog.type === 'beforeunload' ? 'a "leave this page?" dialog' : `${article(dialog.type)} ${dialog.type} dialog`}${quoted} and is paused until it is answered.`, {
+        evidence: { pendingDialog: dialog },
+        nextAction: dialog.type === 'alert'
+          ? 'Call page_dialog with action "accept".'
+          : 'Call page_dialog: "accept" or "dismiss" (ask the person first if it asks to confirm something consequential).',
+      }, await pageState(ctx.tabId));
+  } finally {
+    waiter.cancel();
+  }
+}
+
 export function isPageAction(action: string): boolean {
   return Object.prototype.hasOwnProperty.call(HANDLERS, action);
 }
@@ -2140,8 +2197,18 @@ export async function executeAction(action: AgentAction, ctx: ActionContext): Pr
   // A click or key press must never leave the session stuck behind a native
   // dialog (file picker, "Save as"): dialogs.ts.
   const guarded = action.action === 'click' || action.action === 'press_key';
+  // A JavaScript dialog pauses the page: nothing but page_dialog (and actions that never touch the renderer) can
+  // run until it is answered. Say so at once instead of letting every page call wait out its timeout.
+  if (dialogIsOpen(ctx.tabId) && !DIALOG_SAFE_ACTIONS.has(action.action)) {
+    const pending = pendingDialog(ctx.tabId);
+    return failed(action.id, 'DIALOG_OPEN',
+      `The page is showing ${pending ? `${article(pending.type)} ${pending.type} dialog` : 'a dialog'} and is paused until it is answered; nothing was done.`, {
+        evidence: pending ? { pendingDialog: pending } : {},
+        nextAction: 'Call page_dialog with action "accept" or "dismiss" (ask the person first if the dialog asks to confirm something consequential), then repeat this call.',
+      }, await pageState(ctx.tabId));
+  }
   if (guarded) await guardDialogs(ctx.tabId);
-  let result = await runHandler(handler, action, ctx);
+  let result = await raceDialog(action, ctx, (watched) => runHandler(handler, action, watched));
   if (guarded) {
     const chooser = await releaseDialogs(ctx.tabId);
     if (chooser && result.success && result.data) {

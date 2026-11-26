@@ -55,6 +55,39 @@ export interface ViewportRecord {
 
 const records = new Map<number, ViewportRecord>();
 
+/**
+ * Tabs whose view BrowserZap changed (a device, a zoom or a page_emulate condition), kept in
+ * chrome.storage.session. The records above live in the service worker's memory, which Chrome clears
+ * when it suspends an idle worker: a session-end or Stop reset that found no record then cleared
+ * nothing, and the person was left with the agent's zoom (and, while the debugger stayed attached, its
+ * device size) on their tab. This list survives that; it still never names a tab BrowserZap did not
+ * change, so a person's own zoom elsewhere is left alone.
+ */
+const TOUCHED_KEY = 'bz_emulated_tabs';
+let touched: Set<number> | null = null;
+
+async function touchedTabs(): Promise<Set<number>> {
+  if (!touched) {
+    let ids: unknown = [];
+    try {
+      const stored = await chrome.storage?.session?.get(TOUCHED_KEY);
+      ids = stored?.[TOUCHED_KEY] ?? [];
+    } catch { /* no session storage: memory only */ }
+    touched ??= new Set(Array.isArray(ids) ? ids.filter((id): id is number => Number.isInteger(id)) : []);
+  }
+  return touched;
+}
+
+async function setTouched(tabId: number, on: boolean): Promise<void> {
+  const set = await touchedTabs();
+  if (on === set.has(tabId)) return;
+  if (on) set.add(tabId);
+  else set.delete(tabId);
+  try {
+    await chrome.storage?.session?.set({ [TOUCHED_KEY]: [...set] });
+  } catch { /* memory only */ }
+}
+
 function commandOnce<T = unknown>(tabId: number, method: string, params: Record<string, unknown>): Promise<T> {
   return new Promise((resolve, reject) => {
     chrome.debugger.sendCommand({ tabId }, method, params, (result) => {
@@ -99,6 +132,8 @@ function heldFor(tabId: number): boolean {
 
 /** Apply a device: CSS size, pixel ratio, mobile/touch input and its user agent. */
 export async function applyEmulation(tabId: number, device: ViewportDevice): Promise<ViewportRecord> {
+  // Marked first: a call that fails half-way has still changed the tab.
+  await setTouched(tabId, true);
   const landscape = device.width > device.height;
   await command(tabId, 'Emulation.setDeviceMetricsOverride', {
     width: device.width,
@@ -130,6 +165,7 @@ export async function applyEmulation(tabId: number, device: ViewportDevice): Pro
  * the side panel must name the one that is actually on.
  */
 export async function applyZoom(tabId: number, zoom: number): Promise<ViewportRecord> {
+  await setTouched(tabId, true);
   if (records.get(tabId)?.device) {
     await command(tabId, 'Emulation.clearDeviceMetricsOverride').catch(() => {});
     await command(tabId, 'Emulation.setTouchEmulationEnabled', { enabled: false }).catch(() => {});
@@ -153,7 +189,10 @@ export async function applyZoom(tabId: number, zoom: number): Promise<ViewportRe
 export async function resetViewport(tabId: number, force = false): Promise<{ wasActive: boolean; held: boolean }> {
   const record = records.get(tabId);
   const condition = conditions.get(tabId);
-  if (!record && !condition && !force) return { wasActive: false, held: false };
+  // No record, but BrowserZap did change this tab before the worker restarted: clear it all the same.
+  const changedBefore = !record && !condition && (await touchedTabs()).has(tabId);
+  if (!record && !condition && !force && !changedBefore) return { wasActive: false, held: false };
+  await setTouched(tabId, false);
   const held = record?.held === true || condition?.held === true;
   records.delete(tabId);
   // The conditions first: they are the ones Chrome still has to be told about.
@@ -216,6 +255,7 @@ export function emulationDetached(tabId: number): void {
 export function emulationForgotten(tabId: number): void {
   records.delete(tabId);
   conditions.delete(tabId);
+  void setTouched(tabId, false);
 }
 
 // ─── Condition emulation (page_emulate, 0.9.1) ───────────────────────────────
@@ -272,6 +312,7 @@ function conditionFor(tabId: number): ConditionState {
   if (!state) {
     state = { tabId, network: null, cpuRate: null, media: null, geolocation: null, timezone: null, locale: null, held: false };
     conditions.set(tabId, state);
+    void setTouched(tabId, true);
   }
   return state;
 }

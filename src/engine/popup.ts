@@ -249,6 +249,14 @@ function topmostAt(el: Element): boolean {
   return false;
 }
 
+/** Whether two elements' boxes share any area on screen. */
+function boxesOverlap(a: Element, b: Element): boolean {
+  const r = a.getBoundingClientRect();
+  const s = b.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 && s.width > 0 && s.height > 0
+    && r.left < s.right && s.left < r.right && r.top < s.bottom && s.top < r.bottom;
+}
+
 function zIndexOf(el: Element): number {
   const z = Number.parseInt(getComputedStyle(el).zIndex, 10);
   return Number.isFinite(z) ? z : 0;
@@ -338,7 +346,12 @@ export function modalLayers(): ModalLayers | null {
   for (let i = 0; i < facts.length; i += 1) {
     // Depth: is this layer inside another candidate? The innermost candidate wins the choice.
     facts[i].depth = facts.filter((_, j) => j !== i && composedContains(found[j].el, found[i].el)).length;
-    facts[i].aboveOther = facts.some((_, j) => j !== i && paintsAbove(facts[i], facts[j]));
+    // Above another layer that is a popup in its own right, and over it: the confirm drawn on a cookie wall. Two
+    // unrelated non-modal role=dialog panels (a popover and a chat widget) never scope the page to one of them.
+    facts[i].aboveOther = facts.some((_, j) => j !== i
+      && (facts[j].modal || facts[j].plain || facts[j].covers)
+      && paintsAbove(facts[i], facts[j])
+      && boxesOverlap(found[i].el, found[j].el));
   }
   for (let i = 0; i < facts.length; i += 1) {
     if (facts[i].modal || facts[i].plain || !facts[i].covers) continue;

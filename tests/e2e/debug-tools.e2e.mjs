@@ -1,0 +1,291 @@
+/**
+ * The 0.9.1 debugging and profile tools in a real browser: page_request, page_stream, page_har, page_styles,
+ * page_storage, page_dialog, page_emulate, browser_profile_info and browser_profile_probe.
+ *
+ * The fixtures (fixtures/site/debug-tools.html, fixtures/server.mjs /__token, /__ws, /__sse) put one credential,
+ * FIXTURE_SECRET, in a response body, a response header, a request header, a query string, a cookie, a WebSocket
+ * frame, an SSE message and localStorage. Every result in this file is checked for it: these tools read network
+ * bodies and storage, so "redaction looks right" is not enough — it has to be shown.
+ *
+ *   npm run build:e2e && node scripts/run-tests.mjs tests/e2e debug-tools.e2e.mjs --e2e-limits
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { startStack, startMcp, until } from './harness.mjs';
+import { attachFailureBundle } from './bundle.mjs';
+
+const FIXTURE_SECRET = 'fixture-secret-9f8e7d6c5b4a';
+
+let stack;
+let base;
+let mcp;
+let skipReason = null;
+
+test.before(async () => {
+  stack = await startStack();
+  if (stack.skip) {
+    skipReason = stack.skip;
+    return;
+  }
+  base = stack.fixtures.base;
+  mcp = startMcp({ home: stack.home, port: stack.bridgePort });
+  await until(() => mcp.stderr().includes('session_registered'), { what: 'MCP session' });
+  await mcp.request('initialize', { protocolVersion: '2024-11-05', clientInfo: { name: 'browserzap-e2e', version: '1' } });
+});
+
+test.after(async () => {
+  if (mcp) await mcp.stop();
+  if (stack && !stack.skip) await stack.stop();
+});
+
+function e2e(name, fn) {
+  test(name, async (t) => {
+    if (skipReason) {
+      t.skip(skipReason);
+      return;
+    }
+    attachFailureBundle(t, () => stack, { mcp: () => mcp });
+    await fn(t);
+  });
+}
+
+/** Call a tool and prove the fixture credential is nowhere in what came back. */
+async function call(name, args = {}) {
+  const response = await mcp.request('tools/call', { name, arguments: args });
+  const text = response.result.content.at(-1).text;
+  assert.ok(!text.includes(FIXTURE_SECRET), `${name} returned the fixture credential:\n${text.slice(0, 2000)}`);
+  return JSON.parse(text);
+}
+
+const header = (pairs, name) => pairs.find((pair) => pair.name.toLowerCase() === name.toLowerCase())?.value;
+
+// ─── Profiles (first: the probe must see this profile before debug-tools.html signs it in) ─────────────
+
+e2e('browser_profile_info and browser_profile_probe: hosts only, and a signed-out then signed-in verdict', async () => {
+  const listed = await call('browser_list_profiles', {});
+  const label = listed.profiles?.[0]?.label;
+  assert.ok(label, 'the harness profile is listed');
+
+  const out = await call('browser_profile_probe', { url: `${base}/account.html` });
+  assert.equal(out.ok, true, out.summary);
+  assert.equal(out.results.length, 1);
+  assert.equal(out.results[0].classification, 'signedOut', JSON.stringify(out.results[0]));
+  assert.match(out.results[0].signal, /sign-in control: Sign in/);
+
+  assert.equal((await call('browser_navigate', { url: `${base}/debug-tools.html` })).ok, true);
+  const signedIn = await call('browser_profile_probe', { url: `${base}/account.html` });
+  assert.equal(signedIn.results[0].classification, 'signedIn', JSON.stringify(signedIn.results[0]));
+
+  const info = await call('browser_profile_info', { profile: label });
+  assert.equal(info.ok, true, info.summary);
+  assert.ok(info.info.openTabCount >= 1);
+  assert.ok(info.info.topHosts.some((h) => h.host === '127.0.0.1'), JSON.stringify(info.info));
+  const shown = JSON.stringify(info);
+  assert.ok(!shown.includes('/debug-tools.html') && !shown.includes('Debug tools fixture'), 'hosts only: no path, no title');
+
+  const bad = await call('browser_profile_info', {});
+  assert.equal(bad.ok, false);
+  assert.equal(bad.error.code, 'INVALID_ARGUMENT');
+});
+
+// ─── Network depth ──────────────────────────────────────────────────────────
+
+e2e('page_request: headers and body, with every credential redacted and the rest intact', async () => {
+  // One fresh load, so exactly one /__token request is in the list.
+  await call('page_network', { clear: true });
+  assert.equal((await call('browser_navigate', { url: `${base}/debug-tools.html` })).ok, true);
+  await until(async () => (await call('page_network', { urlContains: '/__token' })).total >= 1, { what: 'the token fetch' });
+
+  const detail = await call('page_request', { urlContains: '/__token' });
+  assert.equal(detail.ok, true, detail.summary);
+  assert.equal(detail.request.status, 200);
+  assert.match(detail.request.url, /\/__token\?code=%5Bredacted%5D&page=2$/, 'the code query value is redacted, page=2 kept');
+  assert.equal(header(detail.headers.request, 'X-Api-Key'), '[redacted]');
+  assert.equal(header(detail.headers.response, 'X-Api-Key'), '[redacted]');
+  // Chrome may leave Set-Cookie out of the basic response headers; when it is there, it is redacted.
+  assert.ok([undefined, '[redacted]'].includes(header(detail.headers.response, 'Set-Cookie')));
+  assert.equal(header(detail.headers.response, 'Content-Type'), 'application/json; charset=utf-8', 'ordinary headers are kept');
+
+  assert.equal(detail.body.available, true, JSON.stringify(detail.body));
+  const body = JSON.parse(detail.body.text);
+  assert.equal(body.access_token, '[redacted]');
+  assert.equal(body.token_type, 'Bearer');
+  assert.deepEqual(body.user, { id: 7, name: 'Pat' }, 'the evidence an agent needs is still there');
+  assert.equal(detail.body.redacted, 1);
+
+  const headersOnly = await call('page_request', { urlContains: '/__token', part: 'headers' });
+  assert.equal(headersOnly.body, undefined);
+
+  const missing = await call('page_request', {});
+  assert.equal(missing.error.code, 'INVALID_ARGUMENT');
+});
+
+e2e('page_stream: WebSocket frames both ways and SSE messages, tokens redacted', async () => {
+  await until(async () => (await call('page_stream', { kind: 'ws' })).messages.length >= 1, { what: 'the socket greeting' });
+  const sent = await call('element_click', { target: { name: 'Ping the socket' } });
+  assert.equal(sent.ok, true, sent.summary);
+  const ws = await until(async () => {
+    const read = await call('page_stream', { kind: 'ws' });
+    return read.messages.length >= 3 ? read : null;
+  }, { what: 'greeting, sent frame and echo' });
+  const socket = ws.connections.at(-1);
+  assert.match(socket.url, /\/__ws$/);
+  assert.equal(header(socket.handshakeHeaders, 'Cookie'), '[redacted]');
+  const frame = ws.messages.find((m) => m.direction === 'sent');
+  assert.deepEqual(JSON.parse(frame.text), { say: 'ping', password: '[redacted]' });
+  assert.equal(frame.redacted, 1);
+  const hello = ws.messages.find((m) => m.direction === 'received' && m.text.includes('hello'));
+  assert.deepEqual(JSON.parse(hello.text), { type: 'hello', session_token: '[redacted]' });
+
+  const sse = await call('page_stream', { kind: 'sse' });
+  const events = sse.messages.map((m) => [m.eventName, m.text]);
+  assert.deepEqual(events.slice(-2), [['tick', '{"count":1}'], ['auth', '{"token":"[redacted]"}']]);
+
+  const bad = await call('page_stream', {});
+  assert.equal(bad.error.code, 'INVALID_ARGUMENT');
+});
+
+e2e('page_har: valid HAR 1.2, credentials redacted, and save writes the same file', async () => {
+  const har = await call('page_har', {});
+  assert.equal(har.ok, true, har.summary);
+  const log = JSON.parse(har.har).log;
+  assert.equal(log.version, '1.2');
+  assert.equal(log.creator.name, 'BrowserZap');
+  assert.ok(Array.isArray(log.pages) && log.pages.length >= 1);
+  assert.ok(log.entries.length >= 2, `${log.entries.length} entries`);
+  for (const entry of log.entries) {
+    for (const field of ['startedDateTime', 'time', 'request', 'response', 'cache', 'timings']) {
+      assert.ok(field in entry, `HAR entry has ${field}`);
+    }
+    assert.deepEqual(entry.request.cookies, []);
+    assert.deepEqual(entry.response.cookies, []);
+  }
+  const token = log.entries.find((e) => e.request.url.includes('/__token'));
+  assert.deepEqual(token.request.queryString.find((q) => q.name === 'code'), { name: 'code', value: '[redacted]' });
+  // page_request above captured the body, so the HAR carries it — redacted.
+  assert.match(token.response.content.text ?? '', /"access_token":"\[redacted\]"/);
+
+  const saved = await call('page_har', { save: true });
+  assert.ok(saved.harPath && fs.existsSync(saved.harPath), JSON.stringify(saved).slice(0, 400));
+  assert.equal(saved.har, undefined, 'a saved HAR is not also returned inline');
+  const file = fs.readFileSync(saved.harPath, 'utf8');
+  assert.ok(!file.includes(FIXTURE_SECRET), 'the saved HAR holds no credential');
+  assert.equal(JSON.parse(file).log.version, '1.2');
+});
+
+// ─── Storage, styles, emulation ─────────────────────────────────────────────
+
+e2e('page_storage: cookie, localStorage and sessionStorage metadata, never a value', async () => {
+  const cookies = await call('page_storage', { kind: 'cookies' });
+  assert.equal(cookies.ok, true, cookies.summary);
+  const names = cookies.storage.entries.map((c) => c.name).sort();
+  for (const name of ['csrf_token', 'signed_in', 'sid', 'theme']) assert.ok(names.includes(name), names.join(','));
+  const sid = cookies.storage.entries.find((c) => c.name === 'sid');
+  assert.equal(sid.httpOnly, true);
+  for (const entry of cookies.storage.entries) assert.equal('value' in entry, false);
+  assert.equal(cookies.storage.valuesReturned, false);
+
+  const local = await call('page_storage', { kind: 'local' });
+  assert.equal(local.ok, true, local.summary);
+  assert.deepEqual(local.storage.entries, [{ key: 'draft', size: `secret draft ${FIXTURE_SECRET}`.length }]);
+
+  const session = await call('page_storage', { kind: 'session', key: 'step' });
+  assert.deepEqual(session.storage.entries, [{ key: 'step', size: 1, matches: true }]);
+});
+
+e2e('page_styles: the matched rules for an element, highest precedence first, each declaration once', async () => {
+  const styles = await call('page_styles', { target: { role: 'heading', name: 'Debug tools' } });
+  assert.equal(styles.ok, true, styles.summary);
+  const author = styles.styles.rules.filter((r) => r.origin === 'author');
+  assert.deepEqual(author.map((r) => r.selector), ['#hero', '.hero']);
+  assert.deepEqual(author[1].declarations.map((d) => [d.property, d.value]), [['color', 'rgb(200, 0, 0)'], ['padding', '12px']]);
+  for (const rule of styles.styles.rules) {
+    const seen = rule.declarations.map((d) => d.property);
+    assert.equal(new Set(seen).size, seen.length, `no declaration listed twice in ${rule.selector}`);
+  }
+});
+
+e2e('page_emulate: dark mode and a time zone the page sees, offline, and reset', async () => {
+  const dark = await call('page_emulate', { colorScheme: 'dark', timezone: 'Asia/Tokyo' });
+  assert.equal(dark.ok, true, dark.summary);
+  assert.equal((await call('browser_navigate', { url: `${base}/debug-tools.html` })).ok, true);
+  assert.equal((await call('wait_for_state', { text: 'Scheme: dark' })).ok, true);
+  assert.equal((await call('wait_for_state', { text: 'Time zone: Asia/Tokyo' })).ok, true);
+
+  const offline = await call('page_emulate', { offline: true });
+  assert.equal(offline.ok, true, offline.summary);
+  assert.equal((await call('wait_for_state', { text: 'Online: false' })).ok, true);
+
+  const reset = await call('page_emulate', { reset: true });
+  assert.equal(reset.ok, true, reset.summary);
+  assert.equal((await call('wait_for_state', { text: 'Online: true' })).ok, true);
+  assert.equal((await call('browser_navigate', { url: `${base}/debug-tools.html` })).ok, true);
+  assert.equal((await call('wait_for_state', { text: 'Scheme: light' })).ok, true);
+});
+
+// ─── Dialogs (last: an unanswered dialog would stall anything after it) ─────
+
+e2e('page_dialog: a click that opens an alert returns at once, other calls fail fast, and page_dialog answers', async () => {
+  const started = Date.now();
+  const click = await call('element_click', { target: { name: 'Show alert' } });
+  assert.equal(click.ok, true, click.summary);
+  assert.deepEqual(click.evidence.pendingDialog, { type: 'alert', message: 'Saved', hasDefaultPrompt: false });
+  assert.match(click.summary, /opened an alert dialog \("Saved"\)/);
+  assert.match(click.nextAction, /page_dialog/);
+  assert.ok(Date.now() - started < 15_000, `the click returned in ${Date.now() - started} ms, not after a timeout`);
+
+  const blocked = await call('page_inspect', {});
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.error.code, 'DIALOG_OPEN');
+  assert.equal(blocked.evidence.pendingDialog.type, 'alert');
+
+  const answered = await call('page_dialog', { action: 'accept' });
+  assert.equal(answered.ok, true, answered.summary);
+  assert.deepEqual(answered.dialog.handled, { type: 'alert', action: 'accept' });
+  assert.equal((await call('wait_for_state', { text: 'alert closed' })).ok, true);
+
+  const prompt = await call('element_click', { target: { name: 'Ask for a name' } });
+  assert.equal(prompt.evidence.pendingDialog.type, 'prompt');
+  const typed = await call('page_dialog', { action: 'accept', promptText: 'Sam' });
+  assert.equal(typed.ok, true, typed.summary);
+  assert.ok(!JSON.stringify(typed).includes('Sam'), 'the prompt text is never echoed');
+  assert.equal((await call('wait_for_state', { text: 'name: Sam' })).ok, true);
+
+  const none = await call('page_dialog', { action: 'dismiss' });
+  assert.equal(none.ok, true);
+  assert.deepEqual(none.dialog, { open: false });
+});
+
+/** Press a side-panel approval button (the page is paused, so the panel is where a dialog approval is answered). */
+async function panelDecide(approvalId, decision) {
+  const selector = `.approval-btn[data-decision="${decision}"][data-approval="${approvalId}"]`;
+  await until(() => stack.panelEval(`!!document.querySelector('${selector}')`), { what: `${decision} button in side panel` });
+  await stack.panelEval(`document.querySelector('${selector}').click()`);
+}
+
+e2e('page_dialog: accepting "Delete the draft?" needs the person’s approval; dismissing never does', async () => {
+  // Cancel is the safe answer: no approval.
+  const first = await call('element_click', { target: { name: 'Open the draft question' } });
+  assert.equal(first.ok, true, first.summary);
+  assert.equal(first.evidence.pendingDialog.type, 'confirm');
+  const cancelled = await call('page_dialog', { action: 'dismiss' });
+  assert.equal(cancelled.ok, true, cancelled.summary);
+  assert.equal((await call('wait_for_state', { text: 'cancelled' })).ok, true);
+
+  // OK deletes: it asks, like a "Delete" button would (D-0.8-12).
+  await call('element_click', { target: { name: 'Open the draft question' } });
+  const asked = await call('page_dialog', { action: 'accept' });
+  assert.equal(asked.ok, false);
+  assert.equal(asked.error.code, 'USER_CONFIRMATION_REQUIRED', asked.summary);
+  assert.equal(asked.risk ?? asked.payload?.risk ?? 'destructive', 'destructive');
+  const approvalId = asked.approvalId ?? asked.payload?.approvalId;
+  assert.ok(approvalId, `an approvalId comes back: ${JSON.stringify(asked).slice(0, 400)}`);
+
+  await panelDecide(approvalId, 'approve');
+  const accepted = await call('page_dialog', { action: 'accept', approvalId });
+  assert.equal(accepted.ok, true, accepted.summary);
+  assert.deepEqual(accepted.dialog.handled, { type: 'confirm', action: 'accept' });
+  assert.equal((await call('wait_for_state', { text: 'confirmed' })).ok, true);
+});

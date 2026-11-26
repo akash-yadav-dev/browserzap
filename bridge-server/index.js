@@ -219,6 +219,9 @@ function uninstallExtension(purge, { register = true } = {}) {
   const host = setup.unregisterNativeHost({ configDir: configDir(), register });
   if (host.removed) removed.push(`${setup.hostManifestPath(configDir())}  (native messaging host)`);
 
+  // The agent guide setup offered (agent-guide.js): our SKILL.md and our marked block only.
+  for (const item of require('./agent-guide').removeAgentGuide()) removed.push(`${item}  (agent guide)`);
+
   if (fs.existsSync(EXTENSION_HOME)) {
     const reason = unsafeTarget(EXTENSION_HOME);
     const name = readManifestName(EXTENSION_HOME);
@@ -259,7 +262,7 @@ function uninstallExtension(purge, { register = true } = {}) {
     for (const line of kept) out.push(`  ${line}`);
     out.push('', '  Run again with --purge to remove it too.');
   }
-  out.push('', "Nothing outside BrowserZap's own folders was touched.");
+  out.push('', "Nothing outside BrowserZap's own folders and its marked agent-guide block was touched.");
   if (removed.length || kept.length) {
     out.push('Chrome keeps the copy it already loaded: chrome://extensions → BrowserZap → Remove.');
   }
@@ -647,15 +650,20 @@ if (args.includes('--help') || args.includes('-h')) {
 browserzap — let an AI agent act on the browser tab you already have open.
 
 Usage:
-  browserzap setup                      One-time setup: register the native messaging host and
-                                        optionally add the MCP server to detected clients
-  browserzap setup --dev                Allow the unpacked developer build to connect (store-only otherwise)
+  browserzap setup                      One-time setup: register the native messaging host,
+                                        optionally add the MCP server to detected clients, and
+                                        install the agent guide (a skill + rule so agents pick
+                                        BrowserZap over Playwright). --no-guide skips the guide
+                                        --yes applies without asking, except a project .mcp.json
+                                        (add --project for that)
+  browserzap setup --dev               Allow the unpacked developer build to connect (store-only otherwise)
   browserzap doctor                     Check the host manifest, registry, extension id, bridge and MCP clients
   browserzap doctor --json              The same checks as one JSON object (id, label, pass, detail, file)
   browserzap profiles [--json]          Chrome profiles the bridge can act in now, and the ones it knew before
                                         but cannot see (--json prints the bridge's own answer)
   browserzap restart-bridge             Replace a bridge that will not pair (another secret or version)
-  browserzap uninstall [--purge]        Remove the host registration and installed extension copy
+  browserzap uninstall [--purge]        Remove the host registration, installed extension copy
+                                        and agent guide
   browserzap run <workflow> [--params <file.csv|file.json>] [--stop-on-error]
                                         Run a saved workflow with no agent; one run per row (Pro for
                                         more than one). Exit code 0 when every run completed

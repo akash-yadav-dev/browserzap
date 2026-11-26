@@ -5,8 +5,10 @@
  * `browserzap setup` writes the host manifest and a launcher next to it, then
  * registers that manifest with Chrome under HKCU (no administrator rights).
  * It can also add the MCP server entry to Claude Code, Codex CLI, Cursor,
- * Windsurf, Claude Desktop, Gemini CLI or a project `.mcp.json`, but only after
- * showing the exact change and getting an explicit yes.
+ * Windsurf, Claude Desktop, Gemini CLI, Command Code, OpenCode or a project
+ * `.mcp.json`, but only after showing the exact change and getting an explicit yes.
+ * It then offers the agent guide (agent-guide.js): a `browserzap` skill and a rule
+ * block so an agent picks BrowserZap over Playwright for the person's own Chrome.
  *
  * Everything here takes its paths and its registry runner as options, so the
  * tests write to a sandbox and never touch the real HKCU or real client
@@ -26,6 +28,7 @@ const { version: PACKAGE_VERSION } = require('../package.json');
 const { configDir } = require('./secret');
 const { isListening, helloProbe } = require('./probe');
 const { DEFAULT_PORT } = require('./server');
+const { planAgentGuide, applyAgentGuide, agentGuideStatus } = require('./agent-guide');
 const { readSecret } = require('./secret');
 const {
   EXTENSION_ID,
@@ -115,6 +118,9 @@ function hostManifest({ dir = configDir(), platform = process.platform, nodePath
 function writeFileAtomic(file, content, mode) {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.tmp`;
+  // Replaced whole, never truncated in place (a client writing the same file meanwhile never sees half of it),
+  // keeping the mode the file had.
+  if (mode === undefined) { try { mode = fs.statSync(file).mode & 0o777; } catch { mode = 0o600; } }
   fs.writeFileSync(tmp, content, { mode });
   fs.renameSync(tmp, file);
 }
@@ -307,10 +313,11 @@ function tomlServers(text) {
     servers[name] = { command, args: [...argsText.matchAll(/"([^"]*)"/g)].map((match) => match[1]) };
   };
   for (const line of String(text).split(/\r?\n/)) {
-    const header = /^\s*\[mcp_servers\.([A-Za-z0-9_-]+)\]\s*$/.exec(line);
+    // Quoted names and a trailing comment count: missing one would append a second table and break Codex.
+    const header = /^\s*\[\s*mcp_servers\s*\.\s*(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_-]+))\s*\]\s*(?:#.*)?$/.exec(line);
     if (header) {
       flush();
-      name = header[1];
+      name = header[1] ?? header[2] ?? header[3];
       block = [];
       continue;
     }
@@ -324,6 +331,17 @@ function tomlServers(text) {
   }
   flush();
   return servers;
+}
+
+/**
+ * OpenCode reads `opencode.json` or `opencode.jsonc`. Edit the one in use rather than adding a second file; a
+ * .jsonc with comments does not parse, so it is reported and left unchanged like any unreadable config.
+ */
+function openCodeConfig(home) {
+  const dir = path.join(home, '.config', 'opencode');
+  const json = path.join(dir, 'opencode.json');
+  const jsonc = path.join(dir, 'opencode.jsonc');
+  return !fs.existsSync(json) && fs.existsSync(jsonc) ? jsonc : json;
 }
 
 /**
@@ -343,6 +361,10 @@ function mcpClientFiles({ home = os.homedir(), platform = process.platform, cwd 
     { id: 'windsurf', label: 'Windsurf', file: windsurf, kind: 'json', folder: path.dirname(windsurf) },
     { id: 'claude-desktop', label: 'Claude Desktop', file: claudeDesktop, kind: 'json', folder: path.dirname(claudeDesktop) },
     { id: 'gemini-cli', label: 'Gemini CLI', file: path.join(home, '.gemini', 'settings.json'), kind: 'json', folder: path.join(home, '.gemini') },
+    // 0.9.1: both were set up by hand before, and agents in them fell back to Playwright. Command Code reads
+    // `mcpServers` with an explicit stdio transport; OpenCode has its own shape (`mcp`, a command array).
+    { id: 'command-code', label: 'Command Code', file: path.join(home, '.commandcode', 'mcp.json'), kind: 'json', folder: path.join(home, '.commandcode'), extra: { transport: 'stdio', enabled: true } },
+    { id: 'opencode', label: 'OpenCode', file: openCodeConfig(home), kind: 'opencode', folder: path.join(home, '.config', 'opencode') },
     // Project scope: the `.mcp.json` of the folder `setup` was run in. Only
     // offered where there is a project to hold one, and never in BrowserZap's
     // own checkout — that one has `npm run config` to print a snippet.
@@ -376,6 +398,13 @@ function mcpClientEntry(client) {
   }
   const config = readJson(client.file);
   if (!config || typeof config !== 'object') return { ok: false, present: true, parses: false, detail: 'not valid JSON — left unchanged' };
+  if (client.kind === 'opencode') {
+    const entry = config.mcp?.browserzap;
+    if (!entry) return { ok: false, present: true, parses: true, unconfigured: true, detail: 'no browserzap entry' };
+    const argv = Array.isArray(entry.command) ? entry.command.map(String) : [];
+    if (!argv[0]) return { ok: false, present: true, parses: true, detail: 'the browserzap entry has no command' };
+    return { ok: true, present: true, parses: true, command: argv[0], args: argv.slice(1) };
+  }
   const entry = config.mcpServers?.browserzap;
   if (!entry) return { ok: false, present: true, parses: true, unconfigured: true, detail: 'no browserzap entry' };
   if (typeof entry.command !== 'string' || !entry.command) return { ok: false, present: true, parses: true, detail: 'the browserzap entry has no command' };
@@ -394,6 +423,29 @@ function commandOnDisk(command, { env = process.env, platform = process.platform
   return folders.some((folder) => extensions.some((ext) => fs.existsSync(path.join(folder, `${command}${ext}`))));
 }
 
+/**
+ * Whether a command is a Windows batch file (npx, pnpm and yarn are .cmd shims). Node refuses to spawn one
+ * without a shell (CVE-2024-27980), so doctor reported a working `npx …` entry as broken. Resolved the way
+ * Windows does: the first PATH folder that has the name with a PATHEXT extension decides.
+ */
+function windowsBatch(command, { env = process.env, platform = process.platform } = {}) {
+  if (platform !== 'win32' || typeof command !== 'string' || !command) return false;
+  if (/\.(cmd|bat)$/i.test(command)) return true;
+  if (path.extname(command) || path.isAbsolute(command) || command.includes('/') || command.includes('\\')) return false;
+  const extensions = (env.PATHEXT ?? '.EXE;.CMD;.BAT').split(';').filter(Boolean);
+  for (const folder of String(env.PATH ?? env.Path ?? '').split(path.delimiter).filter(Boolean)) {
+    const found = extensions.find((ext) => fs.existsSync(path.join(folder, `${command}${ext}`)));
+    if (found) return /^\.(cmd|bat)$/i.test(found);
+  }
+  return false;
+}
+
+/** One argument for cmd.exe, quoted only when it has to be. */
+function cmdArg(value) {
+  const text = String(value);
+  return /[\s"&|<>^()%!]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
 /** The MCP revision this handshake asks for; the server negotiates down if it knows an older one. */
 const MCP_PROTOCOL_VERSION = '2025-06-18';
 /** The whole live check, from spawn to answer: two seconds (E1). */
@@ -405,7 +457,7 @@ const HANDSHAKE_ID = 1;
  * stopped whatever the answer, so a doctor run leaves no server behind. Never
  * prints the environment or the pairing secret: only a short reason.
  */
-function mcpHandshake({ command, args = [], timeoutMs = MCP_INITIALIZE_TIMEOUT_MS, spawnProcess = spawn } = {}) {
+function mcpHandshake({ command, args = [], timeoutMs = MCP_INITIALIZE_TIMEOUT_MS, spawnProcess = spawn, batch = false } = {}) {
   return new Promise((resolve) => {
     let child = null;
     let buffer = '';
@@ -415,12 +467,19 @@ function mcpHandshake({ command, args = [], timeoutMs = MCP_INITIALIZE_TIMEOUT_M
       settled = true;
       clearTimeout(timer);
       try { child?.stdin?.end(); } catch { /* already closed */ }
+      // cmd.exe's own children (npx's node) outlive a kill of cmd.exe: end the whole tree.
+      if (batch && child?.pid) {
+        try { spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); } catch { /* gone */ }
+      }
       try { child?.kill(); } catch { /* already gone */ }
       resolve(result);
     };
     const timer = setTimeout(() => finish({ ok: false, reason: `no answer in ${Math.round(timeoutMs / 1000)} s` }), timeoutMs);
     try {
-      child = spawnProcess(command, args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+      child = batch
+        ? spawnProcess(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${[command, ...args].map(cmdArg).join(' ')}"`],
+          { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, windowsVerbatimArguments: true })
+        : spawnProcess(command, args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
     } catch {
       finish({ ok: false, reason: 'the command could not be started' });
       return;
@@ -494,7 +553,16 @@ async function checkMcpClient(client, { platform = process.platform, spawnProces
     };
   }
   check.commandExists = true;
-  const answer = await mcpHandshake({ command: entry.command, args: entry.args, spawnProcess, timeoutMs });
+  // A project's .mcp.json came with the folder (a cloned repository), not from this person: never run its command.
+  if (client.id === 'project') {
+    return { ...check, pass: true, detail: 'entry present; a project file is not started by doctor (it came with the folder)' };
+  }
+  const batch = windowsBatch(entry.command, { env, platform });
+  // An npx entry resolves (and may fetch) its package before it can answer: give it longer than a node path.
+  const answer = await mcpHandshake({
+    command: entry.command, args: entry.args, spawnProcess, batch,
+    timeoutMs: batch ? Math.max(timeoutMs, 10000) : timeoutMs,
+  });
   if (answer.ok) return { ...check, handshake: true, pass: true, detail: 'entry present, initialize answered' };
   return {
     ...check,
@@ -528,6 +596,15 @@ function clientServers(client) {
     return tomlServers(text);
   }
   const config = readJson(client.file);
+  if (client.kind === 'opencode') {
+    // OpenCode: `mcp.<name>.command` is an array; shown here in the shape the other clients use.
+    const out = {};
+    for (const [name, entry] of Object.entries(config?.mcp && typeof config.mcp === 'object' ? config.mcp : {})) {
+      const argv = Array.isArray(entry?.command) ? entry.command.map(String) : [];
+      out[name] = { command: argv[0] ?? '', args: argv.slice(1) };
+    }
+    return out;
+  }
   const servers = config?.mcpServers;
   return servers && typeof servers === 'object' ? servers : {};
 }
@@ -555,8 +632,13 @@ function otherBrowserServer({ home = os.homedir(), platform = process.platform, 
  * the exact snippets printed for confirmation; `file` is only written when the
  * person says yes.
  */
+/** The `browserzap` entry as one client expects it. */
+function clientEntryShape(client, { nodePath, serverPath }) {
+  if (client.kind === 'opencode') return { type: 'local', command: [nodePath, serverPath], enabled: true };
+  return { ...(client.extra ?? {}), command: nodePath, args: [serverPath] };
+}
+
 function planMcpClients({ home = os.homedir(), platform = process.platform, cwd = process.cwd(), nodePath = process.execPath, serverPath = MCP_ENTRY } = {}) {
-  const server = { command: nodePath, args: [serverPath] };
   const plans = [];
 
   for (const client of mcpClientFiles({ home, platform, cwd })) {
@@ -567,7 +649,10 @@ function planMcpClients({ home = os.homedir(), platform = process.platform, cwd 
       file: client.file,
       kind: client.kind,
       action: 'create',
-      snippet: client.kind === 'toml' ? codexBlock({ nodePath, serverPath }).trimEnd() : JSON.stringify({ browserzap: server }, null, 2),
+      snippet: client.kind === 'toml'
+        ? codexBlock({ nodePath, serverPath }).trimEnd()
+        : JSON.stringify({ browserzap: clientEntryShape(client, { nodePath, serverPath }) }, null, 2),
+      ...(client.extra ? { extra: client.extra } : {}),
     };
     if (client.kind === 'toml') {
       let content = '';
@@ -581,7 +666,7 @@ function planMcpClients({ home = os.homedir(), platform = process.platform, cwd 
       continue;
     }
     const config = readJson(client.file);
-    const existing = config?.mcpServers?.browserzap;
+    const existing = client.kind === 'opencode' ? config?.mcp?.browserzap : config?.mcpServers?.browserzap;
     plans.push({
       ...plan,
       action: !jsonUsable(client.file) ? 'invalid' : existing ? 'skip' : (config ? 'update' : 'create'),
@@ -600,14 +685,20 @@ function applyMcpPlan(plan, { nodePath = process.execPath, serverPath = MCP_ENTR
     let content = '';
     try { content = fs.readFileSync(plan.file, 'utf8'); } catch { /* new file */ }
     const spacer = content && !content.endsWith('\n') ? '\n\n' : (content ? '\n' : '');
-    fs.writeFileSync(plan.file, `${content}${spacer}${codexBlock({ nodePath, serverPath })}`);
+    writeFileAtomic(plan.file, `${content}${spacer}${codexBlock({ nodePath, serverPath })}`);
     return { changed: true, file: plan.file };
   }
   const config = readJson(plan.file) ?? {};
-  config.mcpServers = config.mcpServers && typeof config.mcpServers === 'object' ? config.mcpServers : {};
-  config.mcpServers.browserzap = { command: nodePath, args: [serverPath] };
-  fs.mkdirSync(path.dirname(plan.file), { recursive: true });
-  fs.writeFileSync(plan.file, `${JSON.stringify(config, null, 2)}\n`);
+  const entry = clientEntryShape({ kind: plan.kind, extra: plan.extra }, { nodePath, serverPath });
+  if (plan.kind === 'opencode') {
+    if (!config.$schema) config.$schema = 'https://opencode.ai/config.json';
+    config.mcp = config.mcp && typeof config.mcp === 'object' ? config.mcp : {};
+    config.mcp.browserzap = entry;
+  } else {
+    config.mcpServers = config.mcpServers && typeof config.mcpServers === 'object' ? config.mcpServers : {};
+    config.mcpServers.browserzap = entry;
+  }
+  writeFileAtomic(plan.file, `${JSON.stringify(config, null, 2)}\n`);
   return { changed: true, file: plan.file };
 }
 
@@ -809,6 +900,20 @@ async function doctor({
   }
   record('Extension version', true, extensionVersion);
 
+  // The agent guide is advice, not a requirement: never a FAIL, but a missing or older copy is named, because
+  // without it an agent with Playwright installed tends to pick Playwright (agent-guide.js).
+  const guide = agentGuideStatus({ home });
+  const guideMissing = guide.filter((g) => g.missing || g.outdated).map((g) => `${g.label}${g.outdated ? ' (older copy)' : ''}`);
+  record(
+    'Agent guide',
+    true,
+    guide.length === 0
+      ? 'no agent with skills or a global rules file detected'
+      : guideMissing.length === 0
+        ? `installed for ${guide.map((g) => g.label).join(', ')}`
+        : `not installed for ${guideMissing.join(', ')} — run \`browserzap setup\` to add it`,
+  );
+
   // Every client setup knows about, read the way that client reads it: the
   // file parses, the entry is there, its command is on this computer, and a
   // two-second `initialize` is answered (E1). A client whose config a session
@@ -926,6 +1031,7 @@ function wslCommand({ nodePath = process.execPath, serverPath = MCP_ENTRY, globa
 async function setupCommand(args = [], { extensionPath = null, dir = configDir() } = {}) {
   const yes = args.includes('--yes') || args.includes('-y');
   const skipClients = args.includes('--no-clients');
+  const skipGuide = args.includes('--no-guide');
   const register = !args.includes('--no-registry');
   const dev = args.includes('--dev');
 
@@ -972,7 +1078,9 @@ async function setupCommand(args = [], { extensionPath = null, dir = configDir()
         }
         write(`  ${plan.label} — ${plan.action === 'create' ? 'create' : 'add to'} ${plan.file}`);
         for (const line of plan.snippet.split('\n')) write(`    ${line}`);
-        let approved = yes;
+        // A project's .mcp.json is usually committed and would carry this computer's paths: --yes never writes it,
+        // only --project or a yes at the prompt does.
+        let approved = plan.id === 'project' ? args.includes('--project') : yes;
         if (!approved && process.stdin.isTTY) {
           approved = await confirm(`    Add this to ${plan.label}? [y/N] `);
         }
@@ -989,10 +1097,13 @@ async function setupCommand(args = [], { extensionPath = null, dir = configDir()
     // changed (C4).
     const other = otherBrowserServer();
     if (other) {
-      write(`Another browser MCP server is configured (${other}): tell your agent to use BrowserZap when you mean your own Chrome.`);
+      write(`Another browser MCP server is configured (${other}). The agent guide below tells your agent to use`);
+      write('BrowserZap when you mean your own Chrome. Another server\'s entry is never changed.');
     }
     write('');
   }
+
+  if (!skipGuide) await offerAgentGuide({ yes });
 
   if (hasWsl()) {
     write('Using Claude Code (or another agent) inside WSL? Run this in WSL; BrowserZap still runs on Windows:');
@@ -1016,6 +1127,37 @@ async function setupCommand(args = [], { extensionPath = null, dir = configDir()
   write('');
   write(RESTART_NOTICE);
   return result.ok || !result.registryKey ? 0 : 1;
+}
+
+/**
+ * The agent guide (agent-guide.js): a `browserzap` skill and a short rule block, so an agent with Playwright or a
+ * browser skill installed still picks BrowserZap when the person means their own Chrome. One question for all
+ * detected clients; every file is printed first. `--no-guide` skips it, `browserzap uninstall` removes it.
+ */
+async function offerAgentGuide({ yes = false, home = os.homedir() } = {}) {
+  const plans = planAgentGuide({ home });
+  const pending = plans.filter((plan) => plan.files.some((f) => f.action !== 'current' && f.action !== 'foreign'));
+  if (plans.length === 0) return;
+  write('Agent guide (so your agent picks BrowserZap, not Playwright or a headless browser, for your Chrome)');
+  for (const plan of plans) {
+    for (const f of plan.files) {
+      const what = f.kind === 'skill' ? 'skill' : 'rule block';
+      const verb = { create: 'create', append: 'add to', update: 'update', current: 'up to date', foreign: 'left alone (not ours)' }[f.action];
+      write(`  ${plan.label} ${what}: ${verb} ${f.file}`);
+    }
+  }
+  if (pending.length === 0) { write(''); return; }
+  let approved = yes;
+  if (!approved && process.stdin.isTTY) approved = await confirm('  Install the agent guide? [y/N] ');
+  if (!approved) {
+    write(`  not installed${process.stdin.isTTY ? '' : ' — run again with --yes to install'}`);
+    write('');
+    return;
+  }
+  for (const plan of pending) {
+    for (const file of applyAgentGuide(plan)) write(`  written: ${file}`);
+  }
+  write('');
 }
 
 /** True when this file runs from npm's npx cache (`…/_npx/<hash>/node_modules/browserzap`). */
@@ -1067,10 +1209,13 @@ module.exports = {
   checkMcpClient,
   checkMcpClients,
   commandOnDisk,
+  windowsBatch,
   mcpHandshake,
   otherBrowserServer,
   RESTART_NOTICE,
   extensionManifestPath,
   doctor,
   setupCommand,
+  offerAgentGuide,
+  agentGuideStatus,
 };

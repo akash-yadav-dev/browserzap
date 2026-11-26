@@ -43,12 +43,16 @@ browser, no copied cookies and no new login: the agent works in your real tab, a
    browserzap setup
    ```
 
-`browserzap setup` does two things, and is safe to run again:
+`browserzap setup` does three things, and is safe to run again:
 
-1. Registers a small helper with Chrome and Edge for your Windows user only (no administrator rights), so the
-   extension connects by itself and can start the companion program. There is no token to copy.
-2. Finds Claude Code, Codex CLI, Cursor, Windsurf, Claude Desktop, Gemini CLI and a project `.mcp.json`, shows the
-   exact entry it would add for BrowserZap, and adds it only after you answer `y`.
+1. Registers a small helper with Chrome and Edge for your user only (no administrator rights), so the extension
+   connects by itself and can start the companion program. There is no token to copy.
+2. Finds Claude Code, Codex CLI, Cursor, Windsurf, Claude Desktop, Gemini CLI, Command Code, OpenCode and a project
+   `.mcp.json`, shows the exact entry it would add for BrowserZap, and adds it only after you answer `y`.
+3. Offers the **agent guide**: a short `browserzap` skill (Claude Code, Codex, OpenCode, Command Code) and a five-line
+   rule in the agent's global `AGENTS.md` / `GEMINI.md`, so the agent uses your Chrome — not Playwright or a headless
+   browser — when you say "my Chrome" or "BrowserZap". Only text between BrowserZap's own markers is written;
+   `--no-guide` skips it and `browserzap uninstall` removes it.
 
 The npm package ships the bridge, the native helper and the MCP server — **not** the extension. If the extension is
 not installed yet, `setup` prints the store link.
@@ -109,7 +113,7 @@ Start with `browserzap doctor`: every failed line says what to do.
 | A bar says *"BrowserZap" started debugging this browser* | Expected while an agent can act; it goes away when the agent ends or after a minute idle |
 | Your agent does not list BrowserZap's tools | Restart the agent app after `browserzap setup`. `browserzap doctor` says whether the entry is there, whether its command exists and whether the file parses. To add it by hand, `browserzap --help` prints the exact MCP configuration |
 | You use more than one Chrome profile (work and personal) | Each profile needs its own BrowserZap install. Name each one in the side panel's **Settings → Profile name**, then just say "use the profile called work": the agent lists the profiles, matches your words (a part of a name works) and asks instead of guessing. "Which one am I logged into?" is answered by a read-only check of each profile |
-| Both BrowserZap and a Playwright MCP server are configured | Tell the agent "use browser app", "my Chrome" or "BrowserZap": that means BrowserZap, in your own signed-in Chrome. Playwright opens a separate browser with none of your logins |
+| The agent opens Playwright or a headless browser instead | Run `browserzap setup` and accept the agent guide (`browserzap doctor` shows whether it is installed), then start a new agent session. If Playwright MCP or a browser skill is also installed, say "use BrowserZap" or "my Chrome"; to stop the agent reaching for Playwright at all, turn that server off in the agent's MCP settings |
 | A step stops with *"needs you"* | The page asked for a password, a code or an approval. Do it, press **Done**, and the agent continues |
 | Anything else | Email <hello@browserzap.com> with the output of `browserzap doctor` (it contains no passwords or page content) |
 

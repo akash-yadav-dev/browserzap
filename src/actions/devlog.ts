@@ -35,6 +35,7 @@
  */
 
 import { isInjectedOrStreaming, isStreamType, requestPathMatches } from './request-filter';
+import { type RedactCount, redactHeaderValue, redactText, redactUrl } from './secret-redact';
 
 const MAX_CONSOLE = 300;
 const MAX_REQUESTS = 400;
@@ -44,12 +45,12 @@ const TEXT_MAX = 500;
 const URL_MAX = 500;
 
 /**
- * Header values are the agent's evidence, not a place for credentials: these
- * four are replaced before anything is stored, so no log, ring buffer, result or
- * HAR export can carry them.
+ * Header values are the agent's evidence, not a place for credentials: a header
+ * whose name is a credential (Authorization, Cookie, Set-Cookie, X-Api-Key,
+ * X-CSRF-Token, …, see secret-redact.ts) loses its value, and a JWT or Bearer
+ * credential inside any other value goes too, before anything is stored — so no
+ * log, ring buffer, result or HAR export can carry one.
  */
-const REDACTED = '[redacted]';
-const REDACTED_HEADERS = new Set(['authorization', 'proxy-authorization', 'cookie', 'set-cookie']);
 /** Bound on one request's headers, per direction: pairs, name length, value length, total characters. */
 const MAX_HEADER_PAIRS = 30;
 const HEADER_NAME_MAX = 80;
@@ -172,6 +173,8 @@ export interface StreamMessage {
   /** Length of the payload before truncation. */
   textLength?: number;
   truncated?: boolean;
+  /** How many credential values were replaced with "[redacted]" in this message (secret-redact.ts). */
+  redacted?: number;
   /** Binary frames: what was sent, never the bytes themselves. */
   binaryBytes?: number;
   /** Binary frames: the first 16 bytes as hex. */
@@ -255,7 +258,8 @@ export function requestUrl(raw: string, documentUrl?: string): string {
     if (u.protocol === 'data:' || u.protocol === 'blob:') return `${u.protocol}…`;
     let same = false;
     try { same = Boolean(documentUrl) && new URL(documentUrl!).origin === u.origin; } catch { same = false; }
-    return clip(same ? `${u.origin}${u.pathname}${u.search}` : `${u.origin}${u.pathname}`, URL_MAX);
+    // A same-origin query keeps its names, and loses the values of credential parameters (?token=, ?code=, ?key=).
+    return clip(same ? redactUrl(`${u.origin}${u.pathname}${u.search}`) : `${u.origin}${u.pathname}`, URL_MAX);
   } catch {
     return '(unparsable url)';
   }
@@ -294,9 +298,7 @@ function redactHeaders(raw: unknown): HeaderPair[] {
     if (out.length >= MAX_HEADER_PAIRS) break;
     const plain = name.trim();
     if (!plain) continue;
-    const text = REDACTED_HEADERS.has(plain.toLowerCase())
-      ? REDACTED
-      : clip(String(value ?? ''), HEADER_VALUE_MAX);
+    const text = clip(redactHeaderValue(plain, String(value ?? '')), HEADER_VALUE_MAX);
     used += plain.length + text.length;
     if (used > HEADER_BUDGET) break;
     out.push({ name: clip(plain, HEADER_NAME_MAX), value: text });
@@ -339,16 +341,20 @@ function timingOf(raw: RawTiming | undefined, totalMs: number | null): RequestTi
   return { blocked: 0, dns, connect, ssl, send, wait, receive };
 }
 
+/** How much of a frame, SSE message or console line is scanned for credentials; the kept copy is far shorter. */
+const STREAM_SCAN_MAX = 64 * 1024;
+
 interface RemoteObject { type?: string; subtype?: string; value?: unknown; description?: string; unserializableValue?: string }
 
 /** console.log("a", 1, obj) → `a 1 Object` — values the page passed, as text. */
 export function consoleText(args: RemoteObject[] = []): string {
-  return clip(args.map((a) => {
+  // Redacted like a body: console.log(jwt) and a logged config object are as likely to carry a token.
+  return clip(redactText(args.map((a) => {
     if (a.type === 'string') return String(a.value ?? '');
     if (a.unserializableValue) return a.unserializableValue;
     if (a.value !== undefined && a.type !== 'object') return String(a.value);
     return a.description ?? a.type ?? '';
-  }).join(' '));
+  }).join(' ').slice(0, STREAM_SCAN_MAX)));
 }
 
 const LEVEL: Record<string, ConsoleEntry['level']> = {
@@ -536,12 +542,24 @@ function captureStream(log: TabLog, method: string, p: Record<string, any>): voi
       pushMessage(log, { ...base, ...binaryFacts(payload) });
       return;
     }
-    pushMessage(log, { ...base, text: truncate(payload), textLength: payload.length, truncated: payload.length > STREAM_TEXT_MAX });
+    // Redacted before it is kept: a frame can carry a token as easily as a header (secret-redact.ts).
+    const hidden: RedactCount = { count: 0 };
+    // Cut to a bounded size first: a busy socket's every frame is scanned in the service worker.
+    const clean = redactText(payload.length > STREAM_SCAN_MAX ? payload.slice(0, STREAM_SCAN_MAX) : payload, hidden);
+    pushMessage(log, {
+      ...base,
+      text: truncate(clean),
+      textLength: payload.length,
+      truncated: clean.length > STREAM_TEXT_MAX,
+      ...(hidden.count ? { redacted: hidden.count } : {}),
+    });
     return;
   }
   if (method === 'Network.eventSourceMessageReceived') {
     const house = connection(log, 'sse', requestId, '');
-    const data = String(p.data ?? '');
+    const raw = String(p.data ?? '');
+    const hidden: RedactCount = { count: 0 };
+    const data = redactText(raw.length > STREAM_SCAN_MAX ? raw.slice(0, STREAM_SCAN_MAX) : raw, hidden);
     const eventName = clip(String(p.eventName ?? ''), 80);
     const eventId = clip(String(p.eventId ?? ''), 120);
     pushMessage(log, {
@@ -551,8 +569,9 @@ function captureStream(log: TabLog, method: string, p: Record<string, any>): voi
       direction: 'server',
       at: Date.now(),
       text: truncate(data),
-      textLength: data.length,
+      textLength: raw.length,
       truncated: data.length > STREAM_TEXT_MAX,
+      ...(hidden.count ? { redacted: hidden.count } : {}),
       ...(eventName ? { eventName } : {}),
       ...(eventId ? { eventId } : {}),
     });
@@ -650,7 +669,7 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
     pushConsole(logFor(tabId), {
       level: 'error',
       source: 'exception',
-      text: clip(String(d.exception?.description ?? d.text ?? 'Uncaught exception')),
+      text: clip(redactText(String(d.exception?.description ?? d.text ?? 'Uncaught exception').slice(0, STREAM_SCAN_MAX))),
       ...(d.url ? { url: requestUrl(d.url, d.url), line: Number(d.lineNumber) + 1 } : {}),
       at: Date.now(),
     });
@@ -659,7 +678,8 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
     pushConsole(logFor(tabId), {
       level: LEVEL[String(e.level)] ?? 'info',
       source: 'browser',
-      text: clip(String(e.text ?? '')),
+      // Chrome's own CORS and failed-load messages quote the full URL, query and all.
+      text: clip(redactText(String(e.text ?? '').slice(0, STREAM_SCAN_MAX))),
       ...(e.url ? { url: requestUrl(e.url, e.url), line: typeof e.lineNumber === 'number' ? e.lineNumber + 1 : undefined } : {}),
       at: typeof e.timestamp === 'number' ? Math.round(e.timestamp) : Date.now(),
     });
@@ -704,8 +724,9 @@ export async function enableConsole(tabId: number, send: (method: string) => Pro
 export function devlogDetached(tabId: number): void {
   consoleOn.delete(tabId);
   consoleEnabling.delete(tabId);
-  // Requests still in flight will never finish on this connection.
-  logs.get(tabId)?.inflight.clear();
+  // The agent's control is over (session end, Stop, hand-back): the request log, headers, stream rings and cached
+  // bodies go with it. A tab the person keeps must not hand the next session what they did meanwhile (a login).
+  logs.delete(tabId);
 }
 
 chrome.tabs.onRemoved.addListener((tabId) => {

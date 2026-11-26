@@ -13,6 +13,17 @@ export default function Changelog() {
       <p className="eyebrow">Docs</p>
       <h1>Changelog</h1>
 
+      <h2>0.9.1 (in final testing)</h2>
+      <ul>
+        <li><strong>Debug your own app.</strong> Your agent can read one request’s headers and response, the messages on live connections (WebSocket and server-sent events), a HAR export, the CSS rules behind an element, and cookies and stored keys by name and size. Cookie and storage values are never read, and tokens, API keys and passwords are replaced with <code>[redacted]</code> first.</li>
+        <li><strong>Page dialogs no longer freeze a session.</strong> A click that opens an alert, confirm or prompt returns at once and says so; <code>page_dialog</code> answers it.</li>
+        <li><strong>Try other conditions</strong>: dark mode, offline, a slow network or CPU, another time zone or language, reduced motion; one reset puts it back.</li>
+        <li><strong>Which account am I in?</strong> <code>browser_profile_probe</code> says which Chrome profile is signed in to a site, and <code>browser_profile_info</code> what a profile has open (sites only).</li>
+        <li><strong>Your agent picks BrowserZap.</strong> <code>browserzap setup</code> now also sets up OpenCode and Command Code, and installs a short guide (a skill and a rule) so agents use your Chrome instead of starting a separate browser. <code>browserzap uninstall</code> removes it.</li>
+        <li><strong>A lighter tool list</strong>: about 22 % fewer tokens on every request, and <code>BROWSERZAP_TOOLS</code> profiles to load fewer tools.</li>
+        <li>54 tools. No new permissions.</li>
+      </ul>
+
       <h2>0.9.0</h2>
       <ul>
         <li><strong>Drag and drop.</strong> Your agent moves cards between columns, reorders lists, pulls sliders and draws on whiteboards, with its cursor following the drag. A drop that would delete something waits for you. Saved workflows can drag too.</li>

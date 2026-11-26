@@ -684,8 +684,22 @@ async function callToolWith(progress, requestId, toolName, args) {
     // D2/D3: a snapshot that hit its bound says what to do, and a first screenshot says what it left out.
     noteReadingOrder(toolName, env);
     if (downloadsBefore && env.ok) noteDownloads(env, downloadsBefore);
-    // page_har { save }: the HAR is also written next to the screenshots, and its path is in the result.
-    if (toolName === 'page_har' && env.ok && args.save === true) saveHarFile(env);
+    // page_har: { save } or a HAR too big for an agent's context is written next to the screenshots, and the result
+    // carries its path instead of the JSON (a 4 MB string would be cut off or refused by the client).
+    if (toolName === 'page_har' && env.ok) {
+      const json = harJsonOf(env);
+      const tooBig = json !== null && Buffer.byteLength(json, 'utf8') > MAX_INLINE_HAR_BYTES;
+      if (args.save === true || tooBig) {
+        saveHarFile(env);
+        if (env.harPath) {
+          delete env.har;
+          if (env.data) delete env.data.har;
+          if (env.evidence) delete env.evidence.har;
+          if (tooBig && args.save !== true) env.summary = `${env.summary ?? ''} Too large to return inline, so it was saved instead.`.trim();
+          env.nextAction = `Open or hand on ${env.harPath}; it is deleted with the screenshots.`;
+        }
+      }
+    }
     if (recorder) recorder.observe(toolName, args, env);
     return finish(env, extra);
   } finally {
@@ -833,6 +847,9 @@ function describeBytes(bytes) {
  * The file name is generated here (`har-<time>-<random>.har`), never taken from an argument, and the joined path is
  * checked to be directly inside the folder, so a save can never write outside it.
  */
+/** The largest HAR returned in a result; anything bigger is only saved. */
+const MAX_INLINE_HAR_BYTES = 100_000;
+
 function saveHarFile(env) {
   const json = harJsonOf(env);
   if (json === null) {
@@ -1469,10 +1486,25 @@ async function profileTool(traceId, toolName, args) {
   } else if (toolName === 'browser_profile_info') {
     payload = { profile: args.profile };
   } else if (toolName === 'browser_profile_probe') {
-    payload = { url: args.url, ...(Array.isArray(args.profiles) ? { profiles: args.profiles } : {}) };
+    payload = {
+      url: args.url,
+      ...(Array.isArray(args.profiles) ? { profiles: args.profiles } : {}),
+      // The extension checks it again: a probe reaches profiles this session is not bound to.
+      ...(ALLOWED_ORIGINS ? { allowedOrigins: ALLOWED_ORIGINS } : {}),
+    };
   }
-  // A probe opens a page in every profile it is given: never while a background run drives this session's tab.
+  // A probe opens a page in every profile it is given: never outside BROWSERZAP_ALLOWED_ORIGINS, and never while a
+  // background run drives this session's tab.
   if (toolName === 'browser_profile_probe') {
+    if (ALLOWED_ORIGINS) {
+      let origin = null;
+      try { origin = new URL(String(args.url)).origin; } catch { /* refused below */ }
+      if (!origin || !ALLOWED_ORIGINS.includes(origin)) {
+        return errorEnvelope(traceId, 'POLICY_BLOCKED',
+          'That site is outside BROWSERZAP_ALLOWED_ORIGINS, so no profile will open it.',
+          `Probe a site this session may use: ${ALLOWED_ORIGINS.join(', ')}.`);
+      }
+    }
     const running = backgroundRuns.active();
     if (running) {
       return errorEnvelope(traceId, 'TAB_BUSY',

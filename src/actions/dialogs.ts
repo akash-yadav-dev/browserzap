@@ -22,9 +22,14 @@
  */
 
 import type { ActionResult } from '../types/protocol';
-import { cdp, ensureDebuggerAttached, holdDebugger, releaseDebugger, trustedClickPoint } from './input';
-import { pageState, type ActionContext, type Params } from './context';
-import { poll } from './polling';
+import { cdp, ensureDebuggerAttached, holdDebugger, onTabReleased, releaseDebugger, trustedClickPoint } from './input';
+import { originAllowed, originOf, pageState, type ActionContext, type Params } from './context';
+import { dialogAcceptRisk } from './dialog-risk';
+import { DESTRUCTIVE_RE, FINANCIAL_RE, SIDE_EFFECT_RE } from '../engine/vocabulary';
+import { poll, withTimeout } from './polling';
+
+/** How long releasing the file-chooser interception may wait for Chrome (see releaseDialogs). */
+const RELEASE_WAIT_MS = 1000;
 import { completed, failed } from './results';
 
 interface Chooser {
@@ -79,7 +84,12 @@ export async function releaseDialogs(tabId: number): Promise<{ multiple: boolean
   if (!choosers.has(tabId)) return null;
   const opened = choosers.get(tabId) ?? null;
   choosers.delete(tabId);
-  await cdp(tabId, 'Page.setInterceptFileChooserDialog', { enabled: false }).catch(() => {});
+  // Bounded: while a JavaScript dialog is open Chrome holds Page commands until it is answered, and an unbounded
+  // wait here kept the click that opened the dialog — and the tab lock page_dialog needs — for 45 s. The command
+  // stays queued in Chrome, so interception still ends as soon as the dialog closes.
+  const off = cdp(tabId, 'Page.setInterceptFileChooserDialog', { enabled: false });
+  off.catch(() => {});
+  await withTimeout(off, RELEASE_WAIT_MS, () => new Error('held by an open dialog')).catch(() => {});
   return opened ? { multiple: opened.multiple } : null;
 }
 
@@ -150,7 +160,42 @@ const MESSAGE_MAX = 300;
 /** Longest prompt text an agent may answer a prompt with (bridge schema: 1000). */
 const PROMPT_MAX = 1000;
 
-const openDialogs = new Map<number, PendingDialog>();
+/** Longest message text the risk check reads: a long preamble must not push "Delete everything?" out of it. */
+const RISK_TEXT_MAX = 8000;
+
+/** What is stored per tab: the public record plus the text the risk check reads (never returned). */
+interface OpenDialog extends PendingDialog { riskText: string }
+
+const openDialogs = new Map<number, OpenDialog>();
+/** Callers waiting for a dialog to open on a tab (`whenDialogOpens`), told the moment Chrome reports one. */
+const dialogWaiters = new Map<number, Set<(dialog: PendingDialog) => void>>();
+
+/**
+ * Resolves when the page opens a JavaScript dialog on this tab. An action races
+ * its own work against this: the dialog pauses the renderer, so every page call
+ * the action still had to make would wait out its timeout (a click that opened an
+ * alert used to hold the tab for 45 s, and page_dialog queued behind it).
+ * `cancel` must be called when the race is over.
+ */
+export function whenDialogOpens(tabId: number): { promise: Promise<PendingDialog>; cancel: () => void } {
+  let listener!: (dialog: PendingDialog) => void;
+  const promise = new Promise<PendingDialog>((resolve) => { listener = resolve; });
+  const set = dialogWaiters.get(tabId) ?? new Set();
+  set.add(listener);
+  dialogWaiters.set(tabId, set);
+  return {
+    promise,
+    cancel: () => {
+      set.delete(listener);
+      if (set.size === 0 && dialogWaiters.get(tabId) === set) dialogWaiters.delete(tabId);
+    },
+  };
+}
+
+/** Whether a dialog is waiting on this tab right now (sync; for the worker's own page reads). */
+export function dialogIsOpen(tabId: number): boolean {
+  return openDialogs.has(tabId);
+}
 /**
  * Tabs where this module holds the debugger open because a dialog is waiting.
  *
@@ -174,7 +219,8 @@ function releaseDialogHold(tabId: number): void {
 }
 
 function dialogKind(value: unknown): DialogKind {
-  return value === 'confirm' || value === 'prompt' || value === 'beforeunload' ? value : 'alert';
+  // An unknown type fails closed: treated as a confirm, so accepting it can still ask.
+  return value === 'alert' || value === 'prompt' || value === 'beforeunload' ? value : 'confirm';
 }
 
 function clipMessage(text: string): string {
@@ -187,13 +233,17 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
   if (tabId === undefined) return;
   if (method === 'Page.javascriptDialogOpening') {
     const p = params as { type?: string; message?: string; defaultPrompt?: string } | undefined;
+    const raw = String(p?.message ?? '');
     openDialogs.set(tabId, {
       type: dialogKind(p?.type),
-      message: clipMessage(String(p?.message ?? '')),
+      message: clipMessage(raw),
+      riskText: raw.replace(/\s+/g, ' ').slice(0, RISK_TEXT_MAX),
       hasDefaultPrompt: typeof p?.defaultPrompt === 'string' && p.defaultPrompt !== '',
     });
     // Kept open until it is answered: see `dialogHolds`.
     holdForDialog(tabId);
+    const pending = pendingDialog(tabId);
+    if (pending) for (const notify of dialogWaiters.get(tabId) ?? []) notify(pending);
     return;
   }
   // Answered — by this action, by the person in the page, or by Chrome itself
@@ -233,6 +283,26 @@ chrome.debugger.onDetach.addListener((source) => {
   choosers.delete(source.tabId);
   pageOn.delete(source.tabId);
   releaseDialogHold(source.tabId);
+});
+
+/**
+ * BrowserZap let go of this tab itself (session end, Stop): Chrome sends no onDetach for a detach the extension
+ * asked for, so the record and the hold are dropped here. Left behind, every later action would answer DIALOG_OPEN
+ * for a dialog the person already answered, and the hold would cut another action's debugger count short.
+ */
+export function forgetDialogs(tabId: number): void {
+  openDialogs.delete(tabId);
+  choosers.delete(tabId);
+  pageOn.delete(tabId);
+  releaseDialogHold(tabId);
+}
+
+// BrowserZap let the tab go (session end, Stop, hand-back): the debugger session, and with it the hold, is gone.
+onTabReleased((tabId) => {
+  openDialogs.delete(tabId);
+  choosers.delete(tabId);
+  pageOn.delete(tabId);
+  dialogHolds.delete(tabId);
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
@@ -292,6 +362,55 @@ export async function doDialogs(id: string, ctx: ActionContext, params: Params):
     }, await pageState(ctx.tabId));
   }
 
+  // Pressing OK on "Delete all your drafts?" is the commit, whatever button opened it: it asks like that button
+  // would (dialog-risk.ts). The card cannot be drawn on a paused page, so the side panel and the notification ask.
+  if (action === 'accept') {
+    const here = await pageState(ctx.tabId);
+    const origin = originOf(here?.url ?? '');
+    if (!originAllowed(ctx, origin)) {
+      return failed(id, 'POLICY_BLOCKED', `${origin || 'This page'} is outside the allowed origins for this session, so its dialog is not accepted.`, {
+        nextAction: 'Call page_dialog with action "dismiss", or ask the user to answer it.',
+      }, here);
+    }
+  }
+  const risk = action === 'accept' ? dialogAcceptRisk(record.type, record.riskText, { destructive: DESTRUCTIVE_RE, financial: FINANCIAL_RE, sideEffect: SIDE_EFFECT_RE }) : null;
+  if (risk) {
+    const state = await pageState(ctx.tabId);
+    const summary = `Accept the ${record.type} "${record.message.slice(0, 80)}"`;
+    const approvalId = typeof params.approvalId === 'string' ? params.approvalId : undefined;
+    const decision = await ctx.approve({
+      fingerprint: `dialog|${record.type}|${record.riskText}`,
+      origin: originOf(state?.url ?? ''),
+      summary,
+      risk,
+    }, approvalId);
+    if (decision.status === 'blocked') {
+      return failed(id, 'POLICY_BLOCKED', `${summary} is blocked by the user's settings (BrowserZap Settings → Permissions).`, {
+        nextAction: 'Do not retry. Dismiss the dialog with page_dialog action "dismiss" and tell the user it is blocked in their permissions.',
+      }, state);
+    }
+    if (decision.status === 'denied') {
+      return failed(id, 'POLICY_BLOCKED', `The user declined: ${summary}.`, {
+        payload: { approvalId: decision.approvalId },
+        nextAction: 'Call page_dialog with action "dismiss" to close the dialog.',
+      }, state);
+    }
+    if (decision.status === 'pending') {
+      return failed(id, 'USER_CONFIRMATION_REQUIRED',
+        `${summary} is a ${risk.replace(/_/g, ' ')} step and needs the user's approval in the BrowserZap side panel ` +
+        '(the page is paused, so no card can be shown on it).', {
+          payload: { approvalId: decision.approvalId, risk },
+          nextAction: 'Tell the user to press Approve once in the BrowserZap side panel (or answer the dialog themselves), then repeat this exact call with approvalId.',
+        }, state);
+    }
+    // The approval may have waited: it covers this dialog only, never one the page opened after this one closed.
+    if (openDialogs.get(ctx.tabId) !== record) {
+      return failed(id, 'STALE_SNAPSHOT', 'The dialog that was approved has closed; nothing was accepted.', {
+        nextAction: 'Call page_inspect. If another dialog is open, call page_dialog for it (it asks again).',
+      }, await pageState(ctx.tabId));
+    }
+  }
+
   try {
     await cdp(ctx.tabId, 'Page.handleJavaScriptDialog', {
       accept: action === 'accept',
@@ -317,7 +436,7 @@ export async function doDialogs(id: string, ctx: ActionContext, params: Params):
     `Answered ${what}: ${action === 'accept' ? 'accepted' : 'dismissed'}. Nothing is waiting on the page any more.`, {
       payload: { dialog: { open: false, handled: { type: record.type, action } } },
       evidence: { dialogType: record.type },
-      nextAction: 'Repeat the action that timed out; it was waiting on this dialog.',
+      nextAction: 'The page is running again: carry on, and repeat a call that failed with DIALOG_OPEN or timed out.',
     }, await pageState(ctx.tabId));
 }
 

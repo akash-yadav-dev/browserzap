@@ -61,6 +61,7 @@ import { applyStyles, applyStylesEarly, forgetTabStyles, restyleTabs } from './s
 import { STYLES_KEY } from '../styles/rules';
 import { PROFILE_ALIASES_KEY, normalizeAliases } from '../settings/aliases';
 import { emulationDetached, reapplyZoom, resetViewport, viewportList } from '../actions/emulation';
+import { dialogIsOpen, forgetDialogs } from '../actions/dialogs';
 
 // ─── State ───────────────────────────────────────────────────────────────────
 
@@ -427,6 +428,8 @@ function reply(sessionId: string, result: ActionResult): void {
 
 /** The person-facing "agent in control" indicator, drawn by the page engine. */
 function indicator(tabId: number, phase: 'show' | 'idle' | 'hide' | 'ringHide'): void {
+  // Only drawing waits for an open dialog: a hide must still land when it closes, or the border outlives the agent.
+  if (phase === 'show' && dialogIsOpen(tabId)) return;
   runEngine(tabId, 'indicator', { phase }).catch(() => {});
 }
 
@@ -527,8 +530,9 @@ function takeControl(session: AgentSession, reason: string): void {
         // The tab's agent buffers go with the agent's control: its request log,
         // page-stream rings and cached bodies, its network watcher and its
         // emulation records (0.9.1). Detaching the debugger also drops the
-        // pending-dialog record that goes with it (dialogs.ts).
+        // pending-dialog record, which Chrome does not report for a detach we asked for (dialogs.ts).
         markDetached(tabId);
+        forgetDialogs(tabId);
       });
   }
   send({
@@ -742,6 +746,7 @@ async function cleanupSession(sessionId: string, session: AgentSession): Promise
     // tab's idle-detach countdown. A tab the person keeps is theirs to use with
     // no agent buffer left in it, and no stale hold on the debugger.
     markDetached(tabId);
+    forgetDialogs(tabId);
   }
   clearTimeout(trimTimers.get(sessionId));
   trimTimers.delete(sessionId);
@@ -893,6 +898,8 @@ const SHARED_KEY = 'bz_shared_tabs';
 const tabSnapshots = new Map<string, Map<number, TabSnapshot>>();
 
 async function readTabSnapshot(tabId: number): Promise<TabSnapshot | null> {
+  // A JavaScript dialog pauses the page: the engine could not answer, and waiting for it would hold page_dialog up.
+  if (dialogIsOpen(tabId)) return null;
   try {
     const snapshot = await runEngine<TabSnapshot & { ok: boolean }>(tabId, 'tabState');
     if (!snapshot.ok) return null;
@@ -1262,6 +1269,13 @@ async function handleResume(message: AgentAction, session: AgentSession, signal:
     pauseWaiters.set(pause.id, list);
     await waitFor(list, waitMs, signal);
   }
+  // The person pressed Stop (or the session ended) while this call waited: the pause is gone, not "still waiting".
+  if (session.pause !== pause) {
+    reply(session.id, failed(message.id, 'CANCELLED', 'The person stopped the agent and took over the tab; the hand-off was cancelled.', {
+      nextAction: 'Do not continue the task in this tab. Ask the person what they want to do next.',
+    }));
+    return;
+  }
   if (!pause.done) {
     reply(session.id, completed(message.id, 'Still waiting for the user.', {
       state: 'needs_user',
@@ -1556,9 +1570,16 @@ function classifyProbe(signals: ProbeSignals): { verdict: 'signedIn' | 'signedOu
  * it waits for the page with a bounded 250 ms poll (never a fixed sleep) and is
  * closed in a finally block whatever happens.
  */
-async function profileProbe(rawUrl: unknown): Promise<Record<string, unknown>> {
+async function profileProbe(rawUrl: unknown, rawAllowed?: unknown): Promise<Record<string, unknown>> {
   const url = typeof rawUrl === 'string' ? rawUrl.trim() : '';
   if (!isSafeUrl(url)) throw new ProfileProbeFailure('INVALID_ARGUMENT', 'A profile_probe needs an http(s) url.');
+  // The session's origin limit holds here too: a probe opens the page in a profile the session is not bound to.
+  if (Array.isArray(rawAllowed)) {
+    const allowed = rawAllowed.filter((origin): origin is string => typeof origin === 'string');
+    if (!allowed.includes(new URL(url).origin)) {
+      throw new ProfileProbeFailure('POLICY_BLOCKED', 'That site is outside the origins this session may use.');
+    }
+  }
   const started = Date.now();
   const deadline = started + PROBE_READY_MS;
   let tabId: number | undefined;
@@ -1591,7 +1612,10 @@ async function profileProbe(rawUrl: unknown): Promise<Record<string, unknown>> {
         : `The page did not finish loading within ${PROBE_READY_MS} ms.`);
     }
     const classified = classifyProbe(signals);
-    return { verdict: classified.verdict, finalUrl: signals.url, signals: classified.signals, elapsedMs: Date.now() - started };
+    // Origin and path only: a redirect's query can carry an OAuth code or a token.
+    let finalUrl = '';
+    try { const u = new URL(signals.url); finalUrl = `${u.origin}${u.pathname}`; } catch { /* left empty */ }
+    return { verdict: classified.verdict, finalUrl, signals: classified.signals, elapsedMs: Date.now() - started };
   } finally {
     if (tabId !== undefined) await chrome.tabs.remove(tabId).catch(() => {});
   }
@@ -1612,7 +1636,7 @@ async function handleProfileAction(message: ProfileActionMessage): Promise<void>
     }
     if (message.action === 'profile_probe') {
       const args = message.args ?? {};
-      send({ type: 'profile_reply', id: message.id, ok: true, data: await profileProbe(args.url) });
+      send({ type: 'profile_reply', id: message.id, ok: true, data: await profileProbe(args.url, args.allowedOrigins) });
       return;
     }
     fail('INVALID_ARGUMENT', `Unknown profile action: ${String(message.action)}`);

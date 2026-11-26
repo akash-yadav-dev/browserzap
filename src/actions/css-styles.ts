@@ -29,6 +29,7 @@ import type { EngineFailure } from '../types/engine';
 import { originAllowed, originOf, pageState, type ActionContext, type Params } from './context';
 import { cdp, ensureDebuggerAttached } from './input';
 import { engine } from './engine-client';
+import { redactUrl } from './secret-redact';
 import { ActionFailure, completed, failed, fromEngine } from './results';
 
 // ─── Bounds ─────────────────────────────────────────────────────────────────
@@ -112,6 +113,8 @@ interface CssProperty {
   important?: boolean;
   implicit?: boolean;
   disabled?: boolean;
+  /** Where the declaration is in the source. Present on what the author wrote; absent on Chrome's parsed copies. */
+  range?: unknown;
 }
 
 interface CssStyle {
@@ -295,8 +298,7 @@ async function boxMatches(tabId: number, nodeId: number, box: { width: number; h
  * up to. Only read when the point lands on a nested child, which is the case that
  * needs it; the tree can be large, so the walk is bounded too.
  */
-async function parentIndex(tabId: number): Promise<Map<number, number | undefined>> {
-  const { root } = await cdp<{ root: DomNode }>(tabId, 'DOM.getDocument', { depth: -1, pierce: false });
+function parentIndex(root: DomNode): Map<number, number | undefined> {
   const parents = new Map<number, number | undefined>();
   const stack: DomNode[] = [root];
   while (stack.length && parents.size < MAX_TREE_NODES) {
@@ -322,7 +324,29 @@ interface NodePoint {
  * the target. Anything else is refused rather than answered with another
  * element's styles.
  */
-async function locateNode(tabId: number, box: NonNullable<MeasureResult['box']>): Promise<{ nodeId: number; how: 'point' | 'ancestor' }> {
+/**
+ * The node by the structural path the engine computed for the element it resolved — no hit test, so an overlay
+ * over the element (BrowserZap's own cursor or border, a page's sticky banner) cannot get in the way. Accepted only
+ * when its box is the measured one; anything else falls back to the hit test.
+ */
+async function nodeByPath(
+  tabId: number,
+  rootId: number,
+  path: string | null,
+  box: { width: number; height: number },
+): Promise<{ nodeId: number; how: 'path' } | null> {
+  if (!path) return null;
+  const found = await cdp<{ nodeId?: number }>(tabId, 'DOM.querySelector', { nodeId: rootId, selector: path }).catch(() => null);
+  const nodeId = found?.nodeId ?? 0;
+  if (!nodeId || !await boxMatches(tabId, nodeId, box)) return null;
+  return { nodeId, how: 'path' };
+}
+
+async function locateNode(
+  tabId: number,
+  box: NonNullable<MeasureResult['box']>,
+  parents: Map<number, number | undefined>,
+): Promise<{ nodeId: number; how: 'point' | 'ancestor' }> {
   const view = box.viewport ?? { x: box.x, y: box.y };
   const x = Math.round(view.x + box.width / 2);
   const y = Math.round(view.y + box.height / 2);
@@ -342,9 +366,8 @@ async function locateNode(tabId: number, box: NonNullable<MeasureResult['box']>)
   if (nodeId && await boxMatches(tabId, nodeId, box)) return { nodeId, how: 'point' };
 
   // The centre belongs to a child: the target is an ancestor of it.
-  const parents = nodeId ? await parentIndex(tabId).catch(() => null) : null;
   let current = nodeId;
-  for (let depth = 0; parents && current && depth < MAX_ANCESTORS; depth += 1) {
+  for (let depth = 0; current && depth < MAX_ANCESTORS; depth += 1) {
     const parent = parents.get(current);
     if (!parent) break;
     if (await boxMatches(tabId, parent, box)) return { nodeId: parent, how: 'ancestor' };
@@ -374,7 +397,7 @@ export async function doStyles(id: string, ctx: ActionContext, params: Params): 
 
   // The same resolver element_click and page_measure use: exact, and an
   // ambiguous target is refused with candidates rather than guessed.
-  const measured = await engine<MeasureResult>(tabId, 'measure', { target: params.target });
+  const measured = await engine<MeasureResult & { path?: string | null }>(tabId, 'measure', { target: params.target, withPath: true });
   if (!measured.ok) throw fromEngine(measured as unknown as EngineFailure);
   const box = measured.box;
   if (!box || box.width <= 0 || box.height <= 0) {
@@ -406,8 +429,11 @@ export async function doStyles(id: string, ctx: ActionContext, params: Params): 
   let computedStyle: ComputedEntry[] = [];
   try {
     await cdp(tabId, 'DOM.enable');
-    await cdp(tabId, 'DOM.getDocument', { depth: 0 });
-    const located = await locateNode(tabId, box);
+    // One full read of the tree, before anything else: every later DOM.getDocument would invalidate the node ids
+    // getNodeForLocation hands back, and a node the front end has not been sent has no box model to compare.
+    const { root } = await cdp<{ root: DomNode }>(tabId, 'DOM.getDocument', { depth: -1, pierce: false });
+    const located = await nodeByPath(tabId, root.nodeId, measured.path ?? null, box)
+      ?? await locateNode(tabId, box, parentIndex(root));
     await cdp(tabId, 'CSS.enable');
     matched = await cdp<MatchedStyles>(tabId, 'CSS.getMatchedStylesForNode', { nodeId: located.nodeId });
     const computed = await cdp<{ computedStyle?: ComputedEntry[] }>(tabId, 'CSS.getComputedStyleForNode', { nodeId: located.nodeId });
@@ -455,9 +481,14 @@ export async function doStyles(id: string, ctx: ActionContext, params: Params): 
       truncated = true;
       continue;
     }
-    const properties = (rule.style?.cssProperties ?? [])
-      // Shorthand expansion duplicates the author's text: only what was written.
-      .filter((property) => typeof property.name === 'string' && property.name !== '' && property.implicit !== true && property.disabled !== true);
+    const all = rule.style?.cssProperties ?? [];
+    // Chrome lists each declaration the author wrote (with its source range) and then its parsed copies — the same
+    // property again, and a shorthand's longhands — without one. Only what was written: when a rule has ranges at
+    // all, the entries without one are those copies. (A user-agent rule has no ranges, so nothing is dropped there.)
+    const authored = all.some((property) => property.range !== undefined);
+    const properties = all
+      .filter((property) => typeof property.name === 'string' && property.name !== '' && property.implicit !== true && property.disabled !== true)
+      .filter((property) => !authored || property.range !== undefined);
     const view: MatchedRule = {
       origin: ruleOrigin(rule.origin),
       selector: clip(String(rule.selectorList?.text ?? ''), SELECTOR_MAX),
@@ -471,7 +502,8 @@ export async function doStyles(id: string, ctx: ActionContext, params: Params): 
     const sheet = rule.styleSheetId ? sheetMap.get(rule.styleSheetId) : undefined;
     if (sheet?.url) {
       const line = typeof rule.startingLine === 'number' ? rule.startingLine + sheet.startLine + 1 : undefined;
-      view.source = { url: clip(sheet.url, URL_MAX), ...(line === undefined ? {} : { line }) };
+      // A signed CDN stylesheet URL (X-Amz-Signature, ?token=) loses its credential parameters.
+      view.source = { url: clip(redactUrl(sheet.url), URL_MAX), ...(line === undefined ? {} : { line }) };
     }
     for (const property of properties) {
       const name = String(property.name);

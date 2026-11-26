@@ -9,9 +9,9 @@
  *     cookie's name, domain, path, expiry, httpOnly, secure, sameSite and size.
  *     The cookie's value is never read, never held, never returned: the CDP
  *     cookie shape this module uses has no `value` field at all.
- *   - `local` / `session` read DOMStorage.getDOMStorageItems for the tab's origin
- *     and keep each key with its size in bytes. The stored value is measured for
- *     its size and immediately dropped — it is never stored, returned or logged.
+ *   - `local` / `session` run one fixed function in the page's isolated world
+ *     (`storageKeySizes`) that returns each key with its value's size in bytes.
+ *     The value is measured inside the page and never leaves it.
  *
  * Read-only, bounded (50 entries by default, 100 at most), through the debugger
  * BrowserZap already holds. Nothing here writes to the page or its storage.
@@ -22,12 +22,7 @@ import { originAllowed, originOf, pageState, type ActionContext, type Params } f
 import { cdp, ensureDebuggerAttached, ensureNetworkDomain } from './input';
 import { ActionFailure, completed, failed } from './results';
 
-/**
- * Rows returned when the call does not ask: 50, the same default page_network and
- * page_stream use. (The shipped schema's description prints the maximum as the
- * default — "default 100" — which does not match this build; tools.js cannot be
- * edited from here, so the mismatch is reported instead of made true.)
- */
+/** Rows returned when the call does not ask: 50, as in the schema (bridge-server/limits.js DEFAULT_STORAGE_ITEMS). */
 const DEFAULT_LIMIT = 50;
 /** The schema's own maximum (bridge-server/limits.js MAX_STORAGE_ITEMS). */
 const MAX_LIMIT = 100;
@@ -72,10 +67,24 @@ export interface ItemMeta {
   matches?: boolean;
 }
 
-const encoder = new TextEncoder();
-
-function bytesOf(text: string): number {
-  return encoder.encode(text).length;
+/**
+ * Runs in the page's isolated world (chrome.scripting): key names and value sizes in bytes, never a value.
+ * Self-contained — it may not reference anything outside its own body.
+ */
+function storageKeySizes(local: boolean, max: number): { ok: boolean; entries?: Array<[string, number]>; error?: string } {
+  try {
+    const store = local ? window.localStorage : window.sessionStorage;
+    const encoder = new TextEncoder();
+    const entries: Array<[string, number]> = [];
+    for (let i = 0; i < store.length && entries.length < max; i += 1) {
+      const name = store.key(i);
+      if (name === null) continue;
+      entries.push([name, encoder.encode(store.getItem(name) ?? '').length]);
+    }
+    return { ok: true, entries };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
 }
 
 function clip(text: string, max = KEY_MAX): string {
@@ -211,20 +220,20 @@ export async function doStorage(id: string, ctx: ActionContext, params: Params):
     }, await pageState(ctx.tabId));
   }
 
-  // localStorage / sessionStorage of the tab's own origin.
-  const storageId = { securityOrigin: page.origin, isLocalStorage: kind === 'local' };
-  let raw: string[][] = [];
+  // localStorage / sessionStorage of the tab's own origin. Chrome does not give an extension's debugger the
+  // DOMStorage domain ("'DOMStorage.enable' wasn't found"), so the keys are read by a fixed function in the page's
+  // isolated world, which shares the page's storage. It returns key names and byte sizes only: the values are
+  // measured inside the page and never leave it.
+  let raw: Array<[string, number]> = [];
   try {
-    await cdp(ctx.tabId, 'DOMStorage.enable');
-    try {
-      const result = await cdp<{ entries?: string[][] }>(ctx.tabId, 'DOMStorage.getDOMStorageItems', { storageId });
-      raw = Array.isArray(result.entries) ? result.entries : [];
-    } finally {
-      // Nothing else reads this domain, and left on it streams a notification per
-      // storage change to a worker that does not want them: it is switched off again
-      // even when the read failed. Chrome would clear it with the session anyway.
-      await cdp(ctx.tabId, 'DOMStorage.disable').catch(() => {});
-    }
+    const [frame] = await chrome.scripting.executeScript({
+      target: { tabId: ctx.tabId, frameIds: [0] },
+      func: storageKeySizes,
+      args: [kind === 'local', MAX_SCANNED + 1],
+    });
+    const result = frame?.result as { ok: boolean; entries?: Array<[string, number]>; error?: string } | undefined;
+    if (!result?.ok) throw new Error(result?.error ?? 'no answer from the page');
+    raw = Array.isArray(result.entries) ? result.entries : [];
   } catch (err) {
     return failed(id, 'INTERNAL',
       `Chrome could not read this tab's ${kind === 'local' ? 'localStorage' : 'sessionStorage'}: ${err instanceof Error ? err.message : String(err)}.`, {
@@ -238,14 +247,13 @@ export async function doStorage(id: string, ctx: ActionContext, params: Params):
   for (const entry of raw) {
     if (scanned >= MAX_SCANNED) break;
     scanned += 1;
-    if (!Array.isArray(entry) || entry.length === 0) continue;
+    if (!Array.isArray(entry)) continue;
     const name = String(entry[0] ?? '');
     if (key !== null && name !== key) continue;
     total += 1;
     if (entries.length >= limit) continue;
-    // The value is measured and dropped here: it never leaves this loop, and no
-    // copy of it is kept anywhere.
-    const size = bytesOf(String(entry[1] ?? ''));
+    // Measured in the page (storageKeySizes): no value ever reached this worker.
+    const size = Number.isFinite(entry[1]) ? Number(entry[1]) : 0;
     entries.push({ key: clip(name), size, ...(key === null ? {} : { matches: name === key }) });
   }
   const bytes = entries.reduce((sum, entry) => sum + entry.size, 0);

@@ -185,11 +185,23 @@ function clearSession(tabId: number, { forgetCancel = false }: { forgetCancel?: 
   inUse.delete(tabId);
 }
 
+/**
+ * Modules that keep per-tab debugger state and cannot be imported here (they import this file): told when BrowserZap
+ * lets a tab go itself. Chrome fires no onDetach for our own detach, so without this a dialog record outlives it.
+ */
+const releaseHooks: Array<(tabId: number) => void> = [];
+export function onTabReleased(hook: (tabId: number) => void): void {
+  releaseHooks.push(hook);
+}
+
 export function markDetached(tabId: number): void {
   clearSession(tabId, { forgetCancel: true });
   untrackTab(tabId);
   devlogDetached(tabId);
   emulationForgotten(tabId);
+  for (const hook of releaseHooks) {
+    try { hook(tabId); } catch { /* one module's clean-up never stops the others */ }
+  }
 }
 
 // ─── Detaching (D-35) ────────────────────────────────────────────────────────

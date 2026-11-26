@@ -65,7 +65,7 @@ npm run release:check                   :: version/protocol agreement + verify +
 npm run build                           :: webpack -> extension/
 npm run build:e2e                       :: webpack --env e2e -> extension-e2e/ (test timers only; never shipped)
 npm run test:e2e:fast                   :: 2–3 min before a commit (needs build:e2e)
-npm run test:e2e                        :: 236 real-browser tests in twenty-four files, E2E build, ~21 min (before a PR)
+npm run test:e2e                        :: 246 real-browser tests in twenty-five files, E2E build, ~20 min (before a PR)
 npm run test:e2e:real-timers            :: the same suite against production timers, ~15 min+ (nightly/release)
 npm run compare:duplicates              :: look-alike targeting vs Playwright MCP + Chrome DevTools MCP
 npm run bench:fingerprints              :: automation signals a page sees, per tool (docs/BENCHMARKS.md)
@@ -94,6 +94,9 @@ node bridge-server/index.js --uninstall [--purge]
 | `src/actions/browser-actions.ts` | The actions and their dispatcher: policy, approvals, target resolution, `element` payload |
 | `src/actions/{polling,engine-client,input,verify,navigation,results,context}.ts` | One `poll()` for every wait; engine calls and target polling; trusted vs in-page input; postcondition watch; navigation; result shapes |
 | `src/actions/devlog.ts` | `page_console` / `page_network`: per-tab console and request buffers from the debugger connection, bounded, never logged |
+| `src/actions/secret-redact.ts` | Credential redaction for every network debugging result (headers, URLs, bodies, frames, SSE, HAR), applied at capture; pure, unit-tested |
+| `src/actions/{network-detail,dialogs,storage-view,css-styles,emulation}.ts` | 0.9.1 debugging tools: `page_request`/`page_stream`/`page_har`, `page_dialog` (and the dialog race in `executeAction`), `page_storage`, `page_styles`, `page_emulate` |
+| `bridge-server/agent-guide.js`, `bridge-server/agent-guide/SKILL.md` | The agent guide `setup` installs: a `browserzap` skill and a marked rule block, so agents pick BrowserZap over Playwright; removed by `uninstall` |
 | `src/actions/{settle,site}.ts` ↔ `src/engine/site-error*.ts` | Settle before acting (network quiet, bounded); the site's own error page: pure rules, DOM adapter, and the `SITE_ERROR` results |
 | `src/types/limits.ts` ↔ `bridge-server/limits.js` | Every time limit, mirrored and checked by a contract test |
 | `src/background/service-worker.ts` | Sessions, tab groups, approvals, pause/resume, per-tab locks, `tabNotice` |
@@ -147,6 +150,13 @@ JavaScript and test hooks: keep them.
   choose without saying so. Since 0.8.5 that rule is D-0.8-11, not D-21: the agent's own tab stays its tab when the
   person clicks, types or navigates in it or activates another tab of the group (no `NO_ACTIVE_TAB` for a moved focus);
   the next result carries a value-free `tabChanges` note and says to `page_inspect` first.
+- **A JavaScript dialog pauses the renderer.** While an alert/confirm/prompt is open, every engine call and many CDP
+  `Page.*` commands wait until it is answered. Any wait that can run while one is open must be bounded, and the worker
+  must not read the page (`dialogIsOpen`). An action that opens one returns at once (`raceDialog`); anything else gets
+  `DIALOG_OPEN` until `page_dialog` answers it. `tests/e2e/debug-tools.e2e.mjs` pins the timing.
+- **Redact at capture, never at return.** Network headers, URLs, bodies, frames and SSE text go through
+  `secret-redact.ts` before they enter a buffer or the body cache, so no path (result, HAR, saved file) can hand on a
+  credential. Do not add a debugging read that bypasses it, and keep cookie and storage *values* unread.
 - **Validator lookups** must use own properties (`Object.hasOwn`), never `schema.properties[key]`
   (D-22).
 - **The Stop pill must never be reachable by the agent.** The pill is the one overlay part that takes

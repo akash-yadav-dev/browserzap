@@ -59,6 +59,24 @@ function round(n: number): number {
   return Math.round(n * 10) / 10;
 }
 
+/**
+ * A selector that names exactly this element by its position (`:root > body:nth-child(2) > h1:nth-child(1)`), for
+ * page_styles to find the same node through the DevTools DOM without a hit test (a hit test can land on an
+ * overlay). Light DOM only: an element in a shadow root has no document-level selector, so null.
+ */
+function structuralPath(el: Element): string | null {
+  if (el.getRootNode() !== document) return null;
+  const parts: string[] = [];
+  let node: Element = el;
+  while (node !== document.documentElement) {
+    const parent = node.parentElement;
+    if (!parent) return null;
+    parts.unshift(`${CSS.escape(node.localName)}:nth-child(${Array.prototype.indexOf.call(parent.children, node) + 1})`);
+    node = parent;
+  }
+  return parts.length ? `:root > ${parts.join(' > ')}` : ':root';
+}
+
 export function measure(args: Record<string, unknown>): Record<string, unknown> | EngineFailure {
   const found = match((args.target ?? {}) as Target);
   if ('ok' in found) return found;
@@ -105,5 +123,7 @@ export function measure(args: Record<string, unknown>): Record<string, unknown> 
     visible,
     visibility: visibilityReason(el, rect),
     covered: visible ? coveringAt(clickable, clickable.getBoundingClientRect()) : null,
+    // Only for page_styles, which asks: page_measure's answer stays as it was.
+    ...(args.withPath === true ? { path: structuralPath(el) } : {}),
   };
 }
