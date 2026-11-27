@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.1 — profiles an agent can use, and being the obvious browser (unreleased)
+## 0.9.1 — profiles an agent can use, and being the obvious browser (2026-11-27)
 
 **Find across profiles**
 - **The agent finds which profile has it, instead of asking you.** `browser_profile_probe { url, find, select: true }`

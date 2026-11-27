@@ -52,4 +52,4 @@ The release checklist that uses these files is [docs/RELEASE_CHECKLIST.md](../RE
 | [0.8.0](0.8.0/LISTING.md) | 2026-11-03 | `2dcf554b…3ab3b2` | **Public** | Approved, published 2026-11-04 |
 | [0.8.5](0.8.5/LISTING.md) | 2026-11-05 | `8ff73d02…37e4` | **Public** | Rejected once (keyword spam); approved, published 2026-11-06 |
 | [0.9.0](0.9.0/LISTING.md) | 2026-11-12 | `14b0a482…79205` | **Public** | Approved, published 2026-11-13 |
-| [0.9.1](0.9.1/LISTING.md) | 2026-11-26 | `43490c7c…4b2580` | (confirm; 0.9.0 was Public) | In review |
+| [0.9.1](0.9.1/LISTING.md) | 2026-11-26 | `43490c7c…4b2580` | **Public** | Approved, published 2026-11-27 |

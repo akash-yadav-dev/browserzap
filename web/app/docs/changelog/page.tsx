@@ -13,7 +13,7 @@ export default function Changelog() {
       <p className="eyebrow">Docs</p>
       <h1>Changelog</h1>
 
-      <h2>0.9.1 (in final testing)</h2>
+      <h2>0.9.1 · 27 November 2026</h2>
       <ul>
         <li><strong>Debug your own app.</strong> Your agent can read one request’s headers and response, the messages on live connections (WebSocket and server-sent events), a HAR export, the CSS rules behind an element, and cookies and stored keys by name and size. Cookie and storage values are never read, and tokens, API keys and passwords are replaced with <code>[redacted]</code> first.</li>
         <li><strong>Page dialogs no longer freeze a session.</strong> A click that opens an alert, confirm or prompt returns at once and says so; <code>page_dialog</code> answers it.</li>
