@@ -75,8 +75,9 @@ export default function Workflows() {
           older step-group retry goes back to the last page anchor.
         </li>
         <li>
-          <strong>Re-run failed</strong> resumes at the failed step when the page has not moved since the last
-          verified step, otherwise at the nearest earlier page load.
+          When a run stops, it says which step failed and how to continue (<code>startAt</code>), which is free.
+          <strong> Re-run failed</strong> over a batch (Pro) resumes each set at the failed step when the page has
+          not moved since the last verified step, otherwise at the nearest earlier page load.
         </li>
         <li>
           A step can still carry a pause you choose (<code>waitBeforeMs</code>), and optional steps can be skipped.
@@ -94,7 +95,7 @@ export default function Workflows() {
       <h2>Where workflows live</h2>
       <p>
         In BrowserZap&apos;s folder on your computer, as plain files. They never contain element references, approval
-        ids or sensitive values. Plans and limits for workflows are being set as Pro launches; see{' '}
+        ids or sensitive values. Plans and limits for workflows are still being set; nothing is limited during early access; see{' '}
         <a href="/#pricing">pricing</a>.
       </p>
     </DocsPage>

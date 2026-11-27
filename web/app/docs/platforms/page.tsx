@@ -20,10 +20,10 @@ export default function Platforms() {
         </thead>
         <tbody>
           <tr><td>Windows 10 / 11 + Google Chrome</td><td>Supported and tested</td></tr>
-          <tr><td>Microsoft Edge on Windows</td><td>Supported since 0.5.5 <NextBadge /></td></tr>
-          <tr><td>Agent inside WSL, Chrome on Windows</td><td>Supported since 0.5.5 <NextBadge /></td></tr>
-          <tr><td>macOS + Google Chrome</td><td>Supported and tested on real Macs (companion 0.8.6 or newer)</td></tr>
-          <tr><td>Linux + Google Chrome</td><td>Supported and tested on real Linux machines (companion 0.8.6 or newer)</td></tr>
+          <tr><td>Microsoft Edge on Windows</td><td>Works since 0.5.5, outside the supported claim <NextBadge /></td></tr>
+          <tr><td>Agent inside WSL, Chrome on Windows</td><td>Works since 0.5.5, outside the supported claim <NextBadge /></td></tr>
+          <tr><td>macOS + Google Chrome</td><td>Supported and tested on real Macs (companion 0.8.6 or newer; current 0.9.1)</td></tr>
+          <tr><td>Linux + Google Chrome</td><td>Supported and tested on real Linux machines (companion 0.8.6 or newer; current 0.9.1)</td></tr>
           <tr><td>ChromeOS</td><td>Not possible: it has no native messaging</td></tr>
         </tbody>
       </table>

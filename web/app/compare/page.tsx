@@ -14,7 +14,7 @@ import {
 
 const TITLE = 'BrowserZap vs other browser automation tools: 2026 comparison';
 const DESCRIPTION =
-  'Compare BrowserZap with Playwright MCP, Chrome DevTools MCP, Browser MCP, Browser Use, Claude in Chrome, Gemini in Chrome and Stagehand.';
+  'Compare BrowserZap with Playwright MCP, Chrome DevTools MCP, Browser MCP, Browser Use, Puppeteer MCP, Claude in Chrome, Gemini in Chrome and Stagehand.';
 
 export const metadata: Metadata = {
   title: { absolute: TITLE },
@@ -30,7 +30,7 @@ const FAQS: Faq[] = [
   },
   {
     q: 'Do these tools work with Claude Code, Codex and Cursor?',
-    a: 'The five MCP servers do: Playwright MCP, Chrome DevTools MCP, Browser MCP, Browser Use and BrowserZap. Claude in Chrome is Claude-only, Gemini in Chrome is Google-only, and Stagehand is a code SDK rather than an MCP server.',
+    a: 'The six MCP servers do: Playwright MCP, Chrome DevTools MCP, Browser MCP, Browser Use, Puppeteer MCP and BrowserZap. Claude in Chrome is Claude-only, Gemini in Chrome is Google-only, and Stagehand is a code SDK rather than an MCP server.',
   },
   {
     q: 'Which is safest for actions that spend money or send data?',

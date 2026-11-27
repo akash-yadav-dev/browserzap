@@ -23,10 +23,10 @@ export function NextBadge({ short = false, since = FEATURE_RELEASE }: { short?: 
 }
 
 /** A note at the top of a page whose feature became available in its release. */
-export function NextReleaseNote() {
+export function NextReleaseNote({ since = FEATURE_RELEASE }: { since?: string }) {
   return (
     <p className="rounded-xl bg-brand-soft px-4 py-3 text-[14px] text-fg">
-      <strong>Available since {FEATURE_RELEASE}.</strong> Update with <code>npm install -g browserzap@latest</code> and{' '}
+      <strong>Available since {since}.</strong> Update with <code>npm install -g browserzap@latest</code> and{' '}
       <code>browserzap setup</code>, then reload the extension.
     </p>
   );

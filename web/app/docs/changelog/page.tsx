@@ -24,7 +24,7 @@ export default function Changelog() {
         <li>54 tools. No new permissions.</li>
       </ul>
 
-      <h2>0.9.0</h2>
+      <h2>0.9.0 · 13 November 2026</h2>
       <ul>
         <li><strong>Drag and drop.</strong> Your agent moves cards between columns, reorders lists, pulls sliders and draws on whiteboards, with its cursor following the drag. A drop that would delete something waits for you. Saved workflows can drag too.</li>
         <li><strong>Google Docs and other canvas editors.</strong> The agent types whole lines, uses formatting shortcuts, clicks a point on the page and checks the result with a screenshot, even while the tab is in the background.</li>

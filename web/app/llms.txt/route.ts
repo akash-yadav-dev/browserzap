@@ -20,7 +20,7 @@ export function GET() {
     `- [Use cases](${SITE.url}/use-cases): the concrete browser workflows people use it for.`,
     `- [Getting started](${SITE.url}/docs): requirements, install from the Chrome Web Store, the companion program, connect an agent, first prompts.`,
     `- [Pricing (agent-readable)](${SITE.url}/pricing.md): the free core, the planned Pro plan, limits and what is never paid.`,
-    `- [Comparisons](${SITE.url}${COMPARE_PATH}): ${SITE.name} against seven other browser automation tools, with sources.`,
+    `- [Comparisons](${SITE.url}${COMPARE_PATH}): ${SITE.name} against eight other browser automation tools, with sources.`,
     `- [llms-full.txt](${SITE.url}/llms-full.txt): this map plus the details, FAQ answers and comparison notes.`,
     '',
     '## Docs',

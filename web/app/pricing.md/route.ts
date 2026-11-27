@@ -23,17 +23,17 @@ ${SITE.earlyAccess} Vote on the Pro roadmap and join the early-access list: ${SI
   - Slow-site diagnosis and structured errors
   - Comment mode, page console and network
   - Several Chrome profiles
-  - Up to 10 saved workflows, replayed from the side panel, the agent or the terminal
+  - Any number of saved workflows during early access, replayed from the side panel, the agent or the terminal
   - In-place waits and retries that understand the page (0.6)
   - A side panel per tab, in plain words; share the tab you are on; close the panel to take it back (0.7)
   - File upload with per-file approval; download awareness
+  - Chat in the side panel (0.8); drag and drop, canvas editors and cookie banners (0.9); request, stream, HAR, CSS, storage and dialog reads, emulation and the profile probe (0.9.1)
 - Limits: no batch runs, no background runs, no saved run history or reports
 
 ## Pro (planned, not on sale)
 
 - Price: monthly, yearly or lifetime. Prices are being set with the first users.
 - Includes:
-  - Workflows beyond the free limit
   - Many rows in one run (bulk parameter sets), unattended
   - Background runs with a one-line status and cancel
   - Run history and local reports

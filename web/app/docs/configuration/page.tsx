@@ -10,8 +10,10 @@ export const metadata: Metadata = {
 
 const VARS: Array<[string, string, boolean?]> = [
   ['BROWSERZAP_ALLOWED_ORIGINS', 'Comma-separated sites the agent may act on, e.g. https://app.example.com. Everything else is refused (POLICY_BLOCKED).'],
+  ['BROWSERZAP_TOOLS', 'Serve a smaller tool list: full (default), core, core-lite, core+debug or core+workflow. A tool left out is named in browser_status, never silently missing.'],
   ['BROWSERZAP_PROFILE', 'Pin this agent to one Chrome profile, by the name you gave it in the side panel (e.g. Work).'],
   ['BROWSERZAP_AUTO_LAUNCH', '0 stops BrowserZap opening Chrome when it is closed.'],
+  ['BROWSERZAP_ALLOW_LINUX', 'Set to 1 to let the helper start BrowserZap inside WSL.'],
   ['BROWSERZAP_UPLOAD_DIR', 'Limit file_upload to files inside this folder.', true],
   ['BROWSERZAP_DOWNLOAD_DIR', 'Where Chrome saves downloads, if you changed it (default: your Downloads folder).', true],
   ['BROWSERZAP_SCREENSHOT_DAYS', 'Days to keep screenshots (default 7; 0 deletes them when the MCP server exits).'],
@@ -22,11 +24,14 @@ const VARS: Array<[string, string, boolean?]> = [
 ];
 
 const COMMANDS: Array<[string, string, boolean?]> = [
-  ['browserzap setup', 'One-time setup: register the helper, copy the extension, offer MCP entries for your clients. Safe to repeat.'],
-  ['browserzap doctor', 'Check the helper registration, the extension id, the launcher and the bridge; each failure says what to do.'],
+  ['browserzap setup', 'One-time setup: register the helper with Chrome (and Edge), print the Chrome Web Store link, offer MCP entries for the clients it finds, and install a short agent guide. Safe to repeat.'],
+  ['browserzap doctor', 'Check the helper registration, the extension id, the launcher, the bridge and your MCP clients; each failure says what to do.'],
+  ['browserzap profiles', 'Connected and known Chrome profiles, their versions and builds, the bridge port and the same fixes; add --json for an agent.'],
   ['browserzap restart-bridge', 'Replace a bridge that will not pair (another install’s secret, an old version).', true],
   ['browserzap run <workflow> --params rows.csv', 'Run a saved workflow with no agent, one run per row (more than one row is Pro).'],
-  ['browserzap uninstall', 'Remove the helper registration and the extension copy; keeps your data.'],
+  ['browserzap --logs | --runs', 'The value-free session log, or saved workflow run reports; each takes --json and a count.'],
+  ['browserzap --extension', 'Developer path: sync the built extension/ into the folder Chrome loads. A store install has no bundled extension.'],
+  ['browserzap uninstall', 'Remove the helper registration and the agent guide; keeps your data.'],
   ['browserzap uninstall --purge', 'Also remove BrowserZap’s data folder (cannot be undone).'],
   ['browserzap --help', 'All commands, and the exact MCP configuration for your paths.'],
 ];

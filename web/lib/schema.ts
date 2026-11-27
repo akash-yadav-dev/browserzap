@@ -17,7 +17,7 @@ const ORGANIZATION = {
   logo: `${SITE.url}/logo.svg`,
   image: `${SITE.url}/og.png`,
   email: SITE.contact,
-  sameAs: [SITE.social.x, SITE.npmUrl],
+  sameAs: [SITE.social.x, SITE.npmUrl, SITE.storeUrl],
   founder: { '@type': 'Person', name: SITE.author.name, url: SITE.author.url },
 };
 
@@ -51,6 +51,8 @@ export function softwareApplicationSchema() {
     url: `${SITE.url}/`,
     downloadUrl: SITE.npmUrl,
     softwareVersion: SITE.version,
+    datePublished: SITE.releasedAt,
+    dateModified: SITE.lastUpdated,
     releaseNotes: `${SITE.url}/docs/changelog`,
     license: `${SITE.url}/terms`,
     publisher: { '@id': ORG_ID },
@@ -68,6 +70,8 @@ export function softwareApplicationSchema() {
       'Record and replay workflows with new values',
       'Slow-site diagnosis and structured errors',
       'No arbitrary JavaScript execution tool',
+      'Drag and drop, canvas editors and cookie banners (0.9)',
+      'One request’s headers and response, live streams, HAR and matched CSS, credentials redacted (0.9.1)',
     ],
   };
 }
