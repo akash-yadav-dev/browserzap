@@ -163,8 +163,8 @@ Everything else in the privacy tab stays as in [0.7.0/LISTING.md](0.7.0/LISTING.
 
 | Item | Value |
 |---|---|
-| Status | **Approved, published** |
+| Status | **Approved and Published** |
 | Decided on | 2026-11-27 |
-| Reviewer notes | — |
-| Live on | 2026-11-27 |
+| Reviewer notes | Approved (owner-confirmed). |
+| Published on | 2026-11-27 |
 | Follow-up | npm 0.9.1 and browserzap.com released 2026-11-27 (steps above). |
