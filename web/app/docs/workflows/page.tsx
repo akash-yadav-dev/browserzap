@@ -95,7 +95,7 @@ export default function Workflows() {
       <h2>Where workflows live</h2>
       <p>
         In BrowserZap&apos;s folder on your computer, as plain files. They never contain element references, approval
-        ids or sensitive values. Plans and limits for workflows are still being set; nothing is limited during early access; see{' '}
+        ids or sensitive values. Saving workflows has no limit during early access. Bulk runs, background runs and run reports are planned Pro features, not on sale yet; see{' '}
         <a href="/#pricing">pricing</a>.
       </p>
     </DocsPage>
