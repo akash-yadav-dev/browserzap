@@ -60,7 +60,7 @@ export function softwareApplicationSchema() {
       '@type': 'Offer',
       price: '0',
       priceCurrency: 'USD',
-      description: 'Free core on npm. Pro (workflows for many rows, reports) is planned and not on sale yet.',
+      description: 'Free during early access. Pro (workflows for many rows, reports) is planned and not on sale yet.',
     },
     featureList: [
       'MCP browser automation in the user\'s own Chrome',

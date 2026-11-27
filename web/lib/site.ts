@@ -106,8 +106,8 @@ export const FAQS: Faq[] = [
     a: 'Playwright MCP is built for cross-browser testing in its own browser; BrowserZap is built for real work in your own signed-in Chrome, with approvals and replayable workflows. The comparison page covers both honestly.',
   },
   {
-    q: 'Does my data go to BrowserZap?',
-    a: 'No. Everything runs on your computer. What your agent reads goes to the agent you chose, under its own terms.',
+    q: 'Does BrowserZap see my page data?',
+    a: 'No. The extension and the companion run on your computer and send nothing to us; what your agent reads goes to the agent you chose, under its own terms. The website separately stores an email only if you volunteer one for the early-access list.',
   },
   {
     q: 'What platforms does BrowserZap run on?',
@@ -341,11 +341,11 @@ export const BROWSERZAP_VALUES = [
   'Yes',
   'Yes',
   'Refused with candidates',
-  'Yes (free core)',
+  'Yes (free in early access)',
   'Pro',
   'No, by design',
   'Yes',
-  'Free core; Pro planned',
+  'Free in early access; Pro planned',
 ] as const;
 
 /** Where BrowserZap is honestly not the right tool, repeated on every comparison page. */
@@ -476,7 +476,7 @@ export const COMPETITORS: Competitor[] = [
     browserzapWins: [
       'Works in your existing Chrome profile and logins, with you watching and able to stop it.',
       'Approvals for consequential actions and a hand-off for passwords and one-time codes.',
-      'Record and replay a task with new values, including unattended rows and a report of what needs attention.',
+      'Record and replay a task with new values; many rows and run reports are planned Pro features.',
       'No arbitrary JavaScript tool: the agent gets task-level browser tools only.',
     ],
     competitorWins: [
@@ -548,7 +548,7 @@ export const COMPETITORS: Competitor[] = [
     browserzapWins: [
       'Risk-based approval before submits, sends, payments and deletions; Browser MCP pairs once and then lets the agent act.',
       'A hand-off for passwords, cards and one-time codes, with the person finishing the step on the page.',
-      'Record once and replay with new values, including many rows and a report.',
+      'Record once and replay with new values; many rows and runs with a report are planned Pro features.',
       'Task-level tools instead of an eval command, so arbitrary code is not part of the contract.',
     ],
     competitorWins: [
@@ -560,7 +560,7 @@ export const COMPETITORS: Competitor[] = [
     chooseThem:
       'Choose Browser MCP for a quick, minimal local setup where you watch the agent and do not need saved workflows or per-action approvals.',
     chooseZap:
-      'Choose BrowserZap when you need approvals before consequential actions, a password hand-off, and repeatable workflows with reports.',
+      'Choose BrowserZap when you need approvals before consequential actions, a password hand-off, and repeatable workflows; run reports are a planned Pro feature.',
     values: [
       'Yes',
       'No (one Allow per pairing)',
@@ -763,9 +763,9 @@ export const COMPETITORS: Competitor[] = [
     bestFor: 'Claude subscribers who want Claude itself to browse, research and act in their tabs.',
     browserzapWins: [
       'Works with any MCP agent, not only Claude: Claude Code, Codex, Cursor or a mix.',
-      'A free core with no Claude subscription required for the browser layer.',
+      'Free during early access; no Claude subscription is required for the browser layer.',
       'Deterministic exact targeting and ambiguity refusal, rather than a model choosing the next click.',
-      'Record and replay workflows with parameters, reports and resume, plus several Chrome profiles.',
+      'Record and replay workflows with parameters and resume, plus several Chrome profiles; run reports and history are planned Pro features.',
     ],
     competitorWins: [
       'Native Claude in the side panel, with Cowork, skills, plugins and connectors.',
@@ -831,9 +831,9 @@ export const COMPETITORS: Competitor[] = [
     bestFor: 'Google AI subscribers who want Gemini itself to research, fill forms and run errands in Chrome.',
     browserzapWins: [
       'Works with any MCP agent, not only Gemini; your coding agent can drive the same browser.',
-      'A free core with no Google AI subscription for the browser layer.',
+      'Free during early access; no Google AI subscription is required for the browser layer.',
       'Exact semantic targeting and ambiguity refusal instead of a model deciding the click.',
-      'Replayable workflows with parameters and reports, approvals and a password hand-off, local only.',
+      'Replayable workflows with parameters, approvals and a password hand-off, local only; reports are a planned Pro feature.',
     ],
     competitorWins: [
       'Built into Chrome, with no extension to install.',
