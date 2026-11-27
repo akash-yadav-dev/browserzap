@@ -86,7 +86,7 @@ export default function UseCasesPage() {
         <h2>Try it</h2>
         <p>
           Free on npm, about five minutes on Windows, macOS or Linux. The <a href="/docs">getting-started guide</a> covers install,
-          setup, loading the extension and your first prompt. You can also see how it{' '}
+          setup, connecting your first agent and your first prompt. You can also see how it{' '}
           <a href="/compare">compares with other tools</a>.
         </p>
         <p>

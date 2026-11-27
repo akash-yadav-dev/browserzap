@@ -13,7 +13,7 @@ export default function Debugging() {
     <DocsPage current="/docs/debugging">
       <p className="eyebrow">Docs</p>
       <h1>Console and network</h1>
-      <NextReleaseNote />
+      <NextReleaseNote since="0.9.1" />
       <p className="text-muted">
         When your agent debugs your app, it can read what the page logged and requested — the two things developers
         ask browser agents for most. Try: <em>&quot;Open my app, click Save, and tell me why it fails: check the
@@ -70,7 +70,7 @@ export default function Debugging() {
 
       <h2>Privacy</h2>
       <ul>
-        <li>Cookie and storage values are never read, and neither are request bodies or form posts.</li>
+        <li>Cookie and storage values are never read, and neither are request bodies or form posts. A response body is read only for the one request you ask about, after credentials are redacted.</li>
         <li>Credentials are replaced with <code>[redacted]</code> before anything is kept: cookie, authorization and API-key headers, credential query values (<code>?token=</code>, <code>?code=</code>, <code>?key=</code>, also in redirects and <code>#access_token=</code> fragments), credential fields in responses and messages (<code>access_token</code>, <code>password</code>, …), and JWT or Bearer tokens anywhere. A result says how many values it hid.</li>
         <li>Redaction is a safety net, not a guarantee: a site can store a secret under a name BrowserZap does not recognise. Use these tools on your own apps and test accounts.</li>
         <li>Query strings are kept only for requests to the page&apos;s own site; other sites show address and path only.</li>

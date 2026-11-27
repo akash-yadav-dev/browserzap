@@ -195,7 +195,7 @@ export default function PrivacyPolicyPage() {
           The extension keeps its settings (pairing token, port, the name you gave this Chrome
           profile) in Chrome's local extension storage. The console messages and
           network requests your agent can read (<code>page_console</code>, <code>page_network</code>) are
-          held in memory per tab and never written to disk; headers, cookies and bodies are never read.
+          held in memory per tab and never written to a log. Cookie and storage values and request bodies are never read; one request’s headers and response body are read only when the agent asks, after credentials are redacted. A HAR file is written only when you ask for one.
           A file your agent attaches with <code>file_upload</code> goes from your computer to the site you
           approved, and only after you approve it.
         </p>

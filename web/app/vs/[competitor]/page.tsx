@@ -205,7 +205,7 @@ export default async function ComparisonPage({ params }: Props) {
         <h2>Try BrowserZap</h2>
         <p>
           Free on npm, about five minutes to set up on Windows, macOS or Linux. The <a href="/docs">getting-started guide</a> covers
-          install, setup, loading the extension and your first prompt.
+          install, setup, connecting your first agent and your first prompt.
         </p>
         <p>
           <a className="btn-primary" href="/docs" data-ml-goal="signup_click">Get started</a>

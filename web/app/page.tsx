@@ -34,7 +34,7 @@ export default function HomePage() {
             <a href="#demo" className="btn-ghost w-full sm:w-auto">See it work</a>
           </div>
           <p className="mt-3 text-[14px] text-muted">
-            New here? <a href="/docs" className="font-medium text-brand no-underline hover:underline" data-ml-goal="signup_click">Read the two-minute setup guide →</a>
+            New here? <a href="/docs" className="font-medium text-brand no-underline hover:underline" data-ml-goal="signup_click">Read the five-minute setup guide →</a>
           </p>
         </div>
       </section>
@@ -109,7 +109,7 @@ export default function HomePage() {
           </div>
           <div className="bento">
             <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Slow sites, handled</h3>
-            <p className="mt-1.5 text-muted">A step waits for what is actually blocking it — a request, a spinner, a disabled control, a late element — then retries that step in place. New in 0.6.</p>
+            <p className="mt-1.5 text-muted">A step waits for what is actually blocking it — a request, a spinner, a disabled control, a late element — then retries that step in place. Since 0.6.</p>
             <ul className="ring-card mt-6 space-y-1 p-4 font-mono text-[12px]"><li>api_pending · GET /api/orders</li><li>still_rendering · "Loading…"</li><li>target_not_ready · disabled</li><li>click_no_effect · retried once</li></ul>
           </div>
           <div className="bento">
@@ -139,7 +139,7 @@ export default function HomePage() {
           </div>
           <div className="bento">
             <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Console and network</h3>
-            <p className="mt-1.5 text-muted">Debugging your app? Your agent reads the console errors and failed requests itself. No headers, cookies or bodies.</p>
+            <p className="mt-1.5 text-muted">Debugging your app? Your agent reads the console, failed requests, and — when it asks — one request’s headers and response body, with credentials redacted. Cookie and storage values are never read.</p>
             <ul className="ring-card mt-6 space-y-1 p-4 font-mono text-[12px]"><li>error · TypeError … app.js:118</li><li>POST /api/save · 500 · 412 ms</li></ul>
           </div>
           <div className="bento">
@@ -156,7 +156,7 @@ export default function HomePage() {
       {/* What's new in 0.9 */}
       <section className="border-y border-line bg-surface">
         <div className="wrap py-24 sm:py-28">
-          <p className="text-center"><span className="badge-ok">New in {SITE.version}</span></p>
+          <p className="text-center"><span className="badge-ok">New in 0.9</span></p>
           <h2 className="display mx-auto mt-3 max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Drags, draws and handles the popups</h2>
           <p className="lede mx-auto mt-5 max-w-xl text-center">0.9 does what a person does with a mouse, works in documents and whiteboards, and keeps out of your way in a background tab.</p>
           <div className="mx-auto mt-12 grid max-w-4xl gap-4 sm:grid-cols-2">
@@ -227,10 +227,10 @@ export default function HomePage() {
               <p className="text-[15px] font-semibold">Early access <span className="badge-ok ml-1.5">Free now</span></p>
               <p className="mt-2 font-serif text-[44px] leading-none tracking-[-0.03em]">$0</p>
               <p className="mt-2 text-[14px] text-muted">Every feature, no account, no card</p>
-              <ul className="mt-6 space-y-2.5 text-[14px]"><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Every live browser tool for your agent</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Approvals, hand-offs and Stop, free forever</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Exact targeting, slow-site waits and in-place retries</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Up to 10 recorded workflows, replayed from the panel, agent or terminal</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Comment mode, console and network</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>File uploads approved; downloads tracked</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Several Chrome profiles</li></ul>
+              <ul className="mt-6 space-y-2.5 text-[14px]"><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Every live browser tool for your agent</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Approvals, hand-offs and Stop, free forever</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Exact targeting, slow-site waits and in-place retries</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Unlimited recorded workflows during early access, replayed from the panel, agent or terminal</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Comment mode, console and network</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>File uploads approved; downloads tracked</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Several Chrome profiles</li></ul>
               <div className="mt-auto space-y-3 pt-8">
                 <a href={storeLink('pricing')} className="btn-primary w-full" data-ml-goal="store_click" data-ml-goal-place="pricing" rel="noopener">Add to Chrome, free</a>
-                <p className="text-[12px] text-muted">Then run one command in a terminal. About two minutes, no account and no card. <a href="/docs">Setup guide</a></p>
+                <p className="text-[12px] text-muted">Then run one command in a terminal. About five minutes, no account and no card. <a href="/docs">Setup guide</a></p>
               </div>
             </div>
             <div className="card-accent flex flex-col p-8">
@@ -292,7 +292,7 @@ export default function HomePage() {
       <section id="early-access" className="wrap pb-28 sm:pb-36">
         <div className="rounded-[32px] bg-soft px-6 py-16 text-center sm:py-20">
           <h2 className="display mx-auto max-w-2xl text-[40px] leading-[1.06] sm:text-[56px]">Show it once. Let it run.</h2>
-          <p className="lede mx-auto mt-5 max-w-xl">Two minutes on Windows, macOS or Linux. Add the extension from the Chrome Web Store, install the companion, run setup, and ask your agent to open a page.</p>
+          <p className="lede mx-auto mt-5 max-w-xl">Five minutes on Windows, macOS or Linux. Add the extension from the Chrome Web Store, install the companion, run setup, and ask your agent to open a page.</p>
           <div className="mx-auto mt-7 w-full max-w-sm"><CopyCommand lines={['npm install -g browserzap@latest', 'browserzap setup']} place="closing" /></div>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <a className="btn-primary" href={storeLink('closing')} data-ml-goal="store_click" data-ml-goal-place="closing" rel="noopener">Add to Chrome, free</a>

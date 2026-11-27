@@ -98,7 +98,7 @@ export default function GettingStarted() {
 browserzap setup`}</code>
       </pre>
       <p>
-        <code>browserzap setup</code> does two things. It is safe to run again at any time.
+        <code>browserzap setup</code> does three things. It is safe to run again at any time.
       </p>
       <ol>
         <li>
@@ -106,12 +106,17 @@ browserzap setup`}</code>
           extension uses this helper to start the companion and pair with it, so <strong>there is no token to copy</strong>.
         </li>
         <li>
-          It looks for Claude Code, the Codex CLI and Cursor, shows you the exact entry it would add for BrowserZap, and
-          adds it only after you answer <code>y</code>.
+          It looks for the MCP clients it knows (Claude Code, the Codex CLI, Cursor, Windsurf, Claude Desktop, Gemini
+          CLI, OpenCode and Command Code), shows you the exact entry it would add for BrowserZap, and adds it only after
+          you answer <code>y</code>.
+        </li>
+        <li>
+          If you agree, it installs a short BrowserZap skill and rule for those agents, so they use your Chrome instead
+          of starting a separate browser (<code>--no-guide</code> skips it).
         </li>
       </ol>
       <p>
-        If your AI app is not one of those three, add BrowserZap to it by hand. <code>browserzap --help</code> prints the
+        If your AI app is not one of those, add BrowserZap to it by hand. <code>browserzap --help</code> prints the
         entry to use. Most apps take this JSON in their MCP settings:
       </p>
       <pre>

@@ -18,7 +18,7 @@ const GROUPS: Array<{ title: string; tools: Array<[string, string, (boolean | st
       ['page_inspect', 'A compact snapshot: controls with role, name, state and context (row, card, form, dialog), headings and visible text. Never field values. Page text is labelled untrusted.'],
       ['screenshot_capture', 'A JPEG of the viewport or one element, on request only; saved on your computer.'],
       ['page_console', 'Console messages, uncaught exceptions and the browser’s own messages, filtered by level or text.', true],
-      ['page_network', 'The page’s requests with status, timing, size and failures. No headers, cookies or bodies.', true],
+      ['page_network', 'The page’s requests with status, timing, size and failures. This tool reads no headers, cookies or bodies; page_request opens one request in detail.', true],
       ['page_viewport', 'See the page at phone or tablet size, or at 125 % or 150 % zoom, and put it back.', '0.9'],
       ['page_measure', 'One element’s size, position, spacing and font, as the browser laid it out.', '0.9'],
       ['page_check', 'Built-in checks: overflow, contrast, tap targets, images without alt text and console errors.', '0.9'],

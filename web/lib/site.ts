@@ -61,7 +61,7 @@ export const DOCS: DocLink[] = [
   { href: '/docs/tools', label: 'Tools', description: 'Every MCP tool, target matching, the result envelope and all error codes.' },
   { href: '/docs/comment-mode', label: 'Comment mode', description: 'Point at elements on any page, write notes, and send them to a coding agent with components, source files and screenshots.' },
   { href: '/docs/workflows', label: 'Workflows', description: 'Record once, replay from the side panel, the agent or the terminal; retries, expectations and resume; many rows on Pro.' },
-  { href: '/docs/debugging', label: 'Console & network', description: 'page_console and page_network for debugging a page, without headers, cookies or bodies.' },
+  { href: '/docs/debugging', label: 'Console & network', description: 'page_console, page_network and the 0.9.1 debug reads: one request’s headers and response body, live streams, a HAR, matched CSS, storage metadata and page dialogs — credentials redacted.' },
   { href: '/docs/files', label: 'Uploads & downloads', description: 'file_upload with per-file approval; browser_downloads for files a click started.' },
   { href: '/docs/profiles', label: 'Chrome profiles', description: 'Several profiles at once, PROFILE_REQUIRED, BROWSERZAP_PROFILE.' },
   { href: '/docs/platforms', label: 'Windows, macOS, Linux', description: 'Platform support and what runs where.' },
@@ -122,8 +122,12 @@ export const FAQS: Faq[] = [
     a: 'Yes. Install BrowserZap from the Chrome Web Store and Chrome keeps it updated. The companion program (the local bridge and the MCP server) is on npm: npm install -g browserzap@latest, then browserzap setup.',
   },
   {
+    q: 'What changed in 0.9.1?',
+    a: 'Your agent can debug your own app: read one request’s headers and response body, live WebSocket and server-sent messages, a HAR export, the CSS rules behind an element, and cookie and storage names and sizes, with credentials redacted. It answers a page’s alert, confirm or prompt instead of freezing, emulates dark mode, offline, a slow network or CPU and a location, and finds the right Chrome profile for you. Agents also pick BrowserZap by name. 54 tools, no new permissions.',
+  },
+  {
     q: 'What changed in 0.9?',
-    a: 'Your agent can drag and drop (cards, lists, sliders, drawing on whiteboards), work in editors drawn on a canvas such as Google Docs, select a phrase to bold or link it, and handle cookie banners (Reject listed first; Accept always asks you) and popups with a hidden close button. It works in a background tab while you use Chrome and comes to the front when you ask. It can also check a page at phone and tablet sizes, try CSS fixes, and debug your app: requests and responses, live data, CSS rules, storage and page dialogs, with credentials redacted. 54 tools.',
+    a: 'Your agent can drag and drop (cards, lists, sliders, drawing on whiteboards), work in editors drawn on a canvas such as Google Docs, select a phrase to bold or link it, and handle cookie banners (Reject listed first; Accept always asks you) and popups with a hidden close button. It works in a background tab while you use Chrome and comes to the front when you ask. It can also check a page at phone and tablet sizes and try CSS fixes. 45 tools.',
   },
   {
     q: 'What changed in 0.8.5?',
@@ -182,7 +186,7 @@ export const USE_CASES: UseCase[] = [
     slug: 'debug-a-page',
     title: 'Debug console errors and failed requests',
     audience: 'Developers',
-    body: 'The agent reads the page’s console messages and requests itself: status, timing, size and failures, never headers, cookies or bodies. It can reproduce the bug, fix it and verify in the browser.',
+    body: 'The agent reads the page’s console messages and requests itself: status, timing, size and failures. Cookie and storage values are never read; for one request it can read the headers and response body, with credentials redacted. It can reproduce the bug, fix it and verify in the browser.',
     example: 'Reproduce the checkout failure, read the console and network errors, then fix the cause.',
     docs: '/docs/debugging',
   },
@@ -213,6 +217,26 @@ export const WHATS_NEW = [
   {
     title: 'Works behind you',
     body: 'The agent’s tab stays in the background while you use Chrome, and comes to the front when you ask to watch. It can select a phrase to bold or link it, and check a page at phone size.',
+  },
+];
+
+/** What 0.9.1 added, in product language. Shipped and tested only. */
+export const WHATS_NEW_0_9_1 = [
+  {
+    title: 'Debug your own app',
+    body: 'Your agent reads one request’s headers and response body, live WebSocket and server-sent messages, a HAR export, the CSS rules behind an element, and cookie and storage names and sizes — with credentials redacted first.',
+  },
+  {
+    title: 'A page dialog no longer freezes it',
+    body: 'A click that opens an alert, confirm or prompt returns at once and says so; the agent answers it with page_dialog, and accepting one that deletes or pays still waits for you.',
+  },
+  {
+    title: 'Any condition, then put it back',
+    body: 'Dark mode, offline, a slow network or CPU, reduced motion, print media or another location, and one reset restores the page.',
+  },
+  {
+    title: 'The right Chrome profile, found for you',
+    body: 'browser_profile_probe looks in every connected profile at once (read-only) for the site or project you named and switches to the one that has it, instead of asking you.',
   },
 ];
 

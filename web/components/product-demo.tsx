@@ -1,7 +1,7 @@
 import { DemoAutoplay } from '@/components/demo-autoplay';
 
 /**
- * The home page demo: what a person actually sees while an agent works in their tab with BrowserZap 0.7 —
+ * The home page demo: what a person actually sees while an agent works in their tab with BrowserZap —
  * Chrome's debugging bar, the agent's cursor, the "agent working" pill with Stop, the on-page approval and
  * hand-off cards, the side panel (Chat, Workflows, Point at page), and what the agent receives.
  * CSS-only tabs (radio inputs + :has in globals.css), no script.
@@ -220,7 +220,7 @@ export function ProductDemo() {
             <div data-panel="replay" className="demo-result"><span className="text-muted">{'→ workflow_run { name: "reorder-shoes", params: { model: "Trail Runner 2", size: "42" } }'}</span><br /><span className="badge-ok font-sans">ok</span> 3 steps verified · step 4 waits for approval, as when it was recorded.</div>
           </div>
         </div>
-        <p className="mt-4 text-center text-[13px] text-muted">An illustration built from real BrowserZap 0.7 results and screens.</p>
+        <p className="mt-4 text-center text-[13px] text-muted">An illustration built from real BrowserZap results and screens.</p>
       </div>
     </section>
   );
