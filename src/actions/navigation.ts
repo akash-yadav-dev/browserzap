@@ -6,10 +6,11 @@
 
 import type { ActionResult } from '../types/protocol';
 import { LIMITS } from '../types/limits';
-import { type ActionContext, type Params, boundedTimeout, originAllowed, originOf, pageState } from './context';
+import { type ActionContext, type Params, boundedTimeout, mark, originAllowed, originOf, pageState } from './context';
 import { ActionFailure, completed, failed } from './results';
-import { poll, withTimeout } from './polling';
+import { type Clock, realClock, withTimeout } from './polling';
 import { engine } from './engine-client';
+import { onCdpEvent } from './cdp-events';
 import { cdp, ensureDebuggerAttached } from './input';
 import { describeSiteError, siteErrorOn } from './site';
 
@@ -62,30 +63,133 @@ export function validateNavigationUrl(raw: unknown): URL {
   return url;
 }
 
-/** Wait for the page to load: "full" (load event), "dom" (DOM ready, something still loading) or null. */
-async function waitForLoad(ctx: ActionContext, budgetMs: number): Promise<'full' | 'dom' | null> {
-  const deadline = Date.now() + budgetMs;
+/**
+ * What the main frame of a tab has reported since the navigation committed (A13). Fed by CDP Page events and by
+ * chrome.tabs.onUpdated; every event wakes the waiter, so readiness is noticed when it happens instead of on a
+ * 25 ms `tabs.get` cadence. A commit of a new main-frame document resets the flags, so a late event of the page
+ * being left never counts for the new one.
+ */
+export interface LoadSignals {
+  committed: boolean;
+  dcl: boolean;
+  load: boolean;
+  almostIdle: boolean;
+  mainFrameId?: string;
+  wake: () => void;
+}
+
+const loadWatch = new Map<number, LoadSignals>();
+
+onCdpEvent(['Page.frameNavigated', 'Page.domContentEventFired', 'Page.loadEventFired', 'Page.lifecycleEvent'], (source, method, params) => {
+  const s = source.tabId === undefined ? undefined : loadWatch.get(source.tabId);
+  if (!s) return;
+  if (method === 'Page.frameNavigated') {
+    const frame = (params as { frame?: { id?: string; parentId?: string } } | undefined)?.frame;
+    if (!frame || frame.parentId) return;
+    Object.assign(s, { committed: true, dcl: false, load: false, almostIdle: false, mainFrameId: frame.id });
+  } else if (method === 'Page.domContentEventFired') {
+    if (s.committed) s.dcl = true;
+  } else if (method === 'Page.loadEventFired') {
+    if (s.committed) s.load = true;
+  } else {
+    const p = params as { frameId?: string; name?: string } | undefined;
+    if (p?.frameId !== s.mainFrameId || !s.mainFrameId) return;
+    if (p?.name === 'networkAlmostIdle') s.almostIdle = true;
+    if (p?.name === 'DOMContentLoaded') s.dcl = true;
+    if (p?.name === 'load') s.load = true;
+  }
+  s.wake();
+});
+
+chrome.tabs?.onUpdated?.addListener((tabId, change) => {
+  if (change.status || change.url) loadWatch.get(tabId)?.wake();
+});
+
+/** Start collecting load signals for a tab; call before the navigation is sent. Returns the stop function. */
+function watchLoad(tabId: number): { signals: LoadSignals; stop: () => void } {
+  const signals: LoadSignals = { committed: false, dcl: false, load: false, almostIdle: false, wake: () => undefined };
+  loadWatch.set(tabId, signals);
+  return { signals, stop: () => { if (loadWatch.get(tabId) === signals) loadWatch.delete(tabId); } };
+}
+
+/**
+ * Wait until an event wakes the waiter, `ms` passes, or the call is cancelled. This is a bounded wait for an event
+ * (ADR-007), not a fixed sleep: the timer is only the fallback re-check for a page whose events never arrive.
+ */
+function nextWake(signals: LoadSignals, ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const done = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      signals.wake = () => undefined;
+      signal?.removeEventListener('abort', done);
+      resolve();
+    };
+    signals.wake = done;
+    signal?.addEventListener('abort', done, { once: true });
+    timer = setTimeout(done, Math.max(0, ms));
+  });
+}
+
+/** Fallback re-check when no event arrives: also the cadence of the in-page DOM probe. */
+const LOAD_RECHECK_MS = DOM_PROBE_MS;
+
+export interface LoadWaitDeps {
+  clock: Clock;
+  tab: (tabId: number) => Promise<chrome.tabs.Tab>;
+  domReady: (tabId: number, timeoutMs: number) => Promise<boolean>;
+}
+
+const realLoadDeps: LoadWaitDeps = {
+  clock: realClock,
+  tab: (tabId) => chrome.tabs.get(tabId),
+  domReady: (tabId, timeoutMs) => engine<LoadInfo>(tabId, 'loadInfo', {}, timeoutMs)
+    .then((i) => i.readyState !== 'loading' || i.editorReady === true, () => false),
+};
+
+/**
+ * Wait for the page to load: "full" (load event), "dom" (DOM ready, something still loading) or null (A13).
+ *
+ * "full": the tab reports complete and stays complete for SETTLE_WINDOW_MS (catches script redirects), as before.
+ * "dom": DOMContentLoaded plus Chrome's networkAlmostIdle (at most 2 connections for 500 ms) — whichever of the two
+ * outcomes comes first — or, when lifecycle events never arrive, DOM ready for DOM_GRACE_MS as before.
+ * `waitUntil: "load"` skips the "dom" outcomes and waits for the load event only.
+ */
+async function waitForLoad(ctx: ActionContext, signals: LoadSignals, budgetMs: number, untilLoad: boolean,
+  deps: LoadWaitDeps = realLoadDeps): Promise<'full' | 'dom' | null> {
+  const { clock } = deps;
+  const deadline = clock.now() + budgetMs;
   let completeSince = 0;
   let domSince = 0;
   let lastProbe = 0;
-  const outcome = await poll<'full' | 'dom'>({ budgetMs, intervalMs: 25, signal: ctx.signal }, async () => {
-    const tab = await chrome.tabs.get(ctx.tabId).catch(() => {
+  while (!ctx.signal?.aborted) {
+    const tab = await deps.tab(ctx.tabId).catch(() => {
       throw new ActionFailure('NO_ACTIVE_TAB', 'The tab was closed while it was loading.');
     });
+    const now = clock.now();
     if (tab.status === 'complete') {
-      completeSince ||= Date.now();
-      return Date.now() - completeSince >= SETTLE_WINDOW_MS ? { done: true, value: 'full' } : { done: false };
+      completeSince ||= now;
+      if (now - completeSince >= SETTLE_WINDOW_MS) return 'full';
+    } else {
+      completeSince = 0;
+      if (!untilLoad && signals.dcl && signals.almostIdle) return 'dom';
+      if (signals.dcl) {
+        domSince ||= now;
+      } else if (/^https?:/.test(tab.url ?? '') && now - lastProbe >= DOM_PROBE_MS) {
+        lastProbe = now;
+        const probeMs = Math.max(250, Math.min(2000, deadline - now));
+        domSince = (await deps.domReady(ctx.tabId, probeMs)) ? domSince || clock.now() : 0;
+      }
+      if (!untilLoad && domSince && clock.now() - domSince >= DOM_GRACE_MS) return 'dom';
     }
-    completeSince = 0;
-    if (/^https?:/.test(tab.url ?? '') && Date.now() - lastProbe >= DOM_PROBE_MS) {
-      lastProbe = Date.now();
-      const probeMs = Math.max(250, Math.min(2000, deadline - Date.now()));
-      const ready = await engine<LoadInfo>(ctx.tabId, 'loadInfo', {}, probeMs).then((i) => i.readyState !== 'loading' || i.editorReady === true, () => false);
-      domSince = ready ? domSince || Date.now() : 0;
-    }
-    return domSince && Date.now() - domSince >= DOM_GRACE_MS ? { done: true, value: 'dom' } : { done: false };
-  });
-  return outcome.done ? outcome.value ?? null : domSince ? 'dom' : null;
+    const left = deadline - clock.now();
+    if (left <= 0) break;
+    const until = completeSince ? SETTLE_WINDOW_MS - (clock.now() - completeSince)
+      : domSince && !untilLoad ? Math.min(LOAD_RECHECK_MS, DOM_GRACE_MS - (clock.now() - domSince)) : LOAD_RECHECK_MS;
+    await nextWake(signals, Math.min(left, Math.max(1, until)), ctx.signal);
+  }
+  if (ctx.signal?.aborted) throw new ActionFailure('CANCELLED', 'The navigation wait was cancelled.');
+  return domSince && !untilLoad ? 'dom' : null;
 }
 
 const seconds = (ms: number) => Math.round(ms / 1000);
@@ -172,8 +276,22 @@ export async function doNavigate(id: string, ctx: ActionContext, params: Params)
     throw new ActionFailure('POLICY_BLOCKED', `${move.url.origin} is outside the allowed origins for this session.`);
   }
   const budgetMs = boundedTimeout(params.timeoutMs, LIMITS.NAVIGATION_TIMEOUT_MS);
+  const untilLoad = params.waitUntil === 'load';
   const started = Date.now();
   await ensureDebuggerAttached(ctx.tabId);
+  // Lifecycle events (networkAlmostIdle) are reported only once asked for; the setting is per attach, so it is sent
+  // every navigation (one cheap CDP call) rather than cached across a detach. A failure only loses the early "dom".
+  await cdp(ctx.tabId, 'Page.setLifecycleEventsEnabled', { enabled: true }).catch(() => undefined);
+  const watch = watchLoad(ctx.tabId);
+  try {
+    return await navigateWatched(id, ctx, params, move, budgetMs, untilLoad, started, watch.signals);
+  } finally {
+    watch.stop();
+  }
+}
+
+async function navigateWatched(id: string, ctx: ActionContext, params: Params, move: Move, budgetMs: number,
+  untilLoad: boolean, started: number, signals: LoadSignals): Promise<ActionResult> {
   // Where the tab was before a history move: the evidence names it, so an agent
   // can tell a reload of the same page from a move to another one.
   let fromUrl = '';
@@ -196,15 +314,19 @@ export async function doNavigate(id: string, ctx: ActionContext, params: Params)
   } else {
     fromUrl = (await chrome.tabs.get(ctx.tabId).catch(() => null))?.url ?? '';
     await moveInHistory(ctx, move.kind, params.ignoreCache === true, budgetMs);
-    // Bounded poll, never a sleep: until the tab says "loading" (or is on
-    // another URL) its status still describes the page it is leaving.
-    await poll<true>({ budgetMs: HISTORY_START_MS, intervalMs: 25, signal: ctx.signal }, async () => {
+    // Bounded and event-driven, never a sleep: until the main frame commits, the tab says "loading" or it is on
+    // another URL, its status still describes the page it is leaving. A back-forward-cache restore commits too.
+    const startBy = Date.now() + HISTORY_START_MS;
+    while (!signals.committed && Date.now() < startBy && !ctx.signal?.aborted) {
       const tab = await chrome.tabs.get(ctx.tabId).catch(() => null);
-      if (!tab) return { done: true, value: true };
-      return { done: tab.status !== 'complete' || (tab.url ?? '') !== fromUrl, value: true };
-    });
+      if (!tab || tab.status !== 'complete' || (tab.url ?? '') !== fromUrl) break;
+      await nextWake(signals, Math.min(LOAD_RECHECK_MS, startBy - Date.now()), ctx.signal);
+    }
   }
-  const loaded = await waitForLoad(ctx, Math.max(0, budgetMs - (Date.now() - started)));
+  mark(ctx, 'act', Date.now() - started);
+  const waitStarted = Date.now();
+  const loaded = await waitForLoad(ctx, signals, Math.max(0, budgetMs - (Date.now() - started)), untilLoad);
+  mark(ctx, 'observe', Date.now() - waitStarted);
   const info = loaded ? await engine<LoadInfo>(ctx.tabId, 'loadInfo', {}, 2000).catch(() => null) : null;
   const state = await pageState(ctx.tabId);
   // The tab this call moved is `ctx.tabId` — the session's own tab — and it is named in the evidence of every
