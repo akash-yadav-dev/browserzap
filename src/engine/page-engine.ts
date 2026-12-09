@@ -54,7 +54,7 @@ declare global {
   var __browserzapEngine: { version: number; run: (op: string, args: Record<string, unknown>) => unknown } | undefined;
 }
 
-const ENGINE_VERSION = 23;
+const ENGINE_VERSION = 24;
 
 /**
  * Right before a trusted click, in one round trip (perf wave 1, A6 + A7): the cursor's `aim` (Stop and the approval
@@ -66,6 +66,45 @@ async function aimAndCheck(args: Record<string, unknown>): Promise<unknown> {
   if (args.remember === true) rememberControls();
   const aimed = await cursor({ ...args, phase: 'aim' }) as { mutations?: number };
   return { ok: true, mutations: aimed.mutations, check: typeof args.ref === 'string' ? hitCheck(args) : null };
+}
+
+/** Resolve after two animation frames (a frame with our overlays gone has been drawn), or false after `ms`. */
+function nextFrame(ms: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), ms);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      clearTimeout(timer);
+      resolve(true);
+    }));
+  });
+}
+
+/**
+ * Screenshots in one round trip (perf wave 1, A14). `on`: the cursor, the indicator and the note hide, the hand-off
+ * prompt and the approval card are suppressed. `off`: the person's own overlays come back. `frame: true` also waits
+ * (bounded) for a drawn frame, so a just-shown tab is captured with content instead of after a fixed pause.
+ */
+async function captureMode(args: Record<string, unknown>): Promise<unknown> {
+  const steps: Array<() => unknown> = args.phase === 'on'
+    ? [
+        () => cursor({ phase: 'hide', immediate: true }),
+        () => indicator({ phase: 'hide', immediate: true }),
+        () => handoff({ phase: 'suppress' }),
+        () => approval({ phase: 'suppress' }),
+        () => note({ phase: 'hide' }),
+      ]
+    : args.phase === 'off'
+      ? [() => handoff({ phase: 'restore' }), () => approval({ phase: 'restore' })]
+      : [];
+  for (const step of steps) {
+    try {
+      await step();
+    } catch {
+      // One overlay failing must not keep the others from hiding or coming back.
+    }
+  }
+  const framed = args.frame === true ? await nextFrame(Number(args.frameMs) || 500) : undefined;
+  return { ok: true, framed };
 }
 
 const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
@@ -96,6 +135,7 @@ const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   handoff,
   approval,
   note,
+  captureMode,
   fillPrepare,
   fillApply,
   fillSelect,

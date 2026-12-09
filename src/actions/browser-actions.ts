@@ -1074,21 +1074,38 @@ async function doScreenshot(id: string, ctx: ActionContext, params: Params): Pro
   }
   // Read here only for the summary ("the session tab was brought to the front");
   // the move itself is one flow for every capture (prepareForCapture).
-  const tab = await chrome.tabs.get(ctx.tabId);
+  let broughtForward = false;
   try {
     // Chrome renders no frames for a background tab, so a capture there waits
     // ~25 s for one. A screenshot is an explicit request to look at the page:
-    // prepareForCapture brings the session tab to the front, takes the cursor and
+    // prepareForCapture keeps a hidden tab drawing (or, failing that, brings the
+    // session tab to the front, A14), takes the cursor and
     // the "agent in control" indicator down, and suppresses the person's own
     // overlays (a hand-off prompt, the approval card) for the capture only. The
     // whole-page capture and the viewport capture it falls back to both run
     // inside it, so neither can skip a step (0.9.1).
-    await prepareForCapture(ctx);
-    const capture = (options: Record<string, unknown>) => withTimeout(
+    broughtForward = await prepareForCapture(ctx);
+    const once = (options: Record<string, unknown>, ms: number) => withTimeout(
       cdp<{ data: string }>(ctx.tabId, 'Page.captureScreenshot', options),
-      SCREENSHOT_TIMEOUT_MS,
+      ms,
       () => new ActionFailure('TIMEOUT', 'Chrome did not produce a screenshot in time. Is the browser window minimised?'),
     );
+    // A hidden tab that drew a frame should capture at once; if it still does not, it is brought to the front and
+    // the capture is tried once more with the full budget (A14). A visible tab gets the full budget straight away.
+    const capture = async (options: Record<string, unknown>) => {
+      if (broughtForward) return once(options, SCREENSHOT_TIMEOUT_MS);
+      const active = (await chrome.tabs.get(ctx.tabId)).active;
+      if (active) return once(options, SCREENSHOT_TIMEOUT_MS);
+      try {
+        return await once(options, HIDDEN_CAPTURE_MS);
+      } catch (err) {
+        if (!(err instanceof ActionFailure && err.code === 'TIMEOUT')) throw err;
+        await chrome.tabs.update(ctx.tabId, { active: true });
+        broughtForward = true;
+        await engine(ctx.tabId, 'captureMode', { frame: true, frameMs: 1000 }, 2000).catch(() => {});
+        return once(options, SCREENSHOT_TIMEOUT_MS);
+      }
+    };
     let data: string;
     let fullPageTaken = false;
     let note = '';
@@ -1124,7 +1141,7 @@ async function doScreenshot(id: string, ctx: ActionContext, params: Params): Pro
     }
     return completed(id,
       `Captured a screenshot${fullPageTaken ? ' of the whole page' : ''} in ${format === 'png' ? 'PNG' : 'JPEG'}` +
-        `${tab.active ? '' : ' (the session tab was brought to the front)'}.${note}`, {
+        `${broughtForward ? ' (the session tab was brought to the front)' : ''}.${note}`, {
         evidence: {
           format,
           fullPage: fullPageTaken,
@@ -1953,23 +1970,34 @@ async function waitForDeviceSize(ctx: ActionContext, device: ViewportDevice): Pr
   return outcome.done;
 }
 
-/** The page the person would see, without our own overlays in it. */
-async function prepareForCapture(ctx: ActionContext): Promise<void> {
+/** How long a hidden tab gets to draw a frame (kept drawing by the tiny screencast) before it is brought forward. */
+const CAPTURE_FRAME_MS = 500;
+/** A hidden tab kept drawing captures quickly; past this it is brought to the front and captured again. */
+const HIDDEN_CAPTURE_MS = 2000;
+
+/**
+ * The page the person would see, without our own overlays in it, in one engine round trip (A14). A hidden tab is
+ * first kept drawing with the tiny screencast (keepRendering) so the capture does not take the person's focus; only
+ * when no frame is drawn in CAPTURE_FRAME_MS is the session tab brought to the front, and then the wait is for a
+ * drawn frame, not a fixed pause. Returns whether the tab was brought forward (for the summary).
+ */
+async function prepareForCapture(ctx: ActionContext): Promise<boolean> {
   const tab = await chrome.tabs.get(ctx.tabId);
-  if (!tab.active) {
-    await chrome.tabs.update(ctx.tabId, { active: true });
-    await sleep(100, ctx.signal);
+  const args = { phase: 'on', frame: true, frameMs: CAPTURE_FRAME_MS };
+  if (tab.active) {
+    await engine(ctx.tabId, 'captureMode', args, CAPTURE_FRAME_MS + 1000).catch(() => {});
+    return false;
   }
-  await engine(ctx.tabId, 'cursor', { phase: 'hide', immediate: true }, 1000).catch(() => {});
-  await engine(ctx.tabId, 'indicator', { phase: 'hide', immediate: true }, 1000).catch(() => {});
-  await engine(ctx.tabId, 'handoff', { phase: 'suppress' }, 1000).catch(() => {});
-  await engine(ctx.tabId, 'approval', { phase: 'suppress' }, 1000).catch(() => {});
-  await engine(ctx.tabId, 'note', { phase: 'hide' }, 1000).catch(() => {});
+  await ensureDebuggerAttached(ctx.tabId).then(() => keepRendering(ctx.tabId)).catch(() => {});
+  const hidden = await engine<{ framed?: boolean }>(ctx.tabId, 'captureMode', args, CAPTURE_FRAME_MS + 1000).catch(() => null);
+  if (hidden?.framed === true) return false;
+  await chrome.tabs.update(ctx.tabId, { active: true });
+  await engine(ctx.tabId, 'captureMode', { frame: true, frameMs: 1000 }, 2000).catch(() => {});
+  return true;
 }
 
 async function restoreAfterCapture(ctx: ActionContext): Promise<void> {
-  await engine(ctx.tabId, 'handoff', { phase: 'restore' }, 1000).catch(() => {});
-  await engine(ctx.tabId, 'approval', { phase: 'restore' }, 1000).catch(() => {});
+  await engine(ctx.tabId, 'captureMode', { phase: 'off' }, 1000).catch(() => {});
 }
 
 async function captureViewport(ctx: ActionContext): Promise<string> {
