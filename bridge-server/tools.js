@@ -22,14 +22,16 @@ const {
 /**
  * How a tool says WHICH element to act on.
  *
- * This object is the single definition, but it is INLINED into the serialised schema wherever it is used — 18 times
- * across the tool list (target, expect.target, expect.targetGone, and again in hover, fill, select, wait, drag, …).
- * So every byte here is paid 18 times in a payload re-sent on EVERY request, which is why the prose is one line per
+ * This object is the single definition. It is written out once per tool that uses it (hover, fill, select, …), so every
+ * byte here is paid once per such tool in a payload re-sent on EVERY request, which is why the prose is one line per
  * field rather than a paragraph (`tests/tools-budget.test.mjs` holds the ceiling; the long-form explanation lives in
  * docs/TOOL_CONTRACT.md §4 and is linked from `initialize.instructions`).
  *
- * `$ref` would be smaller but is not used: bridge-server/tools.js `check()` does not resolve references, so a typo
- * inside `target` would pass validation instead of being refused (see tests/contract.test.mjs).
+ * Inside one tool it is written once (perf wave 1, B5): a tool that names several elements (element_click's `target`
+ * and `expect.target`, element_drag's `from` and `to`, wait_for_state's three) keeps the first, top-level copy and
+ * points the others at it with `$ref: "#/properties/<name>"` (shareTargets below). `check()` resolves those
+ * references with own-property lookups (D-22), so a reference that does not resolve is refused, never passed.
+ * A client that ignores `$ref` still sees the full top-level shape, which is the one an agent fills most.
  */
 const TARGET = {
   type: 'object',
@@ -123,6 +125,17 @@ const ACTION_TIMEOUT = {
     '`expect` to change the page (default 1500). Polled: returns as soon as ready. Raise it for slow sites.',
 };
 
+/** form_fill: fields per call. Each is one ordinary field_fill / select_option, so the bound is the turn, not the page. */
+const FORM_FILL_MAX_FIELDS = 25;
+
+/**
+ * task_resume: how long one call may wait for the person. The extension waits at most RESUME_CHUNK_MS per action
+ * (its own RESUME_MAX_WAIT_MS, unchanged so an older store build keeps working), so the MCP server asks again until
+ * this budget is spent, sending progress meanwhile (mcp-server.js resumeTool). Same default as feedback_wait.
+ */
+const TASK_RESUME_MAX_WAIT_MS = 60_000;
+const RESUME_CHUNK_MS = 20_000;
+
 const MCP_TOOLS = [
   {
     name: 'browser_status',
@@ -203,6 +216,14 @@ const MCP_TOOLS = [
         },
         timeoutMs: ACTION_TIMEOUT,
         approvalId: { type: 'string', maxLength: 64 },
+        // Click variants (perf wave 1, shared contract with the extension): same approval and risk rules as a plain
+        // click. An extension that predates them is refused by the bridge rather than left to do a plain left click.
+        button: { type: 'string', enum: ['left', 'right', 'middle'], description: 'Default left.' },
+        clickCount: { type: 'integer', minimum: 1, maximum: 2, description: '2 for a double click.' },
+        modifiers: {
+          type: 'array', maxItems: 4, items: { type: 'string', enum: ['Alt', 'Control', 'Meta', 'Shift'] },
+          description: 'Keys held during the click.',
+        },
       },
     },
   },
@@ -280,6 +301,35 @@ const MCP_TOOLS = [
         target: TARGET,
         value: { type: 'string', maxLength: 10000 },
         timeoutMs: ACTION_TIMEOUT,
+      },
+    },
+  },
+  {
+    name: 'form_fill',
+    description:
+      'Fill fields in order, each verified like field_fill: text, "true"/"false" for a checkbox or radio, or a ' +
+      'native <select> option by label or value. Stops at the first failure and lists the fields not attempted. ' +
+      'Sensitive fields: USER_ACTION_REQUIRED. `submit: true` presses Enter in the last (text) field.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['fields'],
+      properties: {
+        fields: {
+          type: 'array',
+          minItems: 1,
+          maxItems: FORM_FILL_MAX_FIELDS,
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['target', 'value'],
+            properties: {
+              target: TARGET,
+              value: { type: 'string', maxLength: 10000 },
+            },
+          },
+        },
+        submit: { type: 'boolean', description: 'Press Enter in the last field after filling.' },
       },
     },
   },
@@ -440,13 +490,29 @@ const MCP_TOOLS = [
   {
     name: 'task_resume',
     description:
-      'Wait up to waitMs (max 20000) for the user to finish a task_pause. Returns needs_user while still waiting. ' +
-      'After the user hands back, inspect the page before acting — the user\'s step is never assumed to have worked.',
+      `Wait up to waitMs (default and max ${TASK_RESUME_MAX_WAIT_MS}) for the user to finish a task_pause, with progress meanwhile. ` +
+      'Returns needs_user while still waiting. After the user hands back, inspect the page before acting — the ' +
+      'user\'s step is never assumed to have worked.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
       properties: {
-        waitMs: { type: 'integer', minimum: 0, maximum: 20000 },
+        waitMs: { type: 'integer', minimum: 0, maximum: TASK_RESUME_MAX_WAIT_MS },
+      },
+    },
+  },
+  {
+    name: 'task_finish',
+    description:
+      'Call when the task is done: closes this session\'s tabs (tabs the person shared or took over stay open). ' +
+      'keepTab: true keeps the main tab open for the person. The profile stays chosen; the next browser call ' +
+      'starts a new task.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        keepTab: { type: 'boolean', description: 'Keep the main tab open for the person (default false).' },
+        summary: { type: 'string', maxLength: 200, description: 'One line for the person: what was done.' },
       },
     },
   },
@@ -481,8 +547,8 @@ const MCP_TOOLS = [
   },
   {
     name: 'browser_close_tab',
-    description: 'Close a helper tab of this session (the current tab when tabId is omitted) and go back to the main ' +
-      'tab. The main tab cannot be closed: navigate it for the next task.',
+    description: 'Close a tab of this session (default: the current one). A helper tab: back to the main tab. The ' +
+      'main tab: finishes the task, like task_finish.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -1103,6 +1169,8 @@ const ANNOTATIONS = {
   element_click: ['Click element', { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }],
   element_hover: ['Hover element', READ],
   field_fill: ['Fill field', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }],
+  // `submit: true` presses Enter in a form, which can submit it: the worst case is destructive, like browser_press_key.
+  form_fill: ['Fill form fields', { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }],
   select_option: ['Select option', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }],
   wait_for_state: ['Wait for page state', READ],
   screenshot_capture: ['Screenshot', READ],
@@ -1119,7 +1187,8 @@ const ANNOTATIONS = {
   browser_new_tab: ['New tab', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }],
   browser_list_tabs: ['List tabs', LOCAL_READ],
   browser_switch_tab: ['Switch tab', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }],
-  browser_close_tab: ['Close helper tab', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }],
+  browser_close_tab: ['Close tab', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }],
+  task_finish: ['Finish the task', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }],
   browser_set_session_name: ['Name session', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }],
   browser_list_profiles: ['List Chrome profiles', LOCAL_READ],
   browser_select_profile: ['Choose Chrome profile', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }],
@@ -1205,6 +1274,7 @@ const TOOL_TO_ACTION = {
   browser_scroll: 'scroll',
   task_pause: 'pause',
   task_resume: 'resume',
+  task_finish: 'finish_task',
   chat_reply: 'say',
   browser_new_tab: 'new_tab',
   browser_list_tabs: 'list_tabs',
@@ -1240,7 +1310,29 @@ function typeOf(value) {
   return typeof value;
 }
 
-function check(schema, value, at) {
+/**
+ * The schema a `$ref` names inside one tool's inputSchema (`root`), or null. Only local pointers of the form
+ * `#/properties/<name>` or `#/$defs/<name>` are understood, every step is an own-property lookup (D-22: `__proto__`
+ * or `constructor` never resolve), and a reference to another reference is refused, so resolving cannot loop.
+ */
+const REF_RE = /^#\/(properties|\$defs)\/([A-Za-z0-9_]+)$/;
+function resolveRef(root, ref) {
+  const match = typeof ref === 'string' ? REF_RE.exec(ref) : null;
+  if (!match || !root || typeof root !== 'object') return null;
+  const [, container, name] = match;
+  const holder = Object.hasOwn(root, container) ? root[container] : null;
+  if (!holder || typeof holder !== 'object' || !Object.hasOwn(holder, name)) return null;
+  const target = holder[name];
+  if (!target || typeof target !== 'object' || Object.hasOwn(target, '$ref')) return null;
+  return target;
+}
+
+function check(schema, value, at, root = schema) {
+  if (Object.hasOwn(schema, '$ref')) {
+    const target = resolveRef(root, schema.$ref);
+    if (!target) return `${at} has a schema reference that does not resolve`;
+    return check(target, value, at, root);
+  }
   const actual = typeOf(value);
   const typeOk = schema.type === actual || (schema.type === 'number' && actual === 'integer');
   if (schema.type && !typeOk) return `${at} must be ${schema.type === 'integer' ? 'an integer' : `a ${schema.type}`}`;
@@ -1264,7 +1356,7 @@ function check(schema, value, at) {
       return `${at} needs at least ${schema.minItems} item${schema.minItems === 1 ? '' : 's'}`;
     }
     for (let i = 0; i < value.length; i++) {
-      const problem = schema.items && check(schema.items, value[i], `${at}[${i}]`);
+      const problem = schema.items && check(schema.items, value[i], `${at}[${i}]`, root);
       if (problem) return problem;
     }
   }
@@ -1284,12 +1376,45 @@ function check(schema, value, at) {
         if (schema.additionalProperties === false) return `${at}.${key} is not a known parameter`;
         continue;
       }
-      const problem = check(sub, value[key], `${at}.${key}`);
+      const problem = check(sub, value[key], `${at}.${key}`, root);
       if (problem) return problem;
     }
   }
   return null;
 }
+
+/**
+ * Write the shared `target` shape once per tool (B5). The first top-level property with that shape stays inline; every
+ * other copy in the same tool becomes `{ $ref: "#/properties/<first>" }`, keeping its own description when it differs
+ * (expect.target: "An element that must appear."). A tool with one copy is left as it is. Builds new objects: the
+ * shared TARGET / EXPECT constants are never mutated.
+ */
+function shareTargets(inputSchema) {
+  const props = inputSchema?.properties;
+  if (!props) return inputSchema;
+  const anchor = Object.keys(props).find((name) => isTargetShape(props[name]));
+  if (!anchor) return inputSchema;
+  const ref = `#/properties/${anchor}`;
+  let replaced = 0;
+  const walk = (node, isAnchor) => {
+    if (Array.isArray(node)) return node.map((n) => walk(n, false));
+    if (!node || typeof node !== 'object') return node;
+    if (!isAnchor && isTargetShape(node)) {
+      replaced += 1;
+      return node.description && node.description !== props[anchor].description ? { $ref: ref, description: node.description } : { $ref: ref };
+    }
+    const out = {};
+    for (const [key, value] of Object.entries(node)) {
+      out[key] = key === 'properties' && node === inputSchema
+        ? Object.fromEntries(Object.entries(value).map(([name, sub]) => [name, walk(sub, name === anchor)]))
+        : walk(value, false);
+    }
+    return out;
+  };
+  const shared = walk(inputSchema, false);
+  return replaced ? shared : inputSchema;
+}
+
 
 /**
  * Rules that span two fields, which a JSON Schema subset cannot state. They run
@@ -1357,7 +1482,7 @@ const TOOL_FAMILIES = Object.freeze({
   /** Opening a page and acting on it: the part every session needs. */
   page: [
     'browser_status', 'page_inspect', 'browser_navigate', 'element_click', 'element_hover', 'text_select',
-    'element_drag', 'field_fill', 'select_option', 'wait_for_state', 'screenshot_capture', 'browser_press_key',
+    'element_drag', 'field_fill', 'form_fill', 'select_option', 'wait_for_state', 'screenshot_capture', 'browser_press_key',
     'browser_scroll', 'page_dialog', 'page_viewport', 'page_emulate', 'page_measure', 'page_check',
   ],
   /** Living style fixes on one site. */
@@ -1377,12 +1502,14 @@ const TOOL_FAMILIES = Object.freeze({
   ],
   /** The person's notes and messages to the agent. */
   feedback: ['feedback_list', 'feedback_get', 'feedback_wait', 'chat_reply'],
-  /** Hand-off: give control to the person and take it back. Safety, so every profile keeps these. */
-  task: ['task_pause', 'task_resume'],
+  /** Hand-off: give control to the person and take it back, and end the task. Safety, so every profile keeps these. */
+  task: ['task_pause', 'task_resume', 'task_finish'],
 });
 
 /** Families no profile may ever hide: an unhandled dialog or hand-off otherwise turns into a timeout. */
 const ALWAYS_ON = Object.freeze(['page_inspect', 'browser_status', 'element_click', 'page_dialog', 'task_pause', 'task_resume',
+  // Ending a task must always be possible, or the tab group stays for the whole conversation (perf wave 1, B11).
+  'task_finish',
   // PROFILE_REQUIRED sends the agent to these two; hiding them would leave it stuck.
   'browser_list_profiles', 'browser_select_profile']);
 
@@ -1497,6 +1624,22 @@ function validateArguments(tool, args) {
   return crossFieldProblem(tool.name, args ?? {});
 }
 
+// After TARGET_FIELDS / isTargetShape exist (shareTargets uses them).
+for (const tool of MCP_TOOLS) {
+  tool.inputSchema = shareTargets(tool.inputSchema);
+  // A reference that does not resolve is a mistake in this file: fail at load, never at the agent's call.
+  const refs = [];
+  const collect = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (Object.hasOwn(node, '$ref')) refs.push(node.$ref);
+    Object.values(node).forEach(collect);
+  };
+  collect(tool.inputSchema);
+  for (const ref of refs) {
+    if (!resolveRef(tool.inputSchema, ref)) throw new Error(`tools.js: ${tool.name} has a $ref that does not resolve: ${ref}`);
+  }
+}
+
 /**
  * Tools held back for internal testing. They are offered only when BROWSERZAP_EXPERIMENTAL lists their feature,
  * e.g. BROWSERZAP_EXPERIMENTAL=chat. A hidden tool is also refused if called (mcp-server.js looks tools up here).
@@ -1511,6 +1654,9 @@ for (let i = MCP_TOOLS.length - 1; i >= 0; i--) {
 
 module.exports = {
   EXPERIMENTAL_TOOLS,
+  FORM_FILL_MAX_FIELDS,
+  TASK_RESUME_MAX_WAIT_MS,
+  RESUME_CHUNK_MS,
   MCP_TOOLS,
   TOOL_TO_ACTION,
   INTERNAL_ACTIONS,
