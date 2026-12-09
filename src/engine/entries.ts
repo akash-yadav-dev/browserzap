@@ -59,13 +59,37 @@ export function visibleOf(entry: Entry): boolean {
   return entry.visible;
 }
 
+/**
+ * The interactive index as of one value of the change counter (perf wave 1, A12 / audit F8): a target wait polls the
+ * page every 50–250 ms, and on a large page each poll walked the whole DOM and named every control again although
+ * nothing had changed. Reused only while the counter is unchanged and the page has no open shadow root (changes
+ * inside one are not seen by the document's observer). Visibility is never cached: it follows layout, not the DOM.
+ */
+let indexCache: { docId: string; mutations: number; items: Array<Pick<Entry, 'el' | 'role' | 'name' | 'source'>> } | null = null;
+
+/** Forget the index: the page was not watched for a while, so the change counter says nothing about it. */
+export function invalidateIndex(): void {
+  indexCache = null;
+}
+
 export function collectInteractive(): Entry[] {
+  if (indexCache && indexCache.docId === state.docId && indexCache.mutations === state.mutations) {
+    return indexCache.items.map((item) => ({ ...item, proxy: true }));
+  }
+  const mutations = state.mutations;
   const entries: Entry[] = [];
+  let shadow = false;
   for (const el of elementsIn(document)) {
+    if (el.shadowRoot) shadow = true;
     if (!isInteractive(el)) continue;
     const { name, source } = accessibleName(el);
     entries.push({ el, role: roleOf(el), name: clip(name, 200), source, proxy: true });
   }
+  indexCache = shadow ? null : {
+    docId: state.docId,
+    mutations,
+    items: entries.map(({ el, role, name, source }) => ({ el, role, name, source })),
+  };
   return entries;
 }
 

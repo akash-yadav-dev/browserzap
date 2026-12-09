@@ -25,7 +25,7 @@
  * changes, recorder.
  */
 
-import { busyState, loadInfo, observe } from './changes';
+import { busyState, loadInfo, observe, unwatchChanges, watchChanges } from './changes';
 import { pageCheck, viewportAudit, viewportInfo } from './checks';
 import { measure } from './measure';
 import { commentCaptureEnd, commentCaptureStart, commentPin, commentStart, commentStop, commentUnpin } from './comment';
@@ -112,6 +112,10 @@ const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
     return keyContext(args);
   },
   changeReport,
+  unwatch: () => {
+    unwatchChanges();
+    return { ok: true };
+  },
   canvasInfo,
   pointerPoints,
   pointerPair,
@@ -130,6 +134,8 @@ if (globalThis.__browserzapEngine?.version !== ENGINE_VERSION) {
       const fn = Object.prototype.hasOwnProperty.call(OPERATIONS, op) ? OPERATIONS[op] : undefined;
       if (!fn) return fail('INVALID_ARGUMENT', `Unknown engine operation: ${op}`);
       resetMemos();
+      // Any operation but `unwatch` means an agent is working here again: the change watcher must be on.
+      if (op !== 'unwatch') watchChanges();
       try {
         const result = fn(args ?? {});
         // A failure carries the change counter, so a target wait can tell a page that is still changing from one

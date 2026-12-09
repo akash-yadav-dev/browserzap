@@ -4,7 +4,7 @@
  */
 
 import { canvasEditor } from './canvas';
-import { detectChallenge } from './entries';
+import { detectChallenge, invalidateIndex } from './entries';
 import type { Target } from '../types/engine';
 import { isOverlayNode } from './overlay';
 import { clean, clip, norm } from './dom';
@@ -33,7 +33,35 @@ export const CHANGE_LOG_MAX = 2000;
 export const ALREADY_ACTIVE_MS = 1500;
 export interface NodeActivity { last: number; bursts: number[] }
 export const activity = new WeakMap<Node, NodeActivity>();
-export const changeLog: Array<{ seq: number; at: number; node: WeakRef<Node> }> = [];
+
+interface ChangeEntry { seq: number; at: number; node: WeakRef<Node> }
+
+/**
+ * The last CHANGE_LOG_MAX changes, oldest first, in a fixed ring (perf wave 1, A12 / audit F7): a full log used to
+ * `shift()` a 2 000-entry array on every record, an O(n) copy per change on pages that animate through attributes.
+ */
+class ChangeRing {
+  private readonly items: Array<ChangeEntry | undefined> = new Array(CHANGE_LOG_MAX);
+  private start = 0;
+  length = 0;
+
+  push(entry: ChangeEntry): void {
+    if (this.length < CHANGE_LOG_MAX) {
+      this.items[(this.start + this.length) % CHANGE_LOG_MAX] = entry;
+      this.length += 1;
+    } else {
+      this.items[this.start] = entry;
+      this.start = (this.start + 1) % CHANGE_LOG_MAX;
+    }
+  }
+
+  /** Entry `i` counted from the oldest. */
+  at(i: number): ChangeEntry {
+    return this.items[(this.start + i) % CHANGE_LOG_MAX] as ChangeEntry;
+  }
+}
+
+export const changeLog = new ChangeRing();
 
 export function churning(node: Node, now: number): boolean {
   const a = activity.get(node);
@@ -52,25 +80,52 @@ function onlyOverlayNodes(record: MutationRecord): boolean {
   return true;
 }
 
-new MutationObserver((records) => {
+const watcher = new MutationObserver((records) => {
   const now = performance.now();
+  // One entry per node per batch (A12): a node changed by many records in one callback (a style animation, a
+  // re-render) is one change at one time; the counter still counts every record, so "something changed" is exact.
+  let batch: Set<Node> | null = null;
   for (const record of records) {
     if (onlyOverlayNodes(record)) continue;
     state.mutations += 1;
-    let a = activity.get(record.target);
+    const node = record.target;
+    if (batch?.has(node)) continue;
+    (batch ??= new Set()).add(node);
+    let a = activity.get(node);
     if (!a) {
       a = { last: -Infinity, bursts: [] };
-      activity.set(record.target, a);
+      activity.set(node, a);
     }
     if (now - a.last > BURST_GAP_MS) {
       a.bursts.push(now);
       if (a.bursts.length > CHURN_BURSTS) a.bursts.shift();
     }
     a.last = now;
-    changeLog.push({ seq: state.mutations, at: now, node: new WeakRef(record.target) });
-    if (changeLog.length > CHANGE_LOG_MAX) changeLog.shift();
+    changeLog.push({ seq: state.mutations, at: now, node: new WeakRef(node) });
   }
-}).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+});
+let watching = false;
+
+/** Watch the page for changes (again). Every engine operation calls it, so an agent action always has it on. */
+export function watchChanges(): void {
+  if (watching) return;
+  invalidateIndex();
+  watcher.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+  watching = true;
+}
+
+/**
+ * Stop watching (A12 / audit F7): no session acts on this tab any more (it was handed to the person, or kept when the
+ * agent finished). The page pays nothing for BrowserZap until the next agent action turns it back on; that action's
+ * change history then starts fresh (the documented limit right after injection).
+ */
+export function unwatchChanges(): void {
+  if (!watching) return;
+  watcher.disconnect();
+  watching = false;
+}
+
+watchChanges();
 
 /**
  * Changes after change number `since`, not counting nodes that keep changing
@@ -81,13 +136,13 @@ export function changesSince(since: number): { count: number; quietMs: number | 
   if (since >= state.mutations) return { count: 0, quietMs: null };
   const now = performance.now();
   // The log no longer reaches back that far: far too much happened to call it "no change".
-  if (changeLog.length && changeLog[0].seq > since + 1) return { count: CHANGE_LOG_MAX, quietMs: 0 };
+  if (changeLog.length && changeLog.at(0).seq > since + 1) return { count: CHANGE_LOG_MAX, quietMs: 0 };
   // When the action happened: the time of change number `since` (or now, if
   // nothing had changed since the engine started watching).
   let actionAt = now;
   const before = new Set<Node>();
   for (let i = changeLog.length - 1; i >= 0; i--) {
-    const entry = changeLog[i];
+    const entry = changeLog.at(i);
     if (entry.seq > since) continue;
     if (actionAt === now) actionAt = entry.at;
     if (entry.at < actionAt - ALREADY_ACTIVE_MS) break;
@@ -97,8 +152,8 @@ export function changesSince(since: number): { count: number; quietMs: number | 
   const seen = new Set<Node>();
   let latest: number | null = null;
   let count = 0;
-  for (let i = changeLog.length - 1; i >= 0 && changeLog[i].seq > since; i--) {
-    const node = changeLog[i].node.deref();
+  for (let i = changeLog.length - 1; i >= 0 && changeLog.at(i).seq > since; i--) {
+    const node = changeLog.at(i).node.deref();
     if (!node || seen.has(node)) continue;
     seen.add(node);
     if (before.has(node) || churning(node, now)) continue;

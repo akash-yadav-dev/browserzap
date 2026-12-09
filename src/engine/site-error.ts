@@ -25,9 +25,38 @@ export function siteErrorOf(network5xx: boolean): SiteError | null {
     .map((h) => ({ level: Number(h.tagName[1]), text: clip(clean(textOf(h)), 120) }));
   return detectSiteError({
     headings,
-    text: clean(main.innerText ?? '').slice(0, MAX_MAIN_TEXT),
+    text: clean(visibleTextUpTo(main, MAX_MAIN_TEXT)).slice(0, MAX_MAIN_TEXT),
     network5xx,
   });
+}
+
+const SKIP_TEXT_OF = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE']);
+
+/**
+ * The first `max` characters of the visible text under `root` (perf wave 1, A12 / audit F8). `innerText` of the whole
+ * main region laid out and copied all of it, to keep 4 000 characters; this walks text nodes in order and stops there.
+ * Hidden text is skipped like innerText skips it (a hidden error template must not count), one visibility check per
+ * parent element.
+ */
+function visibleTextUpTo(root: Element, max: number): string {
+  const parts: string[] = [];
+  let length = 0;
+  const shown = new Map<Element, boolean>();
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node && length < max; node = walker.nextNode()) {
+    const text = node.nodeValue;
+    const parent = node.parentElement;
+    if (!text || !text.trim() || !parent || SKIP_TEXT_OF.has(parent.tagName)) continue;
+    let visible = shown.get(parent);
+    if (visible === undefined) {
+      visible = typeof parent.checkVisibility === 'function' ? parent.checkVisibility() : isVisible(parent);
+      shown.set(parent, visible);
+    }
+    if (!visible) continue;
+    parts.push(text);
+    length += text.length + 1;
+  }
+  return parts.join(' ');
 }
 
 /** Engine operation: just the error-page state, for one check after an action. */
