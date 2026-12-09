@@ -13,6 +13,24 @@ import { allowOnSite, currentPermissions } from './permissions';
 
 const APPROVAL_TTL_MS = 5 * 60_000;
 
+/**
+ * The first-call hold (perf wave 1, B7). When the person has this tab's side panel open, a NEW approval holds the
+ * agent's call this long for their answer, so the common "person is watching" case needs one call instead of a
+ * refusal and a repeat. Nothing else changes: only `decideApproval` (a trusted click on the card or the panel's
+ * button, re-checked by the service worker) can approve, the agent's call is blocked for the whole hold, and a hold
+ * that ends unanswered returns USER_CONFIRMATION_REQUIRED exactly as before. Well inside the repeat hold
+ * (LIMITS.APPROVAL_HOLD_MS) that every acting call's bridge deadline already allows for (bridge-server/limits.js).
+ */
+export const FIRST_APPROVAL_HOLD_MS = 8_000;
+
+export interface ApproverOptions {
+  /**
+   * Whether the person is looking at this tab's side panel right now (service worker: `panelTabs.has(tabId)`).
+   * Asked once, when a new approval is created. Absent: no hold, the behaviour before perf wave 1.
+   */
+  watched?: () => boolean;
+}
+
 interface ApprovalRecord extends PendingApproval {
   sessionId: string;
   fingerprint: string;
@@ -67,7 +85,7 @@ export function createApprovals({ addLog, broadcastState }: {
     return out;
   }
 
-  function makeApprover(session: AgentSession, signal: AbortSignal) {
+  function makeApprover(session: AgentSession, signal: AbortSignal, options: ApproverOptions = {}) {
     return async (request: ApprovalRequest, approvalId?: string): Promise<ApprovalDecision> => {
       const existing = approvalId ? approvals.get(approvalId) : undefined;
       if (existing && existing.sessionId === session.id && existing.expiresAt > Date.now()) {
@@ -131,6 +149,22 @@ export function createApprovals({ addLog, broadcastState }: {
       notify(`approval-${id}`, `${session.name} wants to act`, `${request.summary} — approve on the page card or in the BrowserZap side panel.`);
       addLog({ source: 'ai', session: session.id, action: 'Needs approval', details: request.summary, status: 'pending' });
       broadcastState();
+      const created = approvals.get(id);
+      if (created && options.watched?.()) {
+        // The panel already shows the request (broadcastState above); wait for the person's answer there. A newer
+        // request from this session supersedes this one and wakes the wait, which then returns `pending` as before.
+        await waitFor(created.waiters, FIRST_APPROVAL_HOLD_MS, signal);
+        const decided = approvals.get(id);
+        if (decided?.status === 'approved') {
+          approvals.delete(id); // single use
+          addLog({ source: 'user', session: session.id, action: 'Approved', details: decided.summary, status: 'success' });
+          return { status: 'approved', by: 'person' };
+        }
+        if (decided?.status === 'denied') {
+          approvals.delete(id);
+          return { status: 'denied', approvalId: id };
+        }
+      }
       return { status: 'pending', approvalId: id };
     };
   }
