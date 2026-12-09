@@ -27,6 +27,9 @@ export const AGENT_ACTIONS = [
   // answers, device/CSS emulation, the stylesheets in force, and web storage.
   // Additive: the protocol version stays 4.
   'request_detail', 'streams', 'har', 'dialogs', 'emulate', 'styles', 'storage',
+  // perf wave 1 (A18): finish the task — release the session's tabs, keep the session. Additive: an older bridge or
+  // MCP server never sends it.
+  'finish_task',
 ] as const;
 
 export type AgentActionName = typeof AGENT_ACTIONS[number];

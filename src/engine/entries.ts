@@ -59,14 +59,53 @@ export function visibleOf(entry: Entry): boolean {
   return entry.visible;
 }
 
+/**
+ * The interactive index as of one value of the change counter (perf wave 1, A12 / audit F8): a target wait polls the
+ * page every 50–250 ms, and on a large page each poll walked the whole DOM and named every control again although
+ * nothing had changed. Reused only while the counter is unchanged and the page has no open shadow root (changes
+ * inside one are not seen by the document's observer). Visibility is never cached: it follows layout, not the DOM.
+ */
+let indexCache: { docId: string; mutations: number; items: Array<Pick<Entry, 'el' | 'role' | 'name' | 'source'>> } | null = null;
+
+/**
+ * True when the index is cached for the current change count: the page has no shadow root, so every change to it
+ * moves the counter (the change report's "nothing changed" shortcut relies on that).
+ */
+export function indexCached(): boolean {
+  return indexCache !== null && indexCache.docId === state.docId && indexCache.mutations === state.mutations;
+}
+
+/** Forget the index: the page was not watched for a while, so the change counter says nothing about it. */
+export function invalidateIndex(): void {
+  indexCache = null;
+}
+
 export function collectInteractive(): Entry[] {
+  if (indexCache && indexCache.docId === state.docId && indexCache.mutations === state.mutations) {
+    // A button-like input named by its `value` can be renamed by a script (`input.value = …`) without any DOM
+    // mutation: that one name is read again; every other name source changes the DOM when it changes (R1-15).
+    return indexCache.items.map((item) => item.source === 'value' ? { ...item, ...nameNow(item.el), proxy: true } : { ...item, proxy: true });
+  }
+  const mutations = state.mutations;
   const entries: Entry[] = [];
+  let shadow = false;
   for (const el of elementsIn(document)) {
+    if (el.shadowRoot) shadow = true;
     if (!isInteractive(el)) continue;
     const { name, source } = accessibleName(el);
     entries.push({ el, role: roleOf(el), name: clip(name, 200), source, proxy: true });
   }
+  indexCache = shadow ? null : {
+    docId: state.docId,
+    mutations,
+    items: entries.map(({ el, role, name, source }) => ({ el, role, name, source })),
+  };
   return entries;
+}
+
+function nameNow(el: Element): { name: string; source: string } {
+  const { name, source } = accessibleName(el);
+  return { name: clip(name, 200), source };
 }
 
 /** Elements with a non-interactive role (heading, img, dialog, status…), for postconditions. */

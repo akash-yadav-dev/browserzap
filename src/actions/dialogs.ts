@@ -21,8 +21,9 @@
  * Best effort: if Chrome refuses interception, the action runs as before.
  */
 
+import { onCdpEvent } from './cdp-events';
 import type { ActionResult } from '../types/protocol';
-import { cdp, ensureDebuggerAttached, holdDebugger, onTabReleased, releaseDebugger, trustedClickPoint } from './input';
+import { cdp, ensureDebuggerAttached, holdDebugger, onTabReleased, releaseDebugger, setupBound, trustedClickPoint } from './input';
 import { originAllowed, originOf, pageState, type ActionContext, type Params } from './context';
 import { dialogAcceptRisk } from './dialog-risk';
 import { DESTRUCTIVE_RE, FINANCIAL_RE, SIDE_EFFECT_RE } from '../engine/vocabulary';
@@ -50,18 +51,20 @@ const choosers = new Map<number, Chooser | null>();
 const pageOn = new Set<number>();
 
 /**
- * One owner for `Page.enable` per tab. Chrome reports a dialog or a file chooser
- * only to a session that enabled the domain, and three paths used to send it
- * (onAttach, guardDialogs, page_dialog); it is idempotent in Chrome, but with one
- * guard there is exactly one place that claims the domain.
+ * One owner for `Page.enable` per tab. Chrome reports a dialog, a file chooser and
+ * the load events navigate waits on only to a session that enabled the domain, and
+ * three paths send it (browser_navigate, guardDialogs, page_dialog); it is
+ * idempotent in Chrome, but with one guard there is exactly one place that claims
+ * the domain. Bounded (ADR-007): a renderer that holds the command must not hold
+ * the action; Chrome still applies it, in order, before the commands sent after it.
  */
-async function enablePage(tabId: number): Promise<void> {
+export async function enablePage(tabId: number, waitMs?: number): Promise<void> {
   if (pageOn.has(tabId)) return;
-  await cdp(tabId, 'Page.enable');
+  await setupBound(cdp(tabId, 'Page.enable'), waitMs);
   pageOn.add(tabId);
 }
 
-chrome.debugger.onEvent.addListener((source, method, params) => {
+onCdpEvent(['Page.fileChooserOpened'], (source, method, params) => {
   if (method !== 'Page.fileChooserOpened' || source.tabId === undefined || !choosers.has(source.tabId)) return;
   const p = params as { mode?: string; backendNodeId?: number } | undefined;
   choosers.set(source.tabId, { multiple: p?.mode === 'selectMultiple', backendNodeId: p?.backendNodeId });
@@ -73,8 +76,10 @@ export async function guardDialogs(tabId: number): Promise<void> {
     await ensureDebuggerAttached(tabId);
     await enablePage(tabId);
     choosers.set(tabId, null);
-    await cdp(tabId, 'Page.setInterceptFileChooserDialog', { enabled: true });
+    await setupBound(cdp(tabId, 'Page.setInterceptFileChooserDialog', { enabled: true }));
   } catch {
+    // An interception that answers after its bound must not outlive this action: switch it off again (ordered after it).
+    if (choosers.has(tabId)) cdp(tabId, 'Page.setInterceptFileChooserDialog', { enabled: false }).catch(() => {});
     choosers.delete(tabId);
   }
 }
@@ -228,7 +233,7 @@ function clipMessage(text: string): string {
   return clean.length > MESSAGE_MAX ? `${clean.slice(0, MESSAGE_MAX - 1)}…` : clean;
 }
 
-chrome.debugger.onEvent.addListener((source, method, params) => {
+onCdpEvent(['Page.javascriptDialogOpening', 'Page.javascriptDialogClosed'], (source, method, params) => {
   const tabId = source.tabId;
   if (tabId === undefined) return;
   if (method === 'Page.javascriptDialogOpening') {
@@ -254,26 +259,12 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
   }
 });
 
-/**
- * The Page domain is what reports an opening dialog. It is enabled with the
- * debugger (on attach) rather than per action, so a dialog that opens during a
- * click is already recorded when that click's result is built.
- *
- * `chrome.debugger.onAttach` is part of Chrome's debugger API but missing from
- * the @types/chrome version this project pins, so it is reached through a shape
- * of our own — and treated as optional, so an older Chrome simply keeps the
- * per-action enable below.
+/*
+ * The Page domain is what reports an opening dialog. Chrome's debugger API has no
+ * attach event, so it is enabled by the actions that can open one before their
+ * input or navigation is sent: browser_navigate (an alert while the page loads),
+ * a click or key press (guardDialogs), and page_dialog itself.
  */
-interface DebuggerAttachEvent {
-  addListener(callback: (source: { tabId?: number }) => void): void;
-}
-
-const debuggerAttached = (chrome.debugger as unknown as { onAttach?: DebuggerAttachEvent }).onAttach;
-
-debuggerAttached?.addListener((source) => {
-  if (source.tabId === undefined) return;
-  void enablePage(source.tabId).catch(() => {});
-});
 
 chrome.debugger.onDetach.addListener((source) => {
   if (source.tabId === undefined) return;
@@ -350,7 +341,8 @@ export async function doDialogs(id: string, ctx: ActionContext, params: Params):
         nextAction: 'Answer the dialog in the page, or hand control back in the BrowserZap side panel.',
       }, await pageState(ctx.tabId));
   }
-  // In case this session attached before the listener above could enable it.
+  // Usually on already (navigate, click and key press enable it). A dialog that was open before Page was enabled may
+  // not be reported by Chrome; then this call answers "no dialog is open".
   await enablePage(ctx.tabId).catch(() => {});
 
   const record = openDialogs.get(ctx.tabId) ?? null;

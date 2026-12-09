@@ -25,7 +25,7 @@
  * changes, recorder.
  */
 
-import { busyState, loadInfo, observe } from './changes';
+import { busyState, loadInfo, observe, unwatchChanges, watchChanges } from './changes';
 import { pageCheck, viewportAudit, viewportInfo } from './checks';
 import { measure } from './measure';
 import { commentCaptureEnd, commentCaptureStart, commentPin, commentStart, commentStop, commentUnpin } from './comment';
@@ -35,7 +35,7 @@ import { handoff } from './handoff';
 import { indicator } from './indicator';
 import { note } from './note';
 import { click, fillApply, fillPrepare, fillSelect, fillVerify, selectOption } from './interact';
-import { hover, interactiveList, scrollState, tabState, targetInfo } from './fidelity';
+import { changeReport, hover, interactiveList, rememberControls, scrollState, tabState, targetInfo } from './fidelity';
 import { canvasInfo } from './canvas';
 import { pointerPair, pointerPoints } from '../pointer/engine';
 import { formatAtCaret, selectTextCheck, selectTextPrepare } from '../selection/engine';
@@ -45,8 +45,9 @@ import { recordStart, recordStop } from './recorder';
 import { siteError } from './site-error';
 import { fileInput } from './upload';
 import { removeStaleOverlays } from './overlay';
-import { resolve, snapshot } from './snapshot';
-import { resetMemos } from './state';
+import { hitCheck, resolve, snapshot } from './snapshot';
+import { hitGuardOutcome } from './hit-guard';
+import { resetMemos, state } from './state';
 import { styleSync } from './style-sheets';
 
 declare global {
@@ -54,7 +55,72 @@ declare global {
   var __browserzapEngine: { version: number; run: (op: string, args: Record<string, unknown>) => unknown } | undefined;
 }
 
-const ENGINE_VERSION = 22;
+const ENGINE_VERSION = 26;
+
+/**
+ * Right before a trusted click, in one round trip (perf wave 1, A6 + A7): the cursor's `aim` first (Stop and the
+ * approval card step aside, the glide starts, answer within ~80 ms), then the dispatch-time re-check of the element
+ * under the click point, which also arms the hit guard (`guard: true`), then the change report's baseline (capped).
+ * The change baseline is the one after the aim.
+ */
+async function aimAndCheck(args: Record<string, unknown>): Promise<unknown> {
+  const aimed = await cursor({ ...args, phase: 'aim' }) as { mutations?: number };
+  const check = typeof args.ref === 'string' ? hitCheck(args) : null;
+  // The controls before the click, for the change report (A9): taken here, so it costs no extra round trip.
+  if (args.remember === true) rememberControls();
+  return { ok: true, mutations: aimed.mutations, check };
+}
+
+/** Resolve after two animation frames (a frame with our overlays gone has been drawn), or false after `ms`. */
+function nextFrame(ms: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), ms);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      clearTimeout(timer);
+      resolve(true);
+    }));
+  });
+}
+
+/**
+ * Screenshots in one round trip (perf wave 1, A14). `on`: the cursor, the indicator and the note hide, the hand-off
+ * prompt and the approval card are suppressed. `off`: the person's own overlays come back. `frame: true` also waits
+ * (bounded) for a drawn frame, so a just-shown tab is captured with content instead of after a fixed pause.
+ */
+async function captureMode(args: Record<string, unknown>): Promise<unknown> {
+  const steps: Array<() => unknown> = args.phase === 'on'
+    ? [
+        () => cursor({ phase: 'hide', immediate: true }),
+        () => indicator({ phase: 'hide', immediate: true }),
+        () => handoff({ phase: 'suppress' }),
+        () => approval({ phase: 'suppress' }),
+        () => note({ phase: 'hide' }),
+      ]
+    : args.phase === 'off'
+      ? [() => handoff({ phase: 'restore' }), () => approval({ phase: 'restore' })]
+      : [];
+  for (const step of steps) {
+    try {
+      await step();
+    } catch {
+      // One overlay failing must not keep the others from hiding or coming back.
+    }
+  }
+  const framed = args.frame === true ? await nextFrame(Number(args.frameMs) || 500) : undefined;
+  return { ok: true, framed };
+}
+
+/**
+ * The concluding reads of a click or key press in one round trip (perf wave 1, A3): the site-error check and, when
+ * asked, the change report. Was two engine calls.
+ */
+function conclude(args: Record<string, unknown>): unknown {
+  const site = siteError(args);
+  // A press that had not arrived when the click was sent may have been cancelled by the hit guard since (R1-05).
+  const guard = args.guard === true ? hitGuardOutcome() : undefined;
+  const report = args.report === true ? (changeReport() as { report?: unknown }).report ?? null : null;
+  return { ok: true, siteError: site.siteError, report, ...(guard ? { guard } : {}) };
+}
 
 const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   loadInfo,
@@ -76,12 +142,16 @@ const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   siteError,
   fileInput,
   resolve,
+  hitCheck,
+  aimAndCheck,
+  hitGuard: () => ({ ok: true, outcome: hitGuardOutcome() }),
   click,
   cursor,
   indicator,
   handoff,
   approval,
   note,
+  captureMode,
   fillPrepare,
   fillApply,
   fillSelect,
@@ -93,7 +163,16 @@ const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   hover,
   scrollState,
   observe,
-  keyContext,
+  keyContext: (args) => {
+    if (args.remember === true) rememberControls();
+    return keyContext(args);
+  },
+  changeReport,
+  conclude,
+  unwatch: () => {
+    unwatchChanges();
+    return { ok: true };
+  },
   canvasInfo,
   pointerPoints,
   pointerPair,
@@ -112,8 +191,16 @@ if (globalThis.__browserzapEngine?.version !== ENGINE_VERSION) {
       const fn = Object.prototype.hasOwnProperty.call(OPERATIONS, op) ? OPERATIONS[op] : undefined;
       if (!fn) return fail('INVALID_ARGUMENT', `Unknown engine operation: ${op}`);
       resetMemos();
+      // Any operation but `unwatch` means an agent is working here again: the change watcher must be on.
+      if (op !== 'unwatch') watchChanges();
       try {
-        return fn(args ?? {});
+        const result = fn(args ?? {});
+        // A failure carries the change counter, so a target wait can tell a page that is still changing from one
+        // that has stopped (A8). Numbers only.
+        if (result && typeof result === 'object' && (result as { ok?: unknown }).ok === false && !('mutations' in result)) {
+          (result as { mutations?: number }).mutations = state.mutations;
+        }
+        return result;
       } catch (err) {
         return fail('INTERNAL', err instanceof Error ? err.message : String(err));
       } finally {

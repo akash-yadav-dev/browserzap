@@ -32,16 +32,18 @@ import {
   type ApprovalRequest,
   type Params,
   boundedTimeout,
+  mark,
   normName,
+  timed,
   originAllowed,
   originOf,
   pageState,
 } from './context';
 import { ActionFailure, completed, failed, fromEngine } from './results';
 import { MAX_POLL_MS, POLL_MS, poll, sleep, withTimeout } from './polling';
-import { Navigating, TARGET_POLL_START_MS, engine, engineSettled, untilTargetReady } from './engine-client';
+import { BOOKKEEPING_TIMEOUT_MS, Navigating, TARGET_POLL_START_MS, engine, engineCallCount, engineSettled, untilTargetReady } from './engine-client';
 import { keepRendering } from './input';
-import { cdp, clickResolved, cursorLabel, deleteSelectionTrusted, drawCursor, ensureDebuggerAttached, holdDebugger, releaseDebugger, selectAllTrusted, sendInput, trustedClickPoint, typeTrusted } from './input';
+import { NotClicked, cdp, clickResolved, movedAtClick, clickVariantOf, cursorLabel, deleteSelectionTrusted, drawCursor, ensureDebuggerAttached, holdDebugger, releaseDebugger, selectAllTrusted, sendInput, setupBound, trustedClickPoint, typeTrusted } from './input';
 import {
   applyEmulation,
   applyZoom,
@@ -60,7 +62,7 @@ import { settleBeforeAction } from './settle';
 import { doDrag, offsetPoints, type PointerKit } from '../pointer/actions';
 import { adaptiveWatchMs } from '../pointer/rules';
 import { describeFormat, doSelectText, readFormat, type SelectionKit } from '../selection/actions';
-import { describeSiteError, recentServerError, siteErrorOn } from './site';
+import { concludeReads, describeSiteError, recentServerError, siteErrorOn } from './site';
 import { enableConsole, findRequests, readConsole, readNetwork } from './devlog';
 import { attachThroughChooser, dialogIsOpen, doDialogs, guardDialogs, pendingDialog, releaseDialogs, whenDialogOpens } from './dialogs';
 // 0.9.1 feature modules (each owned by its own module; this layer only wires them).
@@ -88,7 +90,7 @@ import type { RuleEffect, StyleOutcome } from '../engine/style-sheets';
 export type { ActionContext, ApprovalDecision, ApprovalRequest } from './context';
 export { completed, failed } from './results';
 export { clearUserDetached, detachDebugger, holdDebugger, markDetached, releaseDebugger } from './input';
-export { runEngine } from './engine-client';
+export { BOOKKEEPING_TIMEOUT_MS, runEngine } from './engine-client';
 export { validateNavigationUrl } from './navigation';
 
 // ─── Limits ──────────────────────────────────────────────────────────────────
@@ -128,6 +130,11 @@ function watchBudget(params: Params, expect: Expectation | undefined, waitedMs: 
   const floor = expect ? LIMITS.DEFAULT_EXPECT_TIMEOUT_MS : LIMITS.DEFAULT_SETTLE_MS;
   if (params.timeoutMs === undefined) return floor;
   return Math.max(floor, boundedTimeout(params.timeoutMs, floor) - waitedMs);
+}
+
+/** A missing named target may stop waiting early (A8) only when the caller set no bound of its own. */
+function mayFailFast(params: Params): boolean {
+  return params.timeoutMs === undefined && !(params.target as Target | undefined)?.ref;
 }
 
 function targetWait(params: Params): number {
@@ -240,8 +247,10 @@ async function resolveTarget(
   target: Target,
   purpose: string,
   waitMs = 0,
+  failFast = false,
 ): Promise<{ resolved: ResolvedTarget; reResolved: boolean; waitedMs: number; busyMs: number; slowestSeen?: NetworkState['slowest'] }> {
-  const { result: first, waitedMs, busyMs, slowestSeen } = await untilTargetReady<ResolvedTarget>(ctx, 'resolve', { target, purpose, scroll: true }, waitMs);
+  const { result: first, waitedMs, busyMs, slowestSeen } =
+    await untilTargetReady<ResolvedTarget>(ctx, 'resolve', { target, purpose, scroll: true }, waitMs, { failFast });
   if (first.ok) return { resolved: first, reResolved: false, waitedMs, busyMs, slowestSeen };
 
   // A stale ref may be refreshed automatically only when the same role+name is
@@ -359,14 +368,29 @@ async function doInspect(id: string, ctx: ActionContext, params: Params): Promis
 }
 
 async function doClick(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
+  // Button, double click and modifiers (A10): checked before anything touches the page.
+  const variant = clickVariantOf(params);
   const page = await checkPage(ctx);
   const target = params.target as Target;
   const expect = params.expect as Expectation | undefined;
   // Give the app the moment a person gives it before acting (D-34). The settle
   // is part of the click's budget, not extra on top of it (audit AU-32). A canvas editor never looks idle (E-11).
-  const { settledMs, canvas, watchMs } = await settleUnlessCanvas(ctx);
-  let { resolved, reResolved, waitedMs, busyMs, slowestSeen } =
-    await resolveTarget(ctx, target, 'click', Math.max(0, targetWait(params) - settledMs));
+  // The settle and the first look for the target run side by side (perf wave 1, A5): a late target and a busy
+  // network no longer add up. Nothing is clicked before the settle is over, and a target found while the page was
+  // still busy is looked up again afterwards, so the click uses where it is now.
+  const startedAt = Date.now();
+  const [{ settledMs, canvas, watchMs }, first] = await Promise.all([
+    settleUnlessCanvas(ctx),
+    resolveTarget(ctx, target, 'click', targetWait(params), mayFailFast(params)),
+  ]);
+  let { resolved, reResolved, waitedMs, busyMs, slowestSeen } = first;
+  if (settledMs > 0) {
+    const again = await resolveTarget(ctx, target, 'click', Math.max(0, targetWait(params) - (Date.now() - startedAt)));
+    ({ resolved, reResolved } = again);
+    waitedMs = Math.max(waitedMs, again.waitedMs);
+    busyMs += again.busyMs;
+    slowestSeen = again.slowestSeen ?? slowestSeen;
+  }
   gateChallenge(ctx, resolved);
 
   if (CONFIRMATION_RISKS.has(resolved.risk)) {
@@ -391,9 +415,28 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
   }
 
   // Requests that go out are the page reacting: count them from before the click.
-  const networkStarted = networkState(ctx.tabId).started;
+  const netBefore = networkState(ctx.tabId);
+  const networkStarted = netBefore.started;
   const clickStartedAt = Date.now();
-  const { via: clickVia } = await clickResolved(ctx, resolved, cursorLabel('click', resolved.name, resolved.sensitive));
+  // The element is measured again right before the click (A7). Refused there (covered, moved away, replaced), nothing
+  // was sent, so it is looked up again within the click's own target budget, at most twice. An approved element is
+  // looked up by its ref only, so the approval stays with the element the person saw.
+  let clickVia: 'trusted' | 'dom';
+  let guardPending: boolean | undefined;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      ({ via: clickVia, guardPending } = await clickResolved(ctx, resolved, cursorLabel('click', resolved.name, resolved.sensitive), !params.offset, true, variant));
+      break;
+    } catch (err) {
+      const left = targetWait(params) - (Date.now() - startedAt);
+      if (!(err instanceof NotClicked) || attempt >= 2 || left <= 0) throw err;
+      const consequential = CONFIRMATION_RISKS.has(resolved.risk);
+      const again = await resolveTarget(ctx, consequential ? { ref: resolved.ref } : target, 'click', left);
+      if (consequential && again.resolved.ref !== resolved.ref) throw err;
+      resolved = again.resolved;
+      waitedMs += again.waitedMs;
+    }
+  }
 
   const evidence = await observeAfter(ctx, {
     docId: resolved.docId,
@@ -402,6 +445,9 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
     ref: resolved.ref,
     state: resolved.state,
     networkStarted,
+    networkNavigations: netBefore.navigations,
+    networkWrites: netBefore.writes,
+    mayNavigate: resolved.mayNavigate,
   }, expect, canvas && !expect && params.timeoutMs === undefined ? watchMs : watchBudget(params, expect, waitedMs + settledMs));
   if (reResolved) evidence.reResolvedStaleRef = true;
   if (waitedMs >= TARGET_POLL_START_MS) evidence.waitedForTargetMs = waitedMs;
@@ -409,6 +455,11 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
   Object.assign(evidence, waitEvidence(waitedMs, busyMs, slowestSeen));
   evidence.risk = resolved.risk;
   evidence.clickVia = clickVia;
+  if (variant.button !== 'left' || variant.clickCount !== 1 || variant.modifiers) {
+    evidence.button = variant.button;
+    evidence.clickCount = variant.clickCount;
+    if (variant.modifiers) evidence.modifiers = params.modifiers;
+  }
   // What the click set off: a request the recorder can name (method + path only).
   if (evidence.requestsStarted) {
     const started = readNetwork(ctx.tabId, { sinceMs: clickStartedAt, limit: 1 }).requests[0];
@@ -420,11 +471,21 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
       'If this site ignores untrusted clicks, bring the tab to the front and retry.';
   }
   const what = describeResolved(resolved);
-  const state = await pageState(ctx.tabId);
+  // Concluding reads run side by side (A1/A2): the address and the site-error check.
+  const [state, { site, report, blocked }] = await timed(ctx, 'conclude', Promise.all([
+    pageState(ctx.tabId), concludeReads(ctx.tabId, !evidence.navigated, guardPending === true),
+  ]));
+  if (report) evidence.changes = report;
+  // The press arrived only after the click returned, and the hit guard cancelled it: nothing was clicked (R1-05).
+  if (blocked) {
+    const refused = movedAtClick(resolved);
+    return failed(id, refused.code, refused.message, {
+      ...refused.extra, evidence: { ...evidence, clickDispatched: false, noObservableChange: true },
+    }, state);
+  }
 
   // An in-app error page is a change, but not a useful one: the click must not
   // be reported as "the page changed" (D-34).
-  const site = await siteErrorOn(ctx.tabId);
   if (site) {
     return failed(id, 'SITE_ERROR', `Clicked ${what}, but ${describeSiteError(site)}.`, {
       evidence: { ...evidence, clickDispatched: true, siteError: site },
@@ -489,6 +550,16 @@ interface FillReadback {
  * accepted for a moment, so an editor that reverts or reformats is caught
  * (F-2). Values are compared inside the page and never returned.
  */
+/** Values longer than this (characters) for a plain input or textarea go in as one Input.insertText (A15). */
+const BULK_INSERT_MIN = 64;
+
+/** The A15 rule: plain input or textarea, replacing its value (not appending at a caret), value over BULK_INSERT_MIN. */
+function bulkInsertFits(prep: FillPrep, value: string): boolean {
+  return (prep.fieldKind === 'input' || prep.fieldKind === 'textarea')
+    && prep.mode !== 'append' && prep.mode !== 'caret'
+    && Array.from(value).length > BULK_INSERT_MIN;
+}
+
 async function verifyTypedFill(ctx: ActionContext, prep: FillPrep, value: string): Promise<FillReadback> {
   const budgetMs = Math.min(1500, LIMITS.DEFAULT_SETTLE_MS);
   const stableMs = 150;
@@ -528,7 +599,7 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
   // toggle / special input); the text is typed by this layer through Chrome.
   // A failed prepare writes nothing, so polling for a late field is safe.
   const waited = await untilTargetReady<FillPrep | EngineFailure>(
-    ctx, 'fillPrepare', { target: params.target }, Math.max(0, targetWait(params) - settledMs),
+    ctx, 'fillPrepare', { target: params.target }, Math.max(0, targetWait(params) - settledMs), { failFast: mayFailFast(params) },
   );
   let prep = waited.result;
   const waitedForTargetMs = waited.waitedMs >= TARGET_POLL_START_MS ? waited.waitedMs : undefined;
@@ -611,6 +682,11 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
 
   // ── Trusted typing (F-1) ──────────────────────────────────────────────────
   const networkStarted = networkState(ctx.tabId).started;
+  // A15: a long value for a plain <input>/<textarea> goes in as one Input.insertText (beforeinput + input, like a
+  // paste or an IME commit) and is verified by read-back; a field that did not keep it is typed again per key.
+  // Rich editors, short values and appends keep per-key typing (B-30: editors that act on keypress).
+  let typing: 'perKey' | 'bulk' | 'bulkThenPerKey' = bulkInsertFits(prep, value) ? 'bulk' : 'perKey';
+  const bulk = typing === 'bulk';
   const input: 'trusted' | 'dom' = 'trusted';
 
   if (prep.fieldKind === 'rich') {
@@ -642,8 +718,11 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
     // A non-selectable input (email, number) has no selection API: Ctrl+A in the
     // focused field selects its text so typing replaces rather than appends.
     if (prep.fieldKind === 'input' && prep.selectable === false) await selectAllTrusted(ctx.tabId);
+    const typingStarted = Date.now();
     if (value === '' && prep.mode !== 'append') await deleteSelectionTrusted(ctx.tabId);
+    else if (bulk) await sendInput(ctx.tabId, 'Input.insertText', { text: value });
     else await typeTrusted(ctx.tabId, value);
+    mark(ctx, 'act', Date.now() - typingStarted);
   } catch (err) {
     if (err instanceof ActionFailure && err.code === 'PERMISSION_REQUIRED') {
       throw new ActionFailure('PERMISSION_REQUIRED',
@@ -653,12 +732,21 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
     throw err;
   }
 
-  const readback = await verifyTypedFill(ctx, prep, value);
+  let readback = await timed(ctx, 'observe', verifyTypedFill(ctx, prep, value));
+  if (bulk && !readback.verified && !readback.reformatted) {
+    const retypeStarted = Date.now();
+    await selectAllTrusted(ctx.tabId);
+    await typeTrusted(ctx.tabId, value);
+    mark(ctx, 'act', Date.now() - retypeStarted);
+    readback = await timed(ctx, 'observe', verifyTypedFill(ctx, prep, value));
+    typing = 'bulkThenPerKey';
+  }
   const requestsStarted = Math.max(0, networkState(ctx.tabId).started - networkStarted);
   const evidence: Record<string, unknown> = {
     verified: readback.verified || readback.reformatted,
     method: 'trustedTyping',
     input,
+    typing,
     fieldKind: prep.fieldKind,
     mode: prep.mode,
     length: readback.length,
@@ -1020,21 +1108,38 @@ async function doScreenshot(id: string, ctx: ActionContext, params: Params): Pro
   }
   // Read here only for the summary ("the session tab was brought to the front");
   // the move itself is one flow for every capture (prepareForCapture).
-  const tab = await chrome.tabs.get(ctx.tabId);
+  let broughtForward = false;
   try {
     // Chrome renders no frames for a background tab, so a capture there waits
     // ~25 s for one. A screenshot is an explicit request to look at the page:
-    // prepareForCapture brings the session tab to the front, takes the cursor and
+    // prepareForCapture keeps a hidden tab drawing (or, failing that, brings the
+    // session tab to the front, A14), takes the cursor and
     // the "agent in control" indicator down, and suppresses the person's own
     // overlays (a hand-off prompt, the approval card) for the capture only. The
     // whole-page capture and the viewport capture it falls back to both run
     // inside it, so neither can skip a step (0.9.1).
-    await prepareForCapture(ctx);
-    const capture = (options: Record<string, unknown>) => withTimeout(
+    broughtForward = await prepareForCapture(ctx);
+    const once = (options: Record<string, unknown>, ms: number) => withTimeout(
       cdp<{ data: string }>(ctx.tabId, 'Page.captureScreenshot', options),
-      SCREENSHOT_TIMEOUT_MS,
+      ms,
       () => new ActionFailure('TIMEOUT', 'Chrome did not produce a screenshot in time. Is the browser window minimised?'),
     );
+    // A hidden tab that drew a frame should capture at once; if it still does not, it is brought to the front and
+    // the capture is tried once more with the full budget (A14). A visible tab gets the full budget straight away.
+    const capture = async (options: Record<string, unknown>) => {
+      if (broughtForward) return once(options, SCREENSHOT_TIMEOUT_MS);
+      const active = (await chrome.tabs.get(ctx.tabId)).active;
+      if (active) return once(options, SCREENSHOT_TIMEOUT_MS);
+      try {
+        return await once(options, HIDDEN_CAPTURE_MS);
+      } catch (err) {
+        if (!(err instanceof ActionFailure && err.code === 'TIMEOUT')) throw err;
+        await chrome.tabs.update(ctx.tabId, { active: true });
+        broughtForward = true;
+        await engine(ctx.tabId, 'captureMode', { frame: true, frameMs: 1000 }, 2000).catch(() => {});
+        return once(options, SCREENSHOT_TIMEOUT_MS);
+      }
+    };
     let data: string;
     let fullPageTaken = false;
     let note = '';
@@ -1070,7 +1175,7 @@ async function doScreenshot(id: string, ctx: ActionContext, params: Params): Pro
     }
     return completed(id,
       `Captured a screenshot${fullPageTaken ? ' of the whole page' : ''} in ${format === 'png' ? 'PNG' : 'JPEG'}` +
-        `${tab.active ? '' : ' (the session tab was brought to the front)'}.${note}`, {
+        `${broughtForward ? ' (the session tab was brought to the front)' : ''}.${note}`, {
         evidence: {
           format,
           fullPage: fullPageTaken,
@@ -1091,7 +1196,7 @@ async function doScreenshot(id: string, ctx: ActionContext, params: Params): Pro
 async function doConsole(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
   await checkPage(ctx);
   await ensureDebuggerAttached(ctx.tabId);
-  const started = await enableConsole(ctx.tabId, (method) => cdp(ctx.tabId, method));
+  const started = await enableConsole(ctx.tabId, (method) => setupBound(cdp(ctx.tabId, method))).catch(() => false);
   const level = params.level === 'error' || params.level === 'warning' ? params.level : 'all';
   const read = readConsole(ctx.tabId, {
     level, contains: typeof params.contains === 'string' ? params.contains : undefined,
@@ -1244,7 +1349,7 @@ interface ScrollState {
  */
 async function settleUnlessCanvas(ctx: ActionContext): Promise<{ settledMs: number; canvas: string | null; watchMs: number }> {
   const asked = Date.now();
-  const info = await engine<{ ok: true; canvas: { app: string } | null }>(ctx.tabId, 'canvasInfo', {}).catch(() => null);
+  const info = await engine<{ ok: true; canvas: { app: string } | null }>(ctx.tabId, 'canvasInfo', {}, BOOKKEEPING_TIMEOUT_MS).catch(() => null);
   const canvas = info?.canvas?.app ?? null;
   // A canvas editor in a tab the person is not looking at: keep it drawing while the agent works there, so it keeps
   // up without bringing the tab to the front (E-20).
@@ -1419,7 +1524,7 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
 
   // Enter inside a form submits it, so it gets the same policy as clicking
   // that form's submit button. Ctrl+Enter often sends: same rule.
-  const context = await engine<KeyContext>(ctx.tabId, 'keyContext', { key: submit ? 'Enter' : parsed.base });
+  const context = await engine<KeyContext>(ctx.tabId, 'keyContext', { key: submit ? 'Enter' : parsed.base, remember: !canvas });
   if (context.challenge) gateChallenge(ctx, { challenge: context.challenge, docId: context.docId });
   // Same rule as field_fill: BrowserZap never types into a password, one-time-code or card field, so a key
   // that would put text there (a character, Space, or a paste shortcut) is the person's to press.
@@ -1460,8 +1565,11 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
     // Draw the arrow at the focused control before the key is delivered, so the
     // person sees what is about to be pressed. Same baseline rule as a click:
     // the glide is visual, so the change baseline moves with it.
+    // `aim` answers within ~80 ms and plays the press where the glide ends (A6).
     if (context.point) {
-      const moved = await engine<{ mutations?: number }>(ctx.tabId, 'cursor', { phase: 'move', point: context.point }, 1500).catch(() => null);
+      const moved = await engine<{ mutations?: number }>(ctx.tabId, 'cursor', {
+        phase: 'aim', point: context.point, label: `press ${pressed}`,
+      }, BOOKKEEPING_TIMEOUT_MS).catch(() => null);
       if (moved && typeof moved.mutations === 'number') before.mutations = moved.mutations;
     }
     if (parsed.printable && parsed.modifiers.length === 0) {
@@ -1481,7 +1589,6 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
         sendInput(ctx.tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...base }),
       ]);
     }
-    if (context.point) drawCursor(ctx, { phase: 'press', point: context.point, label: `press ${pressed}` });
   }
 
   const acted = Boolean(keyResult.defaultAction && keyResult.defaultAction !== 'none');
@@ -1491,7 +1598,8 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
   if (keyResult.defaultAction) evidence.defaultAction = keyResult.defaultAction;
   if (keyResult.prevented) evidence.pagePreventedDefault = true;
   if (settledMs > 0) evidence.waitedForSettleMs = settledMs;
-  const site = await siteErrorOn(ctx.tabId);
+  const { site, report } = await timed(ctx, 'conclude', concludeReads(ctx.tabId, !(evidence.navigated || canvas)));
+  if (report) evidence.changes = report;
   if (site) {
     return failed(id, 'SITE_ERROR', `Pressed ${pressed}, but ${describeSiteError(site)}.`, {
       evidence: { ...evidence, siteError: site },
@@ -1879,23 +1987,34 @@ async function waitForDeviceSize(ctx: ActionContext, device: ViewportDevice): Pr
   return outcome.done;
 }
 
-/** The page the person would see, without our own overlays in it. */
-async function prepareForCapture(ctx: ActionContext): Promise<void> {
+/** How long a hidden tab gets to draw a frame (kept drawing by the tiny screencast) before it is brought forward. */
+const CAPTURE_FRAME_MS = 500;
+/** A hidden tab kept drawing captures quickly; past this it is brought to the front and captured again. */
+const HIDDEN_CAPTURE_MS = 2000;
+
+/**
+ * The page the person would see, without our own overlays in it, in one engine round trip (A14). A hidden tab is
+ * first kept drawing with the tiny screencast (keepRendering) so the capture does not take the person's focus; only
+ * when no frame is drawn in CAPTURE_FRAME_MS is the session tab brought to the front, and then the wait is for a
+ * drawn frame, not a fixed pause. Returns whether the tab was brought forward (for the summary).
+ */
+async function prepareForCapture(ctx: ActionContext): Promise<boolean> {
   const tab = await chrome.tabs.get(ctx.tabId);
-  if (!tab.active) {
-    await chrome.tabs.update(ctx.tabId, { active: true });
-    await sleep(100, ctx.signal);
+  const args = { phase: 'on', frame: true, frameMs: CAPTURE_FRAME_MS };
+  if (tab.active) {
+    await engine(ctx.tabId, 'captureMode', args, CAPTURE_FRAME_MS + 1000).catch(() => {});
+    return false;
   }
-  await engine(ctx.tabId, 'cursor', { phase: 'hide', immediate: true }, 1000).catch(() => {});
-  await engine(ctx.tabId, 'indicator', { phase: 'hide', immediate: true }, 1000).catch(() => {});
-  await engine(ctx.tabId, 'handoff', { phase: 'suppress' }, 1000).catch(() => {});
-  await engine(ctx.tabId, 'approval', { phase: 'suppress' }, 1000).catch(() => {});
-  await engine(ctx.tabId, 'note', { phase: 'hide' }, 1000).catch(() => {});
+  await ensureDebuggerAttached(ctx.tabId).then(() => keepRendering(ctx.tabId)).catch(() => {});
+  const hidden = await engine<{ framed?: boolean }>(ctx.tabId, 'captureMode', args, CAPTURE_FRAME_MS + 1000).catch(() => null);
+  if (hidden?.framed === true) return false;
+  await chrome.tabs.update(ctx.tabId, { active: true });
+  await engine(ctx.tabId, 'captureMode', { frame: true, frameMs: 1000 }, 2000).catch(() => {});
+  return true;
 }
 
 async function restoreAfterCapture(ctx: ActionContext): Promise<void> {
-  await engine(ctx.tabId, 'handoff', { phase: 'restore' }, 1000).catch(() => {});
-  await engine(ctx.tabId, 'approval', { phase: 'restore' }, 1000).catch(() => {});
+  await engine(ctx.tabId, 'captureMode', { phase: 'off' }, 1000).catch(() => {});
 }
 
 async function captureViewport(ctx: ActionContext): Promise<string> {
@@ -2074,7 +2193,7 @@ async function doCheck(id: string, ctx: ActionContext, params: Params): Promise<
   let consoleStarted = false;
   if (checks.includes('console-errors')) {
     await ensureDebuggerAttached(ctx.tabId);
-    consoleStarted = await enableConsole(ctx.tabId, (method) => cdp(ctx.tabId, method));
+    consoleStarted = await enableConsole(ctx.tabId, (method) => setupBound(cdp(ctx.tabId, method))).catch(() => false);
     consoleCount = readConsole(ctx.tabId, { level: 'error', limit: 1 }).total;
   }
   const audit = await engine<PageCheckResult>(ctx.tabId, 'pageCheck', { checks });
@@ -2187,6 +2306,9 @@ async function raceDialog(action: AgentAction, ctx: ActionContext, run: (ctx: Ac
   }
 }
 
+/** Acting calls whose results carry `evidence.timings` (A1). */
+const TIMED_ACTIONS = new Set(['click', 'fill', 'select_option', 'press_key', 'navigate', 'hover', 'scroll', 'drag', 'select_text', 'upload']);
+
 export function isPageAction(action: string): boolean {
   return Object.prototype.hasOwnProperty.call(HANDLERS, action);
 }
@@ -2207,8 +2329,16 @@ export async function executeAction(action: AgentAction, ctx: ActionContext): Pr
         nextAction: 'Call page_dialog with action "accept" or "dismiss" (ask the person first if the dialog asks to confirm something consequential), then repeat this call.',
       }, await pageState(ctx.tabId));
   }
+  // Per-phase timings for acting calls (A1): a collector on the context, the total and the engine round trips here.
+  const startedAt = Date.now();
+  const callsBefore = engineCallCount(ctx.tabId);
+  if (TIMED_ACTIONS.has(action.action)) ctx = { ...ctx, timings: {} };
   if (guarded) await guardDialogs(ctx.tabId);
   let result = await raceDialog(action, ctx, (watched) => runHandler(handler, action, watched));
+  if (ctx.timings && result.data) {
+    const timings = { ...ctx.timings, total: Date.now() - startedAt, engineCalls: engineCallCount(ctx.tabId) - callsBefore };
+    result = { ...result, data: { ...result.data, evidence: { ...((result.data.evidence as Record<string, unknown> | undefined) ?? {}), timings } } };
+  }
   if (guarded) {
     const chooser = await releaseDialogs(ctx.tabId);
     if (chooser && result.success && result.data) {

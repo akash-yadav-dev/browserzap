@@ -5,7 +5,7 @@
  */
 
 import type { SiteError } from '../types/engine';
-import { engine } from './engine-client';
+import { BOOKKEEPING_TIMEOUT_MS, engine } from './engine-client';
 import { networkState } from './network';
 
 /** A 5xx this long ago is no longer about what the page shows now. */
@@ -20,9 +20,46 @@ export function recentServerError(tabId: number): boolean {
 export async function siteErrorOn(tabId: number): Promise<SiteError | null> {
   try {
     const result = await engine<{ ok: true; siteError: SiteError | null }>(
-      tabId, 'siteError', { network5xx: recentServerError(tabId) }, 3000,
+      tabId, 'siteError', { network5xx: recentServerError(tabId) }, BOOKKEEPING_TIMEOUT_MS,
     );
     return result.ok ? result.siteError : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The site-error check and (optionally) the change report in one bounded engine call (A3). The report is capped in
+ * the page (R1-03); if the joint call still does not answer in time, the site-error check is asked again on its own,
+ * so a slow report never costs the safety check (D-34). A page too busy for that too gives neither, as before.
+ */
+export async function concludeReads(tabId: number, wantReport: boolean, guard = false): Promise<Concluded> {
+  const joint = await concludeOnce(tabId, wantReport, guard);
+  if (joint) return joint;
+  return { site: wantReport ? await siteErrorOn(tabId) : null, report: null };
+}
+
+interface Concluded {
+  site: SiteError | null;
+  report: Record<string, unknown> | null;
+  /** The hit guard cancelled a press that arrived after the click returned (R1-05): nothing was clicked. */
+  blocked?: boolean;
+}
+
+async function concludeOnce(tabId: number, wantReport: boolean, guard: boolean): Promise<Concluded | null> {
+  try {
+    const result = await engine<{ ok: true; siteError: SiteError | null; report: Record<string, unknown> | null; guard?: string }>(
+      tabId, 'conclude', { network5xx: recentServerError(tabId), report: wantReport, ...(guard ? { guard: true } : {}) }, BOOKKEEPING_TIMEOUT_MS,
+    );
+    if (!result.ok) return { site: null, report: null };
+    const report = result.report;
+    const added = report?.added as unknown[] | undefined;
+    const removed = report?.removed as unknown[] | undefined;
+    return {
+      site: result.siteError,
+      report: added?.length || removed?.length ? report : null,
+      ...(result.guard === 'blocked' ? { blocked: true } : {}),
+    };
   } catch {
     return null;
   }

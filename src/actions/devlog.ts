@@ -34,6 +34,7 @@
  *     then replays what the page logged before.
  */
 
+import { onCdpEvent } from './cdp-events';
 import { isInjectedOrStreaming, isStreamType, requestPathMatches } from './request-filter';
 import { type RedactCount, redactHeaderValue, redactText, redactUrl } from './secret-redact';
 
@@ -362,7 +363,15 @@ const LEVEL: Record<string, ConsoleEntry['level']> = {
   info: 'info', log: 'log', debug: 'debug', verbose: 'debug', trace: 'log', dir: 'log', table: 'log',
 };
 
+/** How far back a replayed console entry is looked for (A11: Chrome replays its console when capture is turned on again). */
+const REPLAY_DEDUPE_WINDOW = 50;
+
 function pushConsole(log: TabLog, entry: ConsoleEntry): void {
+  // Turning capture on again after a re-attach makes Chrome replay what it still holds: the same entry, same time.
+  for (let i = log.console.length - 1, seen = 0; i >= 0 && seen < REPLAY_DEDUPE_WINDOW; i--, seen++) {
+    const old = log.console[i];
+    if (old.at === entry.at && old.text === entry.text && old.level === entry.level && old.source === entry.source) return;
+  }
   log.console.push(entry);
   if (log.console.length > MAX_CONSOLE) {
     log.console.splice(0, log.console.length - MAX_CONSOLE);
@@ -578,7 +587,7 @@ function captureStream(log: TabLog, method: string, p: Record<string, any>): voi
   }
 }
 
-chrome.debugger.onEvent.addListener((source, method, params) => {
+onCdpEvent(['Network.', 'Runtime.consoleAPICalled', 'Runtime.exceptionThrown', 'Log.entryAdded'], (source, method, params) => {
   const tabId = source.tabId;
   if (tabId === undefined || !params) return;
   const p = params as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -686,20 +695,31 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
   }
 });
 
-/** The debugger was just attached: the browser's own messages are always collected (no page-visible effect). */
+/**
+ * Tabs where page_console or page_check asked for the console: capture is turned on again when the debugger attaches
+ * again after an idle detach. Forgotten when the agent's control ends (devlogDetached) or the tab closes.
+ */
+const consoleWanted = new Set<number>();
+
+/**
+ * The debugger was just attached. The console's domains (Log, Runtime) are not turned on here any more (perf wave 1,
+ * A11 / audit F6): every console call and browser message would cross to the extension for a page nobody asked about.
+ * They go on with the first page_console (Chrome then replays what it still holds), and stay on for this tab after.
+ */
 export async function startDevlog(tabId: number, send: (method: string) => Promise<unknown>): Promise<void> {
   logFor(tabId);
+  if (consoleWanted.has(tabId)) await enableConsole(tabId, send).catch(() => false);
   // Network is enabled once, by the attachment path (input.ts, ensureNetworkDomain),
   // with a bounded response buffer: headers, timings, sizes, WebSocket frames and
   // EventSource messages all arrive as events, and the buffer is what lets
   // page_request read a response body back with Network.getResponseBody (it reports
   // plainly when Chrome no longer has one). This module never sends Network.enable:
   // a second call with other parameters would replace those buffers.
-  await send('Log.enable').catch(() => {});
 }
 
-/** Turn on console capture for this tab (Runtime domain); Chrome replays what was logged before. */
+/** Turn on console capture for this tab (Log and Runtime domains); Chrome replays what was logged before. */
 export async function enableConsole(tabId: number, send: (method: string) => Promise<unknown>): Promise<boolean> {
+  consoleWanted.add(tabId);
   if (consoleOn.has(tabId)) return false;
   // One enable per tab at a time: a second Runtime.enable makes Chrome replay its
   // console again, which would duplicate every entry already in the ring.
@@ -709,6 +729,8 @@ export async function enableConsole(tabId: number, send: (method: string) => Pro
     return false;
   }
   const work = (async () => {
+    // The browser's own messages (CORS, failed loads); Chrome sends the ones it collected so far.
+    await send('Log.enable').catch(() => {});
     await send('Runtime.enable');
     consoleOn.add(tabId);
   })();
@@ -721,9 +743,19 @@ export async function enableConsole(tabId: number, send: (method: string) => Pro
   }
 }
 
+/**
+ * BrowserZap let go of the debugger while the agent keeps the tab (idle detach, D-35): the domains are off in Chrome,
+ * so console capture must be turned on again at the next attach. The rings stay (they belong to the session).
+ */
+export function consoleDetached(tabId: number): void {
+  consoleOn.delete(tabId);
+  consoleEnabling.delete(tabId);
+}
+
 export function devlogDetached(tabId: number): void {
   consoleOn.delete(tabId);
   consoleEnabling.delete(tabId);
+  consoleWanted.delete(tabId);
   // The agent's control is over (session end, Stop, hand-back): the request log, headers, stream rings and cached
   // bodies go with it. A tab the person keeps must not hand the next session what they did meanwhile (a login).
   logs.delete(tabId);
@@ -731,6 +763,7 @@ export function devlogDetached(tabId: number): void {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   logs.delete(tabId);
+  consoleWanted.delete(tabId);
   consoleOn.delete(tabId);
   consoleEnabling.delete(tabId);
 });
