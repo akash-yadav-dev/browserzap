@@ -52,8 +52,11 @@ function errorEnvelope(traceId, code, message, nextAction = null, state = 'faile
  * Never throws: a lost bridge, a timeout or a cancel come back as envelopes.
  */
 async function executeStep(startAction, toolName, args, { allowedOrigins = null, onStart } = {}) {
-  const action = TOOL_TO_ACTION[toolName];
-  const params = { ...args };
+  // browser_close_tab { all: true } ends the task: the extension's finish_task, the release core it shares with
+  // session end (perf wave 1, B11). The main tab without `all` is the same release, decided by the extension.
+  const finishing = toolName === 'browser_close_tab' && args?.all === true;
+  const action = finishing ? 'finish_task' : TOOL_TO_ACTION[toolName];
+  const params = finishing ? {} : { ...args };
   if (allowedOrigins && PAGE_TOOLS.has(toolName)) params.allowedOrigins = allowedOrigins;
 
   const call = startAction(action, params, callDeadlineMs(toolName, args));

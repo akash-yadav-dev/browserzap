@@ -502,21 +502,6 @@ const MCP_TOOLS = [
     },
   },
   {
-    name: 'task_finish',
-    description:
-      'Call when the task is done: closes this session\'s tabs (tabs the person shared or took over stay open). ' +
-      'keepTab: true keeps the main tab open for the person. The profile stays chosen; the next browser call ' +
-      'starts a new task.',
-    inputSchema: {
-      type: 'object',
-      additionalProperties: false,
-      properties: {
-        keepTab: { type: 'boolean', description: 'Keep the main tab open for the person (default false).' },
-        summary: { type: 'string', maxLength: 200, description: 'One line for the person: what was done.' },
-      },
-    },
-  },
-  {
     name: 'browser_new_tab',
     description:
       'Open a helper tab in this session\'s group and make it the session tab. Only for a side trip; for a new ' +
@@ -547,12 +532,16 @@ const MCP_TOOLS = [
   },
   {
     name: 'browser_close_tab',
-    description: 'Close a tab of this session (default: the current one). A helper tab: back to the main tab. The ' +
-      'main tab: finishes the task, like task_finish.',
+    description: 'Close a tab of this session (default: the current one); a helper tab takes you back to the main tab. ' +
+      'On the main tab, or with all: true, closes the whole session tab group and ends the task: call it when the ' +
+      'task is done. The profile stays chosen; the next browser call starts a new task.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
-      properties: { tabId: { type: 'integer', minimum: 0 } },
+      properties: {
+        tabId: { type: 'integer', minimum: 0 },
+        all: { type: 'boolean', description: 'Close every tab of this session and end the task.' },
+      },
     },
   },
   {
@@ -1188,7 +1177,6 @@ const ANNOTATIONS = {
   browser_list_tabs: ['List tabs', LOCAL_READ],
   browser_switch_tab: ['Switch tab', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }],
   browser_close_tab: ['Close tab', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }],
-  task_finish: ['Finish the task', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }],
   browser_set_session_name: ['Name session', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }],
   browser_list_profiles: ['List Chrome profiles', LOCAL_READ],
   browser_select_profile: ['Choose Chrome profile', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }],
@@ -1274,7 +1262,6 @@ const TOOL_TO_ACTION = {
   browser_scroll: 'scroll',
   task_pause: 'pause',
   task_resume: 'resume',
-  task_finish: 'finish_task',
   chat_reply: 'say',
   browser_new_tab: 'new_tab',
   browser_list_tabs: 'list_tabs',
@@ -1287,9 +1274,12 @@ const TOOL_TO_ACTION = {
 
 /**
  * Actions the MCP server and the panel runner send that no tool maps to:
- * `notify` shows "5 of 5 done" when an unattended batch finishes.
+ * `notify` shows "5 of 5 done" when an unattended batch finishes; `finish_task` is browser_close_tab { all: true }.
  */
-const INTERNAL_ACTIONS = new Set(['notify']);
+const INTERNAL_ACTIONS = new Set(['notify',
+  // browser_close_tab { all: true } is sent as this action (executor.js): the extension's one release core, shared
+  // with session end, closes the session's tabs and starts a fresh task (perf wave 1, B11).
+  'finish_task']);
 
 /** Tools that act on page content and therefore carry the origin allowlist. */
 const PAGE_TOOLS = new Set([
@@ -1502,14 +1492,14 @@ const TOOL_FAMILIES = Object.freeze({
   ],
   /** The person's notes and messages to the agent. */
   feedback: ['feedback_list', 'feedback_get', 'feedback_wait', 'chat_reply'],
-  /** Hand-off: give control to the person and take it back, and end the task. Safety, so every profile keeps these. */
-  task: ['task_pause', 'task_resume', 'task_finish'],
+  /** Hand-off: give control to the person and take it back. Safety, so every profile keeps these. */
+  task: ['task_pause', 'task_resume'],
 });
 
 /** Families no profile may ever hide: an unhandled dialog or hand-off otherwise turns into a timeout. */
 const ALWAYS_ON = Object.freeze(['page_inspect', 'browser_status', 'element_click', 'page_dialog', 'task_pause', 'task_resume',
   // Ending a task must always be possible, or the tab group stays for the whole conversation (perf wave 1, B11).
-  'task_finish',
+  'browser_close_tab',
   // PROFILE_REQUIRED sends the agent to these two; hiding them would leave it stuck.
   'browser_list_profiles', 'browser_select_profile']);
 

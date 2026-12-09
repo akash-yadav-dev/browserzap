@@ -52,7 +52,7 @@ const PLAIN_ARGS = [
   'button', 'clickCount',
   'key', 'direction', 'amount', 'timeoutMs', 'maxElements', 'includeText', 'maxTextChars', 'within', 'tabId',
   'name', 'startAt', 'version', 'action', 'restoreVersion', 'limit', 'includeTab', 'waitMs', 'overwrite', 'keepValues',
-  'device', 'zoom', 'keepTab',
+  'device', 'zoom', 'all',
 ];
 
 const mode = () => (process.env.BROWSERZAP_LOG || 'standard').toLowerCase();
@@ -102,8 +102,6 @@ function describeArgs(args = {}) {
   // form_fill: how many fields, never their targets' values (each field is logged as its own step, `via: form_fill`).
   if (Array.isArray(args.fields)) out.fields = args.fields.length;
   if (args.submit === true) out.submit = true;
-  // task_finish: the note for the person is free text, so only its length.
-  if (typeof args.summary === 'string') out.summaryLength = args.summary.length;
   if (Array.isArray(args.modifiers)) out.modifiers = args.modifiers.filter((m) => CLICK_MODIFIERS.has(m));
   return out;
 }

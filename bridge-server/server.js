@@ -84,7 +84,7 @@ const VALID_AGENT_ACTIONS = new Set([
   // page_styles, page_storage). Additive: protocol stays 4, and an older extension answers
   // "Unknown action", which the MCP server reports as "update BrowserZap".
   'request_detail', 'streams', 'har', 'dialogs', 'emulate', 'styles', 'storage',
-  // Perf wave 1 (task_finish): release this session's tabs and start a fresh task, keeping the session. Additive.
+  // Perf wave 1: browser_close_tab { all: true } releases this session's tabs and starts a fresh task. Additive.
   'finish_task',
 ]);
 

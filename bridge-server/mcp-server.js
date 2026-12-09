@@ -829,12 +829,14 @@ async function callToolWith(progress, requestId, toolName, args) {
 async function nameUnsupportedAction(env, toolName) {
   if (env.ok !== false || env.error?.code !== 'INVALID_ARGUMENT') return;
   if (typeof env.error.message !== 'string') return;
-  // B11: an extension older than task_finish refuses to close the main tab ("This is the session's main tab; it
-  // stays open"). The tool now finishes the task there, so that refusal also means "update", not "not possible".
-  const oldMainTabRefusal = toolName === 'browser_close_tab' && env.error.message.startsWith('This is the session\'s main tab');
+  // B11: an extension older than perf wave 1 refuses to close the main tab ("This is the session's main tab; it
+  // stays open") and does not know `finish_task` (browser_close_tab { all: true }). The tool now ends the task in
+  // both cases, so either answer means "update the extension", never "not possible".
+  const closing = toolName === 'browser_close_tab';
+  const oldMainTabRefusal = closing && env.error.message.startsWith('This is the session\'s main tab');
   if (!env.error.message.startsWith('Unknown action:') && !oldMainTabRefusal) return;
   const version = await connectedExtensionVersion();
-  const what = oldMainTabRefusal ? 'closing the main tab (finishing the task)' : (toolName ? toolName : 'this action');
+  const what = closing ? 'closing the main tab or the whole session (ending the task)' : (toolName || 'this action');
   env.state = 'needs_user';
   env.summary = version
     ? `The BrowserZap extension (${version}) does not support ${what}; update the BrowserZap extension from chrome://extensions → Update to use it.`
@@ -2222,8 +2224,8 @@ async function handleRequest(request) {
           'browser_new_tab only for a side trip (research, a comparison) and close it with browser_close_tab when done, ' +
           'which takes you back to the main tab. A session keeps at most 3 tabs between tasks. ' +
           // Perf wave 1 (B11): an agent must be able to end a task without ending the MCP process.
-          'When the task is done, call task_finish (keepTab: true when the person should keep the page). To close the ' +
-          'main tab or end the task, call browser_close_tab on it or task_finish. ' +
+          'When the person asks to close the tab or the task is done, call browser_close_tab (all: true closes ' +
+          'everything); the next browser call starts a new task in the same profile. ' +
           // Perf wave 1 (B6/B7): fewer turns for forms and after a click.
           'Fill a form in one call with form_fill. A click or key press lists the elements it added and removed ' +
           '(evidence.changes); inspect again only when that is not enough. ' +
