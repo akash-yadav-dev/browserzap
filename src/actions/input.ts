@@ -414,6 +414,51 @@ export async function sendInput(tabId: number, method: string, params: Record<st
   await bounded(sent, INPUT_ACK_MS);
 }
 
+/** How a click is pressed (perf wave 1, A10; shared contract): button, single or double, held modifiers. */
+export interface ClickVariant {
+  button: 'left' | 'right' | 'middle';
+  clickCount: 1 | 2;
+  /** CDP modifier bits (Alt 1, Control 2, Meta 4, Shift 8). */
+  modifiers: number;
+}
+
+export const PLAIN_CLICK: ClickVariant = { button: 'left', clickCount: 1, modifiers: 0 };
+
+const MODIFIER_NAMES: Record<string, number> = { Alt: MODIFIER_BITS.alt, Control: MODIFIER_BITS.ctrl, Meta: MODIFIER_BITS.meta, Shift: MODIFIER_BITS.shift };
+
+/** Read `button`, `clickCount` and `modifiers` from a call; INVALID_ARGUMENT for anything outside the contract. */
+export function clickVariantOf(params: Record<string, unknown>): ClickVariant {
+  const button = params.button ?? 'left';
+  if (button !== 'left' && button !== 'right' && button !== 'middle') {
+    throw new ActionFailure('INVALID_ARGUMENT', 'button must be "left", "right" or "middle".');
+  }
+  const clickCount = params.clickCount ?? 1;
+  if (clickCount !== 1 && clickCount !== 2) throw new ActionFailure('INVALID_ARGUMENT', 'clickCount must be 1 or 2.');
+  let modifiers = 0;
+  if (params.modifiers !== undefined) {
+    if (!Array.isArray(params.modifiers)) throw new ActionFailure('INVALID_ARGUMENT', 'modifiers must be a list of "Alt", "Control", "Meta", "Shift".');
+    for (const name of params.modifiers) {
+      const bit = typeof name === 'string' && Object.hasOwn(MODIFIER_NAMES, name) ? MODIFIER_NAMES[name] : undefined;
+      if (bit === undefined) throw new ActionFailure('INVALID_ARGUMENT', `Unknown modifier ${JSON.stringify(name)}: use "Alt", "Control", "Meta" or "Shift".`);
+      modifiers |= bit;
+    }
+  }
+  return { button, clickCount, modifiers };
+}
+
+function isPlain(variant: ClickVariant): boolean {
+  return variant.button === 'left' && variant.clickCount === 1 && variant.modifiers === 0;
+}
+
+/** The in-page fallback can only press a plain left click; it never fakes the others. */
+function refuseVariantInPage(variant: ClickVariant): void {
+  if (isPlain(variant)) return;
+  throw new ActionFailure('TARGET_NOT_INTERACTABLE',
+    'A right, middle, double or modified click needs Chrome\'s trusted input, which is not available on this tab; nothing was clicked.', {
+      nextAction: 'Bring the tab to the front or allow BrowserZap to control it, then retry; or use a plain click.',
+    });
+}
+
 interface ClickOutcome {
   via: 'trusted' | 'dom';
   /** Control state right after an in-page click (synchronous, so already final). */
@@ -470,12 +515,19 @@ export async function clickResolved(
   recheck = true,
   /** Remember the visible controls before the click, for the change report (A9). */
   remember = false,
+  variant: ClickVariant = PLAIN_CLICK,
 ): Promise<ClickOutcome> {
-  if (!resolved.point) return timed(ctx, 'act', clickInPage(ctx, resolved));
+  if (!resolved.point) {
+    refuseVariantInPage(variant);
+    return timed(ctx, 'act', clickInPage(ctx, resolved));
+  }
   try {
     await timed(ctx, 'attach', ensureDebuggerAttached(ctx.tabId));
   } catch (err) {
-    if (err instanceof ActionFailure && err.code === 'PERMISSION_REQUIRED') return timed(ctx, 'act', clickInPage(ctx, resolved));
+    if (err instanceof ActionFailure && err.code === 'PERMISSION_REQUIRED') {
+      refuseVariantInPage(variant);
+      return timed(ctx, 'act', clickInPage(ctx, resolved));
+    }
     throw err;
   }
   const glideStarted = Date.now();
@@ -494,7 +546,7 @@ export async function clickResolved(
   // The page did not answer in time (busy): click where it was resolved, as before this check existed.
   if (aimed?.check) resolved.point = await stablePoint(ctx, resolved, aimed.check);
   mark(ctx, 'glide', Date.now() - glideStarted);
-  await timed(ctx, 'act', mouseClick(ctx.tabId, resolved.point));
+  await timed(ctx, 'act', mouseClick(ctx.tabId, resolved.point, variant));
   return { via: 'trusted' };
 }
 
@@ -555,15 +607,21 @@ export async function trustedClickPoint(tabId: number, point: { x: number; y: nu
   await mouseClick(tabId, point);
 }
 
-async function mouseClick(tabId: number, point: { x: number; y: number }): Promise<void> {
-  // Send all three events in one go. They are ordered on the debugger channel
+const BUTTON_BITS: Record<ClickVariant['button'], number> = { left: 1, right: 2, middle: 4 };
+
+async function mouseClick(tabId: number, point: { x: number; y: number }, variant: ClickVariant = PLAIN_CLICK): Promise<void> {
+  // Send all events in one go. They are ordered on the debugger channel
   // and delivery is immediate; awaiting each acknowledgement separately meant
   // every event could pay the full frame-ack bound (150 ms) in a slow tab.
-  const events: Array<Record<string, unknown>> = [
-    { type: 'mouseMoved', x: point.x, y: point.y },
-    { type: 'mousePressed', x: point.x, y: point.y, button: 'left', clickCount: 1 },
-    { type: 'mouseReleased', x: point.x, y: point.y, button: 'left', clickCount: 1 },
-  ];
+  // A double click is two press/release pairs, the second with clickCount 2, as a person's double click arrives.
+  const { button, modifiers } = variant;
+  const events: Array<Record<string, unknown>> = [{ type: 'mouseMoved', x: point.x, y: point.y, modifiers }];
+  for (let count = 1; count <= variant.clickCount; count++) {
+    events.push(
+      { type: 'mousePressed', x: point.x, y: point.y, button, buttons: BUTTON_BITS[button], clickCount: count, modifiers },
+      { type: 'mouseReleased', x: point.x, y: point.y, button, buttons: 0, clickCount: count, modifiers },
+    );
+  }
   const sent = Promise.all(events.map((event) => cdp(tabId, 'Input.dispatchMouseEvent', event)));
   // Keep the fast-failure path: a detached debugger rejects inside the bound.
   sent.catch(() => {});

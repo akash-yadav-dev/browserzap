@@ -43,7 +43,7 @@ import { ActionFailure, completed, failed, fromEngine } from './results';
 import { MAX_POLL_MS, POLL_MS, poll, sleep, withTimeout } from './polling';
 import { BOOKKEEPING_TIMEOUT_MS, Navigating, TARGET_POLL_START_MS, engine, engineCallCount, engineSettled, untilTargetReady } from './engine-client';
 import { keepRendering } from './input';
-import { NotClicked, cdp, clickResolved, cursorLabel, deleteSelectionTrusted, drawCursor, ensureDebuggerAttached, holdDebugger, releaseDebugger, selectAllTrusted, sendInput, trustedClickPoint, typeTrusted } from './input';
+import { NotClicked, cdp, clickResolved, clickVariantOf, cursorLabel, deleteSelectionTrusted, drawCursor, ensureDebuggerAttached, holdDebugger, releaseDebugger, selectAllTrusted, sendInput, trustedClickPoint, typeTrusted } from './input';
 import {
   applyEmulation,
   applyZoom,
@@ -368,6 +368,8 @@ async function doInspect(id: string, ctx: ActionContext, params: Params): Promis
 }
 
 async function doClick(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
+  // Button, double click and modifiers (A10): checked before anything touches the page.
+  const variant = clickVariantOf(params);
   const page = await checkPage(ctx);
   const target = params.target as Target;
   const expect = params.expect as Expectation | undefined;
@@ -422,7 +424,7 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
   let clickVia: 'trusted' | 'dom';
   for (let attempt = 0; ; attempt += 1) {
     try {
-      ({ via: clickVia } = await clickResolved(ctx, resolved, cursorLabel('click', resolved.name, resolved.sensitive), !params.offset, true));
+      ({ via: clickVia } = await clickResolved(ctx, resolved, cursorLabel('click', resolved.name, resolved.sensitive), !params.offset, true, variant));
       break;
     } catch (err) {
       const left = targetWait(params) - (Date.now() - startedAt);
@@ -451,6 +453,11 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
   Object.assign(evidence, waitEvidence(waitedMs, busyMs, slowestSeen));
   evidence.risk = resolved.risk;
   evidence.clickVia = clickVia;
+  if (variant.button !== 'left' || variant.clickCount !== 1 || variant.modifiers) {
+    evidence.button = variant.button;
+    evidence.clickCount = variant.clickCount;
+    if (variant.modifiers) evidence.modifiers = params.modifiers;
+  }
   // What the click set off: a request the recorder can name (method + path only).
   if (evidence.requestsStarted) {
     const started = readNetwork(ctx.tabId, { sinceMs: clickStartedAt, limit: 1 }).requests[0];
