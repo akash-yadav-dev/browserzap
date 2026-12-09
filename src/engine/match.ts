@@ -222,7 +222,8 @@ export function match(target: Target): Entry | EngineFailure {
   // Not found: offer near misses as evidence, never act on them.
   const needle = norm(wantedName ?? target.href ?? '');
   const near = needle
-    ? pool.filter((e) => visibleOf(e) && nearMiss(norm(e.name), needle)).slice(0, MAX_CANDIDATES).map(describe)
+    // The cheap name check first: visibility forces layout, so only near misses are measured (R2-05). Same result.
+    ? pool.filter((e) => nearMiss(norm(e.name), needle) && visibleOf(e)).slice(0, MAX_CANDIDATES).map(describe)
     : [];
   const clipped = clippedPrefix(wantedName) !== null || clippedPrefix(target.within) !== null;
   const hint = clipped ? ' The name or within ends with "…", so it was clipped by a snapshot: use the ref from page_inspect instead.' : '';
