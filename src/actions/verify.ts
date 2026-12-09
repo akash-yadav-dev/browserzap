@@ -20,6 +20,10 @@ export interface Before {
   acted?: boolean;
   /** Tracked requests started when the action began, to tell "nothing happened" from "a request went out". */
   networkStarted?: number;
+  /** Main-frame navigation signals counted when the action began (network.ts `navigations`). */
+  networkNavigations?: number;
+  /** The acted-on element can load a new document by itself (a link, a submit control, inside a form). */
+  mayNavigate?: boolean;
 }
 
 export interface Observation {
@@ -159,7 +163,9 @@ export async function observeAfter(
 
   // The page settled, but the click started a request: a form POST in a
   // background tab often navigates just after the visible change (B-02).
-  if (!expect && !navigated && before.networkStarted !== undefined) {
+  // Only when a navigation is possible (perf wave 1, A4): the element can navigate by itself, or the main frame
+  // started loading a document. An SPA click that fetched data or loaded a lazy chunk no longer pays the follow.
+  if (!expect && !navigated && before.networkStarted !== undefined && followWorthwhile(ctx, before)) {
     const started = Math.max(0, networkState(ctx.tabId).started - before.networkStarted);
     if (started > 0) {
       const follow = await followNavigation(ctx, before);
@@ -193,6 +199,13 @@ export async function observeAfter(
     }
     return out;
   }
+}
+
+/** Whether a settled click may still be about to navigate (A4). Without a baseline, keep the old behaviour. */
+function followWorthwhile(ctx: ActionContext, before: Before): boolean {
+  if (before.mayNavigate !== false) return true;
+  if (before.networkNavigations === undefined) return true;
+  return networkState(ctx.tabId).navigations > before.networkNavigations;
 }
 
 export function stripConnected(target: Record<string, unknown>): Record<string, unknown> {

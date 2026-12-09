@@ -138,4 +138,6 @@ export interface ResolvedTarget {
   hidden: boolean;
   point?: { x: number; y: number };
   pageRect?: { x: number; y: number; width: number; height: number };
+  /** A link, a submit control or anything inside a form: a click on it can load a new document (perf wave 1, A4). */
+  mayNavigate?: boolean;
 }

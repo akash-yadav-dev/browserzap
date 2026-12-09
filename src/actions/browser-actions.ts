@@ -391,7 +391,8 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
   }
 
   // Requests that go out are the page reacting: count them from before the click.
-  const networkStarted = networkState(ctx.tabId).started;
+  const netBefore = networkState(ctx.tabId);
+  const networkStarted = netBefore.started;
   const clickStartedAt = Date.now();
   const { via: clickVia } = await clickResolved(ctx, resolved, cursorLabel('click', resolved.name, resolved.sensitive));
 
@@ -402,6 +403,8 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
     ref: resolved.ref,
     state: resolved.state,
     networkStarted,
+    networkNavigations: netBefore.navigations,
+    mayNavigate: resolved.mayNavigate,
   }, expect, canvas && !expect && params.timeoutMs === undefined ? watchMs : watchBudget(params, expect, waitedMs + settledMs));
   if (reResolved) evidence.reResolvedStaleRef = true;
   if (waitedMs >= TARGET_POLL_START_MS) evidence.waitedForTargetMs = waitedMs;

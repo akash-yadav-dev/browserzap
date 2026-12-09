@@ -56,6 +56,12 @@ interface TabNetwork {
   lastErrorAt: number;
   /** Requests started since tracking began: did an action cause any network work at all? */
   started: number;
+  /**
+   * Signs that the main frame is loading a new document: a main-frame Document request, or the Page domain's
+   * `frameRequestedNavigation` / `frameStartedLoading`. Lets a click skip the navigation follow when nothing points
+   * at a navigation (perf wave 1, A4).
+   */
+  navigations: number;
   /** Recent start times per `type url` key, to recognise a page that polls. */
   recent: Map<string, number[]>;
   /** Keys that repeat at a near-regular interval: not work, so they never hold up a wait. */
@@ -74,6 +80,8 @@ export interface NetworkState {
   quietMs: number;
   /** Monotonic count of tracked requests started since the debugger attached. */
   started: number;
+  /** Monotonic count of main-frame navigation signals (a Document request, a frame starting to load). */
+  navigations: number;
   slowest?: { url: string; type: string; ageMs: number };
   /** The page's last XHR/fetch that answered 5xx (origin + path only), with its age. */
   lastServerError?: { status: number; ageMs: number };
@@ -113,6 +121,7 @@ export function trackTab(tabId: number): void {
       lastErrorStatus: null,
       lastErrorAt: 0,
       started: 0,
+      navigations: 0,
       recent: new Map(),
       polling: new Set(),
     });
@@ -137,7 +146,7 @@ chrome.tabs.onRemoved.addListener((tabId) => { tabs.delete(tabId); });
 
 export function networkState(tabId: number): NetworkState {
   const tab = tabs.get(tabId);
-  if (!tab) return { tracked: false, pending: 0, quietMs: 0, started: 0 };
+  if (!tab) return { tracked: false, pending: 0, quietMs: 0, started: 0, navigations: 0 };
   const now = Date.now();
   let slowest: NetworkState['slowest'];
   let pending = 0;
@@ -152,7 +161,7 @@ export function networkState(tabId: number): NetworkState {
     pending += 1;
     if (!slowest || ageMs > slowest.ageMs) slowest = { url: p.url, type: p.type, ageMs };
   }
-  const out: NetworkState = { tracked: true, pending, quietMs: now - tab.lastActivity, started: tab.started, slowest };
+  const out: NetworkState = { tracked: true, pending, quietMs: now - tab.lastActivity, started: tab.started, navigations: tab.navigations, slowest };
   if (tab.lastErrorStatus !== null) out.lastServerError = { status: tab.lastErrorStatus, ageMs: now - tab.lastErrorAt };
   return out;
 }
@@ -183,7 +192,10 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
     request?: { url?: string };
     response?: { url?: string; status?: number };
   };
-  if (method === 'Network.responseReceived') {
+  if (method === 'Page.frameRequestedNavigation' || method === 'Page.frameStartedLoading') {
+    // Only the tab's own frame: an ad or a video player loading is not the page navigating. Unknown main frame: count it.
+    if (!tab.mainFrameId || !p.frameId || p.frameId === tab.mainFrameId) tab.navigations += 1;
+  } else if (method === 'Network.responseReceived') {
     // A 5xx in answer to the page's own XHR/fetch is one signal that the site
     // is failing (docs/design/SITE_SETTLE_AND_ERROR_RECOVERY.md §3a).
     const status = Number(p.response?.status) || 0;
@@ -203,6 +215,7 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
     if (isInjectedOrStreaming(url, p.type ?? '') || isTelemetry(url)) return;
     // An embedded frame's document (a video player, an ad slot) loads on its own time: not the page's work.
     if (p.type === 'Document' && tab.mainFrameId && p.frameId && p.frameId !== tab.mainFrameId) return;
+    if (p.type === 'Document') tab.navigations += 1;
     const now = Date.now();
     const key = keyFor(p.type ?? '', url);
     const times = tab.recent.get(key) ?? [];

@@ -267,6 +267,18 @@ function nestedNote(stack: Array<{ name: string; role: ModalLayerRole }>): strin
   return `${what} (${innerName} inside ${outerName}); only its controls are listed. Close it first (or its outer layer) before reaching the page.`;
 }
 
+/**
+ * Whether a click on `el` can load a new document by itself: a link with an address, a submit control, or anything
+ * inside a form (a script may submit it). Cheap and conservative: the click's navigation follow runs only for these, or
+ * when the network shows a navigation starting (perf wave 1, A4).
+ */
+function mayNavigate(el: Element): boolean {
+  if (el.closest('a[href], area[href], form')) return true;
+  if (el instanceof HTMLButtonElement) return el.type === 'submit' && el.form !== null;
+  if (el instanceof HTMLInputElement) return (el.type === 'submit' || el.type === 'image') && el.form !== null;
+  return false;
+}
+
 export function resolve(args: Record<string, unknown>): ResolvedTarget | EngineFailure {
   const target = (args.target ?? {}) as Target;
   const purpose = String(args.purpose ?? 'click');
@@ -295,6 +307,7 @@ export function resolve(args: Record<string, unknown>): ResolvedTarget | EngineF
     mutations: state.mutations,
     url: location.href,
     hidden: pageHidden(),
+    mayNavigate: mayNavigate(el),
   };
 
   // A probe (screenshot, file input) may target an element with no visible box,
