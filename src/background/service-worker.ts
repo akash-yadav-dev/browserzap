@@ -449,8 +449,52 @@ function hideApproval(tabId: number): void {
 }
 
 /** The short note on a tab the person keeps when the session ends (K-10). */
-function finishedNote(tabId: number): void {
-  runEngine(tabId, 'note', { phase: 'show', message: 'The agent finished — this tab is yours.' }).catch(() => {});
+function finishedNote(tabId: number, summary?: string): void {
+  const message = summary ? `The agent finished: ${summary} — this tab is yours.` : 'The agent finished — this tab is yours.';
+  runEngine(tabId, 'note', { phase: 'show', message }).catch(() => {});
+}
+
+/** The agent's own words for the finished note: plain text, one line, at most 200 characters. Never logged. */
+function finishSummary(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const text = value.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return text ? text.slice(0, 200) : undefined;
+}
+
+/**
+ * Finish the task, keep the agent (perf wave 1, A18): release this session's tabs by the session-end rules
+ * (`releaseSessionTabs`), then start a fresh, empty task. The session id, its name, the MCP connection and its profile
+ * binding stay; the next browser call opens a new main tab in a new group. Idempotent: nothing open is zeros.
+ */
+async function finishTask(session: AgentSession, options: { keepMain: boolean; summary?: string }): Promise<{ closed: number[]; kept: number[] }> {
+  const keepTabId = options.keepMain ? session.mainTabId : null;
+  const released = await releaseSessionTabs(session.id, session, { keepTabId, note: options.summary });
+  // A fresh task: no tabs, no group, nothing pending. Workspaces the person joined go with the task.
+  session.tabGroupId = null;
+  session.activeTabId = null;
+  session.mainTabId = null;
+  session.ownedTabIds.clear();
+  session.tabLastUsed = {};
+  session.tabNotice = null;
+  session.workspaceGroups = [];
+  session.approvals = [];
+  session.pendingUserAction = null;
+  persistSessions();
+  addLog({ source: 'ai', session: session.id, action: 'finish_task', status: 'success' });
+  broadcastState();
+  return released;
+}
+
+function finishedReply(id: string, released: { closed: number[]; kept: number[] }): ActionResult {
+  const closed = released.closed.length;
+  const kept = released.kept.length;
+  const summary = !closed && !kept
+    ? 'Task finished; nothing was open. The next browser call starts a new task.'
+    : `Task finished: closed ${closed} tab(s)${kept ? `, kept ${kept} for the person (ungrouped, with a note)` : ''}. ` +
+      'The next browser call starts a new task in a new tab; the profile stays selected.';
+  return completed(id, summary, {
+    payload: { finished: true, closed, kept, closedTabIds: released.closed, keptTabIds: released.kept },
+  });
 }
 
 /**
@@ -700,6 +744,26 @@ function forgetSavedSession(sessionId: string): void {
  */
 async function cleanupSession(sessionId: string, session: AgentSession): Promise<void> {
   forgetSavedSession(sessionId);
+  await releaseSessionTabs(sessionId, session);
+  for (const [actionId, controller] of inflight) {
+    if (actionId.startsWith(`${sessionId}-`)) controller.abort();
+  }
+  addLog({ source: 'system', session: sessionId, action: `Agent "${session.name}" disconnected`, status: 'pending' });
+}
+
+/**
+ * Release everything a session holds in the browser, by the session-end rules above (perf wave 1, A18): the one core
+ * shared by session end (`cleanupSession`) and finishing a task (`finish_task`, and `close_tab` on the main tab), so
+ * the two cannot drift. Shared tabs, a hand-off the person typed in, tabs dragged out of the group and `keepTabId` are
+ * kept (ungrouped, with the "the agent finished" note); every other tab of the group closes; the debugger is let go
+ * of; overlays, approvals, hand-off waiters and per-tab buffers go. A tab another live session holds is never
+ * touched. It does not end the session or abort its calls: the caller decides that.
+ */
+async function releaseSessionTabs(
+  sessionId: string,
+  session: AgentSession,
+  options: { keepTabId?: number | null; note?: string } = {},
+): Promise<{ closed: number[]; kept: number[] }> {
   // Decide the hand-off tab before anything is taken down: the engine reports a
   // boolean ("did the person type on this page"), never a value.
   const handoffOpen = Boolean(session.pause && !session.pause.done);
@@ -776,7 +840,7 @@ async function cleanupSession(sessionId: string, session: AgentSession): Promise
     if (tab.id === undefined) continue;
     inGroup.add(tab.id);
     // A tab the person shared, or a hand-off they were typing in, is theirs: kept, not closed.
-    if ((tab.id === handoffTabId && keepHandoffTab) || sharedTabs.has(tab.id)) keep.push(tab.id);
+    if ((tab.id === handoffTabId && keepHandoffTab) || sharedTabs.has(tab.id) || tab.id === options.keepTabId) keep.push(tab.id);
     else close.push(tab.id);
   }
   // Tabs the person dragged out of the group are no longer the session's to
@@ -788,15 +852,19 @@ async function cleanupSession(sessionId: string, session: AgentSession): Promise
       // The agent is gone: its prompt goes, and the person is told the tab is theirs.
       runEngine(id, 'handoff', { phase: 'hide' }).catch(() => {});
       hideApproval(id);
-      finishedNote(id);
+      finishedNote(id, options.note);
     }
   }
   const closeNow = close.filter((id) => !heldElsewhere({ id }));
   if (closeNow.length > 0) await chrome.tabs.remove(closeNow).catch(() => {});
+  const keptOut: number[] = [];
   for (const id of movedOut) {
     // Out of the group already (the person dragged it out): keep it, and say so.
     const tab = await chrome.tabs.get(id).catch(() => null);
-    if (tab) finishedNote(id);
+    if (tab) {
+      finishedNote(id);
+      keptOut.push(id);
+    }
   }
   for (const [id, approval] of approvals) {
     if (approval.sessionId === sessionId) {
@@ -807,10 +875,7 @@ async function cleanupSession(sessionId: string, session: AgentSession): Promise
   for (const [docId, owner] of clearedChallenges) {
     if (owner === sessionId) clearedChallenges.delete(docId);
   }
-  for (const [actionId, controller] of inflight) {
-    if (actionId.startsWith(`${sessionId}-`)) controller.abort();
-  }
-  addLog({ source: 'system', session: sessionId, action: `Agent "${session.name}" disconnected`, status: 'pending' });
+  return { closed: closeNow, kept: [...keep, ...keptOut] };
 }
 
 // No yellow, orange or grey: they disappear against warm and grey Chrome themes (owner report 2026-11-06, an orange
@@ -1862,6 +1927,12 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
     return;
   }
 
+  if (message.action === 'finish_task') {
+    const released = await finishTask(session, { keepMain: params.keepTab === true, summary: finishSummary(params.summary) });
+    reply(sessionId, finishedReply(message.id, released));
+    return;
+  }
+
   if (message.action === 'close_tab') {
     const tabId = params.tabId === undefined ? session.activeTabId : Number(params.tabId);
     const tab = tabId === null ? null : await chrome.tabs.get(tabId).catch(() => null);
@@ -1870,8 +1941,9 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
       return;
     }
     if (tab.id === session.mainTabId) {
-      reply(sessionId, failed(message.id, 'INVALID_ARGUMENT',
-        'This is the session\'s main tab; it stays open. For a new task, navigate it with browser_navigate.'));
+      // Closing the main tab is how a person or an agent ends the task (owner follow-up 2026-12-09, A18): it finishes
+      // the task exactly like finish_task { keepTab: false }, by the session-end rules.
+      reply(sessionId, finishedReply(message.id, await finishTask(session, { keepMain: false })));
       return;
     }
     const main = session.mainTabId !== null ? await chrome.tabs.get(session.mainTabId).catch(() => null) : null;
