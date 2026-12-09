@@ -29,10 +29,17 @@ export async function siteErrorOn(tabId: number): Promise<SiteError | null> {
 }
 
 /**
- * The site-error check and (optionally) the change report in one bounded engine call (A3). A page that does not
- * answer in time gives neither, the same as the two separate reads did.
+ * The site-error check and (optionally) the change report in one bounded engine call (A3). The report is capped in
+ * the page (R1-03); if the joint call still does not answer in time, the site-error check is asked again on its own,
+ * so a slow report never costs the safety check (D-34). A page too busy for that too gives neither, as before.
  */
 export async function concludeReads(tabId: number, wantReport: boolean): Promise<{ site: SiteError | null; report: Record<string, unknown> | null }> {
+  const joint = await concludeOnce(tabId, wantReport);
+  if (joint) return joint;
+  return { site: wantReport ? await siteErrorOn(tabId) : null, report: null };
+}
+
+async function concludeOnce(tabId: number, wantReport: boolean): Promise<{ site: SiteError | null; report: Record<string, unknown> | null } | null> {
   try {
     const result = await engine<{ ok: true; siteError: SiteError | null; report: Record<string, unknown> | null }>(
       tabId, 'conclude', { network5xx: recentServerError(tabId), report: wantReport }, BOOKKEEPING_TIMEOUT_MS,
@@ -43,7 +50,7 @@ export async function concludeReads(tabId: number, wantReport: boolean): Promise
     const removed = report?.removed as unknown[] | undefined;
     return { site: result.siteError, report: added?.length || removed?.length ? report : null };
   } catch {
-    return { site: null, report: null };
+    return null;
   }
 }
 

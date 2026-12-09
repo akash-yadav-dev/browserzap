@@ -8,7 +8,7 @@
 
 import type { Target } from '../types/engine';
 import { clean, clip, pageHidden } from './dom';
-import { collectInteractive, refFor, visibleOf } from './entries';
+import { collectInteractive, indexCached, refFor, visibleOf } from './entries';
 import { nearestContainer } from './context';
 import { match, resolveRef } from './match';
 import { accessibleName, roleOf } from './names';
@@ -77,13 +77,32 @@ export function interactiveList() {
 /** Most controls listed in a change report, per side (A9). */
 const CHANGE_REPORT_MAX = 12;
 
-/** The visible controls when an action began, as `role|name` keys, kept in the page until the change report. */
-let remembered: { docId: string; keys: Set<string> } | null = null;
+/**
+ * Above this many controls the change report is skipped (R1-03): measuring every one of them twice per click costs
+ * more than the report is worth, and it shares one bounded engine call with the site-error check.
+ */
+const CHANGE_REPORT_MAX_CONTROLS = 1500;
+/** Time each of the two walks may take before the report gives up for this action. */
+const CHANGE_REPORT_WALK_MS = 100;
 
-function visibleControls(): Array<{ entry: ReturnType<typeof collectInteractive>[number]; key: string }> {
+/**
+ * The visible controls when an action began, as `role|name` keys, kept in the page until the change report. `keys`
+ * is null when the walk was skipped (a large page). `exact`: the change counter sees every change of this index (no
+ * shadow root), so an unchanged counter means an unchanged DOM.
+ */
+let remembered: { docId: string; mutations: number; exact: boolean; keys: Set<string> | null } | null = null;
+
+/** Null when the page has too many controls or the walk ran out of time. */
+function visibleControls(): Array<{ entry: ReturnType<typeof collectInteractive>[number]; key: string }> | null {
+  const all = collectInteractive();
+  if (all.length > CHANGE_REPORT_MAX_CONTROLS) return null;
+  const until = performance.now() + CHANGE_REPORT_WALK_MS;
   const out: Array<{ entry: ReturnType<typeof collectInteractive>[number]; key: string }> = [];
   const seen = new Set<string>();
-  for (const entry of collectInteractive()) {
+  for (let i = 0; i < all.length; i++) {
+    // Visibility forces layout: check the clock every 32 controls, not on each one.
+    if ((i & 31) === 31 && performance.now() > until) return null;
+    const entry = all[i];
     if (!visibleOf(entry)) continue;
     const key = `${entry.role}|${clip(entry.name, MAX_NAME)}`;
     if (seen.has(key)) continue;
@@ -95,7 +114,13 @@ function visibleControls(): Array<{ entry: ReturnType<typeof collectInteractive>
 
 /** Remember the visible controls right before an action (perf wave 1, A9). Nothing leaves the page. */
 export function rememberControls(): void {
-  remembered = { docId: state.docId, keys: new Set(visibleControls().map((item) => item.key)) };
+  const items = visibleControls();
+  remembered = {
+    docId: state.docId,
+    mutations: state.mutations,
+    exact: indexCached(),
+    keys: items ? new Set(items.map((item) => item.key)) : null,
+  };
 }
 
 /**
@@ -107,7 +132,13 @@ export function changeReport() {
   const before = remembered;
   remembered = null;
   if (!before || before.docId !== state.docId) return { ok: true, report: null };
+  // A large page: no report, rather than a slow one (R1-03).
+  if (!before.keys) return { ok: true, report: null, skipped: 'large page' };
+  // Nothing in the DOM changed since the action began: nothing appeared or went, and nothing is walked. (A menu shown
+  // by CSS :hover alone changes no DOM and is not reported.)
+  if (before.exact && state.mutations === before.mutations) return { ok: true, report: { added: [], removed: [] } };
   const now = visibleControls();
+  if (!now) return { ok: true, report: null, skipped: 'large page' };
   const nowKeys = new Set(now.map((item) => item.key));
   const added: Array<{ ref: string; role: string; name: string }> = [];
   let addedTotal = 0;

@@ -67,6 +67,14 @@ export function visibleOf(entry: Entry): boolean {
  */
 let indexCache: { docId: string; mutations: number; items: Array<Pick<Entry, 'el' | 'role' | 'name' | 'source'>> } | null = null;
 
+/**
+ * True when the index is cached for the current change count: the page has no shadow root, so every change to it
+ * moves the counter (the change report's "nothing changed" shortcut relies on that).
+ */
+export function indexCached(): boolean {
+  return indexCache !== null && indexCache.docId === state.docId && indexCache.mutations === state.mutations;
+}
+
 /** Forget the index: the page was not watched for a while, so the change counter says nothing about it. */
 export function invalidateIndex(): void {
   indexCache = null;
