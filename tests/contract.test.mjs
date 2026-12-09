@@ -50,9 +50,18 @@ test('MCP tools, the bridge allowlist and the extension allowlist agree', () => 
   assert.deepEqual([...mcpActions].sort(), [...VALID_AGENT_ACTIONS].sort(), 'MCP actions = bridge allowlist');
   assert.deepEqual([...extensionActions].sort(), [...VALID_AGENT_ACTIONS].sort(), 'extension allowlist = bridge allowlist');
 
+  // form_fill (perf wave 1, B6) is built in the MCP server from ordinary calls through executeTool, so it has no
+  // extension action of its own (no second policy path); every tool it is made of must map to one.
+  // Updated by T1 (artifacts/perf-wave1/TEST-1.md): intended change, the plan's contract says "No new extension message".
+  const COMPOSITE_TOOLS = { form_fill: ['field_fill', 'select_option', 'browser_press_key'] };
   for (const tool of MCP_TOOLS) {
     if (LOCAL_TOOLS.has(tool.name)) {
       assert.equal(TOOL_TO_ACTION[tool.name], undefined, `${tool.name} is handled in the MCP server, not the extension`);
+      continue;
+    }
+    if (Object.hasOwn(COMPOSITE_TOOLS, tool.name)) {
+      assert.equal(TOOL_TO_ACTION[tool.name], undefined, `${tool.name} has no extension action of its own`);
+      for (const part of COMPOSITE_TOOLS[tool.name]) assert.ok(TOOL_TO_ACTION[part], `${tool.name} uses ${part}, which maps to an action`);
       continue;
     }
     assert.ok(TOOL_TO_ACTION[tool.name], `${tool.name} maps to an action`);
@@ -302,7 +311,9 @@ test('production time limits are the same in the bridge and the extension', () =
   // Pinned so a test speed-up can never move a production behaviour. The E2E
   // build may only override the three timers below (webpack `--env e2e`).
   assert.equal(extension.DEFAULT_SETTLE_MS, 1500, 'the blind click settle is a safety behaviour, not a test knob');
-  assert.equal(extension.DEBUGGER_IDLE_MS, 300000);
+  // 300 s → 60 s in perf wave 1 (A11, D-A7: docs/STATUS.md already promised 60 s). Updated by T1: intended change in
+  // the plan ("DEBUGGER_IDLE_MS → 60 s (keep D-35 semantics)"); staying attached for the whole session is NEEDS OWNER.
+  assert.equal(extension.DEBUGGER_IDLE_MS, 60000);
   assert.equal(extension.TAB_TRIM_IDLE_MS, 120000);
   assert.equal(extension.SESSION_GRACE_MS, 30000);
 });

@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Perf1 console</title></head>
+<body>
+<h1>Console (T1 fixture)</h1>
+<button type="button" id="log-btn">Write a log line</button>
+<script>
+  'use strict';
+  var n = 0;
+  console.log('t1-marker-on-load');
+  document.getElementById('log-btn').addEventListener('click', function () { n += 1; console.log('t1-marker-click-' + n); });
+</script>
+</body></html>

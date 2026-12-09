@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Bench2 slow load</title></head>
+<body>
+<h1>Bench2: slow subresources</h1>
+<p>DOMContentLoaded fires at once; an image held 3000 ms by the server delays the load event. Benchmark v2 fixture.</p>
+<button type="button">Ready button</button>
+<img alt="Slow image" width="10" height="10" src="/__slow/3000/bench2/pixel.svg">
+<script>document.addEventListener('DOMContentLoaded', function () { window.__dcl = performance.now(); });
+window.addEventListener('load', function () { window.__load = performance.now(); });</script>
+</body></html>

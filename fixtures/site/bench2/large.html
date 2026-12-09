@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Bench2 large</title>
+<style>.row{display:flex;gap:4px;font:12px sans-serif}</style></head>
+<body>
+<h1>Bench2: 5000 controls</h1>
+<p>2500 rows, each with a checkbox and a button (5000 controls). "Show summary" is inserted 800 ms after load.
+Benchmark v2 fixture.</p>
+<div id="late"></div>
+<div id="log" role="status"></div>
+<div id="rows"></div>
+<script>
+  'use strict';
+  var rows = document.getElementById('rows');
+  var html = [];
+  for (var i = 1; i <= 2500; i++) {
+    html.push('<div class="row"><label><input type="checkbox" data-row="' + i + '"> Select row ' + i +
+      '</label><button type="button" data-row="' + i + '">Edit row ' + i + '</button></div>');
+  }
+  rows.innerHTML = html.join('');
+  rows.addEventListener('click', function (e) {
+    if (e.target.tagName === 'BUTTON') document.getElementById('log').textContent = 'edited ' + e.target.dataset.row;
+  });
+  setTimeout(function () {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = 'Show summary';
+    b.addEventListener('click', function () { document.getElementById('log').textContent = 'summary shown'; });
+    document.getElementById('late').appendChild(b);
+    document.body.setAttribute('data-inserted-at', new Date().toISOString());
+  }, 800);
+</script>
+</body></html>

@@ -56,7 +56,7 @@ test('the shrink changed no tool name and no required field', () => {
   // The public surface: an agent that worked yesterday must work today.
   const expected = [
     'browser_status', 'page_inspect', 'browser_navigate', 'element_click', 'element_hover', 'text_select',
-    'element_drag', 'field_fill', 'select_option', 'wait_for_state', 'screenshot_capture', 'browser_press_key',
+    'element_drag', 'field_fill', 'form_fill', 'select_option', 'wait_for_state', 'screenshot_capture', 'browser_press_key',
     'browser_scroll', 'style_apply', 'style_list', 'style_remove', 'task_pause', 'task_resume', 'browser_new_tab',
     'browser_list_tabs', 'browser_switch_tab', 'browser_close_tab', 'chat_reply', 'browser_set_session_name',
     'browser_list_profiles', 'browser_select_profile', 'browser_profile_info', 'browser_profile_probe',
@@ -65,6 +65,7 @@ test('the shrink changed no tool name and no required field', () => {
     'page_stream', 'page_har', 'page_dialog', 'page_emulate', 'page_styles', 'page_storage', 'workflow_list',
     'workflow_get', 'workflow_run', 'workflow_status', 'workflow_delete', 'workflow_history', 'workflow_reports',
   ];
+  // form_fill added in perf wave 1 (B6); updated by T1 as an intended change (artifacts/perf-wave1/TEST-1.md).
   assert.deepEqual(MCP_TOOLS.map((t) => t.name).sort(), expected.slice().sort(), 'no tool may appear or disappear');
 
   // A tool's required fields are the contract with saved workflows and with
@@ -157,8 +158,10 @@ test('a description still names the tool or code the agent must act on next', ()
 test('the schema keywords the validator implements are still the only ones used', () => {
   // tools.js `check()` implements exactly this subset; a schema that used
   // anything else would validate as "unconstrained" and silently pass.
+  // `$ref` since perf wave 1 (B5): check() resolves `#/properties/x` and `#/$defs/x` by own-property lookup and refuses
+  // chains (tests/perf-wave1-surface.test.mjs attacks it). Updated by T1 as an intended change.
   const ALLOWED = new Set(['type', 'properties', 'required', 'enum', 'minimum', 'maximum', 'minLength', 'maxLength',
-    'minItems', 'maxItems', 'minProperties', 'additionalProperties', 'items', 'description']);
+    'minItems', 'maxItems', 'minProperties', 'additionalProperties', 'items', 'description', '$ref']);
   const seen = new Set();
   // Walk schema nodes only. `properties` and `items` are containers whose keys
   // are PARAMETER NAMES, not keywords — descending into them blindly would

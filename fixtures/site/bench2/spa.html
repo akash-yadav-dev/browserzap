@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Bench2 SPA</title></head>
+<body>
+<h1>Bench2: SPA click</h1>
+<p>"Load details" fetches data (400 ms server delay), then lazy-loads a script (300 ms delay) that renders a details
+panel. The URL never changes. Benchmark v2 fixture.</p>
+<button type="button" id="load">Load details</button>
+<div id="slot"></div>
+<script>
+  'use strict';
+  document.getElementById('load').addEventListener('click', function () {
+    window.__bench2ClickAt = Date.now();
+    fetch('/__slow/400/api-orders.json').then(function (r) { return r.json(); }).then(function (data) {
+      window.__bench2Data = data;
+      var s = document.createElement('script');
+      s.src = '/__slow/300/bench2/lazy.js?' + Date.now();
+      document.head.appendChild(s);
+    });
+  });
+</script>
+</body></html>

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Perf1 moving targets</title>
+<style>
+  body { font: 14px sans-serif; margin: 0; padding: 16px; }
+  .lane { position: relative; height: 60px; margin: 12px 0; }
+  button { width: 140px; height: 36px; }
+  #blue { position: absolute; left: 0; top: 10px; animation: slide 900ms linear infinite alternate; }
+  #red { position: absolute; left: 150px; top: 10px; }
+  @keyframes slide { from { transform: translateX(0); } to { transform: translateX(300px); } }
+  #banner { height: 60px; background: #fe8; display: none; }
+  #drawer { position: fixed; top: 0; left: 0; width: 420px; height: 100%; background: #eef; box-shadow: 2px 0 8px #0004;
+    transform: translateX(-110%); transition: transform 250ms linear; z-index: 5; }
+  #drawer.open { transform: translateX(0); }
+  #drawer button { margin: 220px 0 0 20px; width: 360px; height: 120px; }
+</style></head>
+<body>
+<h1>Moving targets (T1 fixture)</h1>
+<p>Lane 1: "Choose blue" slides back and forth across "Choose red". Lane 2: a 60 px banner appears and disappears above
+"Choose green" every 300 ms, so "Choose yellow" moves into its old place. A drawer with "Drawer action" slides over
+the page every 700 ms. Every click is logged.</p>
+<div class="lane"><button id="blue">Choose blue</button><button id="red">Choose red</button></div>
+<div id="banner">Banner</div>
+<div class="lane" style="height:auto"><button id="green">Choose green</button><br><button id="yellow">Choose yellow</button></div>
+<div id="drawer"><button id="drawer-action">Drawer action</button></div>
+<pre id="log" role="log"></pre>
+<script>
+  'use strict';
+  window.__clicks = [];
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (b) { window.__clicks.push(b.id); document.getElementById('log').textContent += b.id + '\n'; }
+  }, true);
+  var params = new URLSearchParams(location.search);
+  if (params.has('shift')) setInterval(function () {
+    var s = document.getElementById('banner').style; s.display = s.display === 'block' ? 'none' : 'block';
+  }, 300);
+  if (params.has('drawer')) setInterval(function () { document.getElementById('drawer').classList.toggle('open'); }, 700);
+  if (!params.has('slide')) document.getElementById('blue').style.animation = 'none';
+</script>
+</body></html>

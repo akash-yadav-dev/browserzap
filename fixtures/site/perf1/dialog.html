@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Perf1 dialog</title></head>
+<body>
+<h1>Dialogs (T1 fixture)</h1>
+<button type="button" id="later">Show notice later</button>
+<div id="status" role="status">idle</div>
+<script>
+  'use strict';
+  document.getElementById('later').addEventListener('click', function () {
+    document.getElementById('status').textContent = 'notice coming';
+    setTimeout(function () { alert('T1 notice'); document.getElementById('status').textContent = 'notice closed'; }, 300);
+  });
+  if (location.search.includes('onload')) document.addEventListener('DOMContentLoaded', function () { alert('T1 load notice'); });
+</script>
+</body></html>
