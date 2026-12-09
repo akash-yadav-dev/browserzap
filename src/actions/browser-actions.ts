@@ -41,7 +41,7 @@ import { ActionFailure, completed, failed, fromEngine } from './results';
 import { MAX_POLL_MS, POLL_MS, poll, sleep, withTimeout } from './polling';
 import { BOOKKEEPING_TIMEOUT_MS, Navigating, TARGET_POLL_START_MS, engine, engineSettled, untilTargetReady } from './engine-client';
 import { keepRendering } from './input';
-import { cdp, clickResolved, cursorLabel, deleteSelectionTrusted, drawCursor, ensureDebuggerAttached, holdDebugger, releaseDebugger, selectAllTrusted, sendInput, trustedClickPoint, typeTrusted } from './input';
+import { NotClicked, cdp, clickResolved, cursorLabel, deleteSelectionTrusted, drawCursor, ensureDebuggerAttached, holdDebugger, releaseDebugger, selectAllTrusted, sendInput, trustedClickPoint, typeTrusted } from './input';
 import {
   applyEmulation,
   applyZoom,
@@ -407,7 +407,24 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
   const netBefore = networkState(ctx.tabId);
   const networkStarted = netBefore.started;
   const clickStartedAt = Date.now();
-  const { via: clickVia } = await clickResolved(ctx, resolved, cursorLabel('click', resolved.name, resolved.sensitive));
+  // The element is measured again right before the click (A7). Refused there (covered, moved away, replaced), nothing
+  // was sent, so it is looked up again within the click's own target budget, at most twice. An approved element is
+  // looked up by its ref only, so the approval stays with the element the person saw.
+  let clickVia: 'trusted' | 'dom';
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      ({ via: clickVia } = await clickResolved(ctx, resolved, cursorLabel('click', resolved.name, resolved.sensitive), !params.offset));
+      break;
+    } catch (err) {
+      const left = targetWait(params) - (Date.now() - startedAt);
+      if (!(err instanceof NotClicked) || attempt >= 2 || left <= 0) throw err;
+      const consequential = CONFIRMATION_RISKS.has(resolved.risk);
+      const again = await resolveTarget(ctx, consequential ? { ref: resolved.ref } : target, 'click', left);
+      if (consequential && again.resolved.ref !== resolved.ref) throw err;
+      resolved = again.resolved;
+      waitedMs += again.waitedMs;
+    }
+  }
 
   const evidence = await observeAfter(ctx, {
     docId: resolved.docId,

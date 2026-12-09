@@ -8,7 +8,7 @@ import { collectClickable, markSurface } from './clickable';
 import { containerChain, containerLabel, nearestContainer } from './context';
 import { clean, clip, composedContains, norm, pageHidden, textOf } from './dom';
 import { type Entry, collectInteractive, detectChallenge, pruneRefs, refFor, riskOf, visibleOf } from './entries';
-import { fail, isDialogElement, match, notInteractable, quoted, withinMatches } from './match';
+import { fail, isDialogElement, match, notInteractable, quoted, resolveRef, withinMatches } from './match';
 import { accessibleName, labelsOf } from './names';
 import { isOverlayNode } from './overlay';
 import { type ModalLayer, closeControlOf, consentControlsOf, modalLayers } from './popup';
@@ -315,35 +315,59 @@ export function resolve(args: Record<string, unknown>): ResolvedTarget | EngineF
   // callers that need it (a screenshot) say so themselves.
   const visibleProxy = args.scroll ? clickProxy(el) : null;
   if (args.scroll && visibleProxy) {
-    const proxy = visibleProxy;
-    proxy.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-    const rect = firstRect(proxy);
-    const x = Math.round(rect.left + rect.width / 2);
-    const y = Math.round(rect.top + rect.height / 2);
-    if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) {
-      return notInteractable(`${role} ${quoted(name)}`, 'could not be scrolled into view.', { target: base });
-    }
-    const root = proxy.getRootNode() as Root;
-    const hit = root.elementFromPoint(x, y);
-    // Our own overlays are never "something covering the target": the pill is
-    // the one part that takes pointer events, and it steps out of the way of a
-    // click the agent is about to make (indicator.ts stepAside).
-    const ok = hit !== null && (isOverlayNode(hit) || composedContains(proxy, hit) || composedContains(el, hit) ||
-      (hit instanceof HTMLLabelElement && labelsOf(el).includes(hit)));
-    if (!ok) {
-      const blocker = hit ? `${hit.tagName.toLowerCase()} "${clip(accessibleName(hit).name || textOf(hit), 40)}"` : 'nothing';
-      return notInteractable(`${role} ${quoted(name)}`, `is covered by ${blocker}.`, { target: base });
-    }
-    result.point = { x, y };
-    result.pageRect = {
-      x: rect.left + scrollX,
-      y: rect.top + scrollY,
-      width: rect.width,
-      height: rect.height,
-    };
+    visibleProxy.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+    const hit = hitPoint(el, visibleProxy, `${role} ${quoted(name)}`, { target: base });
+    if ('code' in hit) return hit;
+    result.point = hit.point;
+    result.pageRect = hit.pageRect;
     result.mutations = state.mutations;
   }
   return result;
+}
+
+/**
+ * Where a click on `el` lands now, and whether it would reach it: the centre of its visible box, inside the viewport,
+ * with `el` (or its label) on top there. Our own overlays never count as covering it: the pill and the approval card
+ * step out of the way of a click the agent is about to make (stepAside).
+ */
+function hitPoint(
+  el: Element, proxy: Element, what: string, extra: Partial<EngineFailure>,
+): { point: { x: number; y: number }; pageRect: { x: number; y: number; width: number; height: number } } | EngineFailure {
+  const rect = firstRect(proxy);
+  const x = Math.round(rect.left + rect.width / 2);
+  const y = Math.round(rect.top + rect.height / 2);
+  if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) {
+    return notInteractable(what, 'could not be scrolled into view.', extra);
+  }
+  const root = proxy.getRootNode() as Root;
+  const hit = root.elementFromPoint(x, y);
+  const ok = hit !== null && (isOverlayNode(hit) || composedContains(proxy, hit) || composedContains(el, hit) ||
+    (hit instanceof HTMLLabelElement && labelsOf(el).includes(hit)));
+  if (!ok) {
+    const blocker = hit ? `${hit.tagName.toLowerCase()} "${clip(accessibleName(hit).name || textOf(hit), 40)}"` : 'nothing';
+    return notInteractable(what, `is covered by ${blocker}.`, extra);
+  }
+  return { point: { x, y }, pageRect: { x: rect.left + scrollX, y: rect.top + scrollY, width: rect.width, height: rect.height } };
+}
+
+/**
+ * The dispatch-time re-check (perf wave 1, A7; Playwright's "stable" and "receives events"): right before a trusted
+ * click, measure the resolved element again. `moved` says the click point is no longer the one resolved (an animated
+ * drawer, a late image shifting the layout): the caller samples again until it holds still. A covered, hidden, removed
+ * or changed element is a failure, so nothing is clicked. Read-only: it never scrolls.
+ */
+export function hitCheck(args: Record<string, unknown>): unknown {
+  const entry = resolveRef(String(args.ref));
+  if ('ok' in entry) return entry;
+  const what = `${entry.role} ${quoted(entry.name)}`;
+  if (isDisabled(entry.el)) return notInteractable(what, 'is disabled.');
+  const proxy = clickProxy(entry.el);
+  if (!proxy) return notInteractable(what, 'is not visible.');
+  const hit = hitPoint(entry.el, proxy, what, {});
+  if ('code' in hit) return hit;
+  const was = args.point as { x?: number; y?: number } | undefined;
+  const moved = !was || Math.abs(Number(was.x) - hit.point.x) > 1 || Math.abs(Number(was.y) - hit.point.y) > 1;
+  return { ok: true, point: hit.point, pageRect: hit.pageRect, moved, mutations: state.mutations };
 }
 
 /**

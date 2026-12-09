@@ -6,7 +6,7 @@
 import type { ResolvedTarget } from '../types/engine';
 import type { ActionContext } from './context';
 import { ActionFailure, fromEngine } from './results';
-import { withTimeout } from './polling';
+import { poll, withTimeout } from './polling';
 import { BOOKKEEPING_TIMEOUT_MS, Navigating, engine } from './engine-client';
 import { trackTab, untrackTab } from './network';
 import { devlogDetached, startDevlog } from './devlog';
@@ -422,7 +422,13 @@ async function clickInPage(ctx: ActionContext, resolved: ResolvedTarget): Promis
  * refuses the debugger does the click go through the page (D-14), and the
  * result says `input: "dom"`.
  */
-export async function clickResolved(ctx: ActionContext, resolved: ResolvedTarget, label = 'click'): Promise<ClickOutcome> {
+export async function clickResolved(
+  ctx: ActionContext,
+  resolved: ResolvedTarget,
+  label = 'click',
+  /** Re-check the element at dispatch time (A7). Off for a click at an offset inside the element (E-15). */
+  recheck = true,
+): Promise<ClickOutcome> {
   if (!resolved.point) return clickInPage(ctx, resolved);
   try {
     await ensureDebuggerAttached(ctx.tabId);
@@ -434,16 +440,70 @@ export async function clickResolved(ctx: ActionContext, resolved: ResolvedTarget
   // sees the arrow arrive and the ripple land. It is purely visual: the click
   // still goes through CDP at the same point, and the OS pointer never moves.
   // A click is a click, not typing: it is always the arrow, never a caret.
-  // One call (perf wave 1, A6): it moves Stop and the approval card out of the click's way, starts the glide and
-  // answers within ~80 ms; the press and ripple land where the glide ends. Also in a hidden tab, so the step-aside
-  // always happens before the click. The change baseline is taken when it answers, so a page that changed during
-  // the glide's start is not credited to the click.
-  const aimed = await engine<{ mutations?: number }>(ctx.tabId, 'cursor', {
-    phase: 'aim', point: resolved.point, label, marker: 'arrow',
+  // One call (perf wave 1, A6 + A7): it moves Stop and the approval card out of the click's way, starts the glide,
+  // answers within ~80 ms (the press and ripple land where the glide ends), and measures the element again. Also in a
+  // hidden tab, so the step-aside always happens before the click. The change baseline is taken when it answers, so
+  // a page that changed during the glide's start is not credited to the click.
+  const aimed = await engine<{ mutations?: number; check?: HitCheck | EngineFailure | null }>(ctx.tabId, 'aimAndCheck', {
+    point: resolved.point, label, marker: 'arrow', ref: recheck ? resolved.ref : undefined,
   }, BOOKKEEPING_TIMEOUT_MS).catch(() => null);
   if (aimed && typeof aimed.mutations === 'number') resolved.mutations = aimed.mutations;
+  // The page did not answer in time (busy): click where it was resolved, as before this check existed.
+  if (aimed?.check) resolved.point = await stablePoint(ctx, resolved, aimed.check);
   await mouseClick(ctx.tabId, resolved.point);
   return { via: 'trusted' };
+}
+
+interface HitCheck {
+  ok: true;
+  point: { x: number; y: number };
+  moved: boolean;
+  mutations: number;
+}
+
+/** A click refused at dispatch time: nothing was sent to the page, so finding the target again is safe. */
+export class NotClicked extends ActionFailure {}
+
+/** How long a target that is still moving at dispatch time is sampled for a resting position. */
+export const STABLE_BUDGET_MS = 500;
+
+/**
+ * The click point to use, from the dispatch-time check: the resolved point when the element has not moved; when it
+ * has (an animation, a layout shift), the point once two samples 40 ms apart agree. A covered, hidden or replaced
+ * element, or one still moving after STABLE_BUDGET_MS, is refused with `NotClicked`: the "no wrong click" rule
+ * (perf wave 1, A7; the playwright-gap audit §1.3.5).
+ */
+async function stablePoint(
+  ctx: ActionContext, resolved: ResolvedTarget, first: HitCheck | EngineFailure,
+): Promise<{ x: number; y: number }> {
+  const refuse = (failure: EngineFailure): never => {
+    const err = fromEngine(failure);
+    throw new NotClicked(err.code, err.message, err.extra);
+  };
+  if (!first.ok) return refuse(first);
+  if (!first.moved) return first.point;
+  let latest = first.point;
+  const outcome = await poll<{ x: number; y: number }>({ budgetMs: STABLE_BUDGET_MS, intervalMs: 40, signal: ctx.signal }, async () => {
+    let again: HitCheck | EngineFailure;
+    try {
+      again = await engine<HitCheck | EngineFailure>(ctx.tabId, 'hitCheck', { ref: resolved.ref, point: latest }, BOOKKEEPING_TIMEOUT_MS);
+    } catch (err) {
+      if (err instanceof ActionFailure && err.code === 'CANCELLED') throw err;
+      // The page went away or stopped answering while the target moved: do not click blind.
+      again = { ok: false, code: 'TARGET_NOT_INTERACTABLE', message: `${resolved.role} "${resolved.name}" could not be checked before the click.` } as EngineFailure;
+    }
+    if (!again.ok) return refuse(again);
+    latest = again.point;
+    return { done: !again.moved, value: again.point };
+  });
+  if (!outcome.done) {
+    refuse({
+      ok: false,
+      code: 'TARGET_NOT_INTERACTABLE',
+      message: `${resolved.role} "${resolved.name}" kept moving, so it was not clicked.`,
+    } as EngineFailure);
+  }
+  return outcome.value ?? latest;
 }
 
 /** A trusted click at a viewport point (used to place the caret in a rich editor). */

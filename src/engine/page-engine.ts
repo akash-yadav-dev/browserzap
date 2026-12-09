@@ -45,7 +45,7 @@ import { recordStart, recordStop } from './recorder';
 import { siteError } from './site-error';
 import { fileInput } from './upload';
 import { removeStaleOverlays } from './overlay';
-import { resolve, snapshot } from './snapshot';
+import { hitCheck, resolve, snapshot } from './snapshot';
 import { resetMemos } from './state';
 import { styleSync } from './style-sheets';
 
@@ -55,6 +55,16 @@ declare global {
 }
 
 const ENGINE_VERSION = 23;
+
+/**
+ * Right before a trusted click, in one round trip (perf wave 1, A6 + A7): the cursor's `aim` (Stop and the approval
+ * card step aside, the glide starts, answer within ~80 ms), then the dispatch-time re-check of the element under
+ * the click point. The change baseline is the one after the aim.
+ */
+async function aimAndCheck(args: Record<string, unknown>): Promise<unknown> {
+  const aimed = await cursor({ ...args, phase: 'aim' }) as { mutations?: number };
+  return { ok: true, mutations: aimed.mutations, check: typeof args.ref === 'string' ? hitCheck(args) : null };
+}
 
 const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   loadInfo,
@@ -76,6 +86,8 @@ const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   siteError,
   fileInput,
   resolve,
+  hitCheck,
+  aimAndCheck,
   click,
   cursor,
   indicator,
