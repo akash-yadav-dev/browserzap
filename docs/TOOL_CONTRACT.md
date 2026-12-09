@@ -16,10 +16,11 @@ pin this document down.
 | `browser_profile_probe` | `{ url, profiles?, find?, select?, fresh? }`: read-only; one background tab per profile, all at once (≤ 6, ≤ 10 s), `signedIn` / `signedOut` / `unknown` from the kind of control that decided it, and with `find` (3–100 chars) `found: exact / partial / none` + counts from link, button, heading and list-item names only. `decision`: `select` (one exact match; `select: true` switches the session, or reports `rebindRequired`), `ask` (two or more), `report`. The page path only for the chosen profile; never page text. Refuses action URLs (logout, unsubscribe, confirm, `?code=`…) and more than 6 searches per session per 10 min (`POLICY_BLOCKED`). A clear find is remembered as site → profile for 30 days (`fresh: true` ignores it; `browserzap profiles --forget` clears it). Profiles beyond the sixth are named in `notProbed`, never silently dropped | **Local tool**: never clicks, types or approves, never moves the session or its tab group, and answers `TAB_BUSY` while a background run drives this session's tab. Extension 0.9.1+ in every profile it reads |
 | `page_inspect` | Bounded semantic snapshot: interactive elements (role, accessible name, state, `context` = nearest section / form / fieldset / dialog / table row / card, `ref`), non-semantic **clickable regions** (`role: "clickable"`), headings, visible text. `within` lists one part of the page only (its controls and headings) | Never returns field values (only `filled`); ≤ 400 elements (clickable regions share that cap, ≤ 60 of them), ≤ 96 KiB of elements, ≤ 20 000 chars of text; labelled untrusted; flags verification pages; while a modal dialog is open, lists only its controls (`snapshot.modal`); a dialog open inside another overlay is read as the **innermost** one, with `snapshot.modal.stack` (outermost to innermost, at most 5) and a note, and a single modal behaves exactly as before; a snapshot cut short at a limit carries a `nextAction` (call it again with `within` for one section, or raise `maxElements`) |
 | `browser_navigate` | Go to an http(s) URL and wait until it is usable. `history` (`back` / `forward` / `reload`) walks the tab's own history instead of taking a URL, and `ignoreCache` bypasses the HTTP cache for this navigation (with `history: "reload"` or with a `url`, the way a developer's hard reload is) | Blocks other schemes and `user:pass@`; reports redirects and cross-origin hops; re-checks the origin allowlist after redirects; an HTTP 4xx/5xx page is `NAVIGATION_FAILED` with `httpStatus`; a 200 that is the site's own error page is `SITE_ERROR` (§4d) |
-| `element_click` | Click exactly one element, observe what changed | Refuses ambiguous / hidden / disabled / covered targets; consequential clicks need side-panel approval; optional `expect` postcondition; a click that lands on the site's own error page is `SITE_ERROR`, never "the page changed" (§4d); before acting, waits for the app to settle (§4a) |
+| `element_click` | Click exactly one element, observe what changed. `button` (`left` / `right` / `middle`), `clickCount` (1 or 2) and `modifiers` (`Alt`, `Control`, `Meta`, `Shift`) give a right click, a double click or a modified click (perf wave 1; a store extension older than 0.9.2 answers `UNSUPPORTED` rather than doing a plain left click) | Same approval and risk rules for every variant; `evidence.changes` lists the elements the click added and removed (below); refuses ambiguous / hidden / disabled / covered targets; consequential clicks need side-panel approval; optional `expect` postcondition; a click that lands on the site's own error page is `SITE_ERROR`, never "the page changed" (§4d); before acting, waits for the app to settle (§4a) |
 | `element_hover` | Move the pointer over exactly one element with a trusted `mouseMoved` and report what appeared (a menu, tooltip, or controls a row reveals on hover) | Read-only, no approval; resolves and refuses exactly like `element_click`; `evidence.appeared` lists new visible controls (role + name), `targetState` the hovered control's state (§4e) |
 | `field_fill` | Replace a text field's content, or set a checkbox/radio. Text is typed through Chrome's trusted input channel at the caret (§4e) | Refuses sensitive fields; never rewrites an editor's DOM; a multi-block rich editor is appended to, never cleared (`mode: "append"`); read back after a bounded settle: `verified`, or `verified` with `note: "reformatted by the page"`, or `POSTCONDITION_NOT_MET`; value never logged or echoed |
 | `select_option` | Pick a `<select>` option by exact label or value | Ambiguous option labels are refused; selection verified |
+| `form_fill` | `{ fields: [{ target, value }] (1–25), submit? }`: fill several fields in one call, in order. Each field is a `field_fill`; a native `<select>` (refused by `field_fill`) is retried as `select_option` by label, then by value. `submit: true` presses Enter in the last field when it is a plain text field; otherwise `evidence.submitted: false` and the result says to click the submit button (perf wave 1) | **Built in the MCP server from ordinary calls**: every field goes through the same path as a live `field_fill` / `select_option` (origin allowlist, sensitive-field refusal with `USER_ACTION_REQUIRED`, approvals, recording), so it can do nothing those calls cannot. Stops at the first field that fails; the result adopts that field's error and adds `evidence.fields` (per field: tool, state, code, verified, ms — never a value), `filled`, `failedField` and `notAttempted`. A recording stores the fields as separate steps; the session log has one line per field (`via: "form_fill"`) |
 | `wait_for_state` | Wait for URL / text / element appear / disappear, an element to become usable, a spinner to go, the network to go quiet, or a specific request to answer | Bounded (≤ 120 s), cancellable, no fixed sleeps; several conditions must all hold at once; a failed wait on the site's own error page says `likelyCause: "site_error"`; the resolver kinds report `notReady` (what it was waiting on) and end early with `stalled: true` when the condition has not moved for 3 s and nothing is in flight |
 | `screenshot_capture` | A JPEG (the default) or a PNG (`format: "png"`) of the viewport, of the whole page (`fullPage`), or of one element | On demand only; for a canvas, a chart or visual layout (the initialize instructions say so; never to find a button); brings the session tab to the front (Chrome does not render hidden tabs); the first screenshot of a session taken before any `page_inspect` carries one sentence saying what a snapshot gives that a picture does not — once per session, never after an inspection |
 | `browser_downloads` | Files the browser downloaded during this session (or since `since`): name, size, full path, `in_progress`/`complete`, from the Downloads folder (Windows known folder; `BROWSERZAP_DOWNLOAD_DIR` overrides). `waitForMs` (≤ 120 s) waits until one has arrived and none is in progress. `element_click` and `browser_press_key` add `evidence.downloads` and a summary note when they start one | Answered by the MCP server (no extension permission); lists only files that arrived after the session started or `since`; never reads file contents |
@@ -44,8 +45,8 @@ pin this document down.
 | `style_list` | The fixes that apply to this page: the site's and this tab's, each with id, scope, label, size in bytes and whether it is on | Metadata only; the CSS text is not returned and no page content is read |
 | `style_remove` | Remove one fix by id: a tab fix from this tab, a site fix for this page's origin | Only a fix that applies to this page; a site fix is deleted, not just hidden |
 | `chat_reply` | Write to the person in the side panel's chat, as the agent's own message (an answer to a message read with `feedback_get` / `feedback_wait`, or what it is about to do); shown in the tab group the person last wrote from | Shown only on this computer; the session log records its length, never the text; allowed while the person has control or a background run is going |
-| `task_pause` / `task_resume` | Hand the tab to the user; wait (≤ 20 s per call) for them to hand back | Agent is locked out while paused; a **Your turn** prompt with **Done** is drawn on the page as well as in the side panel; resume re-observes the page and never assumes success |
-| `browser_new_tab` / `browser_list_tabs` / `browser_switch_tab` / `browser_close_tab` | Tabs inside this session's tab group, plus its **workspaces** (0.8): tabs the person joined to the session by opening the side panel there, each in its own labelled group (`role: "workspace"`, `workspace: "<agent> · <site>"`). The first tab is the **main** tab; others are **helpers** (`role` in `browser_list_tabs` and `browser_new_tab`). Workspace tabs are never closed or trimmed by the session. `browser_close_tab { tabId? }` closes a helper (the current tab by default) and returns to the main tab; the main tab is refused (`INVALID_ARGUMENT`). At 5 tabs a new helper closes the least recently used one; after 2 min idle at most 3 remain; the session's tabs close when it ends (D-36, D-38) | A session cannot see, switch to or close another session's tabs, or a tab moved out of its group |
+| `task_pause` / `task_resume` | Hand the tab to the user; wait (`waitMs`, default and max 60 s per call, with progress notifications; the MCP server waits in 20 s rounds) for them to hand back | Agent is locked out while paused; a **Your turn** prompt with **Done** is drawn on the page as well as in the side panel; resume re-observes the page and never assumes success |
+| `browser_new_tab` / `browser_list_tabs` / `browser_switch_tab` / `browser_close_tab` | Tabs inside this session's tab group, plus its **workspaces** (0.8): tabs the person joined to the session by opening the side panel there, each in its own labelled group (`role: "workspace"`, `workspace: "<agent> · <site>"`). The first tab is the **main** tab; others are **helpers** (`role` in `browser_list_tabs` and `browser_new_tab`). Workspace tabs are never closed or trimmed by the session. `browser_close_tab { tabId? }` closes a helper (the current tab by default) and returns to the main tab; on the **main** tab (by `tabId`, or with no `tabId` while the main tab is current), or with `all: true`, it closes the whole session group and ends the task (perf wave 1): shared tabs, a hand-off tab the person typed in and tabs dragged out of the group are kept, ungrouped and noted, as at session end; the debugger, overlays, approvals and buffers are released. The MCP connection, session id and profile binding stay, and the next browser call starts a new group. Result: `finished: true`, `closed`, `kept` (counts) and the tab ids. `all: true` is sent to the extension as the `finish_task` action. Call it when the person asks to close the tab or the task is done. An extension older than that refuses the main tab or does not know `finish_task`; the MCP server turns either answer into `needs_user` with "update the BrowserZap extension". It is never a workflow step and never recorded. At 5 tabs a new helper closes the least recently used one; after 2 min idle at most 3 remain; the session's tabs close when the task is finished (`browser_close_tab` on the main tab or with `all: true`) or the session ends (D-36, D-38) | A session cannot see, switch to or close another session's tabs, or a tab moved out of its group |
 | `browser_set_session_name` | Label the Chrome tab group | Control characters stripped, ≤ 80 chars |
 | `feedback_list` / `feedback_get` | Comment mode batches and messages the person sent from the side panel (docs/COMMENT_MODE.md): per entry `kind` (`comment`, or `message` for text typed in the message box, with no element and an optional page), the text, page, element (role, name, target, DOM path, test id), component and source file on development builds, and the element screenshot plus attached images (inline and as local paths). `feedback_get` returns the newest undelivered batch (or `id`) and marks it delivered unless `markDelivered: false`. Each batch is addressed to the agent that owned the panel's tab; a session sees only its own and unaddressed ones (docs/DECISIONS.md D-0.8-2) | Local files only; never form values; sensitive fields covered in screenshots |
 | `feedback_wait` | Listen: wait up to `waitMs` (1–300 s, default 60 s) for this session's next message or note batch, then return it like `feedback_get` (oldest first); `timedOut: true` when none came. The panel shows the agent is listening meanwhile | Bounded poll of local files; progress every 5 s; a cancelled request stops at once |
@@ -63,39 +64,44 @@ named profile, so they are never page actions and never move the session's tab g
 `page_request`, `page_stream`, `page_har`, `page_dialog`, `page_emulate`, `page_styles` and `page_storage` — are the
 opposite case: ordinary **page actions answered by the extension** in the session tab (never local tools), and
 `page_request`, `page_stream`, `page_styles` and `page_storage` are read-only (`page_har` writes one local file only when
-asked, `page_dialog` answers a dialog, and `page_emulate` changes how the tab is shown). **54 tools in all** (0.8.0 added
+asked, `page_dialog` answers a dialog, and `page_emulate` changes how the tab is shown). **55 tools in all** (0.8.0 added
 `chat_reply` and `feedback_wait`; 0.8.5 added `element_hover`; 0.9 adds
 `page_viewport`, `page_measure`, `page_check`, `style_apply`, `style_list`, `style_remove`, `element_drag` and `text_select`;
 0.9.1 adds `browser_profile_info` and `browser_profile_probe`, the seven debugging tools above, new fields on
 `browser_list_profiles` and `browser_select_profile`, and new options on `browser_navigate` (`history`, `ignoreCache`) and
-`screenshot_capture` (`fullPage`, `format`)). One extension action has no tool: `notify` (`INTERNAL_ACTIONS`), the "5 of 5 done" desktop
+`screenshot_capture` (`fullPage`, `format`); perf wave 1 adds `form_fill`, `button`, `clickCount` and `modifiers` on `element_click`, and `all` on `browser_close_tab`). One extension action has no tool: `notify` (`INTERNAL_ACTIONS`), the "5 of 5 done" desktop
 notification a finished batch sends — counts only.
 
 **Lean tool profiles (`BROWSERZAP_TOOLS`).** The whole tool list is re-sent on **every** request, so its size is a
-per-turn cost: 54 tools cost ~67.8 kB (~17k tokens) today. A profile narrows what `tools/list` offers, by family
+per-turn cost: the published list of 55 tools is ~53.3 kB (~13.3k tokens). (The 67.8 kB this section used to give was the raw `MCP_TOOLS` before the published list dropped the repeated target notes and length caps; it was stale.) A profile narrows what `tools/list` offers, by family
 (`TOOL_FAMILIES` in `tools.js`). Default is `full`, so nothing changes unless someone opts in.
 
 | `BROWSERZAP_TOOLS` | Tools | Bytes | Saves | Contains |
 |---|---|---|---|---|
-| `full` (default) | 54 | 67,830 | — | everything |
-| `core+workflow` | 39 | 53,758 | 21% | core plus workflows |
-| `core+debug` | 37 | 49,363 | 27% | core plus the debugging reads |
-| `core` | 30 | 42,290 | 38% | page, styles, tabs, files, task |
-| `core-lite` | 20 | 35,111 | 48% | page and task only |
+| `full` (default) | 55 | 53,338 | — | everything |
+| `core+workflow` | 42 | 43,377 | 19% | core plus workflows |
+| `core+debug` | 40 | 38,942 | 27% | core plus the debugging reads |
+| `core` | 33 | 33,238 | 38% | page, styles, tabs, files, task |
+| `core-lite` | 24 | 27,767 | 48% | page and task only, plus `browser_close_tab` |
+
+Bytes are the published list (`publishedTools`, what `tools/list` sends), measured with `JSON.stringify` on the perf
+wave 1 branch. A tool that names the same target shape twice (`element_click`'s `expect.target` / `targetGone`,
+`element_drag`'s `to`, `wait_for_state`'s `targetGone` / `actionable`) sends it once and points to it with
+`{ "$ref": "#/properties/<field>" }`; the validator follows such a local pointer with own-property lookups only.
 
 Five rules make a profile safe, each pinned by `tests/tools-profiles.test.mjs`:
 
-1. **A family is a name for a line that already existed**, not a new grouping: every one of the 54 tools belongs to
+1. **A family is a name for a line that already existed**, not a new grouping: every one of the 55 tools belongs to
    exactly one, and the test fails if a new tool is added without one (it would otherwise vanish from `core`).
 2. **No tool is ever renamed.** A saved workflow stores each step's tool **by name** on disk, so a rename would silently
-   invalidate every workflow a user already has; and all 54 names together are ~908 B, so prefixing them would *cost*
+   invalidate every workflow a user already has; and all the names together are under 1 kB, so prefixing them would *cost*
    bytes for no saving.
 3. **`MCP_TOOLS` is never spliced.** `tests/contract.test.mjs` pins its length against this document and
    `workflow-service.js` resolves saved steps through it; the profile filters a **copy** in the `tools/list` handler.
 4. **Hidden is not unreachable.** A profile controls *discovery*, not *access*: a client with a cached list, and any
    workflow whose step is hidden, keep working.
-5. **Nothing disappears silently.** `page_inspect`, `browser_status`, `element_click`, `page_dialog`, `task_pause` and
-   `task_resume` are in **every** profile (an unhandled dialog or hand-off turns into a timeout otherwise);
+5. **Nothing disappears silently.** `page_inspect`, `browser_status`, `element_click`, `page_dialog`, `task_pause`,
+   `task_resume`, `browser_close_tab`, `browser_list_profiles` and `browser_select_profile` are in **every** profile (an unhandled dialog or hand-off turns into a timeout otherwise);
    `initialize.instructions` names the hidden families and the exact fix; `browser_status` reports
    `evidence.tools: { profile, tools, hidden, hiddenFamilies, enableWith }`; and a typo in the variable falls back to
    `full` with a line on stderr rather than quietly hiding tools.
@@ -146,6 +152,8 @@ Every tool returns one text block containing:
 | `verified`, `length`, `method` | Fill verification (length only — never the value) |
 | `requestedUrl`, `finalUrl`, `redirected`, `crossOrigin` | Navigation outcome |
 | `reResolvedStaleRef` | A stale ref was safely re-found by role + name in the same context (non-consequential actions only) |
+| `changes` | `element_click` and `browser_press_key`: `{ added: [{ ref, role, name }], removed: [...], more? }`, each list capped at 12, `more` counting what did not fit. Read it before calling `page_inspect` again: often it already shows the dialog, menu or row the action produced (perf wave 1). `evidence.appeared` stays what it was (the modal a click opened; `element_hover`'s new controls) |
+| `timings` | Acting results: milliseconds per phase `{ settle, resolve, attach, glide, act, observe, follow, conclude, total }` and `engineCalls`. The session log keeps them (`browserzap --logs --timings` prints p50 / p90 per tool and phase) |
 | `waitedForSettleMs` | How long the action waited for the page to settle before acting (only when it waited; a quiet page pays nothing) |
 | `siteError` | `{ status, text }` — the site's own error page, when the page is showing one (§4d) |
 | `fieldFilled` | `task_resume` after a sensitive hand-off: whether the field now has content — a boolean, never the value |
@@ -167,7 +175,7 @@ omitted for `select_option`). Workflow recording uses it to replace a short-live
   "sensitive": "password field",
   "target": { "ref": "e4", "role": "textbox", "name": "Password" },
   "error": { "code": "USER_ACTION_REQUIRED", "message": "…" },
-  "nextAction": "The user has been asked to type it. Call task_resume (waits up to 20 s per call) until they press Done, then continue."
+  "nextAction": "The user has been asked to type it. Call task_resume (waits up to 60 s per call) until they press Done, then continue."
 }
 ```
 
@@ -203,7 +211,7 @@ did so in this session (docs/AUTO_LAUNCH.md).
 | `UNSUPPORTED_CONTROL` | failed | Custom combobox in `select_option`, non-text field in `field_fill` | Use clicks, or hand off |
 | `UNSUPPORTED` | failed | A 0.9.1-only answer was asked of a profile whose extension is older than 0.9.1 (`profile_info`, `profile_probe`); nothing was read or opened. The profile is listed with `supported: false` | Ask the person to update BrowserZap in that Chrome profile (`chrome://extensions` → Update), then repeat the call |
 | `POLICY_BLOCKED` | failed | Origin outside allowlist, blocked scheme, user denied approval, approval used for a different element, or the kind of action is set to Block in the user's Settings → Permissions | Do not retry |
-| `USER_ACTION_REQUIRED` | needs_user | Sensitive field, CAPTCHA/MFA page, user has control | A sensitive field starts a hand-off: `pauseId` is returned and the person is asked in the page itself. Call `task_resume` (waits ≤ 20 s) until they press **Done**, then continue |
+| `USER_ACTION_REQUIRED` | needs_user | Sensitive field, CAPTCHA/MFA page, user has control | A sensitive field starts a hand-off: `pauseId` is returned and the person is asked in the page itself. Call `task_resume` (waits ≤ 60 s) until they press **Done**, then continue |
 | `USER_CONFIRMATION_REQUIRED` | needs_user | Consequential action; `approvalId` returned | Ask the user to press **Approve once** on the page card beside the element (or in the side panel), then repeat the call with `approvalId` |
 | `POSTCONDITION_NOT_MET` | failed | `expect` not satisfied in time, or a `requestDone` wait saw its request answer 4xx/5xx or fail | **Do not repeat consequential actions**; check with `wait_for_state` / `page_inspect` |
 | `NAVIGATION_FAILED` | failed | DNS / connection / non-web final page | Check the URL |
@@ -621,3 +629,10 @@ the authenticated extension socket only; ops `list`, `get`, `run`, `continue`, `
 `panel_response { id, ok, data | error }` and `panel_event { event: "run_update", data }` (bridge → extension; no
 parameter values). The bridge's built-in session `panel` runs those workflows (ADR-008). Agent frames are capped at
 512 KiB; the authenticated extension may send up to 8 MiB (screenshots).
+
+Perf wave 1 adds, without a protocol bump (ADR-013): the `finish_task` action (`browser_close_tab { all: true }`; `close_tab` on the main tab ends the task the same
+way); `session_started { events: true }` from a bridge that pushes `event` frames to agents, `profiles_changed
+{ count }` when the connected profiles change and `feedback_new` when released batches become pending again, so the
+MCP server keeps those counts from events instead of asking per call (an older bridge sends no `events`, and the MCP
+server keeps asking); and a relay that forwards an extension `result` frame of 64 KiB or more to its agent without
+parsing it, which relies on the extension writing `type` and `id` first and `session` last in every result frame.

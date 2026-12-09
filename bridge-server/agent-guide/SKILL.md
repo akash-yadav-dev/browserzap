@@ -25,7 +25,12 @@ downloads. The tools come from the `browserzap` MCP server (in some clients they
 1. `browser_navigate` to the URL (or work in the tab the session already has).
 2. `page_inspect` to read the page: controls by role, name and section, each with a `ref`.
 3. Act with `element_click`, `field_fill`, `select_option`, `browser_press_key` on a `ref` or an exact name.
-4. Read `state`, `summary` and `nextAction` in every result, and follow `nextAction`.
+   A form: `form_fill { fields: [{ target, value }, …], submit? }` fills every field in one call.
+4. Read `state`, `summary` and `nextAction` in every result, and follow `nextAction`. A click or key press
+   lists the elements it added and removed in `evidence.changes`; call `page_inspect` again only when that is
+   not enough.
+5. When the person asks to close the tab or the task is done, call `browser_close_tab` (`all: true` closes
+   everything). The next browser call starts a new task in the same profile.
 
 - `screenshot_capture` only for a canvas, a chart or visual layout; never to find a button.
 - Big page: `page_inspect` with `within` (a section, form, dialog or row).
@@ -35,6 +40,8 @@ downloads. The tools come from the `browserzap` MCP server (in some clients they
   they finish. For a sign-in you need, `task_pause` hands them the tab. Never type a password yourself.
 - `evidence.pendingDialog` in a result: call `page_dialog` first.
 - One main tab per session. `browser_new_tab` only for a side trip; close it with `browser_close_tab`.
+- Right click, double click or a click with Ctrl/Shift: `element_click` with `button`, `clickCount` or
+  `modifiers`.
 - Several Chrome profiles and you do not know which has the site or project: do not ask first. Call
   `browser_profile_probe { url, find: "<name as the site shows it>", select: true }`; it reads every profile
   (read-only) and switches to the one that has it. It asks only when two have it or none does.
