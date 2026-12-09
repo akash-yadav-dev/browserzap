@@ -5,7 +5,7 @@
  */
 
 import type { SiteError } from '../types/engine';
-import { engine } from './engine-client';
+import { BOOKKEEPING_TIMEOUT_MS, engine } from './engine-client';
 import { networkState } from './network';
 
 /** A 5xx this long ago is no longer about what the page shows now. */
@@ -20,7 +20,7 @@ export function recentServerError(tabId: number): boolean {
 export async function siteErrorOn(tabId: number): Promise<SiteError | null> {
   try {
     const result = await engine<{ ok: true; siteError: SiteError | null }>(
-      tabId, 'siteError', { network5xx: recentServerError(tabId) }, 3000,
+      tabId, 'siteError', { network5xx: recentServerError(tabId) }, BOOKKEEPING_TIMEOUT_MS,
     );
     return result.ok ? result.siteError : null;
   } catch {

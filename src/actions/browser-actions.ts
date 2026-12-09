@@ -39,7 +39,7 @@ import {
 } from './context';
 import { ActionFailure, completed, failed, fromEngine } from './results';
 import { MAX_POLL_MS, POLL_MS, poll, sleep, withTimeout } from './polling';
-import { Navigating, TARGET_POLL_START_MS, engine, engineSettled, untilTargetReady } from './engine-client';
+import { BOOKKEEPING_TIMEOUT_MS, Navigating, TARGET_POLL_START_MS, engine, engineSettled, untilTargetReady } from './engine-client';
 import { keepRendering } from './input';
 import { cdp, clickResolved, cursorLabel, deleteSelectionTrusted, drawCursor, ensureDebuggerAttached, holdDebugger, releaseDebugger, selectAllTrusted, sendInput, trustedClickPoint, typeTrusted } from './input';
 import {
@@ -88,7 +88,7 @@ import type { RuleEffect, StyleOutcome } from '../engine/style-sheets';
 export type { ActionContext, ApprovalDecision, ApprovalRequest } from './context';
 export { completed, failed } from './results';
 export { clearUserDetached, detachDebugger, holdDebugger, markDetached, releaseDebugger } from './input';
-export { runEngine } from './engine-client';
+export { BOOKKEEPING_TIMEOUT_MS, runEngine } from './engine-client';
 export { validateNavigationUrl } from './navigation';
 
 // ─── Limits ──────────────────────────────────────────────────────────────────
@@ -1244,7 +1244,7 @@ interface ScrollState {
  */
 async function settleUnlessCanvas(ctx: ActionContext): Promise<{ settledMs: number; canvas: string | null; watchMs: number }> {
   const asked = Date.now();
-  const info = await engine<{ ok: true; canvas: { app: string } | null }>(ctx.tabId, 'canvasInfo', {}).catch(() => null);
+  const info = await engine<{ ok: true; canvas: { app: string } | null }>(ctx.tabId, 'canvasInfo', {}, BOOKKEEPING_TIMEOUT_MS).catch(() => null);
   const canvas = info?.canvas?.app ?? null;
   // A canvas editor in a tab the person is not looking at: keep it drawing while the agent works there, so it keeps
   // up without bringing the tab to the front (E-20).

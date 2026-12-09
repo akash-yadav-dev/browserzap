@@ -11,6 +11,12 @@ import { networkState, type NetworkState } from './network';
 
 /** No single page-engine call may take longer; a stuck page fails clearly. */
 const ENGINE_CALL_TIMEOUT_MS = 10_000;
+/**
+ * Bound on best-effort bookkeeping around an action (tab snapshots, the site-error check, canvas detection, overlays):
+ * each already returns null on failure, so a busy page must not hold the reply for up to ENGINE_CALL_TIMEOUT_MS
+ * (perf wave 1, A2 / audit F1). The call itself still runs in the page; only the wait for it is cut short.
+ */
+export const BOOKKEEPING_TIMEOUT_MS = 500;
 export const TARGET_POLL_START_MS = 50;
 const TARGET_POLL_MAX_MS = 250;
 
@@ -43,8 +49,8 @@ export function engine<T>(tabId: number, op: string, args: Record<string, unknow
 }
 
 /** Run one page-engine operation (injecting the engine if needed). Used by teach-by-demonstration. */
-export function runEngine<T>(tabId: number, op: string, args: Record<string, unknown> = {}): Promise<T> {
-  return engine<T>(tabId, op, args);
+export function runEngine<T>(tabId: number, op: string, args: Record<string, unknown> = {}, timeoutMs = ENGINE_CALL_TIMEOUT_MS): Promise<T> {
+  return engine<T>(tabId, op, args, timeoutMs);
 }
 
 async function engineCall<T>(tabId: number, op: string, args: Record<string, unknown>): Promise<T> {

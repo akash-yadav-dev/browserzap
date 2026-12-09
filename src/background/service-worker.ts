@@ -28,6 +28,7 @@ import {
   markDetached,
   releaseDebugger,
   runEngine,
+  BOOKKEEPING_TIMEOUT_MS,
   type ActionContext,
   type ApprovalDecision,
   type ApprovalRequest,
@@ -431,7 +432,7 @@ function reply(sessionId: string, result: ActionResult): void {
 function indicator(tabId: number, phase: 'show' | 'idle' | 'hide' | 'ringHide'): void {
   // Only drawing waits for an open dialog: a hide must still land when it closes, or the border outlives the agent.
   if (phase === 'show' && dialogIsOpen(tabId)) return;
-  runEngine(tabId, 'indicator', { phase }).catch(() => {});
+  runEngine(tabId, 'indicator', { phase }, BOOKKEEPING_TIMEOUT_MS).catch(() => {});
 }
 
 /**
@@ -439,7 +440,7 @@ function indicator(tabId: number, phase: 'show' | 'idle' | 'hide' | 'ringHide'):
  * until the session ends or the person takes over.
  */
 function cursor(tabId: number, phase: 'idle' | 'hide'): void {
-  runEngine(tabId, 'cursor', { phase }).catch(() => {});
+  runEngine(tabId, 'cursor', { phase }, BOOKKEEPING_TIMEOUT_MS).catch(() => {});
 }
 
 /** The on-page approval card ("Approve once" / "Deny") for a pending decision (K-8). */
@@ -753,6 +754,7 @@ async function cleanupSession(sessionId: string, session: AgentSession): Promise
   trimTimers.delete(sessionId);
   tabNotes.delete(sessionId);
   tabSnapshots.delete(sessionId);
+  for (const key of snapshotsInFlight.keys()) if (key.startsWith(`${sessionId}|`)) snapshotsInFlight.delete(key);
   // The one-line status ("● Claude is working: …") belongs to the session that
   // set it: a session that ended must not leave the panel spinning.
   clearActivity(sessionId);
@@ -898,11 +900,44 @@ const SHARED_KEY = 'bz_shared_tabs';
  */
 const tabSnapshots = new Map<string, Map<number, TabSnapshot>>();
 
+/**
+ * The post-action snapshot of each session tab, still being read. It is taken after the reply is sent (perf wave 1,
+ * A2): the agent never waits for it, and the next action on that tab waits for it (bounded) before comparing.
+ */
+const snapshotsInFlight = new Map<string, Promise<void>>();
+
+function snapshotKey(sessionId: string, tabId: number): string {
+  return `${sessionId}|${tabId}`;
+}
+
+/**
+ * Read the tab's state after an action and remember it, without holding the caller. `fallback` (the pre-action
+ * snapshot) is kept when the page does not answer in time, exactly as before.
+ */
+function rememberTabSnapshotLater(sessionId: string, tabId: number, fallback: TabSnapshot | null): void {
+  const key = snapshotKey(sessionId, tabId);
+  const work: Promise<void> = readTabSnapshot(tabId).then((snapshot) => {
+    // Forgotten meanwhile (the tab left the session, or a newer read replaced this one): do not bring it back.
+    if (snapshotsInFlight.get(key) !== work) return;
+    snapshotsInFlight.delete(key);
+    rememberTabSnapshot(sessionId, tabId, snapshot ?? fallback);
+  });
+  snapshotsInFlight.set(key, work);
+}
+
+/** The remembered snapshot for this tab, once a post-action read still running has landed. */
+async function previousTabSnapshot(sessionId: string, tabId: number): Promise<TabSnapshot | null> {
+  const running = snapshotsInFlight.get(snapshotKey(sessionId, tabId));
+  if (running) await running;
+  return tabSnapshots.get(sessionId)?.get(tabId) ?? null;
+}
+
 async function readTabSnapshot(tabId: number): Promise<TabSnapshot | null> {
   // A JavaScript dialog pauses the page: the engine could not answer, and waiting for it would hold page_dialog up.
   if (dialogIsOpen(tabId)) return null;
   try {
-    const snapshot = await runEngine<TabSnapshot & { ok: boolean }>(tabId, 'tabState');
+    // Best-effort bookkeeping: a busy page answers "no snapshot" rather than holding the action (audit F1).
+    const snapshot = await runEngine<TabSnapshot & { ok: boolean }>(tabId, 'tabState', {}, BOOKKEEPING_TIMEOUT_MS);
     if (!snapshot.ok) return null;
     return {
       url: snapshot.url,
@@ -926,6 +961,7 @@ function rememberTabSnapshot(sessionId: string, tabId: number, snapshot: TabSnap
 }
 
 function forgetTabSnapshot(sessionId: string, tabId: number): void {
+  snapshotsInFlight.delete(snapshotKey(sessionId, tabId));
   tabSnapshots.get(sessionId)?.delete(tabId);
 }
 chrome.storage.session.get(SHARED_KEY).then((s) => {
@@ -1921,7 +1957,7 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
 
   // What the person changed here since the agent's last action, read before
   // this one (D-0.8-11). Values are never part of it.
-  const previousSnapshot = tabSnapshots.get(sessionId)?.get(tabId) ?? null;
+  const previousSnapshot = await previousTabSnapshot(sessionId, tabId);
   const preSnapshot = await readTabSnapshot(tabId);
 
   const logEntry = addLog({
@@ -1994,7 +2030,9 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
     result.data.summary = `${String(result.data.summary ?? '')} Allowed by the user's settings (Settings → Permissions); nobody was asked.`.trim();
     result.data.evidence = { ...((result.data.evidence as Record<string, unknown> | undefined) ?? {}), allowedBySettings: true };
   }
-  rememberTabSnapshot(sessionId, tabId, await readTabSnapshot(tabId) ?? preSnapshot);
+  // The baseline for the next action's "since you were last here" note. Read now, but not waited for: the agent's
+  // result does not depend on it, and the next action on this tab waits for it before comparing (A2, D-0.8-11).
+  rememberTabSnapshotLater(sessionId, tabId, preSnapshot);
   // A refused sensitive fill is not the end of the agent's job: it is the
   // person's turn. Start the same hand-off task_pause uses, and tell the agent
   // exactly what to do next — never what was offered as the value.
