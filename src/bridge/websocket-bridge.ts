@@ -127,6 +127,31 @@ const CONNECT_TIMEOUT_MS = 5000;
 const POLL_ALARM_NAMES = ['obc-bridge-poll-0', 'obc-bridge-poll-1', 'obc-bridge-poll-2'];
 const POLL_ALARM_PERIOD_MINUTES = 1;
 const POLL_ALARM_STAGGER_MS = 20_000;
+/**
+ * Chrome (120+) accepts a 30 s alarm period, so one alarm does what the three staggered ones do (perf wave 1, A16):
+ * one wake every 30 s, under the service worker's idle limit, instead of three timers and their extra wakes.
+ * Firefox keeps the staggered three (its 1-minute minimum).
+ */
+const CHROME_POLL_ALARM_PERIOD_MINUTES = 0.5;
+const isFirefox = typeof navigator !== 'undefined' && /\bFirefox\//.test(navigator.userAgent);
+
+/** (Re)create the reconnect/keep-awake alarms; creating an alarm with an existing name replaces it. */
+function schedulePollAlarms(): void {
+  if (typeof chrome === 'undefined' || !chrome.alarms) return;
+  if (!isFirefox) {
+    chrome.alarms.create(POLL_ALARM_NAMES[0], { periodInMinutes: CHROME_POLL_ALARM_PERIOD_MINUTES });
+    // Left over from a version that used three: one is enough now.
+    for (const name of POLL_ALARM_NAMES.slice(1)) chrome.alarms.clear(name).catch(() => {});
+    return;
+  }
+  chrome.alarms.create(POLL_ALARM_NAMES[0], { periodInMinutes: POLL_ALARM_PERIOD_MINUTES });
+  setTimeout(() => {
+    try { chrome.alarms.create(POLL_ALARM_NAMES[1], { periodInMinutes: POLL_ALARM_PERIOD_MINUTES }); } catch {}
+  }, POLL_ALARM_STAGGER_MS);
+  setTimeout(() => {
+    try { chrome.alarms.create(POLL_ALARM_NAMES[2], { periodInMinutes: POLL_ALARM_PERIOD_MINUTES }); } catch {}
+  }, POLL_ALARM_STAGGER_MS * 2);
+}
 
 // Bridge rejects us because another extension (different instanceId) owns
 // this port. Retrying won't help — the user must change the port or stop
@@ -497,15 +522,7 @@ export class WebSocketBridge {
         // Keep the staggered alarms running — we want to wake and re-check
         // whenever the other browser lets go. The fast 2s setInterval stays
         // off to avoid spamming rejections.
-        if (typeof chrome !== 'undefined' && chrome.alarms) {
-          chrome.alarms.create(POLL_ALARM_NAMES[0], { periodInMinutes: POLL_ALARM_PERIOD_MINUTES });
-          setTimeout(() => {
-            try { chrome.alarms.create(POLL_ALARM_NAMES[1], { periodInMinutes: POLL_ALARM_PERIOD_MINUTES }); } catch {}
-          }, POLL_ALARM_STAGGER_MS);
-          setTimeout(() => {
-            try { chrome.alarms.create(POLL_ALARM_NAMES[2], { periodInMinutes: POLL_ALARM_PERIOD_MINUTES }); } catch {}
-          }, POLL_ALARM_STAGGER_MS * 2);
-        }
+        schedulePollAlarms();
         // The panel shows the port by name: changing it is the one action that
         // fixes a port another install already owns (A5). The bridge's own
         // reason, when it sent one, follows in brackets.
@@ -535,15 +552,7 @@ export class WebSocketBridge {
     // idle timer and also serve as a reconnect poke after the bg dies.
     // Overwrites any existing alarms with the same names on re-invocation
     // (e.g. after the bg wakes from suspension).
-    if (typeof chrome !== 'undefined' && chrome.alarms) {
-      chrome.alarms.create(POLL_ALARM_NAMES[0], { periodInMinutes: POLL_ALARM_PERIOD_MINUTES });
-      setTimeout(() => {
-        try { chrome.alarms.create(POLL_ALARM_NAMES[1], { periodInMinutes: POLL_ALARM_PERIOD_MINUTES }); } catch {}
-      }, POLL_ALARM_STAGGER_MS);
-      setTimeout(() => {
-        try { chrome.alarms.create(POLL_ALARM_NAMES[2], { periodInMinutes: POLL_ALARM_PERIOD_MINUTES }); } catch {}
-      }, POLL_ALARM_STAGGER_MS * 2);
-    }
+    schedulePollAlarms();
     if (this.pollTimer) return;
     this.pollTimer = setInterval(() => {
       this.tryConnect();

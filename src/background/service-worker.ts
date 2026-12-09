@@ -2285,16 +2285,39 @@ let broadcastPending = false;
 function broadcastState(): void {
   if (broadcastPending) return;
   broadcastPending = true;
+  const wait = Math.max(0, lastBroadcastAt + BROADCAST_MIN_GAP_MS - Date.now());
   setTimeout(() => {
     broadcastPending = false;
+    lastBroadcastAt = Date.now();
     updateBadge();
-    chrome.runtime.sendMessage({
-      source: 'background',
-      type: 'state_update',
-      data: getState(),
-    }).catch(() => {});
+    const delta = stateDelta(getState());
+    if (delta) {
+      chrome.runtime.sendMessage({ source: 'background', type: 'state_delta', data: delta }).catch(() => {});
+    }
     applyUpdateWhenIdle();
-  }, 0);
+  }, wait);
+}
+
+/**
+ * A16: the panel gets only the top-level state keys that changed since the last broadcast (the activity log, the
+ * biggest one, no longer goes out with every cursor or tab change), at most once per BROADCAST_MIN_GAP_MS. The first
+ * broadcast after a get_state sends every key. The panel merges deltas into the state it read with get_state.
+ */
+const BROADCAST_MIN_GAP_MS = 100;
+let lastBroadcastAt = 0;
+const broadcastSent = new Map<string, string>();
+
+function stateDelta(state: ExtensionState): Partial<ExtensionState> | null {
+  const delta: Record<string, unknown> = {};
+  let changed = false;
+  for (const [key, value] of Object.entries(state)) {
+    const json = JSON.stringify(value) ?? 'undefined';
+    if (broadcastSent.get(key) === json) continue;
+    broadcastSent.set(key, json);
+    delta[key] = value;
+    changed = true;
+  }
+  return changed ? delta as Partial<ExtensionState> : null;
 }
 
 // ─── Store updates ───────────────────────────────────────────────────────────
@@ -2594,6 +2617,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   switch (message.type) {
     case 'get_state':
       sendResponse(getState());
+      // A panel that just read the whole state must not miss a later change back to an older value: the next
+      // broadcast sends every key again (A16).
+      broadcastSent.clear();
       break;
 
     case 'connect':
