@@ -75,6 +75,17 @@ export function indexCached(): boolean {
   return indexCache !== null && indexCache.docId === state.docId && indexCache.mutations === state.mutations;
 }
 
+/**
+ * How many controls the last full walk of this document found. Kept when the index cache is invalidated, so a caller
+ * that only wants a cheap "is this page large?" answer need not walk again (R2-06). Null before the first walk.
+ */
+let lastIndexSize: { docId: string; size: number } | null = null;
+
+/** The control count of this document's last walk, or null when it has not been walked yet. */
+export function lastIndexSizeNow(): number | null {
+  return lastIndexSize && lastIndexSize.docId === state.docId ? lastIndexSize.size : null;
+}
+
 /** Forget the index: the page was not watched for a while, so the change counter says nothing about it. */
 export function invalidateIndex(): void {
   indexCache = null;
@@ -95,6 +106,7 @@ export function collectInteractive(): Entry[] {
     const { name, source } = accessibleName(el);
     entries.push({ el, role: roleOf(el), name: clip(name, 200), source, proxy: true });
   }
+  lastIndexSize = { docId: state.docId, size: entries.length };
   indexCache = shadow ? null : {
     docId: state.docId,
     mutations,

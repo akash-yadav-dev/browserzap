@@ -60,14 +60,15 @@ const ENGINE_VERSION = 27;
 /**
  * Right before a trusted click, in one round trip (perf wave 1, A6 + A7): the cursor's `aim` first (Stop and the
  * approval card step aside, the glide starts, answer within ~80 ms), then the dispatch-time re-check of the element
- * under the click point, which also arms the hit guard (`guard: true`), then the change report's baseline (capped).
- * The change baseline is the one after the aim.
+ * under the click point, which also arms the hit guard (`guard: true`); the change report's baseline (capped) is taken
+ * between the two, after the aim and before the guard is armed.
  */
 async function aimAndCheck(args: Record<string, unknown>): Promise<unknown> {
   const aimed = await cursor({ ...args, phase: 'aim' }) as { mutations?: number };
-  const check = typeof args.ref === 'string' ? hitCheck(args) : null;
-  // The controls before the click, for the change report (A9): taken here, so it costs no extra round trip.
+  // The controls before the click, for the change report (A9): taken here, so it costs no extra round trip. Taken
+  // before the check arms the hit guard, so its time never eats into the guard's window (R2-06).
   if (args.remember === true) rememberControls();
+  const check = typeof args.ref === 'string' ? hitCheck(args) : null;
   return { ok: true, mutations: aimed.mutations, check };
 }
 

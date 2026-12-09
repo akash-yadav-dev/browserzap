@@ -8,7 +8,7 @@
 
 import type { Target } from '../types/engine';
 import { clean, clip, pageHidden } from './dom';
-import { collectInteractive, indexCached, refFor, visibleOf } from './entries';
+import { collectInteractive, indexCached, lastIndexSizeNow, refFor, visibleOf } from './entries';
 import { nearestContainer } from './context';
 import { match, resolveRef } from './match';
 import { accessibleName, roleOf } from './names';
@@ -94,6 +94,11 @@ let remembered: { docId: string; mutations: number; exact: boolean; keys: Set<st
 
 /** Null when the page has too many controls or the walk ran out of time. */
 function visibleControls(): Array<{ entry: ReturnType<typeof collectInteractive>[number]; key: string }> | null {
+  // Decide "large" before walking (R2-06): when the index is not cached, the walk names every control, which on a
+  // large page that keeps changing costs as much as the cap is meant to save. The size of this document's last walk
+  // (the resolve before a click always walks) answers it without a walk.
+  const known = indexCached() ? null : lastIndexSizeNow();
+  if (known !== null && known > CHANGE_REPORT_MAX_CONTROLS) return null;
   const all = collectInteractive();
   if (all.length > CHANGE_REPORT_MAX_CONTROLS) return null;
   const until = performance.now() + CHANGE_REPORT_WALK_MS;
