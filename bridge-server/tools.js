@@ -207,14 +207,14 @@ const MCP_TOOLS = [
     description:
       'Click one element and report what changed. Polls for the target to appear and become clickable, so a ' +
       'slow page needs no extra wait call. A click that submits, sends, pays, deletes or publishes needs ' +
-      'approval: the first call returns USER_CONFIRMATION_REQUIRED with an approvalId, then repeat with it.',
+      'approval: the first call returns USER_CONFIRMATION_REQUIRED with an approvalId, then repeat with it. ' +
+      '`expect` not met is POSTCONDITION_NOT_MET.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
       required: ['target'],
       properties: {
         target: TARGET,
-        // EXPECT's own note says that an unmet expect is POSTCONDITION_NOT_MET.
         expect: EXPECT,
         offset: {
           ...OFFSET,
