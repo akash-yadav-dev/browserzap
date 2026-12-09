@@ -51,11 +51,8 @@ export const PRODUCTION_LIMITS = {
   RESUME_PROBE_MS: 3000,
   /** Longest per-step pacing a person may set on a saved workflow step. */
   MAX_STEP_PACING_MS: 30000,
-  /**
-   * A tab with no agent action for this long is detached, so Chrome's "debugging" bar goes away (D-35). 60 s (was
-   * 300 s; perf wave 1, A11): the domains it keeps on cost the person's own browsing in that tab.
-   */
-  DEBUGGER_IDLE_MS: 60000,
+  /** A tab with no agent action for this long is detached, so Chrome's "debugging" bar goes away (D-35). */
+  DEBUGGER_IDLE_MS: 300000,
   /** Tabs a session may have while it works (main + helpers); one more closes the least recently used helper (D-38). */
   MAX_SESSION_TABS: 5,
   /** Tabs a session keeps once it has been idle for TAB_TRIM_IDLE_MS. */
