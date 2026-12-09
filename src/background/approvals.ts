@@ -51,6 +51,30 @@ export function waitFor(list: Array<() => void>, ms: number, signal: AbortSignal
   });
 }
 
+/** How often the first-approval hold checks that the side panel is still open. */
+const PANEL_RECHECK_MS = 250;
+
+/**
+ * The first-approval hold: until the person decides (a waiter wakes), FIRST_APPROVAL_HOLD_MS passes, the call is
+ * cancelled, or the side panel is no longer watched (re-checked every PANEL_RECHECK_MS). A bounded wait (ADR-007).
+ */
+function holdWhileWatched(list: Array<() => void>, watched: () => boolean, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      clearInterval(recheck);
+      signal.removeEventListener('abort', done);
+      const at = list.indexOf(done);
+      if (at >= 0) list.splice(at, 1);
+      resolve();
+    };
+    const timer = setTimeout(done, FIRST_APPROVAL_HOLD_MS);
+    const recheck = setInterval(() => { if (!watched()) done(); }, PANEL_RECHECK_MS);
+    signal.addEventListener('abort', done, { once: true });
+    list.push(done);
+  });
+}
+
 export function notify(id: string, title: string, message: string): void {
   try {
     chrome.notifications.create(id, { type: 'basic', iconUrl: 'icons/icon128.png', title, message });
@@ -153,7 +177,9 @@ export function createApprovals({ addLog, broadcastState }: {
       if (created && options.watched?.()) {
         // The panel already shows the request (broadcastState above); wait for the person's answer there. A newer
         // request from this session supersedes this one and wakes the wait, which then returns `pending` as before.
-        await waitFor(created.waiters, FIRST_APPROVAL_HOLD_MS, signal);
+        // Closing the panel ends the hold too (R1-16): the request is no longer in front of the person, and the page
+        // card is drawn only once this call answers `pending`.
+        await holdWhileWatched(created.waiters, () => options.watched?.() === true, signal);
         const decided = approvals.get(id);
         if (decided?.status === 'approved') {
           approvals.delete(id); // single use
