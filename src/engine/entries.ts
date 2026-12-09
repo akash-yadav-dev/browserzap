@@ -82,7 +82,9 @@ export function invalidateIndex(): void {
 
 export function collectInteractive(): Entry[] {
   if (indexCache && indexCache.docId === state.docId && indexCache.mutations === state.mutations) {
-    return indexCache.items.map((item) => ({ ...item, proxy: true }));
+    // A button-like input named by its `value` can be renamed by a script (`input.value = …`) without any DOM
+    // mutation: that one name is read again; every other name source changes the DOM when it changes (R1-15).
+    return indexCache.items.map((item) => item.source === 'value' ? { ...item, ...nameNow(item.el), proxy: true } : { ...item, proxy: true });
   }
   const mutations = state.mutations;
   const entries: Entry[] = [];
@@ -99,6 +101,11 @@ export function collectInteractive(): Entry[] {
     items: entries.map(({ el, role, name, source }) => ({ el, role, name, source })),
   };
   return entries;
+}
+
+function nameNow(el: Element): { name: string; source: string } {
+  const { name, source } = accessibleName(el);
+  return { name: clip(name, 200), source };
 }
 
 /** Elements with a non-interactive role (heading, img, dialog, status…), for postconditions. */
