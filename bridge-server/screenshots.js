@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * BrowserZap — screenshots kept on this device, with retention (docs/AUDIT.md AU-18).
  *
