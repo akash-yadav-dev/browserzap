@@ -61,6 +61,19 @@ Tools:
   matches ask the person; partial matches never switch. Rules, limits and security: docs/design/FIND_ACROSS_PROFILES.md.
 - `browser_status`: also lists `evidence.profiles`, and answers `PROFILE_REQUIRED` while the choice is open.
 
+**The profile a client used last (perf wave 1).** When an agent chooses a profile (`browser_select_profile`, or a
+probe that switched), the MCP server remembers its id for that client in that working folder
+(`last-profile.json` in the config folder, keyed by a hash of the client name and the folder; no names, no URLs). The
+next session binds to it on its first browser call only when **no** profile is chosen yet and **exactly that id** is
+connected; the result says so in one line, and `browser_select_profile { rebind: true }` moves away as usual. It never
+picks between profiles it does not know: if the remembered one is not connected, `PROFILE_REQUIRED` stands.
+`BROWSERZAP_PROFILE` wins over it, and `browserzap profiles --forget` clears it.
+
+**A probe stops early only to ask.** It waits for every profile unless two have already matched (exact `find`
+matches, or signed in without `find`); then the answer is "ask the person" whatever the rest say, so the profiles not
+waited for are reported as `CANCELLED` ("not waited for"). It never stops early on a single match, because a slower
+profile could still match too.
+
 `browser_profile_info` and `browser_profile_probe` are **local** tools: the bridge answers them for one named profile,
 so they never act on a page and never move the session's tab group. Against an extension older than 0.9.1 they answer
 `UNSUPPORTED` ("update BrowserZap"), and that profile's `supported` is `false`.

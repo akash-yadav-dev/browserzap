@@ -84,6 +84,8 @@ const VALID_AGENT_ACTIONS = new Set([
   // page_styles, page_storage). Additive: protocol stays 4, and an older extension answers
   // "Unknown action", which the MCP server reports as "update BrowserZap".
   'request_detail', 'streams', 'har', 'dialogs', 'emulate', 'styles', 'storage',
+  // Perf wave 1: browser_close_tab { all: true } releases this session's tabs and starts a fresh task. Additive.
+  'finish_task',
 ]);
 
 const VALID_MESSAGE_TYPES = new Set([
@@ -109,6 +111,22 @@ const BRIDGE_REQUEST_TYPES = new Set(['profiles_list', 'profile_select', 'profil
  * BrowserZap in that profile" (ADR-013). Protocol stays 4: the new messages are additive.
  */
 const PROFILE_ACTION_MIN_VERSION = '0.9.1';
+
+/**
+ * Click variants (perf wave 1: `button`, `clickCount`, `modifiers` on element_click). An extension that predates them
+ * ignores the fields and would do a plain left click instead — a different action from the one asked for — so the
+ * bridge answers UNSUPPORTED for a STORE build older than this (ADR-013: the store lags npm). A developer build runs
+ * the checkout it was built from and is let through. The release that ships them must keep this number in step.
+ */
+const CLICK_VARIANTS_MIN_VERSION = '0.9.2';
+
+/** Whether a click asks for anything but the plain single left click every build performs. */
+function clickVariantRequested(params) {
+  if (!params || typeof params !== 'object') return false;
+  return (params.button !== undefined && params.button !== 'left')
+    || (params.clickCount !== undefined && params.clickCount !== 1)
+    || (Array.isArray(params.modifiers) && params.modifiers.length > 0);
+}
 const PROFILE_ACTIONS = new Set(['profile_info', 'profile_probe']);
 
 // Agent-chosen session ids end up in extension UI and in action ids.
@@ -131,6 +149,28 @@ function originAndPath(value) {
   } catch {
     return '';
   }
+}
+
+/**
+ * F18 (perf wave 1): a result frame from the extension is `JSON.stringify({ type: 'result', id, …, session })`
+ * (src/actions/results.ts builds `type` and `id` first; service-worker.ts `reply` appends `session` last). For a large
+ * one — a screenshot is up to 6 MB of base64 — the bridge needs only those two strings to route it, so it reads the
+ * first and last bytes instead of parsing and re-serialising the whole frame.
+ *
+ * Exact on purpose: the head must be the first two keys and the tail the last key, with plain id characters. A
+ * `"session":"…"}` at the very end can only be a top-level key (a nested object would end in `}}`, and quotes inside a
+ * string value are escaped). Any other shape returns null and the frame is parsed in full, as before.
+ */
+const FAST_RELAY_MIN_BYTES = 64 * 1024;
+const RESULT_HEAD_RE = /^\{"type":"result","id":"([A-Za-z0-9_-]{1,128})"/;
+const RESULT_TAIL_RE = /,"session":"([A-Za-z0-9_-]{1,64})"\}$/;
+
+/** { id, session } of a large result frame, or null when it is not exactly that shape. */
+function resultRoute(buf) {
+  const head = RESULT_HEAD_RE.exec(buf.toString('latin1', 0, 160));
+  if (!head) return null;
+  const tail = RESULT_TAIL_RE.exec(buf.toString('latin1', Math.max(0, buf.length - 96)));
+  return tail ? { id: head[1], session: tail[1] } : null;
 }
 
 function isValidMessage(msg) {
@@ -436,6 +476,45 @@ function createBridgeServer(options = {}) {
   }
 
   /**
+   * Every probed profile's answer, in probe order (perf wave 1, B7). It returns before the slowest profile only when
+   * the rest cannot change the decision: two profiles that both have `find` exactly (or, without `find`, are both
+   * signed in) mean "ask the person" whatever the others say. One match never ends it early — a slower profile could
+   * be a second match, and choosing the first to answer would be a guess between accounts (docs/MULTI_PROFILE.md).
+   * A profile not waited for is reported as not read, with the reason; its background tab closes on its own.
+   */
+  function collectProbes(probed, args, find) {
+    return new Promise((resolve) => {
+      const results = new Array(probed.length).fill(null);
+      let left = probed.length;
+      let matches = 0;
+      let done = false;
+      const finish = () => {
+        done = true;
+        resolve(results.map((r, i) => r ?? {
+          profile: { id: probed[i][0], label: probed[i][1].label },
+          ok: false,
+          code: 'CANCELLED',
+          message: 'not waited for: two other profiles already match, so the person chooses either way',
+        }));
+      };
+      if (left === 0) {
+        finish();
+        return;
+      }
+      probed.forEach(([profileId, p], i) => {
+        askProfile(profileId, 'profile_probe', args).then((answer) => {
+          if (done) return;
+          const result = probeResult(profileId, p.label, answer, find);
+          results[i] = result;
+          left -= 1;
+          if (result.ok && (find ? result.found === 'exact' : result.classification === 'signedIn')) matches += 1;
+          if (left === 0 || matches >= 2) finish();
+        });
+      });
+    });
+  }
+
+  /**
    * browser_profile_probe (B6): the same URL read once per connected profile, one at a time, read-only. The
    * extension opens one background tab outside any tab group, reads it, classifies it and closes it; the
    * bridge only collects those answers and says which profile the set points at. At most MAX_PROBE_PROFILES.
@@ -482,7 +561,7 @@ function createBridgeServer(options = {}) {
     // Opened in background tabs outside the session, so it is at least on the record (never the text searched for).
     log(`Profile probe: ${parsed.origin}${find ? ' (find)' : ''} in ${probed.map(([, p]) => p.label).join(', ') || 'no profile'}`);
     const args = { url, ...(allowedOrigins ? { allowedOrigins } : {}), ...(find ? { find } : {}) };
-    const results = await Promise.all(probed.map(async ([profileId, p]) => probeResult(profileId, p.label, await askProfile(profileId, 'profile_probe', args), find)));
+    const results = await collectProbes(probed, args, find);
     if (results.length === 0) {
       // No profile at all is not "choose one" (PROFILE_REQUIRED is about several connected profiles): it is the
       // same problem every other browser call has, and it has the same fix.
@@ -530,6 +609,19 @@ function createBridgeServer(options = {}) {
   function broadcastProfiles() {
     const data = { profiles: profileList(null) };
     for (const p of profiles.values()) safeSend(p.ws, { type: 'event', event: 'profiles', data });
+    notifyAgentsOfProfiles();
+  }
+
+  /**
+   * Agents are told how many profiles are connected whenever that may have changed (perf wave 1, F17), so an MCP
+   * server need not ask before every call. A count only — no ids or labels — and additive: an older MCP server
+   * ignores the event and keeps asking, and session_started says `events: true` so a newer one knows it may rely on it.
+   */
+  function notifyAgentsOfProfiles() {
+    const count = profiles.size;
+    for (const s of agentSessions.values()) {
+      if (!s.builtIn && s.ws) safeSend(s.ws, { type: 'event', event: 'profiles_changed', data: { count } });
+    }
   }
 
   // The side panel's workflow runner: a built-in session that drives the
@@ -586,6 +678,17 @@ function createBridgeServer(options = {}) {
       if (profile && !supportsProfileActions(profile.extensionVersion)) {
         failAction(agentWs, msg.id, msg.session,
           `${msg.action} needs BrowserZap 0.9.1 in Chrome. Update BrowserZap in that Chrome profile (chrome://extensions → Update), then try again.`,
+          'UNSUPPORTED');
+        return;
+      }
+    }
+    if (msg.type === 'action' && msg.action === 'click' && clickVariantRequested(msg.params)) {
+      const profile = [...profiles.values()].find((p) => p.ws === ext);
+      const storeBuild = profile?.extensionId === STORE_EXTENSION_ID || !profile?.extensionId;
+      const recent = typeof profile?.extensionVersion === 'string' && compareVersions(profile.extensionVersion, CLICK_VARIANTS_MIN_VERSION) >= 0;
+      if (profile && storeBuild && !recent) {
+        failAction(agentWs, msg.id, msg.session,
+          `A right, middle, double or modifier click needs BrowserZap ${CLICK_VARIANTS_MIN_VERSION} in Chrome; this build would do a plain left click instead, so nothing was done. Update BrowserZap in that Chrome profile (chrome://extensions → Update), or use a plain click.`,
           'UNSUPPORTED');
         return;
       }
@@ -780,6 +883,22 @@ function createBridgeServer(options = {}) {
         log(`Closing connection: ${data.length}-byte frame exceeds the ${cap}-byte cap`);
         ws.close(1009, 'frame-too-large');
         return;
+      }
+
+      // A large result from an authenticated extension (a screenshot, a HAR) is routed by its header and tail only and
+      // relayed as it came (F18). Anything else, or anything whose shape is not exactly that, takes the full path.
+      // Checked without parsing (R1-10): the id must be a call this bridge sent to this very extension socket for that
+      // same session, and the session's agent must be the one that sent it. Anything else takes the full path.
+      if (identified && role === 'extension' && data.length >= FAST_RELAY_MIN_BYTES && socketToProfile.has(ws)) {
+        const head = resultRoute(data);
+        const pending = head ? inflight.get(head.id) : undefined;
+        const agent = head ? agentSessions.get(head.session) : undefined;
+        if (head && pending && pending.extension === ws && pending.session === head.session && agent && !agent.builtIn &&
+          agent.ws === pending.agentWs) {
+          inflight.delete(head.id);
+          if (agent.ws && agent.ws.readyState === WebSocket.OPEN) agent.ws.send(data, { binary: false });
+          return;
+        }
       }
 
       let msg;
@@ -1069,7 +1188,11 @@ function createBridgeServer(options = {}) {
     log(`Agent "${session.name}" ended (session: ${sessionId})`);
     // Anything the person sent to this agent and it never read is given back to "any agent" (feedback.releaseOrphans).
     const released = feedback.releaseOrphans({ session: sessionId, liveSessionIds: new Set(agentSessions.keys()) });
-    if (released) log(`Released ${released} unread message(s) from "${session.name}"`);
+    if (released) {
+      log(`Released ${released} unread message(s) from "${session.name}"`);
+      // They are now readable by any agent: nudge the live ones, as a newly stored unaddressed message would.
+      for (const s of agentSessions.values()) if (!s.builtIn && s.ws) safeSend(s.ws, { type: 'event', event: 'feedback_new' });
+    }
     sendTo(profileSocket(session.profile), { type: 'session_end', session: sessionId });
   }
 
@@ -1082,7 +1205,7 @@ function createBridgeServer(options = {}) {
       socketToSession.set(ws, hello.session);
       log(`Agent "${orphan.name}" reconnected (session: ${hello.session})`);
       if (!orphan.profile && profiles.size === 1) bindSession(hello.session, [...profiles.keys()][0]);
-      safeSend(ws, { type: 'session_started', session: hello.session, name: orphan.name, bridgeVersion: BRIDGE_VERSION, profiles: profiles.size });
+      safeSend(ws, { type: 'session_started', session: hello.session, name: orphan.name, bridgeVersion: BRIDGE_VERSION, profiles: profiles.size, events: true });
       return;
     }
     const requested = typeof hello.session === 'string' && SESSION_ID_RE.test(hello.session) && !agentSessions.has(hello.session)
@@ -1097,7 +1220,9 @@ function createBridgeServer(options = {}) {
 
     // With exactly one profile connected, the session acts there (as before multi-profile).
     if (profiles.size === 1) bindSession(sessionId, [...profiles.keys()][0]);
-    safeSend(ws, { type: 'session_started', session: sessionId, name, bridgeVersion: BRIDGE_VERSION, profiles: profiles.size });
+    // `events: true` (additive, perf wave 1): this bridge pushes `profiles_changed` and `feedback_new` (also when unread
+    // messages are released to "any agent"), so the MCP server may skip its per-call checks.
+    safeSend(ws, { type: 'session_started', session: sessionId, name, bridgeVersion: BRIDGE_VERSION, profiles: profiles.size, events: true });
   }
 
   function sendTo(ext, msg) {
@@ -1242,6 +1367,10 @@ module.exports = {
   createBridgeServer,
   isLoopbackAddress,
   isValidMessage,
+  resultRoute,
+  FAST_RELAY_MIN_BYTES,
+  CLICK_VARIANTS_MIN_VERSION,
+  clickVariantRequested,
   sanitizeSessionName,
   VALID_AGENT_ACTIONS,
   VALID_MESSAGE_TYPES,

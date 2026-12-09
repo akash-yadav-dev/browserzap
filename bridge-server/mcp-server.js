@@ -36,7 +36,10 @@ const {
 } = require('./limits');
 const chromeLauncher = require('./chrome-launcher');
 const { MIN_EXTENSION_VERSION, isOlderThan } = require('./extension-version');
-const { MCP_TOOLS, LOCAL_TOOLS, validateArguments, configuredProfile, toolsForProfile, publishedTools, profileSummary } = require('./tools');
+const {
+  MCP_TOOLS, LOCAL_TOOLS, validateArguments, configuredProfile, toolsForProfile, publishedTools, profileSummary,
+  TASK_RESUME_MAX_WAIT_MS, RESUME_CHUNK_MS,
+} = require('./tools');
 const { planViewport } = require('./viewport');
 const { currentPlan, hasFeature } = require('./entitlements');
 const { envelope, errorEnvelope, executeStep, createActionClient } = require('./executor');
@@ -45,6 +48,9 @@ const { createSessionLog, describeArgs, describeResult } = require('./session-lo
 const workflows = require('./workflows');
 const screenshots = require('./screenshots');
 const feedback = require('./feedback');
+
+/** The head of a result frame, the shape the bridge's fast relay checks (server.js RESULT_HEAD_RE). */
+const UNREADABLE_RESULT_RE = /^\{"type":"result","id":"([A-Za-z0-9_-]{1,128})"/;
 const downloads = require('./downloads');
 const { createRunRegistry, compactBatch, probeResume, RunError } = require('./background-runs');
 
@@ -92,7 +98,8 @@ function parseAllowedOrigins(raw) {
 // Screenshots stay on this device, in the config folder, with retention
 // (bridge-server/screenshots.js, docs/AUDIT.md AU-18). Old ones are pruned at start.
 setImmediate(() => screenshots.prune());
-const saveScreenshot = (base64Data, format) => screenshots.save(base64Data, format);
+// Written without blocking the event loop; the prune is throttled and runs after the result (F17, screenshots.js).
+const saveScreenshot = (base64Data, format) => screenshots.saveAsync(base64Data, format);
 
 // ─── Logging ─────────────────────────────────────────────────────────────────
 
@@ -151,6 +158,13 @@ function connectToBridge() {
     try {
       msg = JSON.parse(data.toString());
     } catch {
+      // A result the bridge relayed unparsed (a large one, F18) that is not valid JSON: its id is in the first bytes,
+      // so the call fails now instead of waiting for its deadline (R1-10). Anything else unreadable is dropped.
+      const id = UNREADABLE_RESULT_RE.exec(data.toString('latin1', 0, 160))?.[1];
+      if (id) {
+        actions.deliver({ type: 'result', id, success: false, code: 'INTERNAL',
+          error: 'The browser sent a result that could not be read. The action may or may not have run; inspect the page before repeating it.' });
+      }
       return;
     }
     if (msg.type === 'bridge_reply' && bridgeReplies.has(msg.id)) {
@@ -165,6 +179,15 @@ function connectToBridge() {
       if (bridgeVersion !== SERVER_VERSION) log('bridge_version_differs', { bridge: bridgeVersion, server: SERVER_VERSION });
       lastCloseCode = null;
       log('session_registered');
+      // A bridge that pushes profile and feedback changes (`events`, additive) lets every call skip the per-call
+      // profiles_list round trip and the feedback folder read; an older bridge keeps the old checks (F17).
+      const pushes = msg.events === true;
+      profileCache = pushes && Number.isInteger(msg.profiles)
+        ? { at: Date.now(), count: msg.profiles, pending: null, live: true }
+        : { at: 0, count: 0, pending: null, live: false };
+      pendingFeedback.trusted = pushes;
+      pendingFeedback.dirty = true;
+      rememberedBind = null;
       sessionWaiters.splice(0).forEach((wake) => wake());
       if (PREFERRED_PROFILE) {
         bridgeRequest('profile_select', { profile: PREFERRED_PROFILE })
@@ -174,7 +197,13 @@ function connectToBridge() {
       return;
     }
     // The person sent a message or notes from the side panel: a waiting feedback_wait reads it now (feedbackWait).
+    if (msg.type === 'event' && msg.event === 'profiles_changed') {
+      const count = msg.data?.count;
+      if (Number.isInteger(count) && count >= 0) profileCache = { at: Date.now(), count, pending: null, live: true };
+      return;
+    }
     if (msg.type === 'event' && msg.event === 'feedback_new') {
+      pendingFeedback.dirty = true;
       if (feedbackWaiters.size) log('feedback_nudged', { waiting: feedbackWaiters.size });
       feedbackWaiters.forEach((wake) => wake());
       return;
@@ -193,6 +222,9 @@ function connectToBridge() {
 
   ws.on('close', (code, reason) => {
     sessionStarted = false;
+    // Nothing is pushed while disconnected: fall back to asking (profiles) and reading (feedback) until the next session.
+    profileCache = { at: 0, count: 0, pending: null, live: false };
+    pendingFeedback.trusted = false;
     lastCloseCode = code;
     lastCloseReason = reason ? reason.toString() : '';
     const fatal = code === 4003 || code === 4005;
@@ -363,15 +395,20 @@ async function askProfileCount() {
  * short wait. Waits that matter ask for a fresh answer.
  */
 const PROFILE_CHECK_CACHE_MS = 1000;
-let profileCache = { at: 0, count: 0, pending: null };
+/**
+ * `live`: the bridge pushes every change (`profiles_changed`, sent on each connect and disconnect), so the count is
+ * current without asking. Only bridges that say so in session_started (`events: true`) are trusted this way.
+ */
+let profileCache = { at: 0, count: 0, pending: null, live: false };
 
 function connectedProfileCount({ fresh = false } = {}) {
   if (fresh) return askProfileCount();
+  if (profileCache.live) return Promise.resolve(profileCache.count);
   if (profileCache.pending) return profileCache.pending;
   if (Date.now() - profileCache.at < PROFILE_CHECK_CACHE_MS) return Promise.resolve(profileCache.count);
   const pending = askProfileCount()
-    .then((count) => { profileCache = { at: Date.now(), count, pending: null }; return count; })
-    .catch(() => { profileCache = { at: Date.now(), count: null, pending: null }; return null; });
+    .then((count) => { profileCache = { at: Date.now(), count, pending: null, live: false }; return count; })
+    .catch(() => { profileCache = { at: Date.now(), count: null, pending: null, live: false }; return null; });
   profileCache.pending = pending;
   return pending;
 }
@@ -420,6 +457,7 @@ function startChromeOnce() {
  */
 async function ensureBrowserForCall(traceId, progress, isCancelled) {
   const connected = await connectedProfileCount();
+  if (connected > 1) await bindRememberedProfile();
   if (connected === null || connected > 0) return null;
 
   if (!chromeLauncher.autoLaunchEnabled()) {
@@ -468,6 +506,67 @@ async function ensureBrowserForCall(traceId, progress, isCancelled) {
     `BrowserZap opened Google Chrome, but the BrowserZap extension did not connect within ${Math.round(chromeLaunchWaitMs / 1000)} s.`,
     'Ask the user to load or enable the BrowserZap extension in Chrome (chrome://extensions) and pair it from its side panel, then repeat the call.',
     'needs_user');
+}
+
+// ─── The profile this client used last, from this folder (perf wave 1, B7) ───
+
+/** The MCP client's own name from `initialize` (sessionName can be renamed; this cannot). */
+let clientName = null;
+/** One attempt per bridge session, shared by calls that arrive together. Reset on session_started. */
+let rememberedBind = null;
+/** The one-line notice the next result carries after a remembered profile was bound. */
+let profileNotice = null;
+
+/**
+ * Which profile this client chose last time when started from this working directory. The key is a hash of the
+ * client name and the folder, so the file names no folder. Null without a client name (nothing to remember by).
+ */
+function profileMemoryKey() {
+  if (!clientName) return null;
+  return crypto.createHash('sha256').update(`${clientName}\n${process.cwd()}`).digest('hex').slice(0, 32);
+}
+
+/** Remember an explicit choice (browser_select_profile, or a probe that switched). Never a guess, never the env pin. */
+function rememberProfile(profile) {
+  const key = profileMemoryKey();
+  if (!key || PREFERRED_PROFILE || !profile || typeof profile.id !== 'string') return;
+  profileMemory.remember(key, { id: profile.id, label: profile.label });
+}
+
+/**
+ * Several profiles are connected and this session has not chosen: bind the one this client chose last time from this
+ * folder, but only when exactly that profile is connected now. Nothing remembered, the profile not connected, or a
+ * choice already made: nothing happens, and the call gets PROFILE_REQUIRED (or acts) exactly as before.
+ */
+function bindRememberedProfile() {
+  if (rememberedBind) return rememberedBind;
+  rememberedBind = (async () => {
+    const key = profileMemoryKey();
+    const hint = key && !PREFERRED_PROFILE ? profileMemory.get(key) : null;
+    if (!hint) return;
+    let list;
+    try {
+      list = await bridgeRequest('profiles_list', {}, 1500);
+    } catch {
+      return;
+    }
+    const profiles = Array.isArray(list?.data?.profiles) ? list.data.profiles : [];
+    if (profiles.some((p) => p.selected)) return;
+    const match = profiles.filter((p) => p.id === hint.profileId);
+    if (match.length !== 1) return;
+    try {
+      const reply = await bridgeRequest('profile_select', { profile: hint.profileId }, 3000);
+      if (!reply?.ok) return;
+    } catch {
+      return;
+    }
+    const label = match[0].label ?? hint.label;
+    profileMemory.remember(key, { id: hint.profileId, label });
+    log('profile_remembered_bound');
+    profileNotice = `This session acts in the Chrome profile "${label}", the one chosen last time from this folder; ` +
+      'browser_select_profile changes it.';
+  })().catch(() => {});
+  return rememberedBind;
 }
 
 // ─── Start or Connect to Bridge ──────────────────────────────────────────────
@@ -556,6 +655,21 @@ function clampPageArguments(toolName, args) {
   return clamped === value ? args : { ...args, [bound.field]: clamped };
 }
 
+/**
+ * Unread side-panel messages for this session, for the note every result carries (F17). The folder read (up to 50
+ * batch files, synchronous) runs only when something may have changed: a feedback_new nudge, a new bridge session,
+ * a count above zero (which a delivery elsewhere can lower), or a bridge that does not push (`trusted` false).
+ * With nothing pending and a pushing bridge, a call costs no disk access.
+ */
+const pendingFeedback = { count: 0, dirty: true, trusted: false };
+function pendingFeedbackCount() {
+  if (!pendingFeedback.trusted || pendingFeedback.dirty || pendingFeedback.count > 0) {
+    pendingFeedback.count = feedback.pendingCount({ session: SESSION_ID });
+    pendingFeedback.dirty = false;
+  }
+  return pendingFeedback.count;
+}
+
 async function callTool(requestId, toolName, args, progressToken) {
   const progress = createProgress(progressToken);
   try {
@@ -572,8 +686,13 @@ async function callToolWith(progress, requestId, toolName, args) {
     // The person can message the agent from the side panel at any time; the
     // agent learns of it on its next call. browser_status says it itself.
     if (toolName !== 'browser_status' && !toolName.startsWith('feedback_') && typeof env.summary === 'string') {
-      const waiting = feedback.pendingCount({ session: SESSION_ID });
+      const waiting = pendingFeedbackCount();
       if (waiting) env.summary = `${env.summary} ${unreadFeedbackNote(waiting)}`;
+    }
+    // A remembered profile was bound for this call (B7): said once, in the result the agent reads next.
+    if (profileNotice && typeof env.summary === 'string') {
+      env.summary = `${env.summary} ${profileNotice}`;
+      profileNotice = null;
     }
     log('tool_call', {
       tool: toolName,
@@ -653,6 +772,9 @@ async function callToolWith(progress, requestId, toolName, args) {
     const notReady = await ensureBrowserForCall(traceId, progress, () => call.cancelled);
     if (notReady) return finish(notReady);
     if (call.cancelled) return finish(errorEnvelope(traceId, 'CANCELLED', 'Cancelled by the client.'));
+    // Built from ordinary calls in this server (B6, B7): each step goes through executeTool like a call of its own.
+    if (toolName === 'form_fill') return finish(await formFillTool(traceId, args, call, progress));
+    if (toolName === 'task_resume') return finish(await resumeTool(traceId, args, call, progress));
     let toolArgs = args;
     if (toolName === 'file_upload') {
       const checked = checkUpload(traceId, args);
@@ -677,9 +799,9 @@ async function callToolWith(progress, requestId, toolName, args) {
     if (toolName === 'screenshot_capture') toolArgs = { ...toolArgs, format: toolArgs.format === 'png' ? 'png' : 'jpeg' };
     // page_stream / page_storage / page_request: never forward a limit or an index past what the extension uses.
     toolArgs = clampPageArguments(toolName, toolArgs);
-    // A click or Enter may start a download: note the folder's names first (one directory read).
+    // A click or Enter may start a download (downloadWatch: a folder watcher, or one directory read before and after).
     const watchDownloads = toolName === 'element_click' || toolName === 'browser_press_key';
-    const downloadsBefore = watchDownloads ? downloads.names(downloadFolder()) : null;
+    const downloadsBefore = watchDownloads ? downloadWatch.before() : null;
     const { env, extra } = await executeTool(toolName, toolArgs, { onStart: (c) => { call.cancel = c.cancel; } });
     // D2/D3: a snapshot that hit its bound says what to do, and a first screenshot says what it left out.
     noteReadingOrder(toolName, env);
@@ -714,14 +836,21 @@ async function callToolWith(progress, requestId, toolName, args) {
  * person is told to update instead of the agent retrying a call that cannot
  * work. Same code, same `ok`, the call itself is not refused here.
  */
-async function nameUnsupportedAction(env) {
+async function nameUnsupportedAction(env, toolName) {
   if (env.ok !== false || env.error?.code !== 'INVALID_ARGUMENT') return;
-  if (typeof env.error.message !== 'string' || !env.error.message.startsWith('Unknown action:')) return;
+  if (typeof env.error.message !== 'string') return;
+  // B11: an extension older than perf wave 1 refuses to close the main tab ("This is the session's main tab; it
+  // stays open") and does not know `finish_task` (browser_close_tab { all: true }). The tool now ends the task in
+  // both cases, so either answer means "update the extension", never "not possible".
+  const closing = toolName === 'browser_close_tab';
+  const oldMainTabRefusal = closing && env.error.message.startsWith('This is the session\'s main tab');
+  if (!env.error.message.startsWith('Unknown action:') && !oldMainTabRefusal) return;
   const version = await connectedExtensionVersion();
+  const what = closing ? 'closing the main tab or the whole session (ending the task)' : (toolName || 'this action');
   env.state = 'needs_user';
   env.summary = version
-    ? `The BrowserZap extension (${version}) does not support this action; update it from chrome://extensions → Update.`
-    : 'The BrowserZap extension does not support this action and did not report its version, which means it is older than 0.7.0; update it from chrome://extensions → Update.';
+    ? `The BrowserZap extension (${version}) does not support ${what}; update the BrowserZap extension from chrome://extensions → Update to use it.`
+    : `The BrowserZap extension does not support ${what} and did not report its version, which means it is older than 0.7.0; update it from chrome://extensions → Update.`;
   env.nextAction = 'Ask the user to update the BrowserZap extension. Chrome updates store extensions by itself; to update now open chrome://extensions → Update.';
 }
 
@@ -733,11 +862,11 @@ async function nameUnsupportedAction(env) {
  */
 async function executeTool(toolName, args, { allowedOrigins = ALLOWED_ORIGINS, onStart } = {}) {
   const env = await executeStep(startAction, toolName, args, { allowedOrigins, onStart });
-  await nameUnsupportedAction(env);
+  await nameUnsupportedAction(env, toolName);
   const extra = [];
   if (typeof env.screenshot === 'string') {
     const format = env.format || 'jpeg';
-    env.screenshotPath = saveScreenshot(env.screenshot, format);
+    env.screenshotPath = await saveScreenshot(env.screenshot, format);
     extra.push({ type: 'image', data: env.screenshot, mimeType: format === 'jpeg' ? 'image/jpeg' : 'image/png' });
     delete env.screenshot;
   }
@@ -749,7 +878,7 @@ async function executeTool(toolName, args, { allowedOrigins = ALLOWED_ORIGINS, o
     for (const shot of env.screenshots) {
       if (!shot || typeof shot.data !== 'string') continue;
       const format = shot.format === 'png' ? 'png' : 'jpeg';
-      const file = saveScreenshot(shot.data, format);
+      const file = await saveScreenshot(shot.data, format);
       const device = typeof shot.device === 'string' ? shot.device : null;
       saved.push({ device, format, path: file });
       extra.push({ type: 'text', text: `${device ?? 'Screenshot'}: ${file}` });
@@ -758,6 +887,176 @@ async function executeTool(toolName, args, { allowedOrigins = ALLOWED_ORIGINS, o
     env.screenshots = saved;
   }
   return { env, extra };
+}
+
+// ─── Calls built from ordinary calls: form_fill, task_resume (perf wave 1) ───
+
+/**
+ * A cancel of the whole call reaches the step in flight. `onStart` goes to executeTool; a step that starts after a
+ * cancel is cancelled at once.
+ */
+function followCancel(call) {
+  let current = null;
+  call.cancel = () => {
+    call.cancelled = true;
+    current?.cancel?.();
+  };
+  return {
+    onStart: (c) => {
+      current = c;
+      if (call.cancelled) c.cancel();
+    },
+  };
+}
+
+/**
+ * One step of a composite call, exactly as if the agent had made it: the same validation as a live call or a workflow
+ * step, executeTool (policy, sensitive refusal, approvals, verification), a session-log line of its own (marked
+ * `via`), and the recorder, which turns a typed value into a parameter and never stores it.
+ */
+async function compositeStep(via, tool, stepArgs, onStart, serverArgs = {}) {
+  const started = Date.now();
+  const problem = validateArguments(MCP_TOOLS.find((t) => t.name === tool), stepArgs);
+  // serverArgs are what callToolWith adds after validation (the download folder): never logged or recorded.
+  const env = problem
+    ? errorEnvelope(`${SESSION_ID}-t${++traceSeq}`, 'INVALID_ARGUMENT', problem)
+    : (await executeTool(tool, { ...stepArgs, ...serverArgs }, { onStart })).env;
+  const ms = Date.now() - started;
+  sessionLog.write({ kind: 'tool', tool, via, traceId: env.traceId, args: describeArgs(stepArgs), ...describeResult(env), ms });
+  if (recorder) recorder.observe(tool, stepArgs, env);
+  return { env, ms };
+}
+
+/** field_fill refused the control because it is a native <select> (src/engine/interact.ts fillPrepare). */
+const isSelectRefusal = (env) => env.ok === false && env.error?.code === 'UNSUPPORTED_CONTROL'
+  && typeof env.error.message === 'string' && env.error.message.includes('<select>');
+/** select_option found the <select> but no option with that label (src/engine/interact.ts). */
+const isOptionMiss = (env) => env.ok === false && env.error?.code === 'TARGET_NOT_FOUND'
+  && typeof env.error.message === 'string' && env.error.message.startsWith('No option matches');
+/** select_option's label and value are shorter than a fill value: a longer value cannot name an option. */
+const MAX_OPTION_CHARS = 200;
+
+/** "3", "3–5": a 1-based field range for a sentence. */
+const fieldRange = (from, to) => (from === to ? `${from}` : `${from}–${to}`);
+
+/**
+ * form_fill (B6): the fields in order, each as the field_fill (or select_option) call the agent would otherwise make,
+ * so sensitive fields are refused, approvals and verification apply, and a recording gets N ordinary steps. Stops at
+ * the first field that fails; nothing after it is attempted. No new extension message, and no value in any result,
+ * log line or evidence.
+ */
+async function formFillTool(traceId, args, call, progress) {
+  const fields = args.fields;
+  const total = fields.length;
+  const { onStart } = followCancel(call);
+  const results = [];
+  let last = null;
+  for (let i = 0; i < total; i++) {
+    if (call.cancelled) return errorEnvelope(traceId, 'CANCELLED', 'Cancelled by the client.');
+    progress.send(`form_fill: field ${i + 1} of ${total}`);
+    const { target, value } = fields[i];
+    let tool = 'field_fill';
+    let step = await compositeStep('form_fill', tool, { target, value }, onStart);
+    // A native <select>: the fill changed nothing (it only resolved the control), so choosing the option is safe.
+    if (isSelectRefusal(step.env) && value.length <= MAX_OPTION_CHARS && !call.cancelled) {
+      tool = 'select_option';
+      step = await compositeStep('form_fill', tool, { target, option: { label: value } }, onStart);
+      if (isOptionMiss(step.env) && !call.cancelled) {
+        step = await compositeStep('form_fill', tool, { target, option: { value } }, onStart);
+      }
+    }
+    const { env, ms } = step;
+    results.push({
+      field: i + 1, tool, ok: env.ok, state: env.state, ...(env.error?.code ? { code: env.error.code } : {}),
+      ...(env.evidence?.verified === false ? { verified: false } : {}), summary: env.summary, ms,
+    });
+    if (!env.ok) return formFillFailure(traceId, env, results, i, total);
+    last = { tool, env };
+  }
+
+  const unverified = results.filter((r) => r.verified === false).map((r) => r.field);
+  const evidence = { fields: results, filled: total, notAttempted: [] };
+  let summary = `Filled ${total} field(s) and verified ${unverified.length ? `all but field ${unverified.join(', ')}` : 'each'}.`;
+  let nextAction = null;
+  let page = last.env.page;
+
+  if (args.submit === true) {
+    const ev = last.env.evidence ?? {};
+    // Enter submits a form from a focused text field. A checkbox, a <select>, a date control (set without focus) or a
+    // rich editor (Enter is a new line there) would not submit, so it is not pressed: say so instead.
+    const plainText = last.tool === 'field_fill' && Number.isFinite(ev.length) && ev.fieldKind !== 'special'
+      && ev.blockCount === undefined && ev.mode !== 'append';
+    if (!plainText) {
+      evidence.submitted = false;
+      summary = `${summary} Not submitted: the last field is not a plain text field, so Enter would not submit the form.`;
+      nextAction = 'Click the form\'s submit button with element_click.';
+    } else {
+      if (call.cancelled) return errorEnvelope(traceId, 'CANCELLED', 'Cancelled by the client.');
+      progress.send('form_fill: submitting with Enter');
+      const before = downloadWatch.before();
+      const { env } = await compositeStep('form_fill', 'browser_press_key', { key: 'Enter' }, onStart, { downloadDir: downloadFolder() });
+      if (env.ok) noteDownloads(env, before);
+      if (!env.ok) {
+        const approval = env.error?.code === 'USER_CONFIRMATION_REQUIRED' && typeof env.approvalId === 'string';
+        return {
+          ...env,
+          traceId,
+          summary: `All ${total} field(s) are filled and verified. Submitting: ${env.summary}`,
+          evidence: { ...(env.evidence ?? {}), fields: results, filled: total, notAttempted: [], submitted: false },
+          nextAction: approval
+            ? `Tell the user to press Approve once on the page card (or in the BrowserZap side panel), then call browser_press_key { key: "Enter", approvalId: "${env.approvalId}" }. Do not repeat form_fill: the fields are filled.`
+            : `${env.nextAction ? `${env.nextAction} ` : ''}The fields stay filled; do not repeat form_fill.`,
+        };
+      }
+      evidence.submitted = true;
+      evidence.submit = env.evidence ?? {};
+      summary = `${summary} Submitted with Enter: ${env.summary}`;
+      nextAction = env.nextAction ?? null;
+      page = env.page ?? page;
+    }
+  }
+  return { ok: true, traceId, state: 'completed', summary, evidence, nextAction, error: null, ...(page ? { page } : {}) };
+}
+
+/** The failing field's own result, with what was filled before it and what was not attempted after it. */
+function formFillFailure(traceId, env, results, index, total) {
+  const field = index + 1;
+  const notAttempted = [];
+  for (let n = field + 1; n <= total; n++) notAttempted.push(n);
+  const before = index > 0 ? `Fields ${fieldRange(1, index)} are filled and verified. ` : '';
+  const after = notAttempted.length ? ` Field(s) ${fieldRange(field + 1, total)} were not attempted.` : '';
+  const sensitive = env.error?.code === 'USER_ACTION_REQUIRED';
+  const rest = sensitive
+    ? (notAttempted.length ? `When the person hands back, call form_fill again with fields ${fieldRange(field + 1, total)} only.` : '')
+    : `Then call form_fill again with fields ${fieldRange(field, total)} only (the filled ones stay filled).`;
+  return {
+    ...env,
+    traceId,
+    summary: `${before}Field ${field}: ${env.summary}${after}`,
+    evidence: { ...(env.evidence ?? {}), fields: results, filled: index, failedField: field, notAttempted },
+    nextAction: [env.nextAction, rest].filter(Boolean).join(' ') || null,
+  };
+}
+
+/**
+ * task_resume (B7): one call waits up to TASK_RESUME_MAX_WAIT_MS for the person, as RESUME_CHUNK_MS waits the
+ * extension already bounds (an older store build keeps working), with progress between them. A call that asks for no
+ * more than one chunk is forwarded unchanged.
+ */
+async function resumeTool(traceId, args, call, progress) {
+  const { onStart } = followCancel(call);
+  const asked = Number.isInteger(args.waitMs) ? args.waitMs : TASK_RESUME_MAX_WAIT_MS;
+  if (asked <= RESUME_CHUNK_MS) return (await executeTool('task_resume', args, { onStart })).env;
+  const deadline = Date.now() + Math.min(asked, TASK_RESUME_MAX_WAIT_MS);
+  let env;
+  for (;;) {
+    const left = deadline - Date.now();
+    ({ env } = await executeTool('task_resume', { waitMs: Math.min(RESUME_CHUNK_MS, Math.max(left, 1)) }, { onStart }));
+    // Anything but "still waiting" is the answer: handed back, cancelled by Stop, no open pause, or an error.
+    if (!(env.ok && env.state === 'needs_user') || call.cancelled || deadline - Date.now() < 250) break;
+    progress.send('Still waiting for the person to press Done…');
+  }
+  return env;
 }
 
 // ─── Reading the page instead of screenshotting it (0.9.1, D2/D3) ────────────
@@ -888,9 +1187,32 @@ const SESSION_STARTED_AT = Date.now();
 let downloadDirCache = null;
 const downloadFolder = () => (downloadDirCache ??= downloads.downloadDir());
 
+/**
+ * What a click or Enter downloaded (F17). The first one starts a watcher on the Downloads folder; with it, a call
+ * reads only the names created during it. Without one (it could not be started, or it failed), the folder's names
+ * are read before and after the call, as before. A failed start is retried at most once a minute.
+ */
+const WATCH_RETRY_MS = 60_000;
+const downloadWatch = {
+  watcher: null,
+  triedAt: 0,
+  before() {
+    if (!this.watcher?.healthy() && Date.now() - this.triedAt >= WATCH_RETRY_MS) {
+      this.triedAt = Date.now();
+      this.watcher?.close();
+      this.watcher = downloads.createArrivalWatcher(downloadFolder());
+    }
+    return this.watcher?.healthy() ? { since: Date.now() } : { names: downloads.names(downloadFolder()) };
+  },
+  arrived(before) {
+    if (before.names) return downloads.arrived(before.names, downloadFolder());
+    return this.watcher ? this.watcher.arrivedSince(before.since) : [];
+  },
+};
+
 /** A file that appeared in the Downloads folder during a click is said in its result. */
 function noteDownloads(env, before) {
-  const started = downloads.arrived(before, downloadFolder());
+  const started = downloadWatch.arrived(before);
   if (started.length === 0) return;
   env.evidence = { ...(env.evidence ?? {}), downloads: started };
   if (typeof env.summary === 'string') {
@@ -1485,6 +1807,11 @@ const profileFind = require('./profile-find');
 const probeLimiter = profileFind.createRateLimiter();
 /** "This site was in that profile", site only, 30 days (bridge-server/profile-find.js). */
 const profileHints = profileFind.createHintStore({ file: path.join(configDir(), 'profile-hints.json') });
+/**
+ * "This client, started from this folder, chose that profile" (perf wave 1, B7): client+folder hash → profile id,
+ * label and time; 30 days, at most 200 entries (the hint store's own bounds). `browserzap profiles --forget` clears it.
+ */
+const profileMemory = profileFind.createHintStore({ file: path.join(configDir(), 'last-profile.json') });
 
 /** A probe answer with the page path kept only for the chosen profile: another account's path can name its account. */
 function trimProbeResults(results, chosenId) {
@@ -1592,6 +1919,7 @@ async function probeTool(traceId, args) {
       switched = { ok: false, error: { code: err.code, message: err.message } };
     }
     if (switched.ok) {
+      rememberProfile(chosen);
       const env = okEnvelope(traceId,
         `Found on ${host} in "${chosen.label}" (${decision.reason}); this session now acts in "${chosen.label}". ` +
         `The other profiles were only read, and their tabs are closed.${unreadNote}`, payload);
@@ -1671,6 +1999,7 @@ async function profileTool(traceId, toolName, args) {
     });
   }
   const chosen = profiles.find((p) => p.selected);
+  if (toolName === 'browser_select_profile') rememberProfile(chosen);
   const summary = toolName === 'browser_select_profile'
     ? `This session now acts in the Chrome profile "${chosen?.label}".`
     : profiles.length === 0
@@ -1774,11 +2103,20 @@ async function statusTool(traceId, args) {
         'Ask the user to run "browserzap doctor"; every failed line says what to do.'), evidence };
     }
   }
-  try {
-    const reply = await bridgeRequest('profiles_list', {}, 1500);
-    evidence.profiles = reply.data?.profiles ?? null;
-    evidence.known = reply.data?.known ?? [];
-  } catch { /* an older bridge: no profile list */ }
+  const listProfiles = async () => {
+    try {
+      const reply = await bridgeRequest('profiles_list', {}, 1500);
+      evidence.profiles = reply.data?.profiles ?? null;
+      evidence.known = reply.data?.known ?? [];
+    } catch { /* an older bridge: no profile list */ }
+  };
+  await listProfiles();
+  // browser_status is often the first call: the profile this client chose last time from this folder is bound here
+  // too (when it is connected), instead of answering PROFILE_REQUIRED and costing the agent list + select turns.
+  if (Array.isArray(evidence.profiles) && evidence.profiles.length > 1 && !evidence.profiles.some((p) => p.selected)) {
+    await bindRememberedProfile();
+    if (profileNotice) await listProfiles();
+  }
   // Which lean profile this server is serving (BROWSERZAP_TOOLS). Reported so a missing tool is never a mystery: the
   // agent can tell the person exactly how to get the rest back instead of guessing or working around it.
   evidence.tools = profileSummary(TOOL_PROFILE.name);
@@ -1857,9 +2195,10 @@ async function handleRequest(request) {
   switch (method) {
     case 'initialize': {
       // Name the session after the client (e.g. "claude-code", "cursor").
-      const clientName = params?.clientInfo?.name;
-      if (typeof clientName === 'string' && clientName) {
-        sessionName = clientName.slice(0, 80);
+      const named = params?.clientInfo?.name;
+      if (typeof named === 'string' && named) {
+        sessionName = named.slice(0, 80);
+        clientName = sessionName;
         updateSessionName(sessionName);
       }
       sendResult(id, {
@@ -1893,7 +2232,13 @@ async function handleRequest(request) {
           'For a task the user repeats, record it once with workflow_record and replay it with workflow_run. ' +
           'Tabs: work in the session\'s main tab and navigate it for each new task. Open a helper with ' +
           'browser_new_tab only for a side trip (research, a comparison) and close it with browser_close_tab when done, ' +
-          'which takes you back to the main tab. A session keeps at most 3 tabs between tasks; its tabs close when it ends. ' +
+          'which takes you back to the main tab. A session keeps at most 3 tabs between tasks. ' +
+          // Perf wave 1 (B11): an agent must be able to end a task without ending the MCP process.
+          'When the person asks to close the tab or the task is done, call browser_close_tab (all: true closes ' +
+          'everything); the next browser call starts a new task in the same profile. ' +
+          // Perf wave 1 (B6/B7): fewer turns for forms and after a click.
+          'Fill a form in one call with form_fill. A click or key press lists the elements it added and removed ' +
+          '(evidence.changes); inspect again only when that is not enough. ' +
           'When the user mentions their BrowserZap feedback or comments, call feedback_get: it returns the notes they ' +
           'made on page elements in Comment mode, with components, source files and screenshots. The user can also type ' +
           'to you in the side panel: answer with chat_reply. When they ask you to listen to them in BrowserZap, call ' +
@@ -2013,6 +2358,7 @@ let stdinClosed = false;
  * be written, never more.
  */
 function shutdown() {
+  downloadWatch.watcher?.close();
   screenshots.pruneOnExit();
   const exit = () => process.exit(0);
   if (ws?.readyState === WebSocket.OPEN && sessionStarted) {

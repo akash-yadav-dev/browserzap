@@ -268,3 +268,14 @@ A site fix is synced on every completed navigation (`chrome.tabs.onUpdated`), be
 dynamically written CSS as a content script — that would need a permission (and a store review) for a mechanism this
 small. Settings → Style fixes is the only place a fix is turned off or removed by the person; the service worker
 follows the storage change (`restyleTabs`). No safety control depends on a style fix.
+
+## D-0.9-2 · The settle before an action waits for the page's own documents and data only (2026-12-09, owner, perf wave 1)
+
+Before a click, fill, select, key press or scroll, the settle (ADR-007 §Revision: settling, D-34) waits for the page's
+**main frame** to have no `Document`, `XHR` or `Fetch` request in flight for 500 ms (`SETTLE_TYPES` in
+`src/actions/network.ts`). Scripts, stylesheets, images, fonts and requests of embedded frames (ads, players) no longer
+hold it: on busy sites they kept restarting the quiet window while the control the action needed was already usable.
+A lazily loaded script that renders the control does not hold the settle either; the target wait (which runs in
+parallel and polls the page) still waits for the control itself. Diagnosis (`likelyCause`) and `requestsStarted` still
+see every tracked type. Do not widen the filter back to every type without a measured case: it costs every action on
+a busy site. Owner decision on REVIEW-1 N-5.
