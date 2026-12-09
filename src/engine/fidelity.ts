@@ -8,7 +8,8 @@
 
 import type { Target } from '../types/engine';
 import { clean, clip, pageHidden } from './dom';
-import { collectInteractive, visibleOf } from './entries';
+import { collectInteractive, refFor, visibleOf } from './entries';
+import { nearestContainer } from './context';
 import { match, resolveRef } from './match';
 import { accessibleName, roleOf } from './names';
 import { state } from './state';
@@ -71,6 +72,63 @@ export function interactiveList() {
     if (items.length >= 300) break;
   }
   return { ok: true, items, docId: state.docId, mutations: state.mutations };
+}
+
+/** Most controls listed in a change report, per side (A9). */
+const CHANGE_REPORT_MAX = 12;
+
+/** The visible controls when an action began, as `role|name` keys, kept in the page until the change report. */
+let remembered: { docId: string; keys: Set<string> } | null = null;
+
+function visibleControls(): Array<{ entry: ReturnType<typeof collectInteractive>[number]; key: string }> {
+  const out: Array<{ entry: ReturnType<typeof collectInteractive>[number]; key: string }> = [];
+  const seen = new Set<string>();
+  for (const entry of collectInteractive()) {
+    if (!visibleOf(entry)) continue;
+    const key = `${entry.role}|${clip(entry.name, MAX_NAME)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ entry, key });
+  }
+  return out;
+}
+
+/** Remember the visible controls right before an action (perf wave 1, A9). Nothing leaves the page. */
+export function rememberControls(): void {
+  remembered = { docId: state.docId, keys: new Set(visibleControls().map((item) => item.key)) };
+}
+
+/**
+ * What an action changed in the list of visible controls: the ones that appeared (with a ref, so the agent can act on
+ * them without page_inspect) and the ones that went, as role + accessible name. Never a value. Null when nothing was
+ * remembered for this document (the page navigated: page_inspect is the answer then).
+ */
+export function changeReport() {
+  const before = remembered;
+  remembered = null;
+  if (!before || before.docId !== state.docId) return { ok: true, report: null };
+  const now = visibleControls();
+  const nowKeys = new Set(now.map((item) => item.key));
+  const added: Array<{ ref: string; role: string; name: string }> = [];
+  let addedTotal = 0;
+  for (const { entry, key } of now) {
+    if (before.keys.has(key)) continue;
+    addedTotal += 1;
+    if (added.length >= CHANGE_REPORT_MAX) continue;
+    const name = clip(entry.name, MAX_NAME);
+    added.push({ ref: refFor(entry.el, entry.role, entry.name, nearestContainer(entry.el)), role: entry.role, name });
+  }
+  const removed: Array<{ role: string; name: string }> = [];
+  let removedTotal = 0;
+  for (const key of before.keys) {
+    if (nowKeys.has(key)) continue;
+    removedTotal += 1;
+    if (removed.length >= CHANGE_REPORT_MAX) continue;
+    const at = key.indexOf('|');
+    removed.push({ role: key.slice(0, at), name: key.slice(at + 1) });
+  }
+  const more = addedTotal - added.length + removedTotal - removed.length;
+  return { ok: true, report: { added, removed, ...(more > 0 ? { more } : {}) } };
 }
 
 /** The in-page fallback for hover, used only when the debugger cannot attach. */

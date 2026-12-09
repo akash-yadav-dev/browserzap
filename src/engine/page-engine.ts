@@ -35,7 +35,7 @@ import { handoff } from './handoff';
 import { indicator } from './indicator';
 import { note } from './note';
 import { click, fillApply, fillPrepare, fillSelect, fillVerify, selectOption } from './interact';
-import { hover, interactiveList, scrollState, tabState, targetInfo } from './fidelity';
+import { changeReport, hover, interactiveList, rememberControls, scrollState, tabState, targetInfo } from './fidelity';
 import { canvasInfo } from './canvas';
 import { pointerPair, pointerPoints } from '../pointer/engine';
 import { formatAtCaret, selectTextCheck, selectTextPrepare } from '../selection/engine';
@@ -62,6 +62,8 @@ const ENGINE_VERSION = 23;
  * the click point. The change baseline is the one after the aim.
  */
 async function aimAndCheck(args: Record<string, unknown>): Promise<unknown> {
+  // The controls before the click, for the change report (A9): taken here, so it costs no extra round trip.
+  if (args.remember === true) rememberControls();
   const aimed = await cursor({ ...args, phase: 'aim' }) as { mutations?: number };
   return { ok: true, mutations: aimed.mutations, check: typeof args.ref === 'string' ? hitCheck(args) : null };
 }
@@ -105,7 +107,11 @@ const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   hover,
   scrollState,
   observe,
-  keyContext,
+  keyContext: (args) => {
+    if (args.remember === true) rememberControls();
+    return keyContext(args);
+  },
+  changeReport,
   canvasInfo,
   pointerPoints,
   pointerPair,

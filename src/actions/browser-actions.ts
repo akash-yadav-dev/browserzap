@@ -422,7 +422,7 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
   let clickVia: 'trusted' | 'dom';
   for (let attempt = 0; ; attempt += 1) {
     try {
-      ({ via: clickVia } = await clickResolved(ctx, resolved, cursorLabel('click', resolved.name, resolved.sensitive), !params.offset));
+      ({ via: clickVia } = await clickResolved(ctx, resolved, cursorLabel('click', resolved.name, resolved.sensitive), !params.offset, true));
       break;
     } catch (err) {
       const left = targetWait(params) - (Date.now() - startedAt);
@@ -463,7 +463,10 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
   }
   const what = describeResolved(resolved);
   // Concluding reads run side by side (A1/A2): the address and the site-error check.
-  const [state, site] = await timed(ctx, 'conclude', Promise.all([pageState(ctx.tabId), siteErrorOn(ctx.tabId)]));
+  const [state, site, report] = await timed(ctx, 'conclude', Promise.all([
+    pageState(ctx.tabId), siteErrorOn(ctx.tabId), evidence.navigated ? null : readChangeReport(ctx),
+  ]));
+  if (report) evidence.changes = report;
 
   // An in-app error page is a change, but not a useful one: the click must not
   // be reported as "the page changed" (D-34).
@@ -1463,7 +1466,7 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
 
   // Enter inside a form submits it, so it gets the same policy as clicking
   // that form's submit button. Ctrl+Enter often sends: same rule.
-  const context = await engine<KeyContext>(ctx.tabId, 'keyContext', { key: submit ? 'Enter' : parsed.base });
+  const context = await engine<KeyContext>(ctx.tabId, 'keyContext', { key: submit ? 'Enter' : parsed.base, remember: !canvas });
   if (context.challenge) gateChallenge(ctx, { challenge: context.challenge, docId: context.docId });
   // Same rule as field_fill: BrowserZap never types into a password, one-time-code or card field, so a key
   // that would put text there (a character, Space, or a paste shortcut) is the person's to press.
@@ -1537,7 +1540,10 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
   if (keyResult.defaultAction) evidence.defaultAction = keyResult.defaultAction;
   if (keyResult.prevented) evidence.pagePreventedDefault = true;
   if (settledMs > 0) evidence.waitedForSettleMs = settledMs;
-  const site = await timed(ctx, 'conclude', siteErrorOn(ctx.tabId));
+  const [site, report] = await timed(ctx, 'conclude', Promise.all([
+    siteErrorOn(ctx.tabId), evidence.navigated || canvas ? null : readChangeReport(ctx),
+  ]));
+  if (report) evidence.changes = report;
   if (site) {
     return failed(id, 'SITE_ERROR', `Pressed ${pressed}, but ${describeSiteError(site)}.`, {
       evidence: { ...evidence, siteError: site },
@@ -1630,6 +1636,21 @@ async function doHover(id: string, ctx: ActionContext, params: Params): Promise<
     evidence,
     payload: { ref: resolved.ref, element: elementOf(resolved) },
   }, await pageState(ctx.tabId));
+}
+
+/**
+ * The change report after a click or key press (perf wave 1, A9; `evidence.changes`): controls that appeared, with
+ * refs, and controls that went, as role + name, at most 12 each (`more` counts the rest). Null when the page navigated
+ * or did not answer in time: then page_inspect is the way to see the page.
+ */
+async function readChangeReport(ctx: ActionContext): Promise<Record<string, unknown> | null> {
+  const read = await engine<{ ok: true; report: Record<string, unknown> | null }>(ctx.tabId, 'changeReport', {}, BOOKKEEPING_TIMEOUT_MS)
+    .catch(() => null);
+  const report = read?.report;
+  if (!report) return null;
+  const added = report.added as unknown[] | undefined;
+  const removed = report.removed as unknown[] | undefined;
+  return added?.length || removed?.length ? report : null;
 }
 
 function diffInteractive(

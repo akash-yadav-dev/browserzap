@@ -468,6 +468,8 @@ export async function clickResolved(
   label = 'click',
   /** Re-check the element at dispatch time (A7). Off for a click at an offset inside the element (E-15). */
   recheck = true,
+  /** Remember the visible controls before the click, for the change report (A9). */
+  remember = false,
 ): Promise<ClickOutcome> {
   if (!resolved.point) return timed(ctx, 'act', clickInPage(ctx, resolved));
   try {
@@ -486,7 +488,7 @@ export async function clickResolved(
   // hidden tab, so the step-aside always happens before the click. The change baseline is taken when it answers, so
   // a page that changed during the glide's start is not credited to the click.
   const aimed = await engine<{ mutations?: number; check?: HitCheck | EngineFailure | null }>(ctx.tabId, 'aimAndCheck', {
-    point: resolved.point, label, marker: 'arrow', ref: recheck ? resolved.ref : undefined,
+    point: resolved.point, label, marker: 'arrow', ref: recheck ? resolved.ref : undefined, remember,
   }, BOOKKEEPING_TIMEOUT_MS).catch(() => null);
   if (aimed && typeof aimed.mutations === 'number') resolved.mutations = aimed.mutations;
   // The page did not answer in time (busy): click where it was resolved, as before this check existed.
