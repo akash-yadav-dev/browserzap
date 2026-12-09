@@ -486,6 +486,25 @@ async function finishTask(session: AgentSession, options: { keepMain: boolean },
  */
 const finishing = new Map<string, Promise<unknown>>();
 
+/** How long a call waits for its session's finish before it is refused (R2-07); the finish's own steps are bounded. */
+const FINISH_WAIT_MS = 15_000;
+
+/** Wait for a finish: `done`, or `cancelled` (the call's signal), or `timeout` after FINISH_WAIT_MS. */
+function waitForFinish(work: Promise<unknown>, signal: AbortSignal): Promise<'done' | 'cancelled' | 'timeout'> {
+  return new Promise((resolve) => {
+    const settle = (outcome: 'done' | 'cancelled' | 'timeout') => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+      resolve(outcome);
+    };
+    const onAbort = () => settle('cancelled');
+    const timer = setTimeout(() => settle('timeout'), FINISH_WAIT_MS);
+    signal.addEventListener('abort', onAbort, { once: true });
+    if (signal.aborted) onAbort();
+    work.then(() => settle('done'), () => settle('done'));
+  });
+}
+
 async function finishAndReset(session: AgentSession, options: { keepMain: boolean }): Promise<{ closed: number[]; kept: number[] }> {
   const keepTabId = options.keepMain ? session.mainTabId : null;
   const released = await releaseSessionTabs(session.id, session, { keepTabId });
@@ -1544,11 +1563,25 @@ async function handleBridgeMessage(message: AgentMessage): Promise<void> {
     return;
   }
 
-  // A finish of this session's task is under way: wait for it, then act in the fresh task (R1-08).
-  const finishingNow = finishing.get(sessionId);
-  if (finishingNow) await finishingNow.catch(() => undefined);
+  // Registered before any wait, so a cancel reaches a call that is still waiting for a finish (R2-07).
   const controller = new AbortController();
   inflight.set(message.id, controller);
+  // A finish of this session's task is under way: wait for it, then act in the fresh task (R1-08). Bounded and
+  // cancellable (R2-07). A finish that has not ended in time is not raced: acting beside it could open a tab the
+  // reset then forgets, so the call is refused and nothing is done.
+  const finishingNow = finishing.get(sessionId);
+  if (finishingNow) {
+    const waited = await waitForFinish(finishingNow, controller.signal);
+    if (waited !== 'done') {
+      inflight.delete(message.id);
+      reply(sessionId, waited === 'cancelled'
+        ? failed(message.id, 'CANCELLED', 'The call was cancelled while the previous task was still being finished; nothing was done.')
+        : failed(message.id, 'TIMEOUT', 'The previous task is still being finished, so nothing was done.', {
+          nextAction: 'Retry the call in a moment.',
+        }));
+      return;
+    }
+  }
   // No idle detach while this call runs on the tab; its countdown starts when the call ends (D-35).
   const heldTab = session.activeTabId;
   if (heldTab !== null) holdDebugger(heldTab);
