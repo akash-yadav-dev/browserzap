@@ -73,6 +73,11 @@ interface TabNetwork {
    * at a navigation (perf wave 1, A4).
    */
   navigations: number;
+  /**
+   * Main-frame XHR/fetch requests that may write (any method but GET, HEAD and OPTIONS). A click that sends one may
+   * navigate once the answer arrives (a POST, then `location.assign`), so its navigation follow is kept (R1-04, N-6).
+   */
+  writes: number;
   /** Recent start times per `type url` key, to recognise a page that polls. */
   recent: Map<string, number[]>;
   /** Keys that repeat at a near-regular interval: not work, so they never hold up a wait. */
@@ -80,6 +85,9 @@ interface TabNetwork {
   /** The tab's main frame (its debugger target id): documents of other frames are embeds, not the page. */
   mainFrameId?: string;
 }
+
+/** Request methods that only read: a click that sent only these is not followed for a late navigation (N-6). */
+const READ_ONLY_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 const tabs = new Map<number, TabNetwork>();
 
@@ -93,6 +101,8 @@ export interface NetworkState {
   started: number;
   /** Monotonic count of main-frame navigation signals (a Document request, a frame starting to load). */
   navigations: number;
+  /** Monotonic count of main-frame XHR/fetch requests with a method other than GET, HEAD or OPTIONS. */
+  writes?: number;
   /** The settle's view (SETTLE_TYPES from the main frame): in flight, and ms since one last started or ended. */
   settle: { pending: number; quietMs: number };
   slowest?: { url: string; type: string; ageMs: number };
@@ -136,6 +146,7 @@ export function trackTab(tabId: number): void {
       lastErrorAt: 0,
       started: 0,
       navigations: 0,
+      writes: 0,
       recent: new Map(),
       polling: new Set(),
     });
@@ -178,7 +189,7 @@ export function networkState(tabId: number): NetworkState {
     if (!slowest || ageMs > slowest.ageMs) slowest = { url: p.url, type: p.type, ageMs };
   }
   const out: NetworkState = {
-    tracked: true, pending, quietMs: now - tab.lastActivity, started: tab.started, navigations: tab.navigations,
+    tracked: true, pending, quietMs: now - tab.lastActivity, started: tab.started, navigations: tab.navigations, writes: tab.writes,
     settle: { pending: settlePending, quietMs: now - tab.lastSettleActivity }, slowest,
   };
   if (tab.lastErrorStatus !== null) out.lastServerError = { status: tab.lastErrorStatus, ageMs: now - tab.lastErrorAt };
@@ -212,7 +223,7 @@ onCdpEvent([
   if (!tab || !params) return;
   const p = params as {
     requestId?: string; type?: string; frameId?: string;
-    request?: { url?: string };
+    request?: { url?: string; method?: string };
     response?: { url?: string; status?: number };
   };
   if (method === 'Page.frameRequestedNavigation' || method === 'Page.frameStartedLoading') {
@@ -264,6 +275,10 @@ onCdpEvent([
       if (oldest !== undefined) tab.pending.delete(oldest);
     }
     tab.started += 1;
+    const mainFrame = !tab.mainFrameId || !p.frameId || p.frameId === tab.mainFrameId;
+    if ((p.type === 'XHR' || p.type === 'Fetch') && mainFrame && !READ_ONLY_METHODS.has((p.request?.method ?? 'GET').toUpperCase())) {
+      tab.writes += 1;
+    }
     // XHR/fetch of an embedded frame is that frame's work, not the page's.
     const settles = SETTLE_TYPES.has(p.type ?? '') && (!tab.mainFrameId || !p.frameId || p.frameId === tab.mainFrameId);
     tab.pending.set(p.requestId, { url: shortUrl(url), type: p.type ?? '', startedAt: now, key, settles });

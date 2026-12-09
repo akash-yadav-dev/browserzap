@@ -446,6 +446,7 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
     state: resolved.state,
     networkStarted,
     networkNavigations: netBefore.navigations,
+    networkWrites: netBefore.writes,
     mayNavigate: resolved.mayNavigate,
   }, expect, canvas && !expect && params.timeoutMs === undefined ? watchMs : watchBudget(params, expect, waitedMs + settledMs));
   if (reResolved) evidence.reResolvedStaleRef = true;

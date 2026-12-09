@@ -22,6 +22,8 @@ export interface Before {
   networkStarted?: number;
   /** Main-frame navigation signals counted when the action began (network.ts `navigations`). */
   networkNavigations?: number;
+  /** Main-frame XHR/fetch requests that may write, counted when the action began (network.ts `writes`). */
+  networkWrites?: number;
   /** The acted-on element can load a new document by itself (a link, a submit control, inside a form). */
   mayNavigate?: boolean;
 }
@@ -203,11 +205,18 @@ export async function observeAfter(
   }
 }
 
-/** Whether a settled click may still be about to navigate (A4). Without a baseline, keep the old behaviour. */
+/**
+ * Whether a settled click may still be about to navigate (A4, R1-04). Followed when the element can navigate by
+ * itself, when the main frame already started loading a document, or when the click sent a main-frame request that
+ * may write (POST, PUT, PATCH, DELETE): a page often navigates once such a request answers. Read-only traffic (a GET
+ * fetch, a lazy chunk) is not followed (owner decision N-6). Without a baseline, keep the old behaviour.
+ */
 function followWorthwhile(ctx: ActionContext, before: Before): boolean {
   if (before.mayNavigate !== false) return true;
   if (before.networkNavigations === undefined) return true;
-  return networkState(ctx.tabId).navigations > before.networkNavigations;
+  const now = networkState(ctx.tabId);
+  if (now.navigations > before.networkNavigations) return true;
+  return before.networkWrites !== undefined && (now.writes ?? 0) > before.networkWrites;
 }
 
 export function stripConnected(target: Record<string, unknown>): Record<string, unknown> {
