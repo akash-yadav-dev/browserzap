@@ -10,6 +10,7 @@
  * `tracked` is false and nothing is claimed.
  */
 
+import { onCdpEvent } from './cdp-events';
 import { isInjectedOrStreaming, isTelemetry } from './request-filter';
 
 /** Request types that hold up what a page shows. Images, media and fonts never block a step. */
@@ -203,7 +204,10 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
   tab.lastErrorAt = 0;
 });
 
-chrome.debugger.onEvent.addListener((source, method, params) => {
+onCdpEvent([
+  'Page.frameRequestedNavigation', 'Page.frameStartedLoading',
+  'Network.requestWillBeSent', 'Network.responseReceived', 'Network.loadingFinished', 'Network.loadingFailed',
+], (source, method, params) => {
   const tab = source.tabId === undefined ? undefined : tabs.get(source.tabId);
   if (!tab || !params) return;
   const p = params as {

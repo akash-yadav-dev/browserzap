@@ -21,6 +21,7 @@
  * Best effort: if Chrome refuses interception, the action runs as before.
  */
 
+import { onCdpEvent } from './cdp-events';
 import type { ActionResult } from '../types/protocol';
 import { cdp, ensureDebuggerAttached, holdDebugger, onTabReleased, releaseDebugger, trustedClickPoint } from './input';
 import { originAllowed, originOf, pageState, type ActionContext, type Params } from './context';
@@ -61,7 +62,7 @@ async function enablePage(tabId: number): Promise<void> {
   pageOn.add(tabId);
 }
 
-chrome.debugger.onEvent.addListener((source, method, params) => {
+onCdpEvent(['Page.fileChooserOpened'], (source, method, params) => {
   if (method !== 'Page.fileChooserOpened' || source.tabId === undefined || !choosers.has(source.tabId)) return;
   const p = params as { mode?: string; backendNodeId?: number } | undefined;
   choosers.set(source.tabId, { multiple: p?.mode === 'selectMultiple', backendNodeId: p?.backendNodeId });
@@ -228,7 +229,7 @@ function clipMessage(text: string): string {
   return clean.length > MESSAGE_MAX ? `${clean.slice(0, MESSAGE_MAX - 1)}…` : clean;
 }
 
-chrome.debugger.onEvent.addListener((source, method, params) => {
+onCdpEvent(['Page.javascriptDialogOpening', 'Page.javascriptDialogClosed'], (source, method, params) => {
   const tabId = source.tabId;
   if (tabId === undefined) return;
   if (method === 'Page.javascriptDialogOpening') {

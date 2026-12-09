@@ -24,6 +24,7 @@
  * ancestor whose box is the target's, found through the tracked DOM tree.
  */
 
+import { onCdpEvent } from './cdp-events';
 import type { ActionResult } from '../types/protocol';
 import type { EngineFailure } from '../types/engine';
 import { originAllowed, originOf, pageState, type ActionContext, type Params } from './context';
@@ -76,7 +77,7 @@ function sheetFor(tabId: number): Map<string, SheetInfo> {
 // Chrome replays every sheet it knows about when the CSS domain is enabled, which
 // is what makes the source position of a rule knowable at all: the rule itself
 // carries a styleSheetId, and this event carries that sheet's URL.
-chrome.debugger.onEvent.addListener((source, method, params) => {
+onCdpEvent(['CSS.styleSheetAdded', 'CSS.styleSheetRemoved'], (source, method, params) => {
   const tabId = source.tabId;
   if (tabId === undefined) return;
   if (method === 'CSS.styleSheetAdded') {

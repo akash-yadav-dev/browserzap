@@ -3,13 +3,14 @@
  * Chrome renders no frames for.
  */
 
+import { onCdpEvent } from './cdp-events';
 import type { ResolvedTarget } from '../types/engine';
 import type { ActionContext } from './context';
 import { ActionFailure, fromEngine } from './results';
 import { poll, withTimeout } from './polling';
 import { BOOKKEEPING_TIMEOUT_MS, Navigating, engine } from './engine-client';
 import { trackTab, untrackTab } from './network';
-import { devlogDetached, startDevlog } from './devlog';
+import { consoleDetached, devlogDetached, startDevlog } from './devlog';
 import { emulationDetached, emulationForgotten } from './emulation';
 import type { EngineFailure } from '../types/engine';
 import { LIMITS } from '../types/limits';
@@ -44,6 +45,23 @@ export const NETWORK_ENABLE_PARAMS = {
   /** Post data is never read: it can be a password or a card number. */
   maxPostDataSize: 0,
 } as const;
+/**
+ * The Network domain until an agent first asks for a body (perf wave 1, A11 / audit F6): events only, no response
+ * bodies kept in the renderer. Settle, diagnosis, page_network and page_stream need only the events.
+ */
+export const NETWORK_LIGHT_PARAMS = {
+  maxTotalBufferSize: 0,
+  maxResourceBufferSize: 0,
+  maxPostDataSize: 0,
+} as const;
+/**
+ * Tabs where page_request or page_har asked for bodies: their Network domain keeps the buffers above from then on,
+ * also after an idle detach and re-attach. Forgotten when the agent's control of the tab ends (markDetached) or the
+ * tab closes. Bodies of requests made before the first ask are not kept (the trade-off this buys).
+ */
+const bodiesWanted = new Set<number>();
+/** Tabs whose Network domain currently keeps bodies. */
+const bodiesOn = new Set<number>();
 /**
  * Chrome can end a fresh debugger session with reason `canceled_by_user` while its "started debugging" bar from
  * an earlier session is still going away (backlog E-12: a new session's first navigate failed, then every call said
@@ -124,15 +142,16 @@ async function attachAndSetUp(tabId: number): Promise<void> {
   // draft on the first keystroke) must not hold the whole action until the
   // bridge gives up after 45 s. All three are best effort.
   const setup = <T>(p: Promise<T>) => withTimeout(p, SETUP_COMMAND_MS, () => new Error('debugger setup timed out'));
-  await setup(cdp(tabId, 'Emulation.setFocusEmulationEnabled', { enabled: true })).catch(() => {});
-  // Watch the page's own requests so a slow step can say what it waited for
-  // (network.ts). A bounded buffer also keeps response bodies Chrome would
-  // otherwise discard, so page_request and page_har can read them (0.9.1);
-  // post data is never read. Best effort: without it, diagnosis just says less.
+  // The three are independent, so they go out together (perf wave 1, A11 / audit F14): one wait instead of three.
+  // Watch the page's own requests so a slow step can say what it waited for (network.ts). Response bodies are kept
+  // only once page_request or page_har asked for them (ensureBodyCapture); post data is never read. Best effort:
+  // without it, diagnosis just says less. page_console's own domains (Log, Runtime) wait for its first call.
   trackTab(tabId);
-  await setup(enableNetworkDomain(tabId)).catch(() => untrackTab(tabId));
-  // page_console / page_network (devlog.ts): the browser's own messages are collected from now on.
-  await setup(startDevlog(tabId, (method) => cdp(tabId, method))).catch(() => {});
+  await Promise.all([
+    setup(cdp(tabId, 'Emulation.setFocusEmulationEnabled', { enabled: true })).catch(() => {}),
+    setup(enableNetworkDomain(tabId)).catch(() => untrackTab(tabId)),
+    setup(startDevlog(tabId, (method) => cdp(tabId, method))).catch(() => {}),
+  ]);
   // A tab attached outside a held action (one it switched to mid-call) still gets let go of.
   scheduleIdleDetach(tabId);
 }
@@ -147,9 +166,11 @@ async function enableNetworkDomain(tabId: number): Promise<void> {
   if (networkOn.has(tabId)) return;
   const running = networkEnabling.get(tabId);
   if (running) return running;
+  const withBodies = bodiesWanted.has(tabId);
   const work = (async () => {
-    await cdp(tabId, 'Network.enable', NETWORK_ENABLE_PARAMS);
+    await cdp(tabId, 'Network.enable', withBodies ? NETWORK_ENABLE_PARAMS : NETWORK_LIGHT_PARAMS);
     networkOn.add(tabId);
+    if (withBodies) bodiesOn.add(tabId);
   })();
   networkEnabling.set(tabId, work);
   try {
@@ -157,6 +178,20 @@ async function enableNetworkDomain(tabId: number): Promise<void> {
   } finally {
     networkEnabling.delete(tabId);
   }
+}
+
+/**
+ * page_request / page_har: keep response bodies on this tab from now on (A11). Returns true when this call turned it
+ * on, so the caller can say that bodies of earlier requests were not kept. One `Network.enable` with the buffers; the
+ * event stream and the request records carry on.
+ */
+export async function ensureBodyCapture(tabId: number): Promise<boolean> {
+  await ensureNetworkDomain(tabId);
+  bodiesWanted.add(tabId);
+  if (bodiesOn.has(tabId)) return false;
+  await cdp(tabId, 'Network.enable', NETWORK_ENABLE_PARAMS);
+  bodiesOn.add(tabId);
+  return true;
 }
 
 /**
@@ -179,6 +214,7 @@ function clearSession(tabId: number, { forgetCancel = false }: { forgetCancel?: 
   attachedAt.delete(tabId);
   attaching.delete(tabId);
   networkOn.delete(tabId);
+  bodiesOn.delete(tabId);
   networkEnabling.delete(tabId);
   clearTimeout(idleTimers.get(tabId));
   idleTimers.delete(tabId);
@@ -196,6 +232,7 @@ export function onTabReleased(hook: (tabId: number) => void): void {
 
 export function markDetached(tabId: number): void {
   clearSession(tabId, { forgetCancel: true });
+  bodiesWanted.delete(tabId);
   untrackTab(tabId);
   devlogDetached(tabId);
   emulationForgotten(tabId);
@@ -219,6 +256,8 @@ const idleTimers = new Map<number, ReturnType<typeof setTimeout>>();
 export async function detachDebugger(tabId: number): Promise<void> {
   clearSession(tabId);
   untrackTab(tabId);
+  // Chrome turns the console domains off with the session: capture goes on again at the next attach.
+  consoleDetached(tabId);
   emulationDetached(tabId);
   await new Promise<void>((resolve) => {
     // Not attached, or the tab is gone: nothing to let go of.
@@ -314,7 +353,7 @@ const INPUT_ACK_MS = 150;
 const KEEP_RENDERING_MS = 10_000;
 const rendering = new Map<number, ReturnType<typeof setTimeout>>();
 
-chrome.debugger.onEvent.addListener((source, method, params) => {
+onCdpEvent(['Page.screencastFrame'], (source, method, params) => {
   if (method !== 'Page.screencastFrame' || source.tabId === undefined || !rendering.has(source.tabId)) return;
   const sessionId = (params as { sessionId?: number } | undefined)?.sessionId;
   if (sessionId !== undefined) cdp(source.tabId, 'Page.screencastFrameAck', { sessionId }).catch(() => {});
@@ -350,6 +389,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   // worker calls markDetached on the same event; this keeps the sets correct even
   // when a tab closes while another path (a panel, a profile probe) is mid-call.
   clearSession(tabId, { forgetCancel: true });
+  bodiesWanted.delete(tabId);
 });
 
 /**
