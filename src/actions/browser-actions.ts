@@ -1463,8 +1463,11 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
     // Draw the arrow at the focused control before the key is delivered, so the
     // person sees what is about to be pressed. Same baseline rule as a click:
     // the glide is visual, so the change baseline moves with it.
+    // `aim` answers within ~80 ms and plays the press where the glide ends (A6).
     if (context.point) {
-      const moved = await engine<{ mutations?: number }>(ctx.tabId, 'cursor', { phase: 'move', point: context.point }, 1500).catch(() => null);
+      const moved = await engine<{ mutations?: number }>(ctx.tabId, 'cursor', {
+        phase: 'aim', point: context.point, label: `press ${pressed}`,
+      }, BOOKKEEPING_TIMEOUT_MS).catch(() => null);
       if (moved && typeof moved.mutations === 'number') before.mutations = moved.mutations;
     }
     if (parsed.printable && parsed.modifiers.length === 0) {
@@ -1484,7 +1487,6 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
         sendInput(ctx.tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...base }),
       ]);
     }
-    if (context.point) drawCursor(ctx, { phase: 'press', point: context.point, label: `press ${pressed}` });
   }
 
   const acted = Boolean(keyResult.defaultAction && keyResult.defaultAction !== 'none');

@@ -7,7 +7,7 @@ import type { ResolvedTarget } from '../types/engine';
 import type { ActionContext } from './context';
 import { ActionFailure, fromEngine } from './results';
 import { withTimeout } from './polling';
-import { Navigating, engine } from './engine-client';
+import { BOOKKEEPING_TIMEOUT_MS, Navigating, engine } from './engine-client';
 import { trackTab, untrackTab } from './network';
 import { devlogDetached, startDevlog } from './devlog';
 import { emulationDetached, emulationForgotten } from './emulation';
@@ -434,16 +434,15 @@ export async function clickResolved(ctx: ActionContext, resolved: ResolvedTarget
   // sees the arrow arrive and the ripple land. It is purely visual: the click
   // still goes through CDP at the same point, and the OS pointer never moves.
   // A click is a click, not typing: it is always the arrow, never a caret.
-  if (!resolved.hidden) {
-    const before = await engine<{ mutations?: number }>(ctx.tabId, 'cursor', { phase: 'move', point: resolved.point, marker: 'arrow' }, 1500).catch(() => null);
-    // The glide takes up to 240 ms; take the change baseline afterwards so a
-    // page that changed during it is not credited to the click.
-    if (before && typeof before.mutations === 'number') resolved.mutations = before.mutations;
-  }
+  // One call (perf wave 1, A6): it moves Stop and the approval card out of the click's way, starts the glide and
+  // answers within ~80 ms; the press and ripple land where the glide ends. Also in a hidden tab, so the step-aside
+  // always happens before the click. The change baseline is taken when it answers, so a page that changed during
+  // the glide's start is not credited to the click.
+  const aimed = await engine<{ mutations?: number }>(ctx.tabId, 'cursor', {
+    phase: 'aim', point: resolved.point, label, marker: 'arrow',
+  }, BOOKKEEPING_TIMEOUT_MS).catch(() => null);
+  if (aimed && typeof aimed.mutations === 'number') resolved.mutations = aimed.mutations;
   await mouseClick(ctx.tabId, resolved.point);
-  if (!resolved.hidden) {
-    engine(ctx.tabId, 'cursor', { phase: 'click', point: resolved.point, label, marker: 'arrow' }, 1500).catch(() => {});
-  }
   return { via: 'trusted' };
 }
 
