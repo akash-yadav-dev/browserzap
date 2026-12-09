@@ -130,6 +130,11 @@ function watchBudget(params: Params, expect: Expectation | undefined, waitedMs: 
   return Math.max(floor, boundedTimeout(params.timeoutMs, floor) - waitedMs);
 }
 
+/** A missing named target may stop waiting early (A8) only when the caller set no bound of its own. */
+function mayFailFast(params: Params): boolean {
+  return params.timeoutMs === undefined && !(params.target as Target | undefined)?.ref;
+}
+
 function targetWait(params: Params): number {
   return params.timeoutMs === undefined ? LIMITS.DEFAULT_TARGET_WAIT_MS : boundedTimeout(params.timeoutMs, LIMITS.DEFAULT_TARGET_WAIT_MS);
 }
@@ -240,8 +245,10 @@ async function resolveTarget(
   target: Target,
   purpose: string,
   waitMs = 0,
+  failFast = false,
 ): Promise<{ resolved: ResolvedTarget; reResolved: boolean; waitedMs: number; busyMs: number; slowestSeen?: NetworkState['slowest'] }> {
-  const { result: first, waitedMs, busyMs, slowestSeen } = await untilTargetReady<ResolvedTarget>(ctx, 'resolve', { target, purpose, scroll: true }, waitMs);
+  const { result: first, waitedMs, busyMs, slowestSeen } =
+    await untilTargetReady<ResolvedTarget>(ctx, 'resolve', { target, purpose, scroll: true }, waitMs, { failFast });
   if (first.ok) return { resolved: first, reResolved: false, waitedMs, busyMs, slowestSeen };
 
   // A stale ref may be refreshed automatically only when the same role+name is
@@ -370,7 +377,7 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
   const startedAt = Date.now();
   const [{ settledMs, canvas, watchMs }, first] = await Promise.all([
     settleUnlessCanvas(ctx),
-    resolveTarget(ctx, target, 'click', targetWait(params)),
+    resolveTarget(ctx, target, 'click', targetWait(params), mayFailFast(params)),
   ]);
   let { resolved, reResolved, waitedMs, busyMs, slowestSeen } = first;
   if (settledMs > 0) {
@@ -561,7 +568,7 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
   // toggle / special input); the text is typed by this layer through Chrome.
   // A failed prepare writes nothing, so polling for a late field is safe.
   const waited = await untilTargetReady<FillPrep | EngineFailure>(
-    ctx, 'fillPrepare', { target: params.target }, Math.max(0, targetWait(params) - settledMs),
+    ctx, 'fillPrepare', { target: params.target }, Math.max(0, targetWait(params) - settledMs), { failFast: mayFailFast(params) },
   );
   let prep = waited.result;
   const waitedForTargetMs = waited.waitedMs >= TARGET_POLL_START_MS ? waited.waitedMs : undefined;

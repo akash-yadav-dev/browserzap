@@ -46,7 +46,7 @@ import { siteError } from './site-error';
 import { fileInput } from './upload';
 import { removeStaleOverlays } from './overlay';
 import { hitCheck, resolve, snapshot } from './snapshot';
-import { resetMemos } from './state';
+import { resetMemos, state } from './state';
 import { styleSync } from './style-sheets';
 
 declare global {
@@ -125,7 +125,13 @@ if (globalThis.__browserzapEngine?.version !== ENGINE_VERSION) {
       if (!fn) return fail('INVALID_ARGUMENT', `Unknown engine operation: ${op}`);
       resetMemos();
       try {
-        return fn(args ?? {});
+        const result = fn(args ?? {});
+        // A failure carries the change counter, so a target wait can tell a page that is still changing from one
+        // that has stopped (A8). Numbers only.
+        if (result && typeof result === 'object' && (result as { ok?: unknown }).ok === false && !('mutations' in result)) {
+          (result as { mutations?: number }).mutations = state.mutations;
+        }
+        return result;
       } catch (err) {
         return fail('INTERNAL', err instanceof Error ? err.message : String(err));
       } finally {

@@ -119,6 +119,8 @@ export interface EngineFailure {
   sensitive?: string;
   staleFingerprint?: string;
   staleContext?: string;
+  /** The page's change counter when it failed: lets a target wait see that nothing is changing (A8 fail-fast). */
+  mutations?: number;
 }
 
 export interface ResolvedTarget {

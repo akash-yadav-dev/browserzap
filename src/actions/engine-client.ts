@@ -6,7 +6,7 @@
 import type { EngineFailure } from '../types/engine';
 import type { ActionContext } from './context';
 import { ActionFailure } from './results';
-import { POLL_MS, poll, withTimeout } from './polling';
+import { type Clock, POLL_MS, poll, realClock, withTimeout } from './polling';
 import { networkState, type NetworkState } from './network';
 
 /** No single page-engine call may take longer; a stuck page fails clearly. */
@@ -96,6 +96,40 @@ export async function engineSettled<T>(ctx: ActionContext, op: string, args: Rec
 /** Failures that can clear up on their own while a slow page renders. Ambiguity, staleness and policy never do. */
 const WAITABLE_CODES = new Set<string>(['TARGET_NOT_FOUND', 'TARGET_NOT_INTERACTABLE']);
 
+/** How long a missing target with near misses, on a page that has stopped changing, is waited for (A8). */
+export const FAIL_FAST_MS = 1000;
+
+/**
+ * Stop waiting for a missing target early (perf wave 1, A8; NEEDS OWNER, ADR-007 §Revision "rejected: stopping
+ * early when the page looks idle"). Deliberately narrow, so a slow page is still waited for:
+ * - only TARGET_NOT_FOUND that came with near-miss candidates (most likely a wrong or changed name),
+ * - only when the caller gave no timeoutMs (an explicit bound is always honoured),
+ * - only when the request table is visible and quiet (a form waiting on its server is not idle),
+ * - only when the page's DOM has not changed for FAIL_FAST_MS, and at least FAIL_FAST_MS was waited.
+ * Pure, so a unit test can drive it.
+ */
+export function shouldFailFast(input: {
+  result: { ok: boolean; code?: string; candidates?: unknown[] };
+  allowed: boolean;
+  elapsedMs: number;
+  domQuietMs: number;
+  network: Pick<NetworkState, 'tracked' | 'settle'>;
+}): boolean {
+  const { result, allowed, elapsedMs, domQuietMs, network } = input;
+  if (!allowed || result.ok || result.code !== 'TARGET_NOT_FOUND' || !result.candidates?.length) return false;
+  if (elapsedMs < FAIL_FAST_MS || domQuietMs < FAIL_FAST_MS) return false;
+  return network.tracked && network.settle.pending === 0;
+}
+
+/** What a target wait reads; injected so a fake clock and a fake engine can drive it (A17). */
+export interface TargetWaitDeps {
+  clock: Clock;
+  call: <T>(tabId: number, op: string, args: Record<string, unknown>, timeoutMs: number) => Promise<T>;
+  network: (tabId: number) => NetworkState;
+}
+
+const realTargetDeps: TargetWaitDeps = { clock: realClock, call: engine, network: networkState };
+
 /**
  * Run a target-resolving engine operation, polling while the target is not
  * there yet or not yet usable: a form still loading, a button still disabled,
@@ -113,12 +147,18 @@ const WAITABLE_CODES = new Set<string>(['TARGET_NOT_FOUND', 'TARGET_NOT_INTERACT
  * like an idle one, and the caller chose the bound.
  */
 export async function untilTargetReady<T extends { ok: boolean }>(
-  ctx: ActionContext,
+  ctx: Pick<ActionContext, 'tabId' | 'signal'>,
   op: string,
   args: Record<string, unknown>,
   waitMs: number,
-): Promise<{ result: T | EngineFailure; waitedMs: number; busyMs: number; slowestSeen?: NetworkState['slowest'] }> {
-  const deadline = Date.now() + waitMs;
+  options: { failFast?: boolean } = {},
+  deps: TargetWaitDeps = realTargetDeps,
+): Promise<{ result: T | EngineFailure; waitedMs: number; busyMs: number; slowestSeen?: NetworkState['slowest']; failedFast?: boolean }> {
+  const { clock } = deps;
+  const deadline = clock.now() + waitMs;
+  let lastMutations: number | undefined;
+  let lastChangeAt = clock.now();
+  let failedFast = false;
   let busyMs = 0;
   let busyError: unknown = null;
   let slowestSeen: NetworkState['slowest'];
@@ -127,26 +167,41 @@ export async function untilTargetReady<T extends { ok: boolean }>(
   // and is not reported as `waitedForTargetMs` (ADR-007).
   let checks = 0;
   const outcome = await poll<T | EngineFailure>(
-    { budgetMs: waitMs, intervalMs: TARGET_POLL_START_MS, maxIntervalMs: TARGET_POLL_MAX_MS, signal: ctx.signal },
-    async () => {
+    { budgetMs: waitMs, intervalMs: TARGET_POLL_START_MS, maxIntervalMs: TARGET_POLL_MAX_MS, signal: ctx.signal, clock },
+    async (elapsedMs) => {
       checks += 1;
       let result: T | EngineFailure;
-      const callStarted = Date.now();
+      const callStarted = clock.now();
       // While waiting, one unanswered call must not outlast the wait itself.
       const callMs = waitMs > 0 ? Math.max(1000, Math.min(ENGINE_CALL_TIMEOUT_MS, deadline - callStarted)) : ENGINE_CALL_TIMEOUT_MS;
       try {
-        result = await engine<T | EngineFailure>(ctx.tabId, op, args, callMs);
+        result = await deps.call<T | EngineFailure>(ctx.tabId, op, args, callMs);
       } catch (err) {
         const busy = err instanceof ActionFailure && err.code === 'TIMEOUT';
         if (busy) {
-          busyMs += Date.now() - callStarted;
+          busyMs += clock.now() - callStarted;
           busyError = err;
         }
-        if (!(err instanceof Navigating || busy) || Date.now() > deadline) throw err;
+        if (!(err instanceof Navigating || busy) || clock.now() > deadline) throw err;
         return { done: false, retryInMs: POLL_MS };
       }
-      const net = networkState(ctx.tabId);
+      const net = deps.network(ctx.tabId);
       if (net.slowest && (!slowestSeen || net.slowest.ageMs > slowestSeen.ageMs)) slowestSeen = net.slowest;
+      const mutations = (result as { mutations?: unknown }).mutations;
+      if (typeof mutations === 'number' && mutations !== lastMutations) {
+        if (lastMutations !== undefined) lastChangeAt = clock.now();
+        lastMutations = mutations;
+      }
+      if (isWaitable(result) && shouldFailFast({
+        result: result as EngineFailure,
+        allowed: options.failFast === true && typeof mutations === 'number',
+        elapsedMs,
+        domQuietMs: clock.now() - lastChangeAt,
+        network: net,
+      })) {
+        failedFast = true;
+        return { done: true, value: result };
+      }
       return { done: !isWaitable(result), value: result };
     },
   );
@@ -160,11 +215,13 @@ export async function untilTargetReady<T extends { ok: boolean }>(
     }
     throw new Navigating('the page kept navigating');
   }
-  if (!outcome.done && outcome.elapsedMs > 0) {
+  if ((!outcome.done || failedFast) && outcome.elapsedMs > 0) {
     const failure = result as EngineFailure;
-    failure.message = `${failure.message} (waited ${outcome.elapsedMs} ms)`;
+    failure.message = failedFast
+      ? `${failure.message} (waited ${outcome.elapsedMs} ms; the page stopped changing and near matches exist, so it was not waited for longer — pass timeoutMs to wait the full time)`
+      : `${failure.message} (waited ${outcome.elapsedMs} ms)`;
   }
-  return { result, waitedMs: checks > 1 ? outcome.elapsedMs : 0, busyMs, slowestSeen };
+  return { result, waitedMs: checks > 1 ? outcome.elapsedMs : 0, busyMs, slowestSeen, failedFast: failedFast || undefined };
 }
 
 function isWaitable(result: { ok: boolean }): boolean {
