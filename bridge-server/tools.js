@@ -51,6 +51,9 @@ const TARGET = {
   },
 };
 
+/** TARGET without its note, for a target repeated per item (form_fill's fields). */
+const { description: _targetNote, ...TARGET_NO_NOTE } = TARGET;
+
 const EXPECT = {
   type: 'object',
   description:
@@ -193,6 +196,8 @@ const MCP_TOOLS = [
           type: 'boolean',
           description: 'Reload while bypassing the HTTP cache, like a hard reload: only with history "reload".',
         },
+        // Read by the extension's navigate (perf wave 1, A13): by default it returns at DOM ready + network almost idle.
+        waitUntil: { type: 'string', enum: ['load'], description: 'Wait for the load event, not DOM ready.' },
         timeoutMs: TIMEOUT,
       },
     },
@@ -202,14 +207,14 @@ const MCP_TOOLS = [
     description:
       'Click one element and report what changed. Polls for the target to appear and become clickable, so a ' +
       'slow page needs no extra wait call. A click that submits, sends, pays, deletes or publishes needs ' +
-      'approval: the first call returns USER_CONFIRMATION_REQUIRED with an approvalId, then repeat with it. ' +
-      '`expect` not met is POSTCONDITION_NOT_MET.',
+      'approval: the first call returns USER_CONFIRMATION_REQUIRED with an approvalId, then repeat with it.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
       required: ['target'],
       properties: {
         target: TARGET,
+        // EXPECT's own note says that an unmet expect is POSTCONDITION_NOT_MET.
         expect: EXPECT,
         offset: {
           ...OFFSET,
@@ -219,12 +224,10 @@ const MCP_TOOLS = [
         approvalId: { type: 'string', maxLength: 64 },
         // Click variants (perf wave 1, shared contract with the extension): same approval and risk rules as a plain
         // click. An extension that predates them is refused by the bridge rather than left to do a plain left click.
-        button: { type: 'string', enum: ['left', 'right', 'middle'], description: 'Default left.' },
-        clickCount: { type: 'integer', minimum: 1, maximum: 2, description: '2 for a double click.' },
-        modifiers: {
-          type: 'array', maxItems: 4, items: { type: 'string', enum: ['Alt', 'Control', 'Meta', 'Shift'] },
-          description: 'Keys held during the click.',
-        },
+        // No property notes: the names and enums say it (tool-list budget, R1-07).
+        button: { type: 'string', enum: ['left', 'right', 'middle'] },
+        clickCount: { type: 'integer', minimum: 1, maximum: 2 },
+        modifiers: { type: 'array', maxItems: 4, items: { type: 'string', enum: ['Alt', 'Control', 'Meta', 'Shift'] } },
       },
     },
   },
@@ -308,9 +311,8 @@ const MCP_TOOLS = [
   {
     name: 'form_fill',
     description:
-      'Fill fields in order, each verified like field_fill: text, "true"/"false" for a checkbox or radio, or a ' +
-      'native <select> option by label or value. Stops at the first failure and lists the fields not attempted. ' +
-      'Sensitive fields: USER_ACTION_REQUIRED. `submit: true` presses Enter in the last (text) field.',
+      'Fill fields in order, each like field_fill (a native <select> takes an option label or value). Stops at ' +
+      'the first failure and lists the fields not attempted. `submit: true` presses Enter in the last text field.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -325,12 +327,13 @@ const MCP_TOOLS = [
             additionalProperties: false,
             required: ['target', 'value'],
             properties: {
-              target: TARGET,
+              // The shape every other tool's target has; its note is not repeated per field (tool-list budget, R1-07).
+              target: TARGET_NO_NOTE,
               value: { type: 'string', maxLength: 10000 },
             },
           },
         },
-        submit: { type: 'boolean', description: 'Press Enter in the last field after filling.' },
+        submit: { type: 'boolean' },
       },
     },
   },
@@ -533,15 +536,15 @@ const MCP_TOOLS = [
   },
   {
     name: 'browser_close_tab',
-    description: 'Close a tab of this session (default: the current one); a helper tab takes you back to the main tab. ' +
-      'On the main tab, or with all: true, closes the whole session tab group and ends the task: call it when the ' +
-      'task is done. The profile stays chosen; the next browser call starts a new task.',
+    description: 'Close a session tab (default: the current one); a helper takes you back to the main tab. The main ' +
+      'tab, or all: true, closes the session\'s tab group and ends the task: call it when the task is done. The ' +
+      'profile stays chosen; the next browser call starts a new task.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
       properties: {
         tabId: { type: 'integer', minimum: 0 },
-        all: { type: 'boolean', description: 'Close every tab of this session and end the task.' },
+        all: { type: 'boolean' },
       },
     },
   },

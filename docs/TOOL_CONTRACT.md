@@ -69,20 +69,20 @@ asked, `page_dialog` answers a dialog, and `page_emulate` changes how the tab is
 `page_viewport`, `page_measure`, `page_check`, `style_apply`, `style_list`, `style_remove`, `element_drag` and `text_select`;
 0.9.1 adds `browser_profile_info` and `browser_profile_probe`, the seven debugging tools above, new fields on
 `browser_list_profiles` and `browser_select_profile`, and new options on `browser_navigate` (`history`, `ignoreCache`) and
-`screenshot_capture` (`fullPage`, `format`); perf wave 1 adds `form_fill`, `button`, `clickCount` and `modifiers` on `element_click`, and `all` on `browser_close_tab`). One extension action has no tool: `notify` (`INTERNAL_ACTIONS`), the "5 of 5 done" desktop
+`screenshot_capture` (`fullPage`, `format`); perf wave 1 adds `form_fill`, `button`, `clickCount` and `modifiers` on `element_click`, `waitUntil` on `browser_navigate`, and `all` on `browser_close_tab`). One extension action has no tool: `notify` (`INTERNAL_ACTIONS`), the "5 of 5 done" desktop
 notification a finished batch sends — counts only.
 
 **Lean tool profiles (`BROWSERZAP_TOOLS`).** The whole tool list is re-sent on **every** request, so its size is a
-per-turn cost: the published list of 55 tools is ~53.3 kB (~13.3k tokens). (The 67.8 kB this section used to give was the raw `MCP_TOOLS` before the published list dropped the repeated target notes and length caps; it was stale.) A profile narrows what `tools/list` offers, by family
+per-turn cost: the published list of 55 tools is ~52.9 kB (~13.2k tokens). (The 67.8 kB this section used to give was the raw `MCP_TOOLS` before the published list dropped the repeated target notes and length caps; it was stale.) A profile narrows what `tools/list` offers, by family
 (`TOOL_FAMILIES` in `tools.js`). Default is `full`, so nothing changes unless someone opts in.
 
 | `BROWSERZAP_TOOLS` | Tools | Bytes | Saves | Contains |
 |---|---|---|---|---|
-| `full` (default) | 55 | 53,338 | — | everything |
-| `core+workflow` | 42 | 43,377 | 19% | core plus workflows |
-| `core+debug` | 40 | 38,942 | 27% | core plus the debugging reads |
-| `core` | 33 | 33,238 | 38% | page, styles, tabs, files, task |
-| `core-lite` | 24 | 27,767 | 48% | page and task only, plus `browser_close_tab` |
+| `full` (default) | 55 | 52,909 | — | everything |
+| `core+workflow` | 42 | 42,948 | 19% | core plus workflows |
+| `core+debug` | 40 | 38,513 | 27% | core plus the debugging reads |
+| `core` | 33 | 32,809 | 38% | page, styles, tabs, files, task |
+| `core-lite` | 24 | 27,338 | 48% | page and task only, plus `browser_close_tab` |
 
 Bytes are the published list (`publishedTools`, what `tools/list` sends), measured with `JSON.stringify` on the perf
 wave 1 branch. A tool that names the same target shape twice (`element_click`'s `expect.target` / `targetGone`,
