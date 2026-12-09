@@ -551,12 +551,19 @@ async function drawPrompt(session: AgentSession): Promise<void> {
   }).catch(() => {});
 }
 
-/** Everything the agent drew on the page goes: the person is in charge now. */
-function clearAgentOverlays(tabId: number): void {
+/**
+ * Everything the agent drew on the page goes: the person is in charge now. `note: false` leaves the finished note
+ * alone: the session-end release decides that per tab, after it knows which tabs are kept (R2-03).
+ */
+function clearAgentOverlays(tabId: number, { note = true }: { note?: boolean } = {}): void {
   indicator(tabId, 'hide');
   cursor(tabId, 'hide');
   runEngine(tabId, 'handoff', { phase: 'hide' }).catch(() => {});
   hideApproval(tabId);
+  if (note) hideNote(tabId);
+}
+
+function hideNote(tabId: number): void {
   runEngine(tabId, 'note', { phase: 'hide' }).catch(() => {});
 }
 
@@ -801,8 +808,12 @@ async function releaseSessionTabs(
   const keepHandoffTab = handoffTabId !== null && (handoffTyped || session.pause?.moved === true);
 
   // The session is going away: take its "agent in control" indicator, cursor,
-  // approval card and any hand-off prompt with it.
-  if (session.activeTabId !== null) clearAgentOverlays(session.activeTabId);
+  // approval card and any hand-off prompt with it. Not the note: a tab that is kept gets "the agent finished" below,
+  // and a `note hide` sent now can land after that `note show` on a tab whose engine must be injected first (two
+  // separate scripting round trips, not ordered), leaving no note (R2-03). The hide is sent below only to an active tab
+  // that is neither kept nor closed.
+  const activeAtEnd = session.activeTabId;
+  if (activeAtEnd !== null) clearAgentOverlays(activeAtEnd, { note: false });
   // Let go of the debugger on every tab the session had, so Chrome's
   // "debugging this browser" bar goes away with the session (D-35).
   // A live session may already hold these tabs: the same agent coming straight back (a profile switch, a quick
@@ -885,6 +896,10 @@ async function releaseSessionTabs(
       finishedNote(id);
       keptOut.push(id);
     }
+  }
+  // The active tab neither kept (it got the note above) nor closed: an earlier note on it goes, as before.
+  if (activeAtEnd !== null && !keep.includes(activeAtEnd) && !movedOut.includes(activeAtEnd) && !closeNow.includes(activeAtEnd)) {
+    hideNote(activeAtEnd);
   }
   for (const [id, approval] of approvals) {
     if (approval.sessionId === sessionId) {
