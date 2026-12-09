@@ -33,22 +33,33 @@ export async function siteErrorOn(tabId: number): Promise<SiteError | null> {
  * the page (R1-03); if the joint call still does not answer in time, the site-error check is asked again on its own,
  * so a slow report never costs the safety check (D-34). A page too busy for that too gives neither, as before.
  */
-export async function concludeReads(tabId: number, wantReport: boolean): Promise<{ site: SiteError | null; report: Record<string, unknown> | null }> {
-  const joint = await concludeOnce(tabId, wantReport);
+export async function concludeReads(tabId: number, wantReport: boolean, guard = false): Promise<Concluded> {
+  const joint = await concludeOnce(tabId, wantReport, guard);
   if (joint) return joint;
   return { site: wantReport ? await siteErrorOn(tabId) : null, report: null };
 }
 
-async function concludeOnce(tabId: number, wantReport: boolean): Promise<{ site: SiteError | null; report: Record<string, unknown> | null } | null> {
+interface Concluded {
+  site: SiteError | null;
+  report: Record<string, unknown> | null;
+  /** The hit guard cancelled a press that arrived after the click returned (R1-05): nothing was clicked. */
+  blocked?: boolean;
+}
+
+async function concludeOnce(tabId: number, wantReport: boolean, guard: boolean): Promise<Concluded | null> {
   try {
-    const result = await engine<{ ok: true; siteError: SiteError | null; report: Record<string, unknown> | null }>(
-      tabId, 'conclude', { network5xx: recentServerError(tabId), report: wantReport }, BOOKKEEPING_TIMEOUT_MS,
+    const result = await engine<{ ok: true; siteError: SiteError | null; report: Record<string, unknown> | null; guard?: string }>(
+      tabId, 'conclude', { network5xx: recentServerError(tabId), report: wantReport, ...(guard ? { guard: true } : {}) }, BOOKKEEPING_TIMEOUT_MS,
     );
     if (!result.ok) return { site: null, report: null };
     const report = result.report;
     const added = report?.added as unknown[] | undefined;
     const removed = report?.removed as unknown[] | undefined;
-    return { site: result.siteError, report: added?.length || removed?.length ? report : null };
+    return {
+      site: result.siteError,
+      report: added?.length || removed?.length ? report : null,
+      ...(result.guard === 'blocked' ? { blocked: true } : {}),
+    };
   } catch {
     return null;
   }

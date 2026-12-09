@@ -11,6 +11,7 @@ import { type Entry, collectInteractive, detectChallenge, pruneRefs, refFor, ris
 import { fail, isDialogElement, match, notInteractable, quoted, resolveRef, withinMatches } from './match';
 import { accessibleName, labelsOf } from './names';
 import { isOverlayNode } from './overlay';
+import { armHitGuard, disarmHitGuard } from './hit-guard';
 import { type ModalLayer, closeControlOf, consentControlsOf, modalLayers } from './popup';
 import { type ModalLayerRole, closeName } from './popup-rules';
 import { siteErrorOf } from './site-error';
@@ -354,9 +355,25 @@ function hitPoint(
  * The dispatch-time re-check (perf wave 1, A7; Playwright's "stable" and "receives events"): right before a trusted
  * click, measure the resolved element again. `moved` says the click point is no longer the one resolved (an animated
  * drawer, a late image shifting the layout): the caller samples again until it holds still. A covered, hidden, removed
- * or changed element is a failure, so nothing is clicked. Read-only: it never scrolls.
+ * or changed element is a failure, so nothing is clicked. Read-only: it never scrolls. With `guard: true` it also arms
+ * the hit guard at the point it measured (hit-guard.ts), so a press that would land on anything else is cancelled.
  */
 export function hitCheck(args: Record<string, unknown>): unknown {
+  const checked = measureHit(args);
+  if (args.guard === true) {
+    if ((checked as { ok?: unknown }).ok === true) {
+      const { el, proxy, point } = checked as { el: Element; proxy: Element; point: { x: number; y: number } };
+      armHitGuard(el, proxy, point);
+    } else {
+      disarmHitGuard();
+    }
+  }
+  if ((checked as { ok?: unknown }).ok !== true) return checked;
+  const { el: _el, proxy: _proxy, ...answer } = checked as Record<string, unknown>;
+  return answer;
+}
+
+function measureHit(args: Record<string, unknown>): unknown {
   const entry = resolveRef(String(args.ref));
   if ('ok' in entry) return entry;
   const what = `${entry.role} ${quoted(entry.name)}`;
@@ -367,7 +384,7 @@ export function hitCheck(args: Record<string, unknown>): unknown {
   if ('code' in hit) return hit;
   const was = args.point as { x?: number; y?: number } | undefined;
   const moved = !was || Math.abs(Number(was.x) - hit.point.x) > 1 || Math.abs(Number(was.y) - hit.point.y) > 1;
-  return { ok: true, point: hit.point, pageRect: hit.pageRect, moved, mutations: state.mutations };
+  return { ok: true, point: hit.point, pageRect: hit.pageRect, moved, mutations: state.mutations, el: entry.el, proxy };
 }
 
 /**

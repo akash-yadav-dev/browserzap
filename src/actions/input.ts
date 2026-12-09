@@ -478,6 +478,8 @@ function refuseVariantInPage(variant: ClickVariant): void {
 
 interface ClickOutcome {
   via: 'trusted' | 'dom';
+  /** The hit guard had not seen the press yet when the click returned: the concluding read asks it again (R1-05). */
+  guardPending?: boolean;
   /** Control state right after an in-page click (synchronous, so already final). */
   state?: Record<string, unknown>;
 }
@@ -556,15 +558,38 @@ export async function clickResolved(
   // answers within ~80 ms (the press and ripple land where the glide ends), and measures the element again. Also in a
   // hidden tab, so the step-aside always happens before the click. The change baseline is taken when it answers, so
   // a page that changed during the glide's start is not credited to the click.
+  // The check also arms the in-page hit guard (`guard`): a press that would land on anything but the target is
+  // cancelled there, so a layout shift between this check and the press can never click a neighbour (R1-05).
   const aimed = await engine<{ mutations?: number; check?: HitCheck | EngineFailure | null }>(ctx.tabId, 'aimAndCheck', {
-    point: resolved.point, label, marker: 'arrow', ref: recheck ? resolved.ref : undefined, remember,
-  }, BOOKKEEPING_TIMEOUT_MS).catch(() => null);
-  if (aimed && typeof aimed.mutations === 'number') resolved.mutations = aimed.mutations;
-  // The page did not answer in time (busy): click where it was resolved, as before this check existed.
-  if (aimed?.check) resolved.point = await stablePoint(ctx, resolved, aimed.check);
+    point: resolved.point, label, marker: 'arrow', ref: recheck ? resolved.ref : undefined, remember, guard: recheck,
+  }, AIM_TIMEOUT_MS).catch(() => null);
   mark(ctx, 'glide', Date.now() - glideStarted);
+  // No answer: Stop and the approval card may not have stepped aside and the target was not checked, so the press is
+  // not sent blind (R1-06). Nothing was clicked; the caller may look the target up again within its budget.
+  if (!aimed) {
+    throw new NotClicked('TIMEOUT', `The page did not answer before the click, so ${resolved.role} "${resolved.name}" was not clicked.`, {
+      nextAction: 'The page is busy. Retry the click, or check the page with page_inspect first.',
+    });
+  }
+  if (typeof aimed.mutations === 'number') resolved.mutations = aimed.mutations;
+  if (aimed.check) resolved.point = await stablePoint(ctx, resolved, aimed.check);
   await timed(ctx, 'act', mouseClick(ctx.tabId, resolved.point, variant));
-  return { via: 'trusted' };
+  if (!aimed.check) return { via: 'trusted' };
+  // Where the press landed, from the guard. Unreadable (a navigation started): the press went somewhere real.
+  const landed = await engine<{ outcome?: string }>(ctx.tabId, 'hitGuard', {}, BOOKKEEPING_TIMEOUT_MS).catch(() => null);
+  if (landed?.outcome === 'blocked') throw movedAtClick(resolved);
+  return { via: 'trusted', guardPending: landed?.outcome === 'waiting' };
+}
+
+/** How long the aim and dispatch-time check may take before the click is refused (main's cursor bound). */
+const AIM_TIMEOUT_MS = 1500;
+
+/** The hit guard cancelled the press: something else was under the point at that moment, and nothing was clicked. */
+export function movedAtClick(resolved: { role: string; name: string }): NotClicked {
+  return new NotClicked('TARGET_NOT_INTERACTABLE',
+    `${resolved.role} "${resolved.name}" moved at the moment of the click; the press was cancelled, so nothing was clicked.`, {
+      nextAction: 'Retry the click; the target is looked up again where it is now.',
+    });
 }
 
 interface HitCheck {

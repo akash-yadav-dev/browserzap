@@ -43,7 +43,7 @@ import { ActionFailure, completed, failed, fromEngine } from './results';
 import { MAX_POLL_MS, POLL_MS, poll, sleep, withTimeout } from './polling';
 import { BOOKKEEPING_TIMEOUT_MS, Navigating, TARGET_POLL_START_MS, engine, engineCallCount, engineSettled, untilTargetReady } from './engine-client';
 import { keepRendering } from './input';
-import { NotClicked, cdp, clickResolved, clickVariantOf, cursorLabel, deleteSelectionTrusted, drawCursor, ensureDebuggerAttached, holdDebugger, releaseDebugger, selectAllTrusted, sendInput, setupBound, trustedClickPoint, typeTrusted } from './input';
+import { NotClicked, cdp, clickResolved, movedAtClick, clickVariantOf, cursorLabel, deleteSelectionTrusted, drawCursor, ensureDebuggerAttached, holdDebugger, releaseDebugger, selectAllTrusted, sendInput, setupBound, trustedClickPoint, typeTrusted } from './input';
 import {
   applyEmulation,
   applyZoom,
@@ -422,9 +422,10 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
   // was sent, so it is looked up again within the click's own target budget, at most twice. An approved element is
   // looked up by its ref only, so the approval stays with the element the person saw.
   let clickVia: 'trusted' | 'dom';
+  let guardPending: boolean | undefined;
   for (let attempt = 0; ; attempt += 1) {
     try {
-      ({ via: clickVia } = await clickResolved(ctx, resolved, cursorLabel('click', resolved.name, resolved.sensitive), !params.offset, true, variant));
+      ({ via: clickVia, guardPending } = await clickResolved(ctx, resolved, cursorLabel('click', resolved.name, resolved.sensitive), !params.offset, true, variant));
       break;
     } catch (err) {
       const left = targetWait(params) - (Date.now() - startedAt);
@@ -470,10 +471,17 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
   }
   const what = describeResolved(resolved);
   // Concluding reads run side by side (A1/A2): the address and the site-error check.
-  const [state, { site, report }] = await timed(ctx, 'conclude', Promise.all([
-    pageState(ctx.tabId), concludeReads(ctx.tabId, !evidence.navigated),
+  const [state, { site, report, blocked }] = await timed(ctx, 'conclude', Promise.all([
+    pageState(ctx.tabId), concludeReads(ctx.tabId, !evidence.navigated, guardPending === true),
   ]));
   if (report) evidence.changes = report;
+  // The press arrived only after the click returned, and the hit guard cancelled it: nothing was clicked (R1-05).
+  if (blocked) {
+    const refused = movedAtClick(resolved);
+    return failed(id, refused.code, refused.message, {
+      ...refused.extra, evidence: { ...evidence, clickDispatched: false, noObservableChange: true },
+    }, state);
+  }
 
   // An in-app error page is a change, but not a useful one: the click must not
   // be reported as "the page changed" (D-34).

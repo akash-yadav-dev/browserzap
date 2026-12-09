@@ -46,6 +46,7 @@ import { siteError } from './site-error';
 import { fileInput } from './upload';
 import { removeStaleOverlays } from './overlay';
 import { hitCheck, resolve, snapshot } from './snapshot';
+import { hitGuardOutcome } from './hit-guard';
 import { resetMemos, state } from './state';
 import { styleSync } from './style-sheets';
 
@@ -54,18 +55,20 @@ declare global {
   var __browserzapEngine: { version: number; run: (op: string, args: Record<string, unknown>) => unknown } | undefined;
 }
 
-const ENGINE_VERSION = 25;
+const ENGINE_VERSION = 26;
 
 /**
- * Right before a trusted click, in one round trip (perf wave 1, A6 + A7): the cursor's `aim` (Stop and the approval
- * card step aside, the glide starts, answer within ~80 ms), then the dispatch-time re-check of the element under
- * the click point. The change baseline is the one after the aim.
+ * Right before a trusted click, in one round trip (perf wave 1, A6 + A7): the cursor's `aim` first (Stop and the
+ * approval card step aside, the glide starts, answer within ~80 ms), then the dispatch-time re-check of the element
+ * under the click point, which also arms the hit guard (`guard: true`), then the change report's baseline (capped).
+ * The change baseline is the one after the aim.
  */
 async function aimAndCheck(args: Record<string, unknown>): Promise<unknown> {
+  const aimed = await cursor({ ...args, phase: 'aim' }) as { mutations?: number };
+  const check = typeof args.ref === 'string' ? hitCheck(args) : null;
   // The controls before the click, for the change report (A9): taken here, so it costs no extra round trip.
   if (args.remember === true) rememberControls();
-  const aimed = await cursor({ ...args, phase: 'aim' }) as { mutations?: number };
-  return { ok: true, mutations: aimed.mutations, check: typeof args.ref === 'string' ? hitCheck(args) : null };
+  return { ok: true, mutations: aimed.mutations, check };
 }
 
 /** Resolve after two animation frames (a frame with our overlays gone has been drawn), or false after `ms`. */
@@ -113,8 +116,10 @@ async function captureMode(args: Record<string, unknown>): Promise<unknown> {
  */
 function conclude(args: Record<string, unknown>): unknown {
   const site = siteError(args);
+  // A press that had not arrived when the click was sent may have been cancelled by the hit guard since (R1-05).
+  const guard = args.guard === true ? hitGuardOutcome() : undefined;
   const report = args.report === true ? (changeReport() as { report?: unknown }).report ?? null : null;
-  return { ok: true, siteError: site.siteError, report };
+  return { ok: true, siteError: site.siteError, report, ...(guard ? { guard } : {}) };
 }
 
 const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
@@ -139,6 +144,7 @@ const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   resolve,
   hitCheck,
   aimAndCheck,
+  hitGuard: () => ({ ok: true, outcome: hitGuardOutcome() }),
   click,
   cursor,
   indicator,
