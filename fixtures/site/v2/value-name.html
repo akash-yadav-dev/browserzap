@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>V2 value names</title></head>
+<body>
+<h1>A button named by its value (V2 fixture)</h1>
+<p><input type="button" id="toggle" value="Start timer"></p>
+<pre id="log" role="log"></pre>
+<script>
+  'use strict';
+  window.__clicks = [];
+  document.getElementById('toggle').addEventListener('click', function (e) { window.__clicks.push(e.target.value); });
+</script>
+</body></html>

@@ -701,3 +701,20 @@ e2e('V2 R1-08: close-all while a call is in flight cancels it, and a tab opened 
     }
   }
 });
+
+e2e('V2 R1-15: a button whose value is changed by script is found by its new name right after a cached lookup', async () => {
+  const mcp = await connect();
+  try {
+    await go(mcp, 'v2/value-name.html?v2=value');
+    const first = await mcp.call('element_click', { target: { role: 'button', name: 'Start timer' } });
+    assert.equal(first.ok, true, first.summary);
+    await stack.pageEval('v2=value', "document.getElementById('toggle').value = 'Stop timer'");
+    const second = await mcp.call('element_click', { target: { role: 'button', name: 'Stop timer' }, timeoutMs: 2000 });
+    assert.equal(second.ok, true, second.summary);
+    const stale = await mcp.call('element_click', { target: { role: 'button', name: 'Start timer' }, timeoutMs: 1000 });
+    assert.equal(stale.ok, false, 'the old name no longer matches');
+    assert.deepEqual(await stack.pageEval('v2=value', 'window.__clicks'), ['Start timer', 'Stop timer']);
+  } finally {
+    await mcp.stop();
+  }
+});
