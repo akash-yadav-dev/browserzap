@@ -34,6 +34,8 @@ downloads. The tools come from the `browserzap` MCP server (in some clients they
 
 - `screenshot_capture` only for a canvas, a chart or visual layout; never to find a button.
 - Big page: `page_inspect` with `within` (a section, form, dialog or row).
+- A name that ends in "…" was clipped by the snapshot: prefer its `ref`. A missing name on a quiet page fails after
+  about 1 s; pass `timeoutMs` when the control is still coming (a timer, an animation).
 - `USER_CONFIRMATION_REQUIRED`: ask the person to press **Approve once** in Chrome, then repeat the call with
   the `approvalId`. Never work around an approval.
 - `USER_ACTION_REQUIRED` (a password, CAPTCHA, MFA): the person is asked in the page; call `task_resume` until
@@ -52,6 +54,8 @@ downloads. The tools come from the `browserzap` MCP server (in some clients they
 `page_stream` (WebSocket / SSE), `page_har` (export), `page_styles` and `page_measure` (CSS and layout),
 `page_storage` (cookie and storage metadata, never values), `page_viewport` and `page_emulate` (sizes, dark
 mode, offline, throttling), `page_check` (overflow, contrast, tap targets). Credentials are redacted.
+Console capture and response bodies start with the first `page_console` / `page_request` on a tab (nothing is
+kept before): call them early, then repeat the failing step.
 
 ## Repeated tasks
 

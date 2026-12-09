@@ -15,7 +15,7 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 - `docs/STATUS.md` — **current status**: phases, defect log (D-20…D-34), the audit summary, latest
   results, pending work in priority order, decisions needed. Update it when any of those change.
 - `docs/TOOL_CONTRACT.md` — 55 tools, result envelope, 28-code error taxonomy, target matching.
-- `docs/DECISIONS.md` — **decisions that are easy to undo by accident** (D-0.8-1…12, D-0.9-1): no workflow cap in early access, addressed chat messages, choices vs risky words, stored profile names, 0.8 public, the site follows the store, trusted input at the caret (D-0.8-10), the three tab rules (D-0.8-11) and the style-fix guardrails (D-0.9-1). Read before touching those areas.
+- `docs/DECISIONS.md` — **decisions that are easy to undo by accident** (D-0.8-1…12, D-0.9-1, D-0.9-2): no workflow cap in early access, addressed chat messages, choices vs risky words, stored profile names, 0.8 public, the site follows the store, trusted input at the caret (D-0.8-10), the three tab rules (D-0.8-11) , the style-fix guardrails (D-0.9-1) and the settle filter (D-0.9-2). Read before touching those areas.
 - `docs/AUTO_LAUNCH.md` — the first browser call opens the user's Chrome when none is connected; opt-out,
   limits, errors (`EXTENSION_NOT_CONNECTED`, `CHROME_NOT_FOUND`).
 - `docs/RELEASE_CHECKLIST.md` — **public vs internal releases** and the checklist every public release passes.
@@ -209,6 +209,9 @@ JavaScript and test hooks: keep them.
   `browser_profile_info` gives hosts and counts, never titles. **Switching closes tabs**: `bindSession` sends
   `session_end` to the previous profile and its tab group is cleaned up, so a session that has already acted moves only
   with `rebind: true` and is told the count first. **Private/Incognito is not a profile** — BrowserZap cannot act there.
+  One owner-approved exception to "never guess" (perf wave 1): the profile a client last chose in a working folder is
+  bound again on the next session's first call only when nothing is chosen yet and exactly that profile is connected
+  (docs/MULTI_PROFILE.md; `browserzap profiles --forget` clears it).
 - **A dialog pauses the renderer, so a `TIMEOUT` may be an unhandled dialog.** An `alert`, `confirm`, `prompt` or
   `beforeunload` blocks the tab's main thread: nothing the agent sends runs, so the next action times out and the site
   gets blamed. Every result that finds one carries `evidence.pendingDialog`; answer it with
