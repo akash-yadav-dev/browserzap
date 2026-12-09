@@ -48,6 +48,9 @@ const { createSessionLog, describeArgs, describeResult } = require('./session-lo
 const workflows = require('./workflows');
 const screenshots = require('./screenshots');
 const feedback = require('./feedback');
+
+/** The head of a result frame, the shape the bridge's fast relay checks (server.js RESULT_HEAD_RE). */
+const UNREADABLE_RESULT_RE = /^\{"type":"result","id":"([A-Za-z0-9_-]{1,128})"/;
 const downloads = require('./downloads');
 const { createRunRegistry, compactBatch, probeResume, RunError } = require('./background-runs');
 
@@ -155,6 +158,13 @@ function connectToBridge() {
     try {
       msg = JSON.parse(data.toString());
     } catch {
+      // A result the bridge relayed unparsed (a large one, F18) that is not valid JSON: its id is in the first bytes,
+      // so the call fails now instead of waiting for its deadline (R1-10). Anything else unreadable is dropped.
+      const id = UNREADABLE_RESULT_RE.exec(data.toString('latin1', 0, 160))?.[1];
+      if (id) {
+        actions.deliver({ type: 'result', id, success: false, code: 'INTERNAL',
+          error: 'The browser sent a result that could not be read. The action may or may not have run; inspect the page before repeating it.' });
+      }
       return;
     }
     if (msg.type === 'bridge_reply' && bridgeReplies.has(msg.id)) {

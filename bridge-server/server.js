@@ -887,12 +887,16 @@ function createBridgeServer(options = {}) {
 
       // A large result from an authenticated extension (a screenshot, a HAR) is routed by its header and tail only and
       // relayed as it came (F18). Anything else, or anything whose shape is not exactly that, takes the full path.
+      // Checked without parsing (R1-10): the id must be a call this bridge sent to this very extension socket for that
+      // same session, and the session's agent must be the one that sent it. Anything else takes the full path.
       if (identified && role === 'extension' && data.length >= FAST_RELAY_MIN_BYTES && socketToProfile.has(ws)) {
         const head = resultRoute(data);
+        const pending = head ? inflight.get(head.id) : undefined;
         const agent = head ? agentSessions.get(head.session) : undefined;
-        if (head && !agent?.builtIn) {
+        if (head && pending && pending.extension === ws && pending.session === head.session && agent && !agent.builtIn &&
+          agent.ws === pending.agentWs) {
           inflight.delete(head.id);
-          if (agent?.ws && agent.ws.readyState === WebSocket.OPEN) agent.ws.send(data, { binary: false });
+          if (agent.ws && agent.ws.readyState === WebSocket.OPEN) agent.ws.send(data, { binary: false });
           return;
         }
       }
