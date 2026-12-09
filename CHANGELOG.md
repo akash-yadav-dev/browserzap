@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased — perf wave 1 (bridge and MCP server)
+
+- **Fill a form in one call.** `form_fill { fields: [{ target, value }], submit? }` fills text fields, checkboxes and
+  native `<select>` menus in order, each through the same checks as a single fill; it stops at the first problem and
+  says which fields are left. Sensitive fields still go to you.
+- **Close the tab, end the task.** `browser_close_tab` on the main tab, or with `all: true`, closes the session's tab
+  group and ends the task; the agent keeps its connection and profile. Before, the group stayed until the client quit.
+- **Right click, double click, Ctrl+click** through `element_click` (`button`, `clickCount`, `modifiers`).
+- **Fewer turns.** `task_resume` waits up to 60 s with progress; the profile a client used last in a folder is chosen
+  again when it is the only match; a profile probe asks as soon as two profiles match; an approval you give within
+  8 s while the side panel is open answers the same call.
+- **Smaller and lighter.** Repeated target schemas are sent once (`$ref`); large results (screenshots, HAR) are relayed
+  without being parsed; downloads are watched instead of listed per click; screenshots are written asynchronously;
+  profile and feedback counts arrive as events.
+- **Where the time goes:** results carry per-phase timings, and `browserzap --logs --timings` prints p50 / p90 per tool.
+- Docs: background-tab clicks have been trusted since 0.8.5; iframes (same-origin too) are not inspected; the
+  benchmark's fingerprint row and the tool-list byte table were stale and are corrected or marked for a re-run.
+
 ## 0.9.1 — profiles an agent can use, and being the obvious browser (2026-11-27)
 
 **Find across profiles**

@@ -290,9 +290,9 @@ operation are not supported.** If you are outside this matrix, problems are outs
 Chrome does not render background tabs, so `screenshot_capture` brings the agent's tab to the front
 of its window before capturing.
 
-Clicks also need special handling: Chrome does not deliver trusted CDP input to a hidden tab. When
-the tab is not active (or the window is minimised), `element_click` and checkbox/radio fills dispatch
-the click **inside the page** on the exact resolved element. The result says so:
+Clicks no longer need the tab in front: since 0.8.5 focus emulation gives a background tab trusted
+clicks, keys and typing. Only when the debugger is refused (another debugger attached, a policy) do
+`element_click` and checkbox/radio fills dispatch the click **inside the page** on the exact resolved element. The result says so:
 `evidence.clickVia: "dom"` for a click, `evidence.input: "dom"` for a fill. A visible tab keeps
 trusted input. This was D-14: before the fix a real, visible Chrome produced zero click events in the
 background tab while headless Chromium (which still renders background pages) passed every test.

@@ -242,7 +242,8 @@ Matching runs in tiers (ADR-003): **ref → label → href → exact accessible 
 text inside a clickable region → placeholder → plain visible text (`text` only).** Comparison is exact after whitespace collapsing and case folding — never substring.
 Each tier stops the search: two matches in a tier are `TARGET_AMBIGUOUS` even if a weaker tier would
 be unique. `within` first tries the element's *nearest* labelled container, then any labelled ancestor.
-Open shadow roots are searched; cross-origin iframes are not (reported in `snapshot.limits`).
+Open shadow roots are searched; iframes are not, same-origin ones included (cross-origin frames are counted in
+`snapshot.limits`).
 
 ### Clickable non-semantic regions
 

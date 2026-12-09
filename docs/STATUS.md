@@ -659,8 +659,11 @@ replies. Token streaming is not possible over MCP; these states give the same fe
    the store build is still to be done (launch order step 8, plan HTML §6).
 2. Risk classification is heuristic (verb lists + form method).
 3. `debugger` + `<all_urls>` (T-09).
-4. Cross-origin iframes are not inspected.
-5. Hidden-tab clicks are untrusted (`clickVia: "dom"`); sites that check `isTrusted` need the tab in front.
+4. Iframes are not inspected, same-origin ones included (the snapshot reads the top document only; cross-origin
+   frames are counted in `snapshot.limits`). Wave 2 candidate.
+5. ~~Hidden-tab clicks are untrusted~~ Since 0.8.5 (F-3) focus emulation on debugger attach gives a background tab
+   trusted clicks, keys and typing; the in-page fallback (`clickVia: "dom"`, `input: "dom"`) is used only when the
+   debugger is refused. (Corrected in perf wave 1; the fingerprint benchmark predates F-3 and is due a re-run.)
 6. **New:** local licence checks can be removed by a determined user (accepted, ADR-006); the signing key is now a
    critical secret (T-12).
 7. **New:** recordings live in memory; restarting the MCP server mid-recording loses it.
