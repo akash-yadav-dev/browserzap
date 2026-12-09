@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>V2 large page</title>
+<style>.row{display:flex;gap:4px;font:12px sans-serif}</style></head>
+<body>
+<h1 id="title">Orders</h1>
+<p>2500 rows, each with a checkbox and a button (5000 controls). "Break the app" replaces the page heading with the
+app's own 500 page heading, as a server error page would (D-34). V2 fixture.</p>
+<p><button type="button" id="break">Break the app</button> <button type="button" id="count">Count once</button></p>
+<div id="log" role="status"></div>
+<div id="rows"></div>
+<script>
+  'use strict';
+  window.__clicks = [];
+  var html = [];
+  for (var i = 1; i <= 2500; i++) {
+    html.push('<div class="row"><label><input type="checkbox" data-row="' + i + '"> Select row ' + i +
+      '</label><button type="button" data-row="' + i + '">Edit row ' + i + '</button></div>');
+  }
+  document.getElementById('rows').innerHTML = html.join('');
+  document.getElementById('rows').addEventListener('click', function (e) {
+    if (e.target.tagName === 'BUTTON') { window.__clicks.push('row' + e.target.dataset.row); document.getElementById('log').textContent = 'edited ' + e.target.dataset.row; }
+  });
+  document.getElementById('count').addEventListener('click', function () { window.__clicks.push('count'); document.getElementById('log').textContent = 'counted ' + window.__clicks.length; });
+  document.getElementById('break').addEventListener('click', function () {
+    window.__clicks.push('break');
+    document.getElementById('title').textContent = '500 Internal Server Error';
+  });
+</script>
+</body></html>

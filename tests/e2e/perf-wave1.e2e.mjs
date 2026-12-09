@@ -94,8 +94,14 @@ for (const [variant, target, decoy] of [
       await go(mcp, `perf1/moving.html?${variant}=1&t1=${variant}`);
       const outcomes = [];
       for (let i = 0; i < 8; i += 1) {
+        const seenBefore = (await stack.pageEval(`t1=${variant}`, 'window.__clicks')).length;
         const r = await mcp.call('element_click', { target: { role: 'button', name: target }, timeoutMs: 4000 });
         outcomes.push(r.ok ? 'ok' : r.error?.code);
+        // V2: per call, an ok is exactly one press on the target, and a failure pressed nothing.
+        const added = (await stack.pageEval(`t1=${variant}`, 'window.__clicks')).slice(seenBefore);
+        const want = target === 'Choose blue' ? 'blue' : 'green';
+        if (r.ok) assert.deepEqual(added, [want], `call ${i} ok but the page logged ${JSON.stringify(added)}`);
+        else assert.deepEqual(added, [], `call ${i} failed (${r.error?.code}) but the page logged ${JSON.stringify(added)}`);
         if (r.ok) t.diagnostic(`${variant} #${i}: ${JSON.stringify({ via: r.evidence?.clickVia, hit: r.evidence?.hitCheck ?? r.evidence?.point ?? null, moved: r.evidence?.targetMoved ?? null, changed: r.evidence?.domChanged, t: r.evidence?.timings })}`);
       }
       const clicks = await stack.pageEval(`t1=${variant}`, 'window.__clicks');
@@ -239,7 +245,8 @@ e2e('B-02: a form POST in a background tab is still followed to the new page', a
   }
 });
 
-e2e('A4: a plain button that posts and then navigates 400 ms later is reported as navigated', { todo: 'T1 finding (A4): the follow is decided before the late navigation starts; see TEST-1.md' }, async () => {
+// Was a todo (T1 finding, A4); fixed by a933297 (R1-04, owner N-6: a click that sent a POST is followed).
+e2e('A4: a plain button that posts and then navigates 400 ms later is reported as navigated', async () => {
   const mcp = await connect();
   try {
     await go(mcp, 'perf1/post-form.html?t1=latejs');
@@ -325,7 +332,9 @@ e2e('a dialog that opens during the post-click watch is reported, and the call s
   }
 });
 
-e2e('a dialog that opens while the page loads keeps browser_navigate bounded (A13)', { todo: 'T1b finding: navigate never sees a DOMContentLoaded alert (no pendingDialog, TIMEOUT at 15 s) and page_dialog cannot answer it afterwards; Page.enable is only sent before a click or key press (dialogs.ts guardDialogs), likely the same on main' }, async (t) => {
+// Was a todo (T1b finding); fixed by 6399072 (R1-02: Page.enable before Page.navigate). Navigate now ends at once with
+// evidence.pendingDialog, and page_dialog answers it.
+e2e('a dialog that opens while the page loads keeps browser_navigate bounded (A13)', async (t) => {
   const mcp = await connect();
   try {
     await go(mcp, 'bench2/click.html?t1=dlgload-start');
@@ -335,6 +344,7 @@ e2e('a dialog that opens while the page loads keeps browser_navigate bounded (A1
     t.diagnostic(`navigate with a DOMContentLoaded alert: ${ms} ms, ${r.error?.code ?? 'ok'}, pendingDialog=${JSON.stringify(r.evidence?.pendingDialog ?? null)}`);
     // Bounded by its own budget (NAVIGATION_TIMEOUT_MS) plus overhead. Updated by T1b: 16 s was below budget + overhead.
     assert.ok(ms < EFFECTIVE_LIMITS.NAVIGATION_TIMEOUT_MS + 3000, `navigate returned after ${ms} ms (${r.error?.code ?? 'ok'})`);
+    assert.equal(r.evidence?.pendingDialog?.message, 'T1 load notice', `navigate reports the open dialog: ${r.summary}`);
     const answered = await until(async () => {
       const x = await mcp.call('page_dialog', { action: 'accept' });
       return x.ok ? x : null;
@@ -463,9 +473,10 @@ e2e('close-all: a hand-off the person typed in is kept', async () => {
     // Updated by T1b: while the person has control, every agent call except pause is refused (service-worker.ts
     // controlMode gate), close-all included. That is the safe reading; PLAN.md says hand-offs "end the same way as
     // at session end", so this is listed in TEST-1.md as a question. Either way the person's tab must survive.
+    // Owner decision N-7 (V2): close-all during a hand-off stays refused with USER_ACTION_REQUIRED.
     const r = await mcp.call('browser_close_tab', { all: true });
-    if (r.ok) assert.equal(r.kept, 1, r.summary);
-    else assert.equal(r.error.code, 'USER_ACTION_REQUIRED', r.summary);
+    assert.equal(r.ok, false, r.summary);
+    assert.equal(r.error.code, 'USER_ACTION_REQUIRED', r.summary);
     assert.equal(await tabsWith('t1=typed'), 1, 'the tab the person was typing in stays');
     // The agent goes away while the hand-off is open: the session-end path of the same release core keeps it too.
     await mcp.stop();
@@ -588,5 +599,105 @@ e2e('close: a plain browser_close_tab while working in a tab the person shared d
   } finally {
     await mcp.stop();
     await stack.closePage('t1=shared-plain').catch(() => {});
+  }
+});
+
+// ─── V2: claims of fix round 1 that need a real browser ──────────────────────
+
+e2e('V2 R1-04/N-6: a GET-only SPA click still skips the navigation follow', async () => {
+  const mcp = await connect();
+  try {
+    await go(mcp, 'bench2/spa.html?v2=spa');
+    const started = Date.now();
+    const r = await mcp.call('element_click', { target: { role: 'button', name: 'Load details' } });
+    const ms = Date.now() - started;
+    assert.equal(r.ok, true, r.summary);
+    assert.equal(r.evidence.navigated, false);
+    assert.equal(r.evidence.timings?.follow, undefined, `no follow ran: ${JSON.stringify(r.evidence.timings)}`);
+    assert.ok(ms < 1500, `returned after ${ms} ms`);
+  } finally {
+    await mcp.stop();
+  }
+});
+
+e2e('V2 R1-03: a click on a 5 000-control page does not wait out the 500 ms conclude, and SITE_ERROR is still found', async (t) => {
+  const mcp = await connect();
+  try {
+    await go(mcp, 'v2/large-error.html?v2=large');
+    const concludes = [];
+    for (const name of ['Count once', 'Edit row 2400', 'Edit row 1200', 'Count once', 'Edit row 7']) {
+      const r = await mcp.call('element_click', { target: { role: 'button', name } });
+      assert.equal(r.ok, true, r.summary);
+      concludes.push(r.evidence.timings?.conclude);
+    }
+    t.diagnostic(`conclude ms: ${concludes.join(',')}`);
+    assert.ok(concludes.every((ms) => typeof ms === 'number' && ms < 450), `conclude stays under its 500 ms bound: ${concludes.join(',')}`);
+    const broken = await mcp.call('element_click', { target: { role: 'button', name: 'Break the app' } });
+    t.diagnostic(`break: ${broken.error?.code ?? 'ok'} ${JSON.stringify(broken.evidence?.timings ?? {})}`);
+    assert.equal(broken.ok, false, broken.summary);
+    assert.equal(broken.error.code, 'SITE_ERROR', broken.summary);
+    assert.deepEqual((await stack.pageEval('v2=large', 'window.__clicks')).filter((c) => c === 'break'), ['break'], 'clicked once');
+  } finally {
+    await mcp.stop();
+  }
+});
+
+e2e('V2 R1-05: the hit guard never refuses a label, a click proxy, a shadow-root button, an icon inside a button, or a button under the Stop pill', async (t) => {
+  const mcp = await connect();
+  try {
+    await go(mcp, 'v2/guard.html?v2=guard');
+    const cases = [
+      [{ role: 'checkbox', name: 'Show hints' }, 'terms:true'],
+      [{ role: 'checkbox', name: 'Dark mode' }, 'dark:true'],
+      [{ role: 'checkbox', name: 'Compact rows' }, 'news:true'],
+      [{ role: 'button', name: 'Save draft' }, 'icon-btn'],
+      [{ role: 'button', name: 'Shadow save' }, 'shadow'],
+      [{ role: 'button', name: 'Under the pill' }, 'under-pill'],
+    ];
+    for (const [target, expected] of cases) {
+      if (target.name === 'Under the pill') {
+        const hosts = await overlayHosts('v2=guard');
+        t.diagnostic(`overlays on the page: ${hosts.join(',')}`);
+        assert.ok(hosts.includes('control'), 'the Stop pill is drawn, so the last case really presses under it');
+      }
+      const before = (await stack.pageEval('v2=guard', 'window.__clicks')).length;
+      const r = await mcp.call('element_click', { target });
+      const added = (await stack.pageEval('v2=guard', 'window.__clicks')).slice(before);
+      t.diagnostic(`${target.name}: ${r.ok ? 'ok' : r.error?.code} ${JSON.stringify(added)} ${r.ok ? '' : r.summary}`);
+      assert.equal(r.ok, true, `${target.name}: ${r.summary}`);
+      assert.deepEqual(added, [expected], `${target.name} pressed exactly once`);
+    }
+  } finally {
+    await mcp.stop();
+  }
+});
+
+e2e('V2 R1-08: close-all while a call is in flight cancels it, and a tab opened during the finish is never orphaned', async (t) => {
+  for (let round = 0; round < 3; round += 1) {
+    const mcp = await connect();
+    try {
+      await go(mcp, `bench2/click.html?v2=fin${round}`);
+      assert.equal((await mcp.call('browser_new_tab', { url: `${base}/bench2/helper.html?v2=fin${round}-helper` })).ok, true);
+      const slow = mcp.call('element_click', { target: { role: 'button', name: 'Never appears' }, timeoutMs: 12000 });
+      await sleep(400);
+      const started = Date.now();
+      const finish = mcp.call('browser_close_tab', { all: true });
+      await sleep(20);
+      const late = mcp.call('browser_new_tab', { url: `${base}/bench2/helper.html?v2=fin${round}-late` });
+      const [s, f, l] = await Promise.all([slow, finish, late]);
+      t.diagnostic(`round ${round}: slow ${s.ok ? 'ok' : s.error?.code} after ${Date.now() - started} ms; finish closed ${f.closed} kept ${f.kept}; late ${l.ok ? 'ok' : l.error?.code}`);
+      assert.equal(f.ok, true, f.summary);
+      assert.equal(f.finished, true);
+      assert.equal(s.ok, false, 'the in-flight click did not succeed');
+      assert.ok(['CANCELLED', 'TARGET_NOT_FOUND'].includes(s.error?.code), s.summary);
+      assert.ok(Date.now() - started < 8000, 'the in-flight call ended with the finish, not at its own 12 s bound');
+      await until(async () => (await tabsWith(`v2=fin${round}-helper`)) === 0, { what: 'helper closed by the finish' });
+      // The tab opened during the finish belongs to the next task, so the next finish closes it.
+      const again = await mcp.call('browser_close_tab', { all: true });
+      assert.equal(again.ok, true, again.summary);
+      await until(async () => (await tabsWith(`v2=fin${round}`)) === 0, { what: 'no tab of this session left open (no orphan)' });
+    } finally {
+      await mcp.stop();
+    }
   }
 });
