@@ -200,7 +200,8 @@ test('approval hold: a cancelled call ends the hold at once', async () => {
   assert.ok(Date.now() - started < 500);
 });
 
-test('approval hold: closing the side panel during the hold ends it', { todo: 'T1 finding: watched() is read once when the approval is created; the hold keeps the call for the full 8 s after the panel closes, while the page card is not drawn yet (D-B12)' }, async () => {
+// Was a todo (T1 finding, D-B12); fixed by a051c49 (R1-16): the hold re-checks watched() every 250 ms.
+test('approval hold: closing the side panel during the hold ends it', async () => {
   const a = approvalsUnderTest();
   let open = true;
   setTimeout(() => { open = false; }, 300);
@@ -305,12 +306,40 @@ test('fast relay: an agent cannot use a result-shaped frame to reach another age
   assert.equal(s.victim.results().length, 0);
 });
 
-test('fast relay: a malformed large frame is dropped like the full path would drop it', { todo: 'T1 finding: the fast path forwards any frame whose first/last bytes match, without JSON.parse or isValidMessage; only the authenticated extension can send one, so the impact is a hung call rather than an escalation' }, async (t) => {
+// Was a todo asserting the bridge drops the frame (T1 finding). R1-10 (6265d08) chose another outcome: the fast path
+// relays only a frame answering a call this bridge sent to that extension for that agent, and the MCP server fails
+// that call at once when the frame is not JSON. The two tests below pin both halves.
+test('fast relay: a malformed large frame reaches only the asking session (it answers that session\'s own call)', async (t) => {
   const s = await relayStack(t);
   const id = await s.ask('bad-1');
-  s.ext.send(`{"type":"result","id":"${id}","data":${pad()},"session":"asker"}`);
+  const frame = `{"type":"result","id":"${id}","data":${pad()},"session":"asker"}`;
+  s.ext.send(frame);
+  await until(() => s.asker.results().length === 1);
+  await settleBriefly();
+  assert.equal(s.victim.results().length, 0, 'nothing reaches another session');
+});
+
+test('fast relay: a malformed frame for an id this bridge never sent is not relayed', async (t) => {
+  const s = await relayStack(t);
+  await s.ask('known-1');
+  s.ext.send(`{"type":"result","id":"asker-never-sent","data":${pad()},"session":"asker"}`);
   await settleBriefly();
   assert.equal(s.asker.results().length, 0);
+  assert.equal(s.victim.results().length, 0);
+});
+
+test('fast relay: the extension\'s reply() puts type and id first and session last, so a large result takes the fast path (R1-10)', async () => {
+  const { completed, failed } = await import('../src/actions/results.ts');
+  // The service worker's reply() is not exported; pin its composition, then run the same composition on real results.
+  const sw = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'background', 'service-worker.ts'), 'utf8');
+  assert.match(sw, /const \{ type, id, \.\.\.rest \} = result;\s*send\(\{ type, id, \.\.\.rest, session: sessionId \}/);
+  const compose = (result, sessionId) => { const { type, id, ...rest } = result; return { type, id, ...rest, session: sessionId }; };
+  const big = { payload: { shot: pad() }, evidence: { note: '"session":"victim"}' } };
+  for (const r of [completed('asker-a1', 'ok', big, { url: 'http://x.test/', title: 't' }), failed('asker-a2', 'TIMEOUT', 'slow', big)]) {
+    const frame = Buffer.from(JSON.stringify(compose(r, 'asker')));
+    assert.ok(frame.length >= FAST_RELAY_MIN_BYTES);
+    assert.deepEqual(resultRoute(frame), { id: r.id, session: 'asker' });
+  }
 });
 
 // ─── form_fill through the real MCP server (B6) ──────────────────────────────
@@ -391,4 +420,21 @@ test('form_fill: more than 25 fields, or none, is refused before anything reache
     assert.equal(envelope.error.code, 'INVALID_ARGUMENT');
   }
   assert.equal(s.received.filter((m) => m.type === 'action').length, 0);
+});
+
+test('fast relay: a large result that is not JSON fails its MCP call at once with INTERNAL, not at the deadline (R1-10)', async (t) => {
+  let ws;
+  const s = await startStdioStack({ sandbox, extension: false, onAction: (msg) => {
+    ws.send(`{"type":"result","id":"${msg.id}","data":${'x'.repeat(FAST_RELAY_MIN_BYTES + 1000)},"session":"${msg.session}"}`);
+  } });
+  t.after(() => s.stop());
+  ws = await s.connectExtension();
+  // The bridge registers the profile when it reads the hello; wait until the MCP server sees it.
+  for (let i = 0; i < 40 && (await s.call('browser_list_profiles', {})).envelope.profiles?.length !== 1; i++) await new Promise((r) => setTimeout(r, 50));
+  const started = Date.now();
+  const { envelope } = await s.call('page_inspect', {});
+  assert.equal(envelope.ok, false);
+  assert.equal(envelope.error.code, 'INTERNAL');
+  assert.match(envelope.error.message ?? envelope.summary ?? '', /could not be read/);
+  assert.ok(Date.now() - started < 5000, `answered after ${Date.now() - started} ms`);
 });

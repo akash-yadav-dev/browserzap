@@ -313,9 +313,9 @@ async function setupFollow({ docAfter = 'doc-1', navigateAt = null } = {}) {
 }
 const before = (tabId, over = {}) => {
   const n = networkState(tabId);
-  return { docId: 'doc-1', mutations: 5, url: 'http://site.test/a', ref: 'e1', networkStarted: n.started, networkNavigations: n.navigations, mayNavigate: false, ...over };
+  return { docId: 'doc-1', mutations: 5, url: 'http://site.test/a', ref: 'e1', networkStarted: n.started, networkNavigations: n.navigations, networkWrites: n.writes, mayNavigate: false, ...over };
 };
-const fetchStarted = (tabId, id = 'r1') => cdpEvent(tabId, 'Network.requestWillBeSent', { requestId: id, type: 'Fetch', request: { url: 'http://site.test/api' } });
+const fetchStarted = (tabId, id = 'r1', method = 'GET') => cdpEvent(tabId, 'Network.requestWillBeSent', { requestId: id, type: 'Fetch', request: { url: 'http://site.test/api', method } });
 
 test('follow: an SPA click that fetched data returns without the navigation follow (A4)', async () => {
   const tabId = await setupFollow();
@@ -362,13 +362,28 @@ test('follow: an embedded frame loading is not a navigation signal', async () =>
   assert.equal(ctx.timings.follow, undefined, 'an ad frame does not cost the follow (only when the main frame id is known)');
 });
 
-test('follow: a plain button that posts, then navigates 400 ms after the page settled, is reported as navigated', { todo: 'T1 finding: A4 decides before the navigation starts; baseline followed for 1.2 s and saw it (see TEST-1.md, bug "late JS navigation")' }, async () => {
+// Was a todo (T1 finding, A4). Owner rule N-6, fixed by a933297 (R1-04): follow when the click sent a main-frame
+// request that may write (not GET/HEAD/OPTIONS); read-only traffic still skips the follow.
+test('follow: a plain button that posts, then navigates 400 ms after the page settled, is reported as navigated', async () => {
   // The page reacts at once (the DOM change is quiet 400 ms later), then script calls location.assign at ~900 ms.
   const tabId = await setupFollow({ navigateAt: 900 });
   const b = before(tabId);
-  fetchStarted(tabId);
+  fetchStarted(tabId, 'r1', 'POST');
   setTimeout(() => cdpEvent(tabId, 'Page.frameRequestedNavigation', { frameId: 'main' }), 850);
   const ctx = { tabId, timings: {} };
   const ev = await observeAfter(ctx, b, undefined, 1500);
   assert.equal(ev.navigated, true);
+  assert.ok(ctx.timings.follow > 0, 'the follow ran');
+});
+
+test('follow: a plain button whose only request is a GET does not follow, even if the page navigates later (N-6)', async () => {
+  const tabId = await setupFollow({ navigateAt: 900 });
+  const b = before(tabId);
+  fetchStarted(tabId, 'r1', 'GET');
+  const ctx = { tabId, timings: {} };
+  const t0 = Date.now();
+  const ev = await observeAfter(ctx, b, undefined, 1500);
+  assert.equal(ev.navigated, false);
+  assert.equal(ctx.timings.follow, undefined, 'no follow ran');
+  assert.ok(Date.now() - t0 < 900, `returned after ${Date.now() - t0} ms`);
 });

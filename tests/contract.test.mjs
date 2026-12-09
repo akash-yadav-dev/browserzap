@@ -311,9 +311,8 @@ test('production time limits are the same in the bridge and the extension', () =
   // Pinned so a test speed-up can never move a production behaviour. The E2E
   // build may only override the three timers below (webpack `--env e2e`).
   assert.equal(extension.DEFAULT_SETTLE_MS, 1500, 'the blind click settle is a safety behaviour, not a test knob');
-  // 300 s → 60 s in perf wave 1 (A11, D-A7: docs/STATUS.md already promised 60 s). Updated by T1: intended change in
-  // the plan ("DEBUGGER_IDLE_MS → 60 s (keep D-35 semantics)"); staying attached for the whole session is NEEDS OWNER.
-  assert.equal(extension.DEBUGGER_IDLE_MS, 60000);
+  // Perf wave 1 tried 60 s (A11); the owner put it back to 300 s (N-3, D-35), so the pin is main's value again.
+  assert.equal(extension.DEBUGGER_IDLE_MS, 300000);
   assert.equal(extension.TAB_TRIM_IDLE_MS, 120000);
   assert.equal(extension.SESSION_GRACE_MS, 30000);
 });

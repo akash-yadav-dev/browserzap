@@ -158,7 +158,10 @@ e2e('a click on a page whose handler is not wired yet is retried in place, not f
 e2e('a button disabled until a slow API answers is waited for, then the same click works', async () => {
   await save('resolver-disabled', [
     { tool: 'browser_navigate', args: { url: `${base}/disabled-until-api.html` } },
-    { tool: 'element_click', args: { target: { name: 'Continue' }, timeoutMs: 500 } },
+    // The API answers 6 s after load. On main the navigate waited for the page to go quiet, so the default 5 s
+    // target_not_ready budget was enough; navigate now returns at DOM ready + network almost idle (A13), so the step
+    // asks for the patient budget (15 s). Test budget only (R1-13); the resolver and its default are unchanged.
+    { tool: 'element_click', args: { target: { name: 'Continue' }, timeoutMs: 500 }, patience: 'patient' },
   ]);
   const r = await call('workflow_run', { name: 'resolver-disabled' });
   assert.equal(r.ok, true, r.summary);
