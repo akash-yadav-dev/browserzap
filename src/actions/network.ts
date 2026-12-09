@@ -14,6 +14,12 @@ import { isInjectedOrStreaming, isTelemetry } from './request-filter';
 
 /** Request types that hold up what a page shows. Images, media and fonts never block a step. */
 const TRACKED_TYPES = new Set(['Document', 'XHR', 'Fetch', 'Script', 'Stylesheet']);
+/**
+ * The subset the settle before an action waits for (perf wave 1, A5 / audit F4): the page's own data and documents,
+ * from its main frame. A lazy script or stylesheet rarely gates a control that already resolved as usable, and on busy
+ * sites they kept restarting the 500 ms quiet window. Diagnosis and `requestsStarted` still see every tracked type.
+ */
+const SETTLE_TYPES = new Set(['Document', 'XHR', 'Fetch']);
 /** A page that stays quiet this long, with nothing loading and nothing indicating work, is not going to change. */
 export const QUIET_MS = 3000;
 
@@ -45,12 +51,16 @@ interface Pending {
   startedAt: number;
   /** `type url` — the key polling is learned by. */
   key: string;
+  /** Counts for the settle before an action (SETTLE_TYPES, main frame). */
+  settles: boolean;
 }
 
 interface TabNetwork {
   pending: Map<string, Pending>;
   /** When the last tracked request started or ended. */
   lastActivity: number;
+  /** The same, for requests that count for the settle only. */
+  lastSettleActivity: number;
   /** The last 5xx an XHR/fetch of this page got, and when: a signal a site error page is often behind one. */
   lastErrorStatus: number | null;
   lastErrorAt: number;
@@ -82,6 +92,8 @@ export interface NetworkState {
   started: number;
   /** Monotonic count of main-frame navigation signals (a Document request, a frame starting to load). */
   navigations: number;
+  /** The settle's view (SETTLE_TYPES from the main frame): in flight, and ms since one last started or ended. */
+  settle: { pending: number; quietMs: number };
   slowest?: { url: string; type: string; ageMs: number };
   /** The page's last XHR/fetch that answered 5xx (origin + path only), with its age. */
   lastServerError?: { status: number; ageMs: number };
@@ -118,6 +130,7 @@ export function trackTab(tabId: number): void {
     tabs.set(tabId, {
       pending: new Map(),
       lastActivity: Date.now(),
+      lastSettleActivity: Date.now(),
       lastErrorStatus: null,
       lastErrorAt: 0,
       started: 0,
@@ -146,10 +159,11 @@ chrome.tabs.onRemoved.addListener((tabId) => { tabs.delete(tabId); });
 
 export function networkState(tabId: number): NetworkState {
   const tab = tabs.get(tabId);
-  if (!tab) return { tracked: false, pending: 0, quietMs: 0, started: 0, navigations: 0 };
+  if (!tab) return { tracked: false, pending: 0, quietMs: 0, started: 0, navigations: 0, settle: { pending: 0, quietMs: 0 } };
   const now = Date.now();
   let slowest: NetworkState['slowest'];
   let pending = 0;
+  let settlePending = 0;
   for (const [id, p] of tab.pending) {
     const ageMs = now - p.startedAt;
     if (ageMs > MAX_TRACKED_AGE_MS) {
@@ -159,9 +173,13 @@ export function networkState(tabId: number): NetworkState {
     // A request the page repeats on a timer is not holding anything up.
     if (tab.polling.has(p.key)) continue;
     pending += 1;
+    if (p.settles) settlePending += 1;
     if (!slowest || ageMs > slowest.ageMs) slowest = { url: p.url, type: p.type, ageMs };
   }
-  const out: NetworkState = { tracked: true, pending, quietMs: now - tab.lastActivity, started: tab.started, navigations: tab.navigations, slowest };
+  const out: NetworkState = {
+    tracked: true, pending, quietMs: now - tab.lastActivity, started: tab.started, navigations: tab.navigations,
+    settle: { pending: settlePending, quietMs: now - tab.lastSettleActivity }, slowest,
+  };
   if (tab.lastErrorStatus !== null) out.lastServerError = { status: tab.lastErrorStatus, ageMs: now - tab.lastErrorAt };
   return out;
 }
@@ -176,6 +194,7 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
     if (!(p.type === 'Document' && now - p.startedAt < 2000)) tab.pending.delete(id);
   }
   tab.lastActivity = now;
+  tab.lastSettleActivity = now;
   // Polling is learned per document; a new page may behave differently.
   tab.recent.clear();
   tab.polling.clear();
@@ -241,13 +260,19 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
       if (oldest !== undefined) tab.pending.delete(oldest);
     }
     tab.started += 1;
-    tab.pending.set(p.requestId, { url: shortUrl(url), type: p.type ?? '', startedAt: now, key });
+    // XHR/fetch of an embedded frame is that frame's work, not the page's.
+    const settles = SETTLE_TYPES.has(p.type ?? '') && (!tab.mainFrameId || !p.frameId || p.frameId === tab.mainFrameId);
+    tab.pending.set(p.requestId, { url: shortUrl(url), type: p.type ?? '', startedAt: now, key, settles });
     tab.lastActivity = now;
+    if (settles) tab.lastSettleActivity = now;
   } else if (method === 'Network.loadingFinished' || method === 'Network.loadingFailed') {
     if (!p.requestId) return;
     const ended = tab.pending.get(p.requestId);
     if (!ended) return;
     tab.pending.delete(p.requestId);
-    if (!tab.polling.has(ended.key)) tab.lastActivity = Date.now();
+    if (!tab.polling.has(ended.key)) {
+      tab.lastActivity = Date.now();
+      if (ended.settles) tab.lastSettleActivity = tab.lastActivity;
+    }
   }
 });

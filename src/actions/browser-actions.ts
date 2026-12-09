@@ -364,9 +364,22 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
   const expect = params.expect as Expectation | undefined;
   // Give the app the moment a person gives it before acting (D-34). The settle
   // is part of the click's budget, not extra on top of it (audit AU-32). A canvas editor never looks idle (E-11).
-  const { settledMs, canvas, watchMs } = await settleUnlessCanvas(ctx);
-  let { resolved, reResolved, waitedMs, busyMs, slowestSeen } =
-    await resolveTarget(ctx, target, 'click', Math.max(0, targetWait(params) - settledMs));
+  // The settle and the first look for the target run side by side (perf wave 1, A5): a late target and a busy
+  // network no longer add up. Nothing is clicked before the settle is over, and a target found while the page was
+  // still busy is looked up again afterwards, so the click uses where it is now.
+  const startedAt = Date.now();
+  const [{ settledMs, canvas, watchMs }, first] = await Promise.all([
+    settleUnlessCanvas(ctx),
+    resolveTarget(ctx, target, 'click', targetWait(params)),
+  ]);
+  let { resolved, reResolved, waitedMs, busyMs, slowestSeen } = first;
+  if (settledMs > 0) {
+    const again = await resolveTarget(ctx, target, 'click', Math.max(0, targetWait(params) - (Date.now() - startedAt)));
+    ({ resolved, reResolved } = again);
+    waitedMs = Math.max(waitedMs, again.waitedMs);
+    busyMs += again.busyMs;
+    slowestSeen = again.slowestSeen ?? slowestSeen;
+  }
   gateChallenge(ctx, resolved);
 
   if (CONFIRMATION_RISKS.has(resolved.risk)) {
