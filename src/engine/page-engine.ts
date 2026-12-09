@@ -46,7 +46,7 @@ import { siteError } from './site-error';
 import { fileInput } from './upload';
 import { removeStaleOverlays } from './overlay';
 import { hitCheck, resolve, snapshot } from './snapshot';
-import { hitGuardOutcome } from './hit-guard';
+import { disarmHitGuard, hitGuardOutcome } from './hit-guard';
 import { resetMemos, state } from './state';
 import { styleSync } from './style-sheets';
 
@@ -55,7 +55,7 @@ declare global {
   var __browserzapEngine: { version: number; run: (op: string, args: Record<string, unknown>) => unknown } | undefined;
 }
 
-const ENGINE_VERSION = 26;
+const ENGINE_VERSION = 27;
 
 /**
  * Right before a trusted click, in one round trip (perf wave 1, A6 + A7): the cursor's `aim` first (Stop and the
@@ -144,7 +144,14 @@ const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   resolve,
   hitCheck,
   aimAndCheck,
-  hitGuard: () => ({ ok: true, outcome: hitGuardOutcome() }),
+  hitGuard: (args) => {
+    // `disarm`: the click was refused before its press, so no guard may stay armed (R2-01).
+    if (args.disarm === true) {
+      disarmHitGuard();
+      return { ok: true, outcome: 'none' };
+    }
+    return { ok: true, outcome: hitGuardOutcome() };
+  },
   click,
   cursor,
   indicator,
