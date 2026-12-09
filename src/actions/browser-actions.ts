@@ -43,7 +43,7 @@ import { ActionFailure, completed, failed, fromEngine } from './results';
 import { MAX_POLL_MS, POLL_MS, poll, sleep, withTimeout } from './polling';
 import { BOOKKEEPING_TIMEOUT_MS, Navigating, TARGET_POLL_START_MS, engine, engineCallCount, engineSettled, untilTargetReady } from './engine-client';
 import { keepRendering } from './input';
-import { NotClicked, cdp, clickResolved, clickVariantOf, cursorLabel, deleteSelectionTrusted, drawCursor, ensureDebuggerAttached, holdDebugger, releaseDebugger, selectAllTrusted, sendInput, trustedClickPoint, typeTrusted } from './input';
+import { NotClicked, cdp, clickResolved, clickVariantOf, cursorLabel, deleteSelectionTrusted, drawCursor, ensureDebuggerAttached, holdDebugger, releaseDebugger, selectAllTrusted, sendInput, setupBound, trustedClickPoint, typeTrusted } from './input';
 import {
   applyEmulation,
   applyZoom,
@@ -1187,7 +1187,7 @@ async function doScreenshot(id: string, ctx: ActionContext, params: Params): Pro
 async function doConsole(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
   await checkPage(ctx);
   await ensureDebuggerAttached(ctx.tabId);
-  const started = await enableConsole(ctx.tabId, (method) => cdp(ctx.tabId, method));
+  const started = await enableConsole(ctx.tabId, (method) => setupBound(cdp(ctx.tabId, method))).catch(() => false);
   const level = params.level === 'error' || params.level === 'warning' ? params.level : 'all';
   const read = readConsole(ctx.tabId, {
     level, contains: typeof params.contains === 'string' ? params.contains : undefined,
@@ -2184,7 +2184,7 @@ async function doCheck(id: string, ctx: ActionContext, params: Params): Promise<
   let consoleStarted = false;
   if (checks.includes('console-errors')) {
     await ensureDebuggerAttached(ctx.tabId);
-    consoleStarted = await enableConsole(ctx.tabId, (method) => cdp(ctx.tabId, method));
+    consoleStarted = await enableConsole(ctx.tabId, (method) => setupBound(cdp(ctx.tabId, method))).catch(() => false);
     consoleCount = readConsole(ctx.tabId, { level: 'error', limit: 1 }).total;
   }
   const audit = await engine<PageCheckResult>(ctx.tabId, 'pageCheck', { checks });

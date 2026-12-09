@@ -88,6 +88,16 @@ function reclaimOwnAttachment(tabId: number): Promise<boolean> {
 /** Bound on each debugger setup command after attaching. */
 const SETUP_COMMAND_MS = 3000;
 
+/**
+ * A best-effort debugger command on an action's path, bounded like the setup commands below: a busy renderer or a
+ * frame in the middle of a navigation must not hold the call until the bridge gives up after 45 s (ADR-007). Rejects
+ * when the bound passes; Chrome still runs the command later, in order with the commands sent after it.
+ */
+export function setupBound<T>(work: Promise<T>, ms = SETUP_COMMAND_MS): Promise<T> {
+  work.catch(() => {});
+  return withTimeout(work, ms, () => new Error('debugger command timed out'));
+}
+
 export async function ensureDebuggerAttached(tabId: number): Promise<void> {
   if (attachedTabs.has(tabId)) return;
   const running = attaching.get(tabId);
@@ -189,7 +199,7 @@ export async function ensureBodyCapture(tabId: number): Promise<boolean> {
   await ensureNetworkDomain(tabId);
   bodiesWanted.add(tabId);
   if (bodiesOn.has(tabId)) return false;
-  await cdp(tabId, 'Network.enable', NETWORK_ENABLE_PARAMS);
+  await setupBound(cdp(tabId, 'Network.enable', NETWORK_ENABLE_PARAMS));
   bodiesOn.add(tabId);
   return true;
 }
@@ -201,7 +211,7 @@ export async function ensureBodyCapture(tabId: number): Promise<boolean> {
  */
 export async function ensureNetworkDomain(tabId: number): Promise<void> {
   await ensureDebuggerAttached(tabId);
-  await enableNetworkDomain(tabId);
+  await setupBound(enableNetworkDomain(tabId));
 }
 
 /**
@@ -259,6 +269,11 @@ export async function detachDebugger(tabId: number): Promise<void> {
   // Chrome turns the console domains off with the session: capture goes on again at the next attach.
   consoleDetached(tabId);
   emulationDetached(tabId);
+  // Chrome sends no onDetach for this detach either: Page is off in Chrome, so the modules that switched it on must
+  // forget that, or the next attach (after an idle detach) would skip Page.enable and miss dialogs and load events.
+  for (const hook of releaseHooks) {
+    try { hook(tabId); } catch { /* one module's clean-up never stops the others */ }
+  }
   await new Promise<void>((resolve) => {
     // Not attached, or the tab is gone: nothing to let go of.
     chrome.debugger.detach({ tabId }, () => { void chrome.runtime.lastError; resolve(); });
@@ -376,7 +391,9 @@ export async function keepRendering(tabId: number): Promise<void> {
   if (running) clearTimeout(running);
   rendering.set(tabId, setTimeout(() => stopRendering(tabId), KEEP_RENDERING_MS));
   if (running) return;
-  await cdp(tabId, 'Page.startScreencast', { format: 'jpeg', quality: 1, maxWidth: 64, maxHeight: 64, everyNthFrame: 2 }).catch(() => {
+  // Bounded: a hidden tab mid-navigation must not hold the screenshot until the bridge's deadline. On a timeout the
+  // capture goes ahead (it brings the tab forward if no frame is drawn); the stop timer above still runs.
+  await setupBound(cdp(tabId, 'Page.startScreencast', { format: 'jpeg', quality: 1, maxWidth: 64, maxHeight: 64, everyNthFrame: 2 })).catch(() => {
     rendering.delete(tabId);
   });
 }

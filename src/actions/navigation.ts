@@ -11,7 +11,8 @@ import { ActionFailure, completed, failed } from './results';
 import { type Clock, realClock, withTimeout } from './polling';
 import { engine } from './engine-client';
 import { onCdpEvent } from './cdp-events';
-import { cdp, ensureDebuggerAttached } from './input';
+import { cdp, ensureDebuggerAttached, setupBound } from './input';
+import { enablePage } from './dialogs';
 import { describeSiteError, siteErrorOn } from './site';
 
 /** A page counts as fully loaded once it has stayed "complete" this long (catches script redirects). */
@@ -32,6 +33,12 @@ const RETRYABLE_STATUS = new Set([408, 425, 429, 502, 503, 504]);
  * check that lands first would read the page that is on its way out.
  */
 const HISTORY_START_MS = 500;
+/**
+ * Bound on switching on the Page events before the navigation is sent. Both commands answer in a few ms on a healthy
+ * tab; a tab still busy with an earlier navigation may hold them, and then the wait falls back to tab status and the
+ * DOM probe instead of holding the call (the commands still apply, in order, before Page.navigate).
+ */
+const PAGE_EVENTS_WAIT_MS = 500;
 
 interface LoadInfo {
   docId: string;
@@ -279,9 +286,14 @@ export async function doNavigate(id: string, ctx: ActionContext, params: Params)
   const untilLoad = params.waitUntil === 'load';
   const started = Date.now();
   await ensureDebuggerAttached(ctx.tabId);
-  // Lifecycle events (networkAlmostIdle) are reported only once asked for; the setting is per attach, so it is sent
-  // every navigation (one cheap CDP call) rather than cached across a detach. A failure only loses the early "dom".
-  await cdp(ctx.tabId, 'Page.setLifecycleEventsEnabled', { enabled: true }).catch(() => undefined);
+  // Page events (commit, DOMContentLoaded, load, and an alert the page opens while it loads, which page_dialog then
+  // answers) arrive only once Page is enabled; lifecycle events (networkAlmostIdle) only once asked for. Both are per
+  // attach, so they are sent every navigation, side by side and bounded: a tab that holds them (an earlier navigation
+  // still pending) loses only the early "dom", never the call. A failure is the same.
+  await Promise.all([
+    enablePage(ctx.tabId, PAGE_EVENTS_WAIT_MS).catch(() => undefined),
+    setupBound(cdp(ctx.tabId, 'Page.setLifecycleEventsEnabled', { enabled: true }), PAGE_EVENTS_WAIT_MS).catch(() => undefined),
+  ]);
   const watch = watchLoad(ctx.tabId);
   try {
     return await navigateWatched(id, ctx, params, move, budgetMs, untilLoad, started, watch.signals);
