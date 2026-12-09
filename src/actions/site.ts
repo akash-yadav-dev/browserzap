@@ -16,11 +16,17 @@ export function recentServerError(tabId: number): boolean {
   return Boolean(net.lastServerError && net.lastServerError.ageMs <= RECENT_SERVER_ERROR_MS);
 }
 
+/**
+ * How long the site-error check on its own may take: main's bound. It is a safety signal (D-34), not bookkeeping: a
+ * navigated page may first need the engine injected, and its error page's own scripts may be slow (R2-09).
+ */
+export const SITE_ERROR_TIMEOUT_MS = 3000;
+
 /** The page's site-error state now, or null. Never throws: this only colours a result. */
 export async function siteErrorOn(tabId: number): Promise<SiteError | null> {
   try {
     const result = await engine<{ ok: true; siteError: SiteError | null }>(
-      tabId, 'siteError', { network5xx: recentServerError(tabId) }, BOOKKEEPING_TIMEOUT_MS,
+      tabId, 'siteError', { network5xx: recentServerError(tabId) }, SITE_ERROR_TIMEOUT_MS,
     );
     return result.ok ? result.siteError : null;
   } catch {
@@ -30,13 +36,15 @@ export async function siteErrorOn(tabId: number): Promise<SiteError | null> {
 
 /**
  * The site-error check and (optionally) the change report in one bounded engine call (A3). The report is capped in
- * the page (R1-03); if the joint call still does not answer in time, the site-error check is asked again on its own,
- * so a slow report never costs the safety check (D-34). A page too busy for that too gives neither, as before.
+ * the page (R1-03); if the joint call does not answer within BOOKKEEPING_TIMEOUT_MS, the site-error check is always
+ * asked again on its own with main's SITE_ERROR_TIMEOUT_MS bound, with or without a report and also after a click
+ * that navigated (R2-09): a slow report or a fresh document never costs the safety check (D-34). Only the optional
+ * report keeps the short bound. A page too busy for the second check too gives neither, as on main.
  */
 export async function concludeReads(tabId: number, wantReport: boolean, guard = false): Promise<Concluded> {
   const joint = await concludeOnce(tabId, wantReport, guard);
   if (joint) return joint;
-  return { site: wantReport ? await siteErrorOn(tabId) : null, report: null };
+  return { site: await siteErrorOn(tabId), report: null };
 }
 
 interface Concluded {
