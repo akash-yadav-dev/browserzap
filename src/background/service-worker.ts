@@ -402,7 +402,9 @@ const bridge = new WebSocketBridge(
 workflowPanel = createWorkflowPanel({
   send: (message) => bridge.send(message),
   connected: () => bridge.status === 'connected',
-  changed: () => broadcastState(),
+  changed: (urgent) => broadcastState(urgent),
+  // A run that ended (cancelled, failed, completed) can no longer use its approval: the card goes (R2-02).
+  runEnded: () => dropPendingApprovals(PANEL_SESSION_ID),
   log: (action, details, status = 'success') => { addLog({ source: 'user', action, details, status }); },
 });
 
@@ -1256,7 +1258,7 @@ async function adoptTab(session: AgentSession, tabId: number): Promise<void> {
 
 // ─── Approvals (consequential actions): src/background/approvals.ts ───────────
 
-const { approvals, approvalsFor, makeApprover, decideApproval } = createApprovals({ addLog, broadcastState });
+const { approvals, approvalsFor, makeApprover, decideApproval, dropPendingApprovals } = createApprovals({ addLog, broadcastState });
 
 /**
  * The toolbar badge: visible while a person's answer is waiting for them — an
@@ -2291,19 +2293,28 @@ chrome.tabs.onReplaced.addListener((added, removed) => { void replaceTranscriptT
 
 // ─── Side Panel Communication ────────────────────────────────────────────────
 
-let broadcastPending = false;
+let broadcastTimer: ReturnType<typeof setTimeout> | null = null;
+let broadcastUrgent = false;
 
 /**
  * Push state to the side panel, at most once per task. Every action logged
  * twice and then broadcast again, and each broadcast serialised the whole
  * activity log (up to 200 entries) — three copies per tool call.
+ * `urgent`: an approval appeared, was superseded or decided, or a workflow run changed status. That goes out at once
+ * (next task, as before A16), not after the BROADCAST_MIN_GAP_MS gap, so the panel never shows a superseded approval
+ * card or a stale run status while the worker already moved on (R2-02). Other updates keep the gap.
  */
-function broadcastState(): void {
-  if (broadcastPending) return;
-  broadcastPending = true;
-  const wait = Math.max(0, lastBroadcastAt + BROADCAST_MIN_GAP_MS - Date.now());
-  setTimeout(() => {
-    broadcastPending = false;
+function broadcastState(urgent?: boolean): void {
+  const now = urgent === true;
+  if (broadcastTimer !== null) {
+    if (!now || broadcastUrgent) return;
+    clearTimeout(broadcastTimer);
+  }
+  broadcastUrgent = now;
+  const wait = now ? 0 : Math.max(0, lastBroadcastAt + BROADCAST_MIN_GAP_MS - Date.now());
+  broadcastTimer = setTimeout(() => {
+    broadcastTimer = null;
+    broadcastUrgent = false;
     lastBroadcastAt = Date.now();
     updateBadge();
     const delta = stateDelta(getState());

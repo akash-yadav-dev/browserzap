@@ -26,11 +26,15 @@ import type {
 const REQUEST_TIMEOUT_MS = 15_000;
 const NAVIGATION_FOLLOWS_CLICK_MS = 4_000;
 const PARAM_PATTERN = /^[a-z][a-z0-9_]{0,39}$/;
+const RUN_ENDED = new Set<PanelRun['status']>(['cancelled', 'failed', 'completed']);
 
 interface Deps {
   send(message: ExtensionMessage): void;
   connected(): boolean;
-  changed(): void;
+  /** `urgent`: the run's status changed; the panel is told at once (R2-02). */
+  changed(urgent?: boolean): void;
+  /** The run reached an end state (cancelled, failed, completed). */
+  runEnded?(): void;
   log(action: string, details?: string, status?: 'success' | 'error' | 'pending'): void;
 }
 
@@ -70,8 +74,11 @@ export function createWorkflowPanel(deps: Deps) {
       entry.resolve(message);
       return;
     }
+    const before = run;
     run = message.data;
-    deps.changed();
+    const statusChanged = !before || !run || before.runId !== run.runId || before.status !== run.status;
+    if (statusChanged && run && RUN_ENDED.has(run.status)) deps.runEnded?.();
+    deps.changed(statusChanged);
   }
 
   // ─── Recording ─────────────────────────────────────────────────────────────

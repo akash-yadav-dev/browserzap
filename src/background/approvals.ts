@@ -85,7 +85,8 @@ export function notify(id: string, title: string, message: string): void {
 
 export function createApprovals({ addLog, broadcastState }: {
   addLog: (entry: Omit<ActionLogEntry, 'timestamp'>) => ActionLogEntry;
-  broadcastState: () => void;
+  /** `urgent`: send at once, without the panel broadcast gap (R2-02). */
+  broadcastState: (urgent?: boolean) => void;
 }) {
   const approvals = new Map<string, ApprovalRecord>();
 
@@ -172,7 +173,8 @@ export function createApprovals({ addLog, broadcastState }: {
       });
       notify(`approval-${id}`, `${session.name} wants to act`, `${request.summary} — approve on the page card or in the BrowserZap side panel.`);
       addLog({ source: 'ai', session: session.id, action: 'Needs approval', details: request.summary, status: 'pending' });
-      broadcastState();
+      // At once: the panel must not keep showing a card this request just superseded (R2-02).
+      broadcastState(true);
       const created = approvals.get(id);
       if (created && options.watched?.()) {
         // The panel already shows the request (broadcastState above); wait for the person's answer there. A newer
@@ -211,7 +213,23 @@ export function createApprovals({ addLog, broadcastState }: {
     }
     record.waiters.splice(0).forEach((wake) => wake());
     chrome.notifications.clear(`approval-${approvalId}`).catch(() => {});
-    broadcastState();
+    broadcastState(true);
+  }
+
+  /**
+   * Remove a session's pending approvals: the run that asked for them ended (a cancelled panel run), so no call can
+   * use them, and a card left in the panel could only be pressed to no effect (R2-02). Waiters wake and see no record.
+   */
+  function dropPendingApprovals(sessionId: string): void {
+    let dropped = false;
+    for (const [id, a] of approvals) {
+      if (a.sessionId !== sessionId || a.status !== 'pending') continue;
+      approvals.delete(id);
+      a.waiters.splice(0).forEach((wake) => wake());
+      chrome.notifications.clear(`approval-${id}`).catch(() => {});
+      dropped = true;
+    }
+    if (dropped) broadcastState(true);
   }
 
   /** Every approval still waiting for a person, in any session — the toolbar badge (K-8). */
@@ -222,5 +240,5 @@ export function createApprovals({ addLog, broadcastState }: {
     return count;
   }
 
-  return { approvals, approvalsFor, makeApprover, decideApproval, pendingCount };
+  return { approvals, approvalsFor, makeApprover, decideApproval, dropPendingApprovals, pendingCount };
 }
