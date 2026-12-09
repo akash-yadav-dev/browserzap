@@ -541,6 +541,16 @@ interface FillReadback {
  * accepted for a moment, so an editor that reverts or reformats is caught
  * (F-2). Values are compared inside the page and never returned.
  */
+/** Values longer than this (characters) for a plain input or textarea go in as one Input.insertText (A15). */
+const BULK_INSERT_MIN = 64;
+
+/** The A15 rule: plain input or textarea, replacing its value (not appending at a caret), value over BULK_INSERT_MIN. */
+function bulkInsertFits(prep: FillPrep, value: string): boolean {
+  return (prep.fieldKind === 'input' || prep.fieldKind === 'textarea')
+    && prep.mode !== 'append' && prep.mode !== 'caret'
+    && Array.from(value).length > BULK_INSERT_MIN;
+}
+
 async function verifyTypedFill(ctx: ActionContext, prep: FillPrep, value: string): Promise<FillReadback> {
   const budgetMs = Math.min(1500, LIMITS.DEFAULT_SETTLE_MS);
   const stableMs = 150;
@@ -663,6 +673,11 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
 
   // ── Trusted typing (F-1) ──────────────────────────────────────────────────
   const networkStarted = networkState(ctx.tabId).started;
+  // A15: a long value for a plain <input>/<textarea> goes in as one Input.insertText (beforeinput + input, like a
+  // paste or an IME commit) and is verified by read-back; a field that did not keep it is typed again per key.
+  // Rich editors, short values and appends keep per-key typing (B-30: editors that act on keypress).
+  let typing: 'perKey' | 'bulk' | 'bulkThenPerKey' = bulkInsertFits(prep, value) ? 'bulk' : 'perKey';
+  const bulk = typing === 'bulk';
   const input: 'trusted' | 'dom' = 'trusted';
 
   if (prep.fieldKind === 'rich') {
@@ -696,6 +711,7 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
     if (prep.fieldKind === 'input' && prep.selectable === false) await selectAllTrusted(ctx.tabId);
     const typingStarted = Date.now();
     if (value === '' && prep.mode !== 'append') await deleteSelectionTrusted(ctx.tabId);
+    else if (bulk) await sendInput(ctx.tabId, 'Input.insertText', { text: value });
     else await typeTrusted(ctx.tabId, value);
     mark(ctx, 'act', Date.now() - typingStarted);
   } catch (err) {
@@ -707,12 +723,21 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
     throw err;
   }
 
-  const readback = await timed(ctx, 'observe', verifyTypedFill(ctx, prep, value));
+  let readback = await timed(ctx, 'observe', verifyTypedFill(ctx, prep, value));
+  if (bulk && !readback.verified && !readback.reformatted) {
+    const retypeStarted = Date.now();
+    await selectAllTrusted(ctx.tabId);
+    await typeTrusted(ctx.tabId, value);
+    mark(ctx, 'act', Date.now() - retypeStarted);
+    readback = await timed(ctx, 'observe', verifyTypedFill(ctx, prep, value));
+    typing = 'bulkThenPerKey';
+  }
   const requestsStarted = Math.max(0, networkState(ctx.tabId).started - networkStarted);
   const evidence: Record<string, unknown> = {
     verified: readback.verified || readback.reformatted,
     method: 'trustedTyping',
     input,
+    typing,
     fieldKind: prep.fieldKind,
     mode: prep.mode,
     length: readback.length,
