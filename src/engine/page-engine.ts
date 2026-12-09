@@ -54,7 +54,7 @@ declare global {
   var __browserzapEngine: { version: number; run: (op: string, args: Record<string, unknown>) => unknown } | undefined;
 }
 
-const ENGINE_VERSION = 24;
+const ENGINE_VERSION = 25;
 
 /**
  * Right before a trusted click, in one round trip (perf wave 1, A6 + A7): the cursor's `aim` (Stop and the approval
@@ -107,6 +107,16 @@ async function captureMode(args: Record<string, unknown>): Promise<unknown> {
   return { ok: true, framed };
 }
 
+/**
+ * The concluding reads of a click or key press in one round trip (perf wave 1, A3): the site-error check and, when
+ * asked, the change report. Was two engine calls.
+ */
+function conclude(args: Record<string, unknown>): unknown {
+  const site = siteError(args);
+  const report = args.report === true ? (changeReport() as { report?: unknown }).report ?? null : null;
+  return { ok: true, siteError: site.siteError, report };
+}
+
 const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   loadInfo,
   busyState,
@@ -152,6 +162,7 @@ const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
     return keyContext(args);
   },
   changeReport,
+  conclude,
   unwatch: () => {
     unwatchChanges();
     return { ok: true };

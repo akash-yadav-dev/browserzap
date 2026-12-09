@@ -62,7 +62,7 @@ import { settleBeforeAction } from './settle';
 import { doDrag, offsetPoints, type PointerKit } from '../pointer/actions';
 import { adaptiveWatchMs } from '../pointer/rules';
 import { describeFormat, doSelectText, readFormat, type SelectionKit } from '../selection/actions';
-import { describeSiteError, recentServerError, siteErrorOn } from './site';
+import { concludeReads, describeSiteError, recentServerError, siteErrorOn } from './site';
 import { enableConsole, findRequests, readConsole, readNetwork } from './devlog';
 import { attachThroughChooser, dialogIsOpen, doDialogs, guardDialogs, pendingDialog, releaseDialogs, whenDialogOpens } from './dialogs';
 // 0.9.1 feature modules (each owned by its own module; this layer only wires them).
@@ -470,8 +470,8 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
   }
   const what = describeResolved(resolved);
   // Concluding reads run side by side (A1/A2): the address and the site-error check.
-  const [state, site, report] = await timed(ctx, 'conclude', Promise.all([
-    pageState(ctx.tabId), siteErrorOn(ctx.tabId), evidence.navigated ? null : readChangeReport(ctx),
+  const [state, { site, report }] = await timed(ctx, 'conclude', Promise.all([
+    pageState(ctx.tabId), concludeReads(ctx.tabId, !evidence.navigated),
   ]));
   if (report) evidence.changes = report;
 
@@ -1589,9 +1589,7 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
   if (keyResult.defaultAction) evidence.defaultAction = keyResult.defaultAction;
   if (keyResult.prevented) evidence.pagePreventedDefault = true;
   if (settledMs > 0) evidence.waitedForSettleMs = settledMs;
-  const [site, report] = await timed(ctx, 'conclude', Promise.all([
-    siteErrorOn(ctx.tabId), evidence.navigated || canvas ? null : readChangeReport(ctx),
-  ]));
+  const { site, report } = await timed(ctx, 'conclude', concludeReads(ctx.tabId, !(evidence.navigated || canvas)));
   if (report) evidence.changes = report;
   if (site) {
     return failed(id, 'SITE_ERROR', `Pressed ${pressed}, but ${describeSiteError(site)}.`, {
@@ -1685,21 +1683,6 @@ async function doHover(id: string, ctx: ActionContext, params: Params): Promise<
     evidence,
     payload: { ref: resolved.ref, element: elementOf(resolved) },
   }, await pageState(ctx.tabId));
-}
-
-/**
- * The change report after a click or key press (perf wave 1, A9; `evidence.changes`): controls that appeared, with
- * refs, and controls that went, as role + name, at most 12 each (`more` counts the rest). Null when the page navigated
- * or did not answer in time: then page_inspect is the way to see the page.
- */
-async function readChangeReport(ctx: ActionContext): Promise<Record<string, unknown> | null> {
-  const read = await engine<{ ok: true; report: Record<string, unknown> | null }>(ctx.tabId, 'changeReport', {}, BOOKKEEPING_TIMEOUT_MS)
-    .catch(() => null);
-  const report = read?.report;
-  if (!report) return null;
-  const added = report.added as unknown[] | undefined;
-  const removed = report.removed as unknown[] | undefined;
-  return added?.length || removed?.length ? report : null;
 }
 
 function diffInteractive(
