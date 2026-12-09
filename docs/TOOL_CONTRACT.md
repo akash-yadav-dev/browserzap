@@ -78,11 +78,11 @@ per-turn cost: the published list of 55 tools is ~52.9 kB (~13.2k tokens). (The 
 
 | `BROWSERZAP_TOOLS` | Tools | Bytes | Saves | Contains |
 |---|---|---|---|---|
-| `full` (default) | 55 | 52,909 | — | everything |
-| `core+workflow` | 42 | 42,948 | 19% | core plus workflows |
-| `core+debug` | 40 | 38,513 | 27% | core plus the debugging reads |
-| `core` | 33 | 32,809 | 38% | page, styles, tabs, files, task |
-| `core-lite` | 24 | 27,338 | 48% | page and task only, plus `browser_close_tab` |
+| `full` (default) | 55 | 52,952 | — | everything |
+| `core+workflow` | 42 | 42,991 | 19% | core plus workflows |
+| `core+debug` | 40 | 38,556 | 27% | core plus the debugging reads |
+| `core` | 33 | 32,852 | 38% | page, styles, tabs, files, task |
+| `core-lite` | 24 | 27,381 | 48% | page and task only, plus `browser_close_tab` |
 
 Bytes are the published list (`publishedTools`, what `tools/list` sends), measured with `JSON.stringify` on the perf
 wave 1 branch. A tool that names the same target shape twice (`element_click`'s `expect.target` / `targetGone`,
