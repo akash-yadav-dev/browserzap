@@ -425,7 +425,10 @@ function reply(sessionId: string, result: ActionResult): void {
     tabNotes.delete(sessionId);
     result = { ...result, data: { ...result.data, summary: `${result.data.summary} ${notes.join(' ')}` } };
   }
-  send({ ...result, session: sessionId });
+  // Key order is part of the bridge contract: B's fast relay reads a result frame as starting with "type" and "id"
+  // and ending with "session" (perf wave 1, B). Keep these three explicit.
+  const { type, id, ...rest } = result;
+  send({ type, id, ...rest, session: sessionId } as ExtensionMessage);
 }
 
 /** The person-facing "agent in control" indicator, drawn by the page engine. */
@@ -1930,7 +1933,9 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
   }
 
   if (message.action === 'finish_task') {
-    const released = await finishTask(session, { keepMain: params.keepTab === true, summary: finishSummary(params.summary) });
+    // Empty params are the normal case: the bridge sends browser_close_tab { all } and a main-tab close as
+    // finish_task (owner-confirmed one-tool design). No keepTab: every tab of the group closes.
+    const released = await finishTask(session, { keepMain: false, summary: finishSummary(params.summary) });
     reply(sessionId, finishedReply(message.id, released));
     return;
   }
@@ -2053,7 +2058,10 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
     : null;
   // The agent is told when the person's permissions let a final action go
   // ahead without asking (D-0.8-12), the same way it is told when one is blocked.
-  const approver = makeApprover(session, signal);
+  // B's first-call approval hold (perf wave 1, B7) applies only while the person has this tab's side panel open.
+  // The cast keeps this compiling before B's optional `options` parameter is merged; drop it after the merge.
+  const approver = (makeApprover as (s: AgentSession, sig: AbortSignal, options?: { watched?: () => boolean }) =>
+    ReturnType<typeof makeApprover>)(session, signal, { watched: () => panelTabs.has(tabId) });
   let allowedBySettings = false;
   const ctx: ActionContext = {
     tabId,
