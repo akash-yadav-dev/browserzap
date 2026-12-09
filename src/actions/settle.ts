@@ -11,7 +11,7 @@
  */
 
 import { LIMITS } from '../types/limits';
-import type { ActionContext } from './context';
+import { type ActionContext, mark } from './context';
 import { type NetworkState, networkState } from './network';
 import { type Clock, poll, realClock } from './polling';
 
@@ -32,7 +32,13 @@ const realDeps: SettleDeps = { read: networkState, clock: realClock };
  * count). Returns how long that took (0 when it was already quiet, or when the
  * network is not visible because the debugger is not attached).
  */
-export async function settleBeforeAction(ctx: Pick<ActionContext, 'tabId' | 'signal'>, deps: SettleDeps = realDeps): Promise<number> {
+export async function settleBeforeAction(ctx: Pick<ActionContext, 'tabId' | 'signal' | 'timings'>, deps: SettleDeps = realDeps): Promise<number> {
+  const waited = await settleWait(ctx, deps);
+  mark(ctx, 'settle', waited);
+  return waited;
+}
+
+async function settleWait(ctx: Pick<ActionContext, 'tabId' | 'signal'>, deps: SettleDeps): Promise<number> {
   const quiet = () => {
     const now = deps.read(ctx.tabId);
     return now.settle.pending === 0 && now.settle.quietMs >= LIMITS.SETTLE_QUIET_MS;

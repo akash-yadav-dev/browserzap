@@ -31,6 +31,27 @@ export interface ActionContext {
   allowedOrigins: string[] | null;
   approve(request: ApprovalRequest, approvalId?: string): Promise<ApprovalDecision>;
   challengeCleared(docId: string): boolean;
+  /** Per-phase times of this call in ms (perf wave 1, A1), filled by the handler; reported as `evidence.timings`. */
+  timings?: Partial<Record<TimingPhase, number>>;
+}
+
+/** The phases an acting call reports (shared contract with the bridge's session log). Numbers only. */
+export type TimingPhase = 'settle' | 'resolve' | 'attach' | 'glide' | 'act' | 'observe' | 'follow' | 'conclude';
+
+/** Add `ms` to one phase of this call. Never throws; a call without a collector ignores it. */
+export function mark(ctx: Pick<ActionContext, 'timings'>, phase: TimingPhase, ms: number): void {
+  if (!ctx.timings || !Number.isFinite(ms) || ms < 0) return;
+  ctx.timings[phase] = Math.round((ctx.timings[phase] ?? 0) + ms);
+}
+
+/** Run `work` and add its duration to `phase`. */
+export async function timed<T>(ctx: Pick<ActionContext, 'timings'>, phase: TimingPhase, work: Promise<T>): Promise<T> {
+  const started = Date.now();
+  try {
+    return await work;
+  } finally {
+    mark(ctx, phase, Date.now() - started);
+  }
 }
 
 export type Params = Record<string, unknown>;

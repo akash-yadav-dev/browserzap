@@ -5,7 +5,7 @@
 
 import { onCdpEvent } from './cdp-events';
 import type { ResolvedTarget } from '../types/engine';
-import type { ActionContext } from './context';
+import { type ActionContext, mark, timed } from './context';
 import { ActionFailure, fromEngine } from './results';
 import { poll, withTimeout } from './polling';
 import { BOOKKEEPING_TIMEOUT_MS, Navigating, engine } from './engine-client';
@@ -469,13 +469,14 @@ export async function clickResolved(
   /** Re-check the element at dispatch time (A7). Off for a click at an offset inside the element (E-15). */
   recheck = true,
 ): Promise<ClickOutcome> {
-  if (!resolved.point) return clickInPage(ctx, resolved);
+  if (!resolved.point) return timed(ctx, 'act', clickInPage(ctx, resolved));
   try {
-    await ensureDebuggerAttached(ctx.tabId);
+    await timed(ctx, 'attach', ensureDebuggerAttached(ctx.tabId));
   } catch (err) {
-    if (err instanceof ActionFailure && err.code === 'PERMISSION_REQUIRED') return clickInPage(ctx, resolved);
+    if (err instanceof ActionFailure && err.code === 'PERMISSION_REQUIRED') return timed(ctx, 'act', clickInPage(ctx, resolved));
     throw err;
   }
+  const glideStarted = Date.now();
   // Draw the synthetic cursor before the trusted click, so the person watching
   // sees the arrow arrive and the ripple land. It is purely visual: the click
   // still goes through CDP at the same point, and the OS pointer never moves.
@@ -490,7 +491,8 @@ export async function clickResolved(
   if (aimed && typeof aimed.mutations === 'number') resolved.mutations = aimed.mutations;
   // The page did not answer in time (busy): click where it was resolved, as before this check existed.
   if (aimed?.check) resolved.point = await stablePoint(ctx, resolved, aimed.check);
-  await mouseClick(ctx.tabId, resolved.point);
+  mark(ctx, 'glide', Date.now() - glideStarted);
+  await timed(ctx, 'act', mouseClick(ctx.tabId, resolved.point));
   return { via: 'trusted' };
 }
 

@@ -4,7 +4,7 @@
  */
 
 import type { EngineFailure } from '../types/engine';
-import type { ActionContext } from './context';
+import { type ActionContext, mark } from './context';
 import { ActionFailure } from './results';
 import { type Clock, POLL_MS, poll, realClock, withTimeout } from './polling';
 import { networkState, type NetworkState } from './network';
@@ -53,7 +53,15 @@ export function runEngine<T>(tabId: number, op: string, args: Record<string, unk
   return engine<T>(tabId, op, args, timeoutMs);
 }
 
+/** Engine round trips started per tab, for `evidence.timings.engineCalls` (A1). Removed with the tab. */
+const engineCalls = new Map<number, number>();
+export function engineCallCount(tabId: number): number {
+  return engineCalls.get(tabId) ?? 0;
+}
+chrome.tabs.onRemoved.addListener((tabId) => { engineCalls.delete(tabId); });
+
 async function engineCall<T>(tabId: number, op: string, args: Record<string, unknown>): Promise<T> {
+  engineCalls.set(tabId, (engineCalls.get(tabId) ?? 0) + 1);
   const call = async () => {
     try {
       const [frame] = await chrome.scripting.executeScript({
@@ -147,12 +155,29 @@ const realTargetDeps: TargetWaitDeps = { clock: realClock, call: engine, network
  * like an idle one, and the caller chose the bound.
  */
 export async function untilTargetReady<T extends { ok: boolean }>(
-  ctx: Pick<ActionContext, 'tabId' | 'signal'>,
+  ctx: Pick<ActionContext, 'tabId' | 'signal' | 'timings'>,
   op: string,
   args: Record<string, unknown>,
   waitMs: number,
   options: { failFast?: boolean } = {},
   deps: TargetWaitDeps = realTargetDeps,
+): Promise<{ result: T | EngineFailure; waitedMs: number; busyMs: number; slowestSeen?: NetworkState['slowest']; failedFast?: boolean }> {
+  const { clock } = deps;
+  const began = clock.now();
+  try {
+    return await targetWait<T>(ctx, op, args, waitMs, options, deps);
+  } finally {
+    mark(ctx, 'resolve', clock.now() - began);
+  }
+}
+
+async function targetWait<T extends { ok: boolean }>(
+  ctx: Pick<ActionContext, 'tabId' | 'signal'>,
+  op: string,
+  args: Record<string, unknown>,
+  waitMs: number,
+  options: { failFast?: boolean },
+  deps: TargetWaitDeps,
 ): Promise<{ result: T | EngineFailure; waitedMs: number; busyMs: number; slowestSeen?: NetworkState['slowest']; failedFast?: boolean }> {
   const { clock } = deps;
   const deadline = clock.now() + waitMs;

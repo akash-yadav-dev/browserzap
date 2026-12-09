@@ -32,14 +32,16 @@ import {
   type ApprovalRequest,
   type Params,
   boundedTimeout,
+  mark,
   normName,
+  timed,
   originAllowed,
   originOf,
   pageState,
 } from './context';
 import { ActionFailure, completed, failed, fromEngine } from './results';
 import { MAX_POLL_MS, POLL_MS, poll, sleep, withTimeout } from './polling';
-import { BOOKKEEPING_TIMEOUT_MS, Navigating, TARGET_POLL_START_MS, engine, engineSettled, untilTargetReady } from './engine-client';
+import { BOOKKEEPING_TIMEOUT_MS, Navigating, TARGET_POLL_START_MS, engine, engineCallCount, engineSettled, untilTargetReady } from './engine-client';
 import { keepRendering } from './input';
 import { NotClicked, cdp, clickResolved, cursorLabel, deleteSelectionTrusted, drawCursor, ensureDebuggerAttached, holdDebugger, releaseDebugger, selectAllTrusted, sendInput, trustedClickPoint, typeTrusted } from './input';
 import {
@@ -460,11 +462,11 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
       'If this site ignores untrusted clicks, bring the tab to the front and retry.';
   }
   const what = describeResolved(resolved);
-  const state = await pageState(ctx.tabId);
+  // Concluding reads run side by side (A1/A2): the address and the site-error check.
+  const [state, site] = await timed(ctx, 'conclude', Promise.all([pageState(ctx.tabId), siteErrorOn(ctx.tabId)]));
 
   // An in-app error page is a change, but not a useful one: the click must not
   // be reported as "the page changed" (D-34).
-  const site = await siteErrorOn(ctx.tabId);
   if (site) {
     return failed(id, 'SITE_ERROR', `Clicked ${what}, but ${describeSiteError(site)}.`, {
       evidence: { ...evidence, clickDispatched: true, siteError: site },
@@ -682,8 +684,10 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
     // A non-selectable input (email, number) has no selection API: Ctrl+A in the
     // focused field selects its text so typing replaces rather than appends.
     if (prep.fieldKind === 'input' && prep.selectable === false) await selectAllTrusted(ctx.tabId);
+    const typingStarted = Date.now();
     if (value === '' && prep.mode !== 'append') await deleteSelectionTrusted(ctx.tabId);
     else await typeTrusted(ctx.tabId, value);
+    mark(ctx, 'act', Date.now() - typingStarted);
   } catch (err) {
     if (err instanceof ActionFailure && err.code === 'PERMISSION_REQUIRED') {
       throw new ActionFailure('PERMISSION_REQUIRED',
@@ -693,7 +697,7 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
     throw err;
   }
 
-  const readback = await verifyTypedFill(ctx, prep, value);
+  const readback = await timed(ctx, 'observe', verifyTypedFill(ctx, prep, value));
   const requestsStarted = Math.max(0, networkState(ctx.tabId).started - networkStarted);
   const evidence: Record<string, unknown> = {
     verified: readback.verified || readback.reformatted,
@@ -1533,7 +1537,7 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
   if (keyResult.defaultAction) evidence.defaultAction = keyResult.defaultAction;
   if (keyResult.prevented) evidence.pagePreventedDefault = true;
   if (settledMs > 0) evidence.waitedForSettleMs = settledMs;
-  const site = await siteErrorOn(ctx.tabId);
+  const site = await timed(ctx, 'conclude', siteErrorOn(ctx.tabId));
   if (site) {
     return failed(id, 'SITE_ERROR', `Pressed ${pressed}, but ${describeSiteError(site)}.`, {
       evidence: { ...evidence, siteError: site },
@@ -2229,6 +2233,9 @@ async function raceDialog(action: AgentAction, ctx: ActionContext, run: (ctx: Ac
   }
 }
 
+/** Acting calls whose results carry `evidence.timings` (A1). */
+const TIMED_ACTIONS = new Set(['click', 'fill', 'select_option', 'press_key', 'navigate', 'hover', 'scroll', 'drag', 'select_text', 'upload']);
+
 export function isPageAction(action: string): boolean {
   return Object.prototype.hasOwnProperty.call(HANDLERS, action);
 }
@@ -2249,8 +2256,16 @@ export async function executeAction(action: AgentAction, ctx: ActionContext): Pr
         nextAction: 'Call page_dialog with action "accept" or "dismiss" (ask the person first if the dialog asks to confirm something consequential), then repeat this call.',
       }, await pageState(ctx.tabId));
   }
+  // Per-phase timings for acting calls (A1): a collector on the context, the total and the engine round trips here.
+  const startedAt = Date.now();
+  const callsBefore = engineCallCount(ctx.tabId);
+  if (TIMED_ACTIONS.has(action.action)) ctx = { ...ctx, timings: {} };
   if (guarded) await guardDialogs(ctx.tabId);
   let result = await raceDialog(action, ctx, (watched) => runHandler(handler, action, watched));
+  if (ctx.timings && result.data) {
+    const timings = { ...ctx.timings, total: Date.now() - startedAt, engineCalls: engineCallCount(ctx.tabId) - callsBefore };
+    result = { ...result, data: { ...result.data, evidence: { ...((result.data.evidence as Record<string, unknown> | undefined) ?? {}), timings } } };
+  }
   if (guarded) {
     const chooser = await releaseDialogs(ctx.tabId);
     if (chooser && result.success && result.data) {

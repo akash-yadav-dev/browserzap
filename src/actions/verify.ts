@@ -4,7 +4,7 @@
 
 import type { Candidate, Expectation } from '../types/engine';
 import { LIMITS } from '../types/limits';
-import type { ActionContext } from './context';
+import { type ActionContext, mark, timed } from './context';
 import { Navigating, engine } from './engine-client';
 import { MAX_POLL_MS, POLL_MS, poll } from './polling';
 import { networkState } from './network';
@@ -124,6 +124,7 @@ export async function observeAfter(
 
   // URL-only expectations need no page probe; the engine call does the rest.
   const probeExpect = expect && (expect.text !== undefined || expect.target || expect.targetGone) ? expect : undefined;
+  const watchStarted = Date.now();
   const outcome = await poll<boolean>({ budgetMs: timeoutMs, intervalMs: POLL_MS, maxIntervalMs: MAX_POLL_MS, signal: ctx.signal, sleepFirst: true }, async () => {
     let obs: Observation;
     try {
@@ -159,6 +160,7 @@ export async function observeAfter(
     // Something is happening: look again soon, so a settled page is noticed at once.
     return changedNow && domChanged ? { done: false, retryInMs: POLL_MS } : { done: false };
   });
+  mark(ctx, 'observe', Date.now() - watchStarted);
   if (outcome.value === true) return evidence(true);
 
   // The page settled, but the click started a request: a form POST in a
@@ -168,7 +170,7 @@ export async function observeAfter(
   if (!expect && !navigated && before.networkStarted !== undefined && followWorthwhile(ctx, before)) {
     const started = Math.max(0, networkState(ctx.tabId).started - before.networkStarted);
     if (started > 0) {
-      const follow = await followNavigation(ctx, before);
+      const follow = await timed(ctx, 'follow', followNavigation(ctx, before));
       if (follow.obs) last = follow.obs;
       if (follow.navigated) navigated = true;
     }
