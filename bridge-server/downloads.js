@@ -95,6 +95,58 @@ function arrived(before, dir) {
   return collapse(entries);
 }
 
+/** Names a watcher remembers; a Downloads folder churning faster than this between two calls loses the oldest. */
+const MAX_WATCHED_NAMES = 500;
+
+/**
+ * Downloads without reading the folder on every click (F17): one `fs.watch` on the folder, started on the first
+ * click, keeps the names created or renamed and when. After a call, only those names are looked at, so a Downloads
+ * folder with thousands of files costs nothing per click. Returns null when the folder cannot be watched (missing,
+ * a network drive, a platform without it); the caller then reads the folder before and after, as before.
+ *
+ * `arrivedSince(ms)` follows `arrived`: files that appeared during the call, partial ones collapsed into their final
+ * name. A name touched but born before the call (an old file rewritten) is not a download, like `since`.
+ */
+function createArrivalWatcher(dir, { watch = fs.watch, now = Date.now } = {}) {
+  /** name → when it was last created or renamed. Insertion order is age order (re-set on every event). */
+  const seen = new Map();
+  let healthy = true;
+  let watcher;
+  try {
+    watcher = watch(dir, { persistent: false }, (event, name) => {
+      if (event !== 'rename' || typeof name !== 'string' || !name) return;
+      seen.delete(name);
+      seen.set(name, now());
+      if (seen.size > MAX_WATCHED_NAMES) seen.delete(seen.keys().next().value);
+    });
+  } catch {
+    return null;
+  }
+  watcher.on('error', () => {
+    healthy = false;
+    try { watcher.close(); } catch { /* already closed */ }
+  });
+  return {
+    healthy: () => healthy,
+    arrivedSince(sinceMs) {
+      const entries = [];
+      for (const [name, at] of seen) {
+        if (at < sinceMs) continue;
+        try {
+          const st = fs.statSync(path.join(dir, name));
+          const born = st.birthtimeMs || st.mtimeMs;
+          if (st.isFile() && born + 1000 >= sinceMs) entries.push(entry(dir, name, { size: st.size, mtimeMs: st.mtimeMs, birthtimeMs: born }));
+        } catch { /* gone meanwhile (a .crdownload renamed) */ }
+      }
+      return collapse(entries);
+    },
+    close() {
+      healthy = false;
+      try { watcher.close(); } catch { /* already closed */ }
+    },
+  };
+}
+
 function entry(dir, name, info) {
   const partial = PARTIAL_RE.test(name);
   return {
@@ -170,4 +222,7 @@ function describe(e) {
   return `${e.fileName ?? 'a file'} (${e.state === 'complete' ? kb : 'still downloading'})`;
 }
 
-module.exports = { asksWhereToSave, ASK_HINT, downloadDir, snapshot, names, arrived, since, waitFor, describe, finalName, expandWindowsVars, PARTIAL_RE };
+module.exports = {
+  asksWhereToSave, ASK_HINT, downloadDir, snapshot, names, arrived, createArrivalWatcher, since, waitFor, describe, finalName,
+  expandWindowsVars, PARTIAL_RE,
+};
