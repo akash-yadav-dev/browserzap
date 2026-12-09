@@ -452,6 +452,8 @@ function hideApproval(tabId: number): void {
 function finishedNote(tabId: number, summary?: string): void {
   const message = summary ? `The agent finished: ${summary} — this tab is yours.` : 'The agent finished — this tab is yours.';
   runEngine(tabId, 'note', { phase: 'show', message }).catch(() => {});
+  // No agent acts here any more: the page stops paying for change tracking (A12).
+  runEngine(tabId, 'unwatch', {}, BOOKKEEPING_TIMEOUT_MS).catch(() => {});
 }
 
 /** The agent's own words for the finished note: plain text, one line, at most 200 characters. Never logged. */
@@ -1934,6 +1936,11 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
   }
 
   if (message.action === 'close_tab') {
+    // `all: true` closes the whole group and ends the task (owner design 2026-12-09, A18): same core as the main tab.
+    if (params.all === true) {
+      reply(sessionId, finishedReply(message.id, await finishTask(session, { keepMain: false })));
+      return;
+    }
     const tabId = params.tabId === undefined ? session.activeTabId : Number(params.tabId);
     const tab = tabId === null ? null : await chrome.tabs.get(tabId).catch(() => null);
     if (!tab || tab.id === undefined || !tabBelongs(session, tab)) {
