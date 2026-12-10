@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>V3 keeps moving</title>
+<style>
+  body { font: 14px sans-serif; margin: 0; padding: 16px; }
+  #lane { position: absolute; top: 120px; left: 20px; width: 260px; height: 40px; z-index: 1; }
+  #runner { position: absolute; top: 120px; left: 20px; width: 60px; height: 40px; z-index: 2; }
+</style></head>
+<body>
+<p class="purpose">V3 fixture (R2-01). "Runner" slides back and forth forever over a wide static "Lane" button, so a
+click on it is refused ("kept moving"). The test then hides the runner and presses along the runner's path: every
+press must reach the lane (no guard left armed). window.__clicks logs every click.</p>
+<button type="button" id="lane">Lane</button>
+<button type="button" id="runner">Runner</button>
+<script>
+  'use strict';
+  window.__clicks = [];
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (b) window.__clicks.push(b.id);
+  });
+  // Moved by script on a message loop (2 px per ms, not throttled by timers), not a CSS animation: a CSS animation's
+  // time only advances with rendered frames, so a headless or background tab could measure it standing still.
+  // Triangle wave over 0..120 px, 120 ms period.
+  var runner = document.getElementById('runner');
+  var channel = new MessageChannel();
+  channel.port1.onmessage = function () {
+    var phase = (performance.now() % 120) / 60;
+    runner.style.transform = 'translateX(' + Math.round((phase <= 1 ? phase : 2 - phase) * 120) + 'px)';
+    channel.port2.postMessage(0);
+  };
+  channel.port2.postMessage(0);
+  window.__stop = function () { channel.port1.onmessage = null; };
+</script>
+</body></html>

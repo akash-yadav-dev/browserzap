@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>V3 near misses</title>
+<style>.grid button{font:11px sans-serif}</style></head>
+<body>
+<p class="purpose">V3 fixture (R2-05): 2 000 "Item" buttons and a few "Submit order" near misses, some hidden. A
+failing lookup for "Submit ord" must measure only the near misses and list the visible ones in DOM order.</p>
+<div id="near">
+  <button type="button">Submit order</button>
+  <button type="button" style="display:none">Submit order A</button>
+  <button type="button">Submit order B</button>
+  <button type="button" style="visibility:hidden">Submit order C</button>
+  <button type="button">Submit order D</button>
+</div>
+<div class="grid" id="grid"></div>
+<script>
+  'use strict';
+  var n = Number(new URLSearchParams(location.search).get('items') || 2000);
+  var html = [];
+  for (var i = 1; i <= n; i++) html.push('<button type="button">Item ' + i + '</button>');
+  document.getElementById('grid').innerHTML = html.join('');
+</script>
+</body></html>

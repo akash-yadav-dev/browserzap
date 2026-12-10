@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>V3 huge page with a clock</title>
+<style>.row{display:flex;gap:4px;font:12px sans-serif}</style></head>
+<body>
+<p class="purpose">V3 fixture (R2-06). 5 000 rows with a checkbox and a button each (10 000 controls) and a clock that
+changes the DOM every second. A click must succeed without TIMEOUT and without a change report.</p>
+<p>Time: <span id="clock">0</span> <span id="log" role="status"></span></p>
+<div id="rows"></div>
+<script>
+  'use strict';
+  window.__clicks = [];
+  var n = Number(new URLSearchParams(location.search).get('rows') || 5000);
+  var html = [];
+  for (var i = 1; i <= n; i++) {
+    html.push('<div class="row"><label><input type="checkbox"> Select row ' + i + '</label><button type="button" data-row="' + i + '">Edit row ' + i + '</button></div>');
+  }
+  document.getElementById('rows').innerHTML = html.join('');
+  document.getElementById('rows').addEventListener('click', function (e) {
+    if (e.target.tagName === 'BUTTON') { window.__clicks.push('row' + e.target.dataset.row); document.getElementById('log').textContent = 'edited ' + e.target.dataset.row; }
+  });
+  var tick = 0;
+  setInterval(function () { document.getElementById('clock').textContent = String(++tick); }, 1000);
+</script>
+</body></html>

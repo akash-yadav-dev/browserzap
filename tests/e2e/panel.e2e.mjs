@@ -71,8 +71,16 @@ const runStatus = async (wanted, timeout = 20000) =>
     return run && wanted.includes(run.status) ? run : null;
   }, { timeout, what: `run status ${wanted.join('/')}` });
 
+/**
+ * Press Approve on the run's current request. The id comes from the worker's state (the newest pending approval of
+ * any session), so the click never lands on a card the panel has not re-rendered yet (V3, R2-02 test race).
+ */
 async function approveInPanel() {
-  const selector = `.approval-btn[data-decision="approve"]`;
+  const approvalId = await until(async () => {
+    const pending = ((await state()).sessions ?? []).flatMap((s) => s.approvals ?? []).filter((a) => a.status === 'pending');
+    return pending.length ? pending[pending.length - 1].id : null;
+  }, { what: 'a pending approval in the worker state' });
+  const selector = `.approval-btn[data-decision="approve"][data-approval="${approvalId}"]`;
   await until(() => panel(`!!document.querySelector('${selector}')`), { what: 'approval card in the side panel' });
   await panel(`document.querySelector('${selector}').click()`);
 }
@@ -165,7 +173,10 @@ e2e('library: a sensitive step stops for the person; Continue finishes the run',
   const stopped = await runStatus(['needs_user', 'failed']);
   assert.equal(stopped.status, 'needs_user', stopped.summary);
   assert.equal(stopped.canContinueFrom, 2);
-  assert.match(await panel(`document.getElementById('wf-run').innerText`), /Do step 2 yourself/);
+  // The panel renders the worker's state a moment later: read it until it shows the step (V3, R2-02 test race).
+  await until(async () => /Do step 2 yourself/.test(await panel(`document.getElementById('wf-run')?.innerText ?? ''`)), {
+    what: 'the panel showing "Do step 2 yourself"',
+  });
   assert.equal(await page('form.html', `document.getElementById('password').value`), '', 'BrowserZap never types it');
   await stack.userInput('form.html', [{ click: '#password' }, { type: 'person-typed' }]);
   await panel(`document.querySelector('.wf-continue').click()`);
@@ -181,6 +192,10 @@ e2e('library: Cancel stops a waiting run and nothing is clicked', async () => {
   const run = await runStatus(['cancelled', 'failed']);
   assert.equal(run.code, 'CANCELLED');
   assert.match(await page('form.html', `document.getElementById('form-status').textContent`), /nothing submitted/);
+  // The cancelled run's approval goes with it: no card is left to press to no effect (R2-02).
+  await until(async () => (await panel(`document.querySelectorAll('.approval-btn').length`)) === 0, { what: 'no approval card left after the cancel' });
+  const left = ((await state()).sessions ?? []).flatMap((s) => s.approvals ?? []);
+  assert.deepEqual(left, [], 'no pending approval left in the worker');
 });
 
 // ─── Teach by demonstration ──────────────────────────────────────────────────
@@ -227,6 +242,8 @@ e2e('teach by demonstration: real clicks and typing become a workflow that repla
   const filled = JSON.parse(await page('teach=1', `JSON.stringify({ n: document.getElementById('full-name').value,
     e: document.getElementById('email').value, t: document.getElementById('terms').checked })`));
   assert.deepEqual(filled, { n: 'Replay Person', e: 'replay@example.invalid', t: true });
+  // Only this run's request is shown (an earlier cancelled run's card was dropped, R2-02).
+  await until(async () => (await panel(`document.querySelectorAll('.approval-btn[data-decision="approve"]').length`)) === 1, { what: 'exactly one approval card' });
   await approveInPanel();
   const done = await runStatus(['completed', 'failed']);
   assert.equal(done.status, 'completed', done.summary);
