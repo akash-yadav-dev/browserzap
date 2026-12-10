@@ -96,11 +96,14 @@ for (const [variant, target, decoy] of [
       for (let i = 0; i < 8; i += 1) {
         const seenBefore = (await stack.pageEval(`t1=${variant}`, 'window.__clicks')).length;
         const r = await mcp.call('element_click', { target: { role: 'button', name: target }, timeoutMs: 4000 });
-        outcomes.push(r.ok ? 'ok' : r.error?.code);
+        // V4 (fix round 3, V3-1): a press the hit guard never saw, with no other effect, is refused as
+        // POSTCONDITION_NOT_MET with `pressUnseen`. That is a correct refusal only when nothing was clicked (checked
+        // below); POSTCONDITION_NOT_MET without `pressUnseen` stays a failure.
+        outcomes.push(r.ok ? 'ok' : r.error?.code === 'POSTCONDITION_NOT_MET' && r.evidence?.pressUnseen === true ? 'PRESS_UNSEEN' : r.error?.code);
         // V2: per call, an ok is exactly one press on the target, and a failure pressed nothing.
         const added = (await stack.pageEval(`t1=${variant}`, 'window.__clicks')).slice(seenBefore);
         // V3: every call's outcome before the checks, so a failing call can be read.
-        t.diagnostic(`${variant} call ${i}: ${r.ok ? 'ok' : r.error?.code} added ${JSON.stringify(added)} ${JSON.stringify({ via: r.evidence?.clickVia, changed: r.evidence?.domChanged, guard: r.evidence?.guardPending, t: r.evidence?.timings })}`);
+        t.diagnostic(`${variant} call ${i}: ${outcomes.at(-1)} added ${JSON.stringify(added)} ${JSON.stringify({ via: r.evidence?.clickVia, changed: r.evidence?.domChanged, guard: r.evidence?.guardPending, unseen: r.evidence?.pressUnseen, t: r.evidence?.timings })}`);
         const want = target === 'Choose blue' ? 'blue' : 'green';
         if (r.ok) assert.deepEqual(added, [want], `call ${i} ok but the page logged ${JSON.stringify(added)}`);
         else assert.deepEqual(added, [], `call ${i} failed (${r.error?.code}) but the page logged ${JSON.stringify(added)}`);
@@ -113,7 +116,7 @@ for (const [variant, target, decoy] of [
       const wanted = target === 'Choose blue' ? 'blue' : 'green';
       assert.ok(clicks.filter((id) => id === wanted).length >= outcomes.filter((o) => o === 'ok').length,
         `each ok is a click on ${wanted} (${outcomes.join(',')} vs ${clicks.join(',')})`);
-      assert.ok(outcomes.every((o) => ['ok', 'TARGET_NOT_INTERACTABLE', 'TARGET_NOT_FOUND', 'TIMEOUT'].includes(o)), outcomes.join(','));
+      assert.ok(outcomes.every((o) => ['ok', 'TARGET_NOT_INTERACTABLE', 'TARGET_NOT_FOUND', 'TIMEOUT', 'PRESS_UNSEEN'].includes(o)), outcomes.join(','));
     } finally {
       await mcp.stop();
     }

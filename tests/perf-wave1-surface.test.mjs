@@ -32,26 +32,26 @@ const tool = (name) => MCP_TOOLS.find((t) => t.name === name);
 
 // ─── $ref (B5) ───────────────────────────────────────────────────────────────
 
-test('$ref: every reference in every published tool resolves, and the published copy keeps them resolvable', () => {
-  const refs = [];
-  const walk = (node, owner) => {
+test('no published tool uses $ref, and every schema node with properties has a type (fix round 3, HOSTS-REF)', () => {
+  // Fix round 3 dropped B5's `$ref` sharing: a type-less `{ $ref }` breaks Continue + Gemini, Kimi-backed hosts, Claude
+  // Code before 2.1.131 and some Cursor calls (artifacts/perf-wave1/HOSTS-REF.md). The validator still resolves a
+  // local `$ref` safely (tests below), but nothing may publish one.
+  const problems = [];
+  const walk = (node, at) => {
     if (!node || typeof node !== 'object') return;
-    if (Object.hasOwn(node, '$ref')) refs.push([owner, node.$ref]);
-    for (const v of Object.values(node)) walk(v, owner);
+    if (Object.hasOwn(node, '$ref')) problems.push(`${at}: $ref ${node.$ref}`);
+    if (Object.hasOwn(node, '$defs') || Object.hasOwn(node, 'definitions')) problems.push(`${at}: $defs/definitions`);
+    if (!Array.isArray(node) && Object.hasOwn(node, 'properties') && !Object.hasOwn(node, 'type')) problems.push(`${at}: properties without type`);
+    for (const [k, v] of Object.entries(node)) walk(v, `${at}/${k}`);
   };
-  for (const t of MCP_TOOLS) walk(t.inputSchema, t.name);
-  assert.ok(refs.length > 0, 'B5 shares at least one target shape');
-  for (const [owner, ref] of refs) assert.match(ref, /^#\/properties\/[A-Za-z0-9_]+$/, `${owner}: ${ref}`);
-  for (const t of publishedTools(MCP_TOOLS)) {
-    const local = [];
-    walk(t.inputSchema, t.name);
-    const collect = (node) => { if (node && typeof node === 'object') { if (Object.hasOwn(node, '$ref')) local.push(node.$ref); Object.values(node).forEach(collect); } };
-    collect(t.inputSchema);
-    for (const ref of local) {
-      const name = ref.split('/').at(-1);
-      assert.ok(Object.hasOwn(t.inputSchema.properties, name), `${t.name}: published ${ref} has its anchor`);
-    }
-  }
+  for (const t of MCP_TOOLS) walk(t.inputSchema, `MCP_TOOLS ${t.name}`);
+  for (const t of publishedTools(MCP_TOOLS)) walk(t.inputSchema, `published ${t.name}`);
+  assert.deepEqual(problems, []);
+  // The nested copies are real inline objects, not references.
+  const props = (name) => publishedTools(MCP_TOOLS).find((t) => t.name === name).inputSchema.properties;
+  assert.equal(props('element_click').expect.properties.target.type, 'object');
+  assert.equal(props('element_drag').to.type, 'object');
+  assert.equal(props('wait_for_state').targetGone.type, 'object');
 });
 
 test('$ref: a shared target validates exactly like the inline one (nested messages unchanged)', () => {

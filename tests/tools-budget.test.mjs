@@ -220,8 +220,11 @@ const { publishedTools } = require('../bridge-server/tools.js');
 /**
  * What tools/list really sends: MCP_TOOLS minus the repeated `target` field notes and the length caps.
  *   53_000  published list introduced (51,6xx B measured; MCP_TOOLS itself 62,xxx B)
+ *   53_700  fix round 3: every target inline again instead of a type-less `$ref` (HOSTS-REF.md: several hosts break
+ *           on it). Measured 53,594 B at 8320dab. The owner rule (PLAN.md, N-1): 53,000 B is a guide, not a hard
+ *           limit; going over is acceptable when the bytes earn their place, and host compatibility does.
  */
-const PUBLISHED_BUDGET_BYTES = 53_000;
+const PUBLISHED_BUDGET_BYTES = 53_700;
 
 test('the published tool list stays inside its own budget', () => {
   const bytes = Buffer.byteLength(JSON.stringify(publishedTools(MCP_TOOLS)), 'utf8');
