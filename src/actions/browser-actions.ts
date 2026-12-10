@@ -478,6 +478,12 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
     pageState(ctx.tabId), concludeReads(ctx.tabId, !evidence.navigated, guardPending === true ? guardId ?? true : false),
   ]));
   if (report) evidence.changes = report;
+  // A dialog that opened, or controls the click added or removed, are a change the page made (V4-3): the result must
+  // not also say that nothing changed, and a replay must not take the click for one that had no effect.
+  if (evidence.noObservableChange && (evidence.appeared || report)) {
+    delete evidence.noObservableChange;
+    delete evidence.clickNote;
+  }
   // The press arrived only after the click returned, and the hit guard cancelled it: nothing was clicked (R1-05).
   if (blocked) {
     const refused = movedAtClick(resolved);
