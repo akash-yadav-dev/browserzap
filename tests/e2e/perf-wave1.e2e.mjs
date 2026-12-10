@@ -99,6 +99,8 @@ for (const [variant, target, decoy] of [
         outcomes.push(r.ok ? 'ok' : r.error?.code);
         // V2: per call, an ok is exactly one press on the target, and a failure pressed nothing.
         const added = (await stack.pageEval(`t1=${variant}`, 'window.__clicks')).slice(seenBefore);
+        // V3: every call's outcome before the checks, so a failing call can be read.
+        t.diagnostic(`${variant} call ${i}: ${r.ok ? 'ok' : r.error?.code} added ${JSON.stringify(added)} ${JSON.stringify({ via: r.evidence?.clickVia, changed: r.evidence?.domChanged, guard: r.evidence?.guardPending, t: r.evidence?.timings })}`);
         const want = target === 'Choose blue' ? 'blue' : 'green';
         if (r.ok) assert.deepEqual(added, [want], `call ${i} ok but the page logged ${JSON.stringify(added)}`);
         else assert.deepEqual(added, [], `call ${i} failed (${r.error?.code}) but the page logged ${JSON.stringify(added)}`);
