@@ -28,16 +28,16 @@ const {
  * field rather than a paragraph (`tests/tools-budget.test.mjs` holds the ceiling; the long-form explanation lives in
  * docs/TOOL_CONTRACT.md §4 and is linked from `initialize.instructions`).
  *
- * Inside one tool it is written once (perf wave 1, B5): a tool that names several elements (element_click's `target`
- * and `expect.target`, element_drag's `from` and `to`, wait_for_state's three) keeps the first, top-level copy and
- * points the others at it with `$ref: "#/properties/<name>"` (shareTargets below). `check()` resolves those
- * references with own-property lookups (D-22), so a reference that does not resolve is refused, never passed.
- * A client that ignores `$ref` still sees the full top-level shape, which is the one an agent fills most.
+ * Every copy is written out inline, also when one tool names several elements (element_click's `target` and
+ * `expect.target`, element_drag's `from` and `to`, wait_for_state's three). Perf wave 1 briefly sent the extra copies
+ * as `$ref: "#/properties/<name>"` (B5); that was dropped in fix round 3 because a type-less `$ref` breaks some hosts
+ * and model providers (Continue with Gemini, Kimi, Claude Code before 2.1.131, some Cursor calls;
+ * docs/MCP_COMPATIBILITY.md). `check()` still resolves a local `$ref` safely (D-22) if one is ever written.
  */
 const TARGET = {
   type: 'object',
   description:
-    'Which element: `ref` from page_inspect, or an exact `name` / `label` / `text` / `href`; `within` disambiguates.',
+    'Which element: `ref` from page_inspect, or exact `name`/`label`/`text`/`href`; `within` narrows it.',
   additionalProperties: false,
   minProperties: 1,
   properties: {
@@ -54,17 +54,28 @@ const TARGET = {
 /** TARGET without its note, for a target repeated per item (form_fill's fields). */
 const { description: _targetNote, ...TARGET_NO_NOTE } = TARGET;
 
+/**
+ * A further copy of TARGET inside one tool (expect.target, element_drag's `to`, wait_for_state's extra targets): the
+ * same shape, types and bounds, so it validates exactly like TARGET, with its own note (or none) and without the
+ * per-field notes, which the published list leaves out anyway (publishedSchema).
+ */
+function targetCopy(description) {
+  const properties = Object.fromEntries(Object.entries(TARGET.properties).map(([name, { description: _note, ...field }]) => [name, field]));
+  const { description: _own, ...shape } = TARGET;
+  return description ? { ...shape, description, properties } : { ...shape, properties };
+}
+
 const EXPECT = {
   type: 'object',
   description:
-    'Postcondition checked after the action; not met in time is POSTCONDITION_NOT_MET, never a silent success.',
+    'Postcondition checked after the action, never a silent success.',
   additionalProperties: false,
   minProperties: 1,
   properties: {
     urlContains: { type: 'string', maxLength: 2048 },
     text: { type: 'string', maxLength: 500, description: 'Text that must appear.' },
-    target: { ...TARGET, description: 'An element that must appear.' },
-    targetGone: { ...TARGET, description: 'An element that must disappear.' },
+    target: targetCopy('An element that must appear.'),
+    targetGone: targetCopy('An element that must disappear.'),
   },
 };
 
@@ -85,7 +96,7 @@ const REQUEST_PATTERN = {
 /** A saved step's own pacing: a deliberate pause the person set, never added by BrowserZap. */
 const PACING = {
   type: 'integer', minimum: 0, maximum: LIMITS.MAX_STEP_PACING_MS,
-  description: `Milliseconds to give the site before this step runs (0–${LIMITS.MAX_STEP_PACING_MS}). Only a saved workflow step may have it.`,
+  description: 'Milliseconds to give the site before this step runs. Saved workflow steps only.',
 };
 
 /** Cleanup steps run before a step-group retry; the same shape as a step, without nested retry. */
@@ -106,8 +117,8 @@ const RETRY = {
   additionalProperties: false,
   required: ['from', 'attempts'],
   description:
-    'Step-group recovery: when this step fails in a way that can clear up, repeat from step `from` (this step or earlier) ' +
-    'after a backoff. Never repeats a step that needed approval, one whose risk is not reversible, or a sensitive field.',
+    'Step-group recovery: when this step fails in a way that can clear up, repeat from step `from` after a backoff. ' +
+    'Never repeats a step that needed approval, a step that is not reversible, or a sensitive field.',
   properties: {
     from: { type: 'integer', minimum: 0, maximum: 99, description: 'Zero-based step to repeat from, at or before this step.' },
     attempts: { type: 'integer', minimum: 1, maximum: 3 },
@@ -125,8 +136,8 @@ const OFFSET = {
 
 const ACTION_TIMEOUT = {
   ...TIMEOUT,
-  description: `Max ms to wait for the target to appear and become usable (default ${LIMITS.DEFAULT_TARGET_WAIT_MS}), and for a click with no ` +
-    '`expect` to change the page (default 1500). Polled: returns as soon as ready. Raise it for slow sites.',
+  description: `Max ms to wait for the target to be usable (default ${LIMITS.DEFAULT_TARGET_WAIT_MS}) and, for a click without \`expect\`, ` +
+    'for the page to change (default 1500). Polled; raise it for slow sites.',
 };
 
 /** form_fill: fields per call. Each is one ordinary field_fill / select_option, so the bound is the turn, not the page. */
@@ -278,7 +289,7 @@ const MCP_TOOLS = [
       properties: {
         from: TARGET,
         fromOffset: OFFSET,
-        to: TARGET,
+        to: targetCopy(),
         toOffset: OFFSET,
         by: {
           type: 'object', additionalProperties: false, minProperties: 1,
@@ -373,8 +384,8 @@ const MCP_TOOLS = [
         urlContains: { type: 'string', maxLength: 2048 },
         text: { type: 'string', maxLength: 500 },
         target: TARGET,
-        targetGone: TARGET,
-        actionable: { ...TARGET, description: 'An element that must be visible, enabled, uncovered and not moving.' },
+        targetGone: targetCopy('An element that must disappear.'),
+        actionable: targetCopy('An element that must be visible, enabled, uncovered and not moving.'),
         indicatorGone: { type: 'boolean', description: 'Wait until no visible spinner, progress bar or "Loading…" indicator remains.' },
         networkQuiet: { type: 'boolean', description: 'Wait until no tracked request is in flight and the page has been quiet for a moment.' },
         requestDone: REQUEST_PATTERN,
@@ -715,8 +726,8 @@ const MCP_TOOLS = [
               onFail: {
                 type: 'string',
                 enum: ['stop', 'skip'],
-                description: '"skip" marks an optional click, key, scroll or wait (a banner to dismiss): if its element is ' +
-                  'missing or late the run goes on. Approvals, steps only the user can do, policy refusals and ambiguity always stop it.',
+                description: '"skip" marks an optional click, key, scroll or wait (a banner to dismiss): a missing or late ' +
+                  'element does not stop the run. Approvals, user-only steps, policy refusals and ambiguity always do.',
               },
             },
           },
@@ -908,8 +919,8 @@ const MCP_TOOLS = [
       properties: {
         index: {
           type: 'integer', minimum: -PAGE_REQUEST_LIST_LIMIT, maximum: PAGE_REQUEST_LIST_LIMIT - 1,
-          description: `Position in the newest ${PAGE_REQUEST_LIST_LIMIT} requests page_network lists, counting from 0; ` +
-            `a negative number counts back from the newest (-1 is the last request).`,
+          description: `Position in page_network's newest ${PAGE_REQUEST_LIST_LIMIT} requests, from 0; negative counts back ` +
+            `(-1 is the last request).`,
         },
         urlContains: { type: 'string', minLength: 1, maxLength: 200, description: 'A fragment of the request URL, e.g. /api/accounts.' },
         part: {
@@ -1378,39 +1389,6 @@ function check(schema, value, at, root = schema) {
 }
 
 /**
- * Write the shared `target` shape once per tool (B5). The first top-level property with that shape stays inline; every
- * other copy in the same tool becomes `{ $ref: "#/properties/<first>" }`, keeping its own description when it differs
- * (expect.target: "An element that must appear."). A tool with one copy is left as it is. Builds new objects: the
- * shared TARGET / EXPECT constants are never mutated.
- */
-function shareTargets(inputSchema) {
-  const props = inputSchema?.properties;
-  if (!props) return inputSchema;
-  const anchor = Object.keys(props).find((name) => isTargetShape(props[name]));
-  if (!anchor) return inputSchema;
-  const ref = `#/properties/${anchor}`;
-  let replaced = 0;
-  const walk = (node, isAnchor) => {
-    if (Array.isArray(node)) return node.map((n) => walk(n, false));
-    if (!node || typeof node !== 'object') return node;
-    if (!isAnchor && isTargetShape(node)) {
-      replaced += 1;
-      return node.description && node.description !== props[anchor].description ? { $ref: ref, description: node.description } : { $ref: ref };
-    }
-    const out = {};
-    for (const [key, value] of Object.entries(node)) {
-      out[key] = key === 'properties' && node === inputSchema
-        ? Object.fromEntries(Object.entries(value).map(([name, sub]) => [name, walk(sub, name === anchor)]))
-        : walk(value, false);
-    }
-    return out;
-  };
-  const shared = walk(inputSchema, false);
-  return replaced ? shared : inputSchema;
-}
-
-
-/**
  * Rules that span two fields, which a JSON Schema subset cannot state. They run
  * after the single-field checks, so every existing message stays exactly as it
  * was, and they run for every caller of `validateArguments`: a live tool call
@@ -1616,22 +1594,6 @@ function validateArguments(tool, args) {
   const problem = check(tool.inputSchema, args ?? {}, 'arguments');
   if (problem) return problem;
   return crossFieldProblem(tool.name, args ?? {});
-}
-
-// After TARGET_FIELDS / isTargetShape exist (shareTargets uses them).
-for (const tool of MCP_TOOLS) {
-  tool.inputSchema = shareTargets(tool.inputSchema);
-  // A reference that does not resolve is a mistake in this file: fail at load, never at the agent's call.
-  const refs = [];
-  const collect = (node) => {
-    if (!node || typeof node !== 'object') return;
-    if (Object.hasOwn(node, '$ref')) refs.push(node.$ref);
-    Object.values(node).forEach(collect);
-  };
-  collect(tool.inputSchema);
-  for (const ref of refs) {
-    if (!resolveRef(tool.inputSchema, ref)) throw new Error(`tools.js: ${tool.name} has a $ref that does not resolve: ${ref}`);
-  }
 }
 
 /**

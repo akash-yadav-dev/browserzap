@@ -14,9 +14,12 @@
 - **Fewer turns.** `task_resume` waits up to 60 s with progress; the profile a client used last in a folder is chosen
   again when it is the only match; a profile probe asks as soon as two profiles match; an approval you give within
   8 s while the side panel is open answers the same call.
-- **Smaller and lighter.** Repeated target schemas are sent once (`$ref`); large results (screenshots, HAR) are relayed
+- **Smaller and lighter.** Large results (screenshots, HAR) are relayed
   without being parsed; downloads are watched instead of listed per click; screenshots are written asynchronously;
   profile and feedback counts arrive as events.
+- **Tool schemas stay inline.** Every element target is written out in full with its own `type`; no `$ref`, which
+  Continue with Gemini, Kimi, Claude Code before 2.1.131 and some Cursor calls reject or garble. Shorter parameter
+  notes win back most of the bytes: the full list is 53.6 kB (main 52.9 kB).
 - **Where the time goes:** results carry per-phase timings, and `browserzap --logs --timings` prints p50 / p90 per tool.
 - Docs: background-tab clicks have been trusted since 0.8.5; iframes (same-origin too) are not inspected; the
   benchmark's fingerprint row and the tool-list byte table were stale and are corrected or marked for a re-run.

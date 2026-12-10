@@ -234,9 +234,10 @@ sensitive-field or `REBIND_REQUIRED` warning — those are behaviour, not prose.
 - **Do not rename a tool** to group it. A saved workflow stores each step's tool **by name** on disk
   (`bridge-server/workflows.js`), so a rename silently invalidates every workflow a user already has. All 54 names
   together are ~908 B, so a prefix would *cost* bytes anyway. Group by **profile**, not by name.
-- **Do not use JSON `$ref`** to share a schema. `check()` does not resolve references, so a typo inside the referenced
-  object would pass validation instead of being refused. Inline a short shared const (`TARGET`, `EXPECT`) — it is
-  ~1.5 kB larger and safe.
+- **Do not use JSON `$ref`** to share a schema. Several hosts and model providers reject or garble a `$ref` property
+  (docs/MCP_COMPATIBILITY.md, "Tool schemas"); perf wave 1 tried it and dropped it. `check()` resolves a local `$ref`
+  safely, but the published list must stay inline. Use a shared const (`TARGET`, `EXPECT`, `targetCopy()`): about
+  1 kB larger and accepted everywhere.
 
 **Never splice `MCP_TOOLS`.** `tests/contract.test.mjs` pins its length against the docs and
 `workflow-service.js` resolves saved steps through it; a profile filters a **copy** in the `tools/list` handler.

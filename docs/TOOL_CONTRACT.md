@@ -73,21 +73,23 @@ asked, `page_dialog` answers a dialog, and `page_emulate` changes how the tab is
 notification a finished batch sends — counts only.
 
 **Lean tool profiles (`BROWSERZAP_TOOLS`).** The whole tool list is re-sent on **every** request, so its size is a
-per-turn cost: the published list of 55 tools is ~52.9 kB (~13.2k tokens). (The 67.8 kB this section used to give was the raw `MCP_TOOLS` before the published list dropped the repeated target notes and length caps; it was stale.) A profile narrows what `tools/list` offers, by family
+per-turn cost: the published list of 55 tools is ~53.6 kB (~13.4k tokens). (The 67.8 kB this section used to give was the raw `MCP_TOOLS` before the published list dropped the repeated target notes and length caps; it was stale.) A profile narrows what `tools/list` offers, by family
 (`TOOL_FAMILIES` in `tools.js`). Default is `full`, so nothing changes unless someone opts in.
 
 | `BROWSERZAP_TOOLS` | Tools | Bytes | Saves | Contains |
 |---|---|---|---|---|
-| `full` (default) | 55 | 52,952 | — | everything |
-| `core+workflow` | 42 | 42,991 | 19% | core plus workflows |
-| `core+debug` | 40 | 38,556 | 27% | core plus the debugging reads |
-| `core` | 33 | 32,852 | 38% | page, styles, tabs, files, task |
-| `core-lite` | 24 | 27,381 | 48% | page and task only, plus `browser_close_tab` |
+| `full` (default) | 55 | 53,594 | — | everything |
+| `core+workflow` | 42 | 43,687 | 18% | core plus workflows |
+| `core+debug` | 40 | 39,292 | 27% | core plus the debugging reads |
+| `core` | 33 | 33,642 | 37% | page, styles, tabs, files, task |
+| `core-lite` | 24 | 28,183 | 47% | page and task only, plus `browser_close_tab` |
 
-Bytes are the published list (`publishedTools`, what `tools/list` sends), measured with `JSON.stringify` on the perf
-wave 1 branch. A tool that names the same target shape twice (`element_click`'s `expect.target` / `targetGone`,
-`element_drag`'s `to`, `wait_for_state`'s `targetGone` / `actionable`) sends it once and points to it with
-`{ "$ref": "#/properties/<field>" }`; the validator follows such a local pointer with own-property lookups only.
+Bytes are the published list (`publishedTools`, what `tools/list` sends), measured as UTF-8 bytes of `JSON.stringify` on
+the perf wave 1 branch (fix round 3). A tool that names the target shape more than once (`element_click`'s
+`expect.target` / `targetGone`, `element_drag`'s `to`, `wait_for_state`'s `targetGone` / `actionable`) writes every
+copy out inline: no `$ref`, because several hosts and model providers reject a type-less reference
+(docs/MCP_COMPATIBILITY.md). That costs about 0.6 kB more than main's list, after shorter parameter notes won back
+most of it; the owner's 53,000 B figure is a guide, not a limit.
 
 Five rules make a profile safe, each pinned by `tests/tools-profiles.test.mjs`:
 
