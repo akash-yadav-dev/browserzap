@@ -43,7 +43,9 @@ async function stack(t) {
   const ext = await open();
   const extIn = [];
   ext.on('message', (d) => extIn.push(JSON.parse(d.toString())));
-  ext.send(JSON.stringify({ type: 'hello', role: 'extension', token: SECRET, protocolVersion: PROTOCOL_VERSION, browser: 'chrome', instanceId: 'spoof-ext', label: 'Work' }));
+  // A current build lists the actions it accepts (F7). Without the list the bridge treats it as the store 0.9.1 set and
+  // answers `finish_task` itself, so that frame would never reach the extension and its stamping could not be checked.
+  ext.send(JSON.stringify({ type: 'hello', role: 'extension', token: SECRET, protocolVersion: PROTOCOL_VERSION, browser: 'chrome', instanceId: 'spoof-ext', label: 'Work', actions: [...VALID_AGENT_ACTIONS] }));
   await until(() => extIn.some((m) => m.event === 'connected'));
   const agent = async (sessionId) => {
     const ws = await open();
