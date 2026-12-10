@@ -18,6 +18,11 @@
  * id, and disarming or reading with an id that is not the current guard's, do nothing to the current guard, so a late
  * aim or disarm from a refused attempt can never end or replace the guard a retry has just armed. A call without an
  * id acts on whatever guard is armed (the engine tests use it).
+ *
+ * A disarm also retires its id for good (fix round 4, V4-1): the worker sends it when an aim did not answer in time,
+ * and it can reach the page while that same aim is still gliding, before the aim has armed anything. The aim's arm
+ * that follows carries a retired id and is ignored, so no guard is left armed to cancel the person's own press. A
+ * retry has a newer id and arms normally.
  */
 
 import { composedContains } from './dom';
@@ -48,6 +53,8 @@ let guard: Guard | null = null;
 let ended: { id: number | undefined; outcome: GuardOutcome } = { id: undefined, outcome: 'none' };
 /** The newest id ever armed: an arm with an older id is a late call from a refused attempt and is ignored. */
 let newestId = -Infinity;
+/** The highest id ever disarmed: that attempt was refused, so an arm with this id or an older one is ignored (V4-1). */
+let retiredId = -Infinity;
 /** Points of cancelled presses whose release and click may still arrive; kept even when a new guard is armed. */
 let tails: Array<{ point: { x: number; y: number }; until: number }> = [];
 let listening = false;
@@ -120,11 +127,12 @@ function current(id: number | undefined): boolean {
 
 /**
  * Arm (or re-arm) the guard for a click about to be sent at `point`. Returns false when `id` is older than the newest
- * armed id: a late call from an attempt that was already refused, which must not replace a newer guard.
+ * armed id, or was already disarmed: a late call from an attempt that was already refused, which must not replace a
+ * newer guard nor arm one that nothing will ever press or disarm.
  */
 export function armHitGuard(el: Element, proxy: Element | null, point: { x: number; y: number }, id?: number): boolean {
   if (id !== undefined) {
-    if (id < newestId) return false;
+    if (id < newestId || id <= retiredId) return false;
     newestId = id;
   }
   if (guard) clearTimeout(guard.timer);
@@ -134,8 +142,12 @@ export function armHitGuard(el: Element, proxy: Element | null, point: { x: numb
   return true;
 }
 
-/** The click will not be sent (refused, or the element is gone): its guard is not left armed. Another id's guard stays. */
+/**
+ * The click will not be sent (refused, or the element is gone): its guard is not left armed, and its id is retired,
+ * so its own aim arriving later cannot arm it again (V4-1). Another id's guard stays.
+ */
 export function disarmHitGuard(id?: number): void {
+  if (id !== undefined) retiredId = Math.max(retiredId, id);
   const g = guard;
   if (!g || !current(id)) return;
   clearTimeout(g.timer);
