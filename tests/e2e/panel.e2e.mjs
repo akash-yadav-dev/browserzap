@@ -534,15 +534,68 @@ e2e('the side panel fits 320, 420 and 600 px: no horizontal overflow, both works
   }
 });
 
-e2e('the side panel has no serious accessibility violations (axe-core from a local file, no CDN)', async () => {
+e2e('the side panel has no serious accessibility violations (axe-core from a local file, no CDN)', async (t) => {
+  t.diagnostic(`before setup: ${JSON.stringify(await panel(`({
+    workflowsShown: document.getElementById('workflows-panel').hidden === false,
+    visibleMutedPills: [...document.querySelectorAll('.pill-muted')].filter((p) => p.getClientRects().length > 0).length,
+  })`))}`);
+  // axe only checks what is on screen: show the Workflows list with a
+  // never-run workflow, so the muted "never run" pill is part of the check.
+  await save({
+    name: 'never-run-pill',
+    description: 'Saved and never run, so the library shows the muted pill',
+    steps: [{ tool: 'browser_navigate', args: { url: `${base}/form.html` } }],
+  });
+  await panel(`document.getElementById('workspace-tab-workflows').click()`);
+  await until(() => panel(`document.getElementById('workflows-panel').hidden === false`), { what: 'Workflows shown' });
+  await panel(`document.getElementById('wf-refresh-btn').click()`);
+  await until(() => panel(`(() => {
+    const card = document.querySelector('.wf-open[data-name="never-run-pill"]')?.closest('.card');
+    const pill = card?.querySelector('.pill-muted');
+    return !!pill && pill.getClientRects().length > 0 && /never run/i.test(pill.textContent);
+  })()`), { what: 'the never-run pill on screen' });
+
   const axeSource = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
   await stack.layout('sidepanel', 420, `${axeSource}\n;'injected'`);
-  const violations = await stack.layout('sidepanel', 420, `axe.run(document, {
+  const result = await stack.layout('sidepanel', 420, `axe.run(document, {
     runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] },
-  }).then((r) => r.violations
-    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
-    .map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.map((n) => ({ target: n.target.join(' '), why: n.any.map((a) => a.message).join('; ').slice(0, 160) })) })))`);
-  assert.deepEqual(violations, [], `serious violations: ${JSON.stringify(violations)}`);
+  }).then((r) => ({
+    violations: r.violations
+      .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+      .map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.map((n) => ({ target: n.target.join(' '), why: n.any.map((a) => a.message).join('; ').slice(0, 160) })) })),
+    contrastPassed: (r.passes.find((p) => p.id === 'color-contrast')?.nodes ?? []).map((n) => n.html),
+  }))`);
+  assert.deepEqual(result.violations, [], `serious violations: ${JSON.stringify(result.violations)}`);
+  assert.ok(result.contrastPassed.some((html) => /pill-muted/.test(html) && /never run/i.test(html)),
+    'axe checked the never-run pill and its contrast passed');
+
+  // The pill's own ratio, light from the rendered colours and dark from the
+  // prefers-color-scheme rule in the built stylesheet (WCAG AA, 4.5:1).
+  const ratios = await panel(`(() => {
+    const lum = (hex) => { const n = hex.replace('#', ''); const c = [0, 2, 4].map((i) => parseInt(n.slice(i, i + 2), 16) / 255)
+      .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const rgbHex = (rgb) => '#' + rgb.match(/\\d+/g).slice(0, 3).map((v) => Number(v).toString(16).padStart(2, '0')).join('');
+    const pill = document.querySelector('.wf-open[data-name="never-run-pill"]').closest('.card').querySelector('.pill-muted');
+    const cs = getComputedStyle(pill);
+    const light = ratio(rgbHex(cs.color), rgbHex(cs.backgroundColor));
+    let dark = null;
+    for (const sheet of document.styleSheets) {
+      for (const rule of sheet.cssRules) {
+        if (rule.media && /prefers-color-scheme:\\s*dark/.test(rule.media.mediaText)) {
+          const root = [...rule.cssRules].find((r) => r.selectorText === ':root');
+          const ink = root?.style.getPropertyValue('--bz-muted-ink').trim();
+          const bg = root?.style.getPropertyValue('--bz-bg-3').trim();
+          const asHex = (value) => { const probe = document.createElement('span'); probe.style.color = value;
+            document.body.append(probe); const out = rgbHex(getComputedStyle(probe).color); probe.remove(); return out; };
+          if (ink && bg) dark = ratio(asHex(ink), asHex(bg));
+        }
+      }
+    }
+    return { light, dark, color: cs.color, background: cs.backgroundColor };
+  })()`);
+  assert.ok(ratios.light >= 4.5, `light never-run pill contrast ${ratios.light.toFixed(2)}:1 (${ratios.color} on ${ratios.background})`);
+  assert.ok(ratios.dark !== null && ratios.dark >= 4.5, `dark never-run pill contrast ${ratios.dark}`);
 });
 
 e2e('keyboard: a workspace tab takes focus and Enter switches the panel', async () => {
