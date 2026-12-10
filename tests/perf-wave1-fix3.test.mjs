@@ -285,6 +285,83 @@ test('V3-1 (d): the same id may re-arm (a re-sample), and without an id calls ac
   assert.equal(hitGuardOutcome(4001), 'none');
 });
 
+// ─── V4-1 (fix round 4): a disarm retires its id (src/engine/hit-guard.ts) ─────
+// Ids here are above every id the (d) tests used, as the module state is shared.
+
+test('V4-1 (d): a disarm that arrives before its own aim arms retires the id: the late arm is refused, nothing is armed', () => {
+  disarmHitGuard(5001);
+  assert.equal(armHitGuard(el, null, point, 5001), false, 'the late aim of a disarmed attempt does not arm');
+  assert.equal(hitGuardOutcome(5001), 'none');
+  assert.equal(hitGuardOutcome(), 'none', 'no guard of any id is armed');
+});
+
+test('V4-1 (d): a retry (newer id) after a retired id arms normally', () => {
+  assert.equal(armHitGuard(el, null, point, 5002), true);
+  assert.equal(hitGuardOutcome(5002), 'waiting');
+  disarmHitGuard(5002);
+  assert.equal(hitGuardOutcome(5002), 'none');
+});
+
+test('V4-1 (d): a stale disarm of an older id does not block a re-sample of the live attempt', () => {
+  assert.equal(armHitGuard(el, null, point, 6002), true);
+  disarmHitGuard(6001);
+  assert.equal(hitGuardOutcome(6002), 'waiting', 'the stale disarm left the live guard alone');
+  assert.equal(armHitGuard(el, null, { x: 11, y: 10 }, 6002), true, 're-sample of the live attempt re-arms');
+  assert.equal(hitGuardOutcome(6002), 'waiting');
+  disarmHitGuard(6002);
+  assert.equal(armHitGuard(el, null, point, 6002), false, 'once disarmed, that id never arms again');
+});
+
+// ─── V4-2 (fix round 4): an unconfirmed press has its own likely cause ───────
+
+const { withDiagnosis } = await import('../src/actions/diagnosis.ts');
+const { trackTab, untrackTab } = await import('../src/actions/network.ts');
+
+function unconfirmed(evidence) {
+  return {
+    success: false,
+    code: 'POSTCONDITION_NOT_MET',
+    error: 'Pressed button "Save", but the press was not seen reaching it and the page showed no effect, so the click is not confirmed.',
+    data: {
+      summary: 'Pressed button "Save", but the press was not seen reaching it and the page showed no effect, so the click is not confirmed.',
+      evidence,
+    },
+  };
+}
+
+test('V4-2: pressUnseen on an idle, tracked page is press_unconfirmed, never "not on this page"', async () => {
+  const ctx = context();
+  trackTab(ctx.tabId);
+  try {
+    engineHandler = (op) => (op === 'busyState' ? { readyState: 'complete', indicator: null } : { ok: true });
+    const out = await withDiagnosis('click', ctx, unconfirmed({ pressUnseen: true, clickDispatched: true }));
+    assert.equal(out.data.evidence.likelyCause, 'press_unconfirmed');
+    assert.doesNotMatch(out.data.summary, /not on this page/);
+    assert.match(out.data.summary, /no effect that confirms it reached the element/);
+    // Without pressUnseen the same idle page still means the element is missing.
+    const plain = await withDiagnosis('click', ctx, unconfirmed({}));
+    assert.equal(plain.data.evidence.likelyCause, 'not_on_page');
+    assert.match(plain.data.summary, /not on this page/);
+  } finally {
+    untrackTab(ctx.tabId);
+  }
+});
+
+test('V4-2: pressUnseen with no network view (unknown) is press_unconfirmed; a loading page keeps its own cause', async () => {
+  engineHandler = (op) => (op === 'busyState' ? { readyState: 'complete', indicator: null } : { ok: true });
+  const untracked = await withDiagnosis('click', context(), unconfirmed({ pressUnseen: true }));
+  assert.equal(untracked.data.evidence.likelyCause, 'press_unconfirmed');
+  engineHandler = (op) => (op === 'busyState' ? { readyState: 'loading', indicator: null } : { ok: true });
+  const ctx = context();
+  trackTab(ctx.tabId);
+  try {
+    const loading = await withDiagnosis('click', ctx, unconfirmed({ pressUnseen: true }));
+    assert.equal(loading.data.evidence.likelyCause, 'downloading');
+  } finally {
+    untrackTab(ctx.tabId);
+  }
+});
+
 test.after(async () => {
   // Let every fake tab go, so no per-tab timer keeps the test process alive (as in perf-wave1-fix2.test.mjs).
   const { markDetached } = await import('../src/actions/input.ts');

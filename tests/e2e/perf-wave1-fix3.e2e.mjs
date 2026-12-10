@@ -143,9 +143,10 @@ e2e('V3-1 engine: arm id 2, a trusted press on the target: read id 1 is none, id
   }
 });
 
-// todo (V4-1, TEST-4.md): fails on 8320dab (and before): the disarm finds no guard yet, then the aim arms one under the
-// disarmed id, which stays armed for GUARD_MS. Pinned as todo so the gates stay green; it is a product bug.
-e2e('V3-1 engine: a disarm with the aim\'s own id that runs while that aim is still gliding leaves no guard', { todo: 'V4-1: a disarm during the aim\'s glide is lost' }, async (t) => {
+// V4-1 (TEST-4.md), fixed in 570db0c (a disarm retires its id). Failed on 8320dab..b354c86: the disarm found no guard
+// yet, then the aim armed one under the disarmed id, which stayed armed for GUARD_MS. Promoted from todo by the final
+// verifier.
+e2e('V3-1 engine: a disarm with the aim\'s own id that runs while that aim is still gliding leaves no guard', async (t) => {
   // The worker sends the disarm when the aim does not answer within AIM_TIMEOUT_MS. aimAndCheck awaits the cursor
   // glide before its hitCheck arms the guard, so on a busy page the disarm can run in the page during that await.
   const mcp = await connect();
@@ -161,11 +162,15 @@ e2e('V3-1 engine: a disarm with the aim\'s own id that runs while that aim is st
       const aiming = run('aimAndCheck', { point, label: 'click', marker: 'arrow', ref, guard: true, guardId: 77 });
       const disarm = run('hitGuard', { disarm: true, guardId: 77 });
       const aimed = await aiming;
-      return { disarm, aimedOk: aimed && aimed.check && aimed.check.ok, after: run('hitGuard', { guardId: 77 }).outcome };
+      return { disarm, aimedOk: aimed && aimed.check && aimed.check.ok, point: aimed && aimed.check && aimed.check.point, after: run('hitGuard', { guardId: 77 }).outcome };
     }`, [found.ref, found.point]);
     t.diagnostic(JSON.stringify(result));
     assert.equal(result.aimedOk, true);
     assert.equal(result.after, 'none', 'the late aim must not re-arm a guard its own attempt already disarmed');
+    // And the person's own press at that point, on something else, is not cancelled by a leftover guard.
+    await stack.pageEval(marker, `document.getElementById('cover').style.left = '0px'; document.getElementById('cover').style.display = 'block'`);
+    await stack.clickAt(marker, result.point.x, result.point.y);
+    await until(async () => (await clicksOn(marker)).includes('cover'), { what: 'the press reaching the cover', timeout: 2000 });
   } finally {
     await mcp.stop();
   }
@@ -178,6 +183,20 @@ async function clickOn(mcp, marker, name) {
   const r = await mcp.call('element_click', { target: { role: 'button', name }, timeoutMs: 3000 });
   const added = (await clicksOn(marker)).slice(before);
   return { r, added };
+}
+/** V4-2 (bf52f74): an unconfirmed press has its own likely cause and never blames a missing element. */
+function assertUnconfirmedWording(r) {
+  assert.equal(r.evidence?.likelyCause, 'press_unconfirmed', r.summary);
+  assert.doesNotMatch(r.summary, /not on this page/);
+  assert.match(r.summary, /no effect that confirms/);
+  assert.match(r.nextAction ?? '', /page_inspect/);
+}
+/** V4-3 (ea47d67): a click that opened a dialog or added a control never also says nothing changed. */
+function assertChangedWording(r) {
+  assert.ok(r.evidence?.appeared || r.evidence?.changes, `an effect was reported: ${JSON.stringify(r.evidence)}`);
+  assert.match(r.summary, /the page changed/);
+  assert.doesNotMatch(r.summary, /no page change was observed/);
+  assert.equal(r.evidence?.noObservableChange, undefined, 'noObservableChange is absent when a dialog or controls appeared');
 }
 const describe = ({ r, added }) => `${r.ok ? 'ok' : r.error?.code} unseen=${r.evidence?.pressUnseen} dispatched=${r.evidence?.clickDispatched} added=${JSON.stringify(added)} "${r.summary}"`;
 
@@ -197,6 +216,7 @@ e2e('V3-1: a swallowed press with no visible effect is POSTCONDITION_NOT_MET + p
         assert.equal(out.r.evidence?.pressUnseen, true);
         assert.equal(out.r.evidence?.clickDispatched, true);
         assert.match(out.r.summary, /not confirmed/);
+        assertUnconfirmedWording(out.r);
       }
     }
     assert.ok(await stack.pageEval(marker, 'window.__presses') >= 6, 'the presses really arrived (and were swallowed)');
@@ -216,12 +236,14 @@ e2e('V3-1: a swallowed press that opened a dialog or added a control is ok + pre
       assert.equal(dialog.r.ok, true, dialog.r.summary);
       assert.equal(dialog.r.evidence?.pressUnseen, true);
       assert.deepEqual(dialog.added, ['dialog']);
+      assertChangedWording(dialog.r);
       await stack.pageEval(marker, `document.getElementById('dlg').close()`);
       const add = await clickOn(mcp, marker, 'Add row');
       t.diagnostic(`Add row #${i}: ${describe(add)} changes=${JSON.stringify(add.r.evidence?.changes)}`);
       assert.equal(add.r.ok, true, add.r.summary);
       assert.equal(add.r.evidence?.pressUnseen, true);
       assert.deepEqual(add.added, ['add']);
+      assertChangedWording(add.r);
     }
   } finally {
     await mcp.stop();
@@ -241,6 +263,7 @@ e2e('V3-1: a page that swallows the whole click: refused as not confirmed, and t
         assert.equal(out.r.ok, false, `${name}: nothing happened, so never ok`);
         assert.equal(out.r.error.code, 'POSTCONDITION_NOT_MET', out.r.summary);
         assert.equal(out.r.evidence?.pressUnseen, true);
+        assertUnconfirmedWording(out.r);
       }
     }
   } finally {
