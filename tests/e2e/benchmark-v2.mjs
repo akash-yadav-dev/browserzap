@@ -137,6 +137,13 @@ const TASKS = [
     check: async (calls) => ({ ok: calls[0].ok, bytes: calls[0].bytes }),
   },
   {
+    // V3: navigate and inspect together, so time moved from navigate into inspect (REVIEW-2) is counted once.
+    id: 'd_large_nav_inspect', label: '(d) 5 000 controls: browser_navigate + page_inspect',
+    setup: async () => { await go('click.html'); },
+    run: async () => [await call('browser_navigate', { url: page('large.html') }), await call('page_inspect', {})],
+    check: async (calls) => ({ ok: calls.every((c) => c.ok), bytes: calls[1].bytes }),
+  },
+  {
     id: 'd_large_late_click', label: '(d) 5 000 controls: click "Show summary", inserted 800 ms after load',
     think: 0,
     setup: async () => { await go('large.html'); },
