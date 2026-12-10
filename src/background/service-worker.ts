@@ -2085,6 +2085,11 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
     reply(sessionId, failed(message.id, 'INVALID_ARGUMENT', `Unknown action: ${message.action}`));
     return;
   }
+  // Where a call's time goes outside the action itself (REALBROWSER F2 / F6): `timings.prepare` is the tab lookup, the
+  // "since you were last here" reads and the tab lock before the action ran; `timings.extension` is everything from
+  // here to the reply. Server ms minus `extension` is the bridge and MCP server.
+  const receivedAt = Date.now();
+  let preparedMs: number | null = null;
 
   // The tab the agent was using went away or was swapped under it. Say so once
   // instead of acting on a page the agent never chose. Navigating is an explicit
@@ -2154,7 +2159,10 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
   // the idle countdown could let go of the debugger mid-action (D-35).
   holdDebugger(tabId);
   try {
-    result = await withTabLock(tabId, sessionId, () => executeAction(message, ctx));
+    result = await withTabLock(tabId, sessionId, () => {
+      preparedMs = Date.now() - receivedAt;
+      return executeAction(message, ctx);
+    });
   } finally {
     releaseDebugger(tabId);
     if (drawing) {
@@ -2193,6 +2201,8 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
     await handOffSensitive(session, tabId, result);
   }
   logEntry.status = result.success ? 'success' : 'error';
+  const timings = (result.data?.evidence as { timings?: Record<string, number> } | undefined)?.timings;
+  if (timings && preparedMs !== null) Object.assign(timings, { prepare: preparedMs, extension: Date.now() - receivedAt });
   reply(sessionId, result);
   broadcastState();
 }
