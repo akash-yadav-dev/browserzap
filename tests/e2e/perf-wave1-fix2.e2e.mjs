@@ -151,6 +151,14 @@ e2e('R2-01 engine: hitGuard { disarm: true } leaves no guard; a press at the arm
 
 // ─── R2-01 (behaviour) ───────────────────────────────────────────────────────
 
+// Runs in which the late shift happened (the first trusted press arrived on the neighbour). The page only shifts on a
+// cursor move made after the drawer stopped; now and then the aim settles while the drawer is still sliding, the only
+// move comes before the stop, and the press reaches the target with no shift (final-e2e-full.log run 4/5:
+// moves [[731,false,"target"]]). Such a run is still checked for safety (never the neighbour; ok = one click on the
+// target) but does not count; the check after the loop requires the scenario in most runs.
+let lateShiftRuns = 0;
+let drawerRuns = 0;
+
 for (let run = 1; run <= 5; run += 1) {
   e2e(`R2-01: a drawer that shifts again after the last sample never gets its neighbour clicked (run ${run}/5)`, async (t) => {
     const mcp = await connect();
@@ -165,9 +173,11 @@ for (let run = 1; run <= 5; run += 1) {
       const timeline = await stack.pageEval(marker, 'JSON.stringify({ host: window.__hostAt, frozen: window.__frozenAt, moves: window.__moves })');
       t.diagnostic(`outcome ${r.ok ? 'ok' : r.error?.code} "${r.ok ? '' : r.summary}" presses ${presses.join(',')} clicks ${clicks.join(',')} timeline ${timeline}`);
       assert.equal(clicks.includes('neighbour'), false, `never the neighbour: ${clicks.join(',')}`);
-      // The scenario happened: the first trusted press arrived on the neighbour (the late shift).
-      assert.equal(presses[0], 'neighbour', `the late shift put the neighbour under the press: ${presses.join(',')}`);
-      if (r.ok) assert.deepEqual(clicks, ['target'], 'an ok is exactly one click on the target (after the refused press)');
+      drawerRuns += 1;
+      // The scenario happened when the first trusted press arrived on the neighbour (the late shift).
+      if (presses[0] === 'neighbour') lateShiftRuns += 1;
+      else t.diagnostic(`scenario not reached (no late shift): presses ${presses.join(',')}`);
+      if (r.ok) assert.deepEqual(clicks, ['target'], 'an ok is exactly one click on the target');
       else {
         assert.equal(r.error.code, 'TARGET_NOT_INTERACTABLE', r.summary);
         assert.deepEqual(clicks, [], 'a refusal clicked nothing');
@@ -178,6 +188,11 @@ for (let run = 1; run <= 5; run += 1) {
     }
   });
 }
+
+e2e('R2-01: the late shift happened in at least 3 of the 5 drawer runs', () => {
+  assert.equal(drawerRuns, 5, 'all five drawer runs reached their checks');
+  assert.ok(lateShiftRuns >= 3, `late shift in ${lateShiftRuns} of 5 runs`);
+});
 
 e2e('R2-01: after a "kept moving" refusal, presses along the target\'s path within 1.5 s reach their own element', async (t) => {
   const mcp = await connect();

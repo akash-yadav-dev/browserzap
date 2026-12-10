@@ -374,6 +374,10 @@ e2e('Settings → Permissions: a choice waits for Save, payments can never be al
   await until(() => settings(`!document.getElementById('settings-save-btn').disabled`), { what: 'the unsaved-changes bar' });
   await settings(`document.getElementById('settings-save-btn').click()`);
   await until(async () => (await stored())?.categories?.delete === 'allow', { what: 'delete saved as allow' });
+  // Save writes storage first, then asks the worker for the other settings, then takes the saved values as the new
+  // baseline. Wait for that last step, or Reset lands in between and is overwritten by the Save (test race; fails the
+  // same way on main).
+  await until(() => settings(`document.getElementById('settings-save-status').textContent.trim() === 'Saved'`), { what: 'the Save to finish' });
   assert.equal(await settings(`!!document.querySelector('[data-category="payment"][data-choice="allow"]')`), false, 'payments offer only Ask and Block');
 
   await settings(`document.getElementById('perm-reset').click()`);
@@ -405,6 +409,7 @@ e2e('Settings → Style fixes: On/Off and Remove wait for Save, Discard brings a
   await settings(`document.getElementById('settings-save-btn').click()`);
   await until(async () => (await stored()).sites['https://shop.example'].find((f) => f.id === 'st_one').enabled === false, { what: 'Off saved' });
   assert.ok((await stored()).sites['https://shop.example'].some((f) => f.id === 'st_two'), 'the fix from the agent survived the Save');
+  await until(() => settings(`document.getElementById('settings-save-status').textContent.trim() === 'Saved'`), { what: 'the Save to finish' });
 
   await until(() => settings(`!!document.querySelector('[data-style-remove="st_two"]')`), { what: 'Remove button' });
   await settings(`document.querySelector('[data-style-remove="st_two"]').click()`);
