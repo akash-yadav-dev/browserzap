@@ -404,6 +404,7 @@ failed click, fill, select, wait or navigation, carries `evidence.likelyCause`:
 | `page_busy` | The page's main thread did not answer | `pageBusyMs` |
 | `not_on_page` | Nothing loading, nothing in progress: the element is not on this page | `pendingRequests: 0` |
 | `site_error` | The app replaced the page with its own error page (an in-app 500, "something went wrong") | `siteError: { status, text }` |
+| `press_unconfirmed` | `element_click` only: the press was sent, but the in-page guard never saw it reach the element and the page showed no effect (`pressUnseen`). The element is there; check the page before clicking again, since a retry could act twice | `pressUnseen: true` |
 | `unknown` | Not enough to tell (the network is visible only while the debugger is attached, which every navigation does) | |
 
 A failure's `summary` ends with one sentence saying the same, e.g. *"Likely cause: the server is slow (still waiting

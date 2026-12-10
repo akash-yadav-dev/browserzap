@@ -10,6 +10,8 @@
  *   page_busy        the page's main thread did not answer (a heavy app, a frozen tab)
  *   not_on_page      nothing is loading and nothing indicates work: the element really is not there
  *   site_error       the app replaced the page with its own error page (500, "something went wrong")
+ *   press_unconfirmed  a click's press was sent, but the hit guard never saw it reach the element and the page showed
+ *                    no effect; the element is there, so `not_on_page` would be wrong (fix round 4, V4-2)
  *   unknown          not enough to tell (the debugger is not attached, so the network is not visible)
  */
 
@@ -21,7 +23,7 @@ import { networkState, type NetworkState } from './network';
 export { QUIET_MS } from './network';
 
 export type LikelyCause =
-  'server_slow' | 'server_error' | 'still_rendering' | 'downloading' | 'page_busy' | 'not_on_page' | 'site_error' | 'unknown';
+  'server_slow' | 'server_error' | 'still_rendering' | 'downloading' | 'page_busy' | 'not_on_page' | 'site_error' | 'press_unconfirmed' | 'unknown';
 
 export interface Diagnosis {
   likelyCause: LikelyCause;
@@ -88,6 +90,8 @@ export function describeCause(d: Diagnosis): string {
       return 'Likely cause: nothing is loading and the page is idle, so the element is not on this page.';
     case 'site_error':
       return 'Likely cause: the site is showing its own error page instead of the content it was asked for.';
+    case 'press_unconfirmed':
+      return 'Likely cause: the press was sent, but the page showed no effect that confirms it reached the element.';
     default:
       return '';
   }
@@ -108,6 +112,11 @@ export async function withDiagnosis(action: string, ctx: ActionContext, result: 
   if (evidence.httpStatus && Number(evidence.httpStatus) >= 400) d = { likelyCause: 'server_error' };
   else if (evidence.waitingFor === 'server response') d = { likelyCause: 'server_slow', ...slowestOf(ctx) };
   else d = await diagnose(ctx, { busyMs: Number(evidence.pageBusyMs) || 0 });
+  // An unconfirmed click (V3-1): the element was found and pressed, so an idle page does not mean it is missing (V4-2).
+  // A page that is still loading or busy keeps that cause: the effect may yet come.
+  if (evidence.pressUnseen === true && (d.likelyCause === 'not_on_page' || d.likelyCause === 'unknown')) {
+    d = { ...d, likelyCause: 'press_unconfirmed' };
+  }
   if (d.likelyCause === 'server_error' && result.code === 'NAVIGATION_FAILED') {
     data.evidence = { ...evidence, likelyCause: d.likelyCause };
     return result;

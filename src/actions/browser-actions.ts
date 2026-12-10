@@ -506,7 +506,7 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
           evidence: { ...evidence, clickDispatched: true, pressUnseen: true },
           nextAction: consequential
             ? 'Do NOT click again yet — the action may still have happened. Check with page_inspect or wait_for_state first.'
-            : 'Check with page_inspect whether it reacted; retry the click only if it did not.',
+            : 'Check the page with page_inspect before clicking again: the press may have acted, and a retry could act twice.',
         }, state);
     }
     evidence.pressUnseen = true;
