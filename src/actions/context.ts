@@ -36,7 +36,8 @@ export interface ActionContext {
 }
 
 /** The phases an acting call reports (shared contract with the bridge's session log). Numbers only. */
-export type TimingPhase = 'settle' | 'resolve' | 'attach' | 'glide' | 'act' | 'observe' | 'follow' | 'conclude';
+/** `requests` is part of `observe`: how long a settled page was held for the action's own requests (F1). */
+export type TimingPhase = 'settle' | 'resolve' | 'attach' | 'glide' | 'act' | 'observe' | 'requests' | 'follow' | 'conclude';
 
 /** Add `ms` to one phase of this call. Never throws; a call without a collector ignores it. */
 export function mark(ctx: Pick<ActionContext, 'timings'>, phase: TimingPhase, ms: number): void {

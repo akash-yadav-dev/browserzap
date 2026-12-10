@@ -54,7 +54,12 @@ interface Pending {
   key: string;
   /** Counts for the settle before an action (SETTLE_TYPES, main frame). */
   settles: boolean;
+  /** Made by the tab's own frame (or the frame is unknown), not by an embed. */
+  mainFrame: boolean;
 }
+
+/** How many ended main-frame requests are remembered for `requestsSince` (a click only looks at its own). */
+const RECENT_ENDED_MAX = 32;
 
 interface TabNetwork {
   pending: Map<string, Pending>;
@@ -84,6 +89,8 @@ interface TabNetwork {
   polling: Set<string>;
   /** The tab's main frame (its debugger target id): documents of other frames are embeds, not the page. */
   mainFrameId?: string;
+  /** Main-frame requests that ended lately (not learned polls), oldest first: start and end times only. */
+  recentEnded: Array<{ startedAt: number; endedAt: number }>;
 }
 
 /** Request methods that only read: a click that sent only these is not followed for a late navigation (N-6). */
@@ -149,6 +156,7 @@ export function trackTab(tabId: number): void {
       writes: 0,
       recent: new Map(),
       polling: new Set(),
+      recentEnded: [],
     });
     // The main frame's id is the tab's target id: requests for other frames' documents (an embedded video player, an
     // ad frame) are not the page's own work.
@@ -168,6 +176,33 @@ export function untrackTab(tabId: number): void {
 // service worker that never saw the detach (`chrome.debugger.onDetach` is best
 // effort across a worker restart) must not keep one for a tab that no longer exists.
 chrome.tabs.onRemoved.addListener((tabId) => { tabs.delete(tabId); });
+
+/**
+ * The page's own requests that started at or after `sinceMs` (an action's start): every tracked type, including a lazy
+ * script or stylesheet, from the main frame, never a learned poll. `pending` are still in flight; `quietMs` is the time
+ * since the last of them started or ended (null when none started). A click waits on these, bounded, before it says the
+ * page settled (REALBROWSER-FINDINGS F1): an SPA often draws its result only when the script its fetch pulled in runs.
+ */
+export function requestsSince(tabId: number, sinceMs: number): { started: number; pending: number; quietMs: number | null } {
+  const tab = tabs.get(tabId);
+  if (!tab) return { started: 0, pending: 0, quietMs: null };
+  const now = Date.now();
+  let started = 0;
+  let pending = 0;
+  let lastAt = -Infinity;
+  for (const p of tab.pending.values()) {
+    if (!p.mainFrame || p.startedAt < sinceMs || tab.polling.has(p.key) || now - p.startedAt > MAX_TRACKED_AGE_MS) continue;
+    started += 1;
+    pending += 1;
+    lastAt = Math.max(lastAt, p.startedAt);
+  }
+  for (const r of tab.recentEnded) {
+    if (r.startedAt < sinceMs) continue;
+    started += 1;
+    lastAt = Math.max(lastAt, r.endedAt);
+  }
+  return { started, pending, quietMs: started ? now - lastAt : null };
+}
 
 export function networkState(tabId: number): NetworkState {
   const tab = tabs.get(tabId);
@@ -281,7 +316,7 @@ onCdpEvent([
     }
     // XHR/fetch of an embedded frame is that frame's work, not the page's.
     const settles = SETTLE_TYPES.has(p.type ?? '') && (!tab.mainFrameId || !p.frameId || p.frameId === tab.mainFrameId);
-    tab.pending.set(p.requestId, { url: shortUrl(url), type: p.type ?? '', startedAt: now, key, settles });
+    tab.pending.set(p.requestId, { url: shortUrl(url), type: p.type ?? '', startedAt: now, key, settles, mainFrame });
     tab.lastActivity = now;
     if (settles) tab.lastSettleActivity = now;
   } else if (method === 'Network.loadingFinished' || method === 'Network.loadingFailed') {
@@ -292,6 +327,10 @@ onCdpEvent([
     if (!tab.polling.has(ended.key)) {
       tab.lastActivity = Date.now();
       if (ended.settles) tab.lastSettleActivity = tab.lastActivity;
+      if (ended.mainFrame) {
+        tab.recentEnded.push({ startedAt: ended.startedAt, endedAt: tab.lastActivity });
+        if (tab.recentEnded.length > RECENT_ENDED_MAX) tab.recentEnded.shift();
+      }
     }
   }
 });

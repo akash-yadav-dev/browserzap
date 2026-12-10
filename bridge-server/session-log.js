@@ -44,7 +44,7 @@ const EVIDENCE_KEYS = [
  * Per-phase timings an acting result carries (`evidence.timings`, perf wave 1): integer milliseconds per phase plus the
  * number of engine calls. Numbers only — anything else in the object is dropped, so no text can ride along into the log.
  */
-const TIMING_KEYS = ['settle', 'resolve', 'attach', 'glide', 'act', 'observe', 'follow', 'conclude', 'total', 'engineCalls'];
+const TIMING_KEYS = ['settle', 'resolve', 'attach', 'glide', 'act', 'observe', 'requests', 'follow', 'conclude', 'total', 'engineCalls'];
 const MAX_TIMING_MS = 24 * 60 * 60 * 1000;
 const CLICK_MODIFIERS = new Set(['Alt', 'Control', 'Meta', 'Shift']);
 const PLAIN_ARGS = [

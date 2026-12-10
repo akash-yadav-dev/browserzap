@@ -450,6 +450,9 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
     networkNavigations: netBefore.navigations,
     networkWrites: netBefore.writes,
     mayNavigate: resolved.mayNavigate,
+    // An SPA draws a click's result when the requests it started (a fetch, then the lazy script it pulls in) are done:
+    // the click is not reported settled while they load (F1).
+    networkSinceMs: clickStartedAt,
   }, expect, canvas && !expect && params.timeoutMs === undefined ? watchMs : watchBudget(params, expect, waitedMs + settledMs));
   if (reResolved) evidence.reResolvedStaleRef = true;
   if (waitedMs >= TARGET_POLL_START_MS) evidence.waitedForTargetMs = waitedMs;
