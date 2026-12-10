@@ -49,6 +49,7 @@
   --bz-ok-ink: #14532d;
   --bz-warn-ink: #7c2d12;
   --bz-danger-ink: #991b1b;
+  --bz-muted-ink: #666666;
   --bz-line: #e5e5e5;
   --bz-ring: 0 0 0 1px #0000000f, 0 1px 2px -1px #0000000f, 0 2px 4px 0 #0000000a;
   color-scheme: light;
@@ -72,6 +73,7 @@
     --bz-ok-ink: #4ade80;
     --bz-warn-ink: #fbbf24;
     --bz-danger-ink: #f87171;
+    --bz-muted-ink: #a1a1a1;
     --bz-line: #ffffff1a;
     --bz-ring: 0 0 0 1px #ffffff14;
     color-scheme: dark;
@@ -131,7 +133,7 @@
   .pill-ok { @apply bg-ok/15; color: var(--bz-ok-ink); }
   .pill-warn { @apply bg-warn/15; color: var(--bz-warn-ink); }
   .pill-bad { @apply bg-danger/15; color: var(--bz-danger-ink); }
-  .pill-muted { @apply bg-bg-3 text-fg-2; }
+  .pill-muted { @apply bg-bg-3; color: var(--bz-muted-ink); }
   .meta { @apply text-[11px] text-fg-1; }
   .icon-btn { @apply inline-flex size-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-fg-2 transition-colors hover:bg-bg-2 hover:text-fg-0; }
   .icon-btn[aria-expanded="true"] { @apply bg-bg-2 text-fg-0; }
