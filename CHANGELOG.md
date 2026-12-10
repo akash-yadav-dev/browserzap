@@ -8,6 +8,9 @@
 - **Close the tab, end the task.** `browser_close_tab` on the main tab, or with `all: true`, closes the session's tab
   group and ends the task; the agent keeps its connection and profile. Before, the group stayed until the client quit.
 - **Right click, double click, Ctrl+click** through `element_click` (`button`, `clickCount`, `modifiers`).
+- **A click is `ok` only when it is confirmed.** If the in-page check never saw the press reach the target and the
+  page showed no effect, `element_click` now fails with `POSTCONDITION_NOT_MET` and `evidence.pressUnseen` instead of
+  reporting a click. A late check from a refused attempt can no longer switch off the check of the retry.
 - **Fewer turns.** `task_resume` waits up to 60 s with progress; the profile a client used last in a folder is chosen
   again when it is the only match; a profile probe asks as soon as two profiles match; an approval you give within
   8 s while the side panel is open answers the same call.

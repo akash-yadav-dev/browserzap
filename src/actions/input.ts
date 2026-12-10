@@ -480,6 +480,13 @@ interface ClickOutcome {
   via: 'trusted' | 'dom';
   /** The hit guard had not seen the press yet when the click returned: the concluding read asks it again (R1-05). */
   guardPending?: boolean;
+  /** The id the hit guard was armed under, for the concluding read (V3-1). */
+  guardId?: number;
+  /**
+   * The press was sent, but the armed hit guard never saw it reach the target (V3-1): the guard expired, was replaced,
+   * or its answer was lost without a navigation. The caller reports the click as done only with other evidence.
+   */
+  pressUnseen?: boolean;
   /** Control state right after an in-page click (synchronous, so already final). */
   state?: Record<string, unknown>;
 }
@@ -560,15 +567,18 @@ export async function clickResolved(
   // a page that changed during the glide's start is not credited to the click.
   // The check also arms the in-page hit guard (`guard`): a press that would land on anything but the target is
   // cancelled there, so a layout shift between this check and the press can never click a neighbour (R1-05).
+  // Each attempt arms its guard under its own id (V3-1), so a late aim or disarm of a refused attempt cannot touch it.
+  const guardId = recheck ? nextGuardId() : undefined;
   const aimed = await engine<{ mutations?: number; check?: HitCheck | EngineFailure | null }>(ctx.tabId, 'aimAndCheck', {
     point: resolved.point, label, marker: 'arrow', ref: recheck ? resolved.ref : undefined, remember, guard: recheck,
+    ...(guardId !== undefined ? { guardId } : {}),
   }, AIM_TIMEOUT_MS).catch(() => null);
   mark(ctx, 'glide', Date.now() - glideStarted);
   // No answer: Stop and the approval card may not have stepped aside and the target was not checked, so the press is
   // not sent blind (R1-06). Nothing was clicked; the caller may look the target up again within its budget. The aim
   // may still run late in the page and arm the guard, so it is disarmed (R2-01).
   if (!aimed) {
-    if (recheck) disarmGuard(ctx);
+    if (guardId !== undefined) disarmGuard(ctx, guardId);
     throw new NotClicked('TIMEOUT', `The page did not answer before the click, so ${resolved.role} "${resolved.name}" was not clicked.`, {
       nextAction: 'The page is busy. Retry the click, or check the page with page_inspect first.',
     });
@@ -576,29 +586,55 @@ export async function clickResolved(
   if (typeof aimed.mutations === 'number') resolved.mutations = aimed.mutations;
   if (aimed.check) {
     try {
-      resolved.point = await stablePoint(ctx, resolved, aimed.check);
+      resolved.point = await stablePoint(ctx, resolved, aimed.check, guardId);
     } catch (err) {
       // Refused (covered, kept moving, cancelled): no press is sent, so no guard may stay armed to catch the
       // person's own click at that point (R2-01).
-      disarmGuard(ctx);
+      if (guardId !== undefined) disarmGuard(ctx, guardId);
       throw err;
     }
   }
   await timed(ctx, 'act', mouseClick(ctx.tabId, resolved.point, variant));
-  if (!aimed.check) return { via: 'trusted' };
-  // Where the press landed, from the guard. Unreadable (a navigation started): the press went somewhere real.
-  const landed = await engine<{ outcome?: string }>(ctx.tabId, 'hitGuard', {}, BOOKKEEPING_TIMEOUT_MS).catch(() => null);
-  if (landed?.outcome === 'blocked') throw movedAtClick(resolved);
-  return { via: 'trusted', guardPending: landed?.outcome === 'waiting' };
+  if (!aimed.check || guardId === undefined) return { via: 'trusted' };
+  return { via: 'trusted', guardId, ...await readGuard(ctx, guardId, resolved) };
 }
 
 /**
- * Disarm the in-page hit guard after a click was refused before its press (R2-01). Not awaited: engine calls to one
- * frame run in order, so it runs after the aim or re-sample that armed it and before any later click's aim. The
- * guard's own GUARD_MS bound still ends it if this call never arrives.
+ * Where the press landed, from this attempt's guard (V3-1, strict): `hit` is confirmed; `blocked` refuses the click
+ * (nothing was clicked); `waiting`, or no answer without a navigation (a busy page), is asked again by the concluding
+ * read; `none` means the guard never saw the press, which is not reported as a click without other evidence. A
+ * navigation that tore the page down while being asked means the press reached something real.
  */
-function disarmGuard(ctx: ActionContext): void {
-  engine(ctx.tabId, 'hitGuard', { disarm: true }, BOOKKEEPING_TIMEOUT_MS).catch(() => {});
+async function readGuard(
+  ctx: ActionContext, guardId: number, resolved: ResolvedTarget,
+): Promise<Pick<ClickOutcome, 'guardPending' | 'pressUnseen'>> {
+  let outcome: string | undefined;
+  try {
+    outcome = (await engine<{ outcome?: string }>(ctx.tabId, 'hitGuard', { guardId }, BOOKKEEPING_TIMEOUT_MS)).outcome;
+  } catch (err) {
+    if (err instanceof Navigating) return {};
+    return { guardPending: true };
+  }
+  if (outcome === 'blocked') throw movedAtClick(resolved);
+  if (outcome === 'hit') return {};
+  if (outcome === 'waiting') return { guardPending: true };
+  return { pressUnseen: true };
+}
+
+/** Guard ids only grow, also across a service-worker restart (time-based start), so the page can drop a late, older one. */
+let lastGuardId = 0;
+function nextGuardId(): number {
+  lastGuardId = Math.max(lastGuardId + 1, Date.now() * 1000);
+  return lastGuardId;
+}
+
+/**
+ * Disarm this attempt's hit guard after a click was refused before its press (R2-01). Not awaited. It names the
+ * attempt's guard id (V3-1), so if it arrives after a retry has armed a newer guard, it does nothing to that guard.
+ * The guard's own GUARD_MS bound still ends it if this call never arrives.
+ */
+function disarmGuard(ctx: ActionContext, guardId: number): void {
+  engine(ctx.tabId, 'hitGuard', { disarm: true, guardId }, BOOKKEEPING_TIMEOUT_MS).catch(() => {});
 }
 
 /** How long the aim and dispatch-time check may take before the click is refused (main's cursor bound). */
@@ -632,7 +668,7 @@ export const STABLE_BUDGET_MS = 500;
  * (perf wave 1, A7; the playwright-gap audit §1.3.5).
  */
 async function stablePoint(
-  ctx: ActionContext, resolved: ResolvedTarget, first: HitCheck | EngineFailure,
+  ctx: ActionContext, resolved: ResolvedTarget, first: HitCheck | EngineFailure, guardId?: number,
 ): Promise<{ x: number; y: number }> {
   const refuse = (failure: EngineFailure): never => {
     const err = fromEngine(failure);
@@ -646,7 +682,9 @@ async function stablePoint(
     try {
       // `guard: true` re-arms the hit guard at the point this sample measured, so the guard always sits where the
       // press will be sent (the last sample's point), not at the aim-time point (R2-01).
-      again = await engine<HitCheck | EngineFailure>(ctx.tabId, 'hitCheck', { ref: resolved.ref, point: latest, guard: true }, BOOKKEEPING_TIMEOUT_MS);
+      again = await engine<HitCheck | EngineFailure>(ctx.tabId, 'hitCheck', {
+        ref: resolved.ref, point: latest, guard: true, ...(guardId !== undefined ? { guardId } : {}),
+      }, BOOKKEEPING_TIMEOUT_MS);
     } catch (err) {
       if (err instanceof ActionFailure && err.code === 'CANCELLED') throw err;
       // The page went away or stopped answering while the target moved: do not click blind.

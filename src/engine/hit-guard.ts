@@ -13,6 +13,11 @@
  * Limits: the listeners sit on `window` in the capture phase, so a page listener registered on `window` before them
  * still runs first; only a press at the armed point (±2 px) is looked at, so the person's own clicks elsewhere are
  * never touched; the guard lasts GUARD_MS.
+ *
+ * Ids (fix round 3, V3-1): every click attempt arms its guard under its own id, which only grows. Arming with an older
+ * id, and disarming or reading with an id that is not the current guard's, do nothing to the current guard, so a late
+ * aim or disarm from a refused attempt can never end or replace the guard a retry has just armed. A call without an
+ * id acts on whatever guard is armed (the engine tests use it).
  */
 
 import { composedContains } from './dom';
@@ -31,6 +36,7 @@ const SEQUENCE = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', '
 export type GuardOutcome = 'none' | 'waiting' | 'hit' | 'blocked';
 
 interface Guard {
+  id: number | undefined;
   el: Element;
   proxy: Element | null;
   point: { x: number; y: number };
@@ -38,8 +44,10 @@ interface Guard {
 }
 
 let guard: Guard | null = null;
-/** How the last guard ended, until the worker reads it. */
-let ended: GuardOutcome = 'none';
+/** How the last guard ended, and under which id, until the worker reads it. */
+let ended: { id: number | undefined; outcome: GuardOutcome } = { id: undefined, outcome: 'none' };
+/** The newest id ever armed: an arm with an older id is a late call from a refused attempt and is ignored. */
+let newestId = -Infinity;
 /** Points of cancelled presses whose release and click may still arrive; kept even when a new guard is armed. */
 let tails: Array<{ point: { x: number; y: number }; until: number }> = [];
 let listening = false;
@@ -59,8 +67,8 @@ function sync(): void {
 function end(outcome: GuardOutcome): void {
   if (!guard) return;
   clearTimeout(guard.timer);
+  ended = { id: guard.id, outcome };
   guard = null;
-  ended = outcome;
   sync();
 }
 
@@ -105,30 +113,45 @@ function onEvent(event: Event): void {
   end('blocked');
 }
 
-/** Arm (or re-arm) the guard for a click about to be sent at `point`. */
-export function armHitGuard(el: Element, proxy: Element | null, point: { x: number; y: number }): void {
-  if (guard) clearTimeout(guard.timer);
-  ended = 'none';
-  guard = { el, proxy, point, timer: setTimeout(() => end('none'), GUARD_MS) };
-  sync();
+/** Whether a call with `id` is about the current guard (no id: any guard). */
+function current(id: number | undefined): boolean {
+  return guard !== null && (id === undefined || guard.id === id);
 }
 
-/** The click will not be sent (refused, or the element is gone): no guard is left armed. */
-export function disarmHitGuard(): void {
-  if (!guard) return;
-  clearTimeout(guard.timer);
+/**
+ * Arm (or re-arm) the guard for a click about to be sent at `point`. Returns false when `id` is older than the newest
+ * armed id: a late call from an attempt that was already refused, which must not replace a newer guard.
+ */
+export function armHitGuard(el: Element, proxy: Element | null, point: { x: number; y: number }, id?: number): boolean {
+  if (id !== undefined) {
+    if (id < newestId) return false;
+    newestId = id;
+  }
+  if (guard) clearTimeout(guard.timer);
+  ended = { id, outcome: 'none' };
+  guard = { id, el, proxy, point, timer: setTimeout(() => end('none'), GUARD_MS) };
+  sync();
+  return true;
+}
+
+/** The click will not be sent (refused, or the element is gone): its guard is not left armed. Another id's guard stays. */
+export function disarmHitGuard(id?: number): void {
+  const g = guard;
+  if (!g || !current(id)) return;
+  clearTimeout(g.timer);
   guard = null;
   sync();
 }
 
 /**
- * What became of the click: `hit` (it reached the target), `blocked` (cancelled: nothing was clicked), `waiting` (no
- * press has arrived yet; the guard stays armed) or `none` (no guard, or it expired with no press). A decided outcome
- * is reported once.
+ * What became of the click with `id`: `hit` (it reached the target), `blocked` (cancelled: nothing was clicked),
+ * `waiting` (no press has arrived yet; the guard stays armed) or `none` (no such guard, it was replaced or disarmed,
+ * or it expired with no press: the guard never saw the press). A decided outcome is reported once.
  */
-export function hitGuardOutcome(): GuardOutcome {
-  if (guard) return 'waiting';
-  const outcome = ended;
-  ended = 'none';
+export function hitGuardOutcome(id?: number): GuardOutcome {
+  if (current(id)) return 'waiting';
+  if (id !== undefined && ended.id !== id) return 'none';
+  const outcome = ended.outcome;
+  ended = { id: undefined, outcome: 'none' };
   return outcome;
 }

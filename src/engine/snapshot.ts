@@ -361,11 +361,13 @@ function hitPoint(
 export function hitCheck(args: Record<string, unknown>): unknown {
   const checked = measureHit(args);
   if (args.guard === true) {
+    // The click attempt's own guard id (V3-1): a late check from a refused attempt cannot touch a newer guard.
+    const id = typeof args.guardId === 'number' ? args.guardId : undefined;
     if ((checked as { ok?: unknown }).ok === true) {
       const { el, proxy, point } = checked as { el: Element; proxy: Element; point: { x: number; y: number } };
-      armHitGuard(el, proxy, point);
+      armHitGuard(el, proxy, point, id);
     } else {
-      disarmHitGuard();
+      disarmHitGuard(id);
     }
   }
   if ((checked as { ok?: unknown }).ok !== true) return checked;

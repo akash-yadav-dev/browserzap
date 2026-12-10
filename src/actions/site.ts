@@ -41,7 +41,7 @@ export async function siteErrorOn(tabId: number): Promise<SiteError | null> {
  * that navigated (R2-09): a slow report or a fresh document never costs the safety check (D-34). Only the optional
  * report keeps the short bound. A page too busy for the second check too gives neither, as on main.
  */
-export async function concludeReads(tabId: number, wantReport: boolean, guard = false): Promise<Concluded> {
+export async function concludeReads(tabId: number, wantReport: boolean, guard: boolean | number = false): Promise<Concluded> {
   const joint = await concludeOnce(tabId, wantReport, guard);
   if (joint) return joint;
   return { site: await siteErrorOn(tabId), report: null };
@@ -52,12 +52,18 @@ interface Concluded {
   report: Record<string, unknown> | null;
   /** The hit guard cancelled a press that arrived after the click returned (R1-05): nothing was clicked. */
   blocked?: boolean;
+  /** When the guard was asked: what it said (`hit`, `blocked`, `waiting`, `none`); absent when it was not answered. */
+  guard?: string;
 }
 
-async function concludeOnce(tabId: number, wantReport: boolean, guard: boolean): Promise<Concluded | null> {
+/** `guard`: ask the hit guard too; a number is the click attempt's guard id (V3-1). */
+async function concludeOnce(tabId: number, wantReport: boolean, guard: boolean | number): Promise<Concluded | null> {
   try {
     const result = await engine<{ ok: true; siteError: SiteError | null; report: Record<string, unknown> | null; guard?: string }>(
-      tabId, 'conclude', { network5xx: recentServerError(tabId), report: wantReport, ...(guard ? { guard: true } : {}) }, BOOKKEEPING_TIMEOUT_MS,
+      tabId, 'conclude', {
+        network5xx: recentServerError(tabId), report: wantReport,
+        ...(guard !== false ? { guard: true } : {}), ...(typeof guard === 'number' ? { guardId: guard } : {}),
+      }, BOOKKEEPING_TIMEOUT_MS,
     );
     if (!result.ok) return { site: null, report: null };
     const report = result.report;
@@ -67,6 +73,7 @@ async function concludeOnce(tabId: number, wantReport: boolean, guard: boolean):
       site: result.siteError,
       report: added?.length || removed?.length ? report : null,
       ...(result.guard === 'blocked' ? { blocked: true } : {}),
+      ...(typeof result.guard === 'string' ? { guard: result.guard } : {}),
     };
   } catch {
     return null;

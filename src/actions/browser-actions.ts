@@ -423,9 +423,11 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
   // looked up by its ref only, so the approval stays with the element the person saw.
   let clickVia: 'trusted' | 'dom';
   let guardPending: boolean | undefined;
+  let guardId: number | undefined;
+  let pressUnseen: boolean | undefined;
   for (let attempt = 0; ; attempt += 1) {
     try {
-      ({ via: clickVia, guardPending } = await clickResolved(ctx, resolved, cursorLabel('click', resolved.name, resolved.sensitive), !params.offset, true, variant));
+      ({ via: clickVia, guardPending, guardId, pressUnseen } = await clickResolved(ctx, resolved, cursorLabel('click', resolved.name, resolved.sensitive), !params.offset, true, variant));
       break;
     } catch (err) {
       const left = targetWait(params) - (Date.now() - startedAt);
@@ -472,8 +474,8 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
   }
   const what = describeResolved(resolved);
   // Concluding reads run side by side (A1/A2): the address and the site-error check.
-  const [state, { site, report, blocked }] = await timed(ctx, 'conclude', Promise.all([
-    pageState(ctx.tabId), concludeReads(ctx.tabId, !evidence.navigated, guardPending === true),
+  const [state, { site, report, blocked, guard }] = await timed(ctx, 'conclude', Promise.all([
+    pageState(ctx.tabId), concludeReads(ctx.tabId, !evidence.navigated, guardPending === true ? guardId ?? true : false),
   ]));
   if (report) evidence.changes = report;
   // The press arrived only after the click returned, and the hit guard cancelled it: nothing was clicked (R1-05).
@@ -493,6 +495,23 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
     }, state);
   }
 
+  // The press was sent, but the armed hit guard never saw it reach the target (V3-1). Without other evidence that the
+  // click acted, it is not reported as a click: a press that went nowhere must never read as `ok`.
+  const unseen = pressUnseen === true || (guardPending === true && guard !== 'hit' && evidence.navigated !== true);
+  if (unseen) {
+    if (!clickEffectSeen(ctx, evidence, report, netBefore)) {
+      const consequential = CONFIRMATION_RISKS.has(resolved.risk);
+      return failed(id, 'POSTCONDITION_NOT_MET',
+        `Pressed ${what}, but the press was not seen reaching it and the page showed no effect, so the click is not confirmed.`, {
+          evidence: { ...evidence, clickDispatched: true, pressUnseen: true },
+          nextAction: consequential
+            ? 'Do NOT click again yet — the action may still have happened. Check with page_inspect or wait_for_state first.'
+            : 'Check with page_inspect whether it reacted; retry the click only if it did not.',
+        }, state);
+    }
+    evidence.pressUnseen = true;
+  }
+
   if (expect && evidence.expectationMet === false) {
     const consequential = CONFIRMATION_RISKS.has(resolved.risk);
     return failed(id, 'POSTCONDITION_NOT_MET', `Clicked ${what}, but the expected result did not appear in time.`, {
@@ -508,6 +527,23 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
       ? `Clicked ${what}, but no page change was observed. The click may have had no effect.`
       : `Clicked ${what}; the page ${evidence.navigated ? 'navigated' : 'changed'}.`;
   return completed(id, summary, { evidence, payload: { ref: resolved.ref, element: elementOf(resolved) } }, state);
+}
+
+/**
+ * Evidence, other than the hit guard, that a click acted (V3-1): the page navigated or changed its address, the target's
+ * own state changed, the expectation was met, a dialog opened, the change report lists added or removed controls, or
+ * the main frame started a document load or a writing request (the follow rule, N-6). A plain DOM change or a GET is
+ * not enough: it may be the page changing on its own (a drawer sliding in, a poll).
+ */
+function clickEffectSeen(
+  ctx: ActionContext, evidence: Record<string, unknown>, report: Record<string, unknown> | null,
+  netBefore: { navigations?: number; writes?: number },
+): boolean {
+  if (evidence.navigated === true || evidence.urlChanged === true || evidence.targetStateChanged === true) return true;
+  if (evidence.expectationMet === true || evidence.appeared || report) return true;
+  const now = networkState(ctx.tabId);
+  if (netBefore.navigations !== undefined && now.navigations > netBefore.navigations) return true;
+  return netBefore.writes !== undefined && (now.writes ?? 0) > netBefore.writes;
 }
 
 /**

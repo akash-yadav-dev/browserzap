@@ -55,7 +55,7 @@ declare global {
   var __browserzapEngine: { version: number; run: (op: string, args: Record<string, unknown>) => unknown } | undefined;
 }
 
-const ENGINE_VERSION = 27;
+const ENGINE_VERSION = 28;
 
 /**
  * Right before a trusted click, in one round trip (perf wave 1, A6 + A7): the cursor's `aim` first (Stop and the
@@ -118,9 +118,14 @@ async function captureMode(args: Record<string, unknown>): Promise<unknown> {
 function conclude(args: Record<string, unknown>): unknown {
   const site = siteError(args);
   // A press that had not arrived when the click was sent may have been cancelled by the hit guard since (R1-05).
-  const guard = args.guard === true ? hitGuardOutcome() : undefined;
+  const guard = args.guard === true ? hitGuardOutcome(guardIdOf(args)) : undefined;
   const report = args.report === true ? (changeReport() as { report?: unknown }).report ?? null : null;
   return { ok: true, siteError: site.siteError, report, ...(guard ? { guard } : {}) };
+}
+
+/** The click attempt's hit-guard id, when the worker sent one (V3-1). */
+function guardIdOf(args: Record<string, unknown>): number | undefined {
+  return typeof args.guardId === 'number' ? args.guardId : undefined;
 }
 
 const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
@@ -147,11 +152,12 @@ const OPERATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   aimAndCheck,
   hitGuard: (args) => {
     // `disarm`: the click was refused before its press, so no guard may stay armed (R2-01).
+    // `guardId` (V3-1): only that attempt's guard is disarmed or read, so a late disarm cannot end a retry's guard.
     if (args.disarm === true) {
-      disarmHitGuard();
+      disarmHitGuard(guardIdOf(args));
       return { ok: true, outcome: 'none' };
     }
-    return { ok: true, outcome: hitGuardOutcome() };
+    return { ok: true, outcome: hitGuardOutcome(guardIdOf(args)) };
   },
   click,
   cursor,
