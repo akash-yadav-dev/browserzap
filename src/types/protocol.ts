@@ -169,6 +169,11 @@ export interface HelloMessage {
   aliases?: string[];
   /** Extension only: this build's Chrome extension id (B-05; additive, 0.8). */
   extensionId?: string;
+  /**
+   * Extension only: every action this build accepts (AGENT_ACTIONS; perf wave 1, additive). A build that sends no
+   * list accepts exactly the 0.9.1 set; the bridge answers UNSUPPORTED for anything else instead of forwarding it.
+   */
+  actions?: readonly string[];
   session?: string;
   name?: string;
 }

@@ -855,13 +855,57 @@ async function nameUnsupportedAction(env, toolName) {
 }
 
 /**
+ * browser_close_tab { all: true } on an extension that cannot finish a task (the store 0.9.1 build; the bridge answers
+ * its missing `finish_task` with UNSUPPORTED at once, REALBROWSER-FINDINGS F7). Close what that build CAN close with
+ * actions it has: each tab its own browser_list_tabs calls `helper`, one browser_close_tab { tabId } at a time. That
+ * build checks every tab belongs to this session's group, and refuses both calls while the person has control (a
+ * hand-off), exactly as finish_task would. Main, shared and workspace tabs are never touched: that build cannot close
+ * the main tab, and shared and workspace tabs are the person's. The result stays UNSUPPORTED / needs_user, because the
+ * task did not finish: the main tab closes when the session ends, or with one call after the extension is updated.
+ */
+async function closeHelperTabsOnOlderExtension(refusal, { allowedOrigins, onStart }) {
+  const version = typeof refusal.evidence?.extensionVersion === 'string' ? refusal.evidence.extensionVersion : null;
+  const listed = await executeStep(startAction, 'browser_list_tabs', {}, { allowedOrigins, onStart });
+  if (!listed.ok) return listed;
+  const tabs = Array.isArray(listed.tabs) ? listed.tabs : [];
+  const helpers = tabs.filter((t) => t && t.role === 'helper' && Number.isInteger(t.id));
+  const closedTabIds = [];
+  for (const tab of helpers) {
+    const closed = await executeStep(startAction, 'browser_close_tab', { tabId: tab.id }, { allowedOrigins, onStart });
+    if (closed.ok) closedTabIds.push(tab.id);
+    // A cancel, a lost bridge or the person taking control stops here; what is closed stays closed.
+    else if (['CANCELLED', 'BRIDGE_DISCONNECTED', 'USER_ACTION_REQUIRED', 'TIMEOUT'].includes(closed.error?.code)) break;
+  }
+  const keptTabIds = tabs.filter((t) => t && Number.isInteger(t.id) && t.role !== 'shared-available' && !closedTabIds.includes(t.id)).map((t) => t.id);
+  const build = version ? `The BrowserZap extension in Chrome (${version})` : 'The BrowserZap extension in Chrome';
+  const closedText = closedTabIds.length ? `Closed ${closedTabIds.length} helper tab(s). ` : '';
+  const summary = `${closedText}${build} is too old to close the main tab or end the task, so ${keptTabIds.length} tab(s) of this session stay open until the session ends. Updating BrowserZap (chrome://extensions → Update) makes browser_close_tab { all: true } close them all.`;
+  return {
+    ok: false,
+    traceId: refusal.traceId,
+    state: 'needs_user',
+    summary,
+    evidence: {
+      finished: false, closed: closedTabIds.length, kept: keptTabIds.length, closedTabIds, keptTabIds,
+      unsupportedAction: 'finish_task', extensionVersion: version,
+    },
+    nextAction: 'Do not repeat this call: this extension build cannot close the main tab. Tell the user the extension needs an update; the tabs close when this session ends.',
+    error: { code: 'UNSUPPORTED', message: summary },
+  };
+}
+
+/**
  * Run one browser tool through the extension and build its envelope. Live
  * calls and workflow steps both come through here, so a replayed step gets
  * exactly the checks a live call gets. `allowedOrigins` narrows (never widens)
  * the server's allowlist.
  */
 async function executeTool(toolName, args, { allowedOrigins = ALLOWED_ORIGINS, onStart } = {}) {
-  const env = await executeStep(startAction, toolName, args, { allowedOrigins, onStart });
+  let env = await executeStep(startAction, toolName, args, { allowedOrigins, onStart });
+  if (toolName === 'browser_close_tab' && args?.all === true && env.error?.code === 'UNSUPPORTED'
+    && env.evidence?.unsupportedAction === 'finish_task') {
+    env = await closeHelperTabsOnOlderExtension(env, { allowedOrigins, onStart });
+  }
   await nameUnsupportedAction(env, toolName);
   const extra = [];
   if (typeof env.screenshot === 'string') {

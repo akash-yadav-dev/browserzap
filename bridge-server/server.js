@@ -127,6 +127,32 @@ function clickVariantRequested(params) {
     || (params.clickCount !== undefined && params.clickCount !== 1)
     || (Array.isArray(params.modifiers) && params.modifiers.length > 0);
 }
+/**
+ * The agent actions every extension build up to 0.9.1 accepts (its AGENT_ACTIONS). A build from perf wave 1 on lists
+ * the actions it accepts in its hello (`actions`); a build that sends no list accepts at most these. Such a build
+ * drops any other action WITHOUT answering (websocket-bridge.ts isValidAgentMessage), so forwarding one costs the
+ * agent its whole deadline: 45 s for browser_close_tab { all: true } (`finish_task`) with the store 0.9.1 build
+ * (REALBROWSER-FINDINGS F7). The bridge answers UNSUPPORTED instead. Never add a later action here.
+ */
+const ACTIONS_UNTIL_0_9_1 = new Set([
+  'status', 'inspect', 'navigate', 'click', 'hover', 'fill', 'select_option', 'wait_for',
+  'screenshot', 'press_key', 'scroll', 'pause', 'resume',
+  'new_tab', 'list_tabs', 'switch_tab', 'close_tab', 'notify', 'upload',
+  'console', 'network', 'say', 'viewport', 'measure', 'check',
+  'style_apply', 'style_list', 'style_remove', 'drag', 'select_text',
+  'request_detail', 'streams', 'har', 'dialogs', 'emulate', 'styles', 'storage',
+]);
+
+/** The `actions` list of an extension hello: known action names only, bounded; null when the build sent none. */
+function helloActions(hello) {
+  if (!Array.isArray(hello.actions)) return null;
+  return new Set(hello.actions.slice(0, 200).filter((a) => typeof a === 'string' && VALID_AGENT_ACTIONS.has(a)));
+}
+
+/** Whether that profile's build accepts the action: its own list, or the 0.9.1 set for a build that sent none. */
+function extensionAccepts(profile, action) {
+  return profile.actions ? profile.actions.has(action) : ACTIONS_UNTIL_0_9_1.has(action);
+}
 const PROFILE_ACTIONS = new Set(['profile_info', 'profile_probe']);
 
 // Agent-chosen session ids end up in extension UI and in action ids.
@@ -242,7 +268,7 @@ function createBridgeServer(options = {}) {
    * in its hello (WP5); null when it is older and reports nothing.
    * `extensionId` is the Chrome extension id: two different ids connected at
    * once mean two different builds (store + developer), not one profile each (B-05).
-   * @type {Map<string, { ws: WebSocket, browser: string, label: string, connectedAt: number, extensionVersion: string | null, extensionId: string | null }>}
+   * @type {Map<string, { ws: WebSocket, browser: string, label: string, connectedAt: number, extensionVersion: string | null, extensionId: string | null, actions: Set<string> | null }>}
    */
   const profiles = new Map();
   /** @type {Map<WebSocket, string>} */
@@ -679,6 +705,18 @@ function createBridgeServer(options = {}) {
         failAction(agentWs, msg.id, msg.session,
           `${msg.action} needs BrowserZap 0.9.1 in Chrome. Update BrowserZap in that Chrome profile (chrome://extensions → Update), then try again.`,
           'UNSUPPORTED');
+        return;
+      }
+    }
+    if (msg.type === 'action') {
+      // An action that build does not accept is never forwarded: it would be dropped unanswered (F7).
+      const profile = [...profiles.values()].find((p) => p.ws === ext);
+      if (profile && !extensionAccepts(profile, msg.action)) {
+        const build = profile.extensionVersion ? `BrowserZap ${profile.extensionVersion}` : 'The BrowserZap build';
+        failAction(agentWs, msg.id, msg.session,
+          `${build} in "${profile.label}" does not support ${msg.action}; nothing was done. Update BrowserZap in that Chrome profile (chrome://extensions → Update), then try again.`,
+          'UNSUPPORTED',
+          { state: 'needs_user', evidence: { unsupportedAction: msg.action, extensionVersion: profile.extensionVersion ?? null } });
         return;
       }
     }
@@ -1159,6 +1197,9 @@ function createBridgeServer(options = {}) {
       ws, browser, label, connectedAt: Date.now(),
       extensionVersion: extensionVersion ?? existing?.extensionVersion ?? null,
       extensionId: extensionId ?? existing?.extensionId ?? null,
+      // Never carried over from an earlier connection: a hello without the list is from a build that accepts at most
+      // the 0.9.1 actions (F7), so the safe reading is "the older set".
+      actions: helloActions(hello),
     });
     socketToProfile.set(ws, id);
     log(`Browser profile "${label}" connected (${browser}, ${id.slice(0, 8)}); ${profiles.size} connected`);

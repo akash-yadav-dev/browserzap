@@ -7,6 +7,9 @@
   says which fields are left. Sensitive fields still go to you.
 - **Close the tab, end the task.** `browser_close_tab` on the main tab, or with `all: true`, closes the session's tab
   group and ends the task; the agent keeps its connection and profile. Before, the group stayed until the client quit.
+  With an extension older than this release it answers at once instead of timing out: it closes the helper tabs that
+  build can close and says the main tab stays until the extension is updated (the bridge no longer forwards an action
+  the connected build would drop unanswered).
 - **Right click, double click, Ctrl+click** through `element_click` (`button`, `clickCount`, `modifiers`).
 - **A click is `ok` only when it is confirmed.** If the in-page check never saw the press reach the target and the
   page showed no effect, `element_click` now fails with `POSTCONDITION_NOT_MET` and `evidence.pressUnseen` instead of

@@ -328,6 +328,10 @@ export class WebSocketBridge {
       // The other names an agent may match (B1). Additive: an older bridge
       // ignores an unknown hello field, exactly as it ignores the ones above.
       aliases: this.identity.aliases?.length ? this.identity.aliases : undefined,
+      // Every action this build accepts (perf wave 1, F7). An older build drops an action it does not know without
+      // answering (isValidAgentMessage), so the bridge answers UNSUPPORTED for an action missing from this list
+      // instead of letting the agent wait out its whole deadline. Additive: an older bridge ignores it.
+      actions: AGENT_ACTIONS,
     }));
   }
 
