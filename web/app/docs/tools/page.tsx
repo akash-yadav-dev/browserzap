@@ -40,8 +40,9 @@ const GROUPS: Array<{ title: string; tools: Array<[string, string, (boolean | st
     title: 'Act exactly',
     tools: [
       ['browser_navigate', 'Go to an http(s) URL and wait until it is usable; reports redirects and HTTP errors.'],
-      ['element_click', 'Click exactly one element and report what changed. Ambiguous, hidden, disabled or covered targets are refused; risky clicks wait for your approval.'],
+      ['element_click', 'Click exactly one element and report what changed: a left, right, middle or double click, with Ctrl, Shift or Alt if asked. Ambiguous, hidden, disabled or covered targets are refused; risky clicks wait for your approval.'],
       ['field_fill', 'Replace a text field’s content or set a checkbox or radio. Sensitive fields are refused and handed to you.'],
+      ['form_fill', 'Fill several fields in one call, in order, each checked like a single fill. Stops at the first problem and says which fields are left. Sensitive fields are still handed to you.'],
       ['select_option', 'Pick a dropdown option by its exact label or value.'],
       ['element_hover', 'Move the mouse over an element to open a menu or reveal a row’s buttons, and say what appeared.', '0.8.5'],
       ['browser_press_key', 'One key or shortcut (Enter, Escape, ctrl+b…), or a whole text typed at the cursor (Google Docs and other canvas editors). Enter that submits a form needs the same approval as its button.'],

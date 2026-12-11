@@ -210,7 +210,7 @@ consequential steps in place), and can **record a task while you do it once**. S
 
 The router in [`TOOL_CONTRACT.md`](TOOL_CONTRACT.md#6-wire-protocol-bridge--extension) is pointed at from
 `initialize.instructions`, so every agent reads it. That means **the tool list is a user-facing cost, not an internal
-detail**: it is re-sent on *every* request, and 54 tools already make it the largest fixed item in a session's context
+detail**: it is re-sent on *every* request, and 55 tools already make it the largest fixed item in a session's context
 (~67.8 kB ≈ 17k tokens). A new tool therefore ships with four things, and CI enforces all four:
 
 1. **A family.** Add it to `TOOL_FAMILIES` in `bridge-server/tools.js`. `tests/tools-profiles.test.mjs` **fails** on a

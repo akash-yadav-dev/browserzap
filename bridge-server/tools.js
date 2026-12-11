@@ -1444,7 +1444,7 @@ function crossFieldProblem(toolName, args) {
  * Tool families, for the lean profiles (docs/reports/browserzap-tool-token-optimization.html).
  *
  * These are not new groupings invented for the profiles: PAGE_TOOLS and LOCAL_TOOLS already draw most of these lines,
- * and every one of the 54 tools belongs to exactly one family. Naming them is what a profile can then be expressed in.
+ * and every one of the 55 tools belongs to exactly one family. Naming them is what a profile can then be expressed in.
  *
  * Names are never changed by a profile. A saved workflow stores each step's tool BY NAME on disk
  * (github workflows.js `step.tool`), so a rename would silently invalidate every workflow users already saved, and all
