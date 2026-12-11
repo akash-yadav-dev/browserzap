@@ -30,7 +30,7 @@ None. The extension reads and sends nothing new (protocol 4, the same permission
 
 | Item | Value |
 |---|---|
-| Status | Ready to submit once `release/0.9.2` is merged and `store-package.yml` has built the zip |
+| Status | Prepared as [0.9.2/LISTING.md](0.9.2/LISTING.md) on 2026-12-11 (zip from `store-package.yml` run 48724685888 on `release/0.9.2`) |
 | Decided on | — |
 | Reviewer notes | — |
 | Live on | — |
