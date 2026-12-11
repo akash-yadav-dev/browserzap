@@ -344,7 +344,7 @@ test('R2-07: resetViewport with a CDP clear that never answers returns in ~2 s p
 function loadWaitForFinish() {
   const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'background', 'service-worker.ts'), 'utf8');
   const bound = src.match(/const FINISH_WAIT_MS = ([\d_]+);/);
-  const fn = src.match(/function waitForFinish\([\s\S]*?\n\}\n/);
+  const fn = src.match(/function waitForFinish\([\s\S]*?\r?\n\}\r?\n/);
   assert.ok(bound && fn, 'service-worker.ts defines FINISH_WAIT_MS and waitForFinish');
   return { src, ms: Number(bound[1].replace(/_/g, '')), source: fn[0] };
 }
