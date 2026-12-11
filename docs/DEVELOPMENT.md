@@ -211,7 +211,7 @@ consequential steps in place), and can **record a task while you do it once**. S
 The router in [`TOOL_CONTRACT.md`](TOOL_CONTRACT.md#6-wire-protocol-bridge--extension) is pointed at from
 `initialize.instructions`, so every agent reads it. That means **the tool list is a user-facing cost, not an internal
 detail**: it is re-sent on *every* request, and 55 tools already make it the largest fixed item in a session's context
-(~67.8 kB ≈ 17k tokens). A new tool therefore ships with four things, and CI enforces all four:
+(~53.6 kB ≈ 13.4k tokens). A new tool therefore ships with four things, and CI enforces all four:
 
 1. **A family.** Add it to `TOOL_FAMILIES` in `bridge-server/tools.js`. `tests/tools-profiles.test.mjs` **fails** on a
    tool with no family, because it would silently vanish from every lean profile.
@@ -232,8 +232,8 @@ sensitive-field or `REBIND_REQUIRED` warning — those are behaviour, not prose.
 **Two things that look like optimisations and are not:**
 
 - **Do not rename a tool** to group it. A saved workflow stores each step's tool **by name** on disk
-  (`bridge-server/workflows.js`), so a rename silently invalidates every workflow a user already has. All 54 names
-  together are ~908 B, so a prefix would *cost* bytes anyway. Group by **profile**, not by name.
+  (`bridge-server/workflows.js`), so a rename silently invalidates every workflow a user already has. All 55 names
+  together are ~0.9 kB, so a prefix would *cost* bytes anyway. Group by **profile**, not by name.
 - **Do not use JSON `$ref`** to share a schema. Several hosts and model providers reject or garble a `$ref` property
   (docs/MCP_COMPATIBILITY.md, "Tool schemas"); perf wave 1 tried it and dropped it. `check()` resolves a local `$ref`
   safely, but the published list must stay inline. Use a shared const (`TARGET`, `EXPECT`, `targetCopy()`): about

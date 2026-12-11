@@ -15,9 +15,9 @@ export default function Changelog() {
 
       <h2>0.9.2</h2>
       <ul>
-        <li><strong>Pages are ready sooner.</strong> Navigation returns once the page is usable instead of waiting for every image and script.</li>
+        <li><strong>Pages are ready sooner.</strong> Navigation returns once the page is usable instead of giving images and scripts up to 1.5 s more.</li>
         <li><strong>A click in a web app returns with its result</strong>, so your agent sees the panel it opened. An alert that opens a moment after a click is answered at once instead of freezing the tab.</li>
-        <li><strong>Never clicks a neighbour.</strong> Each press is checked where it lands; a button that moves is re-aimed. A button that is not there is reported in about a second, with the near matches.</li>
+        <li><strong>Checks where every click lands.</strong> Each press is checked where it lands; a button that moves is re-aimed. A button whose name was mistyped is reported in about a second, with the near matches.</li>
         <li><strong>Fill a form in one call</strong> with <code>form_fill</code>, and right, double or Ctrl+click through <code>element_click</code>. Closing the main tab ends the task and tidies its tabs.</li>
         <li>55 tools. No new permissions. Works with the 0.9.1 companion; <code>npm install -g browserzap@latest</code> adds the new tools.</li>
       </ul>

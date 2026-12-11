@@ -16,7 +16,7 @@ No permission change, no new host permission, no change to the data the extensio
 | Field | Tag | Text |
 |---|---|---|
 | Version | **CHANGED** | 0.9.2 |
-| What's new (top of the description) | **REPLACE** | Faster and surer in 0.9.2: pages are ready sooner, a click in a web app returns with the content it loaded, an alert opened after a click is answered at once, every press is checked where it lands so a click never hits the button next to the one meant, and a whole form fills in one call. |
+| What's new (top of the description) | **REPLACE** | Faster and surer in 0.9.2: pages are ready sooner, a click in a web app returns with the content it loaded, an alert opened after a click is answered at once, every press is checked where it lands so a button that slides under the pointer is not clicked, and a whole form fills in one call. |
 
 ## Store listing tab
 

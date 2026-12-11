@@ -39,7 +39,7 @@ their config formats are in `npm run config`, but they have not been driven end 
 
 ## Notes for client authors and power users
 
-- **54 tools cost about 20 k tokens** in every request's tool list (measured 2026-11-17: the 54 tool schemas and
+- **54 tools (0.9.1) cost about 20 k tokens** in every request's tool list (measured 2026-11-17: the 54 tool schemas and
   descriptions are ~80 KB of JSON). A leaner profile is planned (design/RECORD_ONCE_REPLAY_MANY.md §6); until then a
   client with a small context budget should expect that overhead.
 - Every page action is bounded. A call's own waits can be up to 120 s (`timeoutMs`); the MCP server waits for each

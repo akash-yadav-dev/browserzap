@@ -1158,7 +1158,7 @@ const LOCAL_READ = { readOnlyHint: true, openWorldHint: false };
  * The reminder every tool description starts with (0.9.1, C3): Playwright MCP offers the same `browser_*`
  * names, so an agent that sees only one tool must still know which browser it acts in.
  *
- * Kept to five words on purpose. This string is prepended to all 54 descriptions, so its length is paid 54 times
+ * Kept to five words on purpose. This string is prepended to all 55 descriptions, so its length is paid 55 times
  * in a payload that is re-sent on EVERY request: the full sentence cost 5,778 B (~1.4k tokens) of an 80 kB list.
  * The complete statement — "the person's own signed-in Chrome, not a separate automation browser" — is said once in
  * `initialize.instructions` and in `serverInfo.description`, where the agent already reads it
@@ -1448,7 +1448,7 @@ function crossFieldProblem(toolName, args) {
  *
  * Names are never changed by a profile. A saved workflow stores each step's tool BY NAME on disk
  * (github workflows.js `step.tool`), so a rename would silently invalidate every workflow users already saved, and all
- * 54 names together cost only ~908 B — prefixing them would ADD bytes for no saving.
+ * 55 names together cost only ~0.9 kB — prefixing them would ADD bytes for no saving.
  */
 const TOOL_FAMILIES = Object.freeze({
   /** Opening a page and acting on it: the part every session needs. */

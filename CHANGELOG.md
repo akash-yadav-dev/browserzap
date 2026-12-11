@@ -3,13 +3,13 @@
 ## 0.9.2 — faster, surer clicks and one-call forms (not yet released)
 
 Measured in real Chrome against the 0.9.1 store build: an alert opened after a click is handled in 0.27 s (before:
-about 20 s and never answered), a missing button is reported in 1.2 s (before: 5 s), a slow page is usable in 1.1 s
+about 20 s and never answered), a mistyped button name is reported in 1.2 s (before: 5 s), a slow page is usable in 1.1 s
 (before: 1.8 s) and a click in a single-page app returns with the new content drawn in 1.2 s (before: 1.7 s). A click on
 a page whose main thread is busy takes longer (0.9 s, before 0.3 s), because the click now checks where it lands and
 waits for the result. 55 tools, protocol 4, no new permissions.
 
 - **Pages are ready sooner.** `browser_navigate` returns once the page is usable (the DOM is loaded and the network is
-  almost idle) instead of waiting for every image and script; `waitUntil: "load"` still waits for the load event.
+  almost idle) instead of giving images and scripts up to 1.5 s more; `waitUntil: "load"` still waits for the load event.
 - **A click in a web app returns with its result.** When a click starts requests (an SPA loading a panel), the click
   waits for them, at most 1.2 s, so the agent's next read already shows the new content. The wait is reported as
   `timings.requests`.
@@ -17,7 +17,7 @@ waits for the result. 55 tools, protocol 4, no new permissions.
 - **A missing target is reported fast.** When the page has stopped changing and only near matches exist (for example
   "Submit ord" next to "Submit order"), the click stops after about a second and lists the near matches, instead of
   waiting out the full 5 s.
-- **Never clicks a neighbour.** An in-page guard checks where each press lands; a target that moves under the pointer
+- **Checks where every click lands.** An in-page guard checks where each press lands; a target that moves under the pointer
   is re-aimed instead of clicking what slid into its place.
 - **Fill a form in one call.** `form_fill { fields: [{ target, value }], submit? }` fills text fields, checkboxes and
   native `<select>` menus in order, each through the same checks as a single fill; it stops at the first problem and
@@ -43,8 +43,8 @@ waits for the result. 55 tools, protocol 4, no new permissions.
 - **Where the time goes:** results carry per-phase timings (including `prepare`, the read before an action, and `extension`, the time spent in the extension), and `browserzap --logs --timings` prints p50 / p90 per tool.
 - **The side panel's "never run" pill** on a saved workflow now meets WCAG AA contrast (4.69:1, was 4.35:1).
 - **Works with the 0.9.1 companion.** The extension from the store runs with `browserzap` 0.9.1 from npm (checked in
-  real Chrome: navigate, click, fill, dialogs, helper tabs). `form_fill`, the click variants and ending a task with
-  `browser_close_tab` arrive with `npm install -g browserzap@latest`.
+  real Chrome: navigate, click, fill, dialogs, helper tabs). `form_fill`, the click variants and
+  `browser_close_tab { all: true }` arrive with `npm install -g browserzap@latest`.
 - Docs: background-tab clicks have been trusted since 0.8.5; iframes (same-origin too) are not inspected; the
   benchmark's fingerprint row and the tool-list byte table were stale and are corrected or marked for a re-run.
 
