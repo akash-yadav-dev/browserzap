@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased (0.9.3)
+
+- **Settings: Save no longer overwrites a change made while it is writing.** Clicking Reset (or editing a field) while a
+  Save is still in progress keeps your change as an unsaved change, instead of replacing it with the values that were
+  being saved.
+- **A click or key press never waits past its time budget.** The watch that looks for the page's reaction used to make
+  one last check up to 250 ms after the budget ran out; it now ends on the budget. On the default 1.5 s budget this
+  changes almost nothing (about 30 ms); on a canvas editor (budget 300 ms plus three round trips) a reaction that lands
+  more than 300 ms after the click is no longer seen by that call, so read the page again if you need it.
+- **One agent can no longer stop another agent's call from failing fast.** A cancel naming another session's call is
+  ignored; before, it could leave that call waiting for its own deadline after the browser extension disconnected.
+
 ## 0.9.2 — faster, surer clicks and one-call forms (2026-12-14)
 
 Measured in real Chrome against the 0.9.1 store build: an alert opened after a click is handled in 0.27 s (before:
