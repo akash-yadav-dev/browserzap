@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.2 — faster, surer clicks and one-call forms (not yet released)
+## 0.9.2 — faster, surer clicks and one-call forms (2026-12-14)
 
 Measured in real Chrome against the 0.9.1 store build: an alert opened after a click is handled in 0.27 s (before:
 about 20 s and never answered), a mistyped button name is reported in 1.2 s (before: 5 s), a slow page is usable in 1.1 s

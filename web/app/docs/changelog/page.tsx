@@ -13,7 +13,7 @@ export default function Changelog() {
       <p className="eyebrow">Docs</p>
       <h1>Changelog</h1>
 
-      <h2>0.9.2</h2>
+      <h2>0.9.2 · 14 December 2026</h2>
       <ul>
         <li><strong>Pages are ready sooner.</strong> Navigation returns once the page is usable instead of giving images and scripts up to 1.5 s more.</li>
         <li><strong>A click in a web app returns with its result</strong>, so your agent sees the panel it opened. An alert that opens a moment after a click is answered at once instead of freezing the tab.</li>
