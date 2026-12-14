@@ -15,7 +15,7 @@ export default function PrivacyPolicyPage() {
       <article className="prose-doc max-w-3xl">
         <h1>Privacy policy</h1>
         <p className="text-muted">
-          Effective 19 November 2026 · applies to the BrowserZap Chrome extension, the BrowserZap
+          Effective 14 December 2026 · applies to the BrowserZap Chrome extension, the BrowserZap
           bridge and MCP server, BrowserZap Pro, and browserzap.com.
         </p>
 
@@ -122,7 +122,9 @@ export default function PrivacyPolicyPage() {
             It only reads, never returns page text, never opens a log-out or one-time link, never opens a
             site outside <code>BROWSERZAP_ALLOWED_ORIGINS</code> when that is set, and each search is
             listed in that profile&apos;s BrowserZap Settings, where you can turn searches off. Which
-            profile a site was found in (never what was searched) is kept on your computer for 30 days.
+            profile a site was found in (never what was searched) — and which profile a client last
+            chose in a folder — is kept on your computer for 30 days (<code>browserzap profiles --forget</code>{' '}
+            clears both).
           </li>
           <li>Each use is written to the companion&apos;s log on your computer.</li>
         </ul>
@@ -196,8 +198,9 @@ export default function PrivacyPolicyPage() {
           profile) in Chrome's local extension storage. The console messages and
           network requests your agent can read (<code>page_console</code>, <code>page_network</code>) are
           held in memory per tab and never written to a log. Cookie and storage values and request bodies are never read; one request’s headers and response body are read only when the agent asks, after credentials are redacted. A HAR file is written only when you ask for one.
-          A file your agent attaches with <code>file_upload</code> goes from your computer to the site you
-          approved, and only after you approve it.
+          A file your agent attaches with <code>file_upload</code> goes directly from your computer to
+          that site (never through BrowserZap); secret-looking files are always refused, and you can
+          require per-file approval or block uploads in <strong>Settings → Permissions</strong>.
         </p>
 
         <h2>Permissions, in plain language</h2>

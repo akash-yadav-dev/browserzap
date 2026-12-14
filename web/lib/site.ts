@@ -62,8 +62,8 @@ export const DOCS: DocLink[] = [
   { href: '/docs/comment-mode', label: 'Comment mode', description: 'Point at elements on any page, write notes, and send them to a coding agent with components, source files and screenshots.' },
   { href: '/docs/workflows', label: 'Workflows', description: 'Record once, replay from the side panel, the agent or the terminal; retries, expectations and resume; many rows on Pro.' },
   { href: '/docs/debugging', label: 'Console & network', description: 'page_console, page_network and the 0.9.1 debug reads: one request’s headers and response body, live streams, a HAR, matched CSS, storage metadata and page dialogs — credentials redacted.' },
-  { href: '/docs/files', label: 'Uploads & downloads', description: 'file_upload with per-file approval; browser_downloads for files a click started.' },
-  { href: '/docs/profiles', label: 'Chrome profiles', description: 'Several profiles at once, PROFILE_REQUIRED, BROWSERZAP_PROFILE.' },
+  { href: '/docs/files', label: 'Uploads & downloads', description: 'file_upload (secret files always refused, optional per-file approval); browser_downloads for files a click started.' },
+  { href: '/docs/profiles', label: 'Chrome profiles', description: 'Several profiles at once, browser_profile_probe, browser_profile_info, PROFILE_REQUIRED, BROWSERZAP_PROFILE.' },
   { href: '/docs/platforms', label: 'Windows, macOS, Linux', description: 'Platform support and what runs where.' },
   { href: '/docs/configuration', label: 'Configuration', description: 'Environment variables and CLI commands.' },
   { href: '/docs/troubleshooting', label: 'Troubleshooting', description: 'browserzap doctor, common problems and likelyCause.' },
@@ -91,7 +91,7 @@ export const FAQS: Faq[] = [
   },
   {
     q: 'How does BrowserZap keep the agent safe?',
-    a: 'Consequential actions wait for a one-time approval; password, card and one-time-code fields are handed to you; Stop takes control at any moment; there is no arbitrary JavaScript tool; and the bridge is loopback-only and authenticated.',
+    a: 'Submits, sends, deletions and payments wait for your approval on the page card or in the side panel (configurable in Settings → Permissions; payments always ask); password, card and one-time-code fields are handed to you; Stop takes control at any moment; there is no arbitrary JavaScript tool; and the bridge is loopback-only and authenticated.',
   },
   {
     q: 'Who is responsible for what the agent does?',
@@ -166,7 +166,7 @@ export const USE_CASES: UseCase[] = [
     slug: 'switch-accounts',
     title: 'Work in the right account, safely',
     audience: 'Agencies, finance and multi-tenant teams',
-    body: 'Connect several Chrome profiles and let the agent act in the one you choose. When more than one profile is connected, BrowserZap refuses to guess and asks which account to use.',
+    body: 'Connect several Chrome profiles and let the agent act in the one you choose — or find which profile has a site or project with a read-only check. When it is unclear, BrowserZap refuses to guess and asks which account to use.',
     example: 'Switch to the Acme account in my Work profile and download last month’s invoice.',
     docs: '/docs/profiles',
   },

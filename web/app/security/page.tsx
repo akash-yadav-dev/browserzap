@@ -52,8 +52,11 @@ export default function SecurityPage() {
             <tr>
               <td>The agent submits, deletes or pays on its own</td>
               <td>
-                Consequential clicks and Enter-submits need your one-time approval in the side panel,
-                bound to that element and site, valid five minutes.
+                Consequential clicks and Enter-submits need your approval on the page card or in the
+                side panel, bound to that element and site, valid five minutes. You can allow a
+                non-payment category per site or configure <strong>Allow / Ask / Block</strong> in{' '}
+                <strong>Settings → Permissions</strong>; Block always wins, payments always ask, and
+                the agent can never change these settings.
               </td>
             </tr>
             <tr>
@@ -66,9 +69,11 @@ export default function SecurityPage() {
             <tr>
               <td>A page talks the agent into uploading your files</td>
               <td>
-                <code>file_upload</code> attaches a file only after you approve
-                that exact file in the side panel, and refuses key, credential and browser-profile
-                files even then.
+                <code>file_upload</code> always refuses key, credential, <code>.env</code> and
+                browser-profile files (and honours <code>BROWSERZAP_UPLOAD_DIR</code> when set).
+                Attaching a file you named goes ahead by default while submitting still asks; you can
+                set <strong>Attach files</strong> to <strong>Ask</strong> (per-file approval) or{' '}
+                <strong>Block</strong> anytime in <strong>Settings → Permissions</strong>.
               </td>
             </tr>
             <tr>

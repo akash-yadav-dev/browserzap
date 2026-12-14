@@ -16,7 +16,7 @@ const GROUPS: Array<{ title: string; tools: Array<[string, string, (boolean | st
     tools: [
       ['browser_status', 'Is the bridge up, is Chrome connected, which tab is the session on. Never starts Chrome.'],
       ['page_inspect', 'A compact snapshot: controls with role, name, state and context (row, card, form, dialog), headings and visible text. Never field values. Page text is labelled untrusted.'],
-      ['screenshot_capture', 'A JPEG of the viewport or one element, on request only; saved on your computer.'],
+      ['screenshot_capture', 'A JPEG or PNG of the viewport, one element, or the whole page (fullPage), on request only; saved on your computer.'],
       ['page_console', 'Console messages, uncaught exceptions and the browser’s own messages, filtered by level or text.', true],
       ['page_network', 'The page’s requests with status, timing, size and failures. This tool reads no headers, cookies or bodies; page_request opens one request in detail.', true],
       ['page_viewport', 'See the page at phone or tablet size, or at 125 % or 150 % zoom, and put it back.', '0.9'],
@@ -39,17 +39,17 @@ const GROUPS: Array<{ title: string; tools: Array<[string, string, (boolean | st
   {
     title: 'Act exactly',
     tools: [
-      ['browser_navigate', 'Go to an http(s) URL and wait until it is usable; reports redirects and HTTP errors.'],
+      ['browser_navigate', 'Go to an http(s) URL (returns when usable, or waitUntil: "load" for the load event), or move back, forward or reload (ignoreCache); reports redirects and HTTP errors.'],
       ['element_click', 'Click exactly one element and report what changed: a left, right, middle or double click, with Ctrl, Shift or Alt if asked. Ambiguous, hidden, disabled or covered targets are refused; risky clicks wait for your approval.'],
       ['field_fill', 'Replace a text field’s content or set a checkbox or radio. Sensitive fields are refused and handed to you.'],
-      ['form_fill', 'Fill several fields in one call, in order, each checked like a single fill. Stops at the first problem and says which fields are left. Sensitive fields are still handed to you.', '0.9.2'],
+      ['form_fill', 'Fill text fields, checkboxes and native <select> menus in one call (up to 25, with optional submit: true), each checked like a single fill. Stops at the first problem and says which fields are left. Sensitive fields are still handed to you.', '0.9.2'],
       ['select_option', 'Pick a dropdown option by its exact label or value.'],
       ['element_hover', 'Move the mouse over an element to open a menu or reveal a row’s buttons, and say what appeared.', '0.8.5'],
       ['browser_press_key', 'One key or shortcut (Enter, Escape, ctrl+b…), or a whole text typed at the cursor (Google Docs and other canvas editors). Enter that submits a form needs the same approval as its button.'],
       ['element_drag', 'Drag like a person: drop a card on a column, reorder a list, pull a slider, or draw on a whiteboard along points. A drop that deletes waits for your approval.', '0.9'],
       ['text_select', 'Select a phrase in an editor the way you would, so its toolbar shows; then bold, italic or link it. Says what formatting it has.', '0.9'],
       ['browser_scroll', 'Scroll the page or one element, bounded.'],
-      ['file_upload', 'Attach one local file to a file input, after you approve that exact file. Secret-looking files are refused.', true],
+      ['file_upload', 'Attach one local file to a file input (or styled upload button). Secret-looking files are always refused; require per-file approval anytime in Settings → Permissions.', true],
       ['browser_downloads', 'What the browser downloaded during the session: name, size, path, still downloading or complete; can wait for one to finish.', true],
     ],
   },
@@ -67,7 +67,7 @@ const GROUPS: Array<{ title: string; tools: Array<[string, string, (boolean | st
       ['browser_new_tab', 'Open a helper tab in the session’s group.'],
       ['browser_list_tabs', 'The session’s tabs, with which is the main tab.'],
       ['browser_switch_tab', 'Move to another tab of this session; with no tab, bring the agent’s tab to the front when you want to watch (it works in the background otherwise).'],
-      ['browser_close_tab', 'Close a helper tab and return to the main tab; closing the main tab, or all: true, ends the task and closes its tab group.', '0.9.2'],
+      ['browser_close_tab', 'Close a helper tab and return to the main tab; since 0.9.2, closing the main tab or passing all: true ends the task and closes its tab group.'],
       ['browser_set_session_name', 'Label the session’s tab group.'],
       ['browser_list_profiles', 'The Chrome profiles that are connected.'],
       ['browser_select_profile', 'Choose which profile (account) the session acts in.'],
@@ -173,8 +173,10 @@ export default function Tools() {
         <tbody>
           <tr><td><code>TARGET_AMBIGUOUS</code></td><td>More than one element matches</td><td>Add <code>within</code> from the candidates</td></tr>
           <tr><td><code>TARGET_NOT_FOUND</code></td><td>Nothing matches (after waiting)</td><td>Read <code>likelyCause</code>; inspect the page</td></tr>
-          <tr><td><code>USER_CONFIRMATION_REQUIRED</code></td><td>Needs your approval</td><td>Approve in the side panel, then repeat with <code>approvalId</code></td></tr>
+          <tr><td><code>USER_CONFIRMATION_REQUIRED</code></td><td>Needs your approval</td><td>Approve on the page card or in the side panel (approvals within 8 s while the panel is open finish the same call; otherwise repeat with <code>approvalId</code>)</td></tr>
           <tr><td><code>USER_ACTION_REQUIRED</code></td><td>A password, code or CAPTCHA</td><td>Do it on the page, press Done</td></tr>
+          <tr><td><code>DIALOG_OPEN</code></td><td>A JavaScript alert, confirm or prompt paused the page</td><td>Answer it with <code>page_dialog</code> first</td></tr>
+          <tr><td><code>POSTCONDITION_NOT_MET</code></td><td>The expected change or click confirmation was not seen</td><td>Inspect the page before retrying</td></tr>
           <tr><td><code>SITE_ERROR</code></td><td>The site showed its own error page</td><td>Retry later; nothing was assumed</td></tr>
           <tr><td><code>POLICY_BLOCKED</code></td><td>Not allowed (site list, declined approval, secret file)</td><td>Choose another way</td></tr>
           <tr><td><code>PROFILE_REQUIRED</code></td><td>Several Chrome profiles are connected</td><td><code>browser_select_profile</code></td></tr>

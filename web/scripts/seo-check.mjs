@@ -12,8 +12,11 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 
+const require = createRequire(import.meta.url);
 const root = path.resolve(import.meta.dirname, '..');
+const repoRoot = path.resolve(root, '..');
 const out = path.join(root, 'out');
 const problems = [];
 
@@ -123,6 +126,83 @@ if (fs.existsSync(robotsPath)) {
   const robots = fs.readFileSync(robotsPath, 'utf8');
   for (const required of ['Sitemap: https://browserzap.com/sitemap.xml', 'GPTBot', 'ClaudeBot', 'PerplexityBot']) {
     if (!robots.includes(required)) problems.push(`robots.txt is missing ${required}`);
+  }
+}
+
+// Product ↔ site consistency checks (docs/RELEASE_CHECKLIST.md §2)
+const pkgPath = path.join(repoRoot, 'package.json');
+const manifestPath = path.join(repoRoot, 'src', 'manifest.json');
+const toolsPath = path.join(repoRoot, 'bridge-server', 'tools.js');
+const siteLibPath = path.join(root, 'lib', 'site.ts');
+const readmePath = path.join(repoRoot, 'README.md');
+
+if (fs.existsSync(pkgPath) && fs.existsSync(siteLibPath)) {
+  const pkgVersion = JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version;
+  const siteLib = fs.readFileSync(siteLibPath, 'utf8');
+  const siteVersion = /version:\s*'([^']+)'/.exec(siteLib)?.[1];
+  if (siteVersion !== pkgVersion) problems.push(`version mismatch: web/lib/site.ts has ${siteVersion}, package.json has ${pkgVersion}`);
+  if (fs.existsSync(manifestPath)) {
+    const manifestVersion = JSON.parse(fs.readFileSync(manifestPath, 'utf8')).version;
+    if (manifestVersion !== pkgVersion) problems.push(`version mismatch: src/manifest.json has ${manifestVersion}, package.json has ${pkgVersion}`);
+  }
+  if (fs.existsSync(toolsPath)) {
+    const { MCP_TOOLS } = require(toolsPath);
+    const siteTools = Number(/tools:\s*(\d+)/.exec(siteLib)?.[1]);
+    if (siteTools !== MCP_TOOLS.length) problems.push(`tool count mismatch: web/lib/site.ts has ${siteTools}, bridge-server/tools.js has ${MCP_TOOLS.length}`);
+    const toolsHtmlPath = path.join(out, 'docs', 'tools.html');
+    if (fs.existsSync(toolsHtmlPath)) {
+      const toolsHtml = fs.readFileSync(toolsHtmlPath, 'utf8');
+      for (const tool of MCP_TOOLS) {
+        if (!toolsHtml.includes(`<code>${tool.name}</code>`)) {
+          problems.push(`/docs/tools is missing tool ${tool.name}`);
+        }
+      }
+    }
+  }
+}
+
+const RETIRED_SITE_CLAIMS = [
+  ['You approve every file', 'file_upload defaults to allow since 0.8.5 (Settings → Permissions)'],
+  ['only after you approve that exact file', 'file_upload defaults to allow since 0.8.5 (Settings → Permissions)'],
+  ['attaches a file only after you approve', 'file_upload defaults to allow since 0.8.5 (Settings → Permissions)'],
+  ['only after you approve it', 'file_upload defaults to allow since 0.8.5 (Settings → Permissions)'],
+  ['with per-file approval', 'file_upload defaults to allow since 0.8.5 (use "optional per-file approval")'],
+  ['then reload the extension', 'pre-0.7 unpacked install wording; Chrome updates the store extension automatically'],
+  ['In a tab that is not in front, clicks are made inside the page', 'background-tab clicks have been trusted CDP since 0.8.5'],
+  ['real-browser tests on every change', 'E2E runs before release, not on every CI PR'],
+  ['runs on both on every change', 'macOS CI runs manually before release, not on every PR'],
+  ['A tab you are looking at, or drag out of the group, is never touched', 'tabs in the BrowserZap group close at session end since 0.6.1; shared or ungrouped tabs stay'],
+  ['A tab you are looking at or typing in is never closed', 'tabs in the BrowserZap group close at session end since 0.6.1; shared or ungrouped tabs stay'],
+];
+
+const checkTargets = [
+  ...files.map((file) => ({ label: toUrl(file), text: fs.readFileSync(file, 'utf8') })),
+  ...['llms.txt', 'llms-full.txt', 'pricing.md']
+    .map((rel) => path.join(out, rel))
+    .filter((file) => fs.existsSync(file))
+    .map((file) => ({ label: `/${path.basename(file)}`, text: fs.readFileSync(file, 'utf8') })),
+];
+
+for (const target of checkTargets) {
+  if (target.label === '/docs/changelog') continue;
+  for (const [phrase, reason] of RETIRED_SITE_CLAIMS) {
+    if (target.text.includes(phrase)) problems.push(`${target.label}: retired claim "${phrase}" (${reason})`);
+  }
+}
+
+const profilesHtmlPath = path.join(out, 'docs', 'profiles.html');
+if (fs.existsSync(profilesHtmlPath) && fs.readFileSync(profilesHtmlPath, 'utf8').includes('same folder')) {
+  problems.push('/docs/profiles: retired pre-0.7 wording "same folder"');
+}
+
+if (fs.existsSync(readmePath)) {
+  const readme = fs.readFileSync(readmePath, 'utf8');
+  for (const [phrase, reason] of [
+    ['macOS and Linux are not supported yet', 'macOS and Linux are supported since 0.8.6'],
+    ['up to 10 saved workflows', 'saved workflows are unlimited in early access since 0.8.0'],
+    ['after a minute idle', 'DEBUGGER_IDLE_MS is 5 minutes since 0.7.0'],
+  ]) {
+    if (readme.includes(phrase)) problems.push(`README.md: retired claim "${phrase}" (${reason})`);
   }
 }
 

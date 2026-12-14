@@ -13,7 +13,7 @@ export default function Debugging() {
     <DocsPage current="/docs/debugging">
       <p className="eyebrow">Docs</p>
       <h1>Console and network</h1>
-      <NextReleaseNote since="0.9.1" />
+      <NextReleaseNote since="0.5.5" />
       <p className="text-muted">
         When your agent debugs your app, it can read what the page logged and requested — the two things developers
         ask browser agents for most. Try: <em>&quot;Open my app, click Save, and tell me why it fails: check the
@@ -59,7 +59,7 @@ export default function Debugging() {
 
       <h2>Going deeper (0.9.1)</h2>
       <ul>
-        <li><code>page_request</code>: one request in detail, picked by its position in <code>page_network</code> or a URL fragment — request and response headers, and the response body (up to 64 KB).</li>
+        <li><code>page_request</code>: one request in detail, picked by its position in <code>page_network</code> or a URL fragment — request and response headers, and the response body (up to 64 KB). Response bodies are buffered from the first <code>page_request</code> or <code>page_har</code> call on (so earlier requests may need to be repeated for their body, while headers and timing are always kept).</li>
         <li><code>page_stream</code>: messages on the page&apos;s live connections, <code>{'{ "kind": "ws" }'}</code> for WebSocket frames sent and received, <code>{'{ "kind": "sse" }'}</code> for server-sent events.</li>
         <li><code>page_har</code>: the tab&apos;s network log as HAR 1.2; <code>{'{ "save": true }'}</code> also writes the file to BrowserZap&apos;s screenshots folder and returns its path.</li>
         <li><code>page_styles</code>: the CSS rules behind one element, strongest first, with overridden declarations marked.</li>

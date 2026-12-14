@@ -51,7 +51,7 @@ export default function Troubleshooting() {
           </tr>
           <tr>
             <td>&quot;Update needed&quot; or a version mismatch in the side panel</td>
-            <td>The extension and the helper are from different versions: <code>npm install -g browserzap@latest</code>, <code>browserzap setup</code>, then reload the extension.</td>
+            <td>The extension and the helper are from different versions: run <code>npm install -g browserzap@latest</code> and <code>browserzap setup</code>; Chrome updates the store extension automatically (or press <strong>Update</strong> in <code>chrome://extensions</code>).</td>
           </tr>
           <tr>
             <td>Chrome says <em>Disable developer mode extensions</em></td>
@@ -74,8 +74,8 @@ export default function Troubleshooting() {
             <td>Chrome asks where to save each file. Turn off <em>Ask where to save each file before downloading</em> in <code>chrome://settings/downloads</code>; <code>browserzap doctor</code> shows a NOTE when it is on.</td>
           </tr>
           <tr>
-            <td>A click in a background tab does nothing on one site</td>
-            <td>Some sites accept only real clicks; bring the tab to the front.</td>
+            <td>A click falls back to <code>clickVia: &quot;dom&quot;</code> and does nothing on one site</td>
+            <td>Background tabs use trusted clicks since 0.8.5; DOM fallback happens only if Chrome refused debugger attachment or another debugger such as DevTools holds the tab (for example after pressing <em>Cancel</em> on the debugging bar). Hand control back in the side panel and retry.</td>
           </tr>
         </tbody>
       </table>

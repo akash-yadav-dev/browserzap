@@ -26,8 +26,8 @@ ${SITE.earlyAccess} Vote on the Pro roadmap and join the early-access list: ${SI
   - Any number of saved workflows during early access, replayed from the side panel, the agent or the terminal
   - In-place waits and retries that understand the page (0.6)
   - A side panel per tab, in plain words; share the tab you are on; close the panel to take it back (0.7)
-  - File upload with per-file approval; download awareness
-  - Chat in the side panel (0.8); drag and drop, canvas editors and cookie banners (0.9); request, stream, HAR, CSS, storage and dialog reads, emulation and the profile probe (0.9.1)
+  - File uploads (secret files blocked; optional per-file approval in Settings → Permissions); download awareness
+  - Chat in the side panel (0.8); drag and drop, canvas editors and cookie banners (0.9); request, stream, HAR, CSS, storage and dialog reads, emulation and the profile probe (0.9.1); faster page readiness, click landing verification, form_fill and click variants (0.9.2)
 - Limits: no batch runs, no background runs, no saved run history or reports
 
 ## Pro (planned, not on sale)

@@ -50,15 +50,17 @@ export default function HowItWorks() {
         <li>
           The first tab is the session&apos;s <strong>main tab</strong>. Tabs it opens for side trips, and tabs a site
           opens from it, are <strong>helpers</strong>; the agent closes them with <code>browser_close_tab</code> and
-          returns to the main tab.
+          returns to the main tab. Closing the main tab (or passing <code>all: true</code>) ends the task and closes
+          its tab group.
         </li>
         <li>
           At most 5 tabs while it works, at most 3 once it has been idle for two minutes, and <strong>none</strong>{' '}
           after the agent ends (or after 30 seconds if its connection dropped and did not come back).
         </li>
         <li>
-          A tab you are looking at or typing in is never closed, and a tab you drag out of the BrowserZap group
-          becomes yours: the session can no longer see or touch it.
+          A tab you shared (<strong>Let the agent use this tab</strong>), dragged out of the BrowserZap group, or typed
+          in during a hand-off stays yours and is never closed; every other tab left in the BrowserZap group closes
+          when the session ends.
         </li>
         <li>A session can never see, switch to or close another session&apos;s tabs.</li>
       </ul>
@@ -78,9 +80,12 @@ export default function HowItWorks() {
       <h2>You stay in control</h2>
       <h3>Approvals</h3>
       <p>
-        Clicks and Enter presses that submit, send, delete, post or pay wait for <strong>Approve once</strong> in
-        the side panel. The element is ringed on the page while it waits. An approval is for that one action on
-        that site, never a blanket permission.
+        Clicks and Enter presses that submit, send, delete, post or pay wait for your approval on a card next to the
+        element and in the side panel: <strong>Approve once</strong>, <strong>Deny</strong>, or{' '}
+        <strong>Always allow on this site</strong> (never offered for payments). The element is ringed on the page
+        while it waits. In <strong>Settings → Permissions</strong> you can set each action category (attach files,
+        submit/send, delete, payments) to <strong>Allow</strong>, <strong>Ask</strong> or <strong>Block</strong>{' '}
+        (payments only Ask or Block). Block always wins, payments are never allowed without asking, and the agent can never change these settings.
       </p>
       <h3>Hand-offs</h3>
       <p>
@@ -91,8 +96,9 @@ export default function HowItWorks() {
       </p>
       <h3>Stop</h3>
       <p>
-        The pill at the top of the page and <strong>Take over</strong> in the side panel take the tab back at once, and so does closing the panel. Neither can be
-        pressed by the agent: both act only on your real clicks.
+        The pill at the top of the page and <strong>Take over</strong> in the side panel take the tab back at once
+        (closing the panel also hands back a tab you shared, and ends Comment mode or a recording on that tab). Neither
+        can be pressed by the agent: both act only on your real clicks.
       </p>
 
       <h2>Waiting for slow sites</h2>
@@ -122,9 +128,10 @@ export default function HowItWorks() {
 
       <h2>Background tabs</h2>
       <p>
-        In a tab that is not in front, clicks are made inside the page instead of through Chrome&apos;s input
-        pipeline (the result says <code>clickVia: &quot;dom&quot;</code>). A site that insists on a real user click
-        needs the tab in front.
+        Since 0.8.5, BrowserZap enables Chrome&apos;s focus emulation while attached, so clicks, keys and typing go
+        through Chrome&apos;s trusted input pipeline even while the tab stays in the background. It falls back to an
+        in-page click (<code>clickVia: &quot;dom&quot;</code>) only if Chrome refuses debugger attachment or another debugger such as DevTools holds the tab (for
+        example after you press <em>Cancel</em> on the debugging bar).
       </p>
     </DocsPage>
   );

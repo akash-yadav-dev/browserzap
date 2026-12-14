@@ -4,7 +4,7 @@ import { DocsPage, NextReleaseNote } from '@/components/docs-nav';
 export const metadata: Metadata = {
   title: 'Files: uploads and downloads',
   description:
-    'Attach a file to a site’s Choose file input only after you approve that exact file, and see what a click downloaded and where it was saved.',
+    'Attach a local file to a file input (with secret files always refused and optional per-file approval), and see what a click downloaded and where it went.',
   alternates: { canonical: 'https://browserzap.com/docs/files' },
 };
 
@@ -20,14 +20,18 @@ export default function Files() {
         button — and the page reacts exactly as if you had chosen it.
       </p>
 
-      <h2>You approve every file</h2>
+      <h2>How uploads work (and optional approval)</h2>
       <p>
-        The first call never attaches anything. The side panel asks <em>Attach file &quot;cv.pdf&quot; (120 KB) to
-        &quot;Resume&quot;?</em>; the agent repeats the call once you press <strong>Approve once</strong>. Each file,
-        each input, every time.
+        Since 0.8.5, attaching a file you named is treated as preparation and goes ahead without a prompt by default
+        (submitting, sending, deleting and paying still wait for your approval). You can require approval for every
+        file — or block uploads completely — in <strong>Settings → Permissions → Attach files</strong> (
+        <strong>Allow</strong>, <strong>Ask</strong> or <strong>Block</strong>).
       </p>
       <pre>
         <code>{`file_upload { "target": { "label": "Resume" }, "path": "C:\\\\Users\\\\you\\\\Documents\\\\cv.pdf" }
+→ Attached "cv.pdf" (120 KB) to the "Resume" input.
+
+// When Settings → Permissions → Attach files is set to Ask:
 → USER_CONFIRMATION_REQUIRED · approvalId "a-…"
 file_upload { …same…, "approvalId": "a-…" }
 → Attached "cv.pdf" (120 KB) to the "Resume" input.`}</code>
@@ -39,7 +43,7 @@ file_upload { …same…, "approvalId": "a-…" }
         own clicks open the picker as usual.
       </p>
 
-      <h2>What is refused, even with approval</h2>
+      <h2>What is always refused</h2>
       <p>A page could try to talk your agent into sending your secrets. These are never uploaded:</p>
       <ul>
         <li>SSH, GPG, AWS, Azure, Kubernetes, Docker and gcloud credential folders;</li>
