@@ -133,13 +133,27 @@ test('poll: a cancelled call stops the wait', async () => {
   assert.equal(n, 2);
 });
 
-test('poll (sleepFirst, the post-action watch): no check starts after the budget', { todo: 'pre-existing: sleepFirst checks only now > deadline before sleeping, so the last sleep and check can land up to one interval past the budget (polling.ts; also on main)' }, async () => {
+test('poll (sleepFirst, the post-action watch): no check starts after the budget; the last one lands on it', async () => {
   const clock = fakeClock();
   const start = clock.now();
   const at = [];
-  await poll({ budgetMs: 1000, intervalMs: 40, maxIntervalMs: 250, sleepFirst: true, clock }, async (elapsed) => { at.push(elapsed); return { done: false }; });
+  const out = await poll({ budgetMs: 1000, intervalMs: 40, maxIntervalMs: 250, sleepFirst: true, clock }, async (elapsed) => { at.push(elapsed); return { done: false }; });
   assert.ok(at.every((e) => e <= 1000), `checks at ${at.join(', ')} ms`);
   assert.ok(clock.now() - start <= 1000);
+  // The final sleep is cut to what is left, so the watch still looks at the page at the end of its budget.
+  assert.equal(at.at(-1), 1000, `checks at ${at.join(', ')} ms`);
+  assert.equal(out.done, false);
+});
+
+test('poll (sleepFirst): a budget of 0 still makes its one check, and a done check returns at once', async () => {
+  const clock = fakeClock();
+  const at = [];
+  await poll({ budgetMs: 0, intervalMs: 40, sleepFirst: true, clock }, async (elapsed) => { at.push(elapsed); return { done: false }; });
+  assert.equal(at.length, 1, `checks at ${at.join(', ')} ms`);
+
+  const clock2 = fakeClock();
+  const out = await poll({ budgetMs: 1000, intervalMs: 40, sleepFirst: true, clock: clock2 }, async () => ({ done: true, value: 'x' }));
+  assert.deepEqual([out.done, out.value, out.elapsedMs], [true, 'x', 40]);
 });
 
 // ─── settleBeforeAction ──────────────────────────────────────────────────────

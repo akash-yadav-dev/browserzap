@@ -88,11 +88,16 @@ export async function poll<T>(options: PollOptions, check: (elapsedMs: number) =
   let delay = options.intervalMs;
   let wait = delay;
   let value: T | undefined;
+  let checks = 0;
   for (;;) {
     if (options.sleepFirst) {
-      if (clock.now() > deadline) break;
-      await clock.sleep(wait, options.signal);
+      // Never sleep past the budget: the last sleep is cut to what is left, so the final check lands on the budget, not
+      // up to one interval after it. A budget of 0 still gets its one check.
+      const left = deadline - clock.now();
+      if (left <= 0 && checks > 0) break;
+      await clock.sleep(Math.max(0, Math.min(wait, left)), options.signal);
     }
+    checks += 1;
     const step = await check(clock.now() - start);
     value = step.value;
     if (step.done) return { done: true, value, elapsedMs: clock.now() - start };
