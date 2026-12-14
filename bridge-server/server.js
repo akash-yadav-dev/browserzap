@@ -1096,7 +1096,9 @@ function createBridgeServer(options = {}) {
       }
 
       if (msg.type !== 'action') {
-        if (msg.type === 'cancel') inflight.delete(msg.id);
+        // A cancel only ever ends the sender's own call. Naming another session's id must not drop that call's in-flight
+        // entry (it would then no longer be failed at once if the extension drops). msg.session is stamped above.
+        if (msg.type === 'cancel' && inflight.get(msg.id)?.session === msg.session) inflight.delete(msg.id);
         const session = agentSessions.get(sessionId);
         sendTo(profileSocket(session?.profile), msg);
         return;

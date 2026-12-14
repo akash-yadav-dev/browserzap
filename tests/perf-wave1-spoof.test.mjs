@@ -130,9 +130,9 @@ test('spoof: an agent cannot reach a session it guessed by sending a pre-prefixe
   assert.equal(s.victim.raw.filter((x) => x.type === 'result').length, 0);
 });
 
-test('spoof: a cancel naming another session\'s call does not stop that call from failing fast when the extension drops', {
-  todo: 'T1b finding (pre-existing on main, server.js `if (msg.type === \'cancel\') inflight.delete(msg.id)`): the bridge deletes the inflight entry for any id an agent names, before stamping the session, so the victim\'s call is no longer failed at once on an extension disconnect and waits for its own deadline',
-}, async (t) => {
+test('spoof: a cancel naming another session\'s call does not stop that call from failing fast when the extension drops', async (t) => {
+  // Fixed in wave 2 (A3): the bridge used to delete the in-flight entry for any id an agent named, so the victim's call
+  // was no longer failed at once on an extension disconnect and waited for its own deadline.
   const s = await stack(t);
   s.victim.ws.send(JSON.stringify({ type: 'action', action: 'inspect', id: 'v1', params: {} }));
   await until(() => s.extIn.some((m) => m.type === 'action' && m.id === 'victim-v1'));
@@ -140,4 +140,18 @@ test('spoof: a cancel naming another session\'s call does not stop that call fro
   await until(() => s.extIn.some((m) => m.type === 'cancel'));
   s.ext.close();
   await until(() => s.victim.raw.some((m) => m.type === 'result' && m.id === 'victim-v1'), 2000);
+});
+
+test('a session\'s own cancel still ends its call: nothing is failed on a later extension drop', async (t) => {
+  const s = await stack(t);
+  s.victim.ws.send(JSON.stringify({ type: 'action', action: 'inspect', id: 'v1', params: {} }));
+  await until(() => s.extIn.some((m) => m.type === 'action' && m.id === 'victim-v1'));
+  // The executor cancels with the prefixed id it was given.
+  s.victim.ws.send(JSON.stringify({ type: 'cancel', id: 'victim-v1' }));
+  await until(() => s.extIn.some((m) => m.type === 'cancel' && m.session === 'victim'));
+  s.ext.close();
+  await settle();
+  await settle();
+  assert.equal(s.victim.raw.filter((m) => m.type === 'result' && m.id === 'victim-v1').length, 0,
+    'a cancelled call is not answered with a disconnect failure');
 });
