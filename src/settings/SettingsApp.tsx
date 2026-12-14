@@ -307,8 +307,11 @@ export function SettingsApp() {
         await sendToBackground('disconnect');
         await sendToBackground('connect', { port: target.bridgePort });
       }
-      setPendingToken('');
-      setModel({ saved: target, draft: target });
+      // Whatever the person changed while the save was writing (a Reset, an edit, a pasted token) is theirs: keep it as an
+      // unsaved change on top of what was just saved, never overwrite it with the values that were submitted.
+      const submitted = model.draft;
+      setPendingToken((current) => (current.trim() === token ? '' : current));
+      setModel((current) => ({ saved: target, draft: rebaseDraft(current.draft, submitted, target) }));
       setSavedNote(true);
     } catch {
       setSaveError('Could not save. Try again.');

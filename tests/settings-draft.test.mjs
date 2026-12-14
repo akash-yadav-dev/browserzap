@@ -133,3 +133,29 @@ test('the bridge port is a draft setting: a bad value keeps the default, a chang
   const saved = valuesFromStorage({ bridgePort: 9334 });
   assert.deepEqual(dirtySections({ ...saved, bridgePort: 9444 }, saved), ['advanced']);
 });
+
+// ─── A Reset or an edit made while Save is still writing (wave 2, A4) ────────────
+
+test('a change made while Save was writing stays as an unsaved change; nothing changed means the saved values', () => {
+  // Save was clicked with this draft; the page then wrote it and tells the draft what was saved.
+  const submitted = values({ permissions: withCategory(DEFAULT_PERMISSIONS, 'delete', 'allow'), historyDays: 30 });
+  const target = submitted;
+
+  // Nothing touched during the save: the draft becomes exactly what was saved, and is clean.
+  const untouched = rebaseDraft(submitted, submitted, target);
+  assert.deepEqual(untouched, target);
+  assert.equal(isDirty(untouched, target), false);
+
+  // "Reset to defaults" was clicked while the save was still writing: the reset is kept, shown as unsaved.
+  const afterReset = values({ permissions: DEFAULT_PERMISSIONS, historyDays: 30 });
+  const kept = rebaseDraft(afterReset, submitted, target);
+  assert.equal(kept.permissions.categories.delete, 'ask', 'the reset is not overwritten by what was submitted');
+  assert.equal(kept.historyDays, 30, 'a field the person did not touch takes the saved value');
+  assert.equal(isDirty(kept, target), true, 'the reset still asks to be saved');
+  assert.deepEqual(dirtySections(kept, target), ['permissions']);
+
+  // An edit to another field during the save is kept too.
+  const edited = rebaseDraft(values({ permissions: submitted.permissions, historyDays: 0 }), submitted, target);
+  assert.equal(edited.historyDays, 0);
+  assert.equal(edited.permissions.categories.delete, 'allow');
+});
