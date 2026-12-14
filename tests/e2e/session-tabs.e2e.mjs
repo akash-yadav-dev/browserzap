@@ -90,11 +90,6 @@ e2e('a helper tab: opened for a side trip, closed with browser_close_tab, and th
     assert.deepEqual(roles, { main: 'main', other: 'helper' });
     const mainId = list.tabs.find((t) => t.role === 'main').id;
 
-    const refused = await mcp.call('browser_close_tab', { tabId: mainId });
-    assert.equal(refused.ok, false);
-    assert.equal(refused.error.code, 'INVALID_ARGUMENT');
-    assert.match(refused.summary, /main tab/);
-
     const closed = await mcp.call('browser_close_tab', {});
     assert.equal(closed.ok, true, closed.summary);
     assert.match(closed.summary, /Back on the main tab/);
@@ -104,6 +99,13 @@ e2e('a helper tab: opened for a side trip, closed with browser_close_tab, and th
     const inspect = await mcp.call('page_inspect', {});
     assert.equal(inspect.ok, true, inspect.summary);
     assert.match(inspect.page.url, /st=main1/);
+
+    // Closing the main tab no longer refuses: it finishes the task (perf wave 1, owner decision 2026-12-09 in
+    // artifacts/perf-wave1/PLAN.md, "FINAL owner decision"). Updated by T1b as an intended change.
+    const finished = await mcp.call('browser_close_tab', { tabId: mainId });
+    assert.equal(finished.ok, true, finished.summary);
+    assert.equal(finished.finished, true);
+    assert.equal(finished.closed, 1, finished.summary);
   } finally {
     await mcp.stop();
   }

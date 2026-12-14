@@ -27,6 +27,9 @@ export const AGENT_ACTIONS = [
   // answers, device/CSS emulation, the stylesheets in force, and web storage.
   // Additive: the protocol version stays 4.
   'request_detail', 'streams', 'har', 'dialogs', 'emulate', 'styles', 'storage',
+  // perf wave 1 (A18): finish the task — release the session's tabs, keep the session. Additive: an older bridge or
+  // MCP server never sends it.
+  'finish_task',
 ] as const;
 
 export type AgentActionName = typeof AGENT_ACTIONS[number];
@@ -166,6 +169,11 @@ export interface HelloMessage {
   aliases?: string[];
   /** Extension only: this build's Chrome extension id (B-05; additive, 0.8). */
   extensionId?: string;
+  /**
+   * Extension only: every action this build accepts (AGENT_ACTIONS; perf wave 1, additive). A build that sends no
+   * list accepts exactly the 0.9.1 set; the bridge answers UNSUPPORTED for anything else instead of forwarding it.
+   */
+  actions?: readonly string[];
   session?: string;
   name?: string;
 }

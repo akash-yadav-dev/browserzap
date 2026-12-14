@@ -8,6 +8,7 @@
  * so this module imports no other feature.
  */
 
+import { onCdpEvent } from '../actions/cdp-events';
 import type { ActionResult } from '../types/protocol';
 import { CONFIRMATION_RISKS, type ResolvedTarget, type Risk, type Target } from '../types/engine';
 import { LIMITS } from '../types/limits';
@@ -175,7 +176,7 @@ async function dispatchDrag(tabId: number, start: Point, moves: Point[], onMove?
   const listener = (source: chrome.debugger.Debuggee, method: string, params?: object) => {
     if (source.tabId === tabId && method === 'Input.dragIntercepted') data = (params as { data?: unknown } | undefined)?.data ?? null;
   };
-  chrome.debugger.onEvent.addListener(listener);
+  const stopListening = onCdpEvent(['Input.dragIntercepted'], listener);
   await cdp(tabId, 'Input.setInterceptDrags', { enabled: true }).catch(() => {});
   let dragging = false;
   const last = moves[moves.length - 1] ?? start;
@@ -211,7 +212,7 @@ async function dispatchDrag(tabId: number, start: Point, moves: Point[], onMove?
     }
     await sendInput(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: last.x, y: last.y, button: 'left', buttons: 0, clickCount: 1 });
   } finally {
-    chrome.debugger.onEvent.removeListener(listener);
+    stopListening();
     await cdp(tabId, 'Input.setInterceptDrags', { enabled: false }).catch(() => {});
   }
   return data !== null;

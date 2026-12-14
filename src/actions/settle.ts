@@ -11,29 +11,44 @@
  */
 
 import { LIMITS } from '../types/limits';
-import type { ActionContext } from './context';
-import { networkState } from './network';
-import { poll } from './polling';
+import { type ActionContext, mark } from './context';
+import { type NetworkState, networkState } from './network';
+import { type Clock, poll, realClock } from './polling';
 
 const SETTLE_POLL_MS = 100;
 const SETTLE_POLL_MAX_MS = 250;
 
+/** What the settle reads; injected so a fake clock and a fake request table can drive it in a unit test (A17). */
+export interface SettleDeps {
+  read: (tabId: number) => NetworkState;
+  clock: Clock;
+}
+
+const realDeps: SettleDeps = { read: networkState, clock: realClock };
+
 /**
- * Wait until the page has had no tracked request in flight for
- * SETTLE_QUIET_MS. Returns how long that took (0 when it was already quiet, or
- * when the network is not visible because the debugger is not attached).
+ * Wait until the page has had no main-frame document, XHR or fetch in flight
+ * for SETTLE_QUIET_MS (perf wave 1, A5: scripts and stylesheets no longer
+ * count). Returns how long that took (0 when it was already quiet, or when the
+ * network is not visible because the debugger is not attached).
  */
-export async function settleBeforeAction(ctx: ActionContext): Promise<number> {
-  const net = networkState(ctx.tabId);
-  if (!net.tracked) return 0;
-  if (net.pending === 0 && net.quietMs >= LIMITS.SETTLE_QUIET_MS) return 0;
+export async function settleBeforeAction(ctx: Pick<ActionContext, 'tabId' | 'signal' | 'timings'>, deps: SettleDeps = realDeps): Promise<number> {
+  const waited = await settleWait(ctx, deps);
+  mark(ctx, 'settle', waited);
+  return waited;
+}
+
+async function settleWait(ctx: Pick<ActionContext, 'tabId' | 'signal'>, deps: SettleDeps): Promise<number> {
+  const quiet = () => {
+    const now = deps.read(ctx.tabId);
+    return now.settle.pending === 0 && now.settle.quietMs >= LIMITS.SETTLE_QUIET_MS;
+  };
+  if (!deps.read(ctx.tabId).tracked) return 0;
+  if (quiet()) return 0;
 
   const outcome = await poll<true>(
-    { budgetMs: LIMITS.SETTLE_MAX_MS, intervalMs: SETTLE_POLL_MS, maxIntervalMs: SETTLE_POLL_MAX_MS, signal: ctx.signal },
-    async () => {
-      const now = networkState(ctx.tabId);
-      return { done: now.pending === 0 && now.quietMs >= LIMITS.SETTLE_QUIET_MS };
-    },
+    { budgetMs: LIMITS.SETTLE_MAX_MS, intervalMs: SETTLE_POLL_MS, maxIntervalMs: SETTLE_POLL_MAX_MS, signal: ctx.signal, clock: deps.clock },
+    async () => ({ done: quiet() }),
   );
   return outcome.done ? outcome.elapsedMs : LIMITS.SETTLE_MAX_MS;
 }

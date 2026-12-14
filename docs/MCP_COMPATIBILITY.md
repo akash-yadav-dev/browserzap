@@ -19,7 +19,7 @@ npm run config -- cursor       :: one client: claude-code, codex, claude-desktop
 | Capabilities | `tools` (static list). `resources/list`, `resources/templates/list`, `prompts/list` return empty lists and `logging/setLevel` is accepted, for clients that call them anyway |
 | Cancellation | `notifications/cancelled` stops the in-flight browser action (or the whole workflow run); a cancelled request gets no response |
 | Progress | When a `tools/call` carries `_meta.progressToken`, the server sends `notifications/progress` (increasing `progress`, a `message`): every 5 s while a browser call waits, and per step of `workflow_run`. Clients that time requests out (the TypeScript SDK defaults to 60 s, with `resetTimeoutOnProgress`) keep waiting while progress arrives. Calls that may wait long: waits up to 120 s, and `workflow_run` |
-| Tool schemas | JSON Schema with `type`, `properties`, `required`, `enum`, `minimum`/`maximum`, `minLength`/`maxLength`, `maxItems`, `minProperties`, `additionalProperties: false`. No `$ref`, `oneOf`, `anyOf` or formats, so they are accepted by strict schema subsets |
+| Tool schemas | JSON Schema with `type`, `properties`, `required`, `enum`, `minimum`/`maximum`, `minItems`, `items`, `minProperties`, `additionalProperties: false`, `description` (the length caps are enforced by the server and left out of `tools/list`). No `$ref`, `$defs`, `oneOf`, `anyOf` or formats: every schema node, including each repeated element target, is written out inline with its own `type`, so strict schema subsets accept it. Perf wave 1 tried sharing repeated targets with `{ "$ref": "#/properties/<name>" }` and dropped it before release (fix round 3): a type-less `$ref` breaks Continue with the Gemini provider ("Invalid type property"), Moonshot Kimi ("references must start with #/$defs/"), Claude Code before 2.1.131 (sent the object as a string) and some Cursor calls, for about 1 kB saved |
 | Tool metadata | Every tool has a `title` and `annotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`), so clients can choose when to ask their user |
 | Results | One text block with the JSON envelope (`ok`, `state`, `summary`, `evidence`, `nextAction`, `error`); `isError` equals `!ok`. Screenshots add an `image` block |
 | Instructions | `initialize` returns short usage instructions for the agent. Not every client passes them to the model, so `browserzap setup` also offers the **agent guide** (a `browserzap` skill and a marked rule block in the global `AGENTS.md` / `GEMINI.md`, `bridge-server/agent-guide.js`): the routing rule "my Chrome → BrowserZap, never another browser unless named" then reaches the model on every turn |
@@ -39,7 +39,7 @@ their config formats are in `npm run config`, but they have not been driven end 
 
 ## Notes for client authors and power users
 
-- **54 tools cost about 20 k tokens** in every request's tool list (measured 2026-11-17: the 54 tool schemas and
+- **54 tools (0.9.1) cost about 20 k tokens** in every request's tool list (measured 2026-11-17: the 54 tool schemas and
   descriptions are ~80 KB of JSON). A leaner profile is planned (design/RECORD_ONCE_REPLAY_MANY.md §6); until then a
   client with a small context budget should expect that overhead.
 - Every page action is bounded. A call's own waits can be up to 120 s (`timeoutMs`); the MCP server waits for each

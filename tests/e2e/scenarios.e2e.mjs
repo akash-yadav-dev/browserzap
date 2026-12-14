@@ -881,6 +881,7 @@ e2e('a visible-tab click draws the synthetic cursor and keeps it parked', async 
   const noop = await call('element_click', { target: { name: 'Continue', within: 'Billing account' } });
   assert.equal(noop.ok, true, noop.summary);
   assert.equal(noop.evidence.noObservableChange, true, 'the cursor itself is not a page change');
+  assert.match(noop.summary, /no page change was observed/, 'a plain no-effect click keeps its wording (V4-3 scope)');
   assert.ok(await page('ambiguous.html', `!!document.querySelector('[data-browserzap-cursor]')`), 'the cursor is on the page for the no-op click');
   assert.equal(await page('ambiguous.html', `document.getElementById('click-log').textContent`), logBefore, 'the no-op click logged nothing');
 });

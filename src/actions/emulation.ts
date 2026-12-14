@@ -27,6 +27,7 @@ import type { ActionResult } from '../types/protocol';
 import type { ActionContext, Params } from './context';
 import { pageState } from './context';
 import { completed, failed } from './results';
+import { withTimeout } from './polling';
 // input.ts imports this module for the detach hooks at the bottom, so the two
 // refer to each other. Only functions cross the cycle and neither module calls
 // one while it is loading, which is what keeps that safe.
@@ -342,9 +343,16 @@ async function attempt(tabId: number, method: string, params: Record<string, unk
  * Chrome discards every emulation override with the debugger session, so "not
  * attached" is exactly the state a clear wanted, and counts as cleared.
  */
+/**
+ * How long one clear may take. A clear runs at session end and when a task finishes, and a later call of the session
+ * waits for that finish: an unanswered CDP command must not hold it (R2-07). A clear that times out counts as not
+ * cleared; the debugger is detached right after at session end, which ends every emulation with it.
+ */
+const CLEAR_TIMEOUT_MS = 2000;
+
 async function attemptClear(tabId: number, method: string, params: Record<string, unknown> = {}): Promise<string | null> {
   try {
-    await commandOnce(tabId, method, params);
+    await withTimeout(commandOnce(tabId, method, params), CLEAR_TIMEOUT_MS, () => new Error(`${method} did not answer in time`));
     return null;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

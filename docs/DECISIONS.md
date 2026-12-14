@@ -268,3 +268,41 @@ A site fix is synced on every completed navigation (`chrome.tabs.onUpdated`), be
 dynamically written CSS as a content script — that would need a permission (and a store review) for a mechanism this
 small. Settings → Style fixes is the only place a fix is turned off or removed by the person; the service worker
 follows the storage change (`restyleTabs`). No safety control depends on a style fix.
+
+## D-0.9-2 · The settle before an action waits for the page's own documents and data only (2026-12-09, owner, perf wave 1)
+
+Before a click, fill, select, key press or scroll, the settle (ADR-007 §Revision: settling, D-34) waits for the page's
+**main frame** to have no `Document`, `XHR` or `Fetch` request in flight for 500 ms (`SETTLE_TYPES` in
+`src/actions/network.ts`). Scripts, stylesheets, images, fonts and requests of embedded frames (ads, players) no longer
+hold it: on busy sites they kept restarting the quiet window while the control the action needed was already usable.
+A lazily loaded script that renders the control does not hold the settle either; the target wait (which runs in
+parallel and polls the page) still waits for the control itself. Diagnosis (`likelyCause`) and `requestsStarted` still
+see every tracked type. Do not widen the filter back to every type without a measured case: it costs every action on
+a busy site. Owner decision on REVIEW-1 N-5.
+
+## D-0.9-3 · A press the hit guard never saw is not a click without other evidence (2026-12-10, perf wave 1, V3-1)
+
+A trusted click arms the in-page hit guard (`src/engine/hit-guard.ts`) before the press. Each click attempt arms it
+under its own id, and ids only grow (time-based, so also across a service-worker restart). The page ignores an arm
+with an older id, and a disarm or read with another attempt's id does nothing to the current guard, so the late aim
+or disarm of a refused attempt can no longer end or replace the guard of the retry that follows it.
+
+After the press, the guard's answer decides:
+
+- `hit`: the press reached the target (or its label, click proxy, or an element inside it, also through a shadow
+  root). The click is confirmed.
+- `blocked`: the press was cancelled. Nothing was clicked, and the click is looked up again (R1-05).
+- `waiting`, or no answer while the page is still there (a busy page): the concluding read asks again with the same id.
+- A navigation that tears the page down while the guard is asked: the press reached something real. Confirmed.
+- `none` (the guard expired, was replaced or disarmed, or never saw the press), or still not `hit` at the concluding
+  read: the click counts only with other evidence that it acted. That evidence is a navigation or address change, a
+  change in the target's own state, a met expectation, an opened dialog, added or removed controls in the change
+  report, or a main-frame document load or writing request. A plain DOM change or a GET request is not enough, because
+  a sliding drawer or a poll changes the page on its own. With evidence the result stays `ok` and carries
+  `evidence.pressUnseen: true`. Without it the call fails with `POSTCONDITION_NOT_MET`, `clickDispatched: true` and
+  `pressUnseen: true`. The call is not retried by itself: the press may still have arrived unguarded, so a second press
+  could act twice. The agent checks with `page_inspect`. Under AU-08 a workflow repeats only a reversible step with no
+  request (`click_no_effect`).
+
+What the guard counts as the target is unchanged, so labels, click proxies, shadow roots and icons inside buttons are
+still `hit`. A click at an `offset` and the in-page fallback arm no guard and are not affected.

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Bench2 noisy</title></head>
+<body>
+<h1>Bench2: noisy page</h1>
+<p>An XHR to the same URL every 300 ms, an analytics beacon every second, and a ticker that rewrites a style attribute
+every 100 ms. Benchmark v2 fixture.</p>
+<div id="ticker" style="width:40px;height:8px;background:#36c">tick</div>
+<button type="button" id="toggle" aria-expanded="false">Toggle filters</button>
+<div id="filters" hidden><label><input type="checkbox" id="only-open"> Only open orders</label></div>
+<p><label for="search">Search orders</label> <input type="text" id="search"></p>
+<script>
+  'use strict';
+  var t = 0;
+  setInterval(function () { t += 1; document.getElementById('ticker').style.width = (40 + (t % 20)) + 'px'; }, 100);
+  setInterval(function () { var x = new XMLHttpRequest(); x.open('GET', '/api-orders.json'); x.send(); }, 300);
+  setInterval(function () { try { navigator.sendBeacon('/__count', '{"ev":"tick"}'); } catch (e) {} }, 1000);
+  document.getElementById('toggle').addEventListener('click', function () {
+    var f = document.getElementById('filters');
+    f.hidden = !f.hidden;
+    this.setAttribute('aria-expanded', String(!f.hidden));
+  });
+</script>
+</body></html>

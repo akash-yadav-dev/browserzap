@@ -13,6 +13,24 @@ import { allowOnSite, currentPermissions } from './permissions';
 
 const APPROVAL_TTL_MS = 5 * 60_000;
 
+/**
+ * The first-call hold (perf wave 1, B7). When the person has this tab's side panel open, a NEW approval holds the
+ * agent's call this long for their answer, so the common "person is watching" case needs one call instead of a
+ * refusal and a repeat. Nothing else changes: only `decideApproval` (a trusted click on the card or the panel's
+ * button, re-checked by the service worker) can approve, the agent's call is blocked for the whole hold, and a hold
+ * that ends unanswered returns USER_CONFIRMATION_REQUIRED exactly as before. Well inside the repeat hold
+ * (LIMITS.APPROVAL_HOLD_MS) that every acting call's bridge deadline already allows for (bridge-server/limits.js).
+ */
+export const FIRST_APPROVAL_HOLD_MS = 8_000;
+
+export interface ApproverOptions {
+  /**
+   * Whether the person is looking at this tab's side panel right now (service worker: `panelTabs.has(tabId)`).
+   * Asked once, when a new approval is created. Absent: no hold, the behaviour before perf wave 1.
+   */
+  watched?: () => boolean;
+}
+
 interface ApprovalRecord extends PendingApproval {
   sessionId: string;
   fingerprint: string;
@@ -33,6 +51,30 @@ export function waitFor(list: Array<() => void>, ms: number, signal: AbortSignal
   });
 }
 
+/** How often the first-approval hold checks that the side panel is still open. */
+const PANEL_RECHECK_MS = 250;
+
+/**
+ * The first-approval hold: until the person decides (a waiter wakes), FIRST_APPROVAL_HOLD_MS passes, the call is
+ * cancelled, or the side panel is no longer watched (re-checked every PANEL_RECHECK_MS). A bounded wait (ADR-007).
+ */
+function holdWhileWatched(list: Array<() => void>, watched: () => boolean, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      clearInterval(recheck);
+      signal.removeEventListener('abort', done);
+      const at = list.indexOf(done);
+      if (at >= 0) list.splice(at, 1);
+      resolve();
+    };
+    const timer = setTimeout(done, FIRST_APPROVAL_HOLD_MS);
+    const recheck = setInterval(() => { if (!watched()) done(); }, PANEL_RECHECK_MS);
+    signal.addEventListener('abort', done, { once: true });
+    list.push(done);
+  });
+}
+
 export function notify(id: string, title: string, message: string): void {
   try {
     chrome.notifications.create(id, { type: 'basic', iconUrl: 'icons/icon128.png', title, message });
@@ -43,7 +85,8 @@ export function notify(id: string, title: string, message: string): void {
 
 export function createApprovals({ addLog, broadcastState }: {
   addLog: (entry: Omit<ActionLogEntry, 'timestamp'>) => ActionLogEntry;
-  broadcastState: () => void;
+  /** `urgent`: send at once, without the panel broadcast gap (R2-02). */
+  broadcastState: (urgent?: boolean) => void;
 }) {
   const approvals = new Map<string, ApprovalRecord>();
 
@@ -67,7 +110,7 @@ export function createApprovals({ addLog, broadcastState }: {
     return out;
   }
 
-  function makeApprover(session: AgentSession, signal: AbortSignal) {
+  function makeApprover(session: AgentSession, signal: AbortSignal, options: ApproverOptions = {}) {
     return async (request: ApprovalRequest, approvalId?: string): Promise<ApprovalDecision> => {
       const existing = approvalId ? approvals.get(approvalId) : undefined;
       if (existing && existing.sessionId === session.id && existing.expiresAt > Date.now()) {
@@ -130,7 +173,26 @@ export function createApprovals({ addLog, broadcastState }: {
       });
       notify(`approval-${id}`, `${session.name} wants to act`, `${request.summary} — approve on the page card or in the BrowserZap side panel.`);
       addLog({ source: 'ai', session: session.id, action: 'Needs approval', details: request.summary, status: 'pending' });
-      broadcastState();
+      // At once: the panel must not keep showing a card this request just superseded (R2-02).
+      broadcastState(true);
+      const created = approvals.get(id);
+      if (created && options.watched?.()) {
+        // The panel already shows the request (broadcastState above); wait for the person's answer there. A newer
+        // request from this session supersedes this one and wakes the wait, which then returns `pending` as before.
+        // Closing the panel ends the hold too (R1-16): the request is no longer in front of the person, and the page
+        // card is drawn only once this call answers `pending`.
+        await holdWhileWatched(created.waiters, () => options.watched?.() === true, signal);
+        const decided = approvals.get(id);
+        if (decided?.status === 'approved') {
+          approvals.delete(id); // single use
+          addLog({ source: 'user', session: session.id, action: 'Approved', details: decided.summary, status: 'success' });
+          return { status: 'approved', by: 'person' };
+        }
+        if (decided?.status === 'denied') {
+          approvals.delete(id);
+          return { status: 'denied', approvalId: id };
+        }
+      }
       return { status: 'pending', approvalId: id };
     };
   }
@@ -151,7 +213,23 @@ export function createApprovals({ addLog, broadcastState }: {
     }
     record.waiters.splice(0).forEach((wake) => wake());
     chrome.notifications.clear(`approval-${approvalId}`).catch(() => {});
-    broadcastState();
+    broadcastState(true);
+  }
+
+  /**
+   * Remove a session's pending approvals: the run that asked for them ended (a cancelled panel run), so no call can
+   * use them, and a card left in the panel could only be pressed to no effect (R2-02). Waiters wake and see no record.
+   */
+  function dropPendingApprovals(sessionId: string): void {
+    let dropped = false;
+    for (const [id, a] of approvals) {
+      if (a.sessionId !== sessionId || a.status !== 'pending') continue;
+      approvals.delete(id);
+      a.waiters.splice(0).forEach((wake) => wake());
+      chrome.notifications.clear(`approval-${id}`).catch(() => {});
+      dropped = true;
+    }
+    if (dropped) broadcastState(true);
   }
 
   /** Every approval still waiting for a person, in any session — the toolbar badge (K-8). */
@@ -162,5 +240,5 @@ export function createApprovals({ addLog, broadcastState }: {
     return count;
   }
 
-  return { approvals, approvalsFor, makeApprover, decideApproval, pendingCount };
+  return { approvals, approvalsFor, makeApprover, decideApproval, dropPendingApprovals, pendingCount };
 }

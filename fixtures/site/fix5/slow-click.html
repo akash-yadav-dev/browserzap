@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Fix5 slow click</title></head>
+<body>
+<h1>Fix5: a click whose request takes 3 s</h1>
+<p>"Load slowly" shows "Loading…" at once, then fetches an API that answers after 3 s (server delay) and shows the
+result. Used by tests/e2e/perf-wave1-fix5.e2e.mjs: the click may wait for its own request, but at most about 1.2 s.</p>
+<button type="button" id="load">Load slowly</button>
+<div id="out" role="status">Nothing loaded.</div>
+<script>
+  'use strict';
+  window.__clicks = [];
+  document.getElementById('load').addEventListener('click', function () {
+    window.__clicks.push('load');
+    var out = document.getElementById('out');
+    out.textContent = 'Loading…';
+    fetch('/__slow/3000/api-orders.json').then(function (r) { return r.json(); }).then(function (data) {
+      out.textContent = data.orders.length + ' orders loaded.';
+    });
+  });
+</script>
+</body></html>

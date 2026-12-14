@@ -75,6 +75,12 @@ function start(): void {
       latest = message.data as ExtensionState;
       for (const listener of listeners) listener(latest);
     }
+    // A16: only the keys that changed. Before the first get_state answer there is nothing to merge into; that
+    // answer carries the whole state, and the worker sends every key again after it.
+    if (message.source === 'background' && message.type === 'state_delta' && latest) {
+      latest = { ...latest, ...(message.data as Partial<ExtensionState>) };
+      for (const listener of listeners) listener(latest);
+    }
   });
   sendToBackground<ExtensionState>('get_state').then((state) => {
     if (state && !latest) {

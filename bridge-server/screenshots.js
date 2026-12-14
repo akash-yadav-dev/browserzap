@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * BrowserZap — screenshots kept on this device, with retention (docs/AUDIT.md AU-18).
  *
@@ -111,6 +112,37 @@ function save(base64Data, format) {
   return file;
 }
 
+/**
+ * The MCP server's path for a new screenshot (F17): the file is written without blocking the event loop, and the
+ * retention prune runs at most once a minute, after the result has gone, instead of listing and statting up to
+ * MAX_FILES files after every screenshot. The bound still holds: a burst of PRUNE_EVERY_SAVES screenshots prunes
+ * at once. `save` (synchronous, pruning every time) stays for the CLI, the panel runner and tests.
+ */
+const PRUNE_INTERVAL_MS = 60_000;
+const PRUNE_EVERY_SAVES = 50;
+const pruneState = { at: 0, saves: 0, running: false };
+
+async function saveAsync(base64Data, format) {
+  const dir = screenshotDir();
+  await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 });
+  const filename = `screenshot-${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${format === 'jpeg' ? 'jpg' : 'png'}`;
+  const file = path.join(dir, filename);
+  await fs.promises.writeFile(file, Buffer.from(base64Data, 'base64'), { mode: 0o600 });
+  pruneState.saves += 1;
+  // With 0 days the files live until the MCP server exits (pruneOnExit).
+  const due = Date.now() - pruneState.at >= PRUNE_INTERVAL_MS || pruneState.saves >= PRUNE_EVERY_SAVES;
+  if (keepDays() > 0 && due && !pruneState.running) {
+    pruneState.running = true;
+    pruneState.at = Date.now();
+    pruneState.saves = 0;
+    // After the caller's result: the prune is housekeeping, never on the reply path.
+    setImmediate(() => {
+      try { prune({ legacy: false }); } finally { pruneState.running = false; }
+    });
+  }
+  return file;
+}
+
 /** What the folder holds, for --screenshots and browser_status. */
 function summary() {
   const shots = listShots(screenshotDir());
@@ -128,4 +160,4 @@ function pruneOnExit() {
   if (keepDays() === 0) prune({ days: 0, now: Date.now() + 1000, legacy: false });
 }
 
-module.exports = { save, prune, pruneOnExit, summary, screenshotDir, keepDays, MAX_FILES };
+module.exports = { save, saveAsync, prune, pruneOnExit, summary, screenshotDir, keepDays, MAX_FILES };

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>V4 swallowed press</title>
+<style>
+  body { font: 14px sans-serif; margin: 16px; }
+  button { display: block; margin: 10px 0; width: 220px; height: 36px; }
+</style></head>
+<body>
+<p class="purpose">V4 fixture (fix round 3, V3-1): a page whose own <code>window</code> capture listener, registered
+before BrowserZap's hit guard, calls stopImmediatePropagation on pointerdown and mousedown, so the guard never sees
+the press. With <code>?all=1</code> it also swallows the click, so nothing on the page reacts at all.</p>
+<button type="button" id="quiet">Quiet save</button>
+<button type="button" id="text">Text save</button>
+<button type="button" id="dialog-open">Open dialog</button>
+<button type="button" id="add">Add row</button>
+<p id="status">idle</p>
+<div id="rows"></div>
+<dialog id="dlg"><p>Saved.</p><button type="button" id="dlg-close">Close dialog</button></dialog>
+<script>
+  'use strict';
+  const all = new URLSearchParams(location.search).get('all') === '1';
+  window.__presses = 0;
+  const swallow = ['pointerdown', 'mousedown'].concat(all ? ['pointerup', 'mouseup', 'click'] : []);
+  for (const type of swallow) {
+    window.addEventListener(type, function (e) {
+      if (e.isTrusted && (type === 'pointerdown' || type === 'mousedown')) window.__presses += 1;
+      e.stopImmediatePropagation();
+    }, { capture: true });
+  }
+  window.__clicks = [];
+  function log(id) { window.__clicks.push(id); }
+  document.getElementById('quiet').addEventListener('click', function () { log('quiet'); });
+  document.getElementById('text').addEventListener('click', function () { log('text'); document.getElementById('status').textContent = 'saved ' + window.__clicks.length; });
+  document.getElementById('dialog-open').addEventListener('click', function () { log('dialog'); document.getElementById('dlg').showModal(); });
+  document.getElementById('dlg-close').addEventListener('click', function () { document.getElementById('dlg').close(); });
+  document.getElementById('add').addEventListener('click', function () {
+    log('add');
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = 'Remove row ' + window.__clicks.length;
+    document.getElementById('rows').appendChild(b);
+  });
+</script>
+</body></html>

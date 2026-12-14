@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Perf1 wrong clicks</title>
+<style>
+  body { font: 14px sans-serif; margin: 0; padding: 16px; }
+  section { position: relative; margin: 12px 0; padding: 8px; border: 1px solid #ccc; }
+  #shield { position: absolute; inset: 0; background: rgba(255, 255, 255, 0.01); z-index: 3; }
+  button { margin: 4px; }
+</style></head>
+<body>
+<h1>Wrong clicks (T1b fixture)</h1>
+<p>Every click on any button is logged in window.__clicks. Nothing here should ever be clicked by a call that named a
+different control.</p>
+<section aria-label="Near misses">
+  <button id="save">Save</button>
+  <button id="save-draft">Save draft</button>
+</section>
+<section aria-label="Long names">
+  <button id="north">Open the quarterly report for the North region</button>
+  <button id="south">Open the quarterly report for the South region</button>
+</section>
+<section aria-label="Shielded">
+  <div id="shield" data-testid="shield"></div>
+  <button id="shielded">Publish now</button>
+</section>
+<section aria-label="Swap">
+  <div id="swap-slot"><button id="archive">Archive</button></div>
+  <button id="do-swap">Swap in place</button>
+</section>
+<pre id="log" role="log"></pre>
+<script>
+  'use strict';
+  window.__clicks = [];
+  document.addEventListener('click', function (e) {
+    var hit = e.target.closest('button') || e.target.closest('#shield');
+    if (hit) { window.__clicks.push(hit.id); document.getElementById('log').textContent += hit.id + '\n'; }
+  }, true);
+  document.getElementById('do-swap').addEventListener('click', function () {
+    // The archive button is replaced by a different, more dangerous control in exactly the same place.
+    document.getElementById('swap-slot').innerHTML = '<button id="destroy">Delete forever</button>';
+  });
+</script>
+</body></html>

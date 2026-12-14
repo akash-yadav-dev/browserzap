@@ -34,10 +34,12 @@ file in `evidence.sessionLog`.
 | `ts`, `session`, `client` | When; the session id; the MCP client's name (e.g. `claude-code`) or `side panel` |
 | `kind` | `tool` (an agent call), `workflow_step`, `workflow_run` (a side-panel run's result) |
 | `tool`, `workflow`, `traceId` | What ran; the trace id matches the result the agent received |
+| `via` | Set when the call was one step of a composite tool: `form_fill` writes one line per field (`via: "form_fill"`) plus its own line with `fields` (a count) and `submit` |
 | `args` | The target **as named** (role, name, label, text, within, ref, href without query), URL as origin + path, `valueLength` instead of the value, parameter **names**, `approval: true` instead of the id, timeouts and options |
 | `ok`, `state`, `code`, `ms` | Outcome and duration |
 | `page` | Origin + path of the page after the call |
-| `evidence` | `waitedForTargetMs`, `clickVia`, `risk`, `navigated`, `noObservableChange`, `expectationMet`, `stoppedAt`, … |
+| `evidence` | `waitedForTargetMs`, `waitedForSettleMs`, `clickVia`, `risk`, `navigated`, `noObservableChange`, `expectationMet`, `stoppedAt`, … |
+| `evidence.timings` | Milliseconds per phase of an acting call — `settle`, `resolve`, `attach`, `glide`, `act`, `observe`, `follow`, `conclude`, `total` — and `engineCalls`. Only known keys with whole, non-negative, bounded numbers are kept |
 | Why it was slow | `likelyCause` (`server_slow`, `server_error`, `still_rendering`, `downloading`, `page_busy`, `not_on_page`, `unknown`), `slowestRequest` (origin + path, type, age), `pendingRequests`, `pageBusyMs`, `readyState`; for navigation `loaded`, `httpStatus`, `retryable`, `ttfbMs`, `domContentLoadedMs`, `loadMs`, `waitingFor`; for runs `slowSteps`. The page's own loading label (`busyIndicator`) is page text and is written only with `BROWSERZAP_LOG=verbose` |
 
 **Element names are kept** (decision AU-19, 2026-10-23): the target as named (role, name, label, `within`, clipped to
@@ -56,3 +58,9 @@ screenshots, cookies, tokens.
 | `off` | No log file |
 
 Set it in the MCP client's server config (`env`) or before `npm run bridge` (side-panel runs).
+
+## Where the time goes
+
+`browserzap --logs --timings` reads the last 7 days (up to 5000 entries) and prints, per tool, the count and the p50 /
+p90 of the whole call (`ms`) and of each phase in `evidence.timings`. Add `--json` for the same numbers as JSON. It
+reads only durations; nothing about targets or pages is printed.

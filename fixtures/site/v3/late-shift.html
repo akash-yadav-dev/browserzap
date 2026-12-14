@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>V3 late shift</title>
+<style>
+  body { font: 14px sans-serif; margin: 0; padding: 16px; }
+  #drawer { position: absolute; top: 120px; left: 20px; width: 220px; background: #eef; padding: 8px; }
+  #drawer button { display: block; width: 200px; height: 40px; margin: 0; }
+  #neighbour { display: none !important; }
+  #drawer.shifted #neighbour { display: block !important; }
+</style></head>
+<body>
+<p class="purpose">V3 fixture (R2-01). The drawer slides until 150 ms after BrowserZap's cursor appears, so the target is moving at aim
+time, then rests for the last samples. On the first trusted mouse move over the target, a
+neighbour appears where the target was (a second shift after the last sample). A click must never reach the
+neighbour. window.__presses logs every trusted press (registered before any guard); window.__clicks every click.</p>
+<div id="drawer"><button type="button" id="neighbour">Drawer neighbour</button><button type="button" id="target">Drawer target</button></div>
+<script>
+  'use strict';
+  window.__clicks = [];
+  window.__presses = [];
+  window.__frozenAt = null;
+  window.addEventListener('pointerdown', function (e) {
+    if (e.isTrusted) { var b = e.target.closest && e.target.closest('button'); window.__presses.push(b ? b.id : String(e.target.nodeName)); }
+  }, true);
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (b) window.__clicks.push(b.id);
+  });
+  var drawer = document.getElementById('drawer');
+  var shifted = false;
+  document.addEventListener('mousemove', function (e) {
+    if (!e.isTrusted || shifted || window.__frozenAt === null) return;
+    if (e.target.closest && e.target.closest('#target')) { shifted = true; drawer.classList.add('shifted'); }
+  }, true);
+  // The drawer slides back and forth (moved by script, 2 px per ms, on a message loop that timers cannot throttle)
+  // until 150 ms after BrowserZap's cursor appears, then rests. So the target moves between the lookup and the aim, the
+  // re-samples see it settle, and the press goes there; on its mouse move the neighbour appears in the target's place.
+  window.__moves = [];
+  document.addEventListener('mousemove', function (e) { if (e.isTrusted) window.__moves.push([Math.round(performance.now()), window.__frozenAt !== null, e.target.id || e.target.nodeName]); }, true);
+  var stopAt = Infinity;
+  var channel = new MessageChannel();
+  channel.port1.onmessage = function () {
+    var now = performance.now();
+    if (now >= stopAt) { window.__frozenAt = now; return; }
+    var phase = (now % 240) / 120;
+    drawer.style.transform = 'translateX(' + Math.round((phase <= 1 ? phase : 2 - phase) * 240) + 'px)';
+    channel.port2.postMessage(0);
+  };
+  channel.port2.postMessage(0);
+  new MutationObserver(function (records) {
+    if (window.__hostAt) return;
+    for (var r of records) for (var n of r.addedNodes) {
+      if (n.nodeType === 1 && n.hasAttribute('data-browserzap-cursor')) {
+        window.__hostAt = performance.now();
+        stopAt = window.__hostAt + 150;
+        return;
+      }
+    }
+  }).observe(document.documentElement, { childList: true });
+</script>
+</body></html>

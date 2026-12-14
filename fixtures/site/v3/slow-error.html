@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Report</title></head>
+<body>
+<h1>500 Internal Server Error</h1>
+<p>Something went wrong while loading the report. V3 fixture (R2-09): HTTP 200, the app's own error page, with page
+scripts that block the main thread for ~700 ms on load and in 700 ms slices for ~5 s after it.</p>
+<script>
+  'use strict';
+  function block(ms) { var end = performance.now() + ms; while (performance.now() < end) { /* busy */ } }
+  block(700);
+  // Busy in 700 ms slices with 30 ms gaps for ~5 s after load: longer than the post-click watch, so the joint
+  // conclude call (500 ms bound) cannot answer, while the site-error check alone (3 s bound) gets a gap.
+  window.addEventListener('load', function () {
+    var left = 7;
+    (function slice() { block(700); if (--left > 0) setTimeout(slice, 30); })();
+  });
+</script>
+</body></html>

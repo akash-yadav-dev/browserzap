@@ -112,6 +112,17 @@ e2e('browser_profile_info and browser_profile_probe: hosts only, and a signed-ou
 // ─── Network depth ──────────────────────────────────────────────────────────
 
 e2e('page_request: headers and body, with every credential redacted and the rest intact', async () => {
+  // Perf wave 1 (A11, owner decision N-2): response bodies are kept only from the first page_request / page_har of
+  // the tab on. Updated by V2: the first call says capture started and has no body for the earlier request; after
+  // the page is loaded again, the same request has its (redacted) body.
+  await call('page_network', { clear: true });
+  assert.equal((await call('browser_navigate', { url: `${base}/debug-tools.html` })).ok, true);
+  await until(async () => (await call('page_network', { urlContains: '/__token' })).total >= 1, { what: 'the token fetch' });
+  const first = await call('page_request', { urlContains: '/__token' });
+  assert.equal(first.ok, true, first.summary);
+  assert.equal(first.evidence.bodyCaptureStarted, true, first.summary);
+  assert.equal(first.evidence.bodyAvailable, false, 'a body from before the first call was not kept');
+  assert.match(first.summary, /kept from this call on/);
   // One fresh load, so exactly one /__token request is in the list.
   await call('page_network', { clear: true });
   assert.equal((await call('browser_navigate', { url: `${base}/debug-tools.html` })).ok, true);

@@ -37,6 +37,12 @@ const CURSOR_ORANGE_SOFT = 'rgba(249, 115, 22, 0.22)';
 
 const MOVE_MIN_MS = 90;
 const MOVE_MAX_MS = 240;
+/**
+ * An `aim` (the glide before a trusted click) answers after at most this long: the click goes out while the arrow
+ * finishes its last stretch, and the ripple lands when the glide ends (perf wave 1, A6 / audit F5). A bound on a
+ * visual, never a wait for the page.
+ */
+const AIM_MAX_MS = 80;
 
 interface Parts {
   cursor: HTMLElement;
@@ -228,8 +234,9 @@ function glide(p: Parts, point: Point): Animation | null {
 async function move(point: Point, allowCaret: boolean): Promise<void> {
   const p = ensureOverlay();
   if (!p) return;
-  // The click the agent is about to make lands here: keep Stop out of its way.
+  // The click the agent is about to make lands here: keep Stop and the approval card out of its way.
   stepAside(point);
+  approveStepAside(point);
   const first = lastPoint === null;
   // A key press that moved focus into a field shows the caret, not an arrow.
   if (allowCaret && showCaret(p)) {
@@ -398,6 +405,41 @@ function follow(point: Point): void {
   lastPoint = point;
 }
 
+/**
+ * Before a trusted click: keep Stop and the approval card out of the click's way first, synchronously, so neither can
+ * be pressed by it (Known traps), then start the glide and answer after at most AIM_MAX_MS. The press and ripple play
+ * when the glide arrives. In a tab nobody can see, nothing is drawn now; the click is remembered for when it shows.
+ */
+async function aim(draw: Draw): Promise<void> {
+  stepAside(draw.point);
+  approveStepAside(draw.point);
+  if (document.visibilityState !== 'visible') return;
+  const p = ensureOverlay();
+  if (!p) return;
+  showArrow(p);
+  const first = lastPoint === null;
+  const running = glide(p, draw.point);
+  if (first && !reducedMotion()) {
+    cancelAnimations(p.cursor);
+    p.cursor.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: 'ease-out' });
+  }
+  if (!running) {
+    click(draw.point, draw.label);
+    return;
+  }
+  // The ripple lands where the glide ends; a newer drawing that cancelled this glide has its own.
+  running.finished.then(() => {
+    if (lastPoint === draw.point) click(draw.point, draw.label);
+  }).catch(() => undefined);
+  const duration = Number(running.effect?.getTiming().duration) || MOVE_MAX_MS;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    running.finished.catch(() => undefined),
+    new Promise((resolve) => { timer = setTimeout(resolve, Math.min(duration, AIM_MAX_MS)); }),
+  ]);
+  if (timer !== undefined) clearTimeout(timer);
+}
+
 /** Draw one request. `move` waits for its glide; the others return at once. */
 function paint(draw: Draw, allowCaret: boolean): Promise<void> {
   if (draw.phase === 'follow') {
@@ -465,8 +507,8 @@ document.addEventListener('visibilitychange', () => {
 });
 
 /**
- * Engine operation. `move` waits for the glide so the click lands after the
- * cursor arrives; `click` starts the press and ripple and returns at once;
+ * Engine operation. `aim` steps Stop and the approval card aside, starts the glide and answers within AIM_MAX_MS,
+ * playing the press where the glide ends (a trusted click goes out meanwhile). `move` waits for the whole glide; `click` starts the press and ripple and returns at once;
  * `type` parks the marker at the field without blocking; `idle` leaves it parked; `hide` clears the overlay (immediate when a screenshot is about
  * to be taken). `marker: 'arrow'` forces an arrow — a click is never a caret.
  */
@@ -493,10 +535,16 @@ export async function cursor(args: Record<string, unknown>): Promise<unknown> {
       : null,
     marker: args.marker === 'arrow' ? 'arrow' : 'caret',
   };
-  lastDraw = draw;
+  // A tab that becomes visible later shows the click itself, not the glide to it.
+  lastDraw = phase === 'aim' ? { ...draw, phase: 'click' } : draw;
   // The point is in today's viewport: a scroll event still queued from the
   // engine's own scrollIntoView must not move it again.
   scrollAnchor = { x: scrollX, y: scrollY };
+  if (phase === 'aim') {
+    if (document.visibilityState === 'visible') live = true;
+    await aim(draw);
+    return { ok: true, mutations: state.mutations };
+  }
   if (document.visibilityState !== 'visible') return { ok: true, skipped: true };
   live = true;
   await paint(draw, draw.marker !== 'arrow');

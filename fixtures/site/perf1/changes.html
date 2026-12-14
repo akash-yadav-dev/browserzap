@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Perf1 change report</title></head>
+<body>
+<h1>Change report (T1 fixture)</h1>
+<button type="button" id="more" aria-expanded="false">Show more options</button>
+<div id="extra" hidden>
+  <label><input type="checkbox" id="opt-a"> Include archived</label>
+  <button type="button">Reset filters</button>
+</div>
+<p><label for="tag">New tag</label> <input type="text" id="tag"></p>
+<div id="tags"></div>
+<script>
+  'use strict';
+  document.getElementById('more').addEventListener('click', function () {
+    var x = document.getElementById('extra'); x.hidden = !x.hidden; this.setAttribute('aria-expanded', String(!x.hidden));
+  });
+  document.getElementById('tag').addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter') return;
+    var b = document.createElement('button'); b.type = 'button'; b.textContent = 'Tag ' + this.value;
+    document.getElementById('tags').appendChild(b); this.value = '';
+  });
+</script>
+</body></html>

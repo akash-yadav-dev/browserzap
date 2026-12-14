@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Perf1 click variants</title></head>
+<body>
+<h1>Click variants (T1 fixture)</h1>
+<button type="button" id="probe">Probe button</button>
+<p><a id="link" href="../bench2/helper.html?from=variants">Helper page</a></p>
+<pre id="log" role="log"></pre>
+<script>
+  'use strict';
+  window.__events = [];
+  var probe = document.getElementById('probe');
+  ['click', 'dblclick', 'contextmenu', 'auxclick'].forEach(function (type) {
+    probe.addEventListener(type, function (e) {
+      window.__events.push({ type: type, button: e.button, detail: e.detail, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey, meta: e.metaKey, trusted: e.isTrusted });
+      if (type === 'contextmenu') e.preventDefault();
+    });
+  });
+</script>
+</body></html>

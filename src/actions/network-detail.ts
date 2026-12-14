@@ -24,7 +24,7 @@ import type { ActionResult } from '../types/protocol';
 import { type ActionContext, type Params, originAllowed, originOf, pageState } from './context';
 import { ActionFailure, completed } from './results';
 import { withTimeout } from './polling';
-import { cdp, ensureDebuggerAttached } from './input';
+import { cdp, ensureBodyCapture, ensureDebuggerAttached } from './input';
 import {
   type HeaderPair,
   type RequestRecord,
@@ -312,6 +312,8 @@ export async function doRequestDetail(id: string, ctx: ActionContext, params: Pa
     throw new ActionFailure('INVALID_ARGUMENT', 'page_request needs an index (from page_network) or a urlContains fragment.');
   }
   await ensureDebuggerAttached(ctx.tabId);
+  // Response bodies are kept only from the first page_request / page_har on (A11).
+  const bodyCaptureStarted = await ensureBodyCapture(ctx.tabId).catch(() => false);
   const read = listRequestRecords(ctx.tabId, { limit: PAGE_LIST_LIMIT });
   const { record, at, matched } = pickRequest(read.records, index, urlContains);
 
@@ -348,7 +350,10 @@ export async function doRequestDetail(id: string, ctx: ActionContext, params: Pa
     record.fromCache ? 'from cache' : null,
     record.failed ? `failed: ${record.failed}` : null,
   ].filter((piece): piece is string => Boolean(piece));
-  const summary = `${pieces.join(' · ')}${body && !body.available ? ` · body unavailable (${body.reason})` : ''}`;
+  const captureNote = bodyCaptureStarted && body && !body.available
+    ? ' · response bodies are kept from this call on; repeat the action and ask again for its body'
+    : '';
+  const summary = `${pieces.join(' · ')}${body && !body.available ? ` · body unavailable (${body.reason})` : ''}${captureNote}`;
 
   const evidence: Record<string, unknown> = {
     listed: read.records.length,
@@ -357,6 +362,7 @@ export async function doRequestDetail(id: string, ctx: ActionContext, params: Pa
     redaction: REDACTION_NOTE,
     ...(headers ? { requestHeaderCount: headers.request.length, responseHeaderCount: headers.response.length } : {}),
     ...(body ? { bodyAvailable: body.available === true, bodyTruncated: body.truncated === true } : {}),
+    ...(bodyCaptureStarted ? { bodyCaptureStarted: true } : {}),
   };
 
   return completed(id, summary, {
@@ -575,6 +581,8 @@ export async function doHar(id: string, ctx: ActionContext, params: Params): Pro
   const asked = finiteNumber(params.limit);
   const limit = Math.min(Math.max(Math.round(asked ?? HAR_ENTRY_LIMIT), 1), HAR_ENTRY_LIMIT);
   await ensureDebuggerAttached(ctx.tabId);
+  // From now on bodies are kept for page_request (A11); a HAR carries only bodies page_request read.
+  await ensureBodyCapture(ctx.tabId).catch(() => false);
   const read = listRequestRecords(ctx.tabId, { limit });
   const creatorVersion = chrome.runtime.getManifest().version;
   const har = buildHar(ctx.tabId, read.records, page.title, page.url, creatorVersion);

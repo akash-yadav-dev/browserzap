@@ -61,13 +61,38 @@ export function insideModal(entries: Entry[]): Entry[] {
   return modal ? entries.filter((e) => composedContains(modal, e.el)) : entries;
 }
 
-export function withinMatches(entries: Entry[], within: string): Entry[] {
+/**
+ * A name or container label copied from a snapshot that clipped it ("…" at MAX_NAME / MAX_CONTEXT): the part before
+ * the ellipsis, normalised, or null when `text` is not clipped. Short texts are never treated as clipped, so a control
+ * really named "Save as…" still needs its exact name (perf wave 1, A8; the playwright-gap audit §1.3.3).
+ */
+export const CLIPPED_PREFIX_MIN = 12;
+export function clippedPrefix(text: string | undefined): string | null {
+  if (!text) return null;
+  const trimmed = text.trimEnd();
+  if (!trimmed.endsWith('…')) return null;
+  const prefix = norm(trimmed.slice(0, -1));
+  return prefix.length >= CLIPPED_PREFIX_MIN ? prefix : null;
+}
+
+/** Exact first; a clipped label matches the containers whose label starts with it. */
+function labelMatcher(within: string): Array<(label: string) => boolean> {
   const wanted = norm(within);
-  // Nearest labelled container first: "Save within Avatar settings" must not
-  // also match the Save buttons nested inside Avatar settings' children.
-  const nearest = entries.filter((e) => norm(nearestContainer(e.el)) === wanted);
-  if (nearest.length) return nearest;
-  return entries.filter((e) => containerChain(e.el).some((label) => norm(label) === wanted));
+  const prefix = clippedPrefix(within);
+  const exact = (label: string) => norm(label) === wanted;
+  return prefix ? [exact, (label: string) => norm(label).startsWith(prefix)] : [exact];
+}
+
+export function withinMatches(entries: Entry[], within: string): Entry[] {
+  for (const matches of labelMatcher(within)) {
+    // Nearest labelled container first: "Save within Avatar settings" must not
+    // also match the Save buttons nested inside Avatar settings' children.
+    const nearest = entries.filter((e) => matches(nearestContainer(e.el)));
+    if (nearest.length) return nearest;
+    const chain = entries.filter((e) => containerChain(e.el).some(matches));
+    if (chain.length) return chain;
+  }
+  return [];
 }
 
 export function resolveRef(ref: string): Entry | EngineFailure {
@@ -140,6 +165,9 @@ export function match(target: Target): Entry | EngineFailure {
   if (target.name || target.text) {
     const name = norm(target.name ?? target.text);
     tiers.push({ label: 'name', pick: (e) => e.source !== 'placeholder' && norm(e.name) === name });
+    // A name copied from a snapshot that clipped it: the prefix, still exactly one match (A8).
+    const prefix = clippedPrefix(target.name ?? target.text);
+    if (prefix) tiers.push({ label: 'clipped name', pick: (e) => e.source !== 'placeholder' && norm(e.name).startsWith(prefix) });
   }
   if (target.text) {
     const text = norm(target.text);
@@ -194,9 +222,46 @@ export function match(target: Target): Entry | EngineFailure {
   // Not found: offer near misses as evidence, never act on them.
   const needle = norm(wantedName ?? target.href ?? '');
   const near = needle
-    ? pool.filter((e) => norm(e.name).includes(needle) && visibleOf(e)).slice(0, MAX_CANDIDATES).map(describe)
+    // The cheap name check first: visibility forces layout, so only near misses are measured (R2-05). Same result.
+    ? pool.filter((e) => nearMiss(norm(e.name), needle) && visibleOf(e)).slice(0, MAX_CANDIDATES).map(describe)
     : [];
-  return fail('TARGET_NOT_FOUND', `No element matches ${describeTarget(target)}.`, near.length ? { candidates: near } : {});
+  const clipped = clippedPrefix(wantedName) !== null || clippedPrefix(target.within) !== null;
+  const hint = clipped ? ' The name or within ends with "…", so it was clipped by a snapshot: use the ref from page_inspect instead.' : '';
+  return fail('TARGET_NOT_FOUND', `No element matches ${describeTarget(target)}.${hint}`, near.length ? { candidates: near } : {});
+}
+
+/** Longest name compared by edit distance: beyond it a typo check costs more than it finds. */
+const NEAR_MISS_MAX_LEN = 64;
+
+/**
+ * A near miss worth listing (never acted on): the wanted text inside the name, the name inside the wanted text ("Inbox"
+ * for "Inbox (3)"), or a small typo (edit distance ≤ 1 for short texts, ≤ 2 from 8 characters).
+ */
+export function nearMiss(name: string, needle: string): boolean {
+  if (!name) return false;
+  if (name.includes(needle)) return true;
+  if (name.length >= 3 && needle.includes(name)) return true;
+  if (needle.length > NEAR_MISS_MAX_LEN || name.length > NEAR_MISS_MAX_LEN) return false;
+  const limit = needle.length >= 8 ? 2 : 1;
+  if (needle.length < 4 || Math.abs(name.length - needle.length) > limit) return false;
+  return editDistanceWithin(name, needle, limit);
+}
+
+/** Levenshtein distance ≤ `limit`, giving up as soon as a whole row exceeds it. */
+function editDistanceWithin(a: string, b: string, limit: number): boolean {
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    let rowMin = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      current[j] = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost);
+      if (current[j] < rowMin) rowMin = current[j];
+    }
+    if (rowMin > limit) return false;
+    previous = current;
+  }
+  return previous[b.length] <= limit;
 }
 
 export function describeTarget(target: Target): string {

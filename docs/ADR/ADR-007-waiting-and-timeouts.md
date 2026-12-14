@@ -158,6 +158,17 @@ The page engine changed once in 0.6.0 for the recorder, not for the waits: `obse
 (`ENGINE_VERSION` 15), so a step's recorded expectation can name a dialog. The wait kinds themselves are service-worker
 side. The only new shared limit is `STALL_MS`, mirrored in `bridge-server/limits.js` and checked by the contract test.
 
+## Revision: an early stop for a missing named target (perf wave 1, 2026-12-09, owner-confirmed)
+
+§3 above rejected giving up early once the page goes quiet, because a form waiting on a slow request looks idle. Perf
+wave 1 adds one narrow early stop that does not have that hole, and the owner kept it (REVIEW-1 N-4): a target named
+by `name` / `label` / `text` (no `ref`), with **no `timeoutMs` given**, that is still `TARGET_NOT_FOUND` **with near
+misses listed** fails after about **1 s** (`FAIL_FAST_MS`) instead of 5 s, but only when the page's DOM has not changed
+for that long **and** none of its own requests is in flight (the request table is watched). A page waiting on its server
+therefore still gets the full bound, and so does any call that names `timeoutMs` or a `ref`. What it does not cover:
+a control a page draws after its own timer with no request in flight (an animation, a countdown); the agent passes
+`timeoutMs` for those, and the failure's near misses usually point at a typo, which is the common case this serves.
+
 ## Tests
 
 `tests/e2e/slow-server.e2e.mjs` (3 s first byte, a server slower than `timeoutMs`, a request that never finishes,

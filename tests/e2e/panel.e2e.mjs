@@ -71,8 +71,16 @@ const runStatus = async (wanted, timeout = 20000) =>
     return run && wanted.includes(run.status) ? run : null;
   }, { timeout, what: `run status ${wanted.join('/')}` });
 
+/**
+ * Press Approve on the run's current request. The id comes from the worker's state (the newest pending approval of
+ * any session), so the click never lands on a card the panel has not re-rendered yet (V3, R2-02 test race).
+ */
 async function approveInPanel() {
-  const selector = `.approval-btn[data-decision="approve"]`;
+  const approvalId = await until(async () => {
+    const pending = ((await state()).sessions ?? []).flatMap((s) => s.approvals ?? []).filter((a) => a.status === 'pending');
+    return pending.length ? pending[pending.length - 1].id : null;
+  }, { what: 'a pending approval in the worker state' });
+  const selector = `.approval-btn[data-decision="approve"][data-approval="${approvalId}"]`;
   await until(() => panel(`!!document.querySelector('${selector}')`), { what: 'approval card in the side panel' });
   await panel(`document.querySelector('${selector}').click()`);
 }
@@ -165,7 +173,10 @@ e2e('library: a sensitive step stops for the person; Continue finishes the run',
   const stopped = await runStatus(['needs_user', 'failed']);
   assert.equal(stopped.status, 'needs_user', stopped.summary);
   assert.equal(stopped.canContinueFrom, 2);
-  assert.match(await panel(`document.getElementById('wf-run').innerText`), /Do step 2 yourself/);
+  // The panel renders the worker's state a moment later: read it until it shows the step (V3, R2-02 test race).
+  await until(async () => /Do step 2 yourself/.test(await panel(`document.getElementById('wf-run')?.innerText ?? ''`)), {
+    what: 'the panel showing "Do step 2 yourself"',
+  });
   assert.equal(await page('form.html', `document.getElementById('password').value`), '', 'BrowserZap never types it');
   await stack.userInput('form.html', [{ click: '#password' }, { type: 'person-typed' }]);
   await panel(`document.querySelector('.wf-continue').click()`);
@@ -181,6 +192,10 @@ e2e('library: Cancel stops a waiting run and nothing is clicked', async () => {
   const run = await runStatus(['cancelled', 'failed']);
   assert.equal(run.code, 'CANCELLED');
   assert.match(await page('form.html', `document.getElementById('form-status').textContent`), /nothing submitted/);
+  // The cancelled run's approval goes with it: no card is left to press to no effect (R2-02).
+  await until(async () => (await panel(`document.querySelectorAll('.approval-btn').length`)) === 0, { what: 'no approval card left after the cancel' });
+  const left = ((await state()).sessions ?? []).flatMap((s) => s.approvals ?? []);
+  assert.deepEqual(left, [], 'no pending approval left in the worker');
 });
 
 // ─── Teach by demonstration ──────────────────────────────────────────────────
@@ -227,6 +242,8 @@ e2e('teach by demonstration: real clicks and typing become a workflow that repla
   const filled = JSON.parse(await page('teach=1', `JSON.stringify({ n: document.getElementById('full-name').value,
     e: document.getElementById('email').value, t: document.getElementById('terms').checked })`));
   assert.deepEqual(filled, { n: 'Replay Person', e: 'replay@example.invalid', t: true });
+  // Only this run's request is shown (an earlier cancelled run's card was dropped, R2-02).
+  await until(async () => (await panel(`document.querySelectorAll('.approval-btn[data-decision="approve"]').length`)) === 1, { what: 'exactly one approval card' });
   await approveInPanel();
   const done = await runStatus(['completed', 'failed']);
   assert.equal(done.status, 'completed', done.summary);
@@ -357,6 +374,10 @@ e2e('Settings → Permissions: a choice waits for Save, payments can never be al
   await until(() => settings(`!document.getElementById('settings-save-btn').disabled`), { what: 'the unsaved-changes bar' });
   await settings(`document.getElementById('settings-save-btn').click()`);
   await until(async () => (await stored())?.categories?.delete === 'allow', { what: 'delete saved as allow' });
+  // Save writes storage first, then asks the worker for the other settings, then takes the saved values as the new
+  // baseline. Wait for that last step, or Reset lands in between and is overwritten by the Save (test race; fails the
+  // same way on main).
+  await until(() => settings(`document.getElementById('settings-save-status').textContent.trim() === 'Saved'`), { what: 'the Save to finish' });
   assert.equal(await settings(`!!document.querySelector('[data-category="payment"][data-choice="allow"]')`), false, 'payments offer only Ask and Block');
 
   await settings(`document.getElementById('perm-reset').click()`);
@@ -388,6 +409,7 @@ e2e('Settings → Style fixes: On/Off and Remove wait for Save, Discard brings a
   await settings(`document.getElementById('settings-save-btn').click()`);
   await until(async () => (await stored()).sites['https://shop.example'].find((f) => f.id === 'st_one').enabled === false, { what: 'Off saved' });
   assert.ok((await stored()).sites['https://shop.example'].some((f) => f.id === 'st_two'), 'the fix from the agent survived the Save');
+  await until(() => settings(`document.getElementById('settings-save-status').textContent.trim() === 'Saved'`), { what: 'the Save to finish' });
 
   await until(() => settings(`!!document.querySelector('[data-style-remove="st_two"]')`), { what: 'Remove button' });
   await settings(`document.querySelector('[data-style-remove="st_two"]').click()`);
@@ -512,15 +534,68 @@ e2e('the side panel fits 320, 420 and 600 px: no horizontal overflow, both works
   }
 });
 
-e2e('the side panel has no serious accessibility violations (axe-core from a local file, no CDN)', async () => {
+e2e('the side panel has no serious accessibility violations (axe-core from a local file, no CDN)', async (t) => {
+  t.diagnostic(`before setup: ${JSON.stringify(await panel(`({
+    workflowsShown: document.getElementById('workflows-panel').hidden === false,
+    visibleMutedPills: [...document.querySelectorAll('.pill-muted')].filter((p) => p.getClientRects().length > 0).length,
+  })`))}`);
+  // axe only checks what is on screen: show the Workflows list with a
+  // never-run workflow, so the muted "never run" pill is part of the check.
+  await save({
+    name: 'never-run-pill',
+    description: 'Saved and never run, so the library shows the muted pill',
+    steps: [{ tool: 'browser_navigate', args: { url: `${base}/form.html` } }],
+  });
+  await panel(`document.getElementById('workspace-tab-workflows').click()`);
+  await until(() => panel(`document.getElementById('workflows-panel').hidden === false`), { what: 'Workflows shown' });
+  await panel(`document.getElementById('wf-refresh-btn').click()`);
+  await until(() => panel(`(() => {
+    const card = document.querySelector('.wf-open[data-name="never-run-pill"]')?.closest('.card');
+    const pill = card?.querySelector('.pill-muted');
+    return !!pill && pill.getClientRects().length > 0 && /never run/i.test(pill.textContent);
+  })()`), { what: 'the never-run pill on screen' });
+
   const axeSource = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
   await stack.layout('sidepanel', 420, `${axeSource}\n;'injected'`);
-  const violations = await stack.layout('sidepanel', 420, `axe.run(document, {
+  const result = await stack.layout('sidepanel', 420, `axe.run(document, {
     runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] },
-  }).then((r) => r.violations
-    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
-    .map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.map((n) => ({ target: n.target.join(' '), why: n.any.map((a) => a.message).join('; ').slice(0, 160) })) })))`);
-  assert.deepEqual(violations, [], `serious violations: ${JSON.stringify(violations)}`);
+  }).then((r) => ({
+    violations: r.violations
+      .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+      .map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.map((n) => ({ target: n.target.join(' '), why: n.any.map((a) => a.message).join('; ').slice(0, 160) })) })),
+    contrastPassed: (r.passes.find((p) => p.id === 'color-contrast')?.nodes ?? []).map((n) => n.html),
+  }))`);
+  assert.deepEqual(result.violations, [], `serious violations: ${JSON.stringify(result.violations)}`);
+  assert.ok(result.contrastPassed.some((html) => /pill-muted/.test(html) && /never run/i.test(html)),
+    'axe checked the never-run pill and its contrast passed');
+
+  // The pill's own ratio, light from the rendered colours and dark from the
+  // prefers-color-scheme rule in the built stylesheet (WCAG AA, 4.5:1).
+  const ratios = await panel(`(() => {
+    const lum = (hex) => { const n = hex.replace('#', ''); const c = [0, 2, 4].map((i) => parseInt(n.slice(i, i + 2), 16) / 255)
+      .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const rgbHex = (rgb) => '#' + rgb.match(/\\d+/g).slice(0, 3).map((v) => Number(v).toString(16).padStart(2, '0')).join('');
+    const pill = document.querySelector('.wf-open[data-name="never-run-pill"]').closest('.card').querySelector('.pill-muted');
+    const cs = getComputedStyle(pill);
+    const light = ratio(rgbHex(cs.color), rgbHex(cs.backgroundColor));
+    let dark = null;
+    for (const sheet of document.styleSheets) {
+      for (const rule of sheet.cssRules) {
+        if (rule.media && /prefers-color-scheme:\\s*dark/.test(rule.media.mediaText)) {
+          const root = [...rule.cssRules].find((r) => r.selectorText === ':root');
+          const ink = root?.style.getPropertyValue('--bz-muted-ink').trim();
+          const bg = root?.style.getPropertyValue('--bz-bg-3').trim();
+          const asHex = (value) => { const probe = document.createElement('span'); probe.style.color = value;
+            document.body.append(probe); const out = rgbHex(getComputedStyle(probe).color); probe.remove(); return out; };
+          if (ink && bg) dark = ratio(asHex(ink), asHex(bg));
+        }
+      }
+    }
+    return { light, dark, color: cs.color, background: cs.backgroundColor };
+  })()`);
+  assert.ok(ratios.light >= 4.5, `light never-run pill contrast ${ratios.light.toFixed(2)}:1 (${ratios.color} on ${ratios.background})`);
+  assert.ok(ratios.dark !== null && ratios.dark >= 4.5, `dark never-run pill contrast ${ratios.dark}`);
 });
 
 e2e('keyboard: a workspace tab takes focus and Enter switches the panel', async () => {

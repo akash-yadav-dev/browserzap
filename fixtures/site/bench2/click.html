@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Bench2 click</title></head>
+<body>
+<h1>Bench2: click without expect</h1>
+<p>Each press of "Add item" appends one list item synchronously. Benchmark v2 fixture (local only).</p>
+<button type="button" id="add">Add item</button>
+<ul id="items" aria-label="Items"></ul>
+<script>
+  'use strict';
+  var n = 0;
+  document.getElementById('add').addEventListener('click', function () {
+    n += 1;
+    var li = document.createElement('li');
+    li.textContent = 'Item ' + n;
+    document.getElementById('items').appendChild(li);
+  });
+</script>
+</body></html>

@@ -49,6 +49,14 @@ export interface PollStep<T> {
   retryInMs?: number;
 }
 
+/** Time as the waiting code sees it. Injected so a fake clock can drive every wait in a unit test (perf wave 1, A17). */
+export interface Clock {
+  now(): number;
+  sleep(ms: number, signal?: AbortSignal): Promise<void>;
+}
+
+export const realClock: Clock = { now: () => Date.now(), sleep };
+
 export interface PollOptions {
   budgetMs: number;
   /** First interval between checks. */
@@ -58,6 +66,8 @@ export interface PollOptions {
   signal?: AbortSignal;
   /** Wait before every check (watching the page after an action) instead of after it. */
   sleepFirst?: boolean;
+  /** Defaults to the real clock. */
+  clock?: Clock;
 }
 
 export interface PollOutcome<T> {
@@ -72,19 +82,20 @@ export interface PollOutcome<T> {
  * the budget: a check that would land after it is not started.
  */
 export async function poll<T>(options: PollOptions, check: (elapsedMs: number) => Promise<PollStep<T>>): Promise<PollOutcome<T>> {
-  const start = Date.now();
+  const clock = options.clock ?? realClock;
+  const start = clock.now();
   const deadline = start + options.budgetMs;
   let delay = options.intervalMs;
   let wait = delay;
   let value: T | undefined;
   for (;;) {
     if (options.sleepFirst) {
-      if (Date.now() > deadline) break;
-      await sleep(wait, options.signal);
+      if (clock.now() > deadline) break;
+      await clock.sleep(wait, options.signal);
     }
-    const step = await check(Date.now() - start);
+    const step = await check(clock.now() - start);
     value = step.value;
-    if (step.done) return { done: true, value, elapsedMs: Date.now() - start };
+    if (step.done) return { done: true, value, elapsedMs: clock.now() - start };
     if (step.retryInMs !== undefined) {
       wait = step.retryInMs;
     } else {
@@ -92,9 +103,9 @@ export async function poll<T>(options: PollOptions, check: (elapsedMs: number) =
       if (options.maxIntervalMs) delay = Math.min(delay * 2, options.maxIntervalMs);
     }
     if (!options.sleepFirst) {
-      if (Date.now() + wait > deadline) break;
-      await sleep(wait, options.signal);
+      if (clock.now() + wait > deadline) break;
+      await clock.sleep(wait, options.signal);
     }
   }
-  return { done: false, value, elapsedMs: Date.now() - start };
+  return { done: false, value, elapsedMs: clock.now() - start };
 }

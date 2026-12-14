@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Perf1 posts</title></head>
+<body>
+<h1>Posts that navigate (T1 fixture)</h1>
+<form method="post" action="/__count"><input type="hidden" name="k" value="v"><button type="submit">Continue</button></form>
+<p><button type="button" id="go">Go to results</button></p>
+<div id="status" role="status">idle</div>
+<script>
+  'use strict';
+  // A plain button (not in a form, not a link): it posts, says so at once, then the app navigates 400 ms later.
+  document.getElementById('go').addEventListener('click', function () {
+    document.getElementById('status').textContent = 'working';
+    fetch('/__count', { method: 'POST', body: '{}' }).then(function () {
+      setTimeout(function () { location.assign('../submit-result.html?from=go'); }, 400);
+    });
+  });
+</script>
+</body></html>

@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>V3 guard engine</title>
+<style>
+  body { font: 14px sans-serif; margin: 0; padding: 16px; }
+  #under { position: absolute; top: 120px; left: 0; width: 600px; height: 40px; z-index: 1; }
+  #t { position: absolute; top: 120px; left: 20px; width: 120px; height: 40px; z-index: 2; }
+  #cover { position: absolute; top: 110px; left: 280px; width: 200px; height: 60px; z-index: 3; display: none; }
+</style></head>
+<body>
+<p class="purpose">V3 fixture (R2-01, engine): the hit guard is armed by hitCheck at the measured point and disarmed by
+hitGuard { disarm }. "Target" sits over a wide "Under" button; the test moves it and shows "Cover" over it.</p>
+<button type="button" id="under">Under</button>
+<button type="button" id="t">Target</button>
+<button type="button" id="cover">Cover</button>
+<script>
+  'use strict';
+  window.__clicks = [];
+  document.addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) window.__clicks.push(b.id); });
+</script>
+</body></html>

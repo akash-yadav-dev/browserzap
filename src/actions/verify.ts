@@ -4,10 +4,10 @@
 
 import type { Candidate, Expectation } from '../types/engine';
 import { LIMITS } from '../types/limits';
-import type { ActionContext } from './context';
+import { type ActionContext, mark, timed } from './context';
 import { Navigating, engine } from './engine-client';
 import { MAX_POLL_MS, POLL_MS, poll } from './polling';
-import { networkState } from './network';
+import { networkState, requestsSince } from './network';
 import { ActionFailure } from './results';
 
 export interface Before {
@@ -20,7 +20,21 @@ export interface Before {
   acted?: boolean;
   /** Tracked requests started when the action began, to tell "nothing happened" from "a request went out". */
   networkStarted?: number;
+  /** Main-frame navigation signals counted when the action began (network.ts `navigations`). */
+  networkNavigations?: number;
+  /** Main-frame XHR/fetch requests that may write, counted when the action began (network.ts `writes`). */
+  networkWrites?: number;
+  /** The acted-on element can load a new document by itself (a link, a submit control, inside a form). */
+  mayNavigate?: boolean;
+  /**
+   * When the action started (Date.now()). Given, a settled page is not reported until the main-frame requests started
+   * since then have ended and stayed quiet for a moment, bounded by LIMITS.NAVIGATION_FOLLOW_MS (F1).
+   */
+  networkSinceMs?: number;
 }
+
+/** After the action's own requests end, how long the page gets to draw what they brought before it counts as settled. */
+const REQUEST_QUIET_MS = 150;
 
 export interface Observation {
   ok: true;
@@ -70,10 +84,10 @@ export function expectationMet(expect: Expectation, obs: Observation): boolean {
  * bounded poll, so the evidence does not claim `navigated: false` about a page
  * that moved. Never fails the action: this only sharpens what is reported.
  */
-async function followNavigation(ctx: ActionContext, before: Before): Promise<{ navigated: boolean; obs: Observation | null }> {
+async function followNavigation(ctx: ActionContext, before: Before, budgetMs: number): Promise<{ navigated: boolean; obs: Observation | null }> {
   let latest: Observation | null = null;
   let navigated = false;
-  await poll<true>({ budgetMs: LIMITS.NAVIGATION_FOLLOW_MS, intervalMs: POLL_MS, maxIntervalMs: MAX_POLL_MS, signal: ctx.signal }, async () => {
+  await poll<true>({ budgetMs, intervalMs: POLL_MS, maxIntervalMs: MAX_POLL_MS, signal: ctx.signal }, async () => {
     try {
       const obs = await engine<Observation>(ctx.tabId, 'observe', { since: before.mutations }, 2000);
       latest = obs;
@@ -117,9 +131,12 @@ export async function observeAfter(
   let targetStateChanged = false;
   let appeared: { role: string; name: string | null } | null = null;
   const acted = before.acted === true;
+  // When the page first looked settled while requests the action started were still loading (F1), or null.
+  let heldSince: number | null = null;
 
   // URL-only expectations need no page probe; the engine call does the rest.
   const probeExpect = expect && (expect.text !== undefined || expect.target || expect.targetGone) ? expect : undefined;
+  const watchStarted = Date.now();
   const outcome = await poll<boolean>({ budgetMs: timeoutMs, intervalMs: POLL_MS, maxIntervalMs: MAX_POLL_MS, signal: ctx.signal, sleepFirst: true }, async () => {
     let obs: Observation;
     try {
@@ -151,18 +168,38 @@ export async function observeAfter(
     if (navigated && obs.readyState === 'complete') return { done: true, value: false };
     // Settled: no change that counts for 150 ms (a ticker elsewhere does not keep the click waiting).
     const quietMs = obs.changes !== undefined && domChanged ? (obs.changeQuietMs ?? 0) : Date.now() - lastChange;
-    if ((domChanged || targetStateChanged || acted) && quietMs > 150) return { done: true, value: false };
+    if ((domChanged || targetStateChanged || acted) && quietMs > 150) {
+      // The page's own requests from this action are still loading, or just ended: what they bring (an SPA's panel,
+      // drawn by the lazy script its fetch pulled in) is not on the page yet. Wait for them, bounded by the budget
+      // main spent on its navigation follow after any request, so a click is never held longer than it was on main.
+      if (before.networkSinceMs !== undefined && !navigated) {
+        const work = requestsSince(ctx.tabId, before.networkSinceMs);
+        if (work.pending > 0 || (work.quietMs !== null && work.quietMs <= REQUEST_QUIET_MS)) {
+          heldSince ??= Date.now();
+          if (Date.now() - heldSince < LIMITS.NAVIGATION_FOLLOW_MS) return { done: false, retryInMs: POLL_MS };
+        }
+      }
+      return { done: true, value: false };
+    }
     // Something is happening: look again soon, so a settled page is noticed at once.
     return changedNow && domChanged ? { done: false, retryInMs: POLL_MS } : { done: false };
   });
+  mark(ctx, 'observe', Date.now() - watchStarted);
+  const heldMs = heldSince === null ? 0 : Date.now() - heldSince;
+  if (heldMs > 0) mark(ctx, 'requests', heldMs);
   if (outcome.value === true) return evidence(true);
 
   // The page settled, but the click started a request: a form POST in a
   // background tab often navigates just after the visible change (B-02).
-  if (!expect && !navigated && before.networkStarted !== undefined) {
+  // Only when a navigation is possible (perf wave 1, A4): the element can navigate by itself, or the main frame
+  // started loading a document. An SPA click that fetched data or loaded a lazy chunk no longer pays the follow.
+  // The time already spent waiting for the action's requests counts against the follow: the observe watched for a
+  // navigation all along, so together they never exceed main's follow.
+  const followBudget = LIMITS.NAVIGATION_FOLLOW_MS - heldMs;
+  if (!expect && !navigated && before.networkStarted !== undefined && followBudget > 0 && followWorthwhile(ctx, before)) {
     const started = Math.max(0, networkState(ctx.tabId).started - before.networkStarted);
     if (started > 0) {
-      const follow = await followNavigation(ctx, before);
+      const follow = await timed(ctx, 'follow', followNavigation(ctx, before, followBudget));
       if (follow.obs) last = follow.obs;
       if (follow.navigated) navigated = true;
     }
@@ -193,6 +230,20 @@ export async function observeAfter(
     }
     return out;
   }
+}
+
+/**
+ * Whether a settled click may still be about to navigate (A4, R1-04). Followed when the element can navigate by
+ * itself, when the main frame already started loading a document, or when the click sent a main-frame request that
+ * may write (POST, PUT, PATCH, DELETE): a page often navigates once such a request answers. Read-only traffic (a GET
+ * fetch, a lazy chunk) is not followed (owner decision N-6). Without a baseline, keep the old behaviour.
+ */
+function followWorthwhile(ctx: ActionContext, before: Before): boolean {
+  if (before.mayNavigate !== false) return true;
+  if (before.networkNavigations === undefined) return true;
+  const now = networkState(ctx.tabId);
+  if (now.navigations > before.networkNavigations) return true;
+  return before.networkWrites !== undefined && (now.writes ?? 0) > before.networkWrites;
 }
 
 export function stripConnected(target: Record<string, unknown>): Record<string, unknown> {

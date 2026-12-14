@@ -13,6 +13,15 @@ export default function Changelog() {
       <p className="eyebrow">Docs</p>
       <h1>Changelog</h1>
 
+      <h2>0.9.2</h2>
+      <ul>
+        <li><strong>Pages are ready sooner.</strong> Navigation returns once the page is usable instead of giving images and scripts up to 1.5 s more.</li>
+        <li><strong>A click in a web app returns with its result</strong>, so your agent sees the panel it opened. An alert that opens a moment after a click is answered at once instead of freezing the tab.</li>
+        <li><strong>Checks where every click lands.</strong> Each press is checked where it lands; a button that moves is re-aimed. A button whose name was mistyped is reported in about a second, with the near matches.</li>
+        <li><strong>Fill a form in one call</strong> with <code>form_fill</code>, and right, double or Ctrl+click through <code>element_click</code>. Closing the main tab ends the task and tidies its tabs.</li>
+        <li>55 tools. No new permissions. Works with the 0.9.1 companion; <code>npm install -g browserzap@latest</code> adds the new tools.</li>
+      </ul>
+
       <h2>0.9.1 · 27 November 2026</h2>
       <ul>
         <li><strong>Debug your own app.</strong> Your agent can read one request’s headers and response, the messages on live connections (WebSocket and server-sent events), a HAR export, the CSS rules behind an element, and cookies and stored keys by name and size. Cookie and storage values are never read, and tokens, API keys and passwords are replaced with <code>[redacted]</code> first.</li>

@@ -22,6 +22,9 @@ export const TEST_SECRET = 'd'.repeat(64);
  * Start bridge + fake extension + MCP server. `onAction(msg, reply)` scripts
  * the extension; by default it answers every action with a completed result.
  *
+ * `hello` adds fields to the fake extension's hello (an `extensionVersion`, or the `actions` list a current build
+ * sends; without it the bridge treats the fake as the store 0.9.1 set, F7).
+ *
  * `extension: false` starts with no extension connected and returns
  * `connectExtension(hello)`, so a test can attach one later (auto-launch).
  *
@@ -29,7 +32,7 @@ export const TEST_SECRET = 'd'.repeat(64);
  * real Chrome; a test that exercises it preloads a fake launcher and sets
  * BROWSERZAP_AUTO_LAUNCH=1 itself.
  */
-export async function startStdioStack({ sandbox, onAction, env = {}, nodeArgs = [], home, extension: withExtension = true } = {}) {
+export async function startStdioStack({ sandbox, onAction, env = {}, nodeArgs = [], home, extension: withExtension = true, hello: extensionHello = {} } = {}) {
   const bridge = createBridgeServer({ port: 0, secret: TEST_SECRET, log: () => {} });
   const { port } = await bridge.ready;
 
@@ -55,7 +58,7 @@ export async function startStdioStack({ sandbox, onAction, env = {}, nodeArgs = 
     return ws;
   }
 
-  if (withExtension) await connectExtension();
+  if (withExtension) await connectExtension(extensionHello);
 
   // The secret file is what the MCP server reads; write the test secret there.
   home ??= fs.mkdtempSync(path.join(sandbox, 'home-'));

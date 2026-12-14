@@ -37,7 +37,7 @@ so any number can be traced to its run.
 | `clickTrusted` | The click arrived as genuine input (`event.isTrusted`) |
 | `pointerDownBeforeClick`, `mouseMovesBeforeClick` | Pointer events and pointer movement that precede a real click |
 
-**Result (2026-10-22, headed):**
+**Result (2026-10-22, headed; before 0.8.5, see ²):**
 
 | Tool | webdriver | headless UA | injected globals | trusted click | pointer events | pointer moved |
 |---|---|---|---|---|---|---|
@@ -50,8 +50,12 @@ so any number can be traced to its run.
 check results, which sets `navigator.webdriver`. In real use, BrowserZap runs inside the person's everyday Chrome,
 started normally, where it is `false`. `npm run check:chrome` measures this in your own browser and records it in its
 report.
-² Chrome does not deliver trusted input to a hidden tab, so a background click is dispatched inside the page
-(`clickVia: "dom"`). Sites that check `isTrusted` need the tab in front (TROUBLESHOOTING.md §17).
+² **Stale since 0.8.5 (F-3).** At the time Chrome did not deliver trusted input to a hidden tab, so a background
+click was dispatched inside the page (`clickVia: "dom"`). Since 0.8.5 the debugger turns on focus emulation when it
+attaches, and background clicks, keys and typing are trusted; the in-page fallback is used only when the debugger is
+refused. This row has not been re-measured yet; re-run `npm run bench:fingerprints` before quoting it. The Playwright
+MCP and Chrome DevTools MCP rows are pinned to 0.0.83 and 1.11.0; Playwright MCP 0.0.86 writes the post-action
+snapshot to a file instead of the response, so any response-size comparison with it needs a re-run too.
 
 ### How to describe this publicly
 

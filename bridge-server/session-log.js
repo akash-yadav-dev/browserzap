@@ -37,11 +37,22 @@ const EVIDENCE_KEYS = [
   'loaded', 'httpStatus', 'retryable', 'ttfbMs', 'domContentLoadedMs', 'loadMs', 'waitingFor', 'pageBusyMs', 'waitedForPersonMs',
   // why a step was slow or failed (AU-12); slowestRequest is origin + path only. busyIndicator is page text: verbose only.
   'likelyCause', 'slowestRequest', 'pendingRequests', 'readyState', 'slowSteps',
+  // perf wave 1: how long the call waited for the page to settle before acting (a number)
+  'waitedForSettleMs',
 ];
+/**
+ * Per-phase timings an acting result carries (`evidence.timings`, perf wave 1): integer milliseconds per phase plus the
+ * number of engine calls. Numbers only — anything else in the object is dropped, so no text can ride along into the log.
+ */
+const TIMING_KEYS = ['settle', 'resolve', 'attach', 'glide', 'act', 'observe', 'requests', 'follow', 'conclude', 'total', 'prepare', 'extension', 'engineCalls'];
+const MAX_TIMING_MS = 24 * 60 * 60 * 1000;
+const CLICK_MODIFIERS = new Set(['Alt', 'Control', 'Meta', 'Shift']);
 const PLAIN_ARGS = [
+  // click variants (perf wave 1): enum and integer, never text
+  'button', 'clickCount',
   'key', 'direction', 'amount', 'timeoutMs', 'maxElements', 'includeText', 'maxTextChars', 'within', 'tabId',
   'name', 'startAt', 'version', 'action', 'restoreVersion', 'limit', 'includeTab', 'waitMs', 'overwrite', 'keepValues',
-  'device', 'zoom',
+  'device', 'zoom', 'all',
 ];
 
 const mode = () => (process.env.BROWSERZAP_LOG || 'standard').toLowerCase();
@@ -88,7 +99,22 @@ function describeArgs(args = {}) {
   if (Array.isArray(args.steps)) out.steps = args.steps.length;
   if (args.approvalId) out.approval = true;
   if (typeof args.message === 'string') out.messageLength = args.message.length;
+  // form_fill: how many fields, never their targets' values (each field is logged as its own step, `via: form_fill`).
+  if (Array.isArray(args.fields)) out.fields = args.fields.length;
+  if (args.submit === true) out.submit = true;
+  if (Array.isArray(args.modifiers)) out.modifiers = args.modifiers.filter((m) => CLICK_MODIFIERS.has(m));
   return out;
+}
+
+/** `evidence.timings` reduced to known keys with whole, non-negative, bounded numbers; null when nothing is left. */
+function timingsOf(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out = {};
+  for (const key of TIMING_KEYS) {
+    const value = Object.hasOwn(raw, key) ? raw[key] : undefined;
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= MAX_TIMING_MS) out[key] = Math.round(value);
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 /** What came back, without page text unless verbose. */
@@ -99,6 +125,8 @@ function describeResult(env = {}) {
   if (page) out.page = page;
   const evidence = {};
   for (const key of EVIDENCE_KEYS) if (env.evidence?.[key] !== undefined) evidence[key] = env.evidence[key];
+  const timings = timingsOf(env.evidence?.timings);
+  if (timings) evidence.timings = timings;
   if (Object.keys(evidence).length) out.evidence = evidence;
   if (Array.isArray(env.candidates)) out.candidates = env.candidates.length;
   if (mode() === 'verbose') {
@@ -190,4 +218,49 @@ function readLog({ days = 2, limit = 50, session } = {}) {
   return out.slice(-limit);
 }
 
-module.exports = { createSessionLog, readLog, describeArgs, describeResult, safeUrl, logDir, dayFile, KEEP_DAYS };
+/** The value at quantile q (0..1) of sorted numbers, nearest rank. */
+function quantile(sorted, q) {
+  if (!sorted.length) return null;
+  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(q * sorted.length) - 1))];
+}
+
+/**
+ * `npm run logs -- --timings`: p50 / p90 per tool of the total time (`ms`) and of every phase in `evidence.timings`,
+ * from the given log entries. Rows are sorted by call count. Only numbers are read.
+ * @returns {Array<{ tool: string, calls: number, withTimings: number, ms: { p50: number|null, p90: number|null },
+ *   phases: Record<string, { p50: number|null, p90: number|null, n: number }> }>}
+ */
+function timingStats(entries) {
+  /** @type {Map<string, { ms: number[], withTimings: number, phases: Map<string, number[]> }>} */
+  const byTool = new Map();
+  for (const e of entries) {
+    if (!e || typeof e.tool !== 'string' || (e.kind !== 'tool' && e.kind !== 'workflow_step')) continue;
+    const row = byTool.get(e.tool) ?? { ms: [], withTimings: 0, phases: new Map() };
+    byTool.set(e.tool, row);
+    if (typeof e.ms === 'number' && Number.isFinite(e.ms)) row.ms.push(e.ms);
+    const timings = timingsOf(e.evidence?.timings);
+    if (!timings) continue;
+    row.withTimings += 1;
+    for (const [key, value] of Object.entries(timings)) {
+      if (!row.phases.has(key)) row.phases.set(key, []);
+      row.phases.get(key).push(value);
+    }
+  }
+  const stat = (values) => {
+    const sorted = values.slice().sort((a, b) => a - b);
+    return { p50: quantile(sorted, 0.5), p90: quantile(sorted, 0.9) };
+  };
+  return [...byTool.entries()]
+    .map(([tool, row]) => ({
+      tool,
+      calls: row.ms.length,
+      withTimings: row.withTimings,
+      ms: stat(row.ms),
+      phases: Object.fromEntries(TIMING_KEYS.filter((k) => row.phases.has(k)).map((k) => [k, { ...stat(row.phases.get(k)), n: row.phases.get(k).length }])),
+    }))
+    .sort((a, b) => b.calls - a.calls || a.tool.localeCompare(b.tool));
+}
+
+module.exports = {
+  createSessionLog, readLog, describeArgs, describeResult, timingsOf, timingStats, safeUrl, logDir, dayFile, KEEP_DAYS, TIMING_KEYS,
+};

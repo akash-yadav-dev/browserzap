@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>V2 hit guard</title>
+<style>
+  body { font: 14px sans-serif; margin: 16px; min-height: 1400px; }
+  .switch { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; padding: 6px; }
+  .switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .track { display: inline-block; width: 36px; height: 18px; border-radius: 9px; background: #ccc; }
+  #under-pill { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); width: 260px; height: 44px; }
+  .icon { display: inline-block; width: 14px; height: 14px; background: #48c; vertical-align: middle; }
+</style></head>
+<body>
+<h1>Hit guard: labels, proxies, shadow roots, icons and our own overlays (V2 fixture)</h1>
+<p><input type="checkbox" id="terms"> <label for="terms">Show hints</label></p>
+<p><label class="switch"><input type="checkbox" id="dark"><span class="track"></span><span>Dark mode</span></label></p>
+<p><label><input type="checkbox" id="news"> <span>Compact rows</span></label></p>
+<p><button type="button" id="icon-btn"><span class="icon"></span> <b>Save draft</b></button></p>
+<p><shadow-save></shadow-save></p>
+<button type="button" id="under-pill">Under the pill</button>
+<pre id="log" role="log"></pre>
+<script>
+  'use strict';
+  window.__clicks = [];
+  function log(id) { window.__clicks.push(id); document.getElementById('log').textContent += id + '\n'; }
+  document.getElementById('icon-btn').addEventListener('click', function () { log('icon-btn'); });
+  document.getElementById('under-pill').addEventListener('click', function () { log('under-pill'); });
+  for (const id of ['terms', 'dark', 'news']) document.getElementById(id).addEventListener('change', function (e) { log(id + ':' + e.target.checked); });
+  customElements.define('shadow-save', class extends HTMLElement {
+    constructor() {
+      super();
+      const root = this.attachShadow({ mode: 'open' });
+      root.innerHTML = '<button type="button"><span>Shadow save</span></button>';
+      root.querySelector('button').addEventListener('click', function () { log('shadow'); });
+    }
+  });
+</script>
+</body></html>

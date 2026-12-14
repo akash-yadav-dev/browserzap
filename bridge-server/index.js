@@ -394,10 +394,16 @@ function printProfiles(data = {}, { port = null, out = (line = '') => process.st
 async function profilesCommand(rest = [], { out = (line = '') => process.stdout.write(`${line}\n`) } = {}) {
   // --forget: drop every remembered "site → profile" answer of browser_profile_probe { find } (no bridge needed).
   if (rest.includes('--forget')) {
-    const hints = require('./profile-find').createHintStore({ file: path.join(configDir(), 'profile-hints.json') });
+    const { createHintStore } = require('./profile-find');
+    const hints = createHintStore({ file: path.join(configDir(), 'profile-hints.json') });
     const count = hints.list().length;
     hints.clear();
     out(`Forgot ${count} remembered site(s); the next search looks in every profile.`);
+    // The profile each MCP client chose last from a folder (perf wave 1, B7) is a remembered choice too.
+    const last = createHintStore({ file: path.join(configDir(), 'last-profile.json') });
+    const chosen = last.list().length;
+    last.clear();
+    if (chosen) out(`Forgot the last profile chosen by ${chosen} client and folder pair(s); their next session asks again.`);
     return 0;
   }
   const portIdx = rest.indexOf('--port');
@@ -513,13 +519,30 @@ if (args.includes('--print-token')) {
 // ─── Session log (docs/SESSION_LOG.md) ───────────────────────────────────────
 
 if (args.includes('--logs')) {
-  const { readLog, logDir } = require('./session-log');
+  const { readLog, logDir, timingStats } = require('./session-log');
   const after = args[args.indexOf('--logs') + 1];
-  const limit = after && /^\d+$/.test(after) ? Number(after) : 50;
+  const timings = args.includes('--timings');
+  // --timings reads a week by default: percentiles over 50 calls say little.
+  const limit = after && /^\d+$/.test(after) ? Number(after) : timings ? 5000 : 50;
   const sessionIdx = args.indexOf('--session');
   const session = sessionIdx !== -1 ? args[sessionIdx + 1] : undefined;
-  const entries = readLog({ limit, session });
-  if (args.includes('--json')) {
+  const entries = readLog({ limit, session, ...(timings ? { days: 7 } : {}) });
+  if (timings) {
+    // p50 / p90 per tool and phase (perf wave 1). Numbers only: the log holds no values to show.
+    const rows = timingStats(entries);
+    if (args.includes('--json')) {
+      process.stdout.write(`${JSON.stringify(rows)}\n`);
+    } else if (rows.length === 0) {
+      process.stdout.write('No tool calls in the session log yet.\n');
+    } else {
+      const fmt = (s) => (s && s.p50 !== null ? `${s.p50}/${s.p90}` : '-');
+      process.stdout.write(`Timings over ${entries.length} log entries (ms, p50/p90; phases from results that report them)\n`);
+      for (const row of rows) {
+        const phases = Object.entries(row.phases).map(([k, s]) => `${k} ${fmt(s)}`).join(' · ');
+        process.stdout.write(`${row.tool.padEnd(24)} ${String(row.calls).padStart(5)} calls  total ${fmt(row.ms).padEnd(12)}${phases ? ` ${phases}` : ''}\n`);
+      }
+    }
+  } else if (args.includes('--json')) {
     for (const entry of entries) process.stdout.write(`${JSON.stringify(entry)}\n`);
   } else if (entries.length === 0) {
     process.stdout.write('No session log entries yet.\n');
@@ -669,6 +692,7 @@ Usage:
   browserzap doctor --json              The same checks as one JSON object (id, label, pass, detail, file)
   browserzap profiles [--json]          Chrome profiles the bridge can act in now, and the ones it knew before
   browserzap profiles --forget          Forget which profile each site was found in (browser_profile_probe find)
+                                        and the profile each MCP client chose last from a folder
                                         but cannot see (--json prints the bridge's own answer)
   browserzap restart-bridge             Replace a bridge that will not pair (another secret or version)
   browserzap uninstall [--purge]        Remove the host registration, installed extension copy
@@ -688,7 +712,8 @@ Usage:
   browserzap --license <tok>            Activate a BrowserZap Pro licence
   browserzap --license-status           Show the plan and licence
   browserzap --license-remove           Go back to the free plan
-  browserzap --logs [N]                 Show the last N session-log entries (--json, --session id)
+  browserzap --logs [N]                 Show the last N session-log entries (--json, --session id;
+                                        --timings: p50/p90 per tool and phase over the last 7 days)
   browserzap --screenshots              Show where screenshots are kept (--prune removes old ones now)
   browserzap --runs [N]                 Show the last N run and batch reports (--workflow name, --json)
 
