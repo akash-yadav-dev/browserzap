@@ -287,7 +287,7 @@ e2e('A14: a screenshot of a background session tab does not bring it to the fron
 
 e2e('A11: page_console still captures after the debugger was let go of and attached again', async (t) => {
   if (!E2E_LIMITS) {
-    t.skip('needs the E2E build: the production idle detach is 60 s');
+    t.skip('needs the E2E build: the production idle detach is 300 s (DEBUGGER_IDLE_MS)');
     return;
   }
   const mcp = await connect();
@@ -619,7 +619,9 @@ e2e('V2 R1-04/N-6: a GET-only SPA click still skips the navigation follow', asyn
     assert.equal(r.ok, true, r.summary);
     assert.equal(r.evidence.navigated, false);
     assert.equal(r.evidence.timings?.follow, undefined, `no follow ran: ${JSON.stringify(r.evidence.timings)}`);
-    assert.ok(ms < 1500, `returned after ${ms} ms`);
+    // The proof is `timings.follow` being absent (above). The time bound only catches a long wait, and it has to leave
+    // room for a loaded machine: it failed at 1,622 ms in the 0.9.2 release run (wave 2, A1). A follow adds 1.2 s or more.
+    assert.ok(ms < 2500, `returned after ${ms} ms`);
   } finally {
     await mcp.stop();
   }

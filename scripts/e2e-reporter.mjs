@@ -44,7 +44,8 @@ export default async function* (source) {
           tests.push({ file, name: data.name, ok: event.type === 'test:pass', ms, skip: Boolean(data.skip), todo: Boolean(data.todo) });
           entry.tests += 1;
           entry.ms += ms;
-          if (event.type === 'test:fail') entry.failed += 1;
+          // A `todo` test records a known bug and is expected to fail; it is not a failure of the run.
+          if (event.type === 'test:fail' && !data.todo) entry.failed += 1;
         }
       }
       files.set(file, entry);
@@ -60,7 +61,7 @@ export default async function* (source) {
     limits: process.env.BROWSERZAP_E2E_LIMITS === '1' ? 'e2e' : 'production',
     totalMs: rows.reduce((sum, file) => sum + file.ms, 0),
     tests: tests.reduce((n, t) => n + (t.skip ? 0 : 1), 0),
-    failed: tests.filter((t) => !t.ok && !t.skip).length,
+    failed: tests.filter((t) => !t.ok && !t.skip && !t.todo).length,
     files: rows.sort((a, b) => b.ms - a.ms),
     cases: tests,
   };
