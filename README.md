@@ -9,8 +9,9 @@ browser, no copied cookies and no new login: the agent works in your real tab, a
 
 - **Exact, not approximate.** Every click and fill is resolved to exactly one element by its role and name. If two
   elements match, nothing happens and the agent is told which ones.
-- **You approve what matters.** Submits, payments, deletions, posts and file uploads wait for **Approve once** in the
-  side panel.
+- **You approve what matters.** Submits, payments, deletions and posts wait for your approval on a card beside the button
+  and in the side panel (with per-site and **Settings → Permissions** rules; payments always ask). File uploads refuse
+  secret files and can require per-file approval in Settings.
 - **Your passwords stay yours.** The agent never types a password, one-time code or card number. The page asks you
   to (**Your turn** → **Done**), and what you type is never logged.
 - **Stop at any time.** A pill on the page and a switch in the side panel take the tab back at once.
@@ -21,7 +22,7 @@ browser, no copied cookies and no new login: the agent works in your real tab, a
 
 ## Requirements
 
-- Windows 10 or 11 (macOS and Linux are not supported yet)
+- Windows 10 or 11, macOS or Linux (tested on all three)
 - Google Chrome (Microsoft Edge works too)
 - Node.js 22 or newer; 24 recommended (<https://nodejs.org>)
 - An MCP client: Claude Code, Codex CLI, Cursor or another
@@ -94,7 +95,7 @@ Things to try:
 - *"Move the 'Design review' card to the Done column."* (drag and drop)
 - *"In this Google Doc, add a heading 'Notes' and two paragraphs under it."* (canvas editors)
 - *"Select 'next week' in this draft and make it bold."* (selecting and formatting text)
-- In the side panel: **Comments → Comment on this page**, click a few elements, write notes, **Send**, then tell your
+- In the side panel: **Point at page**, click a few elements, write notes, **Send**, then tell your
   agent *"Apply my BrowserZap feedback"*.
 
 Every tool and option: <https://browserzap.com/docs/tools>.
@@ -110,7 +111,7 @@ Start with `browserzap doctor`: every failed line says what to do.
 | Doctor: *Launcher finds Node and the helper* fails | Node moved (a version switch with fnm, Volta or nvm): run `browserzap setup` again |
 | Doctor: *Not blocked by Chrome policy* fails | Your computer is managed; ask IT to allow the helper `com.browserzap.bridge` and the extension |
 | Chrome says *Disable developer mode extensions* on start-up | Only with a developer's unpacked copy: choose **Keep**. The Chrome Web Store install never shows it |
-| A bar says *"BrowserZap" started debugging this browser* | Expected while an agent can act; it goes away when the agent ends or after a minute idle |
+| A bar says *"BrowserZap" started debugging this browser* | Expected while an agent can act; it goes away when the agent ends, when you take over, or after 5 minutes idle |
 | Your agent does not list BrowserZap's tools | Restart the agent app after `browserzap setup`. `browserzap doctor` says whether the entry is there, whether its command exists and whether the file parses. To add it by hand, `browserzap --help` prints the exact MCP configuration |
 | You use more than one Chrome profile (work and personal) | Each profile needs its own BrowserZap install. Name each one in the side panel's **Settings → Profile name**, then just say "use the profile called work": the agent lists the profiles, matches your words (a part of a name works) and asks instead of guessing. "Which one am I logged into?" is answered by a read-only check of each profile |
 | The agent opens Playwright or a headless browser instead | Run `browserzap setup` and accept the agent guide (`browserzap doctor` shows whether it is installed), then start a new agent session. If Playwright MCP or a browser skill is also installed, say "use BrowserZap" or "my Chrome"; to stop the agent reaching for Playwright at all, turn that server off in the agent's MCP settings |
@@ -146,8 +147,8 @@ open `chrome://extensions` and press **Update**.
 
 ## Free and Pro
 
-Every live browser tool, Comment mode, console and network reading, and every safety control are free; today up to
-10 saved workflows are free too. BrowserZap Pro — automation at scale: workflows over many rows, background runs,
+Every live browser tool, Comment mode, console and network reading, and every safety control are free, and saved
+workflows are unlimited during early access. BrowserZap Pro — automation at scale: workflows over many rows, background runs,
 history and run reports — is coming, as a monthly, yearly or lifetime licence. Any change to plans is announced on
 <https://browserzap.com> first. Safety controls are never paid features.
 

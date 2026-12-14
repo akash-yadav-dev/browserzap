@@ -67,8 +67,8 @@ export default function Platforms() {
         <code>~/.config/BrowserZap</code>.
       </p>
       <p>
-        BrowserZap has been tested on real Mac and Linux machines, and the test suite runs on both on every change. If
-        anything goes wrong, please send the exact error to{' '}
+        BrowserZap has been tested on real Mac and Linux machines; CI runs the test suite on Windows and Linux on every
+        pull request that changes code, and macOS is run by hand before releases. If anything goes wrong, please send the exact error to{' '}
         <a href="mailto:hello@browserzap.com?subject=BrowserZap%20on%20macOS%2FLinux">hello@browserzap.com</a>.
       </p>
     </DocsPage>

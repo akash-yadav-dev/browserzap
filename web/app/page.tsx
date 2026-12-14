@@ -4,7 +4,7 @@ import { faqSchema, softwareApplicationSchema } from '@/lib/schema';
 import { NotifyForm } from '@/components/notify-form';
 import { CopyCommand } from '@/components/copy-command';
 import { ProductDemo } from '@/components/product-demo';
-import { COMPETITORS, FAQS, releaseChip, SITE, storeLink, USE_CASES, WHATS_NEW, vsPath } from '@/lib/site';
+import { COMPETITORS, FAQS, releaseChip, SITE, storeLink, USE_CASES, WHATS_NEW_0_9_2, vsPath } from '@/lib/site';
 
 export const metadata: Metadata = {
   title: { absolute: `${SITE.name}: ${SITE.tagline}` },
@@ -68,7 +68,7 @@ export default function HomePage() {
         <div className="ring-card mx-auto grid max-w-4xl divide-line px-4 py-8 text-center sm:grid-cols-3 sm:divide-x">
           <div className="py-4"><p className="font-serif text-[52px] leading-none tracking-[-0.04em]">0</p><p className="mt-3 text-[14px] text-muted">wrong clicks in 20 look-alike picks</p></div>
           <div className="py-4"><p className="font-serif text-[52px] leading-none tracking-[-0.04em]">~1 KiB</p><p className="mt-3 text-[14px] text-muted">per decision, vs 55–106 KiB snapshots</p></div>
-          <div className="py-4"><p className="font-serif text-[52px] leading-none tracking-[-0.04em]">{SITE.tests}</p><p className="mt-3 text-[14px] text-muted">real-browser tests on every change</p></div>
+          <div className="py-4"><p className="font-serif text-[52px] leading-none tracking-[-0.04em]">{SITE.tests}</p><p className="mt-3 text-[14px] text-muted">real-browser tests before every release</p></div>
         </div>
         <p className="mt-5 text-center text-[13px] text-muted">From our published comparison with simulated agents. <a href="/benchmarks">Method and limits</a></p>
       </section>
@@ -104,7 +104,7 @@ export default function HomePage() {
           </div>
           <div className="bento">
             <h3 className="text-[19px] font-semibold tracking-[-0.01em]">You approve what matters</h3>
-            <p className="mt-1.5 text-muted">Submit, send, delete and pay wait for you, once, for that button on that site. Stop takes control at any moment.</p>
+            <p className="mt-1.5 text-muted">Submit, send, delete and pay wait for you on a card beside the button and in the side panel (with per-site and Settings → Permissions rules; payments always ask). Stop takes control at any moment.</p>
             <div className="ring-card mt-6 p-4 text-[13px]"><p className="font-medium">Click "Send invoice"?</p><p className="mt-3 grid grid-cols-2 gap-2"><span className="rounded-lg bg-primary py-1.5 text-center text-primary-fg">Approve once</span><span className="rounded-lg border border-line py-1.5 text-center">Deny</span></p></div>
           </div>
           <div className="bento">
@@ -144,23 +144,23 @@ export default function HomePage() {
           </div>
           <div className="bento">
             <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Files, both ways</h3>
-            <p className="mt-1.5 text-muted">Attach a CV or invoice only after you approve that exact file; keys and credentials are refused. A click that downloads says so and where the file went.</p>
+            <p className="mt-1.5 text-muted">Attach a CV or invoice from your computer — keys, credentials and browser profiles are always refused, and you can require per-file approval in Settings → Permissions. A click that downloads says so and where the file went.</p>
           </div>
           <div className="bento lg:col-span-2">
             <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Tabs that clean up, on every platform</h3>
-            <p className="mt-1.5 max-w-lg text-muted">One main tab per conversation, side trips closed when done, everything gone when the agent ends. A tab you are looking at, or drag out of the group, is never touched. Chrome on Windows, macOS and Linux, and Microsoft Edge and WSL too.</p>
+            <p className="mt-1.5 max-w-lg text-muted">One main tab per conversation, side trips closed when done, everything in the group gone when the task or agent ends. A tab you shared or dragged out of the group stays yours. Chrome on Windows, macOS and Linux, and Microsoft Edge and WSL too.</p>
           </div>
         </div>
       </section>
 
-      {/* What's new in 0.9 */}
+      {/* What's new in 0.9.2 */}
       <section className="border-y border-line bg-surface">
         <div className="wrap py-24 sm:py-28">
-          <p className="text-center"><span className="badge-ok">New in 0.9</span></p>
-          <h2 className="display mx-auto mt-3 max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Drags, draws and handles the popups</h2>
-          <p className="lede mx-auto mt-5 max-w-xl text-center">0.9 does what a person does with a mouse, works in documents and whiteboards, and keeps out of your way in a background tab.</p>
+          <p className="text-center"><span className="badge-ok">New in 0.9.2</span></p>
+          <h2 className="display mx-auto mt-3 max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Faster pages, surer clicks and one-call forms</h2>
+          <p className="lede mx-auto mt-5 max-w-xl text-center">0.9.2 returns as soon as pages are usable, checks where every press lands, answers post-click dialogs without freezing, and fills a form in one call.</p>
           <div className="mx-auto mt-12 grid max-w-4xl gap-4 sm:grid-cols-2">
-            {WHATS_NEW.map((item) => (
+            {WHATS_NEW_0_9_2.map((item) => (
               <div className="bento" key={item.title}>
                 <h3 className="text-[17px] font-semibold tracking-[-0.01em]">{item.title}</h3>
                 <p className="mt-1.5 text-[14px] text-muted">{item.body}</p>
@@ -227,7 +227,7 @@ export default function HomePage() {
               <p className="text-[15px] font-semibold">Early access <span className="badge-ok ml-1.5">Free now</span></p>
               <p className="mt-2 font-serif text-[44px] leading-none tracking-[-0.03em]">$0</p>
               <p className="mt-2 text-[14px] text-muted">Every feature, no account, no card</p>
-              <ul className="mt-6 space-y-2.5 text-[14px]"><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Every live browser tool for your agent</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Approvals, hand-offs and Stop, free forever</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Exact targeting, slow-site waits and in-place retries</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Unlimited recorded workflows during early access, replayed from the panel, agent or terminal</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Comment mode, console and network</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>File uploads approved; downloads tracked</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Several Chrome profiles</li></ul>
+              <ul className="mt-6 space-y-2.5 text-[14px]"><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Every live browser tool for your agent</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Approvals, hand-offs and Stop, free forever</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Exact targeting, slow-site waits and in-place retries</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Unlimited recorded workflows during early access, replayed from the panel, agent or terminal</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Comment mode, console and network</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>File uploads (secret files blocked) and download tracking</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Several Chrome profiles</li></ul>
               <div className="mt-auto space-y-3 pt-8">
                 <a href={storeLink('pricing')} className="btn-primary w-full" data-ml-goal="store_click" data-ml-goal-place="pricing" rel="noopener">Add to Chrome, free</a>
                 <p className="text-[12px] text-muted">Then run one command in a terminal. About five minutes, no account and no card. <a href="/docs">Setup guide</a></p>

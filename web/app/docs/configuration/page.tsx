@@ -24,12 +24,13 @@ const VARS: Array<[string, string, boolean?]> = [
 ];
 
 const COMMANDS: Array<[string, string, boolean?]> = [
-  ['browserzap setup', 'One-time setup: register the helper with Chrome (and Edge), print the Chrome Web Store link, offer MCP entries for the clients it finds, and install a short agent guide. Safe to repeat.'],
-  ['browserzap doctor', 'Check the helper registration, the extension id, the launcher, the bridge and your MCP clients; each failure says what to do.'],
-  ['browserzap profiles', 'Connected and known Chrome profiles, their versions and builds, the bridge port and the same fixes; add --json for an agent.'],
+  ['browserzap setup', 'One-time setup: register the helper with Chrome (and Edge), print the Chrome Web Store link, offer MCP entries for the clients it finds, and install a short agent guide (--yes, --no-guide, --project, --dev). Safe to repeat.'],
+  ['browserzap doctor', 'Check the helper registration, the extension id, the launcher, the bridge and your MCP clients; add --json for an agent.'],
+  ['browserzap profiles', 'Connected and known Chrome profiles, their versions and builds, the bridge port and the same fixes (--json for an agent; --forget clears remembered site-to-profile hints and last-used profile per folder).'],
   ['browserzap restart-bridge', 'Replace a bridge that will not pair (another install’s secret, an old version).', true],
   ['browserzap run <workflow> --params rows.csv', 'Run a saved workflow with no agent, one run per row (more than one row is Pro).'],
-  ['browserzap --logs | --runs', 'The value-free session log, or saved workflow run reports; each takes --json and a count.'],
+  ['browserzap --logs | --runs', 'The value-free session log (--timings prints p50/p90 per tool and phase over 7 days), or saved workflow run reports; each takes --json and a count.'],
+  ['browserzap --screenshots', 'Show screenshot folder, file count, size and retention (--prune removes old screenshots now).'],
   ['browserzap --extension', 'Developer path: sync the built extension/ into the folder Chrome loads. A store install has no bundled extension.'],
   ['browserzap uninstall', 'Remove the helper registration and the agent guide; keeps your data.'],
   ['browserzap uninstall --purge', 'Also remove BrowserZap’s data folder (cannot be undone).'],

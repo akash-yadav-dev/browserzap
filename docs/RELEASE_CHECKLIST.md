@@ -34,13 +34,32 @@ For trying work on the owner's own machine before it is public. **It must never 
 
 ### 2. Promises match the product
 
-- [ ] Every claim on the website (`web/`), in the README, in `llms.txt` / `llms-full.txt` / `pricing.md` and in
-      `docs/store/NEXT.md` is shipped in this build **and** covered by a test. Nothing planned is described as
-      available; Pro is "planned" until it is on sale.
+- [ ] Every claim on the website (`web/`), in `README.md`, in `llms.txt` / `llms-full.txt` / `pricing.md` and in
+      `docs/store/NEXT.md` is shipped in this build **and** matches the current defaults. Nothing planned is described
+      as available; Pro is "planned" until it is on sale.
+- [ ] **Defaults & permissions audit:** verify `DEFAULT_PERMISSIONS` (`src/permissions/rules.ts`) and approval UX
+      (on-page card + side panel + "Always allow on this site" + Settings → Permissions + 8 s same-call hold) match
+      `/`, `/docs/how-it-works`, `/docs/files`, `/docs/tools`, `/security`, `/privacy`, `pricing.md`, `llms-full.txt`,
+      `README.md`, `bridge-server/tools.js` and `mcp-server.js` instructions. Never describe `file_upload` as always
+      prompting when `upload` defaults to `allow`.
+- [ ] **Behavior & caveats audit:** every behavioral change in the release (e.g., trusted background clicks via focus
+      emulation, lazy response-body buffering in `page_request`/`page_har`, remembered profile per folder, new CLI flags
+      like `--timings` / `--forget` / `--screenshots`) is reflected across `/docs/how-it-works`, `/docs/debugging`,
+      `/docs/profiles`, `/docs/configuration`, `/docs/troubleshooting`, and `/docs/tools` (including tool options,
+      error codes, and accurate `since` badges — only badge newly added tools, not existing tools with added options).
+- [ ] **Setup & client-list parity:** the copyable setup prompt on `/docs` (Option A), Option B, `llms-full.txt`, and
+      `README.md` all list the exact same auto-configured MCP clients as `mcpClientFiles()` in `bridge-server/setup.js`.
+- [ ] **CI & testing claims match `.github/workflows/ci.yml`:** never claim E2E or macOS runs "on every change" unless
+      those jobs actually trigger on every PR.
+- [ ] **Homepage & agent files stay current:** the homepage "New in …" highlight uses the current release's highlights
+      (`WHATS_NEW_<version>`), `pricing.md` includes the current release's additions, and no pre-0.7 unpacked wording
+      ("same folder", "then reload the extension") remains in user docs.
+- [ ] **Automated consistency check:** `npm run build:site && npm --prefix web run seo:check` passes (verifies
+      version/tool-count parity, every `MCP_TOOLS` entry documented on `/docs/tools`, SEO limits, and retired-claim guards).
 - [ ] Counts agree: tool count (`MCP_TOOLS`, public tools only) on the site and in docs; test counts in TESTING.md.
 - [ ] Version agrees everywhere: `package.json`, `src/manifest.json`, `web/lib/site.ts`, `CHANGELOG.md`, the website
       changelog page.
-- [ ] Platforms claimed = platforms tested (today: Windows 10/11 + Chrome).
+- [ ] Platforms claimed = platforms tested (Windows 10/11, macOS and Linux with Chrome; Edge and WSL noted accurately).
 
 ### 3. Quality gates
 
