@@ -1,6 +1,6 @@
 # BrowserZap tool contract
 
-**Protocol version 4** · **0.9.1 (unreleased)** · plan §6 · implemented in `bridge-server/tools.js` (schemas + validation),
+**Protocol version 4** · **0.9.2** · plan §6 · implemented in `bridge-server/tools.js` (schemas + validation),
 `bridge-server/mcp-server.js` (envelope), `src/actions/browser-actions.ts` (policy + verification) and
 `src/engine/page-engine.ts` (matching). `tests/contract.test.mjs` and `tests/e2e/scenarios.e2e.mjs`
 pin this document down.
