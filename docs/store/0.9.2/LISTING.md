@@ -12,11 +12,11 @@ exactly as submitted for 0.9.1.
 | Item | Value |
 |---|---|
 | Extension version | `0.9.2` (`src/manifest.json`, `package.json`) |
-| Release commit | `094a07e24a6e8e1ea89005e0d19dbafdcb0e6c6f` on `release/0.9.2` (PR #103, not merged yet; `main` has no commit the branch lacks, so a merge builds the same tree) |
+| Release commit | `094a07e24a6e8e1ea89005e0d19dbafdcb0e6c6f` on `release/0.9.2` (PR #103, merged to `main` before the Release run; `main` had no commit the branch lacked, so the merge built the same tree) |
 | Package | `browserzap-extension-0.9.2.zip` from the `store-package.yml` run `48724685888` on that commit (artifact `store-package-v0.9.2-094a07e`) |
 | Package sha256 | `38e404d89f16bcbad6c6634d0bdbb89b12f599f613b4fad8959ca5a67d4b3462` — the CI artifact was downloaded again on 2026-12-11 and hashed; it equals `D:/projects/browserzap/browserzap-extension-0.9.2.zip` (the file to upload) |
-| Submitted on | to fill |
-| Visibility | Public (as 0.9.1); confirm in the dashboard |
+| Submitted on | 2026-12-11 |
+| Visibility | Public (as 0.9.1) |
 | Permissions changed since the last submission | **No** — same set as 0.9.1; protocol 4 unchanged |
 
 ## Store listing tab
@@ -139,7 +139,8 @@ No change. Every justification and the data-usage disclosures stay as in [0.9.1/
 
 | Item | Value |
 |---|---|
-| Status | Ready to submit |
-| Decided on | — |
-| Reviewer notes | — |
-| Published on | — |
+| Status | **Approved and Published** |
+| Decided on | 2026-12-12 |
+| Reviewer notes | Approved (owner-confirmed). |
+| Published on | 2026-12-12 |
+| Follow-up | npm 0.9.2 and browserzap.com released 2026-12-14 (steps above). |
