@@ -269,7 +269,9 @@ export function SettingsApp() {
   const changed = new Set<string>(dirtySections(model.draft, model.saved));
   if (pendingToken.trim()) changed.add('advanced');
 
-  useEffect(() => { if (dirty) setSavedNote(false); }, [dirty]);
+  // The draft is a dependency too: a change made while Save was writing leaves `dirty` true across the save, and the
+  // "Saved" note must not stay up for it.
+  useEffect(() => { if (dirty) setSavedNote(false); }, [dirty, model.draft]);
 
   // Closing, reloading or following a link with unsaved changes asks first.
   useEffect(() => {

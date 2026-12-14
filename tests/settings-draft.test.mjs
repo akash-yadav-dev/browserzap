@@ -136,7 +136,9 @@ test('the bridge port is a draft setting: a bad value keeps the default, a chang
 
 // ─── A Reset or an edit made while Save is still writing (wave 2, A4) ────────────
 
-test('a change made while Save was writing stays as an unsaved change; nothing changed means the saved values', () => {
+// This pins the rule save() relies on (src/settings/SettingsApp.tsx rebases onto the saved values instead of replacing
+// the draft). It does not run the component, so it does not by itself catch save() going back to the old behaviour.
+test('rebaseDraft after a save: a change made while Save was writing stays unsaved; nothing changed means the saved values', () => {
   // Save was clicked with this draft; the page then wrote it and tells the draft what was saved.
   const submitted = values({ permissions: withCategory(DEFAULT_PERMISSIONS, 'delete', 'allow'), historyDays: 30 });
   const target = submitted;
