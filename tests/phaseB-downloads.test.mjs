@@ -246,39 +246,95 @@ test('B1 (b2): mcp-server.js, which `browserzap run` starts directly, calls prew
   assert.match(fs.readFileSync(path.join(bridgeDir, 'cli-run.js'), 'utf8'), /spawn\(process\.execPath, \[path\.join\(__dirname, 'mcp-server\.js'\)\]/);
 });
 
-test('B1 (b2): the call is really made when the MCP server module loads, by either entry point (win32: one background reg query each)', { skip: !WIN && 'the lookup only exists on Windows' }, async () => {
+test('B1 (b2): the call is really made when the MCP server module loads, by either entry point (win32: one background reg query each), on a private bridge port, without touching port 9334 or starting a bridge that would outlive it', { skip: !WIN && 'the lookup only exists on Windows' }, async () => {
+  const { createBridgeServer, DEFAULT_PORT } = require('../bridge-server/server.js');
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-prewarm-'));
   const log = path.join(home, 'execfile.log');
+  const spawnLog = path.join(home, 'spawn.log');
+  const connectLog = path.join(home, 'connect.log');
   const preload = path.join(home, 'preload.cjs');
-  // Records every execFile of a registry query, then lets the process end when stdin is closed.
+  // The test's own bridge on a port the OS picked, and a pairing secret in the throwaway home: the children find a bridge
+  // already listening there, so ensureBridge never spawns a detached one, and nothing refers to the default port.
+  const secret = 'e'.repeat(64);
+  fs.writeFileSync(path.join(home, 'bridge-secret'), secret, { mode: 0o600 });
+  const bridge = createBridgeServer({ port: 0, secret, log: () => {} });
+  const { port } = await bridge.ready;
+  assert.notEqual(port, DEFAULT_PORT, 'the private port is not the default one');
+  // Records every execFile of a registry query, every spawn (a detached bridge would be a spawn of server.js) and every
+  // socket connect, then lets the process end after a few seconds.
   fs.writeFileSync(preload, `
 const cp = require('child_process');
+const net = require('net');
 const fs = require('fs');
-const real = cp.execFile;
+const realExecFile = cp.execFile;
 cp.execFile = function (file, args, ...rest) {
   if (Array.isArray(args) && args[0] === 'query') fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ file, args }) + '\\n');
-  return real.call(this, file, args, ...rest);
+  return realExecFile.call(this, file, args, ...rest);
+};
+const realSpawn = cp.spawn;
+cp.spawn = function (file, args, ...rest) {
+  fs.appendFileSync(${JSON.stringify(spawnLog)}, JSON.stringify({ file, args }) + '\\n');
+  return realSpawn.call(this, file, args, ...rest);
+};
+const realConnect = net.Socket.prototype.connect;
+net.Socket.prototype.connect = function (...args) {
+  const first = args[0];
+  const port = typeof first === 'object' && first !== null ? first.port : (typeof first === 'number' ? first : null);
+  fs.appendFileSync(${JSON.stringify(connectLog)}, JSON.stringify({ port: port ?? null, path: typeof first === 'object' && first ? first.path ?? null : null }) + '\\n');
+  return realConnect.apply(this, args);
 };
 setTimeout(() => process.exit(0), 4000).unref();
 `);
-  const runEntry = (entry) => new Promise((resolve) => {
-    const env = { ...process.env, BROWSERZAP_HOME: home, BROWSERZAP_AUTO_LAUNCH: '0', BROWSERZAP_REG_BIN: path.join(home, 'no-such-reg') };
+  const lines = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+  /**
+   * Runs one entry point. Its stdin stays open until the registry query has been seen and the bridge check (which runs at
+   * load, right after it) has had time to act; with stdin closed at once the server exits within milliseconds, before
+   * ensureBridge could spawn anything, and the isolation checks below would prove nothing.
+   */
+  const runEntry = async (entry) => {
+    const env = {
+      ...process.env,
+      BROWSERZAP_HOME: home,
+      BROWSERZAP_BRIDGE_PORT: String(port),
+      BROWSERZAP_AUTO_LAUNCH: '0',
+      BROWSERZAP_REG_BIN: path.join(home, 'no-such-reg'),
+    };
+    delete env.BRIDGE_PORT;
     delete env.BROWSERZAP_DOWNLOAD_DIR;
     delete env.BROWSERZAP_TRACE;
-    const child = childProcess.spawn(process.execPath, ['-r', preload, path.join(path.dirname(MODULE), entry)], { env, stdio: ['ignore', 'ignore', 'ignore'] });
-    child.on('exit', resolve);
-  });
+    const child = childProcess.spawn(process.execPath, ['-r', preload, path.join(path.dirname(MODULE), entry)], { env, stdio: ['pipe', 'ignore', 'ignore'] });
+    const exited = new Promise((resolve) => child.on('exit', resolve));
+    child.stdin.on('error', () => {});
+    try {
+      for (const end = Date.now() + 5000; Date.now() < end && lines(log).length === 0;) await new Promise((r) => setTimeout(r, 25));
+      await new Promise((r) => setTimeout(r, 700));
+    } finally {
+      child.stdin.end();
+    }
+    await Promise.race([exited, new Promise((r) => setTimeout(r, 8000))]);
+    if (child.exitCode === null) child.kill();
+    await exited;
+  };
   try {
     for (const entry of ['mcp-server.js', 'index.js']) {
-      fs.rmSync(log, { force: true });
+      for (const file of [log, spawnLog, connectLog]) fs.rmSync(file, { force: true });
       await runEntry(entry);
-      const lines = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) : [];
-      assert.equal(lines.length, 1, `${entry}: exactly one background registry query at load (got ${lines.length})`);
-      const call = JSON.parse(lines[0]);
+      const queries = lines(log);
+      assert.equal(queries.length, 1, `${entry}: exactly one background registry query at load (got ${queries.length})`);
+      const call = queries[0];
       assert.deepEqual(call.args.slice(0, 1), ['query']);
       assert.ok(call.args.some((a) => /User Shell Folders/.test(a)), 'it asks for the User Shell Folders key');
+
+      // Isolation: the child talked to the test's bridge and to nothing else, and started nothing.
+      const spawned = lines(spawnLog).filter((s) => JSON.stringify(s).includes('server.js'));
+      assert.deepEqual(spawned, [], `${entry}: no bridge was spawned (a bridge was found on the private port)`);
+      const connects = lines(connectLog).filter((c) => c.port !== null);
+      assert.ok(connects.length > 0, `${entry}: it did connect to the private bridge (the check below is not vacuous)`);
+      assert.ok(connects.every((c) => c.port === port), `${entry}: every connection went to the private port ${port}, got ${JSON.stringify(connects)}`);
+      assert.ok(!connects.some((c) => c.port === DEFAULT_PORT), `${entry}: it never connected to the default port ${DEFAULT_PORT}`);
     }
   } finally {
+    bridge.close();
     fs.rmSync(home, { recursive: true, force: true });
   }
 });

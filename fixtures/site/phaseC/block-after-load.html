@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Blocks after load</title>
+</head>
+<body>
+  <h1>Blocks after load</h1>
+  <p>The page loads at once, then keeps its main thread busy for ?ms= milliseconds (default 1600) starting right after the
+  load event, so a call that talks to the page's engine straight after the load (browser_navigate reads the load info) waits
+  for it. tests/e2e/perf-wave2-phaseC-sessions.e2e.mjs.</p>
+  <script>
+    window.addEventListener('load', function () {
+      var ms = Number(new URLSearchParams(location.search).get('ms')) || 1600;
+      setTimeout(function () {
+        var end = performance.now() + ms;
+        while (performance.now() < end) { /* a long task */ }
+      }, 0);
+    });
+  </script>
+</body>
+</html>

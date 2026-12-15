@@ -387,7 +387,9 @@ test('R2-07: the finish wait is bounded at 15 s and a cancel ends it at once', a
 test('R2-07: the call is registered for cancel before it waits, and a refused wait replies without acting', () => {
   const { src } = loadWaitForFinish();
   const handler = src.slice(src.indexOf('async function handleBridgeMessage'));
-  const registered = handler.indexOf('inflight.set(message.id, controller)');
+  // dca672e: the entry carries the session that sent the call, so a finish, an end, a takeover or a cancel of session `a` never
+  // stops session `a-b`'s call (ids are only "<session>-<n>", and `a` is a prefix of `a-b`'s ids).
+  const registered = handler.search(/inflight\.set\(message\.id, \{ controller, session: sessionId \}\)/);
   const waits = handler.indexOf('waitForFinish(finishingNow, controller.signal)');
   assert.ok(registered > 0 && waits > 0, 'both present');
   assert.ok(registered < waits, 'inflight.set comes before the wait');

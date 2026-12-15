@@ -374,3 +374,70 @@ test('C5(i): a forged `session` in a cancel frame is overwritten by the bridge (
   await settle(300);
   assert.equal(ext.cancels().length, 0, 'claiming to be a-b does not make the cancel a-b\'s');
 });
+
+// ─── C5 follow-up (dca672e): a legitimate own cancel is still forwarded when another live session's id collides on the prefix ──
+
+test('C5(i): with `a` and `a-b` both live, each session\'s own cancel is forwarded, stamped with its own session, and only its own entry is dropped', async (t) => {
+  const b = await bridge(t);
+  const ext = await b.connectExtension();
+  const ab = await b.connectAgent('a-b');
+  const a = await b.connectAgent('a');
+  a.action('1');
+  ab.action('1');
+  await until(() => ext.actions().some((m) => m.id === 'a-1') && ext.actions().some((m) => m.id === 'a-b-1'));
+
+  // `a` cancels its own call: a legitimate cancel that the guard must not swallow because "a-b" also exists.
+  a.cancel('a-1');
+  const first = await until(() => ext.cancels().find((m) => m.id === 'a-1'), 3000, 'a\'s own cancel reached the extension');
+  assert.equal(first.session, 'a');
+  assert.equal(ext.cancels().filter((m) => m.id === 'a-b-1').length, 0, 'a-b\'s call was not named');
+
+  // `a-b` cancels its own call (its id also starts with "a-").
+  ab.cancel('a-b-1');
+  const second = await until(() => ext.cancels().find((m) => m.id === 'a-b-1'), 3000, 'a-b\'s own cancel reached the extension');
+  assert.equal(second.session, 'a-b');
+  assert.equal(ext.cancels().length, 2, 'exactly the two legitimate cancels');
+
+  // Both were removed from the bridge's in-flight table by their owners: a drop fails neither call.
+  ext.ws.close();
+  await settle(400);
+  assert.equal(a.results('a-1').length, 0);
+  assert.equal(ab.results('a-b-1').length, 0);
+});
+
+test('C5(i): `a` that owns a call whose final id is `a-b-9` (its own id `b-9`) cancels it: forwarded as `a`\'s, while the live session `a-b` naming it is not', async (t) => {
+  const b = await bridge(t);
+  const ext = await b.connectExtension();
+  const ab = await b.connectAgent('a-b'); // a live session whose prefix `a-b-` the id carries
+  const a = await b.connectAgent('a');
+  a.action('b-9');
+  await until(() => ext.actions().some((m) => m.id === 'a-b-9' && m.session === 'a'), 3000, 'the call reached the extension as a\'s');
+
+  // The owner of the id is `a`, not the session whose name happens to prefix it: `a-b` may not cancel it ...
+  ab.cancel('a-b-9');
+  await settle(300);
+  assert.equal(ext.cancels().length, 0, 'a-b naming a\'s call is not forwarded');
+  // ... and the entry was not dropped, so an extension drop still fails it fast, to `a`.
+  // (Checked after the owner's own cancel below, so first the owner cancels.)
+  a.cancel('a-b-9');
+  const frame = await until(() => ext.cancels()[0], 3000, 'a\'s own cancel of a-b-9 reached the extension');
+  assert.equal(frame.id, 'a-b-9');
+  assert.equal(frame.session, 'a', 'stamped with the real owner, never with a-b');
+  assert.equal(ext.cancels().length, 1);
+});
+
+test('C5(i): the refused cancel of a prefix-colliding id leaves the owner\'s call failing fast on a drop (the owner is `a`, the sender `a-b`)', async (t) => {
+  const b = await bridge(t);
+  const ext = await b.connectExtension();
+  const ab = await b.connectAgent('a-b');
+  const a = await b.connectAgent('a');
+  a.action('b-9');
+  await until(() => ext.actions().some((m) => m.id === 'a-b-9'));
+  ab.cancel('a-b-9');
+  await settle(300);
+  assert.equal(ext.cancels().length, 0);
+  ext.ws.close();
+  const failure = await until(() => a.results('a-b-9')[0], 3000, 'a\'s call failed fast on the drop');
+  assert.equal(failure.code, 'BRIDGE_DISCONNECTED');
+  assert.equal(ab.results('a-b-9').length, 0, 'and a-b was not told anything about it');
+});
