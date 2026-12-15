@@ -306,26 +306,154 @@ test('C5(i): the one-sided check is on the sender\'s own prefix: `a-b` cancellin
   assert.equal(ext.cancels().length, 0);
 });
 
-test('C5(i): a cancel for a call still QUEUED (no extension yet) never throws and never blocks the queued call; the other session\'s queued call is not touched', async (t) => {
+// ─── S-3 (d05e6bf): a cancel also drops the sender's own call that is still QUEUED for the extension ────────────────
+
+test('S-3: a call queued while no extension is connected, then cancelled by its owner, is never delivered when an extension connects', async (t) => {
   const b = await bridge(t);
   const ab = await b.connectAgent('a-b');
-  const a = await b.connectAgent('a');
   ab.action('1');
   await settle(150);
-  // Another session names the queued call, and the owner cancels it: both are harmless to the bridge.
-  a.cancel('a-b-1');
   ab.cancel('a-b-1');
   await settle(200);
 
   const ext = await b.connectExtension();
-  // The extension never receives a cancel from `a` for a-b's call (and the owner's own cancel had nothing to go to: there
-  // was no extension when it was sent, so it is not replayed). Whatever is delivered, the extension and the bridge work.
+  await settle(500);
+  assert.equal(ext.actions().filter((m) => m.id === 'a-b-1').length, 0, 'the cancelled call was not delivered');
+  assert.equal(ext.actions().length, 0, 'nothing at all was delivered');
+  // The cancel had no extension to go to when it was sent and is not replayed to a later one.
+  assert.equal(ext.cancels().length, 0);
+  assert.equal(ab.results('a-b-1').length, 0, 'the bridge does not answer a call the agent cancelled (the agent already treats it as cancelled)');
+
+  // The bridge is healthy, and the id is free: the same session can use it again and it is delivered once.
+  ab.action('1');
+  await until(() => ext.actions().some((m) => m.id === 'a-b-1'), 3000, 'the same id, sent again, is delivered');
+  await settle(200);
+  assert.equal(ext.actions().filter((m) => m.id === 'a-b-1').length, 1);
+  ext.answer('a-b-1');
+  assert.equal((await until(() => ab.results('a-b-1')[0])).success, true);
+});
+
+test('S-3: only the cancelled call is dropped from the queue: the same session\'s other queued calls are delivered, in order', async (t) => {
+  const b = await bridge(t);
+  const a = await b.connectAgent('a');
+  a.action('1');
+  a.action('2');
+  a.action('3');
+  await settle(200);
+  a.cancel('a-2');
+  await settle(200);
+  const ext = await b.connectExtension();
+  await until(() => ext.actions().length >= 2, 3000, 'the two other calls were delivered');
   await settle(300);
-  assert.equal(ext.cancels().filter((m) => m.session === 'a').length, 0, 'no cancel is ever forwarded on session a\'s behalf for a-b-1');
-  // The bridge is healthy after the cancels: a new call goes through and is answered.
+  assert.deepEqual(ext.actions().map((m) => m.id), ['a-1', 'a-3'], 'a-2 is gone, the others keep their order');
+});
+
+test('S-3: a cancel that names the sender\'s own prefix but no queued call (a-9) leaves the queue alone', async (t) => {
+  const b = await bridge(t);
+  const a = await b.connectAgent('a');
+  a.action('1');
+  await settle(150);
+  a.cancel('a-9');
+  a.cancel('a-');
+  a.cancel('a-1 '); // a different string
+  await settle(200);
+  const ext = await b.connectExtension();
+  await until(() => ext.actions().some((m) => m.id === 'a-1'), 3000, 'a-1 was delivered');
+  assert.equal(ext.actions().length, 1);
+});
+
+test('S-3: another session\'s queued call is not removed by a cancel: not by a stranger, not by a prefix session, not by a colliding id', async (t) => {
+  const b = await bridge(t);
+  const a = await b.connectAgent('a');
+  const ab = await b.connectAgent('a-b');
+  const zed = await b.connectAgent('zed');
+  a.action('1');       // a-1, session a
+  a.action('b-9');     // a-b-9, session a (its id carries session a-b's prefix)
+  ab.action('1');      // a-b-1, session a-b
+  await settle(250);
+  zed.cancel('a-1');   // a stranger names a's call
+  zed.cancel('1');
+  ab.cancel('a-1');    // a-1 does not start with "a-b-": not a-b's call
+  ab.cancel('a-b-9');  // starts with a-b-, but it is session a's call: not forwarded, queue untouched
+  a.cancel('a-b-1');   // starts with a-, but it is session a-b's call
+  await settle(300);
+  const ext = await b.connectExtension();
+  await until(() => ext.actions().length >= 3, 3000, 'all three queued calls were delivered');
+  await settle(300);
+  assert.deepEqual(ext.actions().map((m) => [m.id, m.session]).sort(), [['a-1', 'a'], ['a-b-1', 'a-b'], ['a-b-9', 'a']]);
+  assert.equal(ext.cancels().length, 0, 'no cancel was forwarded for any of them');
+});
+
+test('S-3: a queued call whose final id carries another session\'s prefix (a + b-9 = a-b-9): the owner\'s cancel drops it, the prefix session a-b\'s cancel does not', async (t) => {
+  const b = await bridge(t);
+  const a = await b.connectAgent('a');
+  const ab = await b.connectAgent('a-b');
+  a.action('b-9');
+  await settle(200);
+  ab.cancel('a-b-9');
+  await settle(250);
+  const first = await b.connectExtension();
+  await until(() => first.actions().some((m) => m.id === 'a-b-9' && m.session === 'a'), 3000, 'a-b\'s cancel did not remove a\'s queued call');
+  first.ws.close();
+  await settle(300);
+
+  // A second round, this time the owner cancels before any extension is there.
+  const c = await bridge(t);
+  const a2 = await c.connectAgent('a');
+  await c.connectAgent('a-b');
+  a2.action('b-9');
+  await settle(200);
+  a2.cancel('a-b-9');
+  await settle(200);
+  const ext = await c.connectExtension();
+  await settle(500);
+  assert.equal(ext.actions().length, 0, 'the owner\'s cancel removed it');
+});
+
+test('S-3: a cancel that arrives after the call was delivered is still forwarded to the extension (the queue branch changes nothing there)', async (t) => {
+  const b = await bridge(t);
+  const ext = await b.connectExtension();
+  const a = await b.connectAgent('a');
+  a.action('x');
+  await until(() => ext.actions().some((m) => m.id === 'a-x'));
+  a.cancel('a-x');
+  const frame = await until(() => ext.cancels()[0], 3000, 'forwarded');
+  assert.equal(frame.id, 'a-x');
+  assert.equal(frame.session, 'a');
+});
+
+test('S-3: a call queued for the extension is dropped from the queue by its cancel even when other sessions queued calls first (no index mix-up)', async (t) => {
+  const b = await bridge(t);
+  const one = await b.connectAgent('one');
+  const two = await b.connectAgent('two');
+  one.action('1');
+  two.action('1');
+  one.action('2');
+  two.action('2');
+  await settle(250);
+  two.cancel('two-1');
+  one.cancel('one-2');
+  await settle(250);
+  const ext = await b.connectExtension();
+  await until(() => ext.actions().length >= 2, 3000, 'two calls delivered');
+  await settle(300);
+  assert.deepEqual(ext.actions().map((m) => m.id), ['one-1', 'two-2']);
+});
+
+test('S-3: cancelling a queued call twice, and from a stranger, is harmless: the call stays out and a later call still goes through', async (t) => {
+  const b = await bridge(t);
+  const a = await b.connectAgent('a');
+  const zed = await b.connectAgent('zed');
+  a.action('1');
+  zed.cancel('a-1');
+  a.cancel('a-1');
+  a.cancel('a-1'); // twice: the second finds nothing
+  await settle(200);
+  const ext = await b.connectExtension();
   const fresh = await b.connectAgent('fresh');
   fresh.action('n');
   await until(() => ext.actions().some((m) => m.id === 'fresh-n'));
+  assert.equal(ext.actions().some((m) => m.id === 'a-1'), false);
   ext.answer('fresh-n');
   assert.equal((await until(() => fresh.results('fresh-n')[0])).success, true);
 });

@@ -153,7 +153,7 @@ test('B1: a path with spaces and a trailing newline/space is taken whole and tri
   assert.equal(mod.downloadDir(), 'D:\\My Files\\Down loads');
 }));
 
-test('B1: the lookup is the documented one: reg (or BROWSERZAP_REG_BIN) query of the Downloads GUID, hidden window, bounded by a timeout', () => withEnv(() => {
+test('B1: the lookup is the documented one: the system reg.exe by its full path (or BROWSERZAP_REG_BIN) query of the Downloads GUID, hidden window, bounded by a timeout', () => withEnv(() => {
   const { mod } = load();
   let seen;
   mod.prewarmDownloadDir({ platform: 'win32', env: { BROWSERZAP_REG_BIN: 'C:\\tools\\my-reg.exe' }, execFileFn: (cmd, args, opts) => { seen = { cmd, args, opts }; } });
@@ -166,7 +166,12 @@ test('B1: the lookup is the documented one: reg (or BROWSERZAP_REG_BIN) query of
 
   let plain;
   mod.prewarmDownloadDir({ platform: 'win32', env: {}, execFileFn: (cmd) => { plain = cmd; } });
-  assert.equal(plain, 'reg');
+  // No bare `reg` (S-1, 0.9.3): the system one, by full path, so a reg.exe in the working directory is never run.
+  assert.equal(plain, 'C:\\Windows\\System32\\reg.exe');
+
+  let rooted;
+  mod.prewarmDownloadDir({ platform: 'win32', env: { SystemRoot: 'D:\\Win' }, execFileFn: (cmd) => { rooted = cmd; } });
+  assert.equal(rooted, 'D:\\Win\\System32\\reg.exe');
 }));
 
 test('B1: prewarmDownloadDir returns at once and does not run reg itself in the calling thread', () => withEnv(() => {
