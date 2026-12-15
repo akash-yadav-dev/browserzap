@@ -12,6 +12,7 @@
 
 const { TOOL_TO_ACTION, PAGE_TOOLS } = require('./tools');
 const { callDeadlineMs } = require('./limits');
+const { trace } = require('./trace');
 
 const ENVELOPE_KEYS = new Set(['state', 'summary', 'evidence', 'nextAction']);
 
@@ -95,6 +96,7 @@ function createActionClient({ session, send, ready = () => Promise.resolve(), de
 
   function start(action, params, callDeadlineMs = deadlineMs) {
     const id = `${session}-${++nextId}`;
+    trace('exec.start', id, { action });
     // A cancel can arrive before the call is sent (while waiting for the bridge
     // session); it must stop the call from being sent at all (audit AU-14).
     let cancelledEarly = false;
@@ -119,6 +121,7 @@ function createActionClient({ session, send, ready = () => Promise.resolve(), de
         send({ type: 'cancel', id, session });
         reject(failure('CANCELLED', cancelMessage));
       };
+      trace('exec.send', id);
       if (!send({ type: 'action', action, id, session, params })) {
         pending.delete(id);
         clearTimeout(timer);
@@ -133,6 +136,7 @@ function createActionClient({ session, send, ready = () => Promise.resolve(), de
     const entry = msg?.type === 'result' ? pending.get(msg.id) : undefined;
     if (!entry) return false;
     pending.delete(msg.id);
+    trace('exec.result', msg.id, { sw: msg.data?.evidence?.timings?.receivedAt ?? msg.evidence?.timings?.receivedAt });
     entry.resolve(msg);
     return true;
   }

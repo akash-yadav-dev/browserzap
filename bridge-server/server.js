@@ -40,6 +40,7 @@ const feedback = require('./feedback');
 const { createProfileLabels, nameKey } = require('./profile-labels');
 const { LIMITS, MAX_PROBE_PROFILES, PROFILE_PROBE_TIMEOUT_MS, PROFILE_ACTION_TIMEOUT_MS } = require('./limits');
 const { compareVersions } = require('./extension-version');
+const { trace, enabled: traceEnabled } = require('./trace');
 const { STORE_EXTENSION_ID } = require('./extension-id');
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -735,6 +736,9 @@ function createBridgeServer(options = {}) {
     // This session has really worked in its profile: moving it elsewhere now closes tabs (B5).
     const session = agentSessions.get(msg.session);
     if (session) session.acted = true;
+    // Tracing (BROWSERZAP_TRACE): ask the extension to report when it received the call.
+    if (traceEnabled) msg.trace = true;
+    trace('bridge.to_ext', msg.id);
     ext.send(JSON.stringify(msg));
   }
 
@@ -1045,11 +1049,15 @@ function createBridgeServer(options = {}) {
             });
           return;
         }
-        if (msg.type === 'result' && typeof msg.id === 'string') inflight.delete(msg.id);
+        if (msg.type === 'result' && typeof msg.id === 'string') {
+          inflight.delete(msg.id);
+          trace('bridge.from_ext', msg.id);
+        }
         const targetSession = msg.session;
         if (targetSession && agentSessions.has(targetSession)) {
           const agent = agentSessions.get(targetSession);
           if (agent.ws && agent.ws.readyState === WebSocket.OPEN) {
+            if (msg.type === 'result') trace('bridge.to_agent', msg.id);
             agent.ws.send(data.toString());
           }
         }
@@ -1094,6 +1102,7 @@ function createBridgeServer(options = {}) {
       if (msg.type === 'action' && !msg.id.startsWith(`${sessionId}-`)) {
         msg.id = `${sessionId}-${msg.id}`.slice(0, 128);
       }
+      if (msg.type === 'action') trace('bridge.in', msg.id, { action: msg.action });
 
       if (msg.type !== 'action') {
         // A cancel only ever ends the sender's own call. Naming another session's id must not drop that call's in-flight

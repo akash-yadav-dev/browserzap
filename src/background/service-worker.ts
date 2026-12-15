@@ -2203,6 +2203,8 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
   logEntry.status = result.success ? 'success' : 'error';
   const timings = (result.data?.evidence as { timings?: Record<string, number> } | undefined)?.timings;
   if (timings && preparedMs !== null) Object.assign(timings, { prepare: preparedMs, extension: Date.now() - receivedAt });
+  // A traced call (the bridge sets `trace` when BROWSERZAP_TRACE is on) also reports when this worker received it.
+  if (timings && preparedMs !== null && (message as { trace?: boolean }).trace === true) timings.receivedAt = receivedAt;
   reply(sessionId, result);
   broadcastState();
 }
