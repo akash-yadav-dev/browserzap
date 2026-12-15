@@ -19,7 +19,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnSync, execFile } = require('child_process');
 
 const DOWNLOADS_GUID = '{374DE290-123F-4565-9164-39C4925E467B}';
 const SHELL_FOLDERS = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders';
@@ -41,16 +41,47 @@ function expandWindowsVars(value, env) {
   });
 }
 
+/** The Downloads folder out of `reg query` output, or null. */
+function folderFromRegistry(stdout, env) {
+  const match = /REG_(?:EXPAND_)?SZ\s+(.+?)\s*$/m.exec(stdout ?? '');
+  if (!match) return null;
+  const dir = expandWindowsVars(match[1], env);
+  return /%/.test(dir) ? null : dir;
+}
+
+/** The Windows Downloads folder as `prewarmDownloadDir` found it, or null while it has not (or could not). */
+let prewarmed = null;
+
+/**
+ * Look the Windows Downloads folder up in the background (perf wave 2, B1). Without it the first click or Enter of an MCP
+ * server ran `reg query` synchronously on the call's own path: about 0.65 s measured, with the event loop blocked.
+ * Called once when the MCP server starts; a call that arrives before the answer does the same lookup as before, so this
+ * can only make the first call faster.
+ */
+function prewarmDownloadDir({ env = process.env, platform = process.platform, execFileFn = execFile } = {}) {
+  if (platform !== 'win32' || env.BROWSERZAP_DOWNLOAD_DIR) return;
+  try {
+    execFileFn(env.BROWSERZAP_REG_BIN || 'reg', ['query', SHELL_FOLDERS, '/v', DOWNLOADS_GUID],
+      { encoding: 'utf8', windowsHide: true, timeout: 10_000 }, (error, stdout) => {
+        if (error) return;
+        const dir = folderFromRegistry(stdout, env);
+        if (dir) prewarmed = dir;
+      });
+  } catch {
+    // The synchronous lookup in downloadDir() still works.
+  }
+}
+
 /** Where the browser saves downloads. */
-function downloadDir({ env = process.env, platform = process.platform, home = os.homedir(), run = defaultRun } = {}) {
+function downloadDir(options) {
+  const { env = process.env, platform = process.platform, home = os.homedir(), run = defaultRun } = options ?? {};
   if (env.BROWSERZAP_DOWNLOAD_DIR) return path.resolve(env.BROWSERZAP_DOWNLOAD_DIR);
+  // Only the real lookup (no options) may use the background answer; a test or caller that injects its own never does.
+  if (options === undefined && prewarmed) return prewarmed;
   if (platform === 'win32') {
     const result = run(['query', SHELL_FOLDERS, '/v', DOWNLOADS_GUID]);
-    const match = result.status === 0 && /REG_(?:EXPAND_)?SZ\s+(.+?)\s*$/m.exec(result.stdout ?? '');
-    if (match) {
-      const dir = expandWindowsVars(match[1], env);
-      if (!/%/.test(dir)) return dir;
-    }
+    const dir = result.status === 0 ? folderFromRegistry(result.stdout, env) : null;
+    if (dir) return dir;
   }
   return path.join(home, 'Downloads');
 }
@@ -223,6 +254,6 @@ function describe(e) {
 }
 
 module.exports = {
-  asksWhereToSave, ASK_HINT, downloadDir, snapshot, names, arrived, createArrivalWatcher, since, waitFor, describe, finalName,
+  asksWhereToSave, ASK_HINT, downloadDir, prewarmDownloadDir, snapshot, names, arrived, createArrivalWatcher, since, waitFor, describe, finalName,
   expandWindowsVars, PARTIAL_RE,
 };

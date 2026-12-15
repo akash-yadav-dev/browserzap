@@ -757,5 +757,7 @@ if (SUBCOMMANDS.has(command)) {
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 } else {
+  // The first click or Enter needs the Downloads folder; look it up now, in the background (perf wave 2, B1).
+  require('./downloads').prewarmDownloadDir();
   require('./mcp-server.js');
 }

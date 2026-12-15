@@ -30,6 +30,40 @@ test('the download folder: override, the Windows known folder, then ~/Downloads'
   assert.equal(downloads.downloadDir({ env: {}, platform: 'linux', home: '/home/pat' }), path.join('/home/pat', 'Downloads'));
 });
 
+// ─── B1 (perf wave 2): the Windows lookup runs in the background, off the first call's path ───
+
+test('prewarmDownloadDir: the background answer is used by the real lookup, never by one that injects its own', () => {
+  const saved = process.env.BROWSERZAP_DOWNLOAD_DIR;
+  delete process.env.BROWSERZAP_DOWNLOAD_DIR;
+  try {
+    // Not Windows, or an override set: nothing is started.
+    let started = 0;
+    const spy = () => { started += 1; };
+    downloads.prewarmDownloadDir({ platform: 'linux', env: {}, execFileFn: spy });
+    downloads.prewarmDownloadDir({ platform: 'win32', env: { BROWSERZAP_DOWNLOAD_DIR: 'D:\\dl' }, execFileFn: spy });
+    assert.equal(started, 0);
+
+    // A failed lookup (or a throwing spawn) leaves the synchronous path in charge and never throws.
+    downloads.prewarmDownloadDir({ platform: 'win32', env: {}, execFileFn: (cmd, args, opts, cb) => cb(new Error('reg missing'), '') });
+    downloads.prewarmDownloadDir({ platform: 'win32', env: {}, execFileFn: () => { throw new Error('spawn failed'); } });
+    // An answer with an unexpanded variable is not used either.
+    downloads.prewarmDownloadDir({ platform: 'win32', env: {}, execFileFn: (cmd, args, opts, cb) => cb(null, '    {374DE290-123F-4565-9164-39C4925E467B}    REG_EXPAND_SZ    %NOPE%\\Downloads\r\n') });
+    const injected = () => ({ status: 0, stdout: '    {374DE290-123F-4565-9164-39C4925E467B}    REG_SZ    F:\\Sync\r\n' });
+    assert.equal(downloads.downloadDir({ env: {}, platform: 'win32', run: injected }), 'F:\\Sync', 'no usable answer yet: the lookup runs');
+
+    // A good answer: the real lookup (no options) returns it without running reg; an injected lookup still runs its own.
+    let args;
+    downloads.prewarmDownloadDir({ platform: 'win32', env: {}, execFileFn: (cmd, a, opts, cb) => { args = a; cb(null, '    {374DE290-123F-4565-9164-39C4925E467B}    REG_SZ    E:\\Pre Warmed\r\n'); } });
+    assert.deepEqual(args.slice(0, 2), ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders']);
+    assert.equal(downloads.downloadDir(), 'E:\\Pre Warmed');
+    assert.equal(downloads.downloadDir({ env: {}, platform: 'win32', run: injected }), 'F:\\Sync');
+    // An override still wins over the background answer.
+    assert.equal(downloads.downloadDir({ env: { BROWSERZAP_DOWNLOAD_DIR: 'D:\\dl' }, platform: 'win32' }), path.resolve('D:\\dl'));
+  } finally {
+    if (saved !== undefined) process.env.BROWSERZAP_DOWNLOAD_DIR = saved;
+  }
+});
+
 test('a download in progress, then finished: one entry that becomes complete', () => {
   const dir = freshDir();
   fs.writeFileSync(path.join(dir, 'old-report.pdf'), 'old');
