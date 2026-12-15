@@ -85,7 +85,7 @@ export async function guardDialogs(tabId: number): Promise<void> {
 }
 
 /** After the action: stop intercepting, and say whether a file chooser was asked for. */
-export async function releaseDialogs(tabId: number): Promise<{ multiple: boolean } | null> {
+export async function releaseDialogs(tabId: number, options: { wait?: boolean } = {}): Promise<{ multiple: boolean } | null> {
   if (!choosers.has(tabId)) return null;
   const opened = choosers.get(tabId) ?? null;
   choosers.delete(tabId);
@@ -94,6 +94,9 @@ export async function releaseDialogs(tabId: number): Promise<{ multiple: boolean
   // stays queued in Chrome, so interception still ends as soon as the dialog closes.
   const off = cdp(tabId, 'Page.setInterceptFileChooserDialog', { enabled: false });
   off.catch(() => {});
+  // An action's own result does not wait for it (B2): on a busy page the renderer answers only between long tasks, and
+  // Chrome runs the commands of one session in order, so the next call's commands still follow this one.
+  if (options.wait === false) return opened ? { multiple: opened.multiple } : null;
   await withTimeout(off, RELEASE_WAIT_MS, () => new Error('held by an open dialog')).catch(() => {});
   return opened ? { multiple: opened.multiple } : null;
 }

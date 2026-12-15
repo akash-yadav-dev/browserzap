@@ -1587,6 +1587,8 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
   const pressed = describeKey(parsed);
   let input: 'trusted' | 'dom' = 'trusted';
   let keyResult: { prevented?: boolean; defaultAction?: string } = {};
+  // The requests this key starts (an SPA search on Enter) are the key's own: the watch holds for them like a click's (B3).
+  const pressStartedAt = Date.now();
 
   try {
     await ensureDebuggerAttached(ctx.tabId);
@@ -1637,7 +1639,9 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
   }
 
   const acted = Boolean(keyResult.defaultAction && keyResult.defaultAction !== 'none');
-  const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, url: before.url, acted }, undefined, watchMs);
+  // Like a click, an Enter in a web app is not reported settled while the requests it started are loading: the result
+  // (the search's rows) is drawn when they end. Bounded by the same budget as a click's hold (LIMITS.NAVIGATION_FOLLOW_MS).
+  const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, url: before.url, acted, networkSinceMs: pressStartedAt }, undefined, watchMs);
   evidence.input = input;
   evidence.key = pressed;
   if (keyResult.defaultAction) evidence.defaultAction = keyResult.defaultAction;
@@ -2385,7 +2389,7 @@ export async function executeAction(action: AgentAction, ctx: ActionContext): Pr
     result = { ...result, data: { ...result.data, evidence: { ...((result.data.evidence as Record<string, unknown> | undefined) ?? {}), timings } } };
   }
   if (guarded) {
-    const chooser = await releaseDialogs(ctx.tabId);
+    const chooser = await releaseDialogs(ctx.tabId, { wait: false });
     if (chooser && result.success && result.data) {
       result = {
         ...result,

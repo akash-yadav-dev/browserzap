@@ -11,6 +11,14 @@
   more than 300 ms after the click is no longer seen by that call, so read the page again if you need it.
 - **One agent can no longer stop another agent's call from failing fast.** A cancel naming another session's call is
   ignored; before, it could leave that call waiting for its own deadline after the browser extension disconnected.
+- **A click on a busy page returns sooner.** The extension no longer waits, after the click's result is ready, for the
+  page to confirm that it stopped intercepting the file picker. On a page whose main thread is busy this is about 0.2 s
+  of a 0.9 s click (measured: 0.89 s to 0.70 s median); on an idle page it changes nothing you can see.
+- **The first click or key press after the bridge starts no longer stalls for about 0.65 s.** The Downloads folder is
+  looked up in the background at start-up instead of on the first action.
+- **Enter in a web app waits for the requests it starts.** press_key now holds, like a click does, while the requests
+  the key started are still loading, so a search submitted with Enter returns with its results instead of an empty
+  list. The hold is bounded by the same 1.2 s as a click's.
 
 ## 0.9.2 — faster, surer clicks and one-call forms (2026-12-14)
 

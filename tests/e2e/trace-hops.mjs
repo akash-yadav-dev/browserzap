@@ -31,6 +31,9 @@ import { startStack, startMcp, until, ROOT } from './harness.mjs';
 const RUNS = Number(process.env.TRACE_RUNS || 20);
 const IDLE_S = Number(process.env.TRACE_IDLE_S || 40);
 const IDLE_RUNS = Number(process.env.TRACE_IDLE_RUNS || 3);
+const BUSY_RUNS = Number(process.env.TRACE_BUSY_RUNS || 10);
+const ONLY = process.env.TRACE_ONLY ? new Set(process.env.TRACE_ONLY.split(',')) : null;
+const want = (name) => ONLY === null || ONLY.has(name);
 const THINK_MS = Number(process.env.TRACE_THINK_MS || 3000);
 const OUT = process.env.TRACE_OUT || path.join(ROOT, 'artifacts', 'perf-wave2', 'data', 'trace-hops.json');
 const TRACE_FILE = path.join(os.tmpdir(), `browserzap-trace-${process.pid}.jsonl`);
@@ -65,19 +68,26 @@ async function plain(tool, args) {
 try {
   await plain('browser_status', { includeTab: true });
 
-  for (let run = 1; run <= RUNS; run++) {
+  if (want('s12')) for (let run = 1; run <= RUNS; run++) {
     await plain('browser_navigate', { url: `${base}/ambiguous.html` });
     await sleep(THINK_MS);
     await timed('S12 ambiguous click', run, 'element_click', { target: { name: 'Continue' } });
   }
 
-  for (let run = 1; run <= Math.min(RUNS, 10); run++) {
+  if (want('s14')) for (let run = 1; run <= Math.min(RUNS, 10); run++) {
     await plain('browser_navigate', { url: `${base}/perf1/moving.html?shift&slide` });
     await sleep(rand(THINK_MS, THINK_MS + 1800));
     await timed('S14 moving target', run, 'element_click', { target: { role: 'button', name: 'Choose green' } });
   }
 
-  for (let run = 1; run <= IDLE_RUNS; run++) {
+  // A 180 ms task every 200 ms keeps the main thread busy: where `prepare` (the pre-action reads) shows (backlog F2).
+  if (want('busy')) for (let run = 1; run <= BUSY_RUNS; run++) {
+    await plain('browser_navigate', { url: `${base}/bench2/busy.html` });
+    await sleep(THINK_MS);
+    await timed('S4 busy click', run, 'element_click', { target: { role: 'button', name: 'Mark as read' } });
+  }
+
+  if (want('idle')) for (let run = 1; run <= IDLE_RUNS; run++) {
     await plain('browser_navigate', { url: `${base}/bench2/click.html` });
     process.stdout.write(`  idle ${IDLE_S} s (run ${run}/${IDLE_RUNS}) ...\n`);
     await sleep(IDLE_S * 1000);
@@ -107,7 +117,7 @@ for (const s of samples) {
   if (typeof recv === 'number') {
     for (const h of byId.values()) if (h['exec.result']?.sw === recv) { hops = h; break; }
   }
-  const row = { scenario: s.scenario, run: s.run, ms: s.ms, ok: s.ok, code: s.code, extension: s.timings?.extension ?? null, prepare: s.timings?.prepare ?? null };
+  const row = { scenario: s.scenario, run: s.run, ms: s.ms, ok: s.ok, code: s.code, extension: s.timings?.extension ?? null, prepare: s.timings?.prepare ?? null, timings: s.timings };
   if (hops && hops['exec.start'] && hops['exec.send'] && hops['bridge.in'] && hops['bridge.to_ext'] && hops['bridge.from_ext'] && hops['bridge.to_agent']) {
     const ext = s.timings.extension;
     Object.assign(row, {
