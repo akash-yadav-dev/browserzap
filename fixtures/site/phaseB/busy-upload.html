@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Phase B busy upload</title></head>
+<body>
+<h1>Phase B: a busy page with a file input</h1>
+<p>A 180 ms long task every 200 ms keeps the main thread about 90% busy (like bench2/busy.html), and the page has a
+file input, so a click on "Resume" asks for a file while the renderer is slow to answer. tests/e2e/perf-wave2-phaseB.e2e.mjs.</p>
+<p><label for="resume">Resume</label> <input id="resume" type="file"></p>
+<button type="button" id="mark">Mark as read</button>
+<div id="state" role="status">unread</div>
+<script>
+  'use strict';
+  setInterval(function () { var end = performance.now() + 180; while (performance.now() < end) { /* long task */ } }, 200);
+  document.getElementById('mark').addEventListener('click', function () {
+    var s = document.getElementById('state');
+    s.textContent = s.textContent === 'unread' ? 'read' : 'unread';
+  });
+</script>
+</body></html>
