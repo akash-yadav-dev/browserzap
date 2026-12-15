@@ -22,6 +22,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { execFileSync, spawn } = require('child_process');
+const { regExecutable } = require('./system-bin');
 
 /** Set to 0 (or false/off/no) to stop BrowserZap opening Chrome itself. */
 const AUTO_LAUNCH_ENV = 'BROWSERZAP_AUTO_LAUNCH';
@@ -59,7 +60,7 @@ function defaultChromePaths(platform = process.platform, env = process.env) {
  */
 function readRegistryDefault(key) {
   try {
-    const output = execFileSync('reg', ['query', key, '/ve'], {
+    const output = execFileSync(regExecutable(), ['query', key, '/ve'], {
       encoding: 'utf8',
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'ignore'],

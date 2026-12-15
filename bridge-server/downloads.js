@@ -20,6 +20,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync, execFile } = require('child_process');
+const { regExecutable } = require('./system-bin');
 
 const DOWNLOADS_GUID = '{374DE290-123F-4565-9164-39C4925E467B}';
 const SHELL_FOLDERS = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders';
@@ -29,7 +30,7 @@ const MAX_WAIT_MS = 120_000;
 const MAX_LISTED = 50;
 
 function defaultRun(argv) {
-  const result = spawnSync(process.env.BROWSERZAP_REG_BIN || 'reg', argv, { encoding: 'utf8', windowsHide: true });
+  const result = spawnSync(regExecutable(), argv, { encoding: 'utf8', windowsHide: true });
   return { status: result.status ?? 1, stdout: result.stdout ?? '' };
 }
 
@@ -61,7 +62,7 @@ let prewarmed = null;
 function prewarmDownloadDir({ env = process.env, platform = process.platform, execFileFn = execFile } = {}) {
   if (platform !== 'win32' || env.BROWSERZAP_DOWNLOAD_DIR) return;
   try {
-    execFileFn(env.BROWSERZAP_REG_BIN || 'reg', ['query', SHELL_FOLDERS, '/v', DOWNLOADS_GUID],
+    execFileFn(regExecutable(env, platform), ['query', SHELL_FOLDERS, '/v', DOWNLOADS_GUID],
       { encoding: 'utf8', windowsHide: true, timeout: 10_000 }, (error, stdout) => {
         if (error) return;
         const dir = folderFromRegistry(stdout, env);

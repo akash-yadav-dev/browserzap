@@ -23,6 +23,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const { regExecutable } = require('./system-bin');
 
 const { version: PACKAGE_VERSION } = require('../package.json');
 const { configDir } = require('./secret');
@@ -137,7 +138,7 @@ function writeNativeHost({ dir = configDir(), platform = process.platform, nodeP
 
 /** Default registry runner. BROWSERZAP_REG_BIN exists so tests can point at a stub. */
 function defaultRegistryRunner(argv) {
-  const bin = process.env.BROWSERZAP_REG_BIN || 'reg';
+  const bin = regExecutable();
   const result = spawnSync(bin, argv, { encoding: 'utf8', windowsHide: true });
   return {
     status: result.status ?? 1,

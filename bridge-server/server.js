@@ -1125,6 +1125,11 @@ function createBridgeServer(options = {}) {
           // session `a` is a prefix of session `a-b`'s ids (C5).
           if (!msg.id.startsWith(`${sessionId}-`) || idOfAnotherSession(msg.id, sessionId)) return;
           if (inflight.get(msg.id)?.session === msg.session) inflight.delete(msg.id);
+          // A call still waiting for the extension is cancelled too, not delivered later (S-3).
+          for (let i = pendingForExtension.length - 1; i >= 0; i--) {
+            const queued = pendingForExtension[i].msg;
+            if (queued.id === msg.id && queued.session === sessionId) pendingForExtension.splice(i, 1);
+          }
         }
         const session = agentSessions.get(sessionId);
         sendTo(profileSocket(session?.profile), msg);

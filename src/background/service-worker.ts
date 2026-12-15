@@ -1575,6 +1575,12 @@ async function handleBridgeMessage(message: AgentMessage): Promise<void> {
   }
 
   // Registered before any wait, so a cancel reaches a call that is still waiting for a finish (R2-07).
+  // One id is one call: a duplicate would overwrite the first call's entry, and the first call's cleanup would then
+  // delete the second's, leaving it impossible to cancel (S-4).
+  if (inflight.has(message.id)) {
+    reply(sessionId, failed(message.id, 'INVALID_ARGUMENT', 'That call id is already in use by a running call; nothing was done. Use a different id.'));
+    return;
+  }
   const controller = new AbortController();
   inflight.set(message.id, { controller, session: sessionId });
   // A finish of this session's task is under way: wait for it, then act in the fresh task (R1-08). Bounded and
@@ -1584,7 +1590,7 @@ async function handleBridgeMessage(message: AgentMessage): Promise<void> {
   if (finishingNow) {
     const waited = await waitForFinish(finishingNow, controller.signal);
     if (waited !== 'done') {
-      inflight.delete(message.id);
+      if (inflight.get(message.id)?.controller === controller) inflight.delete(message.id);
       reply(sessionId, waited === 'cancelled'
         ? failed(message.id, 'CANCELLED', 'The call was cancelled while the previous task was still being finished; nothing was done.')
         : failed(message.id, 'TIMEOUT', 'The previous task is still being finished, so nothing was done.', {
@@ -1608,7 +1614,7 @@ async function handleBridgeMessage(message: AgentMessage): Promise<void> {
     reply(sessionId, failed(message.id, 'INTERNAL', err instanceof Error ? err.message : String(err)));
   } finally {
     clearActivity(sessionId);
-    inflight.delete(message.id);
+    if (inflight.get(message.id)?.controller === controller) inflight.delete(message.id);
     if (heldTab !== null) releaseDebugger(heldTab);
     if (session.activeTabId !== null) session.tabLastUsed[session.activeTabId] = Date.now();
     if (sessions.get(sessionId) === session) scheduleIdleTrim(session);
