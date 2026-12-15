@@ -1639,9 +1639,10 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
   }
 
   const acted = Boolean(keyResult.defaultAction && keyResult.defaultAction !== 'none');
-  // Like a click, an Enter in a web app is not reported settled while the requests it started are loading: the result
-  // (the search's rows) is drawn when they end. Bounded by the same budget as a click's hold (LIMITS.NAVIGATION_FOLLOW_MS).
-  const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, url: before.url, acted, networkSinceMs: pressStartedAt }, undefined, watchMs);
+  // Like a click, a submitting key (Enter, Ctrl+Enter) in a web app is not reported settled while the requests it started
+  // are loading: the result (the search's rows) is drawn when they end. Bounded by the same budget as a click's hold
+  // (LIMITS.NAVIGATION_FOLLOW_MS). Ordinary keys do not hold: typing into an autosuggest box must stay quick.
+  const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, url: before.url, acted, ...(submit ? { networkSinceMs: pressStartedAt } : {}) }, undefined, watchMs);
   evidence.input = input;
   evidence.key = pressed;
   if (keyResult.defaultAction) evidence.defaultAction = keyResult.defaultAction;

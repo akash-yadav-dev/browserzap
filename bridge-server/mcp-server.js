@@ -52,6 +52,8 @@ const feedback = require('./feedback');
 /** The head of a result frame, the shape the bridge's fast relay checks (server.js RESULT_HEAD_RE). */
 const UNREADABLE_RESULT_RE = /^\{"type":"result","id":"([A-Za-z0-9_-]{1,128})"/;
 const downloads = require('./downloads');
+// The first click or Enter needs the Downloads folder: look it up now, in the background (perf wave 2, B1).
+downloads.prewarmDownloadDir();
 const { createRunRegistry, compactBatch, probeResume, RunError } = require('./background-runs');
 
 const { WorkflowError, Recorder } = workflows;

@@ -11,14 +11,18 @@
   more than 300 ms after the click is no longer seen by that call, so read the page again if you need it.
 - **One agent can no longer stop another agent's call from failing fast.** A cancel naming another session's call is
   ignored; before, it could leave that call waiting for its own deadline after the browser extension disconnected.
-- **A click on a busy page returns sooner.** The extension no longer waits, after the click's result is ready, for the
-  page to confirm that it stopped intercepting the file picker. On a page whose main thread is busy this is about 0.2 s
-  of a 0.9 s click (measured: 0.89 s to 0.70 s median); on an idle page it changes nothing you can see.
-- **The first click or key press after the bridge starts no longer stalls for about 0.65 s.** The Downloads folder is
-  looked up in the background at start-up instead of on the first action.
-- **Enter in a web app waits for the requests it starts.** press_key now holds, like a click does, while the requests
-  the key started are still loading, so a search submitted with Enter returns with its results instead of an empty
-  list. The hold is bounded by the same 1.2 s as a click's.
+- **A click no longer waits for the page to confirm it stopped intercepting the file picker.** The extension used to
+  wait for that confirmation after the click's result was ready. On a page whose main thread is busy that wait was
+  measured at about 0.2 s of a 0.9 s click (call time seen by the agent: 0.89 s to 0.70 s median, headless Chrome,
+  three runs of ten); when the click opens a JavaScript dialog it was up to 1 s. On an idle page there is nothing to see.
+  The `timings.total` in a result does not include this wait, so it does not show the change.
+- **The first click or key press after the MCP server starts no longer stalls for about 0.65 s on Windows.** The
+  Downloads folder is looked up in the background when the server starts (also under `browserzap run`) instead of on
+  the first action.
+- **Enter in a web app waits for the requests it starts.** press_key holds, like a click does, while the requests a
+  submitting key (Enter, Ctrl+Enter) started are still loading, so a search submitted with Enter returns with its
+  results instead of an empty list. The hold is bounded by the same 1.2 s as a click's and needs the page to change
+  and then be quiet for 150 ms; ordinary keys (typing, Tab, Escape) do not hold.
 
 ## 0.9.2 — faster, surer clicks and one-call forms (2026-12-14)
 
