@@ -192,6 +192,16 @@ test('close-all on a build without `actions`: one close_tab per helper only, UNS
   assert.equal(envelope.evidence.kept, 3);
   assert.equal(envelope.evidence.unsupportedAction, 'finish_task');
   assert.equal(envelope.evidence.extensionVersion, '0.9.1');
+  // C1 (perf wave 2): the release counts sit at the TOP LEVEL of the envelope, where a current extension's answer puts
+  // them, and a copy stays in `evidence` for agents that read it there. The two are the same values.
+  assert.equal(envelope.finished, false);
+  assert.equal(envelope.closed, 1);
+  assert.equal(envelope.kept, 3);
+  assert.deepEqual(envelope.closedTabIds, [12]);
+  assert.deepEqual(envelope.keptTabIds, [11, 13, 14]);
+  for (const key of ['finished', 'closed', 'kept', 'closedTabIds', 'keptTabIds']) {
+    assert.deepEqual(envelope[key], envelope.evidence[key], `top-level ${key} equals the copy in evidence`);
+  }
   assert.match(envelope.summary, /^Closed 1 helper tab\(s\)\. The BrowserZap extension in Chrome \(0\.9\.1\) is too old to close the main tab/);
   assert.match(envelope.nextAction, /Do not repeat this call/);
   const actions = s.received.filter((m) => m.type === 'action');
@@ -206,6 +216,43 @@ test('close-all on a build without `actions` while the person has control: refus
   assert.equal(envelope.ok, false);
   assert.equal(envelope.error.code, 'USER_ACTION_REQUIRED');
   assert.equal(s.received.filter((m) => m.type === 'action' && m.action === 'close_tab').length, 0);
+});
+
+test('close-all on a build with no helper tab to close: closed 0, the main tab kept, counts at the top level and in evidence', async (t) => {
+  const onlyMain = [{ id: 11, url: 'http://127.0.0.1:8788/a.html', title: 'A', active: true, role: 'main' }];
+  const s = await startStdioStack({
+    sandbox, hello: { extensionId: STORE_ID, extensionVersion: '0.9.1' },
+    onAction: (msg, reply) => reply(msg.action === 'list_tabs'
+      ? { success: true, data: { state: 'completed', summary: '1 tab(s)', evidence: {}, tabs: onlyMain } }
+      : { success: true, data: { state: 'completed', summary: 'ok', evidence: {} } }),
+  });
+  t.after(() => s.stop());
+  const { envelope } = await s.call('browser_close_tab', { all: true });
+  assert.equal(envelope.error.code, 'UNSUPPORTED');
+  assert.deepEqual([envelope.finished, envelope.closed, envelope.kept, envelope.closedTabIds, envelope.keptTabIds], [false, 0, 1, [], [11]]);
+  assert.deepEqual([envelope.evidence.finished, envelope.evidence.closed, envelope.evidence.kept, envelope.evidence.closedTabIds, envelope.evidence.keptTabIds], [false, 0, 1, [], [11]]);
+  assert.doesNotMatch(envelope.summary, /^Closed 0/);
+});
+
+test('close-all on a current extension: finished, closed, kept and the tab ids are at the top level of the envelope (docs/TOOL_CONTRACT.md)', async (t) => {
+  // The shape the real service worker sends: the release counts are the answer's own fields, next to `state` and `summary`.
+  const s = await startStdioStack({
+    sandbox, hello: { extensionVersion: '0.9.3', actions: [...VALID_AGENT_ACTIONS] },
+    onAction: (msg, reply) => reply({
+      success: true,
+      data: { state: 'completed', summary: 'Task finished: closed 2 tab(s), kept 1 for the person (ungrouped, with a note).', evidence: {}, finished: true, closed: 2, kept: 1, closedTabIds: [21, 22], keptTabIds: [23] },
+    }),
+  });
+  t.after(() => s.stop());
+  const { envelope } = await s.call('browser_close_tab', { all: true });
+  assert.equal(envelope.ok, true);
+  assert.equal(envelope.finished, true);
+  assert.equal(envelope.closed, 2);
+  assert.equal(envelope.kept, 1);
+  assert.deepEqual(envelope.closedTabIds, [21, 22]);
+  assert.deepEqual(envelope.keptTabIds, [23]);
+  // The old-extension answer has the same top-level shape, so an agent reads one place for both.
+  assert.deepEqual(Object.keys(envelope).filter((k) => ['finished', 'closed', 'kept', 'closedTabIds', 'keptTabIds'].includes(k)).sort(), ['closed', 'closedTabIds', 'finished', 'kept', 'keptTabIds']);
 });
 
 test('close-all on a build that lists finish_task: finish_task is sent, no helper-only path', async (t) => {

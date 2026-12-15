@@ -144,6 +144,20 @@ const TASKS = [
     check: async (calls) => ({ ok: calls.every((c) => c.ok), bytes: calls[1].bytes }),
   },
   {
+    // Perf wave 2 (C4): a COLD inspect. The page is loaded by the page itself (location.href, no BrowserZap call), so the
+    // extension has not seen it: no engine in it yet and no earlier walk. The two tasks above load it with browser_navigate
+    // first, which may already have touched it.
+    id: 'd_large_cold_inspect', label: '(d) 5 000 controls: page_inspect as the first call on a page loaded without BrowserZap (cold)',
+    setup: async () => {
+      await go('click.html');
+      await evalIn('bench2/click.html', `location.href = ${JSON.stringify(page('large.html'))}`).catch(() => {});
+      await until(() => evalIn('bench2/large.html', `document.readyState === 'complete' && document.querySelectorAll('#rows button').length === 2500 && !!document.querySelector('#late button')`).catch(() => false),
+        { timeout: 20_000, what: 'the large page loaded' });
+    },
+    run: async () => [await call('page_inspect', {})],
+    check: async (calls) => ({ ok: calls[0].ok, bytes: calls[0].bytes }),
+  },
+  {
     id: 'd_large_late_click', label: '(d) 5 000 controls: click "Show summary", inserted 800 ms after load',
     think: 0,
     setup: async () => { await go('large.html'); },

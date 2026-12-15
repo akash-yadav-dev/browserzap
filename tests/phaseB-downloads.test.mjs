@@ -4,7 +4,7 @@
  * Written from the contract, not from the code: the Windows Downloads lookup (`reg query`) runs asynchronously at
  * start-up, so the first `downloadDir()` (no options) does not run a synchronous one; `downloadDir(options)` with an
  * options object never uses the prewarmed value; a failed or timed-out lookup falls back to what it did before;
- * bridge-server/index.js starts the lookup.
+ * bridge-server/mcp-server.js starts the lookup (so `browserzap run`, which spawns it directly, gets it too).
  *
  * Every test loads a FRESH copy of downloads.js (the prewarmed value is module state) and, where the point is "no
  * synchronous reg query", wraps child_process.spawnSync before that load so the call is counted, not inferred.
@@ -201,11 +201,84 @@ test('B1 (Windows only): the real background lookup finds the same folder as the
   }
 });
 
-test('B1: the MCP server entry point requires downloads.js and calls prewarmDownloadDir() at start-up', () => {
-  const source = fs.readFileSync(path.join(path.dirname(MODULE), 'index.js'), 'utf8');
-  const lines = source.split('\n');
-  const call = lines.findIndex((line) => /prewarmDownloadDir\(\)/.test(line));
-  assert.ok(call >= 0, 'index.js calls prewarmDownloadDir()');
-  assert.doesNotMatch(lines[call], /^\s*(\/\/|\*)/, 'and not in a comment');
-  assert.match(lines[call], /require\('\.\/downloads'\)|downloads\.prewarmDownloadDir|prewarmDownloadDir\(\)/);
+/**
+ * The lines of `source` that are real top-level code: not inside a block comment, not a line comment, not indented (so not in
+ * a function, an if or a callback). A line-based reading, enough to tell a statement from a mention in a comment.
+ */
+function topLevelLines(source) {
+  const out = [];
+  let inBlock = false;
+  source.split(/\r?\n/).forEach((line, n) => {
+    const trimmed = line.trim();
+    if (inBlock) {
+      if (trimmed.includes('*/')) inBlock = false;
+      return;
+    }
+    if (trimmed.startsWith('/*')) {
+      inBlock = !trimmed.includes('*/');
+      return;
+    }
+    if (/^\S/.test(line) && !trimmed.startsWith('//')) out.push({ n, text: line });
+  });
+  return out;
+}
+
+const CALL = /^downloads\.prewarmDownloadDir\(\);/;
+
+test('B1 (b2): mcp-server.js, which `browserzap run` starts directly, calls prewarmDownloadDir() at module top level, right after requiring downloads; index.js no longer does', () => {
+  const bridgeDir = path.dirname(MODULE);
+  const mcp = topLevelLines(fs.readFileSync(path.join(bridgeDir, 'mcp-server.js'), 'utf8'));
+  const requireAt = mcp.findIndex((l) => /^const downloads = require\('\.\/downloads'\);/.test(l.text));
+  assert.ok(requireAt >= 0, "mcp-server.js requires './downloads' as `downloads` at top level");
+  const calls = mcp.filter((l) => CALL.test(l.text));
+  assert.equal(calls.length, 1, 'exactly one real, top-level (unindented, uncommented) call');
+  assert.ok(calls[0].n > mcp[requireAt].n, 'after the require');
+  // Not nested in dead code after the declarations: it runs before the first function declaration is even reached.
+  const firstFunction = mcp.find((l) => /^(async )?function\b/.test(l.text));
+  assert.ok(firstFunction && calls[0].n < firstFunction.n, 'before the first function declaration, so it runs at load, not from a handler');
+  assert.ok(calls[0].n - mcp[requireAt].n <= 4, 'close to the require (nothing in between that could throw or return first)');
+
+  // index.js is only a launcher for the MCP server (and the CLI subcommands): it must not start the lookup itself, or a
+  // run through cli-run.js (which spawns mcp-server.js directly) would be the one path without it, and index.js would do it twice.
+  const index = fs.readFileSync(path.join(bridgeDir, 'index.js'), 'utf8');
+  assert.doesNotMatch(index, /prewarmDownloadDir/, 'index.js does not mention prewarmDownloadDir at all');
+  // And cli-run.js starts mcp-server.js directly, which is why the call has to live there.
+  assert.match(fs.readFileSync(path.join(bridgeDir, 'cli-run.js'), 'utf8'), /spawn\(process\.execPath, \[path\.join\(__dirname, 'mcp-server\.js'\)\]/);
+});
+
+test('B1 (b2): the call is really made when the MCP server module loads, by either entry point (win32: one background reg query each)', { skip: !WIN && 'the lookup only exists on Windows' }, async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-prewarm-'));
+  const log = path.join(home, 'execfile.log');
+  const preload = path.join(home, 'preload.cjs');
+  // Records every execFile of a registry query, then lets the process end when stdin is closed.
+  fs.writeFileSync(preload, `
+const cp = require('child_process');
+const fs = require('fs');
+const real = cp.execFile;
+cp.execFile = function (file, args, ...rest) {
+  if (Array.isArray(args) && args[0] === 'query') fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ file, args }) + '\\n');
+  return real.call(this, file, args, ...rest);
+};
+setTimeout(() => process.exit(0), 4000).unref();
+`);
+  const runEntry = (entry) => new Promise((resolve) => {
+    const env = { ...process.env, BROWSERZAP_HOME: home, BROWSERZAP_AUTO_LAUNCH: '0', BROWSERZAP_REG_BIN: path.join(home, 'no-such-reg') };
+    delete env.BROWSERZAP_DOWNLOAD_DIR;
+    delete env.BROWSERZAP_TRACE;
+    const child = childProcess.spawn(process.execPath, ['-r', preload, path.join(path.dirname(MODULE), entry)], { env, stdio: ['ignore', 'ignore', 'ignore'] });
+    child.on('exit', resolve);
+  });
+  try {
+    for (const entry of ['mcp-server.js', 'index.js']) {
+      fs.rmSync(log, { force: true });
+      await runEntry(entry);
+      const lines = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) : [];
+      assert.equal(lines.length, 1, `${entry}: exactly one background registry query at load (got ${lines.length})`);
+      const call = JSON.parse(lines[0]);
+      assert.deepEqual(call.args.slice(0, 1), ['query']);
+      assert.ok(call.args.some((a) => /User Shell Folders/.test(a)), 'it asks for the User Shell Folders key');
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });

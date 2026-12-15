@@ -90,15 +90,15 @@ test('spoof: result, event, finish and session-end frames from an agent are stam
     { type: 'cancel', id: 'victim-1', session: 'victim' },
   ];
   for (const f of frames) s.asker.ws.send(JSON.stringify(f));
-  await until(() => s.extIn.slice(before).length >= frames.length);
+  // The cancel naming the victim's call is no longer forwarded at all (perf wave 2, C5): five of the six frames arrive.
+  await until(() => s.extIn.slice(before).length >= frames.length - 1);
   await settle();
   const got = s.extIn.slice(before);
   for (const m of got) assert.equal(m.session, 'asker', `${m.type}/${m.action ?? m.event ?? ''} reached the extension as ${m.session}`);
   for (const m of got.filter((x) => x.type === 'action')) assert.ok(m.id.startsWith('asker-'), `action id ${m.id} carries the sender's prefix`);
-  // The cancel keeps the victim's id, but its session is the sender's: the extension aborts only ids that start with
-  // `${message.session}-` (service-worker.ts), so it cancels nothing.
-  const cancel = got.find((m) => m.type === 'cancel');
-  assert.ok(cancel && !cancel.id.startsWith(`${cancel.session}-`));
+  // The cancel names the victim's id and is not the sender's: since perf wave 2 (C5) the bridge does not forward it, so
+  // the extension never has to rely on its own prefix check (service-worker.ts) to ignore it.
+  assert.equal(got.filter((m) => m.type === 'cancel').length, 0, 'a cancel for an id outside the sender\'s own prefix is not forwarded');
   // Nothing an agent sends is ever delivered to another agent.
   assert.equal(s.victim.raw.filter((m) => m.type === 'result' || m.type === 'event' && m.event !== 'session_started' && m.event !== 'profiles').length, 0,
     JSON.stringify(s.victim.raw));
@@ -137,7 +137,9 @@ test('spoof: a cancel naming another session\'s call does not stop that call fro
   s.victim.ws.send(JSON.stringify({ type: 'action', action: 'inspect', id: 'v1', params: {} }));
   await until(() => s.extIn.some((m) => m.type === 'action' && m.id === 'victim-v1'));
   s.asker.ws.send(JSON.stringify({ type: 'cancel', id: 'victim-v1' }));
-  await until(() => s.extIn.some((m) => m.type === 'cancel'));
+  // Perf wave 2 (C5): it is not even forwarded to the extension (tests/perf-wave2-phaseC-ids.test.mjs covers that in depth).
+  await settle();
+  assert.equal(s.extIn.filter((m) => m.type === 'cancel').length, 0, 'the extension was never told to cancel the victim\'s call');
   s.ext.close();
   await until(() => s.victim.raw.some((m) => m.type === 'result' && m.id === 'victim-v1'), 2000);
 });
