@@ -2431,6 +2431,11 @@ async function runHandler(handler: (id: string, ctx: ActionContext, params: Para
     return await handler(action.id, ctx, (action.params ?? {}) as Params);
   } catch (err) {
     const state = await pageState(ctx.tabId);
+    // A call that was cancelled reports CANCELLED whatever ended it (C2): closing the tab it ran in surfaces as
+    // "No tab with id" or a timeout, and the agent that stopped it needs the real reason.
+    if (ctx.signal?.aborted && !(err instanceof ActionFailure && err.code === 'CANCELLED')) {
+      return failed(action.id, 'CANCELLED', 'The call was cancelled before it finished.', {}, state);
+    }
     if (err instanceof ActionFailure) return failed(action.id, err.code, err.message, err.extra, state);
     if (err instanceof Navigating) {
       return failed(action.id, 'TIMEOUT', 'The page was navigating and did not settle in time.', {

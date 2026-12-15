@@ -882,15 +882,16 @@ async function closeHelperTabsOnOlderExtension(refusal, { allowedOrigins, onStar
   const build = version ? `The BrowserZap extension in Chrome (${version})` : 'The BrowserZap extension in Chrome';
   const closedText = closedTabIds.length ? `Closed ${closedTabIds.length} helper tab(s). ` : '';
   const summary = `${closedText}${build} is too old to close the main tab or end the task, so ${keptTabIds.length} tab(s) of this session stay open until the session ends. Updating BrowserZap (chrome://extensions → Update) makes browser_close_tab { all: true } close them all.`;
+  // The counts sit at the top level, where the current extension's answer puts them (C1); the copy in `evidence` is kept
+  // for agents that read it there.
+  const released = { finished: false, closed: closedTabIds.length, kept: keptTabIds.length, closedTabIds, keptTabIds };
   return {
     ok: false,
     traceId: refusal.traceId,
     state: 'needs_user',
     summary,
-    evidence: {
-      finished: false, closed: closedTabIds.length, kept: keptTabIds.length, closedTabIds, keptTabIds,
-      unsupportedAction: 'finish_task', extensionVersion: version,
-    },
+    ...released,
+    evidence: { ...released, unsupportedAction: 'finish_task', extensionVersion: version },
     nextAction: 'Do not repeat this call: this extension build cannot close the main tab. Tell the user the extension needs an update; the tabs close when this session ends.',
     error: { code: 'UNSUPPORTED', message: summary },
   };

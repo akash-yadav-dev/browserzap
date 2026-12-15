@@ -453,9 +453,20 @@ function hideApproval(tabId: number): void {
   runEngine(tabId, 'approval', { phase: 'hide' }).catch(() => {});
 }
 
+/**
+ * Note commands run one after another per tab (C3). On a helper tab whose page has no engine yet, a show has to inject
+ * the engine first; a hide sent right after it used to find an engine already there, run first, and leave the note up.
+ */
+const noteQueue = new Map<number, Promise<void>>();
+function queueNote(tabId: number, args: Record<string, unknown>): void {
+  const next = (noteQueue.get(tabId) ?? Promise.resolve()).then(() => runEngine(tabId, 'note', args)).then(() => {}, () => {});
+  noteQueue.set(tabId, next);
+  void next.then(() => { if (noteQueue.get(tabId) === next) noteQueue.delete(tabId); });
+}
+
 /** The short note on a tab the person keeps when the session ends (K-10). BrowserZap's own words only, never the agent's. */
 function finishedNote(tabId: number): void {
-  runEngine(tabId, 'note', { phase: 'show', message: 'The agent finished — this tab is yours.' }).catch(() => {});
+  queueNote(tabId, { phase: 'show', message: 'The agent finished — this tab is yours.' });
   // No agent acts here any more: the page stops paying for change tracking (A12).
   runEngine(tabId, 'unwatch', {}, BOOKKEEPING_TIMEOUT_MS).catch(() => {});
 }
@@ -583,7 +594,7 @@ function clearAgentOverlays(tabId: number, { note = true }: { note?: boolean } =
 }
 
 function hideNote(tabId: number): void {
-  runEngine(tabId, 'note', { phase: 'hide' }).catch(() => {});
+  queueNote(tabId, { phase: 'hide' });
 }
 
 /**

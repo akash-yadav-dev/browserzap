@@ -23,6 +23,16 @@
   submitting key (Enter, Ctrl+Enter) started are still loading, so a search submitted with Enter returns with its
   results instead of an empty list. The hold is bounded by the same 1.2 s as a click's and needs the page to change
   and then be quiet for 150 ms; ordinary keys (typing, Tab, Escape) do not hold.
+- **A call that is cancelled says so.** If closing the session's tabs (or the person taking over) ends a call that was
+  still running, it now reports CANCELLED instead of sometimes ending three seconds later with NO_ACTIVE_TAB.
+- **`browser_close_tab { all: true }` reports the same fields wherever it ends.** With an extension too old to finish the
+  task, `finished`, `closed`, `kept` and the tab ids are now at the top level of the result, as the current build
+  returns them (the copy in `evidence` stays).
+- **The "this tab is yours" note can no longer be left on a tab.** Showing and hiding it are ordered per tab, so a hide
+  sent while the page's script was still being injected no longer runs before the show.
+- **One session can no longer cancel, or take the call id of, another session's call.** The bridge forwards a cancel only for the
+  sender's own call and refuses a new call whose id is already in use by another session. Both needed a custom session id
+  and the pairing token, so the risk was low.
 
 ## 0.9.2 — faster, surer clicks and one-call forms (2026-12-14)
 

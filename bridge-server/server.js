@@ -688,6 +688,13 @@ function createBridgeServer(options = {}) {
    */
   const inflight = new Map();
 
+  /** True when this call id is already used, in flight or waiting for the extension, by a session other than `sessionId`. */
+  function idOfAnotherSession(id, sessionId) {
+    const flying = inflight.get(id);
+    if (flying) return flying.session !== sessionId;
+    return pendingForExtension.some((p) => p.msg.id === id && p.msg.session !== sessionId);
+  }
+
   function failAction(agentWs, id, session, message, code = 'BRIDGE_DISCONNECTED', data) {
     safeSend(agentWs, { type: 'result', id, session, success: false, code, error: message, ...(data ? { data } : {}) });
   }
@@ -1102,12 +1109,23 @@ function createBridgeServer(options = {}) {
       if (msg.type === 'action' && !msg.id.startsWith(`${sessionId}-`)) {
         msg.id = `${sessionId}-${msg.id}`.slice(0, 128);
       }
+      // Session ids may contain "-" and an agent picks its own call ids, so two sessions can build the same id (`a` + `b-1`
+      // and `a-b` + `1` are both `a-b-1`). One id can only mean one call: the later one is refused (C5).
+      if (msg.type === 'action' && idOfAnotherSession(msg.id, sessionId)) {
+        failAction(ws, msg.id, sessionId, 'That call id is already in use by another session. Use a different id.', 'INVALID_ARGUMENT');
+        return;
+      }
       if (msg.type === 'action') trace('bridge.in', msg.id, { action: msg.action });
 
       if (msg.type !== 'action') {
         // A cancel only ever ends the sender's own call. Naming another session's id must not drop that call's in-flight
         // entry (it would then no longer be failed at once if the extension drops). msg.session is stamped above.
-        if (msg.type === 'cancel' && inflight.get(msg.id)?.session === msg.session) inflight.delete(msg.id);
+        if (msg.type === 'cancel') {
+          // ... and it is only forwarded for a call that is the sender's: the extension matches on the id's prefix, and
+          // session `a` is a prefix of session `a-b`'s ids (C5).
+          if (!msg.id.startsWith(`${sessionId}-`) || idOfAnotherSession(msg.id, sessionId)) return;
+          if (inflight.get(msg.id)?.session === msg.session) inflight.delete(msg.id);
+        }
         const session = agentSessions.get(sessionId);
         sendTo(profileSocket(session?.profile), msg);
         return;
