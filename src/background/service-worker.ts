@@ -64,6 +64,7 @@ import { STYLES_KEY } from '../styles/rules';
 import { PROFILE_ALIASES_KEY, normalizeAliases } from '../settings/aliases';
 import { emulationDetached, reapplyZoom, resetViewport, viewportList } from '../actions/emulation';
 import { dialogIsOpen, forgetDialogs } from '../actions/dialogs';
+import { createOrderedQueue } from './note-queue';
 
 // ─── State ───────────────────────────────────────────────────────────────────
 
@@ -164,8 +165,11 @@ const PANEL_SESSION_ID = 'panel';
 const pauseWaiters = new Map<string, Array<() => void>>();
 /** Documents where the user completed a verification handoff (docId → session). */
 const clearedChallenges = new Map<string, string>();
-/** In-flight actions, for cancellation. */
-const inflight = new Map<string, AbortController>();
+/**
+ * In-flight actions, for cancellation, with the session that sent each. Session ids may contain "-", so "<session>-" is
+ * not enough to tell whose call an id is: session `a` is a prefix of session `a-b`'s ids (C5). Compare the session.
+ */
+const inflight = new Map<string, { controller: AbortController; session: string }>();
 /** One action at a time per tab; a second session gets TAB_BUSY. */
 const tabLocks = new Map<number, { session: string; tail: Promise<void> }>();
 
@@ -363,7 +367,7 @@ const bridge = new WebSocketBridge(
         // session keeps its tabs for SESSION_GRACE_MS in case it comes back
         // (a bridge restart re-announces it), then ends like any other (D-38).
         connectedProfiles = [];
-        for (const controller of inflight.values()) controller.abort();
+        for (const { controller } of inflight.values()) controller.abort();
         for (const sessionId of sessions.keys()) {
           if (orphanTimers.has(sessionId)) continue;
           orphanTimers.set(sessionId, setTimeout(() => {
@@ -453,15 +457,10 @@ function hideApproval(tabId: number): void {
   runEngine(tabId, 'approval', { phase: 'hide' }).catch(() => {});
 }
 
-/**
- * Note commands run one after another per tab (C3). On a helper tab whose page has no engine yet, a show has to inject
- * the engine first; a hide sent right after it used to find an engine already there, run first, and leave the note up.
- */
-const noteQueue = new Map<number, Promise<void>>();
+/** Note commands run one after another per tab (C3), see createOrderedQueue. */
+const orderedNote = createOrderedQueue<number>();
 function queueNote(tabId: number, args: Record<string, unknown>): void {
-  const next = (noteQueue.get(tabId) ?? Promise.resolve()).then(() => runEngine(tabId, 'note', args)).then(() => {}, () => {});
-  noteQueue.set(tabId, next);
-  void next.then(() => { if (noteQueue.get(tabId) === next) noteQueue.delete(tabId); });
+  orderedNote(tabId, () => runEngine(tabId, 'note', args));
 }
 
 /** The short note on a tab the person keeps when the session ends (K-10). BrowserZap's own words only, never the agent's. */
@@ -479,8 +478,8 @@ function finishedNote(tabId: number): void {
 async function finishTask(session: AgentSession, options: { keepMain: boolean }, ownActionId: string): Promise<{ closed: number[]; kept: number[] }> {
   // The session's other calls still running stop first, as at session end (R1-08): a click on a tab being closed
   // must not carry on acting there.
-  for (const [actionId, controller] of inflight) {
-    if (actionId !== ownActionId && actionId.startsWith(`${session.id}-`)) controller.abort();
+  for (const [actionId, entry] of inflight) {
+    if (actionId !== ownActionId && entry.session === session.id) entry.controller.abort();
   }
   const work = finishAndReset(session, options);
   finishing.set(session.id, work);
@@ -605,8 +604,8 @@ function hideNote(tabId: number): void {
  */
 function takeControl(session: AgentSession, reason: string): void {
   session.controlMode = 'user';
-  for (const [actionId, controller] of inflight) {
-    if (actionId.startsWith(`${session.id}-`)) controller.abort();
+  for (const entry of inflight.values()) {
+    if (entry.session === session.id) entry.controller.abort();
   }
   // A hand-off the person stops out of is over: its card is taken off the page
   // below, so no Done button is left for them to press, and the agent must not
@@ -802,8 +801,8 @@ function forgetSavedSession(sessionId: string): void {
 async function cleanupSession(sessionId: string, session: AgentSession): Promise<void> {
   forgetSavedSession(sessionId);
   await releaseSessionTabs(sessionId, session);
-  for (const [actionId, controller] of inflight) {
-    if (actionId.startsWith(`${sessionId}-`)) controller.abort();
+  for (const entry of inflight.values()) {
+    if (entry.session === sessionId) entry.controller.abort();
   }
   addLog({ source: 'system', session: sessionId, action: `Agent "${session.name}" disconnected`, status: 'pending' });
 }
@@ -1560,8 +1559,9 @@ async function handleBridgeMessage(message: AgentMessage): Promise<void> {
   }
 
   if (message.type === 'cancel') {
-    // Ids are "<session>-<n>"; a session can only cancel its own actions.
-    if (message.id.startsWith(`${message.session}-`)) inflight.get(message.id)?.abort();
+    // A session can only cancel its own actions.
+    const entry = inflight.get(message.id);
+    if (entry && entry.session === message.session) entry.controller.abort();
     return;
   }
 
@@ -1576,7 +1576,7 @@ async function handleBridgeMessage(message: AgentMessage): Promise<void> {
 
   // Registered before any wait, so a cancel reaches a call that is still waiting for a finish (R2-07).
   const controller = new AbortController();
-  inflight.set(message.id, controller);
+  inflight.set(message.id, { controller, session: sessionId });
   // A finish of this session's task is under way: wait for it, then act in the fresh task (R1-08). Bounded and
   // cancellable (R2-07). A finish that has not ended in time is not raced: acting beside it could open a tab the
   // reset then forgets, so the call is refused and nothing is done.

@@ -346,6 +346,8 @@ async function navigateWatched(id: string, ctx: ActionContext, params: Params, m
   // tab the session was already working in (0.9.1).
   const tabId = ctx.tabId;
   if (!state) {
+    // A cancelled call says so, whatever closed its tab (C2).
+    if (ctx.signal?.aborted) return failed(id, 'CANCELLED', 'The call was cancelled before it finished.');
     return failed(id, 'NO_ACTIVE_TAB', 'The tab was closed while it was navigating.', {
       evidence: move.kind === 'url'
         ? { requestedUrl: move.url.href, tabId }
