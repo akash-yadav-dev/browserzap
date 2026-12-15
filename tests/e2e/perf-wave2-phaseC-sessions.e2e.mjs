@@ -21,7 +21,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { startStack, until, sleep } from './harness.mjs';
+import { startStack, until, sleep, EFFECTIVE_LIMITS } from './harness.mjs';
 import { attachFailureBundle } from './bundle.mjs';
 
 const require = createRequire(import.meta.url);
@@ -99,7 +99,7 @@ const bg = (type, data = {}) => stack.panelEval(`chrome.runtime.sendMessage(${JS
  * Two sessions whose ids are one a dash-prefix of the other, each with its own tab and a wait in flight:
  * `outer` (the short id, `p`) and `inner` (`p-b`). The waits are for text that appears only on reveal().
  */
-async function pair(tag) {
+async function pair(tag, { waitMs = 20000 } = {}) {
   const outerId = tag;
   const innerId = `${tag}-b`;
   const inner = await agent(innerId);
@@ -111,8 +111,8 @@ async function pair(tag) {
     assert.equal(nav.success, true, `${who} navigate: ${JSON.stringify(nav.error ?? nav.data?.summary)}`);
     assert.equal(await tabsWith(pages[who]), 1, `${who} has its own tab`);
   }
-  const innerWait = inner.call('wait_for', 'w1', { text: 'Late arrival ready', timeoutMs: 20000 });
-  const outerWait = outer.call('wait_for', 'w1', { text: 'Late arrival ready', timeoutMs: 20000 });
+  const innerWait = inner.call('wait_for', 'w1', { text: 'Late arrival ready', timeoutMs: waitMs });
+  const outerWait = outer.call('wait_for', 'w1', { text: 'Late arrival ready', timeoutMs: waitMs });
   // Both calls are in the extension's in-flight table before the test acts: the bridge relays at once, and a wait_for on a
   // loaded page starts polling in the first few ms. 600 ms is margin, not a synchronisation.
   await sleep(600);
@@ -205,11 +205,14 @@ e2e('cleanupSession: session `p` ending (session_end) does NOT cancel the runnin
 });
 
 e2e('cleanupSession: `p` ending because its socket dropped (after the grace period) leaves `p-b`\'s running call alone too', async () => {
-  const { inner, outer, innerWait, pages } = await pair('cb');
+  // The lane's own grace period (2 s in the e2e build, 30 s on production timers, read from the harness, which reads
+  // bridge-server/limits.js): p-b's wait must outlive it, so it runs for the grace period plus the usual 20 s.
+  const graceMs = EFFECTIVE_LIMITS.SESSION_GRACE_MS;
+  const { inner, outer, innerWait, pages } = await pair('cb', { waitMs: graceMs + 20000 });
   try {
-    // No session_end: the connection just goes, and the bridge ends the session when the grace period (2 s in the e2e build) is over.
+    // No session_end: the connection just goes, and the bridge ends the session when the lane's grace period is over.
     outer.ws.terminate();
-    await until(async () => (await tabsWith(pages.outer)) === 0, { what: 'p\'s tab closed when its grace period ran out', timeout: 15000 });
+    await until(async () => (await tabsWith(pages.outer)) === 0, { what: 'p\'s tab closed when its grace period ran out', timeout: graceMs + 15000 });
     await sleep(STILL_RUNNING_MS / 2);
     assert.equal(inner.results(innerWait).length, 0, `p-b's call was answered after p's connection dropped: ${JSON.stringify(inner.results(innerWait))}`);
     await completesNormally(inner, innerWait, pages.inner, 'p-b after p dropped');

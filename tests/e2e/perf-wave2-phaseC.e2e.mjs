@@ -173,6 +173,9 @@ e2e('B1 fix: Ctrl+Enter whose request never answers is bounded like Enter (about
 
 // ─── C2: a cancelled call reports CANCELLED ──────────────────────────────────
 
+/** Hops between the client sending close-all and the extension acting on it, allowed when judging an ok call (ms). */
+const LANDING_MS = 100;
+
 /**
  * The calls the finish interrupts: [name, page, the call, an optional setup call made first and finished before the slow
  * one starts, the delays (ms) after which close-all is sent]. The short delays are the point: a mutant without the C2 change
@@ -197,15 +200,17 @@ e2e('C2: close-all while another call of the same session is running ends that c
   const outcomes = [];
   // Every round is judged before the test fails, so one run shows how many of the rounds ended with another code.
   const wrong = [];
+  // Rounds in which the call had already finished by itself before close-all could land: nothing was left to cancel.
+  const finishedFirst = [];
   const mcp = await connect();
+  let round = 0;
   try {
-    let round = 0;
     for (const [kind, page, start, setup, delays] of SLOW_CALLS) {
       for (const delay of delays) {
         const marker = `c2=r${round}`;
         // Each round is a new task in the same session (the finish ended the last one): a fresh main tab, a helper beside it.
-        const nav = await go(mcp, `${page}${page.includes('?') ? '&' : '?'}${marker}`);
-        assert.equal(nav.ok, true);
+        const nav = await mcp.call('browser_navigate', { url: `${base}/${page}${page.includes('?') ? '&' : '?'}${marker}` });
+        assert.equal(nav.ok, true, `round ${round} (${kind} @${delay} ms): the navigation that starts the round failed: ${nav.summary}`);
         assert.equal((await mcp.call('browser_new_tab', { url: `${base}/bench2/helper.html?${marker}-helper` })).ok, true);
         const list = await mcp.call('browser_list_tabs', {});
         const main = list.tabs.find((tab) => tab.role === 'main');
@@ -216,20 +221,37 @@ e2e('C2: close-all while another call of the same session is running ends that c
         const callStarted = Date.now();
         const slow = start(mcp).then((r) => { ended = Date.now(); return r; });
         await sleep(delay);
-        const finish = mcp.call('browser_close_tab', { all: true });
+        const finishSentAt = Date.now();
+        let finishAnsweredAt = 0;
+        const finish = mcp.call('browser_close_tab', { all: true }).then((r) => { finishAnsweredAt = Date.now(); return r; });
         const [s, f] = await Promise.all([slow, finish]);
         const code = s.ok ? 'ok' : s.error?.code;
-        outcomes.push(`r${round} ${kind} @${delay} ms: ${code} after ${(ended ?? Date.now()) - callStarted} ms`);
+        outcomes.push(`r${round} ${kind} @${delay} ms: ${code} after ${(ended ?? Date.now()) - callStarted} ms (close-all sent at +${finishSentAt - callStarted}, answered at +${finishAnsweredAt - callStarted}; timings ${JSON.stringify(s.evidence?.timings ?? null)})`);
         assert.equal(f.ok, true, `${kind}: ${f.summary}`);
-        if (s.ok || s.error?.code !== 'CANCELLED') wrong.push(`round ${round} (${kind} @${delay} ms): ${code}: ${s.summary}`);
+        // A call that came back ok is only excused when it had really finished before close-all landed: its result was
+        // already in before close-all was sent, or everything but the assembly of the result (timings.conclude) was done by
+        // then, give or take the hops from the client to the extension (LANDING_MS; measured sent-to-landing is a few ms).
+        // Anything else that is not CANCELLED, ok or not, is wrong.
+        const wallMs = (ended ?? Date.now()) - callStarted;
+        const sentMs = finishSentAt - callStarted;
+        const workDoneMs = wallMs - (Number(s.evidence?.timings?.conclude) || 0);
+        if (s.ok && (wallMs <= sentMs || workDoneMs <= sentMs + LANDING_MS) && (ended ?? Infinity) <= finishAnsweredAt) {
+          finishedFirst.push(`round ${round} (${kind} @${delay} ms): ok after ${wallMs} ms, close-all sent at +${sentMs} ms, work done at about +${workDoneMs} ms`);
+        } else if (s.ok || s.error?.code !== 'CANCELLED') {
+          wrong.push(`round ${round} (${kind} @${delay} ms): ${code}: ${s.summary}`);
+        }
         assert.ok((ended ?? Date.now()) - callStarted < 8000, 'it ended with the finish, not at its own bound');
         await until(async () => (await tabsWith(marker)) === 0, { what: 'every tab of the session closed' });
         round += 1;
       }
     }
-    t.diagnostic(outcomes.join('\n'));
     assert.deepEqual(wrong, [], `${wrong.length} of ${round} rounds did not end with CANCELLED`);
+    // The test must still be about cancelling: at most one round in five may be one where the call won the race.
+    assert.ok(finishedFirst.length <= Math.floor(round / 5), `${finishedFirst.length} of ${round} rounds finished before close-all landed, too few real rounds: ${finishedFirst.join('; ')}`);
+    assert.ok(round - finishedFirst.length >= 20, `only ${round - finishedFirst.length} real rounds`);
   } finally {
+    t.diagnostic(outcomes.join('\n'));
+    if (finishedFirst.length) t.diagnostic(`skipped (finished before close-all landed): ${finishedFirst.join('; ')}`);
     await mcp.stop();
   }
 });

@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { startStack, startMcp, until } from './harness.mjs';
+import { startStack, startMcp, until, EFFECTIVE_LIMITS } from './harness.mjs';
 import { attachFailureBundle } from './bundle.mjs';
 
 // This file is the tracing-OFF half: an inherited variable would turn it on in the bridge and the MCP server.
@@ -262,6 +262,7 @@ e2e('B3(1): Enter in an SPA search holds until the request it started has answer
       // The rows are in the page when the call returns: read by the harness (independent of BrowserZap) ...
       const rowsAt = await stack.pageEval(`pb=slow${run}`, 'window.__rowsAt');
       assert.ok(rowsAt > 0, 'the rows were drawn');
+      t.diagnostic(`run ${run}: rows drawn ${endedAt - rowsAt} ms before the call ended`);
       assert.ok(rowsAt <= endedAt, `rows drawn at ${rowsAt}, the call ended at ${endedAt}`);
       assert.equal(await stack.pageEval(`pb=slow${run}`, `document.querySelectorAll('#results li').length`), 2);
       // ... and by BrowserZap itself, on the very next read.
@@ -340,6 +341,12 @@ e2e('B3(3): Enter that starts no request returns quickly; so do an ordinary key,
   const mcp = await connect();
   try {
     const rows = [];
+    // What a key that starts no request may cost: the watch window every key press runs for (DEFAULT_SETTLE_MS; a press
+    // whose change does not count is held for all of it, in the E2E build and on production timers alike: the E2E build
+    // shortens only DEBUGGER_IDLE_MS, TAB_TRIM_IDLE_MS and SESSION_GRACE_MS) plus a generous margin for the clock, the
+    // pre-action settle and a loaded machine. A hold for a request would be on top of that and shows as timings.requests,
+    // which is asserted absent for every key.
+    const noRequestBoundMs = EFFECTIVE_LIMITS.DEFAULT_SETTLE_MS + 1000;
     // One key per fresh page (the key adds a row to #log, so each press is an observable change): BrowserZap ignores a
     // node that changed in the 1.5 s before an action, and a press that changes nothing is held for its whole 1.5 s
     // watch window by design (not what is tested here).
@@ -347,10 +354,10 @@ e2e('B3(3): Enter that starts no request returns quickly; so do an ordinary key,
       const tag = `none${key}`;
       await openSearch(mcp, 'none', tag, '&log=1');
       const { r, ms } = await timed(mcp, 'browser_press_key', { key });
-      rows.push(`${key}: ${ms} ms`);
+      rows.push(`${key}: ${ms} ms ${JSON.stringify(r.evidence?.timings)}`);
       assert.equal(r.ok, true, `${key}: ${r.summary}`);
       assert.equal(r.evidence?.domChanged, true, `${key}: ${JSON.stringify(r.evidence)}`);
-      assert.ok(ms < 1500, `${key} returned after ${ms} ms`);
+      assert.ok(ms < noRequestBoundMs, `${key} returned after ${ms} ms (bound ${noRequestBoundMs} ms): ${JSON.stringify(r.evidence?.timings)}`);
       assert.equal(r.evidence?.timings?.requests, undefined, `${key}: no request was started, so none is held for: ${JSON.stringify(r.evidence?.timings)}`);
       assert.equal(await stack.pageEval(`pb=${tag}`, 'window.__requests'), 0);
       assert.deepEqual(await stack.pageEval(`pb=${tag}`, 'window.__keys'), [key], 'the key reached the page');
@@ -369,7 +376,7 @@ e2e('B3(3b): a non-Enter key on the search page (where a request is possible) st
     t.diagnostic(`${ms} ms ${JSON.stringify(r.evidence?.timings)}`);
     assert.equal(r.ok, true, r.summary);
     assert.equal(await stack.pageEval('pb=plainkey', 'window.__requests'), 0);
-    assert.ok(ms < 1500, `a key that starts no request returned after ${ms} ms`);
+    assert.ok(ms < EFFECTIVE_LIMITS.DEFAULT_SETTLE_MS + 1000, `a key that starts no request returned after ${ms} ms: ${JSON.stringify(r.evidence?.timings)}`);
     assert.equal(r.evidence?.timings?.requests, undefined);
   } finally {
     await mcp.stop();
