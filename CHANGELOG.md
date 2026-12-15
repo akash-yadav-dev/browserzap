@@ -35,6 +35,11 @@
   refuses a new call whose id another session's call already holds; the extension aborts calls by the session that sent
   them when a task is finished, the person takes over or a session ends. All of it needed a custom session id and the
   pairing token, so the risk was low.
+- **A cancelled call that was still waiting for the extension is no longer run later.** Before, a call sent while Chrome was
+  not connected and then cancelled was still delivered once the extension connected. The extension also refuses a call
+  id that a running call already uses, so a duplicate id can no longer make a running call impossible to cancel.
+- **Windows: `reg` is run by its full system path** (the Downloads folder lookup that now starts with the MCP server, the Chrome
+  lookup and setup), so a `reg.exe` sitting in a project folder is never run in its place.
 
 ## 0.9.2 — faster, surer clicks and one-call forms (2026-12-14)
 
