@@ -754,10 +754,8 @@ const MCP_TOOLS = [
   {
     name: 'file_upload',
     description:
-      'Attach one local file to a file input on the session tab. path is absolute on this computer. The person ' +
-      'approves that exact file for that exact input every time: the first call returns ' +
-      'USER_CONFIRMATION_REQUIRED with an approvalId, then repeat with it. BROWSERZAP_UPLOAD_DIR limits the ' +
-      'folder when set.',
+      'Attach one local file to a file input (or upload button). path is absolute; secret files are refused and ' +
+      'BROWSERZAP_UPLOAD_DIR limits the folder. If Settings → Permissions requires approval, repeat with approvalId.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,

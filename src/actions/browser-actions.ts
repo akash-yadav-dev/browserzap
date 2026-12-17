@@ -472,8 +472,8 @@ async function doClick(id: string, ctx: ActionContext, params: Params): Promise<
     if (started && path) evidence.requestStarted = { method: started.method, pathContains: path };
   }
   if (evidence.noObservableChange && clickVia === 'dom') {
-    evidence.clickNote = 'The tab was in the background, so the click was dispatched inside the page. ' +
-      'If this site ignores untrusted clicks, bring the tab to the front and retry.';
+    evidence.clickNote = 'The debugger could not attach, so the click was dispatched inside the page. ' +
+      'If this site ignores untrusted clicks, allow BrowserZap to control the tab and retry.';
   }
   const what = describeResolved(resolved);
   // Concluding reads run side by side (A1/A2): the address and the site-error check.
