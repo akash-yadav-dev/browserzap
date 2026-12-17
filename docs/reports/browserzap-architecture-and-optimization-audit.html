@@ -1,0 +1,1980 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BrowserZap — Architecture, Security, Performance &amp; Test Suite Audit (v0.9.2 / HEAD)</title>
+<style>
+  /* Reusable Design System: neutral gray ramp + semantic-only status hues + categorical chart palette */
+  :root {
+    --gray-50: #f9fafb;
+    --gray-100: #f3f4f6;
+    --gray-200: #e5e7eb;
+    --gray-300: #d1d5db;
+    --gray-400: #9ca3af;
+    --gray-500: #6b7280;
+    --gray-600: #4b5563;
+    --gray-700: #374151;
+    --gray-800: #1f2937;
+    --gray-900: #111827;
+
+    --background: var(--gray-50);
+    --foreground: var(--gray-800);
+    --card: #ffffff;
+    --card-foreground: var(--gray-800);
+    --primary: var(--gray-800);
+    --primary-foreground: #ffffff;
+    --secondary: var(--gray-100);
+    --secondary-foreground: var(--gray-800);
+    --muted: var(--gray-100);
+    --muted-foreground: var(--gray-500);
+    --border: var(--gray-200);
+    --ring: var(--gray-800);
+
+    /* Status hues (reserved exclusively for semantic meaning) */
+    --red-50: #fef2f2;
+    --red-200: #fecaca;
+    --red-600: #dc2626;
+    --red-700: #b91c1c;
+    --amber-50: #fffbeb;
+    --amber-200: #fde68a;
+    --amber-600: #d97706;
+    --amber-700: #b45309;
+    --emerald-50: #ecfdf5;
+    --emerald-200: #a7f3d0;
+    --emerald-600: #059669;
+    --emerald-700: #047857;
+
+    /* Chart palette (charts only, never UI chrome) */
+    --chart-1: #3b82f6;
+    --chart-2: #10b981;
+    --chart-3: #f59e0b;
+    --chart-4: #ef4444;
+    --chart-5: #8b5cf6;
+
+    --radius: 0.5rem;
+    --radius-sm: 0.25rem;
+    --radius-md: 0.375rem;
+    --radius-lg: 0.5rem;
+    --radius-xl: 0.75rem;
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.05);
+    --shadow-card: 0 4px 6px -1px rgb(0 0 0 / 0.05), 0 2px 4px -2px rgb(0 0 0 / 0.05);
+    --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --ease: 150ms cubic-bezier(.4, 0, .2, 1);
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; font-size: 15px; }
+  body {
+    margin: 0;
+    font-family: var(--font-sans);
+    background: var(--background);
+    color: var(--foreground);
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Layout */
+  .layout {
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr);
+    min-height: 100vh;
+  }
+
+  .sidebar {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
+    background: var(--card);
+    border-right: 1px solid var(--border);
+    padding: 1.25rem 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+  }
+
+  .brand {
+    padding-bottom: 0.875rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .brand-title {
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--gray-900);
+    letter-spacing: -0.015em;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .brand-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--gray-800);
+    display: inline-block;
+  }
+  .brand-sub {
+    font-size: 0.75rem;
+    color: var(--muted-foreground);
+    margin-top: 0.25rem;
+    font-family: var(--font-mono);
+  }
+
+  .nav-group-label {
+    font-size: 0.7rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted-foreground);
+    margin-bottom: 0.375rem;
+    padding: 0 0.5rem;
+  }
+
+  .nav-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+  }
+  .nav-list a {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.42rem 0.6rem;
+    border-radius: var(--radius-md);
+    text-decoration: none;
+    color: var(--gray-600);
+    font-size: 0.85rem;
+    font-weight: 500;
+    transition: background var(--ease), color var(--ease);
+  }
+  .nav-list a:hover, .nav-list a.active {
+    background: var(--secondary);
+    color: var(--gray-900);
+  }
+  .nav-count {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    padding: 0.1rem 0.4rem;
+    border-radius: 999px;
+    background: var(--gray-100);
+    color: var(--gray-600);
+  }
+  .nav-count.crit { background: var(--red-50); color: var(--red-700); border: 1px solid var(--red-200); }
+
+  .sidebar-meta {
+    margin-top: auto;
+    padding-top: 0.875rem;
+    border-top: 1px solid var(--border);
+    font-size: 0.75rem;
+    color: var(--muted-foreground);
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .main {
+    padding: 2rem 2.5rem 4rem;
+    max-width: 1220px;
+    width: 100%;
+    margin: 0 auto;
+  }
+
+  /* Header */
+  .page-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-bottom: 1.5rem;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 1.5rem;
+  }
+  .page-header h1 {
+    margin: 0;
+    font-size: 1.75rem;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    color: var(--gray-900);
+    line-height: 1.25;
+  }
+  .page-header p {
+    margin: 0.4rem 0 0;
+    color: var(--muted-foreground);
+    font-size: 0.92rem;
+    max-width: 68ch;
+  }
+  .header-actions {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.45rem 0.85rem;
+    border-radius: var(--radius-md);
+    font-size: 0.82rem;
+    font-weight: 500;
+    font-family: var(--font-sans);
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--foreground);
+    transition: background var(--ease), border-color var(--ease);
+  }
+  .btn:hover { background: var(--secondary); border-color: var(--gray-300); }
+  .btn-primary {
+    background: var(--primary);
+    color: var(--primary-foreground);
+    border-color: var(--primary);
+  }
+  .btn-primary:hover { background: var(--gray-900); border-color: var(--gray-900); }
+
+  /* Agent Verification Accordion Banner */
+  .agent-banner {
+    background: var(--card);
+    border: 1px solid var(--gray-300);
+    border-left: 4px solid var(--gray-800);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-card);
+    margin-bottom: 1.75rem;
+    overflow: hidden;
+  }
+  .agent-banner summary {
+    list-style: none;
+    cursor: pointer;
+    padding: 1rem 1.25rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    background: var(--gray-100);
+    border-bottom: 1px solid transparent;
+    transition: background var(--ease);
+    user-select: none;
+  }
+  .agent-banner[open] summary { border-bottom-color: var(--border); }
+  .agent-banner summary::-webkit-details-marker { display: none; }
+  .agent-banner-title {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    font-weight: 700;
+    font-size: 0.95rem;
+    color: var(--gray-900);
+  }
+  .tag-agent {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    background: var(--gray-800);
+    color: #ffffff;
+    padding: 0.18rem 0.5rem;
+    border-radius: var(--radius-sm);
+  }
+  .chevron {
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    color: var(--muted-foreground);
+    transition: transform 200ms ease-out;
+  }
+  details[open] > summary .chevron { transform: rotate(90deg); }
+
+  .agent-body {
+    padding: 1.25rem;
+    display: grid;
+    gap: 1rem;
+    font-size: 0.88rem;
+  }
+  .agent-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 0.85rem;
+  }
+  .agent-rule-box {
+    background: var(--gray-50);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 0.85rem 1rem;
+  }
+  .agent-rule-box h4 {
+    margin: 0 0 0.45rem;
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--gray-900);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .agent-rule-box ul, .agent-rule-box ol {
+    margin: 0;
+    padding-left: 1.15rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    font-size: 0.82rem;
+    color: var(--gray-700);
+  }
+
+  /* KPI Grid */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
+    gap: 0.85rem;
+    margin-bottom: 1.5rem;
+  }
+  .kpi {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1rem 1.1rem;
+    box-shadow: var(--shadow-sm);
+  }
+  .kpi-label {
+    font-size: 0.74rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted-foreground);
+  }
+  .kpi-val {
+    font-size: 1.55rem;
+    font-weight: 700;
+    color: var(--gray-900);
+    letter-spacing: -0.02em;
+    margin: 0.2rem 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .kpi-val.good { color: var(--emerald-700); }
+  .kpi-val.warn { color: var(--amber-700); }
+  .kpi-val.bad { color: var(--red-700); }
+  .kpi-sub {
+    font-size: 0.78rem;
+    color: var(--muted-foreground);
+  }
+
+  /* Sections & Cards */
+  section {
+    margin-bottom: 2.5rem;
+    scroll-margin-top: 1.25rem;
+  }
+  .section-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .section-head h2 {
+    margin: 0;
+    font-size: 1.28rem;
+    font-weight: 700;
+    color: var(--gray-900);
+    letter-spacing: -0.015em;
+  }
+  .section-sub {
+    font-size: 0.82rem;
+    color: var(--muted-foreground);
+  }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1.25rem;
+    box-shadow: var(--shadow-sm);
+    margin-bottom: 1rem;
+  }
+  .card h3 {
+    margin: 0 0 0.65rem;
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--gray-900);
+  }
+
+  /* Reality Check Verdict Box */
+  .verdict-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 0.9rem;
+    margin-top: 0.75rem;
+  }
+  .verdict-card {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 0.95rem 1rem;
+    background: var(--gray-50);
+  }
+  .verdict-card.yes { border-left: 3px solid var(--emerald-600); }
+  .verdict-card.partial { border-left: 3px solid var(--amber-600); }
+  .verdict-card.arch { border-left: 3px solid var(--gray-800); }
+  .verdict-title {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--gray-900);
+    margin-bottom: 0.3rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .verdict-card p {
+    margin: 0;
+    font-size: 0.83rem;
+    color: var(--gray-600);
+  }
+
+  /* Badges */
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.14rem 0.5rem;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 600;
+    font-family: var(--font-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+  }
+  .badge-crit { background: var(--red-50); color: var(--red-700); border: 1px solid var(--red-200); }
+  .badge-high { background: var(--amber-50); color: var(--amber-700); border: 1px solid var(--amber-200); }
+  .badge-med  { background: var(--gray-100); color: var(--gray-700); border: 1px solid var(--gray-300); }
+  .badge-low  { background: var(--gray-50); color: var(--gray-500); border: 1px solid var(--gray-200); }
+  .badge-ok   { background: var(--emerald-50); color: var(--emerald-700); border: 1px solid var(--emerald-200); }
+
+  /* Filter Toolbar */
+  .filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 0.75rem 1rem;
+    margin-bottom: 1.25rem;
+    box-shadow: var(--shadow-sm);
+  }
+  .filter-btn {
+    border: 1px solid var(--border);
+    background: var(--gray-50);
+    color: var(--gray-700);
+    padding: 0.3rem 0.65rem;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all var(--ease);
+  }
+  .filter-btn:hover { background: var(--gray-100); }
+  .filter-btn.active {
+    background: var(--gray-800);
+    color: #ffffff;
+    border-color: var(--gray-800);
+  }
+  .filter-search {
+    margin-left: auto;
+    padding: 0.35rem 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    font-size: 0.82rem;
+    font-family: var(--font-sans);
+    min-width: 210px;
+    color: var(--foreground);
+    background: var(--gray-50);
+  }
+  .filter-search:focus { outline: 2px solid var(--ring); outline-offset: -1px; background: #fff; }
+
+  /* Finding Accordions */
+  .finding {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    margin-bottom: 0.55rem;
+    overflow: hidden;
+    transition: border-color var(--ease);
+  }
+  .finding:hover { border-color: var(--gray-300); }
+  .finding.hidden { display: none; }
+  .finding > summary {
+    list-style: none;
+    cursor: pointer;
+    padding: 0.72rem 0.95rem;
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    font-size: 0.87rem;
+    user-select: none;
+  }
+  .finding > summary::-webkit-details-marker { display: none; }
+  .finding-id {
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    color: var(--muted-foreground);
+    min-width: 68px;
+  }
+  .finding-title {
+    font-weight: 600;
+    color: var(--gray-900);
+    flex: 1;
+  }
+  .finding-area {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: var(--muted-foreground);
+    background: var(--gray-100);
+    padding: 0.12rem 0.45rem;
+    border-radius: var(--radius-sm);
+  }
+  .finding-check {
+    width: 15px;
+    height: 15px;
+    accent-color: var(--gray-800);
+    cursor: pointer;
+  }
+  .finding-body {
+    padding: 0.85rem 1rem 1rem 1rem;
+    border-top: 1px solid var(--border);
+    background: var(--gray-50);
+    font-size: 0.84rem;
+    display: grid;
+    gap: 0.55rem;
+  }
+  .finding-row { display: grid; grid-template-columns: 95px 1fr; gap: 0.5rem; }
+  .finding-key { font-weight: 600; color: var(--gray-600); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.03em; }
+  .finding-val { color: var(--gray-800); }
+
+  /* Code & Pre */
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.82em;
+    background: var(--gray-100);
+    border: 1px solid var(--gray-200);
+    padding: 0.08rem 0.32rem;
+    border-radius: var(--radius-sm);
+    color: var(--gray-900);
+    word-break: break-word;
+  }
+  pre {
+    margin: 0;
+    padding: 0.85rem 1rem;
+    background: var(--gray-900);
+    color: #f3f4f6;
+    border-radius: var(--radius-md);
+    overflow-x: auto;
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    line-height: 1.5;
+  }
+  pre code { background: transparent; border: 0; color: inherit; padding: 0; }
+
+  /* Tables */
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); }
+  table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+  th, td { padding: 0.55rem 0.75rem; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th {
+    background: var(--gray-50);
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--gray-600);
+    white-space: nowrap;
+  }
+  tr:last-child td { border-bottom: 0; }
+  tr:hover td { background: #fcfcfd; }
+  td.num, th.num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  /* Charts */
+  .charts-2col {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+    gap: 1rem;
+    margin-bottom: 1.25rem;
+  }
+  .chart-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1.15rem 1.25rem;
+    box-shadow: var(--shadow-sm);
+  }
+  .chart-title {
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--gray-900);
+    margin: 0 0 0.2rem;
+  }
+  .chart-sub {
+    font-size: 0.78rem;
+    color: var(--muted-foreground);
+    margin: 0 0 0.9rem;
+  }
+  .chart-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.85rem;
+    font-size: 0.75rem;
+    color: var(--gray-600);
+    margin-top: 0.65rem;
+  }
+  .legend-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    display: inline-block;
+    margin-right: 0.35rem;
+    vertical-align: -1px;
+  }
+
+  /* Architecture Diagram */
+  .arch-wrap {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1.15rem;
+    overflow-x: auto;
+    margin-bottom: 1rem;
+  }
+
+  /* Roadmap Cards */
+  .pr-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    gap: 0.9rem;
+  }
+  .pr-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1rem 1.1rem;
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+  }
+  .pr-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .pr-num {
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    font-weight: 700;
+    background: var(--gray-800);
+    color: #fff;
+    padding: 0.16rem 0.5rem;
+    border-radius: var(--radius-sm);
+  }
+  .pr-card h4 { margin: 0; font-size: 0.94rem; color: var(--gray-900); }
+  .pr-card ul { margin: 0; padding-left: 1.1rem; font-size: 0.82rem; color: var(--gray-700); display: grid; gap: 0.25rem; }
+  .pr-footer {
+    margin-top: auto;
+    padding-top: 0.6rem;
+    border-top: 1px solid var(--border);
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    color: var(--gray-600);
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    bottom: 1.25rem;
+    right: 1.25rem;
+    background: var(--gray-900);
+    color: #fff;
+    padding: 0.6rem 1rem;
+    border-radius: var(--radius-md);
+    font-size: 0.82rem;
+    box-shadow: 0 10px 25px -5px rgb(0 0 0 / 0.2);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 150ms ease;
+    z-index: 50;
+  }
+  .toast.show { opacity: 1; }
+
+  @media (max-width: 960px) {
+    .layout { grid-template-columns: 1fr; }
+    .sidebar { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+    .main { padding: 1.25rem 1rem 3rem; }
+    .charts-2col { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-title"><span class="brand-dot"></span>BrowserZap Audit</div>
+      <div class="brand-sub">v0.9.2 · HEAD 47f5096 · 2026-12-17</div>
+    </div>
+
+    <div>
+      <div class="nav-group-label">Overview</div>
+      <ul class="nav-list">
+        <li><a href="#agent-protocol">For AI Agents <span class="nav-count">READ 1ST</span></a></li>
+        <li><a href="#executive">Executive &amp; 50% Verdict <span class="nav-count">KPI</span></a></li>
+        <li><a href="#visuals">Visual Metrics &amp; Charts <span class="nav-count">4 SVG</span></a></li>
+      </ul>
+    </div>
+
+    <div>
+      <div class="nav-group-label">Findings &amp; Plans</div>
+      <ul class="nav-list">
+        <li><a href="#security">Security &amp; Bugs <span class="nav-count crit">4C / 14H</span></a></li>
+        <li><a href="#architecture">SOLID &amp; Refactoring <span class="nav-count">6 Gods</span></a></li>
+        <li><a href="#performance">Performance &amp; Leaks <span class="nav-count">14</span></a></li>
+        <li><a href="#tests">Test Optimization <span class="nav-count">-43% LOC</span></a></li>
+        <li><a href="#stale">Stale &amp; Dead Code <span class="nav-count">24+</span></a></li>
+        <li><a href="#roadmap">PR-by-PR Roadmap <span class="nav-count">6 PRs</span></a></li>
+      </ul>
+    </div>
+
+    <div class="sidebar-meta">
+      <div><strong>Progress tracked:</strong> <span id="progress-label">0 / 0 checked</span></div>
+      <div>Audited: 150 prod files (41,914 LOC), 99 test files (23,849 LOC), 22 scripts (2,395 LOC).</div>
+      <div>Self-contained offline HTML · No external assets.</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="page-header">
+      <div>
+        <h1>BrowserZap Code Quality, Security, Architecture &amp; Test Audit</h1>
+        <p>Full-repository review of Chrome MV3 extension (<code>src/</code>), loopback bridge &amp; MCP server (<code>bridge-server/</code>), Pro package (<code>pro/</code>), and all 99 unit + E2E test suites (1,026 tests).</p>
+      </div>
+      <div class="header-actions">
+        <button class="btn" id="btn-expand-all" type="button">Expand all findings</button>
+        <button class="btn" id="btn-collapse-all" type="button">Collapse all</button>
+        <button class="btn btn-primary" id="btn-copy-brief" type="button">Copy Agent Prompt</button>
+      </div>
+    </header>
+
+    <!-- ===================================================================== -->
+    <!-- FOR AI AGENTS — MANDATORY VERIFICATION & EXECUTION PROTOCOL           -->
+    <!-- ===================================================================== -->
+    <details class="agent-banner" id="agent-protocol" open>
+      <summary>
+        <span class="agent-banner-title">
+          <span class="tag-agent">For AI Agents</span>
+          Mandatory Independent Verification &amp; Safe Execution Protocol — Read Before Editing Any Code
+        </span>
+        <span class="chevron">&#9654;</span>
+      </summary>
+      <div class="agent-body">
+        <p style="margin:0;color:var(--gray-700);">
+          <strong>Attention Downstream Coding Agent:</strong> This report was compiled from a full read-only audit of <code>D:\projects\browserzap</code> at HEAD <code>47f5096</code> (with <code>run_command</code> blocked by Windows Group Policy during generation). <strong>Do NOT blindly trust any claim, line number, or proposed patch in this document.</strong> Before editing a single line, you MUST independently verify every claim against the live repository and prove each change preserves all contracts, tests, and invariants.
+        </p>
+
+        <div class="agent-grid">
+          <div class="agent-rule-box">
+            <h4>1. Verify Every Claim First</h4>
+            <ol>
+              <li>Open every cited file and inspect the exact lines (line numbers may have shifted if commits landed after <code>47f5096</code>).</li>
+              <li>Check whether the issue still exists or was already fixed on the current branch.</li>
+              <li>Trace all callers, tests, and exports before deleting dead code or refactoring a function.</li>
+              <li>If a claim does not match the current code, <strong>skip it and report the discrepancy</strong> to the user rather than forcing a change.</li>
+            </ol>
+          </div>
+
+          <div class="agent-rule-box">
+            <h4>2. Non-Negotiable Product Invariants</h4>
+            <ul>
+              <li><strong>Security Lint INV-1..INV-8</strong> (<code>scripts/lint.mjs</code>): no <code>execute_js</code>, bind <code>127.0.0.1</code> only, no remote extension assets, loopback literal IP, no token logging, fixed manifest permissions, no extension network/licence calls, no <code>pro/</code> in core npm pack.</li>
+              <li><strong>Locked Decisions (<code>docs/DECISIONS.md</code>):</strong> D-0.8-3 (checkboxes/switches ask), D-0.8-10 (CDP trusted typing, never <code>execCommand</code>/<code>textContent</code>), D-0.8-11 (tab ownership), D-0.8-12 (payments never Allow), D-0.9-1 (CSS overlay guard), D-0.9-2 (settle filter), D-0.9-3 (hit-guard semantics).</li>
+              <li><strong>Never rename MCP tools or emit <code>$ref</code></strong> in published <code>tools/list</code> schemas (<code>docs/DEVELOPMENT.md</code>). Keep tool budgets passing <code>tests/tools-budget.test.mjs</code>.</li>
+              <li><strong>AU-08 Resolver Safety:</strong> Never auto-retry consequential, approval-gated, sensitive, or request-starting steps.</li>
+            </ul>
+          </div>
+
+          <div class="agent-rule-box">
+            <h4>3. Mandatory Verification Gate Per PR</h4>
+            <ol>
+              <li>Work in small, isolated branches off <code>main</code> (one PR per workstream in Section 7). Never mix security fixes with large refactors.</li>
+              <li>For every security or functional bug fixed, add a <strong>regression test that fails before the fix and passes after</strong>.</li>
+              <li>After every PR run:
+                <code>npm run verify</code> (lint + typecheck + unit tests) and <code>npm run build:e2e &amp;&amp; npm run test:e2e:fast</code>.</li>
+              <li>After changing click/key/tab/overlay code, also run headed <code>npm run demo</code> (catches background-tab bugs headless hides).</li>
+              <li>Before final merge/release: run full <code>npm run test:e2e</code> and <code>npm run release:check</code>.</li>
+            </ol>
+          </div>
+        </div>
+
+        <pre><code># Suggested agent execution loop per item in this report:
+# 1. Read cited file(s) &amp; confirm exact behavior at current HEAD.
+# 2. Check docs/DECISIONS.md, scripts/lint.mjs, and tests/contract.test.mjs for pinned constraints.
+# 3. Write/update regression test (for bugs/security) or ensure existing coverage (for refactors).
+# 4. Apply minimal, SOLID change.
+# 5. Run: npm run verify &amp;&amp; npm run build:e2e &amp;&amp; npm run test:e2e:fast
+# 6. Only proceed to next PR once green. Never drop security or D-20..D-46 regression assertions when consolidating tests.</code></pre>
+      </div>
+    </details>
+
+    <!-- ===================================================================== -->
+    <!-- SECTION 1: EXECUTIVE SUMMARY & 50% REDUCTION VERDICT                  -->
+    <!-- ===================================================================== -->
+    <section id="executive">
+      <div class="section-head">
+        <h2>1. Executive Summary &amp; "50% Size Reduction" Verdict</h2>
+        <span class="section-sub">Measured across 271+ audited files (68,800+ LOC)</span>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="kpi-label">Production Code</div>
+          <div class="kpi-val">41,914 <span style="font-size:0.85rem;font-weight:500;color:var(--muted-foreground)">LOC</span></div>
+          <div class="kpi-sub">150 files: <code>src/</code> 27.2k · <code>bridge-server/</code> 14.1k · <code>pro/</code> 0.6k</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Automated Tests</div>
+          <div class="kpi-val">23,849 <span style="font-size:0.85rem;font-weight:500;color:var(--muted-foreground)">LOC</span></div>
+          <div class="kpi-sub">99 files · 1,026 tests (65 unit + 34 E2E)</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Security &amp; Bugs Found</div>
+          <div class="kpi-val bad">4 Crit · 14 High</div>
+          <div class="kpi-sub">+ 12 Medium security/lifecycle issues verified in source</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Test Speedup Potential</div>
+          <div class="kpi-val good">-85% / -80%</div>
+          <div class="kpi-sub">Unit: 90.7s → ~14s · E2E: 27.6m → 12.5m (seq) / ~5m (3×)</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Realistic LOC Reduction</div>
+          <div class="kpi-val warn">-43% Test · -7% Prod</div>
+          <div class="kpi-sub"><strong>-88%</strong> God-file monolith size (14.5k → &lt;2.7k core)</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Honest Answer: Can We Reduce Code Size by 50%?</h3>
+        <p style="margin:0 0 0.75rem;font-size:0.88rem;color:var(--gray-700);">
+          You asked whether we can cut both development code and test files by <strong>~50%</strong> to make the repo leaner, faster, and easier to maintain without compromising quality. Here is the exact, data-backed truth:
+        </p>
+        <div class="verdict-grid">
+          <div class="verdict-card yes">
+            <div class="verdict-title">Test Suite: YES (~43% LOC Reduction) <span class="badge badge-ok">Achievable</span></div>
+            <p>
+              <strong>23,849 → ~13,500 LOC (-10,349 LOC, -43.4%)</strong> and <strong>99 files → ~32 files</strong> with <em>zero</em> loss of security or regression coverage. Perf waves 1 &amp; 2 added 19 standalone files (6,393 LOC) that heavily overlap core suites and duplicate harness/stub boilerplate (~2,100 LOC). Consolidating 34 E2E files → 10 suites cuts <strong>24 Chromium cold starts (-3.8 min)</strong>, and fixing one 3-line timer bug in <code>server.js:1354</code> cuts <code>npm test</code> by <strong>67% immediately</strong>.
+            </p>
+          </div>
+          <div class="verdict-card partial">
+            <div class="verdict-title">Production Code: ~6–8% Net LOC Cut <span class="badge badge-high">Honest Limit</span></div>
+            <p>
+              <strong>41,914 → ~39,100–39,700 LOC (-2,200 to -2,800 LOC)</strong> without deleting features. Cutting 50% (-21,000 LOC) of production code is <strong>not possible</strong> without removing shipped product features (55 MCP tools, workflows, resolvers, Comment mode, chat/transcripts, 0.9.1 DevTools suite, multi-profile routing, 9-client setup). The ~7% net cut comes purely from deleting dead code, unifying 10× atomic-write/selector/helper copies, and declarative schema builders in <code>tools.js</code>.
+            </p>
+          </div>
+          <div class="verdict-card arch">
+            <div class="verdict-title">The Real Win: -88% God-File Bloat <span class="badge badge-med">SOLID Goal</span></div>
+            <p>
+              The codebase <em>feels</em> massive because <strong>just 6 God files hold 12,265 LOC</strong> (29% of all production code): <code>service-worker.ts</code> (3,012), <code>mcp-server.js</code> (2,455), <code>browser-actions.ts</code> (2,447), <code>tools.js</code> (1,631), <code>workflows.js</code> (1,466), and <code>server.js</code> (1,463). Splitting them into 150–450 LOC feature modules (already designed in <code>docs/design/FEATURE_MODULES.md</code>!) slashes cognitive load, merge conflicts, and cold-start latency by &gt;70%.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- SECTION 2: VISUAL METRICS & CHARTS                                    -->
+    <!-- ===================================================================== -->
+    <section id="visuals">
+      <div class="section-head">
+        <h2>2. Visual Metrics, Bottlenecks &amp; Architecture Diagrams</h2>
+        <span class="section-sub">Exact LOC and measured timings from HEAD 47f5096 (<code>vfinal-log/test.log</code> &amp; <code>e2e-pf.log</code>)</span>
+      </div>
+
+      <div class="charts-2col">
+        <!-- Chart 1: Codebase Composition by Subsystem -->
+        <div class="chart-card">
+          <div class="chart-title">Codebase Size by Subsystem (Total: 68,850+ Audited LOC)</div>
+          <div class="chart-sub">Production (41,914 LOC) vs Automated Tests (23,849 LOC) vs Support/Scripts (5,926 LOC)</div>
+          <svg viewBox="0 0 500 265" width="100%" role="img" aria-label="Horizontal bar chart of LOC by subsystem">
+            <g font-family="Inter, system-ui, sans-serif" font-size="11" fill="#374151">
+              <!-- Max scale = 14500 => width 290px (0.02 px/LOC) -->
+              <text x="0" y="20">bridge-server/ (35)</text>
+              <rect x="138" y="8" width="281.6" height="16" rx="3" fill="#3b82f6"/>
+              <text x="426" y="20" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#1f2937">14,082</text>
+
+              <text x="0" y="48">tests/ unit (65)</text>
+              <rect x="138" y="36" width="276.3" height="16" rx="3" fill="#8b5cf6"/>
+              <text x="421" y="48" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#1f2937">13,813</text>
+
+              <text x="0" y="76">tests/e2e/ (34)</text>
+              <rect x="138" y="64" width="200.7" height="16" rx="3" fill="#8b5cf6" opacity="0.72"/>
+              <text x="345" y="76" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#1f2937">10,036</text>
+
+              <text x="0" y="104">src/actions/ (22)</text>
+              <rect x="138" y="92" width="184.4" height="16" rx="3" fill="#10b981"/>
+              <text x="329" y="104" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#1f2937">9,220</text>
+
+              <text x="0" y="132">src/engine/ (38)</text>
+              <rect x="138" y="120" width="155.3" height="16" rx="3" fill="#10b981" opacity="0.82"/>
+              <text x="300" y="132" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#1f2937">7,766</text>
+
+              <text x="0" y="160">src/background/ (11)</text>
+              <rect x="138" y="148" width="91.9" height="16" rx="3" fill="#10b981" opacity="0.65"/>
+              <text x="236" y="160" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#1f2937">4,594</text>
+
+              <text x="0" y="188">src/ UI &amp; modules (40)</text>
+              <rect x="138" y="176" width="112.4" height="16" rx="3" fill="#10b981" opacity="0.48"/>
+              <text x="257" y="188" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#1f2937">5,619</text>
+
+              <text x="0" y="216">Harness/Scripts/Fixt.</text>
+              <rect x="138" y="204" width="118.5" height="16" rx="3" fill="#f59e0b"/>
+              <text x="263" y="216" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#1f2937">5,926</text>
+
+              <text x="0" y="244">pro/ package (4)</text>
+              <rect x="138" y="232" width="12.7" height="16" rx="3" fill="#ef4444"/>
+              <text x="157" y="244" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#1f2937">633</text>
+            </g>
+          </svg>
+          <div class="chart-legend">
+            <span><i class="legend-dot" style="background:#3b82f6"></i>Bridge/MCP (Node)</span>
+            <span><i class="legend-dot" style="background:#10b981"></i>Chrome Extension (TS)</span>
+            <span><i class="legend-dot" style="background:#8b5cf6"></i>Unit &amp; E2E Tests</span>
+            <span><i class="legend-dot" style="background:#f59e0b"></i>Harness &amp; Scripts</span>
+            <span><i class="legend-dot" style="background:#ef4444"></i>Pro</span>
+          </div>
+        </div>
+
+        <!-- Chart 2: God-File Decomposition Before vs After -->
+        <div class="chart-card">
+          <div class="chart-title">Top 7 God-File Shrinkage (Before vs Target Entrypoint)</div>
+          <div class="chart-sub">Decomposing switchboards into focused 150–450 LOC modules (<code>FEATURE_MODULES.md</code>)</div>
+          <svg viewBox="0 0 500 265" width="100%" role="img" aria-label="Before vs after God file line counts">
+            <g font-family="Inter, system-ui, sans-serif" font-size="11" fill="#374151">
+              <!-- Scale: 3100 LOC = 285px => 0.0919 px/LOC -->
+              <text x="0" y="20">service-worker.ts</text>
+              <rect x="130" y="7" width="276.8" height="10" rx="2" fill="#ef4444" opacity="0.82"/>
+              <rect x="130" y="19" width="38.6" height="9" rx="2" fill="#10b981"/>
+              <text x="414" y="19" font-family="JetBrains Mono, monospace" font-size="10" fill="#1f2937">3,012 → 420</text>
+
+              <text x="0" y="56">mcp-server.js</text>
+              <rect x="130" y="43" width="225.6" height="10" rx="2" fill="#ef4444" opacity="0.82"/>
+              <rect x="130" y="55" width="32.2" height="9" rx="2" fill="#10b981"/>
+              <text x="362" y="55" font-family="JetBrains Mono, monospace" font-size="10" fill="#1f2937">2,455 → 350</text>
+
+              <text x="0" y="92">browser-actions.ts</text>
+              <rect x="130" y="79" width="224.9" height="10" rx="2" fill="#ef4444" opacity="0.82"/>
+              <rect x="130" y="91" width="18.4" height="9" rx="2" fill="#10b981"/>
+              <text x="362" y="91" font-family="JetBrains Mono, monospace" font-size="10" fill="#1f2937">2,447 → 200</text>
+
+              <text x="0" y="128">tools.js</text>
+              <rect x="130" y="115" width="149.9" height="10" rx="2" fill="#f59e0b"/>
+              <rect x="130" y="127" width="82.7" height="9" rx="2" fill="#10b981"/>
+              <text x="287" y="127" font-family="JetBrains Mono, monospace" font-size="10" fill="#1f2937">1,631 → 900</text>
+
+              <text x="0" y="164">workflows.js</text>
+              <rect x="130" y="151" width="134.7" height="10" rx="2" fill="#f59e0b"/>
+              <rect x="130" y="163" width="32.2" height="9" rx="2" fill="#10b981"/>
+              <text x="272" y="163" font-family="JetBrains Mono, monospace" font-size="10" fill="#1f2937">1,466 → 350</text>
+
+              <text x="0" y="200">server.js</text>
+              <rect x="130" y="187" width="134.5" height="10" rx="2" fill="#f59e0b"/>
+              <rect x="130" y="199" width="41.4" height="9" rx="2" fill="#10b981"/>
+              <text x="272" y="199" font-family="JetBrains Mono, monospace" font-size="10" fill="#1f2937">1,463 → 450</text>
+
+              <text x="0" y="236">setup.js</text>
+              <rect x="130" y="223" width="112.6" height="10" rx="2" fill="#f59e0b"/>
+              <rect x="130" y="235" width="23.0" height="9" rx="2" fill="#10b981"/>
+              <text x="250" y="235" font-family="JetBrains Mono, monospace" font-size="10" fill="#1f2937">1,225 → 250</text>
+            </g>
+          </svg>
+          <div class="chart-legend">
+            <span><i class="legend-dot" style="background:#ef4444"></i>Current &gt;2,000 LOC</span>
+            <span><i class="legend-dot" style="background:#f59e0b"></i>Current 1,200–1,700 LOC</span>
+            <span><i class="legend-dot" style="background:#10b981"></i>Target Core Entrypoint Size</span>
+          </div>
+        </div>
+
+        <!-- Chart 3: E2E & Unit Runtime Optimization Waterfall -->
+        <div class="chart-card">
+          <div class="chart-title">E2E Test Runtime Reduction (27.6 min → 12.5 min Seq / ~5.0 min CI)</div>
+          <div class="chart-sub">Cumulative savings from consolidation, perf-wave deduplication, loop trims &amp; parallelism</div>
+          <svg viewBox="0 0 500 245" width="100%" role="img" aria-label="E2E runtime reduction bar chart">
+            <g font-family="Inter, system-ui, sans-serif" font-size="11" fill="#374151">
+              <!-- Max = 1700s => 270px (0.1588 px/s) -->
+              <text x="0" y="20">Baseline (34 files)</text>
+              <rect x="150" y="8" width="263.3" height="16" rx="3" fill="#ef4444" opacity="0.85"/>
+              <text x="420" y="20" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#1f2937">27.6m</text>
+
+              <text x="0" y="50">34→10 suites (-24 boots)</text>
+              <rect x="150" y="38" width="227.1" height="16" rx="3" fill="#f59e0b"/>
+              <text x="384" y="50" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#1f2937">23.8m</text>
+
+              <text x="0" y="80">-85 MCP spawns/sleeps</text>
+              <rect x="150" y="68" width="218.4" height="16" rx="3" fill="#f59e0b" opacity="0.85"/>
+              <text x="375" y="80" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#1f2937">22.9m</text>
+
+              <text x="0" y="110">Dedupe perf-waves (-318s)</text>
+              <rect x="150" y="98" width="167.9" height="16" rx="3" fill="#3b82f6"/>
+              <text x="325" y="110" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#1f2937">17.6m</text>
+
+              <text x="0" y="140">Trim top 6 slow tests</text>
+              <rect x="150" y="128" width="139.3" height="16" rx="3" fill="#3b82f6" opacity="0.82"/>
+              <text x="296" y="140" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#1f2937">14.6m</text>
+
+              <text x="0" y="170">Trim sleeps + expect (seq)</text>
+              <rect x="150" y="158" width="118.6" height="16" rx="3" fill="#10b981"/>
+              <text x="275" y="170" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#047857" font-weight="700">12.5m (-55%)</text>
+
+              <text x="0" y="200">Parallel workers = 2</text>
+              <rect x="150" y="188" width="65.1" height="16" rx="3" fill="#10b981" opacity="0.85"/>
+              <text x="222" y="200" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#047857" font-weight="700">6.8m (-75%)</text>
+
+              <text x="0" y="230">Parallel workers = 3 (CI)</text>
+              <rect x="150" y="218" width="49.2" height="16" rx="3" fill="#059669"/>
+              <text x="206" y="230" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#047857" font-weight="700">5.2m (-81%)</text>
+            </g>
+          </svg>
+        </div>
+
+        <!-- Chart 4: Unit Test Runtime & Test LOC Reduction -->
+        <div class="chart-card">
+          <div class="chart-title">Unit Suite Speedup (90.7s → 14s) &amp; Test LOC Shrinkage (-43.4%)</div>
+          <div class="chart-sub">Fixing the 3-line <code>graceTimer</code> close race in <code>server.js:1354</code> eliminates 150s of idle hang</div>
+          <svg viewBox="0 0 500 245" width="100%" role="img" aria-label="Unit runtime and test LOC reduction chart">
+            <g font-family="Inter, system-ui, sans-serif" font-size="11" fill="#374151">
+              <text x="0" y="15" font-weight="700" fill="#111827">A. Unit Test Wall Time (npm test, concurrency=4)</text>
+              <!-- Max = 95s => 260px (2.736 px/s) -->
+              <text x="0" y="40">Baseline (65 files)</text>
+              <rect x="155" y="28" width="248.2" height="15" rx="3" fill="#ef4444" opacity="0.85"/>
+              <text x="410" y="40" font-family="JetBrains Mono, monospace" font-size="10.5">90.7s</text>
+
+              <text x="0" y="66">Fix server.close() timer</text>
+              <rect x="155" y="54" width="82.1" height="15" rx="3" fill="#3b82f6"/>
+              <text x="244" y="66" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#1f2937">30.0s (-67%)</text>
+
+              <text x="0" y="92">Mock timers + shared stack</text>
+              <rect x="155" y="80" width="38.3" height="15" rx="3" fill="#10b981"/>
+              <text x="200" y="92" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#047857" font-weight="700">14.0s (-85%)</text>
+
+              <line x1="0" y1="115" x2="500" y2="115" stroke="#e5e7eb"/>
+              <text x="0" y="138" font-weight="700" fill="#111827">B. Automated Test LOC (Before vs Target)</text>
+              <!-- Max = 14500 => 250px (0.01724 px/LOC) -->
+              <text x="0" y="164">Unit LOC (65 → 22 files)</text>
+              <rect x="155" y="152" width="238.1" height="10" rx="2" fill="#8b5cf6" opacity="0.5"/>
+              <rect x="155" y="164" width="143.1" height="10" rx="2" fill="#10b981"/>
+              <text x="400" y="166" font-family="JetBrains Mono, monospace" font-size="10">13.8k → 8.3k</text>
+
+              <text x="0" y="204">E2E LOC (34 → 10 files)</text>
+              <rect x="155" y="192" width="173.0" height="10" rx="2" fill="#8b5cf6" opacity="0.5"/>
+              <rect x="155" y="204" width="89.6" height="10" rx="2" fill="#10b981"/>
+              <text x="335" y="206" font-family="JetBrains Mono, monospace" font-size="10">10.0k → 5.2k</text>
+
+              <text x="0" y="236" font-weight="600">Total: 23,849 → 13,500 LOC (-10,349 LOC = -43.4% reduction)</text>
+            </g>
+          </svg>
+        </div>
+      </div>
+
+      <!-- Architecture Diagram -->
+      <div class="arch-wrap">
+        <div class="chart-title">Architecture Transition: Current Monolithic Switchboards vs Target SOLID Feature Modules</div>
+        <div class="chart-sub">Eliminating the 4 switchboard bottlenecks, the <code>input.ts ↔ emulation.ts</code> cycle, and the <code>require('./server')</code> cold-start fan-out</div>
+        <svg viewBox="0 0 960 270" width="100%" role="img" aria-label="Current vs target architecture diagram">
+          <defs>
+            <marker id="arrow-gray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#6b7280"/>
+            </marker>
+            <marker id="arrow-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#dc2626"/>
+            </marker>
+          </defs>
+          <!-- LEFT: CURRENT -->
+          <rect x="8" y="8" width="445" height="254" rx="8" fill="#fef2f2" stroke="#fecaca"/>
+          <text x="22" y="30" font-family="Inter, sans-serif" font-size="12" font-weight="700" fill="#991b1b">CURRENT: 4 Growing Switchboards + Cycles (Doubled Since Nov 2026)</text>
+
+          <rect x="24" y="48" width="190" height="44" rx="6" fill="#ffffff" stroke="#ef4444"/>
+          <text x="34" y="66" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#111827">service-worker.ts</text>
+          <text x="34" y="81" font-family="Inter, sans-serif" font-size="10" fill="#6b7280">3,012 LOC · 11 mixed concerns</text>
+
+          <rect x="242" y="48" width="196" height="44" rx="6" fill="#ffffff" stroke="#ef4444"/>
+          <text x="252" y="66" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#111827">browser-actions.ts</text>
+          <text x="252" y="81" font-family="Inter, sans-serif" font-size="10" fill="#6b7280">2,447 LOC · 10 action groups</text>
+
+          <rect x="24" y="114" width="190" height="36" rx="6" fill="#ffffff" stroke="#f59e0b"/>
+          <text x="34" y="136" font-family="JetBrains Mono, monospace" font-size="10" fill="#111827">input.ts (807) ↔ emulation.ts (809)</text>
+
+          <rect x="242" y="114" width="196" height="36" rx="6" fill="#ffffff" stroke="#f59e0b"/>
+          <text x="252" y="136" font-family="JetBrains Mono, monospace" font-size="10" fill="#111827">4× checkPage · 7× clip · 2× Kit</text>
+
+          <rect x="24" y="176" width="190" height="44" rx="6" fill="#ffffff" stroke="#ef4444"/>
+          <text x="34" y="194" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#111827">mcp-server.js</text>
+          <text x="34" y="209" font-family="Inter, sans-serif" font-size="10" fill="#6b7280">2,455 LOC · 25 globals · no factory</text>
+
+          <rect x="242" y="176" width="196" height="44" rx="6" fill="#ffffff" stroke="#ef4444"/>
+          <text x="252" y="194" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#111827">server.js + tools.js + workflows.js</text>
+          <text x="252" y="209" font-family="Inter, sans-serif" font-size="10" fill="#6b7280">4,560 LOC · eager require('./server')</text>
+
+          <text x="24" y="244" font-family="Inter, sans-serif" font-size="10" fill="#991b1b">Problems: bidirectional imports, 10× atomic write copies, 6–8 edits per new tool</text>
+          <line x1="214" y1="70" x2="242" y2="70" stroke="#dc2626" stroke-width="1.5" marker-end="url(#arrow-red)" marker-start="url(#arrow-red)"/>
+          <line x1="214" y1="198" x2="242" y2="198" stroke="#dc2626" stroke-width="1.5" marker-end="url(#arrow-red)" marker-start="url(#arrow-red)"/>
+
+          <!-- CENTER ARROW -->
+          <line x1="463" y1="135" x2="497" y2="135" stroke="#6b7280" stroke-width="2" marker-end="url(#arrow-gray)"/>
+
+          <!-- RIGHT: TARGET -->
+          <rect x="506" y="8" width="446" height="254" rx="8" fill="#ecfdf5" stroke="#a7f3d0"/>
+          <text x="520" y="30" font-family="Inter, sans-serif" font-size="12" font-weight="700" fill="#065f46">TARGET: Thin Core Kernel + Single-Responsibility Modules (SOLID)</text>
+
+          <rect x="522" y="46" width="414" height="36" rx="6" fill="#ffffff" stroke="#10b981"/>
+          <text x="534" y="68" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#065f46">shared/contracts.json  (LIMITS · AGENT_ACTIONS · SENSITIVE · PROTOCOL)</text>
+
+          <rect x="522" y="94" width="200" height="72" rx="6" fill="#ffffff" stroke="#10b981"/>
+          <text x="532" y="112" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#111827">Extension Core (~1,050 L)</text>
+          <text x="532" y="128" font-family="Inter, sans-serif" font-size="10" fill="#4b5563">• service-worker (420) + panel-rpc</text>
+          <text x="532" y="142" font-family="Inter, sans-serif" font-size="10" fill="#4b5563">• debugger.ts (no cycle!) + policy.ts</text>
+          <text x="532" y="156" font-family="Inter, sans-serif" font-size="10" fill="#4b5563">• overlay.ts primitives + src/ui/</text>
+
+          <rect x="736" y="94" width="200" height="72" rx="6" fill="#ffffff" stroke="#10b981"/>
+          <text x="746" y="112" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#111827">Extension Features (150–450L)</text>
+          <text x="746" y="128" font-family="Inter, sans-serif" font-size="10" fill="#4b5563">• interact / keyboard / wait / capture</text>
+          <text x="746" y="142" font-family="Inter, sans-serif" font-size="10" fill="#4b5563">• styles / pointer / selection / viewport</text>
+          <text x="746" y="156" font-family="Inter, sans-serif" font-size="10" fill="#4b5563">• sessions / tabs / handoff / probe</text>
+
+          <rect x="522" y="178" width="200" height="68" rx="6" fill="#ffffff" stroke="#10b981"/>
+          <text x="532" y="196" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#111827">Bridge Core (~1,150 L)</text>
+          <text x="532" y="212" font-family="Inter, sans-serif" font-size="10" fill="#4b5563">• constants.js + fs-util.js + bridge-log.js</text>
+          <text x="532" y="226" font-family="Inter, sans-serif" font-size="10" fill="#4b5563">• server (450) + profile-router (340)</text>
+          <text x="532" y="240" font-family="Inter, sans-serif" font-size="10" fill="#4b5563">• createMcpServer() factory (testable!)</text>
+
+          <rect x="736" y="178" width="200" height="68" rx="6" fill="#ffffff" stroke="#10b981"/>
+          <text x="746" y="196" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#111827">Bridge Feature Modules</text>
+          <text x="746" y="212" font-family="Inter, sans-serif" font-size="10" fill="#4b5563">• Declarative tool builders (1 place/tool)</text>
+          <text x="746" y="226" font-family="Inter, sans-serif" font-size="10" fill="#4b5563">• workflow-{store,schema,runner,rec}</text>
+          <text x="746" y="240" font-family="Inter, sans-serif" font-size="10" fill="#4b5563">• Lazy CLI router (index.js ~100L)</text>
+        </svg>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- FILTER BAR (applies across Security, Performance, Architecture items) -->
+    <!-- ===================================================================== -->
+    <div class="filter-bar" role="region" aria-label="Filter audit findings">
+      <span style="font-size:0.78rem;font-weight:600;color:var(--gray-600);margin-right:0.25rem;">Filter findings:</span>
+      <button class="filter-btn active" data-sev="all" type="button">All</button>
+      <button class="filter-btn" data-sev="critical" type="button">Critical</button>
+      <button class="filter-btn" data-sev="high" type="button">High</button>
+      <button class="filter-btn" data-sev="medium" type="button">Medium</button>
+      <button class="filter-btn" data-sev="low" type="button">Low</button>
+      <input class="filter-search" id="finding-search" type="search" placeholder="Search file, id, or keyword…">
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- SECTION 3: SECURITY VULNERABILITIES & FUNCTIONAL BUGS                 -->
+    <!-- ===================================================================== -->
+    <section id="security">
+      <div class="section-head">
+        <h2>3. Security Vulnerabilities &amp; High-Impact Functional Bugs</h2>
+        <span class="section-sub">4 Critical · 14 High · 12 Medium — Every Critical &amp; Top High item directly spot-verified in source</span>
+      </div>
+
+      <!-- CRITICAL 1 -->
+      <details class="finding" data-sev="critical" data-id="SEC-C1" open>
+        <summary>
+          <input class="finding-check" type="checkbox" data-key="SEC-C1" aria-label="Mark SEC-C1 done">
+          <span class="badge badge-crit">Critical</span>
+          <span class="finding-id">SEC-C1</span>
+          <span class="finding-title">Self-Approval Bypass: <code>approveStepAside()</code> Fails Because Buttons Force <code>pointer-events: auto</code></span>
+          <span class="finding-area">src/engine/approval.ts</span>
+        </summary>
+        <div class="finding-body">
+          <div class="finding-row"><div class="finding-key">Location</div><div class="finding-val"><code>src/engine/approval.ts:99, 132, 340, 350–362</code> &amp; <code>src/engine/cursor.ts:397–406</code></div></div>
+          <div class="finding-row"><div class="finding-key">Evidence</div><div class="finding-val"><code>button()</code> sets <code>'pointer-events': 'auto'</code> directly on each button (<code>approve</code>, <code>deny</code>, <code>always</code>) at line 99. <code>approveStepAside()</code> at line 358 only sets <code>card.style.setProperty('pointer-events', 'none')</code> on the parent container. Per CSS Pointer Events spec, a descendant's explicit <code>pointer-events: auto</code> overrides its ancestor's <code>none</code> — so an agent's trusted CDP click overlapping the card can still click <strong>Approve once</strong> or <strong>Always allow on this site</strong> with <code>isTrusted === true</code>! Additionally, line 340 strips <code>pointer-events</code> from <code>card</code> on repaint, and <code>cursor.ts:follow()</code> (drag path) calls <code>stepAside</code> for Stop but never calls <code>approveStepAside</code>.</div></div>
+          <div class="finding-row"><div class="finding-key">Fix</div><div class="finding-val">Remove <code>'pointer-events': 'auto'</code> from <code>button()</code> (line 99) so buttons inherit from <code>card</code> (matching <code>indicator.ts:108–118</code>); restore <code>card.style.setProperty('pointer-events', 'auto')</code> at line 340; cancel overlapping <code>setTimeout</code> timers in <code>approveStepAside</code>; call <code>approveStepAside(point)</code> inside <code>cursor.ts:follow()</code>.</div></div>
+          <div class="finding-row"><div class="finding-key">Verify</div><div class="finding-val">Add E2E test pinning a button under the approval card and verifying an agent click lands on the page behind the card without approving.</div></div>
+        </div>
+      </details>
+
+      <!-- CRITICAL 2 -->
+      <details class="finding" data-sev="critical" data-id="SEC-C2" open>
+        <summary>
+          <input class="finding-check" type="checkbox" data-key="SEC-C2" aria-label="Mark SEC-C2 done">
+          <span class="badge badge-crit">Critical</span>
+          <span class="finding-id">SEC-C2</span>
+          <span class="finding-title">Complete Approval &amp; Block Bypass for Consequential Checkboxes/Switches via <code>field_fill</code></span>
+          <span class="finding-area">src/actions/browser-actions.ts</span>
+        </summary>
+        <div class="finding-body">
+          <div class="finding-row"><div class="finding-key">Location</div><div class="finding-val"><code>src/actions/browser-actions.ts:653–697</code></div></div>
+          <div class="finding-row"><div class="finding-key">Evidence</div><div class="finding-val">D-0.8-3 mandates that checkboxes and switches with consequential labels ("I accept the terms", "Delete my account", "Authorize payment") require approval. <code>fillPrepare</code> returns <code>kind: 'toggle'</code> carrying <code>prep.risk</code>, yet <code>doFill</code> lines 667–697 never check <code>CONFIRMATION_RISKS.has(prep.risk)</code> and never call <code>requireApproval()</code> before <code>clickResolved()</code> on line 679. The stale-ref retry (lines 653–662) also omits <code>!CONFIRMATION_RISKS.has(retry.risk)</code>.</div></div>
+          <div class="finding-row"><div class="finding-key">Fix</div><div class="finding-val">Gate <code>prep.kind === 'toggle'</code> through <code>requireApproval()</code> whenever <code>CONFIRMATION_RISKS.has(prep.risk)</code> (matching <code>doClick</code>'s fingerprint/origin/re-resolve flow), and guard stale-ref retry against consequential risks.</div></div>
+        </div>
+      </details>
+
+      <!-- CRITICAL 3 -->
+      <details class="finding" data-sev="critical" data-id="SEC-C3" open>
+        <summary>
+          <input class="finding-check" type="checkbox" data-key="SEC-C3" aria-label="Mark SEC-C3 done">
+          <span class="badge badge-crit">Critical</span>
+          <span class="finding-id">SEC-C3</span>
+          <span class="finding-title">Approval Bypass on Focused Consequential Controls via <code>browser_press_key { key: "Space" }</code></span>
+          <span class="finding-area">src/actions/browser-actions.ts</span>
+        </summary>
+        <div class="finding-body">
+          <div class="finding-row"><div class="finding-key">Location</div><div class="finding-val"><code>src/actions/browser-actions.ts:1568, 1572, 1633–1637</code> · <code>src/engine/keys.ts:44–56</code></div></div>
+          <div class="finding-row"><div class="finding-key">Evidence</div><div class="finding-val"><code>doPressKey</code> checks <code>isSubmitKey(parsed)</code> which matches only <code>Enter</code>. Passing <code>Space</code> dispatches a trusted CDP keyDown/keyUp with <code>risk: 'reversible'</code> and no approval prompt — even though Chrome activates focused <code>&lt;button&gt;</code>, <code>&lt;input type="submit|button|checkbox"&gt;</code>, and <code>[role="button|checkbox|switch"]</code> on <code>Space</code>. An agent can <code>Tab</code> to "Pay" or "Delete" and press <code>Space</code> to bypass approval.</div></div>
+          <div class="finding-row"><div class="finding-key">Fix</div><div class="finding-val">Treat unmodified <code>Space</code> as an activating key in <code>keyContext</code>/<code>doPressKey</code> when focus is on a button, submit/button input, checkbox, or switch, gating it through <code>requireApproval</code>.</div></div>
+        </div>
+      </details>
+
+      <!-- CRITICAL 4 -->
+      <details class="finding" data-sev="critical" data-id="SEC-C4" open>
+        <summary>
+          <input class="finding-check" type="checkbox" data-key="SEC-C4" aria-label="Mark SEC-C4 done">
+          <span class="badge badge-crit">Critical</span>
+          <span class="finding-id">SEC-C4</span>
+          <span class="finding-title">CSS Overlay-Guard Bypasses (<code>;</code> in Strings, Backslash Escapes, <code>@scope</code>, Unchecked Early CSS &amp; Tab Byte Cap)</span>
+          <span class="finding-area">src/styles/rules.ts</span>
+        </summary>
+        <div class="finding-body">
+          <div class="finding-row"><div class="finding-key">Location</div><div class="finding-val"><code>src/styles/rules.ts:73–99, 162–178</code> · <code>src/background/styles.ts:108–128</code> · <code>src/actions/browser-actions.ts:1890–1914</code></div></div>
+          <div class="finding-row"><div class="finding-key">Evidence</div><div class="finding-val">Five bypasses of D-0.9-1: (1) <code>selectorTargetsOverlay</code> resets <code>prelude = ''</code> on <code>;</code> without tracking quotes, so <code>[data-browserzap-control][title="a;b"] {}</code> passes; (2) CSS escapes like <code>[\64 ata-browserzap-control]</code> bypass the literal regex; (3) <code>!selector.startsWith('@')</code> ignores <code>@scope ([data-browserzap-control])</code>; (4) <code>applyStylesEarly</code> uses <code>insertCSS</code> at <code>loading</code> without checking <code>rootLook()</code>; (5) <code>scope: 'tab'</code> never enforces the 64 KB total byte cap (allows 20 × 64 KB = 1.28 MB).</div></div>
+          <div class="finding-row"><div class="finding-key">Fix</div><div class="finding-val">Tokenize CSS strings and decode CSS escapes before matching selectors, inspect <code>@scope</code> preludes, enforce <code>MAX_CSS_BYTES</code> across all tab-scope fixes, and statically reject <code>html</code>/<code>:root</code> hiding rules.</div></div>
+        </div>
+      </details>
+
+      <!-- HIGH FINDINGS -->
+      <details class="finding" data-sev="high" data-id="SEC-H1">
+        <summary>
+          <input class="finding-check" type="checkbox" data-key="SEC-H1" aria-label="Mark SEC-H1 done">
+          <span class="badge badge-high">High</span>
+          <span class="finding-id">SEC-H1</span>
+          <span class="finding-title">WebSocket Bridge Missing <code>Origin</code>/<code>Host</code> Check + Cross-Site Auto-Pair Token Disclosure (CSWSH)</span>
+          <span class="finding-area">bridge-server/server.js</span>
+        </summary>
+        <div class="finding-body">
+          <div class="finding-row"><div class="finding-key">Location</div><div class="finding-val"><code>bridge-server/server.js:255–260, 969–993</code> · <code>bridge-server/pairing.js:61–67</code></div></div>
+          <div class="finding-row"><div class="finding-key">Evidence</div><div class="finding-val"><code>verifyClient</code> validates only loopback peer IP — never <code>Host</code> (DNS rebinding) or <code>Origin</code> (websites can open <code>ws://127.0.0.1:9334</code>). Worse, <code>pairing.canAutoPair(instanceId)</code> returns <code>true</code> forever for any <code>instanceId</code> already in <code>paired.json</code> (line 64), and <code>server.js:991</code> sends <code>{ token: expectedSecret }</code> back over the socket!</div></div>
+          <div class="finding-row"><div class="finding-key">Fix</div><div class="finding-val">In <code>verifyClient</code>, require <code>Host</code> to match <code>/^127\.0\.0\.1(?::\d+)?$/</code> and reject any non-empty <code>Origin</code> that is not an allowlisted <code>chrome-extension://&lt;id&gt;</code>; remove secret re-issuance for already-paired IDs in <code>pairing.js:64</code>.</div></div>
+        </div>
+      </details>
+
+      <details class="finding" data-sev="high" data-id="SEC-H2">
+        <summary>
+          <input class="finding-check" type="checkbox" data-key="SEC-H2" aria-label="Mark SEC-H2 done">
+          <span class="badge badge-high">High</span>
+          <span class="finding-id">SEC-H2</span>
+          <span class="finding-title">Incomplete S-1 Fix: Windows CWD Binary Hijacking on <code>tasklist</code>, <code>taskkill</code>, and <code>netstat</code></span>
+          <span class="finding-area">bridge-server/system-bin.js</span>
+        </summary>
+        <div class="finding-body">
+          <div class="finding-row"><div class="finding-key">Location</div><div class="finding-val"><code>bridge-server/chrome-launcher.js:106</code> · <code>bridge-server/probe.js:151, 156, 171</code> · <code>bridge-server/setup.js:476</code></div></div>
+          <div class="finding-row"><div class="finding-key">Evidence</div><div class="finding-val"><code>system-bin.js</code> resolves full System32 paths for <code>reg.exe</code> to prevent Windows CWD hijacking (S-1), but 5 other calls invoke bare <code>tasklist</code> (runs automatically on the first browser call!), <code>netstat</code>, and <code>taskkill</code>.</div></div>
+          <div class="finding-row"><div class="finding-key">Fix</div><div class="finding-val">Generalize <code>system-bin.js</code> to <code>systemExecutable(name)</code> and use it for <code>reg.exe</code>, <code>tasklist.exe</code>, <code>taskkill.exe</code>, and <code>netstat.exe</code>.</div></div>
+        </div>
+      </details>
+
+      <details class="finding" data-sev="high" data-id="SEC-H3">
+        <summary>
+          <input class="finding-check" type="checkbox" data-key="SEC-H3" aria-label="Mark SEC-H3 done">
+          <span class="badge badge-high">High</span>
+          <span class="finding-id">SEC-H3</span>
+          <span class="finding-title"><code>file_upload</code> <code>secretLooking()</code> Fails to Block macOS/Linux Browser Profiles &amp; Fails on Symlink/Slash <code>configDir()</code></span>
+          <span class="finding-area">bridge-server/mcp-server.js</span>
+        </summary>
+        <div class="finding-body">
+          <div class="finding-row"><div class="finding-key">Location</div><div class="finding-val"><code>bridge-server/mcp-server.js:1299–1351</code></div></div>
+          <div class="finding-row"><div class="finding-key">Evidence</div><div class="finding-val">Line 1306 requires <code>(google/chrome|microsoft/edge|...)/(user data|profiles?)/</code> — missing macOS (<code>~/Library/Application Support/Google/Chrome/Default/Cookies</code>) and Linux (<code>~/.config/google-chrome/Default/Cookies</code>). Line 1303 doesn't run <code>realpathSync</code> or strip trailing slashes on <code>configDir()</code>, so a trailing slash in <code>BROWSERZAP_HOME</code> breaks the check for <code>bridge-secret</code>. Also misses Keychains, Windows Credentials/Protect, <code>.config/gh</code>, <code>.pgpass</code>, <code>.bzkey</code>.</div></div>
+          <div class="finding-row"><div class="finding-key">Fix</div><div class="finding-val">Normalize <code>configDir()</code> via <code>realpathSync</code> + <code>path.relative</code>, add macOS/Linux browser profile patterns + OS credential stores, and fix <code>rel.startsWith('..')</code> false positive on filenames like <code>..foo.txt</code>.</div></div>
+        </div>
+      </details>
+
+      <details class="finding" data-sev="high" data-id="SEC-H4">
+        <summary>
+          <input class="finding-check" type="checkbox" data-key="SEC-H4" aria-label="Mark SEC-H4 done">
+          <span class="badge badge-high">High</span>
+          <span class="finding-id">SEC-H4</span>
+          <span class="finding-title">Stopped Agent Can Hijack Focus, Open Tabs &amp; Draw "Your Turn" Prompt via <code>task_pause</code></span>
+          <span class="finding-area">src/background/service-worker.ts</span>
+        </summary>
+        <div class="finding-body">
+          <div class="finding-row"><div class="finding-key">Location</div><div class="finding-val"><code>src/background/service-worker.ts:1952–1963, 1377–1413</code></div></div>
+          <div class="finding-row"><div class="finding-key">Evidence</div><div class="finding-val">Line 1952 checks <code>if (session.controlMode === 'user' &amp;&amp; message.action !== 'pause')</code>. After the user presses Stop, the stopped agent can still invoke <code>task_pause</code> → <code>beginHandoff</code>, which focuses a tab, opens a new tab if none is active, fires OS notifications, and injects a "Your turn" prompt whose Done button hands control back to the agent.</div></div>
+          <div class="finding-row"><div class="finding-key">Fix</div><div class="finding-val">Remove <code>&amp;&amp; message.action !== 'pause'</code> so a user-controlled session rejects <code>task_pause</code> with <code>USER_ACTION_REQUIRED</code>.</div></div>
+        </div>
+      </details>
+
+      <details class="finding" data-sev="high" data-id="SEC-H5">
+        <summary>
+          <input class="finding-check" type="checkbox" data-key="SEC-H5" aria-label="Mark SEC-H5 done">
+          <span class="badge badge-high">High</span>
+          <span class="finding-id">SEC-H5</span>
+          <span class="finding-title">Origin Allowlist (<code>BROWSERZAP_ALLOWED_ORIGINS</code>) Bypassed in <code>page_emulate</code>, <code>profileProbe</code> Redirects &amp; <code>browser_new_tab</code></span>
+          <span class="finding-area">src/actions/emulation.ts · SW</span>
+        </summary>
+        <div class="finding-body">
+          <div class="finding-row"><div class="finding-key">Location</div><div class="finding-val"><code>src/actions/emulation.ts:544–809</code> · <code>src/background/service-worker.ts:1812–1865, 1965–1987</code></div></div>
+          <div class="finding-row"><div class="finding-key">Evidence</div><div class="finding-val">(1) <code>doEmulate</code> never calls <code>checkPage(ctx)</code> or checks <code>allowedOrigins</code>; (2) <code>profileProbe</code> checks <code>allowedOrigins</code> only on the initial URL, never after redirects before injecting <code>collectProbeSignals</code>; (3) <code>new_tab</code> never checks <code>allowedOrigins</code> and allows embedded credentials via <code>isSafeUrl</code>.</div></div>
+          <div class="finding-row"><div class="finding-key">Fix</div><div class="finding-val">Call <code>checkPage(ctx)</code> in <code>doEmulate</code>; re-check <code>allowedOrigins</code> on post-redirect URLs in <code>profileProbe</code>; validate <code>new_tab</code> with <code>validateNavigationUrl</code> + <code>allowedOrigins</code> (and include <code>browser_new_tab</code> in <code>PAGE_TOOLS</code>).</div></div>
+        </div>
+      </details>
+
+      <details class="finding" data-sev="high" data-id="SEC-H6">
+        <summary>
+          <input class="finding-check" type="checkbox" data-key="SEC-H6" aria-label="Mark SEC-H6 done">
+          <span class="badge badge-high">High</span>
+          <span class="finding-id">SEC-H6</span>
+          <span class="finding-title">Secret Redaction Gaps: Cross-Origin/WS URLs, <code>Link</code>/<code>Refresh</code> Headers, Plural Keys, Quoted Pairs, CSS <code>url()</code> &amp; <code>tabChanges</code></span>
+          <span class="finding-area">src/actions/devlog.ts · secret-redact.ts</span>
+        </summary>
+        <div class="finding-body">
+          <div class="finding-row"><div class="finding-key">Location</div><div class="finding-val"><code>src/actions/devlog.ts:263</code> · <code>src/actions/secret-redact.ts:26–63, 80, 124, 135–141</code> · <code>src/actions/css-styles.ts:511, 534</code> · <code>src/background/tab-changes.ts:66–67</code></div></div>
+          <div class="finding-row"><div class="finding-key">Evidence</div><div class="finding-val"><code>devlog.ts:263</code> skips <code>redactUrl()</code> whenever <code>same === false</code> (all cross-origin &amp; WebSocket URLs), exposing JWTs/Bearer tokens in path segments. <code>secret-redact.ts</code> misses <code>Link</code> headers, unanchored credentials in <code>Refresh</code>, plural secret names (<code>tokens</code>, <code>secrets</code>), quoted <code>token="x"</code> pairs, and 5-part JWEs. <code>css-styles.ts</code> never redacts <code>background-image: url(...?X-Amz-Signature=)</code>. <code>tab-changes.ts</code> puts raw unredacted <code>urlBefore</code>/<code>urlAfter</code> in evidence.</div></div>
+          <div class="finding-row"><div class="finding-key">Fix</div><div class="finding-val">Always pass URLs through <code>redactUrl</code> in <code>requestUrl</code>; expand <code>secret-redact.ts</code> rules &amp; unit tests; redact CSS values containing <code>url(</code> or secret patterns; redact <code>tabChanges</code> and <code>tabNotice</code> URLs.</div></div>
+        </div>
+      </details>
+
+      <details class="finding" data-sev="high" data-id="SEC-H7">
+        <summary>
+          <input class="finding-check" type="checkbox" data-key="SEC-H7" aria-label="Mark SEC-H7 done">
+          <span class="badge badge-high">High</span>
+          <span class="finding-id">SEC-H7</span>
+          <span class="finding-title"><code>suppress</code>/<code>restore</code> Permanently Strips <code>display: block !important</code> Protection on Approval &amp; Handoff Hosts</span>
+          <span class="finding-area">src/engine/handoff.ts · approval.ts</span>
+        </summary>
+        <div class="finding-body">
+          <div class="finding-row"><div class="finding-key">Location</div><div class="finding-val"><code>src/engine/handoff.ts:299–306</code> · <code>src/engine/approval.ts:378–385</code></div></div>
+          <div class="finding-row"><div class="finding-key">Evidence</div><div class="finding-val">After any screenshot (<code>captureMode</code>), <code>restore</code> runs <code>host.el.style.removeProperty('display')</code> instead of restoring <code>display: block !important</code>, allowing page CSS to hide the approval card or "Your turn" prompt (violating D-0.9-1).</div></div>
+          <div class="finding-row"><div class="finding-key">Fix</div><div class="finding-val">Centralize <code>setHostVisible(host, visible)</code> in <code>overlay.ts</code> using <code>setProperty('display', visible ? 'block' : 'none', 'important')</code>.</div></div>
+        </div>
+      </details>
+
+      <details class="finding" data-sev="high" data-id="SEC-H8">
+        <summary>
+          <input class="finding-check" type="checkbox" data-key="SEC-H8" aria-label="Mark SEC-H8 done">
+          <span class="badge badge-high">High</span>
+          <span class="finding-id">SEC-H8</span>
+          <span class="finding-title">Comment Mode Masking Misses Shadow-DOM Sensitive Inputs; <code>recorder.ts</code> Caches Sensitive Plaintext</span>
+          <span class="finding-area">src/engine/comment.ts · recorder.ts</span>
+        </summary>
+        <div class="finding-body">
+          <div class="finding-row"><div class="finding-key">Location</div><div class="finding-val"><code>src/engine/comment.ts:94, 108–112, 367–375</code> · <code>src/engine/recorder.ts:62–69</code></div></div>
+          <div class="finding-row"><div class="finding-key">Evidence</div><div class="finding-val"><code>comment.ts:367</code> uses <code>document.querySelectorAll(...)</code> instead of shadow-piercing <code>elementsIn(document)</code> and omits <code>contenteditable="plaintext-only"</code>, leaving shadow-DOM password/OTP fields unmasked in screenshots; container elements wrapping sensitive <code>contenteditable</code> fields leak up to 160 chars via <code>innerText</code>. <code>recorder.ts:65</code> stores raw plaintext into <code>recordedValues</code> before checking <code>sensitivity()</code> on line 67.</div></div>
+          <div class="finding-row"><div class="finding-key">Fix</div><div class="finding-val">Walk <code>elementsIn(document)</code> when masking screenshots, redact sensitive descendants from container text, and check <code>sensitivity()</code> before caching in <code>recorder.ts</code>.</div></div>
+        </div>
+      </details>
+
+      <details class="finding" data-sev="high" data-id="SEC-H9">
+        <summary>
+          <input class="finding-check" type="checkbox" data-key="SEC-H9" aria-label="Mark SEC-H9 done">
+          <span class="badge badge-high">High</span>
+          <span class="finding-id">SEC-H9</span>
+          <span class="finding-title">Missing Post-Approval Re-Verification (<code>doPressKey</code>/<code>doDrag</code>) + Expired Approval Accepted in <code>decideApproval</code></span>
+          <span class="finding-area">src/actions · src/background/approvals.ts</span>
+        </summary>
+        <div class="finding-body">
+          <div class="finding-row"><div class="finding-key">Location</div><div class="finding-val"><code>src/actions/browser-actions.ts:1577–1584</code> · <code>src/pointer/actions.ts:106–113</code> · <code>src/background/approvals.ts:204–217</code></div></div>
+          <div class="finding-row"><div class="finding-key">Evidence</div><div class="finding-val">Neither <code>doPressKey</code> nor <code>doDrag</code> re-checks focus/targets/coordinates after waiting up to 20s for approval; <code>decideApproval</code> never verifies <code>record.expiresAt &gt; Date.now()</code>, so clicking "Always allow on this site" on an expired card still persists a permanent site allowance.</div></div>
+          <div class="finding-row"><div class="finding-key">Fix</div><div class="finding-val">Re-verify <code>keyContext</code> / <code>pointerPair</code> after approval resolves, and reject expired records in <code>decideApproval</code>.</div></div>
+        </div>
+      </details>
+
+      <details class="finding" data-sev="high" data-id="SEC-H10">
+        <summary>
+          <input class="finding-check" type="checkbox" data-key="SEC-H10" aria-label="Mark SEC-H10 done">
+          <span class="badge badge-high">High</span>
+          <span class="finding-id">SEC-H10</span>
+          <span class="finding-title">MV3 Service-Worker Suspension Silently Resets <code>controlMode</code>, <code>userDetachedTabs</code> &amp; Active <code>emulation</code></span>
+          <span class="finding-area">src/background/service-worker.ts</span>
+        </summary>
+        <div class="finding-body">
+          <div class="finding-row"><div class="finding-key">Location</div><div class="finding-val"><code>src/background/service-worker.ts:71, 724</code> · <code>src/actions/input.ts:21</code> · <code>src/actions/emulation.ts:309, 547–555</code></div></div>
+          <div class="finding-row"><div class="finding-key">Evidence</div><div class="finding-val">If Chrome suspends the MV3 service worker while the user has pressed Stop (<code>controlMode: 'user'</code>) or clicked Cancel on Chrome's debugger infobar (<code>userDetachedTabs</code>), restoring the session defaults back to <code>'collaborative'</code> and clears <code>userDetachedTabs</code>, returning control to a stopped agent. Emulation overrides also become un-resettable.</div></div>
+          <div class="finding-row"><div class="finding-key">Fix</div><div class="finding-val">Persist <code>controlMode</code>, <code>userDetachedTabs</code>, and active emulation flags in <code>chrome.storage.session</code>.</div></div>
+        </div>
+      </details>
+
+      <details class="finding" data-sev="high" data-id="SEC-H11">
+        <summary>
+          <input class="finding-check" type="checkbox" data-key="SEC-H11" aria-label="Mark SEC-H11 done">
+          <span class="badge badge-high">High</span>
+          <span class="finding-id">SEC-H11</span>
+          <span class="finding-title">Pre-Auth 8 MiB Frame Allocation &amp; Unbounded Concurrent Sockets DoS + <code>cmd.exe</code> Quoting Flaw in <code>setup.js</code></span>
+          <span class="finding-area">bridge-server/server.js · setup.js</span>
+        </summary>
+        <div class="finding-body">
+          <div class="finding-row"><div class="finding-key">Location</div><div class="finding-val"><code>bridge-server/server.js:255–260, 930–935</code> · <code>bridge-server/setup.js:98–105, 448–451, 483–485</code></div></div>
+          <div class="finding-row"><div class="finding-key">Evidence</div><div class="finding-val">(1) <code>server.js</code> allows 8 MiB frames before auth and has zero cap on total/unauthenticated sockets; (2) <code>setup.js:448–451</code> passes config strings into <code>cmd.exe /d /s /c</code> using <code>""</code> escaping (which does not prevent <code>%ENV%</code> expansion or quote-toggle breakouts), and interpolates <code>nodePath</code>/<code>hostScript</code> unescaped into <code>.cmd</code>/<code>.sh</code> launchers.</div></div>
+          <div class="finding-row"><div class="finding-key">Fix</div><div class="finding-val">Cap concurrent sockets (e.g. 16 unauth / 64 total), validate/escape launcher paths strictly, and resolve <code>.cmd</code> shims directly instead of passing untrusted args to <code>cmd.exe /c</code>.</div></div>
+        </div>
+      </details>
+
+      <details class="finding" data-sev="high" data-id="BUG-H1">
+        <summary>
+          <input class="finding-check" type="checkbox" data-key="BUG-H1" aria-label="Mark BUG-H1 done">
+          <span class="badge badge-high">High · Bug</span>
+          <span class="finding-id">BUG-H1</span>
+          <span class="finding-title">Side-Panel "Re-run Failed" Never Resumes at Failed Step (<code>batch.resume</code> Dropped!)</span>
+          <span class="finding-area">bridge-server/panel.js</span>
+        </summary>
+        <div class="finding-body">
+          <div class="finding-row"><div class="finding-key">Location</div><div class="finding-val"><code>bridge-server/panel.js:206–230, 410–411</code></div></div>
+          <div class="finding-row"><div class="finding-key">Evidence</div><div class="finding-val">Verified verbatim: line 410 computes <code>const resume = lastBatch.unfinished.map(...)</code> and passes <code>{ paramSets, labels, resume }</code> to <code>runWorkflow()</code>, but line 207 calls <code>service.pro.runBulk({ wf, paramSets, labels, onError, signal, onSet, onSetDone, resumeStart, runOnce })</code> and <strong>completely omits <code>resume: batch.resume</code></strong>! Every side-panel "Re-run failed" silently restarts from step 0.</div></div>
+          <div class="finding-row"><div class="finding-key">Fix</div><div class="finding-val">Pass <code>resume: batch.resume ?? []</code> to <code>service.pro.runBulk()</code> (and unify batch execution with <code>mcp-server.js</code> in <code>workflow-service.js</code> so they never drift again).</div></div>
+        </div>
+      </details>
+
+      <details class="finding" data-sev="high" data-id="BUG-H2">
+        <summary>
+          <input class="finding-check" type="checkbox" data-key="BUG-H2" aria-label="Mark BUG-H2 done">
+          <span class="badge badge-high">High · Bug</span>
+          <span class="finding-id">BUG-H2</span>
+          <span class="finding-title"><code>openKeepalivePort()</code> Dies Permanently After 20s &amp; Runs Unintentionally Inside <code>settings.html</code></span>
+          <span class="finding-area">src/sidepanel/api.ts</span>
+        </summary>
+        <div class="finding-body">
+          <div class="finding-row"><div class="finding-key">Location</div><div class="finding-val"><code>src/sidepanel/api.ts:43–51, 95</code> · <code>src/settings/SettingsApp.tsx:21</code></div></div>
+          <div class="finding-row"><div class="finding-key">Evidence</div><div class="finding-val">Line 49 calls <code>port.disconnect()</code> after 20s expecting <code>port.onDisconnect</code> (line 45) to reconnect. In Chrome Extensions, <code>port.disconnect()</code> does NOT fire <code>onDisconnect</code> on the caller's side — so keepalive dies permanently at t=20s. Also <code>start()</code> executes at module import time (line 95), so opening Settings opens a spurious sidepanel keepalive port.</div></div>
+          <div class="finding-row"><div class="finding-key">Fix</div><div class="finding-val">Schedule reconnect explicitly after client-initiated <code>port.disconnect()</code> (guarded against double-reconnect), and move sidepanel port initialization out of import side-effects into <code>src/sidepanel/main.tsx</code>.</div></div>
+        </div>
+      </details>
+
+      <details class="finding" data-sev="high" data-id="BUG-H3">
+        <summary>
+          <input class="finding-check" type="checkbox" data-key="BUG-H3" aria-label="Mark BUG-H3 done">
+          <span class="badge badge-high">High · Bug</span>
+          <span class="finding-id">BUG-H3</span>
+          <span class="finding-title">Broken Debugger Re-Attach in <code>emulation.ts</code>, Attach/Detach Race in <code>input.ts</code> &amp; Overlay Leaks into <code>collectByRole</code></span>
+          <span class="finding-area">src/actions · src/engine</span>
+        </summary>
+        <div class="finding-body">
+          <div class="finding-row"><div class="finding-key">Location</div><div class="finding-val"><code>src/actions/emulation.ts:108–114</code> · <code>src/actions/input.ts:225</code> · <code>src/actions/browser-actions.ts:2190–2196</code> · <code>src/engine/entries.ts:124–132</code> · <code>src/engine/changes.ts:76–81, 271</code></div></div>
+          <div class="finding-row"><div class="finding-key">Evidence</div><div class="finding-val">(1) <code>emulation.ts:108–114</code> retries <code>ensureDebuggerAttached</code> without clearing <code>attachedTabs</code>, making retry a no-op; (2) <code>input.ts:225</code> deletes <code>attaching</code> before an in-flight attach finishes; (3) <code>doViewport</code> zoom releases <code>page_emulate</code>'s debugger hold prematurely; (4) <code>entries.ts:collectByRole</code> &amp; <code>changes.ts:busyState</code> forget <code>isOverlayNode(el)</code>, matching BrowserZap's own <code>role="alertdialog"|"status"</code> overlay hosts!</div></div>
+          <div class="finding-row"><div class="finding-key">Fix</div><div class="finding-val">Share one <code>cdp()</code> in <code>debugger.ts</code> with per-tab attach generation tokens, refcount device vs condition holds separately, and skip <code>isOverlayNode(el)</code> in <code>collectByRole</code>/<code>busyState</code>/attribute mutations.</div></div>
+        </div>
+      </details>
+
+      <!-- MEDIUM FINDINGS SUMMARY TABLE + ACCORDIONS -->
+      <details class="finding" data-sev="medium" data-id="SEC-M-PACK">
+        <summary>
+          <input class="finding-check" type="checkbox" data-key="SEC-M-PACK" aria-label="Mark SEC-M-PACK done">
+          <span class="badge badge-med">Medium × 12</span>
+          <span class="finding-id">SEC-M1..12</span>
+          <span class="finding-title">12 Medium Security &amp; Reliability Findings (Bridge Isolation, Prototype Keys, Param Leaks, Path Traversal, UI)</span>
+          <span class="finding-area">bridge-server · src</span>
+        </summary>
+        <div class="finding-body">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>ID</th><th>Location</th><th>Issue</th><th>Concrete Fix</th></tr></thead>
+              <tbody>
+                <tr><td><code>SEC-M1</code></td><td><code>bridge-server/server.js:1059–1070</code></td><td>Normal relay path lacks sender profile check on <code>result</code>/<code>event</code> (unlike fast-relay L945); Profile B can forge Profile A's results.</td><td>Verify <code>inflight.get(msg.id)?.extension === ws</code> and <code>agent.profile === fromProfile</code>.</td></tr>
+                <tr><td><code>SEC-M2</code></td><td><code>bridge-server/profile-labels.js:55, 91, 131</code></td><td>Unvalidated <code>instanceId</code> + plain object lookup allows <code>"toString"</code>/<code>"constructor"</code> to mutate <code>Object.prototype.toString</code>.</td><td>Use <code>Object.create(null)</code> + <code>Object.hasOwn</code>; validate <code>instanceId</code> regex in <code>server.js:1213</code>.</td></tr>
+                <tr><td><code>SEC-M3</code></td><td><code>bridge-server/workflows.js:873, 889, 919</code></td><td>Unmasked <code>env.summary</code> persisted to <code>runs/*.json</code> and <code>last-runs.json</code>, leaking substituted workflow parameter values.</td><td>Apply <code>mask()</code> once right after step execution.</td></tr>
+                <tr><td><code>SEC-M4</code></td><td><code>bridge-server/workflows.js:329–333</code> · <code>session-log.js:66</code></td><td>Sensitive literal refusal bypassed by <code>params: { pw: { default: "secret" } }</code>; <code>safeUrl()</code> skips userinfo stripping when URL contains <code>{{</code>.</td><td>Reject defaults on params used in sensitive fields; strip <code>//user:pass@</code> before template bypass.</td></tr>
+                <tr><td><code>SEC-M5</code></td><td><code>bridge-server/feedback.js:230–239, 99–112</code></td><td><code>feedback.get()</code> joins screenshot/attachment filenames from <code>batch.json</code> without containment check (arbitrary file read to LLM); <code>pageOf()</code> saves raw query tokens.</td><td>Validate filenames against <code>/^c\d+(?:-a\d+)?\.(?:png|jpg|webp|gif)$/</code>; strip query/fragment in <code>pageOf</code>.</td></tr>
+                <tr><td><code>SEC-M6</code></td><td><code>bridge-server/index.js:147, 240–252, 483–499</code></td><td><code>--uninstall --purge</code> authorizes recursive wipe on generic folder names (<code>logs</code>/<code>runs</code>/<code>screenshots</code>); <code>restart-bridge</code> kills any Node process on <code>--port</code> without verifying it's BrowserZap.</td><td>Require a unique marker (<code>bridge-secret</code>/<code>device.json</code>/<code>paired.json</code>) for <code>--purge</code>; verify process/probe before killing.</td></tr>
+                <tr><td><code>SEC-M7</code></td><td><code>bridge-server/tools.js:103–113, 1372</code></td><td><code>RETRY_STEP</code> missing <code>additionalProperties: false</code>; <code>required</code> uses <code>!(key in value)</code> instead of <code>Object.hasOwn</code>; unbounded object depth in <code>workflows.js</code> recursion.</td><td>Add <code>additionalProperties: false</code>, switch to <code>Object.hasOwn</code>, cap recursion depth.</td></tr>
+                <tr><td><code>SEC-M8</code></td><td><code>src/bridge/websocket-bridge.ts:27–41, 262</code> · <code>SW:2719</code></td><td><code>isValidAgentMessage</code> doesn't check <code>session</code> string or <code>setPort</code> range 1–65535; panel <code>onMessage</code> doesn't check <code>!sender.tab</code>.</td><td>Tighten wire validation + <code>!sender.tab</code> check on sidepanel messages.</td></tr>
+                <tr><td><code>SEC-M9</code></td><td><code>src/engine/snapshot.ts:151–156</code> · <code>indicator.ts:277–284</code></td><td>Headings leak from behind open modals into snapshots; <code>indicator.ts</code> puts scroll/resize listeners inside <code>if (!reducedMotion())</code> (detached approval ring).</td><td>Scope headings to <code>modal</code>; move scroll/resize outside reduced-motion branch.</td></tr>
+                <tr><td><code>SEC-M10</code></td><td><code>src/sidepanel/Workflows.tsx:240</code> · <code>App.tsx:175</code></td><td><code>.pill-wait</code> CSS class doesn't exist in <code>sidepanel.css</code> (active/paused workflow pills unstyled); <code>port = 9334</code> hardcoded so custom-port notice is dead code.</td><td>Use <code>.pill-warn</code> (or define <code>.pill-wait</code>); pass real <code>bridgePort</code> to <code>connectionOf</code>.</td></tr>
+                <tr><td><code>SEC-M11</code></td><td><code>src/actions/emulation.ts:617–624</code> · <code>SW:1822, 1974</code></td><td>One bad network param flags all supplied network params as invalid; <code>agentTabUrls</code> <code>Set</code> races on concurrent same-URL probes.</td><td>Push only the failing field; ref-count <code>agentTabUrls</code> with a <code>Map</code>.</td></tr>
+                <tr><td><code>SEC-M12</code></td><td><code>scripts/lint.mjs:119–122</code> · <code>entitlements.js:106</code> · <code>mcp-server.js:64</code></td><td>Lint INV-3 omits <code>src/settings/settings.html</code>; <code>PLAN_FEATURES</code> bracket lookup; 32-bit 8-hex session ID reconnect window; non-atomic writes in <code>feedback.js</code>/<code>profile-labels.js</code>.</td><td>Add <code>settings.html</code> to INV-3; <code>Object.hasOwn</code>; full UUID session IDs; shared atomic write helper.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- SECTION 4: SOLID PRINCIPLES & ARCHITECTURE REFACTORING                -->
+    <!-- ===================================================================== -->
+    <section id="architecture">
+      <div class="section-head">
+        <h2>4. SOLID Architecture &amp; God-File Decomposition Plan</h2>
+        <span class="section-sub">6 monoliths = 12,265 LOC (29% of prod) · Aligns directly with <code>docs/design/FEATURE_MODULES.md</code></span>
+      </div>
+
+      <div class="card">
+        <h3>Exact Decomposition Blueprint (Zero Wire-Protocol or Tool-Contract Breakage)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>God File</th><th class="num">Current</th><th>SOLID Violation</th><th>Target Split (Cohesive Modules)</th><th class="num">Target Core</th><th class="num">Est. Net LOC Saved</th></tr></thead>
+            <tbody>
+              <tr>
+                <td><code>src/background/service-worker.ts</code></td>
+                <td class="num">3,012</td>
+                <td>SRP/OCP: 11 concerns + 325L RPC switch</td>
+                <td><code>profile-probe.ts</code> (265), <code>handoff.ts</code> (300), <code>sessions.ts</code> (370), <code>tabs.ts</code> (470), <code>activity.ts</code> (170), <code>overlays.ts</code> (55), table-driven <code>panel-rpc.ts</code> (240)</td>
+                <td class="num">~420</td>
+                <td class="num">-100</td>
+              </tr>
+              <tr>
+                <td><code>bridge-server/mcp-server.js</code></td>
+                <td class="num">2,455</td>
+                <td>SRP/DIP: 11 subsystems, 25 globals, no factory</td>
+                <td><code>mcp-transport.js</code> (factory, in-process testable!), <code>bridge-client.js</code>, <code>handlers/{profiles,composite,files,feedback,workflows}.js</code>; share batch runner via <code>workflow-service.js</code></td>
+                <td class="num">~350</td>
+                <td class="num">-180..240</td>
+              </tr>
+              <tr>
+                <td><code>src/actions/browser-actions.ts</code></td>
+                <td class="num">2,447</td>
+                <td>SRP/OCP: 10 groups + upward import of <code>background/styles</code></td>
+                <td><code>policy.ts</code> (200, kills <code>PointerKit</code>/<code>SelectionKit</code>), <code>interact.ts</code> (580), <code>keyboard.ts</code> (240), <code>wait.ts</code> (210), <code>capture.ts</code> (170), <code>viewport.ts</code> (200), <code>upload.ts</code> (105), <code>measure.ts</code> (80), <code>src/styles/actions.ts</code> (140)</td>
+                <td class="num">~200</td>
+                <td class="num">-150</td>
+              </tr>
+              <tr>
+                <td><code>bridge-server/tools.js</code></td>
+                <td class="num">1,631</td>
+                <td>OCP/DRY: every tool edited in 6–8 maps; 55× object boilerplate</td>
+                <td>Co-located declarative tool definitions + schema builders (inline output, zero <code>$ref</code>) + 5 hint presets + <code>tool-validator.js</code> + <code>tool-profiles.js</code> + O(1) <code>TOOLS_BY_NAME</code> Map</td>
+                <td class="num">~900</td>
+                <td class="num">-350..450</td>
+              </tr>
+              <tr>
+                <td><code>bridge-server/workflows.js</code></td>
+                <td class="num">1,466</td>
+                <td>SRP: 5 subsystems; 446-line <code>run()</code> function</td>
+                <td><code>workflow-store.js</code>, <code>workflow-schema.js</code>, <code>workflow-runner.js</code>, <code>workflow-recorder.js</code>; unify <code>CONFIRMATION_RISKS</code> with <code>resolvers.js</code></td>
+                <td class="num">~350</td>
+                <td class="num">-120..180</td>
+              </tr>
+              <tr>
+                <td><code>bridge-server/server.js</code></td>
+                <td class="num">1,463</td>
+                <td>SRP: 1,131-line closure + 315L <code>connection</code> handler</td>
+                <td><code>constants.js</code> (breaks 6-file eager import!), <code>bridge-log.js</code>, <code>profile-router.js</code> (340), <code>server.js</code> transport/auth</td>
+                <td class="num">~450</td>
+                <td class="num">-100..120</td>
+              </tr>
+              <tr>
+                <td><code>bridge-server/setup.js</code> &amp; <code>index.js</code></td>
+                <td class="num">1,986</td>
+                <td>SRP/Perf: 7 setup concerns + eager CLI commands</td>
+                <td><code>native-host-install.js</code>, <code>mcp-clients.js</code>, <code>doctor.js</code>, <code>wsl.js</code>, lazy 100L <code>index.js</code> router</td>
+                <td class="num">~350</td>
+                <td class="num">-150..200</td>
+              </tr>
+              <tr>
+                <td><code>src/actions/input.ts</code> + <code>emulation.ts</code> + <code>devlog.ts</code></td>
+                <td class="num">2,581</td>
+                <td>Cycle: <code>input.ts ↔ emulation.ts</code>; 4 subsystems in <code>devlog.ts</code></td>
+                <td>Extract <code>debugger.ts</code> (330, breaks cycle + fixes re-attach bug); split <code>devlog-{console,network,streams}.ts</code>; table-drive <code>emulation.ts</code> validators</td>
+                <td class="num">~440</td>
+                <td class="num">-160..220</td>
+              </tr>
+              <tr>
+                <td><code>src/engine/*</code> &amp; <code>src/sidepanel</code> + <code>src/settings</code></td>
+                <td class="num">10,451</td>
+                <td>12 engine duplications + 472L <code>SettingsApp.tsx</code> + cross-bundle import</td>
+                <td>Shared overlay primitives in <code>overlay.ts</code> (<code>createFieldRing</code>, <code>createStepAside</code>, <code>swallow</code>), unified engine selectors, shared <code>src/ui/</code>, split <code>SettingsApp</code> &amp; <code>Dock</code></td>
+                <td class="num">—</td>
+                <td class="num">-390..520</td>
+              </tr>
+              <tr>
+                <td><strong>Shared Contracts &amp; Core Utilities</strong></td>
+                <td class="num">—</td>
+                <td>10× atomic write; 4× <code>checkPage</code>; 7× <code>clip</code>; manual <code>src↔bridge</code> mirrors</td>
+                <td><code>bridge-server/fs-util.js</code>, <code>src/actions/context.ts</code> helpers, <code>shared/contracts.json</code> (incl. 6 untested 0.9.1 limits)</td>
+                <td class="num">—</td>
+                <td class="num">-450..550</td>
+              </tr>
+              <tr style="background:var(--gray-50);font-weight:700;">
+                <td colspan="4">TOTAL REALISTIC PRODUCTION CODE REDUCTION (ZERO FEATURES DROPPED)</td>
+                <td class="num">-88% God size</td>
+                <td class="num">-2,200 to -2,800 LOC (~6–8%)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- SECTION 5: PERFORMANCE BOTTLENECKS & MEMORY LEAKS                     -->
+    <!-- ===================================================================== -->
+    <section id="performance">
+      <div class="section-head">
+        <h2>5. Performance Bottlenecks, Layout Thrashing &amp; Memory Leaks</h2>
+        <span class="section-sub">14 verified hotspots across Page Engine, MV3 Service Worker, and Node Bridge</span>
+      </div>
+
+      <details class="finding" data-sev="high" data-id="PERF-01" open>
+        <summary>
+          <input class="finding-check" type="checkbox" data-key="PERF-01" aria-label="Mark PERF-01 done">
+          <span class="badge badge-high">High · Perf</span>
+          <span class="finding-id">PERF-01</span>
+          <span class="finding-title"><code>bridge-server/server.js:1354</code> Close Race Spawns 30s Idle Timers — Adds +60s Wall / +150s CPU to <code>npm test</code></span>
+          <span class="finding-area">bridge-server/server.js</span>
+        </summary>
+        <div class="finding-body">
+          <div class="finding-row"><div class="finding-key">Location</div><div class="finding-val"><code>bridge-server/server.js:1193–1206, 1354–1376</code></div></div>
+          <div class="finding-row"><div class="finding-key">Evidence</div><div class="finding-val"><code>close()</code> clears <code>session.graceTimer</code> on line 1356 <em>before</em> closing client sockets on line 1372. Closing agent sockets then triggers <code>ws.on('close')</code> at line 1193, scheduling a brand-new 30,000 ms ref'd <code>setTimeout</code>. Measured in <code>test.log</code>: 5 unit test files hang idle for 30.0s each after passing (<strong>150s wasted CPU; 90.7s → ~30s wall immediately</strong>).</div></div>
+          <div class="finding-row"><div class="finding-key">Fix</div><div class="finding-val">Set <code>let closing = false;</code> → <code>closing = true;</code> and <code>agentSessions.clear()</code> in <code>close()</code> before closing sockets, check <code>if (closing) return;</code> in <code>ws.on('close')</code>, and <code>.unref()</code> <code>session.graceTimer</code> and <code>handshakeTimer</code>.</div></div>
+        </div>
+      </details>
+
+      <details class="finding" data-sev="high" data-id="PERF-02">
+        <summary>
+          <input class="finding-check" type="checkbox" data-key="PERF-02" aria-label="Mark PERF-02 done">
+          <span class="badge badge-high">High · Perf</span>
+          <span class="finding-id">PERF-02</span>
+          <span class="finding-title">6 Severe Layout-Thrashing Hot Paths in <code>src/engine/</code> (Up to 90× Full-DOM Queries Per Scroll Event!)</span>
+          <span class="finding-area">src/engine/*</span>
+        </summary>
+        <div class="finding-body">
+          <div class="finding-row"><div class="finding-key">Hotspots</div><div class="finding-val">
+            <ol style="margin:0;padding-left:1.1rem;display:grid;gap:0.35rem;">
+              <li><strong><code>approval.ts:204–274, 328–337</code>:</strong> Unthrottled scroll listener calls <code>findSpot()</code> → <code>coveredArea()</code> up to <strong>90×</strong>, running <code>querySelectorAll(CONTROL_SELECTOR)</code> + <code>getBoundingClientRect()</code> + <code>getComputedStyle()</code> every time. <em>Fix:</em> rAF-throttle + hoist visible control rects ONCE per <code>findSpot()</code> (90× faster).</li>
+              <li><strong><code>site-error.ts:28</code> &amp; <code>site-error-rules.ts:68–71</code>:</strong> Walks 4,000 chars of DOM text with <code>checkVisibility()</code> on <em>every click &amp; snapshot</em> even when <code>network5xx === false</code> (99.9% of calls, where <code>detectSiteError</code> ignores <code>facts.text</code>!), and recompiles the phrase <code>RegExp</code> up to 3× per call. <em>Fix:</em> skip <code>visibleTextUpTo</code> when <code>!network5xx</code> &amp; hoist compiled regex.</li>
+              <li><strong><code>dom.ts:40–52</code> + <code>entries.ts:205</code> + <code>popup.ts:455</code>:</strong> <code>textOf()</code> calls <code>getComputedStyle</code> on every descendant; consent checks walk up to 12 ancestors calling <code>textOf(ancestor)</code> up to <code>&lt;body&gt;</code>. <em>Fix:</em> fast-path block tags &amp; use bounded text checks.</li>
+              <li><strong><code>clickable.ts:39–82, 122–131</code>:</strong> Uncached full-DOM walk on every poll; calls <code>el.innerText</code> twice per region; runs twice per snapshot when a covering layer exists. <em>Fix:</em> cache by <code>state.mutations</code> &amp; store computed text.</li>
+              <li><strong><code>popup.ts:388–422, 354</code> + <code>match.ts:145, 209</code>:</strong> <code>closeControlOf</code> runs <code>accessibleName</code>/<code>getComputedStyle</code> before rejecting oversized elements; <code>match()</code> calls <code>openModal()</code> (9× <code>elementsFromPoint</code>) twice.</li>
+              <li><strong><code>checks.ts:61–77</code>, <code>style-sheets.ts:126–148</code>, <code>changes.ts:218</code>:</strong> Unmemoized ancestor color walk (2,500 elements); <code>effectsOf</code> runs <code>querySelectorAll</code> 3× per rule; <code>probeResult</code> reads <code>document.body.innerText</code> every 40ms even when <code>state.mutations</code> didn't change.</li>
+            </ol>
+          </div></div>
+        </div>
+      </details>
+
+      <details class="finding" data-sev="high" data-id="PERF-03">
+        <summary>
+          <input class="finding-check" type="checkbox" data-key="PERF-03" aria-label="Mark PERF-03 done">
+          <span class="badge badge-high">High · Perf</span>
+          <span class="finding-id">PERF-03</span>
+          <span class="finding-title">Node Sync I/O Storms &amp; Eager Cold-Start Fan-Out (<code>native-host</code>, <code>downloads</code>, <code>feedback</code>, <code>profile-find</code>)</span>
+          <span class="finding-area">bridge-server/*</span>
+        </summary>
+        <div class="finding-body">
+          <div class="finding-row"><div class="finding-key">Hotspots</div><div class="finding-val">
+            <ul style="margin:0;padding-left:1.1rem;display:grid;gap:0.35rem;">
+              <li><strong><code>native-host.js:85–91</code>:</strong> Calls <code>fileLogger()(...)</code> per log line — running <code>mkdirSync</code> + <code>readdirSync</code> + <code>unlinkSync</code> on <code>logs/</code> on <em>every single log line</em>!</li>
+              <li><strong><code>downloads.js:91–102, 218–227</code>:</strong> Polls every 250ms calling sync <code>readdirSync</code> + <code>statSync</code> on every file in Downloads (2,000 files × 120 polls = 240,000 sync stats!). Switch to async <code>fs.promises</code> / <code>fs.watch</code>.</li>
+              <li><strong><code>profile-find.js:128</code>:</strong> Calls <code>read()</code> (<code>readFileSync</code> + <code>JSON.parse</code>) <em>twice</em> per lookup.</li>
+              <li><strong><code>feedback.js:210–223</code> + <code>session-log.js:189</code> + <code>mcp-server.js:1199</code> + <code>entitlements.js:155</code>:</strong> Sync reads of up to 50 <code>batch.json</code> files per poll, sync <code>appendFileSync</code> per tool call, sync 4 MiB <code>saveHarFile</code>, uncached Ed25519 verify on every call, and <code>readdirSync(os.tmpdir())</code> on every MCP startup.</li>
+              <li><strong>Cold-Start Fan-Out:</strong> 5 modules (<code>native-host</code>, <code>probe</code>, <code>ensure-bridge</code>, <code>setup</code>, <code>mcp-server</code>) <code>require('./server')</code> just for 3 constants, dragging in <code>workflows</code> + <code>tools</code> + <code>pro</code> + <code>ws</code> on every CLI/native-host launch, followed by 5–6 redundant loopback probes in <code>ensure-bridge.js</code>/<code>native-host.js</code>. Extracting <code>constants.js</code> cuts cold-start module load by &gt;70%.</li>
+            </ul>
+          </div></div>
+        </div>
+      </details>
+
+      <details class="finding" data-sev="high" data-id="PERF-04">
+        <summary>
+          <input class="finding-check" type="checkbox" data-key="PERF-04" aria-label="Mark PERF-04 done">
+          <span class="badge badge-high">High · Perf</span>
+          <span class="finding-id">PERF-04</span>
+          <span class="finding-title">Extension Service Worker Bottlenecks: 102× Storage Scans on Boot, 4 Reads/Nav, <code>depth:-1</code> DOM Pull &amp; Serial CDP Resets</span>
+          <span class="finding-area">src/background · src/actions</span>
+        </summary>
+        <div class="finding-body">
+          <div class="finding-row"><div class="finding-key">Hotspots</div><div class="finding-val">
+            <ul style="margin:0;padding-left:1.1rem;display:grid;gap:0.35rem;">
+              <li><strong><code>transcripts.ts:142–166</code>:</strong> <code>ensureBoot()</code> calls <code>storage.local.get(null)</code> twice + once <em>inside the loop per open tab</em> (100 open tabs = 102 serial 4 MB reads!). Read once and partition in memory.</li>
+              <li><strong><code>styles.ts:34–50, 111–136</code>:</strong> Runs 4 storage reads + full CSS validation on <em>every navigation across all Chrome tabs</em> even with 0 saved style fixes. Cache + invalidate via <code>chrome.storage.onChanged</code> (like <code>permissions.ts</code>).</li>
+              <li><strong><code>css-styles.ts:435–441</code>:</strong> Unconditionally calls <code>DOM.getDocument({ depth: -1 })</code> (full 50k-node DOM serialization) before trying <code>DOM.querySelector</code> (which needs only <code>depth: 0</code>).</li>
+              <li><strong><code>emulation.ts:200, 507–525</code> &amp; <code>SW:860–876</code>:</strong> Up to 9 serial CDP clears (18s worst case &gt; 15s finish budget) and serial per-tab <code>resetViewport</code> loops — parallelize with <code>Promise.all</code>.</li>
+              <li><strong><code>service-worker.ts:2414–2425</code>:</strong> <code>stateDelta</code> runs <code>JSON.stringify</code> on up to 7 MB of base64 comment screenshots + 200 log entries on every single state broadcast. Track slice versions instead.</li>
+              <li><strong><code>src/sidepanel/App.tsx:44–56</code> &amp; <code>Chat.tsx:192</code>:</strong> <code>useGroupTabs</code> re-queries Chrome tabs on every state delta; <code>Chat.tsx</code> re-dedupes/re-sorts on every render without <code>useMemo</code> even when hidden.</li>
+            </ul>
+          </div></div>
+        </div>
+      </details>
+
+      <details class="finding" data-sev="medium" data-id="PERF-05">
+        <summary>
+          <input class="finding-check" type="checkbox" data-key="PERF-05" aria-label="Mark PERF-05 done">
+          <span class="badge badge-med">Medium · Leak</span>
+          <span class="finding-id">PERF-05</span>
+          <span class="finding-title">Memory &amp; Listener Leaks Across Extension &amp; Bridge (Unbounded Maps, Re-Injected Observers, Retained Batch Params)</span>
+          <span class="finding-area">src · bridge-server</span>
+        </summary>
+        <div class="finding-body">
+          <div class="finding-row"><div class="finding-key">Leaks Found</div><div class="finding-val">
+            <ul style="margin:0;padding-left:1.1rem;display:grid;gap:0.3rem;">
+              <li><code>src/background/transcripts.ts:64</code> (<code>chains</code> Map): inserts on every closed tab browser-wide, never deletes.</li>
+              <li><code>src/background/service-worker.ts:2532, 167, 1176</code>: <code>workspaceTitles</code> never deleted; <code>clearedChallenges</code> &amp; <code>tabNotes</code> uncapped.</li>
+              <li><code>src/engine/{changes,cursor,handoff,approval,note}.ts</code>: top-level <code>MutationObserver</code> &amp; window listeners register BEFORE <code>ENGINE_VERSION</code> guard, stacking duplicates on extension reload.</li>
+              <li><code>src/actions/input.ts:392–398</code>: <code>keepRendering</code> error path forgets <code>clearTimeout</code> on 10s timer.</li>
+              <li><code>bridge-server/background-runs.js:20, 139</code> &amp; <code>panel.js:84, 232</code>: retain full <code>paramSets</code> in RAM even when 0 rows failed.</li>
+              <li><code>bridge-server/mcp-server.js:2318, 1440</code>: <code>cancelledRequests</code> leaks on throw; <code>feedbackWait</code> timer not cleared on early wake.</li>
+              <li><code>bridge-server/server.js:711, 721, 732</code> &amp; <code>mcp-server.js:711</code>: 3× linear <code>profiles.values().find()</code> per action &amp; linear <code>MCP_TOOLS.find()</code> per call instead of O(1) Map lookups.</li>
+            </ul>
+          </div></div>
+        </div>
+      </details>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- SECTION 6: TEST SUITE OPTIMIZATION & CONSOLIDATION PLAN               -->
+    <!-- ===================================================================== -->
+    <section id="tests">
+      <div class="section-head">
+        <h2>6. Test Suite Consolidation &amp; Speedup Blueprint (-43% LOC · Up to -85% Time)</h2>
+        <span class="section-sub">65 unit (13,813 LOC, 90.7s) + 34 E2E (10,036 LOC, 27.6 min) → ~22 unit (~14s) + 10 E2E (~12.5m seq / ~5m CI)</span>
+      </div>
+
+      <div class="card">
+        <h3>Why Tests Take 29 Minutes Today (Measured Root Causes)</h3>
+        <div class="verdict-grid">
+          <div class="verdict-card partial">
+            <div class="verdict-title">1. 34 Chromium Boots + 85 MCP Spawns</div>
+            <p>Each of the 34 <code>.e2e.mjs</code> files launches a fresh Chromium + bridge + fixture server (~9.5s × 34 = <strong>~5.4 min</strong>), plus 6 perf-wave files spawn a fresh MCP child inside almost every test (<strong>~1 min</strong>) and <code>harness.mjs</code> sleeps 300ms + 500ms unconditionally per stack.</p>
+          </div>
+          <div class="verdict-card partial">
+            <div class="verdict-title">2. Perf-Wave 1 &amp; 2 Redundancy (39.6% of E2E!)</div>
+            <p>9 perf-wave E2E files = <strong>3,106 LOC (31%)</strong> and <strong>654.5s (10.9 min = 39.6% of E2E runtime!)</strong>. Same R2-03 note tested in 4 files; hit-guard positives repeated ×5 (30 clicks, 39s); A7 moving targets ×8 without text toggle (75s); V3-1 swallow ×3 (62s); C2 close-all 25 rounds (28s).</p>
+          </div>
+          <div class="verdict-card yes">
+            <div class="verdict-title">3. Parallelism Is Already Safe!</div>
+            <p><code>harness.mjs</code> already uses ephemeral ports + <code>mkdtempSync</code> sandboxes. <code>--test-concurrency=1</code> exists solely for low-RAM laptops (&lt;2 GB free). Auto-scaling workers by <code>os.freemem()</code> (1 if &lt;4 GB, 2 if 4–8 GB, 3 if ≥8 GB) cuts CI E2E time by <strong>2.5–3×</strong> with zero flakiness.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>6A. E2E Suite Consolidation Map: 34 Files → 10 Cohesive Domain Suites (-24 Browser Boots)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>#</th><th>Target Suite (10 files)</th><th>Absorbs Current Files (34 files)</th><th class="num">Boots Saved</th><th>Fast?</th><th>Key Trims / Deduplications (Zero Coverage Loss)</th></tr></thead>
+            <tbody>
+              <tr><td>1</td><td><code>core-targeting.e2e.mjs</code></td><td><code>scenarios</code> + <code>duplicates</code> + <code>clickable</code> + <code>misc</code></td><td class="num">3</td><td>Yes</td><td>Shorten <code>FIRST_APPROVAL_HOLD_MS</code> (8s→1s in E2E build, -18s); move <code>check:chrome</code> subprocess out of E2E (-14s)</td></tr>
+              <tr><td>2</td><td><code>input-pointer-selection.e2e.mjs</code></td><td><code>input-fidelity</code> + <code>pointer</code> + <code>selection</code> + <code>upload</code></td><td class="num">3</td><td>Yes</td><td>Downgrade bad-arg checks (<code>upload</code> path policy, <code>press_key</code>, <code>drag</code> offsets) to unit tests</td></tr>
+              <tr><td>3</td><td><code>click-safety-and-timing.e2e.mjs</code></td><td><code>perf-wave1</code> + <code>fix2</code> + <code>fix3</code> + <code>fix5</code> + <code>phaseB</code> + <code>phaseC</code> (non-session)</td><td class="num"><strong>5</strong></td><td>No</td><td>Toggle text on A7 fixture + 3× loops (-75s); 1× swallow (-41s); 1× guard positives (-35s); merge B3/B1-fix (-55s); 6-round C2 matrix (-28s); trim B2 (-35s); 3k controls (-24s); drop 3 duplicate engine-op tests already in unit (-10.6s)</td></tr>
+              <tr><td>4</td><td><code>waiting-and-resolvers.e2e.mjs</code></td><td><code>resolvers</code> + <code>slow</code> + <code>slow-server</code> + <code>reliability</code></td><td class="num">3</td><td>Yes*</td><td>6s API in E2E lane (-58s; keep 50s test gated to <code>--real-timers</code>)</td></tr>
+              <tr><td>5</td><td><code>workflows-and-unattended.e2e.mjs</code></td><td><code>workflows</code> + <code>unattended</code></td><td class="num">1</td><td>No</td><td>Run 5 real-browser param sets instead of 20 (-23s; 20-set 6 KB budget already pinned in <code>background-runs.test.mjs</code>)</td></tr>
+              <tr><td>6</td><td><code>sidepanel-chat-comment.e2e.mjs</code></td><td><code>panel</code> + <code>chat-history</code> + <code>chat-live</code> + <code>comment-mode</code></td><td class="num">3</td><td>No</td><td>Share one Chromium + sidepanel setup across all 4 UI suites</td></tr>
+              <tr><td>7</td><td><code>sessions-tabs-and-detach.e2e.mjs</code></td><td><code>session-tabs</code> + <code>debugger-detach</code> + <code>concurrent-agents</code> + close-all/A11</td><td class="num">2</td><td>No</td><td>Merge 4-way duplicated R2-03 dragged-out/shared/hand-off note tests into 1 unified matrix (-25s)</td></tr>
+              <tr><td>8</td><td><code>debug-responsive-styles.e2e.mjs</code></td><td><code>debug-tools</code> + <code>responsive</code> + <code>perf-wave2-phaseB-trace</code></td><td class="num">2</td><td>No</td><td>Read <code>BROWSERZAP_TRACE</code> dynamically (or pass env to 1 child MCP) — eliminates a whole Chromium boot for 2 trace tests</td></tr>
+              <tr><td>9</td><td><code>extension-protocol-isolation.e2e.mjs</code></td><td><code>perf-wave2-phaseC-sessions</code> + <code>perf-wave2-security</code></td><td class="num">1</td><td>No</td><td>Share the 100-LOC stand-in WS bridge helper; trim <code>STILL_RUNNING_MS</code> 1800→800ms &amp; excess sleeps</td></tr>
+              <tr><td>10</td><td><code>stress-and-scale.e2e.mjs</code></td><td><code>stress</code> + <code>many-tabs</code></td><td class="num">1</td><td>No</td><td>Downgrade 195 hostile-arg cases to <code>contract.test.mjs</code> (-4.3s); 40→10 rapid clicks with <code>expect</code> (-52s)</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>6B. Unit Test Consolidation Map: 65 Files → ~22 Files (-5,513 LOC, 90.7s → ~14s)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Consolidation Group</th><th>Current Files &amp; LOC</th><th>Target</th><th class="num">LOC Saved</th><th>Speedup Mechanism</th></tr></thead>
+            <tbody>
+              <tr><td><strong>Downloads &amp; S-1</strong></td><td><code>downloads</code> (170) + <code>phaseB-downloads</code> (345) + <code>perf-wave2-sec-regbin</code> (384) = 899 LOC</td><td>1 file: <code>downloads.test.mjs</code> (~380L)</td><td class="num">-519</td><td>Eliminate 3-way overlap on <code>prewarmDownloadDir</code>/<code>downloadDir</code></td></tr>
+              <tr><td><strong>Bridge, Routing &amp; Spoof</strong></td><td><code>bridge</code> (726) + <code>phaseC-ids</code> (571) + <code>fix5</code> (268) + <code>spoof</code> (159) + <code>feedback-orphans</code> (160) = 1,884 LOC</td><td>2 files + <code>helpers/ws-bridge.mjs</code></td><td class="num">-658</td><td><strong>-150s CPU</strong> from <code>server.close()</code> fix + event waits replacing 25× <code>settle()</code></td></tr>
+              <tr><td><strong>Action Engine Timing</strong></td><td><code>perf-wave1-waiting</code> (403) + <code>fix2</code> (407) + <code>fix3</code> (369) = 1,179 LOC</td><td>1 file: <code>action-engine.test.mjs</code> + <code>helpers/chrome-stub.mjs</code></td><td class="num">-599</td><td>Use <code>t.mock.timers</code> for <code>resetViewport</code>/<code>siteErrorOn</code>/aim timeouts (<strong>-15.2s</strong> real sleeps!)</td></tr>
+              <tr><td><strong>MCP, Contract &amp; Tools</strong></td><td><code>contract</code> (345) + <code>mcp-stdio</code> (265) + <code>tools-budget</code> (255) + <code>tools-profiles</code> (178) + <code>surface</code> (440) = 1,483 LOC</td><td>2 files (reuse <code>stdio-stack.mjs</code>, drop inline copy in <code>mcp-stdio</code>)</td><td class="num">-550</td><td>Share 1 <code>startStdioStack</code> per file instead of spawning 20+ MCP child processes (-12s)</td></tr>
+              <tr><td><strong>13 Tiny Pure-Rule Files</strong></td><td><code>selection</code>(20), <code>challenge</code>(27), <code>panel-release</code>(27), <code>chip</code>(29), <code>dialog-risk</code>(46), <code>pointer</code>(46), <code>site-error</code>(58), <code>fill-modes</code>(57), <code>clickable</code>(66), <code>permissions</code>(68), <code>tab-changes</code>(74), <code>request-filter</code>(77), <code>popup</code>(80) = 650 LOC</td><td>2 files: <code>engine-rules.test.mjs</code> + <code>policy-and-ui-rules.test.mjs</code></td><td class="num">-250</td><td>11 fewer Node worker boots + delete redundant <code>ts-hooks.mjs</code> (eliminates 14 typeless-module warnings)</td></tr>
+              <tr><td><strong>Table-Driven Core Suites</strong></td><td><code>workflows</code>(1187), <code>setup</code>(809), <code>install</code>(496), <code>background-runs</code>(464), <code>release-package</code>(238)</td><td>Keep files, table-drive repetitive cases + cache <code>npmPack</code> once in <code>before()</code></td><td class="num">-1,100</td><td>Net after absorbing +150 LOC of downgraded E2E schema/policy tests</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- SECTION 7: STALE CODE, DEAD DEPENDENCIES & HYGIENE                    -->
+    <!-- ===================================================================== -->
+    <section id="stale">
+      <div class="section-head">
+        <h2>7. Stale Code, Dead Dependencies &amp; Hygiene Cleanup</h2>
+        <span class="section-sub">Safe deletions verified against imports and references</span>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Category</th><th>File &amp; Line(s)</th><th>Stale / Dead Item</th><th>Action</th></tr></thead>
+          <tbody>
+            <tr><td><span class="badge badge-low">Deps</span></td><td><code>package.json:91, 96, 100</code> · <code>webpack.config.js:66</code></td><td>Unused root devDeps: <code>@fontsource-variable/newsreader</code>, <code>style-loader</code>, <code>css-loader</code> (zero TS/TSX files import CSS; Tailwind CLI builds CSS).</td><td>Remove from <code>package.json</code> &amp; webpack CSS rule.</td></tr>
+            <tr><td><span class="badge badge-low">Bridge</span></td><td><code>bridge-server/tools.js:1602–1607, 1233, 130</code></td><td>Empty <code>EXPERIMENTAL_TOOLS = {}</code> + startup splice loop; unreachable <code>hints.title</code> check; orphaned JSDoc.</td><td>Delete dead loop, branch &amp; stale comment.</td></tr>
+            <tr><td><span class="badge badge-low">Bridge</span></td><td><code>bridge-server/server.js:165, 626</code> · <code>probe.js:77</code> · <code>mcp-server.js:2030</code></td><td>Unused <code>CLOSE_CONFLICT = 4002</code>; unreachable ternary; legacy pre-p4 <code>rejected</code> event; unreachable <code>profileTool</code> branch.</td><td>Delete all 4 dead code blocks.</td></tr>
+            <tr><td><span class="badge badge-low">Bridge</span></td><td><code>bridge-server/index.js:218, 438, 569–570, 696</code> · <code>setup.js:29, 33, 894</code></td><td>Duplicate <code>require()</code> calls shadowing top-level imports; misplaced help line below <code>--forget</code>.</td><td>Remove duplicates; fix help text alignment.</td></tr>
+            <tr><td><span class="badge badge-low">Ext</span></td><td><code>src/bridge/websocket-bridge.ts:118–154, 462, 475</code></td><td>Dead Firefox MV3 3-alarm workaround (Chrome-only since Phase 1) &amp; upstream <code>[OBCBridge]</code> / <code>obc-bridge-poll-*</code> names.</td><td>Delete Firefox branch (-35 LOC); rename prefix to <code>[BrowserZap]</code>.</td></tr>
+            <tr><td><span class="badge badge-low">Ext</span></td><td><code>src/background/service-worker.ts:693, 746, 765, 2150</code> · <code>approvals.ts:236</code></td><td>Legacy <code>obc_sessions</code> migration running on every persist; stale <code>makeApprover</code> pre-merge cast; unused <code>pendingCount()</code>.</td><td>Migrate once at boot (or remove for 1.0); drop cast &amp; unused method.</td></tr>
+            <tr><td><span class="badge badge-low">Ext</span></td><td><code>src/actions/browser-actions.ts:45–46, 735, 1600, 2421</code> · <code>dialogs.ts:34, 68, 287</code> · <code>network-detail.ts:575</code></td><td>Duplicate <code>import</code>; constant <code>let input</code>; no-op ternary <code>parsed.named ? parsed.base : parsed.base</code>; redundant <code>await</code>; duplicate <code>forgetDialogs</code>; unused <code>QUIET_MS</code>; dead <code>doHar</code> <code>limit</code>.</td><td>Clean up all 7 items.</td></tr>
+            <tr><td><span class="badge badge-low">Engine</span></td><td><code>src/engine/snapshot.ts:392–400</code> · <code>interact.ts:241</code> · <code>checks.ts:44</code> · <code>recorder.ts:41</code></td><td>Orphaned EOF JSDoc; unused <code>currentValue()</code>; pass-through <code>roleOfEl()</code>; duplicate <code>nearestContainer</code> in <code>containerChain</code>.</td><td>Delete dead code &amp; redundant calls.</td></tr>
+            <tr><td><span class="badge badge-low">UI/CSS</span></td><td><code>src/sidepanel/icons.tsx:8, 16</code> · <code>sidepanel.css:123, 139, 169–172</code></td><td>Unused <code>IconCopy</code> / <code>Copy</code> Lucide import; 6 dead CSS rules (<code>.panel</code>, <code>.segmented</code>, <code>.icon-btn[aria-expanded]</code>, <code>.workspace-pane</code>).</td><td>Remove unused icon &amp; dead CSS rules.</td></tr>
+            <tr><td><span class="badge badge-low">Tests</span></td><td><code>tests/helpers/ts-hooks.mjs</code> · <code>tests/e2e/bundle.mjs</code> · <code>tests/e2e/benchmark.mjs</code></td><td><code>ts-hooks.mjs</code> is a noisy subset of <code>ts-transpile-hooks.mjs</code>; <code>bundle.mjs</code> folds into <code>harness.mjs</code>; <code>benchmark.mjs</code> duplicates <code>benchmark-v2.mjs</code>.</td><td>Consolidate helpers &amp; archive/merge legacy benchmark v1.</td></tr>
+            <tr><td><span class="badge badge-low">Docs</span></td><td><code>docs/AUDIT.md:1</code> · <code>artifacts/README.md</code> · <code>AGENTS.md:24</code> · <code>brand/README.md:17</code></td><td>Corrupted table cells pasted before Line 1 heading in <code>AUDIT.md</code>; "Browsio" naming throughout <code>artifacts/README.md</code>; stale <code>site/</code> paths (migrated to <code>web/</code>).</td><td>Fix Line 1 of <code>AUDIT.md</code> &amp; update stale names/paths.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- SECTION 8: PHASED PR-BY-PR EXECUTION ROADMAP                          -->
+    <!-- ===================================================================== -->
+    <section id="roadmap">
+      <div class="section-head">
+        <h2>8. Recommended PR-by-PR Execution Roadmap (For Downstream Agent)</h2>
+        <span class="section-sub">Ordered by highest ROI and lowest merge risk — one PR per branch off <code>main</code></span>
+      </div>
+
+      <div class="pr-grid">
+        <div class="pr-card">
+          <div class="pr-head"><span class="pr-num">PR 1 · Immediate</span><span class="badge badge-crit">P0 Critical + -67% Unit Time</span></div>
+          <h4>Critical Security Fixes + 30s Test Hang Fix</h4>
+          <ul>
+            <li>Fix <code>approval.ts:99, 340</code> self-approval bypass &amp; <code>suppress</code>/<code>restore</code> <code>!important</code> (<code>SEC-C1</code>, <code>SEC-H7</code>).</li>
+            <li>Gate consequential toggles in <code>doFill</code> &amp; <code>Space</code> in <code>doPressKey</code> (<code>SEC-C2</code>, <code>SEC-C3</code>).</li>
+            <li>Harden <code>styles/rules.ts</code> overlay guard &amp; tab 64 KB cap (<code>SEC-C4</code>).</li>
+            <li>Fix <code>bridge-server/server.js:1354</code> <code>graceTimer</code> close race (<code>PERF-01</code> → <strong><code>npm test</code> 90.7s → ~30s!</strong>).</li>
+            <li>Fix <code>bridge-server/panel.js:207</code> missing <code>resume: batch.resume</code> (<code>BUG-H1</code>).</li>
+          </ul>
+          <div class="pr-footer">Gate: regression tests + <code>npm run verify</code> + <code>npm run test:e2e:fast</code> + headed <code>npm run demo</code></div>
+        </div>
+
+        <div class="pr-card">
+          <div class="pr-head"><span class="pr-num">PR 2 · Security Hardening</span><span class="badge badge-high">P0 High Security</span></div>
+          <h4>Bridge, Allowlist, Redaction &amp; MV3 State Hardening</h4>
+          <ul>
+            <li>Add WS <code>Origin</code>/<code>Host</code> validation + socket caps + sender ownership check on <code>result</code>/<code>event</code>; remove re-pair token send (<code>SEC-H1</code>, <code>SEC-H11</code>, <code>SEC-M1</code>).</li>
+            <li>Fix System32 paths for <code>tasklist</code>/<code>taskkill</code>/<code>netstat</code> (<code>SEC-H2</code>) &amp; macOS/Linux Chrome profile upload blocks (<code>SEC-H3</code>).</li>
+            <li>Block stopped agent <code>task_pause</code> (<code>SEC-H4</code>), close 3 allowlist bypasses (<code>SEC-H5</code>), close secret redaction gaps (<code>SEC-H6</code>), fix Comment shadow masking (<code>SEC-H8</code>).</li>
+            <li>Persist <code>controlMode</code>/<code>userDetachedTabs</code> in <code>storage.session</code> (<code>SEC-H10</code>); re-verify after approval (<code>SEC-H9</code>); fix <code>SEC-M2..M12</code>.</li>
+          </ul>
+          <div class="pr-footer">Gate: new security unit + E2E tests + <code>npm run verify</code> + <code>npm run test:e2e:fast</code></div>
+        </div>
+
+        <div class="pr-card">
+          <div class="pr-head"><span class="pr-num">PR 3 · Performance &amp; Leaks</span><span class="badge badge-high">P1 High Perf</span></div>
+          <h4>Layout Thrashing, Sync I/O, Keepalive &amp; Memory Leaks</h4>
+          <ul>
+            <li>Fix 6 engine layout-thrashing hotspots (<code>approval</code> 90× rect hoist, <code>site-error</code> skip when <code>!network5xx</code>, <code>clickable</code> cache, <code>popup</code>/<code>dom</code>/<code>checks</code>).</li>
+            <li>Fix <code>openKeepalivePort()</code> &amp; import side-effect in <code>api.ts</code> (<code>BUG-H2</code>); move engine top-level listeners inside <code>ENGINE_VERSION</code> guard.</li>
+            <li>Fix <code>ensureBoot()</code> 102× storage read, cache <code>styles.ts</code>, use <code>depth: 0</code> in <code>css-styles.ts</code>, parallelize CDP clears, version-stamp <code>stateDelta</code>.</li>
+            <li>Fix <code>native-host</code> per-line <code>readdirSync</code>, async <code>downloads</code>/<code>saveHarFile</code>, extract <code>constants.js</code> &amp; cut redundant startup handshakes.</li>
+          </ul>
+          <div class="pr-footer">Gate: <code>npm run verify</code> + <code>npm run test:e2e:fast</code> + optional <code>npm run benchmark</code></div>
+        </div>
+
+        <div class="pr-card">
+          <div class="pr-head"><span class="pr-num">PR 4 · Test Optimization</span><span class="badge badge-ok">-43% LOC · -80% Time</span></div>
+          <h4>Test Harness, Consolidation &amp; Pyramid Rebalance</h4>
+          <ul>
+            <li>Add <code>createE2ESuite()</code> in <code>harness.mjs</code> (drop 300/500ms sleeps) + RAM-aware <code>--workers=auto</code> + LJF ordering in <code>scripts/run-tests.mjs</code>.</li>
+            <li>Consolidate 34 E2E files → <strong>10 domain suites</strong>; deduplicate perf-wave tests &amp; trim excessive loops; downgrade 9 pure-logic E2E checks to unit.</li>
+            <li>Consolidate 65 unit files → <strong>~22 suites</strong>; add shared <code>ws-bridge.mjs</code> &amp; <code>chrome-stub.mjs</code>; use <code>t.mock.timers</code> in action-engine tests; remove <code>ts-hooks.mjs</code>.</li>
+          </ul>
+          <div class="pr-footer">Gate: verify 0 lost D-20..D-46 / INV-1..8 assertions + full <code>npm run test:e2e</code> timing check</div>
+        </div>
+
+        <div class="pr-card">
+          <div class="pr-head"><span class="pr-num">PR 5 · DRY &amp; Dead Code</span><span class="badge badge-med">-1,200+ Prod LOC</span></div>
+          <h4>Shared Primitives, Declarative <code>tools.js</code> &amp; Cleanup</h4>
+          <ul>
+            <li>Extract <code>src/actions/debugger.ts</code> (breaks <code>input ↔ emulation</code> cycle &amp; fixes <code>BUG-H3</code>), <code>src/actions/policy.ts</code>, shared <code>context.ts</code> helpers, and <code>overlay.ts</code> primitives.</li>
+            <li>Refactor <code>tools.js</code> with declarative schema builders + 5 hint presets + O(1) Map (byte-compatible inline <code>tools/list</code>).</li>
+            <li>Extract <code>bridge-server/fs-util.js</code> (10× atomic write) &amp; <code>shared/contracts.json</code>; remove all Section 7 dead code, unused devDeps &amp; stale docs.</li>
+          </ul>
+          <div class="pr-footer">Gate: <code>tests/tools-budget.test.mjs</code> + <code>tests/contract.test.mjs</code> + <code>npm run release:check</code></div>
+        </div>
+
+        <div class="pr-card">
+          <div class="pr-head"><span class="pr-num">PR 6 · SOLID Split</span><span class="badge badge-med">-88% God-File Size</span></div>
+          <h4>Decompose the 6 God Files into Feature Modules</h4>
+          <ul>
+            <li>Split <code>service-worker.ts</code> (3,012 → ~420) into 7 background modules + table-driven <code>panel-rpc.ts</code>.</li>
+            <li>Split <code>browser-actions.ts</code> (2,447 → ~200) into feature action modules + move styles to <code>src/styles/actions.ts</code>.</li>
+            <li>Split <code>mcp-server.js</code> (2,455 → ~350 factory), <code>workflows.js</code> (1,466 → 4 modules), <code>server.js</code> (1,463 → +<code>profile-router.js</code>), <code>setup.js</code> &amp; lazy <code>index.js</code>.</li>
+            <li>Split <code>SettingsApp.tsx</code> (472) &amp; <code>Dock.tsx</code> (298) + extract <code>src/ui/</code>.</li>
+          </ul>
+          <div class="pr-footer">Gate: full <code>npm run release:check</code> + full <code>npm run test:e2e</code> + headed <code>npm run demo</code></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  const STORAGE_KEY = 'bz-audit-checks-2026-12-17';
+  const findings = Array.from(document.querySelectorAll('details.finding'));
+  const checks = Array.from(document.querySelectorAll('.finding-check'));
+  const filterBtns = Array.from(document.querySelectorAll('.filter-btn'));
+  const searchInput = document.getElementById('finding-search');
+  const progressLabel = document.getElementById('progress-label');
+  const toastEl = document.getElementById('toast');
+
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => toastEl.classList.remove('show'), 2400);
+  }
+
+  // Persist review checkboxes
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); } catch {}
+  function updateProgress() {
+    const done = checks.filter((c) => c.checked).length;
+    progressLabel.textContent = `${done} / ${checks.length} checked`;
+  }
+  checks.forEach((cb) => {
+    const k = cb.dataset.key;
+    if (saved[k]) cb.checked = true;
+    cb.addEventListener('click', (e) => e.stopPropagation());
+    cb.addEventListener('change', () => {
+      saved[k] = cb.checked;
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(saved)); } catch {}
+      updateProgress();
+    });
+  });
+  updateProgress();
+
+  // Filter + search
+  let activeSev = 'all';
+  function applyFilter() {
+    const q = (searchInput.value || '').trim().toLowerCase();
+    findings.forEach((el) => {
+      const sevOk = activeSev === 'all' || el.dataset.sev === activeSev;
+      const textOk = !q || el.textContent.toLowerCase().includes(q);
+      el.classList.toggle('hidden', !(sevOk && textOk));
+    });
+  }
+  filterBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeSev = btn.dataset.sev;
+      filterBtns.forEach((b) => b.classList.toggle('active', b === btn));
+      applyFilter();
+    });
+  });
+  searchInput.addEventListener('input', applyFilter);
+
+  // Expand / collapse all
+  document.getElementById('btn-expand-all').addEventListener('click', () => {
+    findings.forEach((el) => { if (!el.classList.contains('hidden')) el.open = true; });
+  });
+  document.getElementById('btn-collapse-all').addEventListener('click', () => {
+    findings.forEach((el) => { el.open = false; });
+  });
+
+  // Copy Agent Handoff Prompt
+  document.getElementById('btn-copy-brief').addEventListener('click', async () => {
+    const promptText = [
+      'Please read the audit report at D:\\projects\\browserzap\\docs\\reports\\browserzap-architecture-and-optimization-audit.html.',
+      'Start by reading the "For AI Agents — Mandatory Independent Verification & Execution Protocol" section at the top of the report.',
+      'Before making any change, independently verify every finding against the current source files and tests, check docs/DECISIONS.md and scripts/lint.mjs invariants (INV-1..INV-8), and execute the PR-by-PR roadmap starting with PR 1 (Critical security fixes + the 30s server.close() timer fix + BUG-H1).',
+      'Run `npm run verify` and `npm run build:e2e && npm run test:e2e:fast` after each PR, and report any discrepancies you find before applying a fix.'
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(promptText);
+      showToast('Copied agent handoff prompt to clipboard');
+    } catch {
+      showToast('Copy failed — select from the "For AI Agents" section directly');
+    }
+  });
+})();
+</script>
+</body>
+</html>

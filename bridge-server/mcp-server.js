@@ -2291,7 +2291,7 @@ async function handleRequest(request) {
           'to you in the side panel: answer with chat_reply. When they ask you to listen to them in BrowserZap, call ' +
           'feedback_wait, act or answer, and call it again until they are done. When debugging a page, ' +
           'page_console and page_network show what it logged and requested. A click that downloads a file says so; ' +
-          'browser_downloads lists and waits for downloads. file_upload always needs the user\'s approval per file. ' +
+          'browser_downloads lists and waits for downloads. file_upload refuses secret files (per-file approval is configurable in Settings → Permissions). ' +
           // 0.9.1 follow-up: the debugging surface answers "why is this broken" without reading page text or values.
           'If a result says a dialog is pending (evidence.pendingDialog), call page_dialog before anything else, ' +
           'because an unhandled dialog freezes the page and makes the next action time out. ' +
