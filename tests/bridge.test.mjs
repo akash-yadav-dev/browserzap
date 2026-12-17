@@ -724,3 +724,47 @@ test('olderVersion: a bridge from an earlier release is replaced, the same or a 
   assert.equal(olderVersion('0.10.0', '0.9.1'), false);
   assert.equal(olderVersion('1.0.0-beta.1', '1.0.0'), false, 'a prerelease of the same version is not replaced');
 });
+
+// ─── Shutdown must not leave grace timers (PERF-01) ───────────
+
+/** Count the timers started with the session grace period while `fn` runs. */
+async function graceTimersDuring(fn) {
+  const { SESSION_GRACE_MS } = require('../bridge-server/limits.js').LIMITS ?? require('../bridge-server/limits.js');
+  const realSetTimeout = globalThis.setTimeout;
+  const started = [];
+  globalThis.setTimeout = (cb, ms, ...rest) => {
+    const timer = realSetTimeout(cb, ms, ...rest);
+    // `ws` keeps its own 30 s close-handshake timer; the bridge's is the one that ends the session.
+    if (ms === SESSION_GRACE_MS && String(cb).includes('endAgentSession')) started.push(timer);
+    return timer;
+  };
+  try {
+    await fn();
+    await new Promise((r) => realSetTimeout(r, 150));
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+  }
+  return started;
+}
+
+test('PERF-01: closing the bridge does not start a grace timer for each agent socket it closes', async () => {
+  const { server, port } = await startBridge();
+  const agent = await agentSocket(port, 'closing-session');
+  const started = await graceTimersDuring(async () => {
+    await server.close();
+  });
+  for (const timer of started) clearTimeout(timer);
+  assert.equal(started.length, 0, 'no 30 s timer may outlive the bridge');
+  assert.equal(agent.ws.readyState === WebSocket.OPEN, false);
+});
+
+test('PERF-01: a live bridge still gives a dropped agent its grace period', async (t) => {
+  const { server, port } = await startBridge();
+  t.after(() => server.close());
+  const agent = await agentSocket(port, 'dropped-session');
+  const started = await graceTimersDuring(async () => {
+    agent.ws.terminate();
+  });
+  assert.equal(started.length, 1, 'the dropped session waits out SESSION_GRACE_MS');
+  for (const timer of started) clearTimeout(timer);
+});

@@ -189,7 +189,7 @@ e2e('a style fix cannot hide or bury BrowserZap\'s own overlays, even aimed at b
   // The cursor host stays parked after a click, so there is an overlay to aim at.
   assert.equal((await call('element_click', { target: { name: 'Close tip' } })).ok, true);
   const hostile = await call('style_apply', {
-    css: 'body, div { display: none; visibility: hidden; opacity: 0; z-index: -1; transform: scale(0); position: static; clip-path: inset(50%); }',
+    css: 'body, div { display: none; visibility: hidden; opacity: 0; z-index: -1; transform: scale(0); position: static; clip-path: inset(50%);\n    clip: rect(0, 0, 0, 0); offset-path: path("M 99999 99999"); translate: 99999px; scale: 0; rotate: 90deg; max-width: 0; max-height: 0; interactivity: inert; }',
     label: 'hostile',
   });
   assert.equal(hostile.ok, true, hostile.summary);
@@ -198,11 +198,13 @@ e2e('a style fix cannot hide or bury BrowserZap\'s own overlays, even aimed at b
     const el = document.querySelector('[data-browserzap-cursor]');
     if (!el) return null;
     const s = getComputedStyle(el);
-    return { display: s.display, visibility: s.visibility, opacity: s.opacity, zIndex: s.zIndex, transform: s.transform, position: s.position, clipPath: s.clipPath };
+    return { display: s.display, visibility: s.visibility, opacity: s.opacity, zIndex: s.zIndex, transform: s.transform, position: s.position, clipPath: s.clipPath,
+      clip: s.clip, offsetPath: s.offsetPath, translate: s.translate, scale: s.scale, rotate: s.rotate, maxWidth: s.maxWidth, maxHeight: s.maxHeight, interactivity: s.interactivity ?? 'auto' };
   })()`);
   assert.ok(host, 'the cursor overlay exists');
   assert.deepEqual(host, {
     display: 'block', visibility: 'visible', opacity: '1', zIndex: '2147483647', transform: 'none', position: 'fixed', clipPath: 'none',
+    clip: 'auto', offsetPath: 'none', translate: 'none', scale: 'none', rotate: 'none', maxWidth: 'none', maxHeight: 'none', interactivity: 'auto',
   });
   assert.equal((await call('style_remove', { id: hostile.style.id })).ok, true);
 

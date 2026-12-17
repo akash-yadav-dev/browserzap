@@ -69,33 +69,138 @@ export function normalizeLabel(raw: unknown): string {
   return typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim().slice(0, MAX_LABEL_LENGTH) : '';
 }
 
-/** Comments are stripped first: prose may mention an attribute that no selector names. */
-function withoutComments(css: string): string {
-  return css.replace(/\/\*[\s\S]*?\*\//g, ' ');
+const HEX = /[0-9a-fA-F]/;
+const NEWLINE = /[\n\r\f]/;
+const SPACE = /[ \t\n\r\f]/;
+
+/** One CSS escape starting at the backslash at `i` (not before a newline): the character it stands for and where the text goes on. */
+function escapeAt(css: string, i: number): { char: string; next: number } {
+  const after = css[i + 1];
+  if (after === undefined) return { char: '�', next: i + 1 };
+  if (!HEX.test(after)) {
+    const point = css.codePointAt(i + 1)!;
+    return { char: String.fromCodePoint(point), next: i + 1 + (point > 0xffff ? 2 : 1) };
+  }
+  let j = i + 1;
+  while (j < css.length && j < i + 7 && HEX.test(css[j])) j += 1;
+  const code = parseInt(css.slice(i + 1, j), 16);
+  // One white space after a hex escape belongs to it ("\64 ata" is "data"); CRLF counts as one.
+  if (css[j] === '\r' && css[j + 1] === '\n') j += 2;
+  else if (css[j] !== undefined && SPACE.test(css[j])) j += 1;
+  const valid = code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff);
+  return { char: valid ? String.fromCodePoint(code) : '�', next: j };
+}
+
+/** A backslash that starts an escape: not at the end of the text and not before a newline. */
+const isEscape = (css: string, i: number): boolean => css[i] === '\\' && css[i + 1] !== undefined && !NEWLINE.test(css[i + 1]);
+
+/** A character a CSS name is made of (ASCII letters, digits, `_`, `-`, anything non-ASCII). */
+const isNameChar = (c: string | undefined): boolean => c !== undefined && (/[A-Za-z0-9_-]/.test(c) || c.charCodeAt(0) >= 0x80);
+
+/**
+ * The end of the string that starts at `i` (a quote), as a CSS tokenizer finds it: the closing quote, or a bare
+ * newline (a bad string; the newline is not part of it), or the end. A backslash before a newline continues the string
+ * and CR LF is one newline.
+ */
+function stringEnd(css: string, i: number): number {
+  const quote = css[i];
+  let j = i + 1;
+  while (j < css.length) {
+    const c = css[j];
+    if (c === quote) return j + 1;
+    if (NEWLINE.test(c)) return j;
+    if (c === '\\') {
+      if (css[j + 1] === undefined) return j + 1;
+      j = NEWLINE.test(css[j + 1]) ? j + (css[j + 1] === '\r' && css[j + 2] === '\n' ? 3 : 2) : escapeAt(css, j).next;
+      continue;
+    }
+    j += 1;
+  }
+  return j;
 }
 
 /**
- * True when a rule's selector names one of BrowserZap's overlay hosts. Every
- * rule is read as "the text before its `{`"; an at-rule prelude starts with `@`
- * and its body is read the same way, so `@media … { [data-browserzap-control]
- * { … } }` is caught. Declarations are skipped (`;` and `}` reset the text).
+ * The end of an unquoted `url(` body that starts at `i`: the first `)` that is not escaped. A bad url (a quote, a
+ * parenthesis or white space inside) is consumed up to that same `)`.
+ */
+function urlEnd(css: string, i: number): number {
+  let j = i;
+  while (j < css.length && css[j] !== ')') j = isEscape(css, j) ? escapeAt(css, j).next : j + 1;
+  return Math.min(j + 1, css.length);
+}
+
+/**
+ * The CSS as its tokens read, in one pass: comments gone, strings and unquoted `url()` bodies emptied (their text is
+ * a value, never a selector), escapes decoded (inside names too, so `u\72 l(` is the `url(` function), so what is left
+ * is names and punctuation as the browser sees them. Nothing here depends on rules, blocks or nesting: `;`, `{`, `}`
+ * and `/*` inside a string, a decoded `\64 ata-…`, an `@scope` prelude and a nested rule are all just text.
+ */
+function cleanCss(css: string): string {
+  const out: string[] = [];
+  let i = 0;
+  while (i < css.length) {
+    const c = css[i];
+    if (c === '/' && css[i + 1] === '*') {
+      const end = css.indexOf('*/', i + 2);
+      i = end < 0 ? css.length : end + 2;
+      out.push(' ');
+    } else if (c === '"' || c === "'") {
+      i = stringEnd(css, i);
+      out.push('""');
+    } else if (isNameChar(c) || isEscape(css, i)) {
+      // A name (an identifier, a number's unit, a hash or at-keyword's name): read whole, escapes decoded.
+      const start = i;
+      let name = '';
+      while (i < css.length) {
+        if (isNameChar(css[i])) { name += css[i]; i += 1; }
+        // Escaped punctuation is part of the name (`[a\=|data-…]`), so it must not read as the real `=` or `]` later.
+        else if (isEscape(css, i)) { const e = escapeAt(css, i); name += isNameChar(e.char) ? e.char : '\uFFFD'; i = e.next; }
+        else break;
+      }
+      out.push(name);
+      // `url(` followed by something other than a quote is one token that runs to the closing parenthesis. After a
+      // `#` or `@` the name belongs to a hash or at-keyword instead and is not a function.
+      const before = css[start - 1];
+      if (name.toLowerCase() === 'url' && css[i] === '(' && before !== '#' && before !== '@') {
+        let j = i + 1;
+        while (j < css.length && SPACE.test(css[j])) j += 1;
+        if (css[j] !== '"' && css[j] !== "'") {
+          i = urlEnd(css, j);
+          out.push('()');
+        }
+      }
+    } else {
+      out.push(c);
+      i += 1;
+    }
+  }
+  return out.join('');
+}
+
+/**
+ * True when the CSS names one of BrowserZap's overlay hosts: an attribute selector whose name starts with
+ * `data-browserzap-` (possibly behind a namespace, spaces, comments or escapes), anywhere — in a selector list, an
+ * `@media` or `@scope` prelude, `:is()` / `:has()`, a nested rule. A selector can only match a host through its
+ * attribute name (a prefix or substring operator tests the value), so the name is what is looked for; a string or a
+ * comment that merely mentions it is not a selector. Linear: one pass over the tokens, remembering whether a `[` is open.
  */
 export function selectorTargetsOverlay(css: string): boolean {
-  let prelude = '';
-  for (const char of withoutComments(css)) {
-    if (char === '{') {
-      const selector = prelude.trim();
-      if (!selector.startsWith('@') && /data-browserzap-/i.test(selector)) return true;
-      prelude = '';
-      continue;
-    }
-    if (char === '}' || char === ';') {
-      prelude = '';
-      continue;
-    }
-    prelude += char;
+  const text = cleanCss(css).toLowerCase();
+  const NAME = 'data-browserzap-';
+  let open = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i];
+    // Every attribute operator contains `=`, so what stands between `[` and the first `=` is the name (and namespace).
+    if (c === '[') open = true;
+    else if (c === ']' || c === '=') open = false;
+    else if (open && c === 'd' && text.startsWith(NAME, i)) return true;
   }
   return false;
+}
+
+/** `@import` pulls in CSS this check cannot read, and the early path (insertCSS) would load it. */
+function importsCss(css: string): boolean {
+  return /@import\b/i.test(cleanCss(css));
 }
 
 export type CssChecked = { ok: true; css: string } | { ok: false; message: string };
@@ -107,6 +212,9 @@ export function validateCss(raw: unknown): CssChecked {
   if (!css) return { ok: false, message: 'The CSS is empty.' };
   if (cssBytes(css) > MAX_CSS_BYTES) {
     return { ok: false, message: `The CSS is larger than ${MAX_CSS_BYTES / 1024} KB.` };
+  }
+  if (importsCss(css)) {
+    return { ok: false, message: '@import is not allowed in a style fix: write the rules out here.' };
   }
   if (selectorTargetsOverlay(css)) {
     return {
@@ -165,10 +273,15 @@ export function normalizeTabStyles(raw: unknown): Record<string, TabStyleFix[]> 
   for (const [key, list] of Object.entries(raw as Record<string, unknown>)) {
     if (!/^\d+$/.test(key) || !Array.isArray(list)) continue;
     const fixes: TabStyleFix[] = [];
+    let bytes = 0;
     for (const item of list) {
       const origin = (item as { origin?: unknown } | null)?.origin;
       const fix = normalizeFix(item);
       if (!fix || !isStyleOrigin(origin) || fixes.some((f) => f.id === fix.id)) continue;
+      // The same 64 KB in total as a site (D-0.9-1): twenty fixes of 64 KB each is not a bounded tab.
+      const size = cssBytes(fix.css);
+      if (bytes + size > MAX_CSS_BYTES) continue;
+      bytes += size;
       fixes.push({ ...fix, origin });
       if (fixes.length >= MAX_FIXES_PER_SITE) break;
     }

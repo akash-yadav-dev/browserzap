@@ -462,3 +462,55 @@ test('browserzap run --params with one row is an ordinary run, so the free plan 
   assert.equal(code, 0, `${out}\n${err}`);
   assert.equal(out.includes('FEATURE_REQUIRES_PRO'), false);
 });
+
+test('BUG-H1: the side panel\'s "Re-run failed" resumes at the failed step, after probing it', async (t) => {
+  const home = fs.mkdtempSync(path.join(sandbox, 'panel-home-'));
+  license(home);
+  const was = process.env.BROWSERZAP_HOME;
+  process.env.BROWSERZAP_HOME = home;
+  t.after(() => { if (was === undefined) delete process.env.BROWSERZAP_HOME; else process.env.BROWSERZAP_HOME = was; });
+  require('../bridge-server/entitlements.js').trustKeyForTests('test', keys.publicKey.export({ type: 'spki', format: 'pem' }));
+  const { createPanelRunner } = require('../bridge-server/panel.js');
+  wfs.save({
+    name: 'switch-account',
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/accounts.html` } },
+      { tool: 'field_fill', args: { target: { label: 'Search' }, value: '{{account}}' } },
+      { tool: 'element_click', args: { target: { text: '{{account}}' } } },
+    ],
+  });
+
+  const actions = [];
+  const switcher = fakeSwitcher();
+  let panel;
+  panel = createPanelRunner({
+    deliver: (msg, socket) => {
+      actions.push({ action: msg.action, value: msg.params?.value ?? msg.params?.target?.text });
+      switcher(msg, (result) => socket.send(JSON.stringify({ type: 'result', id: msg.id, ...result })));
+      return true;
+    },
+    toExtension: () => {},
+  });
+  t.after(() => panel.close());
+  const finished = async () => until(async () => {
+    const { data } = await panel.handle('list', {}, { profile: null });
+    return data.run && data.run.status !== 'running' && data.run.status !== 'awaiting_approval' ? data.run : null;
+  });
+
+  const text = 'account\nAA-10000\nMISSING';
+  const first = await panel.handle('run_batch', { name: 'switch-account', text });
+  assert.equal(first.ok, true, JSON.stringify(first));
+  const firstRun = await finished();
+  assert.equal(firstRun.batch.failed, 1, 'the second set fails at the click');
+  assert.equal(actions.slice(0, 3).map((a) => a.action).join(), 'navigate,fill,click');
+
+  actions.length = 0;
+  const again = await panel.handle('rerun_failed', {});
+  assert.equal(again.ok, true, JSON.stringify(again));
+  assert.equal(again.data.sets, 1);
+  await until(() => actions.length >= 2);
+  await finished();
+  assert.equal(actions[0].action, 'wait_for', 'the failed step\'s target is probed first');
+  assert.equal(actions[1].action, 'click', 'then the set resumes at the failed click');
+  assert.equal(actions.some((a) => a.action === 'navigate' || a.action === 'fill'), false, 'steps 1 and 2 are not repeated');
+});

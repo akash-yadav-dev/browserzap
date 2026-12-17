@@ -49,19 +49,24 @@ let engineCalls = [];
 let engineHandler = () => ({ ok: true });
 /** Every CDP command, in order: [method, params]. `cdpHandler` returning undefined answers `{}` at once. */
 let cdpCalls = [];
+/** Yields and presses in the order they were sent, across both lists above. */
+let sent = [];
 let cdpHandler = () => undefined;
 const notifications = [];
+/** Every `chrome.storage.local.set` payload. */
+const storageWrites = [];
 
 const chromeStub = loose('chrome');
 Object.assign(chromeStub, {
   scripting: {
     executeScript: async ({ args }) => {
       engineCalls.push([args?.[0], args?.[1] ?? {}]);
+      if (args?.[0] === 'cursor' && args[1]?.phase === 'yield') sent.push('yield asked');
       return [{ result: await engineHandler(args?.[0], args?.[1] ?? {}) }];
     },
   },
   storage: {
-    local: { get: async () => ({}), set: async () => {} },
+    local: { get: async () => ({}), set: async (v) => { storageWrites.push(v); } },
     session: { get: async () => ({}), set: async () => {} },
     onChanged: chromeEvent('storage.onChanged'),
   },
@@ -74,6 +79,7 @@ Object.assign(chromeStub, {
     detach: (_t, cb) => cb?.(),
     sendCommand: (_t, method, params, cb) => {
       cdpCalls.push([method, params]);
+      if (params?.type === 'mousePressed') sent.push('pressed');
       if (cdpHandler(method, params) === 'hang') return;
       cb?.({});
     },
@@ -81,7 +87,9 @@ Object.assign(chromeStub, {
 });
 globalThis.chrome = chromeStub;
 
-const { clickResolved, STABLE_BUDGET_MS } = await import('../src/actions/input.ts');
+const { clickResolved, trustedClickPoint, STABLE_BUDGET_MS } = await import('../src/actions/input.ts');
+const { doDrag } = await import('../src/pointer/actions.ts');
+const { doSelectText } = await import('../src/selection/actions.ts');
 const { concludeReads, siteErrorOn, SITE_ERROR_TIMEOUT_MS } = await import('../src/actions/site.ts');
 const { createApprovals } = await import('../src/background/approvals.ts');
 const { createWorkflowPanel } = await import('../src/background/workflow-panel.ts');
@@ -102,6 +110,7 @@ const resamples = () => engineCalls.filter(([op]) => op === 'hitCheck');
 function reset() {
   engineCalls = [];
   cdpCalls = [];
+  sent = [];
   cdpHandler = () => undefined;
 }
 
@@ -297,6 +306,34 @@ test('R2-02: dropPendingApprovals removes only that session\'s pending records, 
   assert.notEqual(again.approvalId, panelApproval.approvalId);
 });
 
+test('SEC-H9: an expired approval cannot be decided, and "Always allow" is never written from it', async () => {
+  const a = approvalsWithSpy();
+  const first = await a.makeApprover({ id: 'panel', name: 'Panel' }, new AbortController().signal)(request);
+  assert.equal(first.status, 'pending');
+  storageWrites.length = 0;
+  const realNow = Date.now;
+  Date.now = () => realNow() + 6 * 60 * 1000;
+  try {
+    a.decideApproval('panel', first.approvalId, true, true);
+  } finally {
+    Date.now = realNow;
+  }
+  assert.deepEqual(storageWrites, [], 'nothing remembered from a stale card');
+  assert.equal(a.approvals.has(first.approvalId), false, 'the stale record is gone');
+  const again = await a.makeApprover({ id: 'panel', name: 'Panel' }, new AbortController().signal)(request, first.approvalId);
+  assert.notEqual(again.status, 'approved', 'the stale approval cannot be used');
+});
+
+test('a call cancelled while the permissions are read leaves no approval behind', async () => {
+  const a = approvalsWithSpy();
+  const cancel = new AbortController();
+  const asking = a.makeApprover({ id: 'panel', name: 'Panel' }, cancel.signal)(request);
+  cancel.abort();
+  a.dropPendingApprovals('panel');
+  assert.notEqual((await asking).status, 'approved');
+  assert.equal(a.approvals.size, 0, 'no card is left for a run that ended');
+});
+
 test('R2-02: a drop with nothing pending does not broadcast', () => {
   const a = approvalsWithSpy();
   a.dropPendingApprovals('panel');
@@ -404,4 +441,99 @@ test.after(async () => {
   // Let every fake tab go, so no per-tab timer keeps the test process alive.
   const { markDetached } = await import('../src/actions/input.ts');
   for (let tabId = 100; tabId < nextTab; tabId++) markDetached(tabId);
+});
+
+// ─── SEC-C1: a press with no aim of its own still lets our overlay parts step aside first ───────────
+
+test('SEC-C1: trustedClickPoint asks the page to step Stop, the card and Done aside before it presses', async () => {
+  reset();
+  engineHandler = () => ({ ok: true });
+  await trustedClickPoint(nextTab++, { x: 40, y: 60 });
+  const order = [];
+  for (const [op, args] of engineCalls) if (op === 'cursor' && args.phase === 'yield') order.push('yield');
+  assert.deepEqual(engineCalls.find(([op]) => op === 'cursor')[1], { phase: 'yield', points: [{ x: 40, y: 60 }] });
+  assert.equal(order.length, 1);
+  assert.equal(presses().length, 1);
+  const yieldAt = engineCalls.findIndex(([op, a]) => op === 'cursor' && a.phase === 'yield');
+  assert.equal(yieldAt, 0, 'the yield is the first thing the page is asked');
+});
+
+test('SEC-C1: when the page does not confirm the step-aside, nothing is pressed', async () => {
+  reset();
+  engineHandler = () => ({ ok: false, code: 'TIMEOUT', message: 'no answer' });
+  await assert.rejects(trustedClickPoint(nextTab++, { x: 40, y: 60 }));
+  assert.equal(presses().length, 0, 'a press that could land on Stop is never sent');
+  engineHandler = () => ({ ok: true });
+});
+
+// The cursor's glide to a visible target also yields, so only a target the person cannot see (hidden) shows whether the
+// press path asks by itself: the call sites in the drag and the text selection (SEC-C1).
+const hiddenTarget = () => ({ ref: 'r1', role: 'textbox', name: 'Probe', point: { x: 120, y: 60 }, hidden: true, risk: 'reversible' });
+const pressKit = () => ({
+  checkPage: async () => ({ origin: 'http://site.test' }),
+  settle: async () => ({ settledMs: 0, canvas: null, watchMs: 0 }),
+  resolve: async () => hiddenTarget(),
+  targetWait: () => 0,
+  gate: () => {},
+  approve: async () => {},
+  describe: (r) => `${r.role} "${r.name}"`,
+  caveat: () => '',
+});
+const beforeFirstPress = () => {
+  const press = cdpCalls.findIndex(([m, p]) => m === 'Input.dispatchMouseEvent' && p.type === 'mousePressed');
+  assert.ok(press >= 0, 'the mouse was pressed');
+  return press;
+};
+const yieldBeforePress = (start) => {
+  const press = beforeFirstPress();
+  assert.deepEqual(sent.slice(0, 2), ['yield asked', 'pressed'], 'the yield goes out before the press');
+  const yields = engineCalls.filter(([op, a]) => op === 'cursor' && a.phase === 'yield');
+  assert.equal(yields.length >= 1, true, 'the page was asked to step Stop, the card and Done aside');
+  assert.deepEqual(yields[0][1].points, [start]);
+  return press;
+};
+
+test('SEC-C1: a drag asks the page to step the overlays aside at its press point before it presses', async () => {
+  reset();
+  engineHandler = (op) => (op === 'observe' ? { docId: 'd', url: 'http://site.test/', mutations: 0 } : { ok: true });
+  await doDrag('id1', context(), { from: { name: 'Probe' }, by: { dx: 40, dy: 0 } }, pressKit());
+  yieldBeforePress({ x: 120, y: 60 });
+});
+
+test('SEC-C1: a text selection with the mouse asks the page to step the overlays aside at its press point before it presses', async () => {
+  reset();
+  engineHandler = (op) => {
+    if (op === 'selectTextPrepare') return { ok: true, mode: 'range', start: { x: 130, y: 70 }, end: { x: 190, y: 70 } };
+    if (op === 'selectTextCheck') return { ok: true, selected: true, fixed: false, selectedChars: 5 };
+    return { ok: true };
+  };
+  await doSelectText('id2', context(), { target: { name: 'Probe' }, text: 'hello' }, pressKit());
+  yieldBeforePress({ x: 130, y: 70 });
+});
+
+test('SEC-C1: a drag or a text selection the page did not confirm is never pressed', async () => {
+  for (const act of [
+    () => doDrag('id3', context(), { from: { name: 'Probe' }, by: { dx: 40, dy: 0 } }, pressKit()),
+    () => doSelectText('id4', context(), { target: { name: 'Probe' }, text: 'hello' }, pressKit()),
+  ]) {
+    reset();
+    engineHandler = (op, args) => {
+      if (op === 'cursor' && args?.phase === 'yield') return { ok: false };
+      if (op === 'selectTextPrepare') return { ok: true, mode: 'range', start: { x: 130, y: 70 }, end: { x: 190, y: 70 } };
+      if (op === 'observe') return { docId: 'd', url: 'http://site.test/', mutations: 0 };
+      return { ok: true };
+    };
+    await assert.rejects(act(), /did not confirm/);
+    assert.equal(presses().length, 0);
+  }
+  engineHandler = () => ({ ok: true });
+});
+
+test('a cancelled call never takes away the approval of a live one', async () => {
+  const a = approvalsWithSpy();
+  const live = await a.makeApprover({ id: 'panel', name: 'Panel' }, new AbortController().signal)(request);
+  const dead = new AbortController();
+  dead.abort();
+  await a.makeApprover({ id: 'panel', name: 'Panel' }, dead.signal)(request);
+  assert.equal(a.approvals.get(live.approvalId)?.status, 'pending', 'the live request still waits for the person');
 });

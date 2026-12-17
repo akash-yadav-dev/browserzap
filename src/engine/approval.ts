@@ -22,15 +22,15 @@
  */
 
 import { state } from './state';
-import { APPROVE_HOST_ATTR, type Host, accent, element, ensureHost, reducedMotion, setStyle } from './overlay';
+import { APPROVE_HOST_ATTR, type Host, accent, element, ensureHost, pointerYield, reducedMotion, restoreHost, setStyle, suppressHost } from './overlay';
 
 const CARD_MAX_WIDTH = 300;
 const CARD_GAP = 8;
 const SUMMARY_MAX = 200;
 /** A card never outlives the question (the approval itself expires in 5 min). */
 const CARD_MAX_MS = 5 * 60_000;
-/** How long the card stays out of the way of one agent click. */
-const YIELD_MS = 1200;
+/** The card's step-aside, shared by every repaint (see `pointerYield`). */
+const yielder = pointerYield();
 
 interface Parts {
   card: HTMLElement;
@@ -96,7 +96,8 @@ function button(colours: { strong: string; ink: string }, text: string, primary:
     font: `${link ? 600 : 700} ${link ? 11.5 : 12}px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif`,
     'text-decoration': link ? 'underline' : 'none',
     cursor: 'pointer',
-    'pointer-events': 'auto',
+    // No `pointer-events` here: a button that opts in itself stays clickable while the card has stepped aside. It
+    // inherits the card's value, so the card yielding makes it dead too.
   });
   el.addEventListener('pointerdown', swallow);
   el.addEventListener('mousedown', swallow);
@@ -173,6 +174,7 @@ function createParts(root: ShadowRoot): Parts {
     );
   }
   root.append(card);
+  yielder.apply(card);
   return { card, summary, risk, approve, deny, always };
 }
 
@@ -324,6 +326,7 @@ function paint(): Record<string, unknown> {
   p.always.style.display = current.canRemember ? 'inline-block' : 'none';
   // Measured after the text is in, so the card knows its own size.
   place();
+  yielder.apply(p.card);
   hideFollow();
   follow = () => {
     const target = targetFor(current.ref);
@@ -332,12 +335,15 @@ function paint(): Record<string, unknown> {
       return;
     }
     place();
+    // Moved: the card is tested again against the presses still landing.
+    yielder.apply(p.card);
   };
   addEventListener('scroll', follow, { capture: true, passive: true });
   addEventListener('resize', follow, { passive: true });
   clearTimer();
   hideTimer = setTimeout(hide, CARD_MAX_MS);
-  p.card.style.removeProperty('pointer-events');
+  // The card takes pointer events again unless an agent click is just landing (a repaint inside that window stays dead).
+  yielder.apply(p.card);
   return { ok: true };
 }
 
@@ -347,18 +353,9 @@ function paint(): Record<string, unknown> {
  * cannot approve its own action" true is the card stepping aside for a moment —
  * the page underneath then gets the click, as if the card were not there.
  */
-export function approveStepAside(point: { x: number; y: number }): void {
+export function approveStepAside(): void {
   if (!host?.el.isConnected || !parts) return;
-  const card = parts.card;
-  const rect = card.getBoundingClientRect();
-  const near = 4;
-  const inside = point.x >= rect.left - near && point.x <= rect.right + near &&
-    point.y >= rect.top - near && point.y <= rect.bottom + near;
-  if (!inside) return;
-  card.style.setProperty('pointer-events', 'none');
-  setTimeout(() => {
-    if (parts?.card === card) card.style.setProperty('pointer-events', 'auto');
-  }, YIELD_MS);
+  yielder.aside(parts.card);
 }
 
 /**
@@ -368,6 +365,8 @@ export function approveStepAside(point: { x: number; y: number }): void {
 export function approval(args: Record<string, unknown>): unknown {
   const phase = String(args.phase ?? 'show');
   if (phase === 'hide') {
+    // With an id, only that request's card goes.
+    if (args.approvalId !== undefined && pending?.approvalId !== String(args.approvalId)) return { ok: true };
     hide();
     return { ok: true };
   }
@@ -376,11 +375,12 @@ export function approval(args: Record<string, unknown>): unknown {
     parts = null;
   }
   if (phase === 'suppress') {
-    if (host) host.el.style.setProperty('display', 'none');
+    suppressHost(host);
     return { ok: true };
   }
   if (phase === 'restore') {
-    if (host) host.el.style.removeProperty('display');
+    restoreHost(host);
+    if (parts) yielder.apply(parts.card);
     return { ok: true };
   }
   pending = {

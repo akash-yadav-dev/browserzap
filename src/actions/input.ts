@@ -704,8 +704,23 @@ async function stablePoint(
   return outcome.value ?? latest;
 }
 
-/** A trusted click at a viewport point (used to place the caret in a rich editor). */
+/**
+ * Before a trusted press that has no aim of its own: Stop, the approval card's buttons and the hand-off prompt's Done
+ * step out of the way of these points, so the press reaches the page and never one of them (Known traps). Awaited: the
+ * press must not go out before the page has confirmed. Not answering is a refusal, never a blind press.
+ */
+export async function yieldAt(tabId: number, points: Array<{ x: number; y: number }>): Promise<void> {
+  const done = await engine<{ ok?: boolean } | null>(tabId, 'cursor', { phase: 'yield', points }, AIM_TIMEOUT_MS);
+  if (done?.ok !== true) {
+    throw new ActionFailure('TIMEOUT', 'The page did not confirm that its own controls stepped aside, so nothing was pressed.', {
+      nextAction: 'The page is busy. Retry, or check the page with page_inspect first.',
+    });
+  }
+}
+
+/** A trusted click at a viewport point (a caret in a rich editor, the button behind a file chooser). */
 export async function trustedClickPoint(tabId: number, point: { x: number; y: number }): Promise<void> {
+  await yieldAt(tabId, [point]);
   await mouseClick(tabId, point);
 }
 

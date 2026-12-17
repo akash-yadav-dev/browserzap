@@ -2,6 +2,32 @@
 
 ## Unreleased (0.9.3)
 
+- **The agent's own clicks can no longer press the approval card, the hand-off "Done" or "Stop".** The card's buttons
+  asked the page to take pointer events themselves, so the step-aside that protects Stop did not cover them. They now
+  follow their card, and every trusted press the agent makes (a click, a drag, a text selection, a caret click, a file
+  chooser) first asks the page to move all three out of the way and is refused when the page does not confirm. A card
+  redrawn during that moment stays pass-through, and two clicks in a row no longer end the step-aside early.
+- **After a screenshot the approval card and the hand-off prompt come back with their pinned `display`.** They used to
+  lose `display: block !important`, so a page rule such as `div { display: none }` could hide them afterwards.
+- **`field_fill` on a checkbox asks like a click on it.** A box named "Delete my account", or a consent such as "I accept
+  the terms", needs Approve once before it is set (repeat the call with `approvalId`; `form_fill` says so too). A box that is
+  already as asked changes nothing and asks nothing, and a box the page replaced while the call waited is not set.
+  A recorded workflow stops at such a step and continues with `startAt` and `approvalId`.
+- **Space, Shift+Space and Enter on a custom button ask when a click on it would.** `browser_press_key` with Space on a
+  focused "Delete account" button, a "Delete my account" checkbox or a `role="button"` element asks first, and
+  `text` containing a space is refused while such a control has the focus. Spaces in text fields, text areas and
+  editors are untouched, and so is a scrollable region, a `role="application"` board or any focus stop that is not a button (a custom control counts only with a pressable role, a click handler or a pointer cursor). After an approval the focus is read again, and a key approved for one control is never pressed
+  on another (STALE_SNAPSHOT). A drag re-measures its drop target after an approval too.
+- **A card or panel row older than five minutes decides nothing.** "Always allow on this site" can no longer be saved from
+  a stale approval.
+- **Style fixes: the overlay guard cannot be slipped past.** A `;`, `{`, `}` or `/*` inside a quoted string, a CSS escape
+  such as `[\64 ata-browserzap-control]`, an `@scope` prelude and a nested rule are all caught now, and `@import` is refused
+  (write the rules out in the fix). CSS that only mentions the name in a string or a comment is still accepted. A tab's
+  fixes are held to the same 64 KB in total as a site's, and the early-apply path checks the joined text it hands Chrome. The check reads CSS the way Chrome tokenizes it (escapes inside `url(`, a backslash before a line break in a string) and is linear in the size of the CSS; the overlay hosts also pin `clip` and `offset-path`.
+- **"Re-run failed" in the side panel resumes at the failed step.** It restarted each failed set at step 1 and re-did the
+  steps that had worked; it now probes the failed step's target and continues there, as the agent's `rerunFailed` does.
+- **Stopping the bridge no longer waits 30 s.** Closing it started a 30 s grace timer for every agent socket it closed,
+  which kept the process alive after the last one. A bridge that is running still gives a dropped agent its grace period.
 - **Settings: Save no longer overwrites a change made while it is writing.** Clicking Reset (or editing a field) while a
   Save is still in progress keeps your change as an unsaved change, instead of replacing it with the values that were
   being saved.

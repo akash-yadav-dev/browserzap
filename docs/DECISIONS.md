@@ -254,7 +254,9 @@ chrome half is `src/background/styles.ts`. Three guardrails, and none is to be r
    refused; every overlay host pins its position, stacking and visibility inline with `!important`
    (`src/engine/overlay.ts`); and CSS that changes how `<html>` itself is shown is taken out at once and refused (the
    hosts live under it, and `[lang]` or `:not(div)` match it without naming it). Without all three, a "fix" could hide
-   the Stop pill or an approval card.
+   the Stop pill or an approval card. The host's `display` is pinned the same way after a screenshot (`restoreHost` in
+   `overlay.ts` sets `block !important`; removing the property would hand it back to the page), and the selector guard
+   reads the CSS as tokens (strings, comments and escapes), not as rules, so no nesting or quoting hides a name from it.
 
 **How a fix reaches the page (changed 2026-11-05, found in the owner's Chrome).** The first build inserted fixes with
 `chrome.scripting.insertCSS` as `USER` styles, which lose to every normal page rule, so `.tabs { flex-wrap: nowrap }`

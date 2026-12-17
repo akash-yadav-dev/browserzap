@@ -2705,13 +2705,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       decideApproval(session.id, approvalId, message.approve === true, message.remember === true);
       indicator(tabId, 'ringHide');
       hideApproval(tabId);
-      addLog({
-        source: 'user',
-        session: session.id,
-        action: message.approve === true ? 'Approved on the page' : 'Denied on the page',
-        details: record.summary,
-        status: message.approve === true ? 'success' : 'error',
-      });
+      // An expired request is removed undecided: nothing was approved or denied, so nothing is logged.
+      if (approvals.has(approvalId)) {
+        addLog({
+          source: 'user',
+          session: session.id,
+          action: message.approve === true ? 'Approved on the page' : 'Denied on the page',
+          details: record.summary,
+          status: message.approve === true ? 'success' : 'error',
+        });
+      }
     }
     return false;
   }

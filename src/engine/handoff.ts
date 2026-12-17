@@ -24,13 +24,16 @@
 import type { Target } from '../types/engine';
 import { match } from './match';
 import { state } from './state';
-import { HANDOFF_HOST_ATTR, type Host, accent, element, ensureHost, reducedMotion, setStyle } from './overlay';
+import { HANDOFF_HOST_ATTR, type Host, accent, element, ensureHost, pointerYield, reducedMotion, restoreHost, setStyle, suppressHost } from './overlay';
 import { deepActiveElement, editableOf } from './interact';
 
 const PULSE_MS = 1100;
 const CARD_MAX_WIDTH = 440;
 /** Long messages are the agent's own words; the side panel shows them in full. */
 const MESSAGE_MAX = 420;
+/** How long Done stays out of the way of one agent click. */
+/** Done's step-aside, shared by every repaint (see `pointerYield`). */
+const yielder = pointerYield();
 
 interface Parts {
   card: HTMLElement;
@@ -127,8 +130,10 @@ function createParts(root: ShadowRoot): Parts {
     color: colours.ink,
     font: '700 12.5px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
     cursor: 'pointer',
-    'pointer-events': 'auto',
   });
+  // Done is the one part of the card that takes pointer events (the card itself is transparent, so the page under it
+  // stays usable). The yielder owns the property, so an agent's click can never press it (`handoffStepAside`).
+  yielder.apply(done);
   done.addEventListener('pointerdown', swallow);
   done.addEventListener('mousedown', swallow);
   done.addEventListener('click', (event) => {
@@ -247,6 +252,7 @@ function paint(): Record<string, unknown> {
     return { ok: true, skipped: true };
   }
   if (!parts) parts = createParts(fresh.root);
+  yielder.apply(parts.done);
 
   parts.message.textContent = current.message;
   // Only a trusted input event counts as "the person typed here" (K-7): the
@@ -279,6 +285,16 @@ document.addEventListener('visibilitychange', () => {
 });
 
 /**
+ * The agent's click is about to land here. Input dispatched over CDP is trusted like the person's, so Done (which hands
+ * control back to the agent) must not take that click: for the moment of it the button is pointer-transparent and the
+ * page underneath gets the click, exactly like the Stop pill and the approval card.
+ */
+export function handoffStepAside(): void {
+  if (!host?.el.isConnected || !parts) return;
+  yielder.aside(parts.done);
+}
+
+/**
  * `show` draws (or updates) the prompt and marks its field, `hide` takes it
  * away, `suppress`/`restore` only hide it for a moment — a screenshot must not
  * contain it, and the person must still see it afterwards.
@@ -297,11 +313,12 @@ export function handoff(args: Record<string, unknown>): unknown {
     parts = null;
   }
   if (phase === 'suppress') {
-    if (host) host.el.style.setProperty('display', 'none');
+    suppressHost(host);
     return { ok: true };
   }
   if (phase === 'restore') {
-    if (host) host.el.style.removeProperty('display');
+    restoreHost(host);
+    if (parts) yielder.apply(parts.done);
     return { ok: true };
   }
 

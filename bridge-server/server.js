@@ -1372,6 +1372,10 @@ function createBridgeServer(options = {}) {
     for (const client of wss.clients) {
       try { client.close(1001, 'server-shutdown'); } catch { /* best effort */ }
     }
+    // Nothing outlives the bridge: no session is left waiting for an agent that will not come. Without this, each socket
+    // closed above would find its session and start a ref'd SESSION_GRACE_MS timer that keeps the process alive 30 s
+    // (D-38's grace is for a bridge that keeps running).
+    agentSessions.clear();
     await new Promise((resolve) => wss.close(resolve));
   }
 

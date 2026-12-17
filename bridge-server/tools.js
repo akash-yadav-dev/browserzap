@@ -307,7 +307,8 @@ const MCP_TOOLS = [
       'Replace one text field\'s content (or set a checkbox/radio with "true"/"false") and verify it. Typed ' +
       'through Chrome\'s trusted input at the caret, so rich editors accept it; a multi-block editor is appended ' +
       'to, never cleared. Sensitive fields (password, one-time code, card, ID) are refused with ' +
-      'USER_ACTION_REQUIRED — ask the user. Never logged.',
+      'USER_ACTION_REQUIRED — ask the user. Never logged. A checkbox whose click would ask (e.g. "Delete my ' +
+      'account") asks the same way: repeat with approvalId.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -316,6 +317,7 @@ const MCP_TOOLS = [
         target: TARGET,
         value: { type: 'string', maxLength: 10000 },
         timeoutMs: ACTION_TIMEOUT,
+        approvalId: { type: 'string', maxLength: 64 },
       },
     },
   },
