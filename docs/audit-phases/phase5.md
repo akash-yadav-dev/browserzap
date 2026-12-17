@@ -1,0 +1,5 @@
+# Phase 5: dead code and shared helpers
+Confirmed: CLOSE_CONFLICT in server.js, approvals.pendingCount (extension), IconCopy, empty EXPERIMENTAL_TOOLS (exported: check importers), `parsed.named ? parsed.base : parsed.base`, orphaned comment at the end of snapshot.ts, the Firefox alarm branch, css-loader/style-loader webpack rule with no CSS imports, @fontsource-variable/newsreader unused outside web/ and video/ (both have their own copy: check), AUDIT.md line 1 is a stray table cell, AGENTS.md calls the website site/ while it is web/.
+Re-check before deleting: the obc_sessions migration, index.js duplicate requires, dialogs.ts and network-detail.ts items, sidepanel.css classes (AGENTS.md lists classes that are test hooks), ts-hooks.mjs (still used by bridge-restart and fill-modes tests, maybe more).
+Then: one atomic-write helper for the bridge, one debugger module that breaks the input.ts <-> emulation.ts cycle, repeated checkPage/clip helpers. tools/list output must stay byte-identical (compare before and after).
+Gate: verify, release:check, tools-budget and contract tests.
