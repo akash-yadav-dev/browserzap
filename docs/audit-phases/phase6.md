@@ -1,0 +1,2 @@
+# Phase 6: split the large files
+Follow docs/design/FEATURE_MODULES.md. One file per commit, pure moves first (no behaviour change in the same diff), full E2E after each. Suggested order: server.js (profile router), workflows.js, browser-actions.ts, service-worker.ts, mcp-server.js, setup/index. Line targets in the report are a guide, not a goal. Finish with headed `npm run demo`, full E2E and release:check.
