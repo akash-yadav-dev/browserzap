@@ -57,6 +57,97 @@ export function isOverlayNode(node: Node | null): boolean {
   );
 }
 
+/**
+ * Take an overlay host out of a screenshot for a moment, and bring it back. Restoring puts back the `display:block
+ * !important` that `ensureHost` pins (D-0.9-1) instead of removing the property: without it a saved style fix such as
+ * `div { display: none }` would hide the card after the first screenshot.
+ */
+export function suppressHost(host: Host | null): void {
+  host?.el.style.setProperty('display', 'none', 'important');
+}
+
+export function restoreHost(host: Host | null): void {
+  host?.el.style.setProperty('display', 'block', 'important');
+}
+
+/** The points trusted presses are landing at, each with the moment its step-aside ends. Shared by every part. */
+let livePoints: Array<{ x: number; y: number; until: number }> = [];
+/**
+ * How far outside a part's box a point still counts as on it. Wide enough for the shift a vanishing scrollbar gives a
+ * centred part, which fires neither scroll nor resize.
+ */
+const NEAR_PX = 16;
+
+/** A trusted press is about to land at `point`: for `ms`, any interactive part that is (or comes to be) there takes no pointer events. */
+export function noteYieldPoint(point: { x: number; y: number }, ms: number): void {
+  const now = Date.now();
+  livePoints = livePoints.filter((p) => p.until > now);
+  livePoints.push({ x: point.x, y: point.y, until: now + ms });
+}
+
+/** The latest end of a live point that is on `rect`, or 0 when none is. */
+function liveUntil(rect: DOMRect | null, now: number): number {
+  let until = 0;
+  for (const p of livePoints) {
+    if (p.until > now && (rect === null || (p.x >= rect.left - NEAR_PX && p.x <= rect.right + NEAR_PX && p.y >= rect.top - NEAR_PX && p.y <= rect.bottom + NEAR_PX))) {
+      until = Math.max(until, p.until);
+    }
+  }
+  return until;
+}
+
+/**
+ * The agent's own trusted click is about to land where an interactive overlay part (the Stop pill, the approval card,
+ * the Done button) is. Input over CDP is trusted like the person's, so the part must stop taking pointer events for the
+ * moment of that click: the page underneath then gets it. One yielder per part, shared by every way it is drawn.
+ * The rule is "no live press point is on the part": `aside` and `apply` both test the part's rectangle now against every
+ * live point (see `noteYieldPoint`), so
+ *  - a part created, repainted, moved or resized (scroll and resize are listened for) onto a point that is still live
+ *    is not clickable there either, not only a part that was there when the press was announced;
+ *  - overlapping presses last until the newest one ends (an older timer never re-enables the part early).
+ * The parts inside inherit `pointer-events` from the element handed in; they never set their own.
+ */
+export interface PointerYield {
+  aside(el: HTMLElement): void;
+  apply(el: HTMLElement): void;
+}
+
+export function pointerYield(): PointerYield {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let current: HTMLElement | null = null;
+  let listening = false;
+  const retest = (): void => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    if (!current) return;
+    const now = Date.now();
+    // A part that is not in the page yet cannot be measured: while any press is live it waits, as if it were on it.
+    const until = current.isConnected ? liveUntil(current.getBoundingClientRect(), now) : liveUntil(null, now);
+    current.style.setProperty('pointer-events', until > now ? 'none' : 'auto');
+    if (until > now) timer = setTimeout(retest, until - now + 1);
+  };
+  const onMoved = (): void => {
+    const now = Date.now();
+    livePoints = livePoints.filter((p) => p.until > now);
+    if (livePoints.length) retest();
+  };
+  return {
+    aside(el) {
+      current = el;
+      retest();
+    },
+    apply(el) {
+      current = el;
+      retest();
+      if (!listening) {
+        listening = true;
+        addEventListener('scroll', onMoved, { capture: true, passive: true });
+        addEventListener('resize', onMoved, { passive: true });
+      }
+    },
+  };
+}
+
 export function setStyle(el: HTMLElement, props: Record<string, string>): void {
   for (const [key, value] of Object.entries(props)) el.style.setProperty(key, value);
 }
@@ -150,8 +241,20 @@ export function ensureHost(current: Host | null, attr: string, announce?: { role
     transform: 'none',
     filter: 'none',
     'clip-path': 'none',
+    // The legacy `clip` and `offset-path` also draw a fixed host nowhere (`clip: rect(0,0,0,0)`, a far-away path).
+    clip: 'auto',
+    'offset-path': 'none',
     mask: 'none',
     'content-visibility': 'visible',
+    // Inherited: `interactivity: inert` on the host would make Stop, the card and Done ignore the person's clicks.
+    interactivity: 'auto',
+    // The individual transform properties are not part of `transform`: a selector that reaches a host without naming
+    // its attribute (`html > :last-child { scale: 0 }`) must not shrink or move it either.
+    translate: 'none',
+    scale: 'none',
+    rotate: 'none',
+    'max-width': 'none',
+    'max-height': 'none',
     width: 'auto',
     height: 'auto',
     margin: '0',

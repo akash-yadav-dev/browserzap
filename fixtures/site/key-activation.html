@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keys that press a control — BrowserZap fixtures</title>
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<p class="purpose">Space and Enter press the focused control as a click does. A control a click would ask about
+(a "Delete account" button, a custom "Delete everything" button, a "Permanently delete my account" checkbox) asks before a key
+presses it too. A text field, a text area and an editor take Space as typing and never ask.</p>
+
+<p><button type="button" id="delete-account">Delete account</button></p>
+<div role="button" tabindex="0" id="delete-everything">Delete everything</div>
+<p><button type="button" id="save-draft">Save draft</button></p>
+<p><input type="checkbox" id="remove-all"><label for="remove-all">Permanently delete my account</label></p>
+<p><label for="note">Note</label> <input type="text" id="note"></p>
+<p><label for="notes">Notes</label> <textarea id="notes"></textarea></p>
+<div id="editor" contenteditable="true" role="textbox" aria-label="Editor"></div>
+<div id="scroller" tabindex="0" style="height:40px;overflow:auto;border:1px solid #999">Cancel the old plan, then pay or delete nothing: this box only scrolls.<br><br><br><br><br>More lines to scroll.</div>
+<div id="game" role="application" tabindex="0" aria-label="Board game" style="border:1px solid #999">Delete a piece, pay a toll, cancel a move: Space rolls the dice.</div>
+<div id="pay-div" tabindex="0" style="cursor:pointer;display:inline-block;border:1px solid #999" onclick="note('pay-div')" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); note('pay-div'); }">Pay</div>
+<div id="delegated" tabindex="0">Delete my account</div>
+<p id="status">nothing pressed</p>
+
+<script>
+  window.__pressed = [];
+  const note = (what) => { window.__pressed.push(what); document.getElementById('status').textContent = `pressed ${what}`; };
+  document.getElementById('delete-account').addEventListener('click', () => note('delete-account'));
+  document.getElementById('save-draft').addEventListener('click', () => note('save-draft'));
+  document.getElementById('remove-all').addEventListener('change', () => note('remove-all'));
+  const custom = document.getElementById('delete-everything');
+  custom.addEventListener('click', () => note('delete-everything'));
+  custom.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); note('delete-everything'); }
+  });
+</script>
+</body>
+</html>

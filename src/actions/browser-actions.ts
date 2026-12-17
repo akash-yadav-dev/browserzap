@@ -71,6 +71,7 @@ import { doStyles } from './css-styles';
 import { doStorage } from './storage-view';
 import { canAllowOnSite, categoryOf } from '../permissions/rules';
 import {
+  MAX_CSS_BYTES,
   MAX_FIXES_PER_SITE,
   addSiteStyle,
   cssBytes,
@@ -197,6 +198,13 @@ async function requireApproval(
   // engine clears it after two minutes on its own.
   if (ringRef) engine(ctx.tabId, 'indicator', { phase: 'ring', ref: ringRef }, 1500).catch(() => {});
   const decision = await ctx.approve(request, approvalId);
+  // Cancelled while it waited: nothing is pressed, even when the answer was yes, and no card or ring is left behind.
+  if (ctx.signal?.aborted) {
+    if (ringRef) engine(ctx.tabId, 'indicator', { phase: 'ringHide' }, 1500).catch(() => {});
+    // Only this call's own card: a newer request may already have drawn its own.
+    if ('approvalId' in decision) engine(ctx.tabId, 'approval', { phase: 'hide', approvalId: decision.approvalId }, 1500).catch(() => {});
+    throw new ActionFailure('CANCELLED', 'The call was cancelled while it waited for approval; nothing was done.');
+  }
   if (decision.status === 'blocked') {
     if (ringRef) engine(ctx.tabId, 'indicator', { phase: 'ringHide' }, 1500).catch(() => {});
     throw new ActionFailure('POLICY_BLOCKED', `${request.summary} is blocked by the user's settings (BrowserZap Settings → Permissions).`, {
@@ -633,7 +641,7 @@ async function verifyTypedFill(ctx: ActionContext, prep: FillPrep, value: string
 }
 
 async function doFill(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
-  await checkPage(ctx);
+  const page = await checkPage(ctx);
   const value = String(params.value ?? '');
   if (value.length > MAX_FILL_CHARS) {
     throw new ActionFailure('INVALID_ARGUMENT', `value is longer than ${MAX_FILL_CHARS} characters.`);
@@ -652,10 +660,13 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
   let reResolved = false;
   if (!prep.ok && prep.code === 'STALE_SNAPSHOT' && prep.staleFingerprint) {
     const [role, ...rest] = prep.staleFingerprint.split('|');
-    const retry = await engine<typeof prep>(ctx.tabId, 'fillPrepare', {
+    const retry = await engine<FillPrep | EngineFailure>(ctx.tabId, 'fillPrepare', {
       target: { role, name: rest.join('|'), within: prep.staleContext || undefined },
     });
-    if (retry.ok) {
+    // As resolveTarget: a stale ref is refreshed on its own only when the control is not consequential. A checkbox
+    // named "Delete my account" that was replaced is a new control the person has not approved.
+    const consequentialToggle = retry.ok && retry.kind === 'toggle' && CONFIRMATION_RISKS.has(retry.risk);
+    if (retry.ok && !consequentialToggle) {
       prep = retry;
       reResolved = true;
     }
@@ -665,34 +676,59 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
   const what = describeResolved(prep);
 
   if (prep.kind === 'toggle') {
+    let control: FillPrep = prep;
     const word = value.trim().toLowerCase();
     if (!TRUE_WORDS.has(word) && !FALSE_WORDS.has(word)) {
-      throw new ActionFailure('INVALID_ARGUMENT', `${what} is a ${prep.role}; value must be "true" or "false".`);
+      throw new ActionFailure('INVALID_ARGUMENT', `${what} is a ${control.role}; value must be "true" or "false".`);
     }
     const want = TRUE_WORDS.has(word);
-    if (prep.checked === want) {
-      return completed(id, `${what} was already ${want ? 'checked' : 'unchecked'}.`, {
-        evidence: { changed: false, verified: true, waitedForTargetMs, waitedForSettleMs: settledMs || undefined, ...slow },
-        payload: { ref: prep.ref, element: elementOf(prep) },
-      }, await pageState(ctx.tabId));
+    const alreadyDone = async (current: FillPrep): Promise<ActionResult> => completed(id, `${what} was already ${want ? 'checked' : 'unchecked'}.`, {
+      evidence: { changed: false, verified: true, waitedForTargetMs, waitedForSettleMs: settledMs || undefined, ...slow },
+      payload: { ref: current.ref, element: elementOf(current) },
+    }, await pageState(ctx.tabId));
+    // Already as asked: nothing is clicked, so nothing asks.
+    if (control.checked === want) return alreadyDone(control);
+    // Setting a checkbox is a click on it: the same risk, the same approval, as element_click on the same control
+    // (riskOf does not depend on the purpose), asked only now that the state really would change.
+    if (CONFIRMATION_RISKS.has(control.risk)) {
+      await requireApproval(ctx, {
+        fingerprint: `${control.role}|${normName(control.name)}`,
+        origin: page.origin,
+        summary: `${want ? 'Check' : 'Uncheck'} ${describeResolved(control)}`,
+        risk: control.risk,
+      }, params.approvalId as string | undefined, control.ref);
+      // The approval may have taken a while: the approved control is looked up again by its ref, as element_click does.
+      // A page that changed it in the meantime is a different control (STALE_SNAPSHOT), and one that now is as asked
+      // needs no click.
+      const again = await engine<FillPrep | EngineFailure>(ctx.tabId, 'fillPrepare', { target: { ref: control.ref } });
+      if (!again.ok) throw fromEngine(again);
+      if (again.kind !== 'toggle') {
+        throw new ActionFailure('STALE_SNAPSHOT', `${what} is no longer the control that was approved.`, {
+          nextAction: 'Look at the page again with page_inspect before filling.',
+        });
+      }
+      control = again;
+      if (control.checked === want) return alreadyDone(control);
     }
-    const { via: clickVia, state: after } = await clickResolved(ctx, prep, cursorLabel('click', prep.name, prep.sensitive));
+    const { via: clickVia, state: after } = await clickResolved(ctx, control, cursorLabel('click', control.name, control.sensitive));
     // The in-page path is synchronous, so its reported state is final when it
     // matches; the trusted path delivers asynchronously (acks are bounded).
     // Otherwise poll briefly so both are verified the same way.
     const verified = after?.checked === want || (await poll<true>({ budgetMs: 1500, intervalMs: 50, signal: ctx.signal }, async () => {
-      const obs = await engine<Observation>(ctx.tabId, 'observe', { ref: prep.ref });
+      const obs = await engine<Observation>(ctx.tabId, 'observe', { ref: control.ref });
       return { done: obs.target?.checked === want };
     })).done;
     if (!verified) {
-      return failed(id, 'POSTCONDITION_NOT_MET', `Clicked ${what}, but it is not ${want ? 'checked' : 'unchecked'}.`, {}, await pageState(ctx.tabId));
+      return failed(id, 'POSTCONDITION_NOT_MET', `Clicked ${what}, but it is not ${want ? 'checked' : 'unchecked'}.`, {
+        evidence: { risk: control.risk, clickDispatched: true },
+      }, await pageState(ctx.tabId));
     }
     return completed(id, `${want ? 'Checked' : 'Unchecked'} ${what} and verified it.`, {
       evidence: {
-        changed: true, verified: true, input: clickVia, reResolvedStaleRef: reResolved || undefined,
+        changed: true, verified: true, input: clickVia, risk: control.risk, reResolvedStaleRef: reResolved || undefined,
         waitedForTargetMs, waitedForSettleMs: settledMs || undefined, ...slow,
       },
-      payload: { ref: prep.ref, element: elementOf(prep) },
+      payload: { ref: control.ref, element: elementOf(control) },
     }, await pageState(ctx.tabId));
   }
 
@@ -1449,7 +1485,7 @@ interface KeyContext {
   challenge?: ResolvedTarget['challenge'];
   point?: { x: number; y: number };
   ref?: string;
-  submits?: { role: string; name: string; fingerprint: string };
+  submits?: { role: string; name: string; fingerprint: string; action?: 'submits' | 'presses' };
   sensitive?: string;
   field?: { ref: string; role: string; name: string } | null;
 }
@@ -1479,7 +1515,11 @@ async function doTypeText(id: string, ctx: ActionContext, text: string): Promise
   await checkPage(ctx);
   const { settledMs, canvas, watchMs } = await settleUnlessCanvas(ctx);
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
-  const context = await engine<KeyContext>(ctx.tabId, 'keyContext', { key: lines.length > 1 ? 'Enter' : '' });
+  // A line break is the Enter key and a space is the Space key: on a focused button, checkbox or switch each one
+  // presses it, so the same context (and risk) that browser_press_key reads is read for both.
+  const spaced = text.includes(' ');
+  const context = await engine<KeyContext>(ctx.tabId, 'keyContext', { key: lines.length > 1 ? 'Enter' : spaced ? 'Space' : '' });
+  const spaceContext = lines.length > 1 && spaced ? await engine<KeyContext>(ctx.tabId, 'keyContext', { key: 'Space' }) : context;
   if (context.challenge) gateChallenge(ctx, { challenge: context.challenge, docId: context.docId });
   if (context.sensitive) refuseSensitive(context);
   if (context.focused === false && !canvas) {
@@ -1491,6 +1531,14 @@ async function doTypeText(id: string, ctx: ActionContext, text: string): Promise
     throw new ActionFailure('INVALID_ARGUMENT',
       `A line break presses Enter, which would submit ${context.submits.role} "${context.submits.name}" here.`, {
         nextAction: 'Type the text without line breaks, then press Enter with browser_press_key key "Enter" (it asks for approval when needed).',
+      });
+  }
+  // A space presses the focused control (a "Delete account" button, a "Send" checkbox): only a control that a click
+  // would ask about is refused. Spaces in a text field, an editor or a canvas app are typing and never come here.
+  if (spaced && spaceContext.submits && CONFIRMATION_RISKS.has(spaceContext.risk)) {
+    throw new ActionFailure('INVALID_ARGUMENT',
+      `A space in this text presses ${spaceContext.submits.role} "${spaceContext.submits.name}", which needs the user's approval.`, {
+        nextAction: 'Click a text field or editor first, then type. To press that control, use browser_press_key key "Space" (it asks for approval).',
       });
   }
   try {
@@ -1578,9 +1626,18 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
     await requireApproval(ctx, {
       fingerprint: context.submits.fingerprint,
       origin: page.origin,
-      summary: `Press ${describeKey(parsed)}, which submits ${context.submits.role} "${context.submits.name}"`,
+      summary: `Press ${describeKey(parsed)}, which ${context.submits.action ?? 'submits'} ${context.submits.role} "${context.submits.name}"`,
       risk: context.risk,
     }, params.approvalId as string | undefined, context.ref);
+    // The approval may have been held for a while, and focus can move meanwhile (the page, or the person's own Tab).
+    // The key goes only to the control that was approved: anything else is looked at again from the start.
+    const now = await engine<KeyContext>(ctx.tabId, 'keyContext', { key: submit ? 'Enter' : parsed.base, remember: !canvas });
+    if (now.submits?.fingerprint !== context.submits.fingerprint || now.ref !== context.ref) {
+      throw new ActionFailure('STALE_SNAPSHOT',
+        `The focus moved while waiting for approval, so ${describeKey(parsed)} was not pressed (it was approved for ${context.submits.role} "${context.submits.name}").`, {
+          nextAction: 'Look at the page again with page_inspect, put the focus where you want the key, and press it again.',
+        });
+    }
   }
 
   const before = await engine<Observation>(ctx.tabId, 'observe', {});
@@ -1891,6 +1948,9 @@ async function doStyleApply(id: string, ctx: ActionContext, params: Params): Pro
     const existing = await readTabStyles(ctx.tabId);
     if (existing.length >= MAX_FIXES_PER_SITE) {
       throw new ActionFailure('INVALID_ARGUMENT', `This tab already has ${MAX_FIXES_PER_SITE} style fixes; remove one first.`);
+    }
+    if (existing.reduce((sum, item) => sum + cssBytes(item.css), 0) + cssBytes(checked.css) > MAX_CSS_BYTES) {
+      throw new ActionFailure('INVALID_ARGUMENT', `This tab's style fixes are limited to ${MAX_CSS_BYTES / 1024} KB in total; remove one first.`);
     }
     const tabFix: TabStyleFix = { id: newStyleId(), css: checked.css, label, enabled: true, createdAt: Date.now(), origin: page.origin };
     await writeTabStyles(ctx.tabId, [...existing, tabFix]);

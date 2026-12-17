@@ -208,6 +208,8 @@ function createPanelRunner({ deliver, toExtension, isSessionLive = () => true, o
         wf,
         paramSets: batch.paramSets,
         labels: batch.labels,
+        // Where each set resumes ("Re-run failed", lastBatch.resumeByIndex); absent on a first run, so every set starts at step 1.
+        resume: batch.resume,
         onError: 'continue',
         signal: controller.signal,
         onSet: ({ index }) => {

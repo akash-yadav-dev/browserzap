@@ -26,6 +26,7 @@ import {
   TAB_STYLES_KEY,
   normalizeStyles,
   normalizeTabStyles,
+  selectorTargetsOverlay,
   siteStyles,
   type StyleStore,
   type TabStyleFix,
@@ -114,6 +115,9 @@ export async function applyStylesEarly(tabId: number, url?: string): Promise<voi
   if (!origin || fixes.length === 0) return;
   // The same text the page engine adopts later; checked when it was saved (CSS only, the overlay guard).
   const css = fixes.map((fix) => fix.css).join('\n');
+  // Chrome reads the fixes as one sheet, so a string, comment or block one fix leaves open runs on into the next:
+  // the guard is applied to exactly the text Chrome will parse, not only to each fix alone.
+  if (selectorTargetsOverlay(css)) return;
   try {
     await chrome.scripting.insertCSS({ target: { tabId }, css, origin: 'AUTHOR' });
     early.set(tabId, css);

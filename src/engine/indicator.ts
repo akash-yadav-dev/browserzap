@@ -13,7 +13,7 @@
  * the side panel's own control switch does.
  */
 
-import { type Host, APPROVAL_HOST_ATTR, CONTROL_HOST_ATTR, accent, element, ensureHost, reducedMotion, setStyle } from './overlay';
+import { type Host, APPROVAL_HOST_ATTR, CONTROL_HOST_ATTR, accent, element, ensureHost, pointerYield, reducedMotion, setStyle } from './overlay';
 import { state } from './state';
 
 /** Kept up while an action is running; the next action refreshes it. */
@@ -137,6 +137,7 @@ function createParts(root: ShadowRoot): Parts {
   });
 
   pill.append(dot, who, stop);
+  yielder.apply(pill);
   tray.append(pill);
   root.append(border, tray);
   if (!reducedMotion()) {
@@ -151,8 +152,8 @@ function createParts(root: ShadowRoot): Parts {
   return { border, pill };
 }
 
-/** How long the pill stays out of the way of one agent click. */
-const YIELD_MS = 1200;
+/** The pill's step-aside, shared by every redraw (see `pointerYield`). */
+const yielder = pointerYield();
 
 /**
  * A click the agent is about to make lands where the cursor is going. Input
@@ -161,18 +162,9 @@ const YIELD_MS = 1200;
  * aside: for the moment of that click it takes no pointer events, and the page
  * underneath gets the click.
  */
-export function stepAside(point: { x: number; y: number }): void {
+export function stepAside(): void {
   if (!host?.el.isConnected || !parts) return;
-  const pill = parts.pill;
-  const rect = pill.getBoundingClientRect();
-  const near = 4;
-  const inside = point.x >= rect.left - near && point.x <= rect.right + near &&
-    point.y >= rect.top - near && point.y <= rect.bottom + near;
-  if (!inside) return;
-  pill.style.setProperty('pointer-events', 'none');
-  setTimeout(() => {
-    if (parts?.pill === pill) pill.style.setProperty('pointer-events', 'auto');
-  }, YIELD_MS);
+  yielder.aside(parts.pill);
 }
 
 function ensureOverlay(): Parts | null {

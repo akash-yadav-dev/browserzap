@@ -92,6 +92,19 @@ async function approveInPanel(approvalId) {
   await stack.panelEval(`document.querySelector('${selector}').click()`);
 }
 
+/**
+ * The fixture's "I accept the fixture terms" checkbox. A click on it asks (it is a consent), so a fill does too
+ * (SEC-C2): ask, press Approve once in the panel, repeat with the approvalId.
+ */
+async function fillTerms(value = 'true') {
+  const args = { target: { label: 'I accept the fixture terms' }, value };
+  const ask = await call('field_fill', args);
+  if (ask.ok) return ask;
+  assert.equal(ask.error?.code, 'USER_CONFIRMATION_REQUIRED', ask.summary);
+  await approveInPanel(ask.approvalId);
+  return call('field_fill', { ...args, approvalId: ask.approvalId });
+}
+
 async function handBackInPanel(note = '') {
   await until(() => stack.panelEval(`!!document.querySelector('.user-done-btn')`), { what: 'hand-back button in side panel' });
   await stack.panelEval(`(() => {
@@ -330,7 +343,7 @@ e2e('form fill: text, email, select and checkbox are filled and verified', async
   const name = await call('field_fill', { target: { label: 'Full name' }, value: 'Robin Fixture' });
   const email = await call('field_fill', { target: { label: 'Email address' }, value: 'robin@example.invalid' });
   const plan = await call('select_option', { target: { label: 'Plan' }, option: { label: 'Team' } });
-  const terms = await call('field_fill', { target: { label: 'I accept the fixture terms' }, value: 'true' });
+  const terms = await fillTerms();
   const nick = await call('field_fill', { target: { text: 'Nickname' }, value: 'robin' });
   for (const r of [name, email, plan, terms, nick]) assert.equal(r.ok, true, r.summary);
   assert.equal(name.evidence.verified, true);
@@ -585,6 +598,332 @@ e2e('choosing a tab or radio named with a risky word needs no approval; the same
   const button = await call('element_click', { target: { name: 'Approve request' } });
   assert.equal(button.error?.code, 'USER_CONFIRMATION_REQUIRED', 'a button keeps the word rule');
   assert.equal(await page('choices.html', `document.getElementById('status').textContent`), 'radio delete', 'nothing else was clicked');
+});
+
+// ─── Approvals the agent's own input must never reach (SEC-C1, SEC-C2, SEC-C3) ───
+
+/** Run a page-engine op in the extension's world on the first tab whose URL contains `marker`. */
+async function engineOp(marker, op, args = {}) {
+  return stack.panelEval(`(async () => {
+    const tabs = await chrome.tabs.query({});
+    const tab = tabs.find((x) => (x.url || '').includes(${JSON.stringify(marker)}));
+    if (!tab) throw new Error('no tab ${marker}');
+    const [frame] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id, frameIds: [0] },
+      func: (op, args) => globalThis.__browserzapEngine.run(op, args),
+      args: [${JSON.stringify(op)}, ${JSON.stringify(args)}],
+    });
+    return frame.result;
+  })()`);
+}
+
+/** The computed `pointer-events` of the first BUTTON under the overlay host that has `attribute`. */
+function buttonPointerEvents(fragment, attribute) {
+  return stack.overlays(fragment, ({ tree, call: callNode }) => {
+    const host = findNode(tree, (node) => Object.hasOwn(node.attrs, attribute));
+    const button = host && findNode(host, (node) => node.nodeName === 'BUTTON');
+    return button ? callNode(button.backendNodeId, 'function () { return getComputedStyle(this).pointerEvents; }') : null;
+  });
+}
+
+e2e('an agent click that lands on the approval card goes to the page: the card cannot be pressed through the agent\'s own input', async () => {
+  await go('form.html');
+  await activate('form.html');
+  const first = await call('element_click', { target: { name: 'Submit Registration' } });
+  assert.equal(first.error?.code, 'USER_CONFIRMATION_REQUIRED');
+  const card = await until(() => approvalCard('form.html'), { what: 'the on-page approval card' });
+  assert.equal(await buttonPointerEvents('form.html', 'data-browserzap-approve'), 'auto', 'the person can press it at rest');
+
+  // The agent's click point is on Approve: the card steps aside first (buttons inherit from the card, SEC-C1).
+  const stepped = await engineOp('form.html', 'cursor', { phase: 'yield', points: [{ x: card.approve.x, y: card.approve.y }] });
+  assert.equal(stepped.ok, true);
+  assert.equal(await buttonPointerEvents('form.html', 'data-browserzap-approve'), 'none', 'Approve does not take the press');
+  await stack.clickAt('form.html', card.approve.x, card.approve.y);
+  const still = await call('element_click', { target: { name: 'Submit Registration' }, approvalId: first.approvalId });
+  assert.equal(still.error?.code, 'USER_CONFIRMATION_REQUIRED', 'a click that went through the card approved nothing');
+  assert.ok(await approvalCard('form.html'), 'the card is still up');
+
+  // Outside the yield window the person's click works again.
+  await until(async () => (await buttonPointerEvents('form.html', 'data-browserzap-approve')) === 'auto', { what: 'the card to take clicks again' });
+  await stack.clickAt('form.html', card.deny.x, card.deny.y);
+  await until(async () => (await approvalCard('form.html')) === null, { what: 'the card to go after Deny' });
+});
+
+e2e('the hand-off prompt\'s Done steps aside for the agent\'s own press too', async () => {
+  await go('captcha.html');
+  await activate('captcha.html');
+  const pause = await call('task_pause', { message: 'Please look at this page.' });
+  assert.equal(pause.state, 'needs_user');
+  const card = await until(() => handoffOverlay('captcha.html'), { what: 'the pause prompt' });
+  assert.equal(await buttonPointerEvents('captcha.html', 'data-browserzap-handoff'), 'auto');
+  await engineOp('captcha.html', 'cursor', { phase: 'yield', points: [{ x: card.done.x, y: card.done.y }] });
+  assert.equal(await buttonPointerEvents('captcha.html', 'data-browserzap-handoff'), 'none');
+  await stack.clickAt('captcha.html', card.done.x, card.done.y);
+  assert.ok(await handoffOverlay('captcha.html'), 'a press the agent sent through Done handed nothing back');
+  await until(async () => (await buttonPointerEvents('captcha.html', 'data-browserzap-handoff')) === 'auto', { what: 'Done to take clicks again' });
+  await handBackInPanel();
+  const resumed = await call('task_resume', { waitMs: 5000 });
+  assert.equal(resumed.ok, true, resumed.summary);
+});
+
+/** Every BUTTON of BrowserZap's overlays: `{ 'approve:Deny': { x, y, ... } }` (centre points, computed pointer-events). */
+function overlayButtons(fragment) {
+  return stack.overlays(fragment, async ({ tree, call: callNode }) => {
+    const out = {};
+    for (const [key, attr] of [['approve', 'data-browserzap-approve'], ['control', 'data-browserzap-control'], ['handoff', 'data-browserzap-handoff']]) {
+      const host = findNode(tree, (n) => Object.hasOwn(n.attrs, attr));
+      if (!host) continue;
+      const buttons = [];
+      const collect = (n) => { if (n.nodeName === 'BUTTON') buttons.push(n); n.children.forEach(collect); };
+      collect(host);
+      for (const b of buttons) {
+        const info = await callNode(b.backendNodeId, `function () { const r = this.getBoundingClientRect();
+          return { text: this.textContent.trim(), x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), left: r.left, pe: getComputedStyle(this).pointerEvents }; }`);
+        out[`${key}:${info.text}`] = info;
+      }
+    }
+    return out;
+  });
+}
+
+/** form.html with a pending approval card, and a page-wide transparent button under it that counts the clicks it gets. */
+async function pendingCardWithBigTarget() {
+  await go('form.html');
+  await activate('form.html');
+  const first = await call('element_click', { target: { name: 'Submit Registration' } });
+  assert.equal(first.error?.code, 'USER_CONFIRMATION_REQUIRED');
+  const buttons = await until(async () => {
+    const found = await overlayButtons('form.html');
+    return found['approve:Approve once'] ? found : null;
+  }, { what: 'the on-page approval card' });
+  await page('form.html', `(() => {
+    window.__big = 0;
+    const b = document.createElement('button'); b.id = 'big'; b.textContent = 'Big area';
+    b.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;opacity:0.01;z-index:5;margin:0;padding:0;border:0';
+    b.addEventListener('click', () => { window.__big += 1; });
+    document.body.appendChild(b);
+  })()`);
+  return { first, buttons };
+}
+// The approval is still pending when the same call, with its id, still asks (the big target is taken away first: it covers the button).
+const stillAsking = async (first) => {
+  await page('form.html', `document.getElementById('big')?.remove()`);
+  return (await call('element_click', { target: { name: 'Submit Registration' }, approvalId: first.approvalId })).error?.code === 'USER_CONFIRMATION_REQUIRED';
+};
+
+e2e('the agent\'s own click, drag and text selection that start on Approve reach the page and never the card', async () => {
+  // element_click with an offset onto each of the card's buttons
+  for (const label of ['approve:Approve once', 'approve:Deny', 'approve:Always allow on this site']) {
+    const { first, buttons } = await pendingCardWithBigTarget();
+    const point = buttons[label];
+    assert.ok(point, `${label} is drawn`);
+    const clicked = await call('element_click', { target: { name: 'Big area' }, offset: { x: point.x, y: point.y } });
+    assert.equal(clicked.ok, true, clicked.summary);
+    assert.equal(await page('form.html', 'window.__big'), 1, `the page got the click on ${label}`);
+    assert.ok((await overlayButtons('form.html'))['approve:Approve once'], `${label}: the card is still up`);
+    assert.equal(await stillAsking(first), true, `${label}: nothing was decided`);
+  }
+
+  // element_drag whose press is on Approve (and whose drop is on Deny)
+  {
+    const { first, buttons } = await pendingCardWithBigTarget();
+    const a = buttons['approve:Approve once'];
+    const d = buttons['approve:Deny'];
+    await call('element_drag', { from: { name: 'Big area' }, fromOffset: { x: a.x, y: a.y }, by: { dx: d.x - a.x, dy: d.y - a.y } });
+    assert.ok((await overlayButtons('form.html'))['approve:Approve once'], 'a drag from Approve to Deny left the card up');
+    assert.equal(await stillAsking(first), true, 'a drag decided nothing');
+  }
+
+  // text_select whose first character is under Approve
+  {
+    const { first, buttons } = await pendingCardWithBigTarget();
+    const a = buttons['approve:Approve once'];
+    await page('form.html', `(() => {
+      const e = document.createElement('div');
+      e.setAttribute('contenteditable', 'true'); e.setAttribute('role', 'textbox'); e.setAttribute('aria-label', 'Probe editor');
+      e.textContent = 'select this phrase';
+      e.style.cssText = 'position:fixed;left:${Math.round(a.x - 30)}px;top:${Math.round(a.y - 8)}px;z-index:6;background:#fff;white-space:nowrap';
+      document.body.appendChild(e);
+    })()`);
+    await call('text_select', { target: { name: 'Probe editor' }, text: 'select this phrase' });
+    assert.ok((await overlayButtons('form.html'))['approve:Approve once'], 'a selection that starts on Approve left the card up');
+    assert.equal(await stillAsking(first), true, 'a selection decided nothing');
+  }
+});
+
+e2e('a press on the page that is released over Approve, Done or Stop activates none of them', async () => {
+  const { first, buttons } = await pendingCardWithBigTarget();
+  const a = buttons['approve:Approve once'];
+  await stack.mouseEvents('form.html', [
+    { type: 'mouseMoved', x: 5, y: 5 }, { type: 'mousePressed', x: 5, y: 5 },
+    { type: 'mouseMoved', x: a.x, y: a.y }, { type: 'mouseReleased', x: a.x, y: a.y },
+  ]);
+  assert.equal(await stillAsking(first), true, 'a press elsewhere released over Approve decided nothing');
+  const stop = buttons['control:Stop'] ?? (await overlayButtons('form.html'))['control:Stop'];
+  if (stop) {
+    await stack.mouseEvents('form.html', [
+      { type: 'mouseMoved', x: 5, y: 5 }, { type: 'mousePressed', x: 5, y: 5 },
+      { type: 'mouseMoved', x: stop.x, y: stop.y }, { type: 'mouseReleased', x: stop.x, y: stop.y },
+    ]);
+    assert.equal((await call('browser_status', {})).ok, true, 'the session is still the agent\'s');
+  }
+  const denied = (await overlayButtons('form.html'))['approve:Deny'];
+  await stack.clickAt('form.html', denied.x, denied.y);
+  await until(async () => !(await overlayButtons('form.html'))['approve:Approve once'], { what: 'the card to go after Deny' });
+
+  await go('captcha.html');
+  await activate('captcha.html');
+  const pause = await call('task_pause', { message: 'Please look at this page.' });
+  assert.equal(pause.state, 'needs_user');
+  const done = await until(async () => (await overlayButtons('captcha.html'))['handoff:Done'], { what: 'Done' });
+  await stack.mouseEvents('captcha.html', [
+    { type: 'mouseMoved', x: 5, y: 5 }, { type: 'mousePressed', x: 5, y: 5 },
+    { type: 'mouseMoved', x: done.x, y: done.y }, { type: 'mouseReleased', x: done.x, y: done.y },
+  ]);
+  assert.ok(await handoffOverlay('captcha.html'), 'a press elsewhere released over Done handed nothing back');
+  await handBackInPanel();
+  assert.equal((await call('task_resume', { waitMs: 5000 })).ok, true);
+});
+
+e2e('after a screenshot hides and restores the overlays, the card is still shown (display stays block !important)', async () => {
+  await go('form.html');
+  await activate('form.html');
+  const first = await call('element_click', { target: { name: 'Submit Registration' } });
+  assert.equal(first.error?.code, 'USER_CONFIRMATION_REQUIRED');
+  await until(() => approvalCard('form.html'), { what: 'the on-page approval card' });
+  // A page rule that tries to hide every div: only the host's inline display:block !important keeps the card up.
+  await page('form.html', `(() => { const s = document.createElement('style'); s.id = 'hide-divs'; s.textContent = 'div { display: none }'; document.head.appendChild(s); })()`);
+  const shown = () => page('form.html', `getComputedStyle(document.querySelector('[data-browserzap-approve]')).display`);
+  assert.equal(await shown(), 'block');
+  await engineOp('form.html', 'approval', { phase: 'suppress' });
+  assert.equal(await shown(), 'none');
+  await engineOp('form.html', 'approval', { phase: 'restore' });
+  assert.equal(await shown(), 'block', 'restore brings it back with display:block !important, so the page rule cannot hide it');
+  await page('form.html', `document.getElementById('hide-divs').remove()`);
+  // The page reflowed twice: press Deny where the card has settled, not where it was a moment ago.
+  let lastSeen;
+  const denied = await until(async () => {
+    const seen = await approvalCard('form.html');
+    const same = JSON.stringify(seen?.deny) === lastSeen;
+    lastSeen = JSON.stringify(seen?.deny);
+    return same ? seen : null;
+  }, { interval: 300, what: 'the card to settle' });
+  await stack.clickAt('form.html', denied.deny.x, denied.deny.y);
+  await until(async () => (await approvalCard('form.html')) === null, { what: 'the card to go after Deny' });
+});
+
+e2e('Space, Shift+Space, text with spaces and Enter on a custom button ask when a click would; typing in fields never does', async () => {
+  await go('key-activation.html');
+  await activate('key-activation.html');
+  const focus = (id) => page('key-activation.html', `document.getElementById(${JSON.stringify(id)}).focus(), document.activeElement.id`);
+  const pressed = async () => JSON.parse(await page('key-activation.html', 'JSON.stringify(window.__pressed)'));
+
+  await focus('delete-account');
+  const space = await call('browser_press_key', { key: 'Space' });
+  assert.equal(space.error?.code, 'USER_CONFIRMATION_REQUIRED', 'Space presses a "Delete account" button');
+  const shift = await call('browser_press_key', { key: 'Space', modifiers: ['shift'] });
+  assert.equal(shift.error?.code, 'USER_CONFIRMATION_REQUIRED', 'Shift+Space too');
+  const typed = await call('browser_press_key', { text: 'two words' });
+  assert.equal(typed.error?.code, 'INVALID_ARGUMENT', 'a space in typed text is a press of the focused button');
+  assert.deepEqual(await pressed(), [], 'none of them pressed it');
+
+  await focus('delete-everything');
+  assert.equal((await call('browser_press_key', { key: 'Enter' })).error?.code, 'USER_CONFIRMATION_REQUIRED', 'Enter on a role=button element');
+  assert.equal((await call('browser_press_key', { key: 'Space' })).error?.code, 'USER_CONFIRMATION_REQUIRED', 'Space on a role=button element');
+
+  await focus('remove-all');
+  assert.equal((await call('browser_press_key', { key: 'Space' })).error?.code, 'USER_CONFIRMATION_REQUIRED', 'Space on a "Permanently delete my account" checkbox');
+  assert.deepEqual(await pressed(), []);
+
+  // A focus stop that is not a control: a scroll region and a role=application board take Space, Enter and spaced text as before.
+  for (const id of ['scroller', 'game']) {
+    await focus(id);
+    for (const args of [{ key: 'Space' }, { key: 'Space', modifiers: ['shift'] }, { key: 'Enter' }, { text: 'move left' }]) {
+      const free = await call('browser_press_key', args);
+      assert.equal(free.ok, true, `${id} ${JSON.stringify(args)}: ${free.summary}`);
+    }
+  }
+  // A custom div that is clickable (pointer cursor, click handler) and named Pay asks, as a click on it would.
+  await focus('pay-div');
+  assert.equal((await call('browser_press_key', { key: 'Space' })).error?.code, 'USER_CONFIRMATION_REQUIRED', 'Space on a custom Pay div');
+  assert.equal((await call('browser_press_key', { key: 'Enter' })).error?.code, 'USER_CONFIRMATION_REQUIRED', 'Enter on a custom Pay div');
+  assert.equal((await call('browser_press_key', { text: 'two words' })).error?.code, 'INVALID_ARGUMENT', 'typed spaces would press it');
+  assert.deepEqual(await pressed(), []);
+
+  // A focusable label with no role, handler or pointer cursor of its own (the page listens higher up) asks too.
+  await focus('delegated');
+  for (const key of ['Space', 'Enter']) {
+    assert.equal((await call('browser_press_key', { key })).error?.code, 'USER_CONFIRMATION_REQUIRED', `${key} on a delegated "Delete my account"`);
+  }
+
+  // The same control a click would not ask about is not asked about for a key either.
+  await focus('save-draft');
+  const safe = await call('browser_press_key', { key: 'Space' });
+  assert.equal(safe.ok, true, safe.summary);
+  assert.deepEqual(await pressed(), ['save-draft']);
+
+  // Spaces in a text field, a text area and an editor are typing: no approval, and the text arrives.
+  for (const id of ['note', 'notes', 'editor']) {
+    await focus(id);
+    const typedText = await call('browser_press_key', { text: 'two words' });
+    assert.equal(typedText.ok, true, `${id}: ${typedText.summary}`);
+    const key = await call('browser_press_key', { key: 'Space' });
+    assert.equal(key.ok, true, `${id}: ${key.summary}`);
+    assert.match(await page('key-activation.html', `document.getElementById(${JSON.stringify(id)}).value ?? document.getElementById(${JSON.stringify(id)}).textContent`), /^two words\s$/, id);
+  }
+});
+
+e2e('a key approved for one control is not pressed when the focus moves to another while the approval is held', async () => {
+  await go('key-activation.html');
+  await activate('key-activation.html');
+  const pressed = async () => JSON.parse(await page('key-activation.html', 'JSON.stringify(window.__pressed)'));
+  await page('key-activation.html', `document.getElementById('delete-account').focus()`);
+  const ask = await call('browser_press_key', { key: 'Space' });
+  assert.equal(ask.error?.code, 'USER_CONFIRMATION_REQUIRED');
+  const card = await until(() => approvalCard('key-activation.html'), { what: 'the on-page approval card' });
+  assert.match(card.text, /presses button "Delete account"/);
+
+  // The repeated call waits for the decision (up to 20 s). The focus moves while it waits, then the person approves.
+  const held = call('browser_press_key', { key: 'Space', approvalId: ask.approvalId });
+  await sleep(500);
+  await page('key-activation.html', `document.getElementById('save-draft').focus()`);
+  await stack.clickAt('key-activation.html', card.approve.x, card.approve.y);
+  const moved = await held;
+  assert.equal(moved.error?.code, 'STALE_SNAPSHOT', moved.summary);
+  assert.deepEqual(await pressed(), [], 'the approved key was pressed on no control');
+});
+
+e2e('field_fill on a consequential checkbox asks like a click; an already-correct state is a no-op with no prompt', async () => {
+  await go('key-activation.html');
+  await activate('key-activation.html');
+  const checked = () => page('key-activation.html', `document.getElementById('remove-all').checked`);
+
+  // Already as asked (unchecked): nothing is clicked, so nothing asks.
+  const noop = await call('field_fill', { target: { label: 'Permanently delete my account' }, value: 'false' });
+  assert.equal(noop.ok, true, noop.summary);
+  assert.equal(noop.evidence.changed, false);
+
+  const ask = await call('field_fill', { target: { label: 'Permanently delete my account' }, value: 'true' });
+  assert.equal(ask.error?.code, 'USER_CONFIRMATION_REQUIRED', 'checking it is a click on a "Permanently delete my account" control');
+  assert.ok(ask.approvalId);
+  assert.equal(await checked(), false, 'not checked before the person approves');
+  const card = await until(() => approvalCard('key-activation.html'), { what: 'the on-page approval card' });
+  assert.match(card.text, /Check .*Permanently delete my account/);
+  await stack.clickAt('key-activation.html', card.approve.x, card.approve.y);
+  await until(async () => (await approvalCard('key-activation.html')) === null, { what: 'the card to go after the decision' });
+  const done = await call('field_fill', { target: { label: 'Permanently delete my account' }, value: 'true', approvalId: ask.approvalId });
+  assert.equal(done.ok, true, done.summary);
+  assert.equal(await checked(), true);
+
+  // The approval was single use: unchecking it asks again.
+  const again = await call('field_fill', { target: { label: 'Permanently delete my account' }, value: 'false', approvalId: ask.approvalId });
+  assert.equal(again.error?.code, 'USER_CONFIRMATION_REQUIRED');
+  assert.equal(await checked(), true);
+
+  // form_fill reaches the same rule, and says how to continue.
+  const form = await call('form_fill', { fields: [{ target: { label: 'Note' }, value: 'x' }, { target: { label: 'Permanently delete my account' }, value: 'false' }] });
+  assert.equal(form.ok, false);
+  assert.match(form.nextAction ?? '', /approvalId/);
 });
 
 e2e('the approval card never covers nearby form fields (B-01)', async () => {
@@ -1271,7 +1610,7 @@ e2e("in a text field the arrow steps away (the field's own caret shows), and it 
 
   // Focus moving to something that is not a text field shows the arrow again.
   // (A fill toggles the checkbox without the approval a click on its label needs.)
-  const toggled = await call('field_fill', { target: { label: 'I accept the fixture terms' }, value: 'true' });
+  const toggled = await fillTerms();
   assert.equal(toggled.ok, true, toggled.summary);
   assert.equal(toggled.evidence.verified, true);
   const arrow = await until(async () => {
@@ -1295,7 +1634,7 @@ e2e('a cursor left by an earlier engine (extension reloaded, page kept open) is 
     stale.textContent = 'stale';
     document.documentElement.appendChild(stale);
   })()`);
-  const toggled = await call('field_fill', { target: { label: 'I accept the fixture terms' }, value: 'true' });
+  const toggled = await fillTerms();
   assert.equal(toggled.ok, true, toggled.summary);
   await until(async () => (await stack.pageEval('form.html', `document.querySelectorAll('[data-browserzap-cursor]').length`)) === 1,
     { what: 'one cursor host' });
@@ -1307,7 +1646,7 @@ e2e('the parked arrow scrolls with the page, so it stays on the element it acted
   await go('form.html');
   await activate('form.html');
   await stack.pageEval('form.html', `document.body.style.minHeight = '5000px'`);
-  const toggled = await call('field_fill', { target: { label: 'I accept the fixture terms' }, value: 'true' });
+  const toggled = await fillTerms();
   assert.equal(toggled.ok, true, toggled.summary);
   const before = await until(async () => {
     const marker = await cursorMarker('form.html');

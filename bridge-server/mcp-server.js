@@ -1073,6 +1073,18 @@ function formFillFailure(traceId, env, results, index, total) {
   const before = index > 0 ? `Fields ${fieldRange(1, index)} are filled and verified. ` : '';
   const after = notAttempted.length ? ` Field(s) ${fieldRange(field + 1, total)} were not attempted.` : '';
   const sensitive = env.error?.code === 'USER_ACTION_REQUIRED';
+  // A checkbox whose click would ask: the repeat is that field's own field_fill with the approvalId (form_fill takes none).
+  if (env.error?.code === 'USER_CONFIRMATION_REQUIRED' && typeof env.approvalId === 'string') {
+    const remaining = notAttempted.length ? ` Then call form_fill again with fields ${fieldRange(field + 1, total)} only.` : '';
+    return {
+      ...env,
+      traceId,
+      summary: `${before}Field ${field}: ${env.summary}${after}`,
+      evidence: { ...(env.evidence ?? {}), fields: results, filled: index, failedField: field, notAttempted },
+      nextAction: `Tell the user to press Approve once on the page card (or in the BrowserZap side panel), then call field_fill ` +
+        `with field ${field}'s target and value and approvalId "${env.approvalId}".${remaining}`,
+    };
+  }
   const rest = sensitive
     ? (notAttempted.length ? `When the person hands back, call form_fill again with fields ${fieldRange(field + 1, total)} only.` : '')
     : `Then call form_fill again with fields ${fieldRange(field, total)} only (the filled ones stay filled).`;

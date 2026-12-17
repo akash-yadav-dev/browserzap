@@ -239,11 +239,16 @@ e2e('teach by demonstration: real clicks and typing become a workflow that repla
   await runFromPanel('demo-registration', { full_name: 'Replay Person', email_address: 'replay@example.invalid' });
   await runStatus(['awaiting_approval']);
   // Read the tab this test taught in: other library tests leave their own form.html tabs around.
-  const filled = JSON.parse(await page('teach=1', `JSON.stringify({ n: document.getElementById('full-name').value,
+  const form = async () => JSON.parse(await page('teach=1', `JSON.stringify({ n: document.getElementById('full-name').value,
     e: document.getElementById('email').value, t: document.getElementById('terms').checked })`));
-  assert.deepEqual(filled, { n: 'Replay Person', e: 'replay@example.invalid', t: true });
+  // The consent checkbox asks first, as a click on it would (SEC-C2): the fields before it are filled, it is not.
+  assert.deepEqual(await form(), { n: 'Replay Person', e: 'replay@example.invalid', t: false });
   // Only this run's request is shown (an earlier cancelled run's card was dropped, R2-02).
   await until(async () => (await panel(`document.querySelectorAll('.approval-btn[data-decision="approve"]').length`)) === 1, { what: 'exactly one approval card' });
+  await approveInPanel();
+  await until(async () => (await form()).t === true, { what: 'the checkbox to be set after its approval' });
+  // Then the submit asks, and the run finishes after that one.
+  await until(async () => (await panel(`document.querySelectorAll('.approval-btn[data-decision="approve"]').length`)) === 1, { what: 'the submit approval card' });
   await approveInPanel();
   const done = await runStatus(['completed', 'failed']);
   assert.equal(done.status, 'completed', done.summary);

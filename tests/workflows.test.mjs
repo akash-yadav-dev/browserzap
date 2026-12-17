@@ -171,8 +171,12 @@ test('an approval stop returns the approval id, and continuing with startAt + ap
 
   const third = scripted([]);
   await wfs.run(wf, { params: { full_name: 'R' }, execute: third.execute, startAt: 1, approvalId: 'appr-1' });
-  assert.equal(Object.hasOwn(third.calls[0].args, 'approvalId'), false, 'approvalId only goes to click/key steps');
-  assert.equal(Object.hasOwn(third.calls[2].args, 'approvalId'), false, 'and only to the step at startAt');
+  assert.equal(third.calls[0].args.approvalId, 'appr-1', 'a field_fill step can be the one that asked (a consequential checkbox, SEC-C2)');
+  assert.equal(Object.hasOwn(third.calls[2].args, 'approvalId'), false, 'but only the step at startAt gets it');
+
+  const fourth = scripted([]);
+  await wfs.run(wf, { params: { full_name: 'R' }, execute: fourth.execute, startAt: 2, approvalId: 'appr-1' });
+  assert.equal(Object.hasOwn(fourth.calls[0].args, 'approvalId'), false, 'approvalId only goes to click, key and fill steps');
 });
 
 test('a click that changed the page when recorded must change it again', async () => {

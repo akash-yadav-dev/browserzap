@@ -93,6 +93,9 @@ const PROFILE_DEMOTE_MISSES = 3;
 /** How many runs the promotion rule looks at: a blocker that stops happening stops being promoted (A6-07). */
 const PROFILE_WINDOW_RUNS = 10;
 
+/** Steps that can ask for approval and are given the run's `approvalId` at `startAt` (a checkbox fill asks like a click). */
+const APPROVAL_TOOLS = new Set(['element_click', 'browser_press_key', 'field_fill']);
+
 /** Tools a workflow step may call: the ones that change or wait on the page. */
 const STEP_TOOLS = new Set([
   'browser_navigate', 'element_click', 'field_fill', 'select_option',
@@ -702,7 +705,7 @@ async function run(wf, {
       await pause(waitBefore, signal);
     }
     const args = substitute(step.args, values);
-    if ((step.tool === 'element_click' || step.tool === 'browser_press_key') && i === startAt && approvalId) {
+    if (APPROVAL_TOOLS.has(step.tool) && i === startAt && approvalId) {
       args.approvalId = approvalId;
     }
     // A site that has been slow before gets the room it needed then (audit AU-09).

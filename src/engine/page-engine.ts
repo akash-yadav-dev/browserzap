@@ -55,7 +55,7 @@ declare global {
   var __browserzapEngine: { version: number; run: (op: string, args: Record<string, unknown>) => unknown } | undefined;
 }
 
-const ENGINE_VERSION = 29;
+const ENGINE_VERSION = 30;
 
 /**
  * Right before a trusted click, in one round trip (perf wave 1, A6 + A7): the cursor's `aim` first (Stop and the

@@ -764,6 +764,22 @@ async function launch(cleanup) {
     }
   }
 
+  /** Real (isTrusted) mouse events in order: [{ type: 'mouseMoved' | 'mousePressed' | 'mouseReleased', x, y }]. */
+  async function mouseEvents(fragment, events) {
+    const { targetInfos } = await cdp.send('Target.getTargets');
+    const target = targetInfos.find((t) => t.type === 'page' && t.url.includes(fragment));
+    if (!target) throw new Error(`no page matching ${fragment}`);
+    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
+    try {
+      for (const event of events) {
+        const pressed = event.type !== 'mouseMoved';
+        await cdp.send('Input.dispatchMouseEvent', { button: pressed ? 'left' : 'none', clickCount: pressed ? 1 : 0, ...event }, sessionId);
+      }
+    } finally {
+      await cdp.send('Target.detachFromTarget', { sessionId }).catch(() => {});
+    }
+  }
+
   /** A real (isTrusted) click at a viewport point, through Chrome's input pipeline. */
   async function clickAt(fragment, x, y) {
     const { targetInfos } = await cdp.send('Target.getTargets');
@@ -922,6 +938,7 @@ async function launch(cleanup) {
     userInput,
     overlays,
     clickAt,
+    mouseEvents,
     restartBridge,
     stopBridge,
     stop,

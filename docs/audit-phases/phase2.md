@@ -24,3 +24,8 @@ Coordinator verdicts after reading the source. "Adjusted" means the report's fix
 - SEC-M10: check `.pill-wait` use (the class is missing); pass the real bridge port.
 - SEC-M11: only the failing network field is named; agentTabUrls ref-count.
 - SEC-M12: add settings.html to lint INV-3; atomic writes in feedback.js/profile-labels.js. Skip entitlements and the session-id length.
+
+## Split (two runs, each implemented, reviewed and committed on its own)
+- **2a, bridge (Node):** SEC-H1, H2, H3, H11, M1, M2, M3, M4, M5, M6, M7, and the feedback.js/profile-labels.js atomic writes of M12.
+- **2b, extension:** SEC-H4, H5, H6, H8, H10, M8, M9, M10, M11, BUG-H2, BUG-H3, lint INV-3 of M12, plus: an agent that keeps pressing within reach of the Stop pill keeps it dead (find a bounded answer), `.btn-danger` contrast 3.47 in the active-run state, and the same-millisecond tie in the B-trace hop-order test.
+- The 2b reviewer also reviews the last phase 1 edits that had no second pair of eyes: labelLike in keys.ts, NEAR_PX, the cancel handling in requireApproval/approvals.ts/dialogs.ts.

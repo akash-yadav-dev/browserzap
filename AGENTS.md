@@ -146,6 +146,11 @@ JavaScript and test hooks: keep them.
   still renders background pages, so this is the class of bug
   `npm run demo` (headed) exists to catch: after changing click, key or tab behaviour, run it, not only
   `npm run test:e2e`.
+- **Every trusted press must yield first.** Input over CDP is trusted like the person's, so each path that sends `mousePressed`
+  (a click, a drag, a text selection, a caret click, a file chooser) must first name its point to the page
+  (`yieldAt` / the aim of `aimAndCheck`, `src/engine/yield.ts`) so Stop, the approval card and Done take no pointer events
+  there for that moment. A new press path that forgets this lets an agent approve itself;
+  `tests/contract.test.mjs` lists the files that may press.
 - **Tab groups disappear.** Chrome deletes a group when its last tab closes; never assume
   `session.tabGroupId` is still valid (D-20). A session must never move to a tab the agent did not
   choose without saying so. Since 0.8.5 that rule is D-0.8-11, not D-21: the agent's own tab stays its tab when the

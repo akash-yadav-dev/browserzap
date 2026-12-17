@@ -140,3 +140,113 @@ test('tab fixes are kept per tab id, keep their origin, and nothing else', () =>
   for (const raw of [undefined, null, [], 'x']) assert.deepEqual(normalizeTabStyles(raw), {});
 });
 
+
+test('the overlay guard cannot be slipped past with quoted text, escapes, @scope or nesting', () => {
+  const refused = [
+    // a quoted ; { } or comment opener before the selector must not reset the scan
+    'a[title="x;"] [data-browserzap-control] { display: none }',
+    'a[title="}"] [data-browserzap-control] { display: none }',
+    'a[title="{"] [data-browserzap-control] { display: none }',
+    'a[title="/*"] [data-browserzap-control] { display: none }',
+    "a[title='/*'] [data-browserzap-control] { display: none }",
+    // CSS escapes spell the same attribute name
+    '[\\64 ata-browserzap-control] { display: none }',
+    '[data\\2d browserzap-control] { display: none }',
+    '[da\\ta-browserzap-control] { display: none }',
+    // @scope and nested rules put the selector in a prelude or a block
+    '@scope ([data-browserzap-control]) { :scope { display: none } }',
+    '.a { [data-browserzap-control] { display: none } }',
+    '.a { & [data-browserzap-control] { display: none } }',
+    // namespace and comparison forms
+    '[*|data-browserzap-control] { display: none }',
+    // escaped punctuation in a namespace prefix is part of that name, not the end of it
+    '@namespace a\\= ""; [a\\=|data-browserzap-control] { display: none }',
+    '@namespace a\\] ""; [a\\]|data-browserzap-control] { display: none }',
+    '[data-browserzap-control="x" i] { display: none }',
+    ':is([data-browserzap-approve], .z) { opacity: 0 }',
+    'x /* split */ [data-browserzap-/**/control] { display: none }',
+    // `url(` spelled with an escape is still a url token in Chrome: its body runs to the `)`, so the quote hides nothing
+    'a{background:u\\72 l(x"y)} [data-browserzap-control]{display:none}',
+    'a{background:\\55 rl(x"y)} [data-browserzap-control]{display:none}',
+    'a{background:ur\\6c (x"y)} [data-browserzap-control]{display:none}',
+    'a{background:u\\rl(x"y)} [data-browserzap-control]{display:none}',
+    '.url(x"y)} [data-browserzap-control]{display:none}',
+    // a backslash before CR LF continues the string (one newline), so the closing quote closes it
+    "a{content:'x\\\r\n'} [data-browserzap-control]{display:none}",
+    'a{content:"x\\\r\n"} [data-browserzap-control]{display:none}',
+    'a{content:"x\\\n"} [data-browserzap-control]{display:none}',
+    // a bad string ends at a bare newline, and what follows is live
+    'a{content:"x\n} [data-browserzap-control]{display:none}',
+    // a url body ends at an unescaped parenthesis only
+    'a{background:url(x\\)y)} [data-browserzap-control]{display:none}',
+    '[data-browserzap-control]{display:none}'.toUpperCase(),
+  ];
+  for (const css of refused) {
+    assert.equal(selectorTargetsOverlay(css), true, css);
+    assert.equal(validateCss(css).ok, false, css);
+  }
+});
+
+test('the overlay guard does not refuse CSS that only mentions the name as text', () => {
+  const allowed = [
+    '.a::after { content: "data-browserzap-control"; }',
+    '.a::after { content: \'[data-browserzap-control]\'; }',
+    '[title="data-browserzap-x"] { color: red }',
+    '[title^="data-browserzap-x"] { color: red }',
+    '/* [data-browserzap-control] */ .a { color: red }',
+    '.a { background: url(data-browserzap-x.png) }',
+    '.a { background: url("[data-browserzap-x]") }',
+    '.a { background: url(data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg"/>) }'.replace('"', '').replace('"', ''),
+    '.a { background: url( data:image/png;base64,AAAA=; ) }',
+    '.a { .b { color: red } &:hover { color: blue } }',
+    '@supports (display: grid) { .a { display: grid } }',
+    '@media (min-width: 600px) { .a::before { content: "[data-browserzap-x] { display: none }" } }',
+    '#url(x) { color: red }',
+    '.a { content: "x\\\r\n y"; color: red } [title="data-browserzap-x"] { color: blue }',
+  ];
+  for (const css of allowed) {
+    assert.equal(selectorTargetsOverlay(css), false, css);
+    assert.equal(validateCss(css).ok, true, css);
+  }
+});
+
+test('@import is refused: a style fix is written out where it is saved', () => {
+  const refused = validateCss('@import url("https://evil.example/x.css");');
+  assert.equal(refused.ok, false);
+  assert.match(refused.message, /@import/);
+  assert.equal(validateCss('@IMPORT "x.css"; .a { color: red }').ok, false);
+  assert.equal(validateCss('.a::after { content: "@import" }').ok, true, 'text in a string is not an import');
+});
+
+test('one tab keeps at most 64 KB of fixes in total', () => {
+  const big = (n) => `.a${n} { color: red }` + '/*' + 'x'.repeat(MAX_CSS_BYTES / 2 - 50) + '*/';
+  const kept = normalizeTabStyles({
+    '7': [
+      { id: 'st_a', css: big(1), origin: SITE },
+      { id: 'st_b', css: big(2), origin: SITE },
+      { id: 'st_c', css: big(3), origin: SITE },
+    ],
+  });
+  const total = kept['7'].reduce((sum, f) => sum + cssBytes(f.css), 0);
+  assert.ok(total <= MAX_CSS_BYTES, `kept ${total} bytes`);
+  assert.deepEqual(kept['7'].map((f) => f.id), ['st_a', 'st_b']);
+});
+
+test('the overlay guard is linear: hostile input at the 64 KB cap is scanned in milliseconds', () => {
+  const hostile = [
+    '['.repeat(MAX_CSS_BYTES),
+    'a['.repeat(MAX_CSS_BYTES / 2),
+    '\\'.repeat(MAX_CSS_BYTES),
+    'u\\72 l('.repeat(MAX_CSS_BYTES / 8),
+    'url('.repeat(MAX_CSS_BYTES / 4),
+    '"\\\r\n'.repeat(MAX_CSS_BYTES / 4),
+    '/*'.repeat(MAX_CSS_BYTES / 2),
+  ];
+  for (const css of hostile) {
+    const started = process.hrtime.bigint();
+    selectorTargetsOverlay(css);
+    validateCss(css);
+    const ms = Number(process.hrtime.bigint() - started) / 1e6;
+    assert.ok(ms < 250, `${css.slice(0, 12).replace(/\W/g, '?')}… took ${ms} ms`);
+  }
+});

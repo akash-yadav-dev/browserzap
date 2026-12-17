@@ -11,7 +11,7 @@ import type { ResolvedTarget, Target } from '../types/engine';
 import type { ActionContext } from '../actions/context';
 import { pageState } from '../actions/context';
 import { engine } from '../actions/engine-client';
-import { ensureDebuggerAttached, sendInput } from '../actions/input';
+import { ensureDebuggerAttached, sendInput, yieldAt } from '../actions/input';
 import { ActionFailure, completed, fromEngine } from '../actions/results';
 
 type Params = Record<string, unknown>;
@@ -64,6 +64,8 @@ export async function doSelectText(id: string, ctx: ActionContext, params: Param
       await ensureDebuggerAttached(ctx.tabId);
       // Press on the first character, move across, let go on the last: the editor sees a person selecting.
       if (!target.hidden) await engine(ctx.tabId, 'cursor', { phase: 'move', point: prep.start, marker: 'arrow' }, 1500).catch(() => null);
+      // Stop, the approval card and Done step aside where the button goes down, as for a click.
+      await yieldAt(ctx.tabId, [prep.start]);
       await sendInput(ctx.tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: prep.start.x, y: prep.start.y });
       await sendInput(ctx.tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: prep.start.x, y: prep.start.y, button: 'left', buttons: 1, clickCount: 1 });
       const mid = { x: Math.round((prep.start.x + prep.end.x) / 2), y: Math.round((prep.start.y + prep.end.y) / 2) };

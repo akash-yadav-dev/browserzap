@@ -12,6 +12,7 @@ import { fail, isDialogElement, match, notInteractable, quoted, resolveRef, with
 import { accessibleName, labelsOf } from './names';
 import { isOverlayNode } from './overlay';
 import { armHitGuard, disarmHitGuard } from './hit-guard';
+import { yieldOverlays } from './yield';
 import { type ModalLayer, closeControlOf, consentControlsOf, modalLayers } from './popup';
 import { type ModalLayerRole, closeName } from './popup-rules';
 import { siteErrorOf } from './site-error';
@@ -365,6 +366,9 @@ export function hitCheck(args: Record<string, unknown>): unknown {
     const id = typeof args.guardId === 'number' ? args.guardId : undefined;
     if ((checked as { ok?: unknown }).ok === true) {
       const { el, proxy, point } = checked as { el: Element; proxy: Element; point: { x: number; y: number } };
+      // The press goes out at this point (a target that moved since the aim gets a new one): Stop, the approval card
+      // and Done step aside here too, not only at the aim's point.
+      yieldOverlays(point);
       armHitGuard(el, proxy, point, id);
     } else {
       disarmHitGuard(id);

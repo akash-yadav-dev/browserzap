@@ -343,3 +343,25 @@ test('one sensitive-field word list: the engine and the workflow store agree (AU
   }
   for (const word of ['Full name', 'City', 'Company', 'Spinach']) assert.equal(re.test(word), false, `${word} is not sensitive`);
 });
+
+// ─── Every trusted press yields first (AGENTS.md Known traps; SEC-C1) ───
+
+test('only these files send a mouse press, and each of them asks the page to step Stop, the approval card and Done aside first', () => {
+  const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
+  const pressers = walk(path.join(root, 'src')).filter((f) => /\.tsx?$/.test(f) && fs.readFileSync(f, 'utf8').includes('mousePressed'))
+    .map((f) => path.relative(root, f).replaceAll('\\', '/')).sort();
+  // A new file here means a new way to press: it must call yieldAt() (or aimAndCheck) before the press, and be added to this list.
+  assert.deepEqual(pressers, ['src/actions/input.ts', 'src/pointer/actions.ts', 'src/selection/actions.ts']);
+  const text = (f) => fs.readFileSync(path.join(root, f), 'utf8');
+  for (const f of ['src/pointer/actions.ts', 'src/selection/actions.ts']) {
+    assert.match(text(f), /await yieldAt\(/, `${f} presses the mouse and must yield first`);
+  }
+  const input = text('src/actions/input.ts');
+  const body = (name) => input.slice(input.indexOf(name), input.indexOf('\n}\n', input.indexOf(name)));
+  assert.match(body('export async function trustedClickPoint'), /await yieldAt\(/);
+  assert.match(body('export async function clickResolved'), /'aimAndCheck'/, 'a click is aimed (and yielded) before it is pressed');
+  // The page side: both the aim and the dispatch-time check name their point to the overlays.
+  assert.match(text('src/engine/snapshot.ts'), /yieldOverlays\(point\)/);
+  assert.match(text('src/engine/cursor.ts'), /yieldOverlays\(draw\.point\)/);
+});

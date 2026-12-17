@@ -379,6 +379,9 @@ export async function doDialogs(id: string, ctx: ActionContext, params: Params):
       summary,
       risk,
     }, approvalId);
+    if (ctx.signal?.aborted) {
+      return failed(id, 'CANCELLED', 'The call was cancelled while it waited for approval; the dialog was not answered.', {}, state);
+    }
     if (decision.status === 'blocked') {
       return failed(id, 'POLICY_BLOCKED', `${summary} is blocked by the user's settings (BrowserZap Settings → Permissions).`, {
         nextAction: 'Do not retry. Dismiss the dialog with page_dialog action "dismiss" and tell the user it is blocked in their permissions.',
