@@ -14,3 +14,7 @@ Confirmed in source:
 - App.tsx useGroupTabs queries on every state change; Chat.tsx recomputes on every render.
 - Leaks: transcripts `chains`, workspaceTitles, clearedChallenges cap, engine top-level listeners that stack on re-injection (check when re-injection really happens), keepRendering error path timer, background-runs/panel keeping paramSets when nothing failed, feedback_wait timer not cleared on early wake, linear profile lookup per message.
 - entitlements.js items: skip.
+
+## Split (so a usage limit or a long run loses less)
+- **3a, bridge (Node only):** native-host.js logLine, downloads.js stat loop, profile-find.js double read, the `require('./server')` constants module (measure cold start), background-runs/panel `paramSets` kept when nothing failed, `feedback_wait` timer not cleared on early wake, linear profile lookup per message, any server-side leak found while doing these. No extension files.
+- **3b, extension:** everything else above (approval.ts, site-error.ts, clickable.ts, transcripts.ts, styles.ts, css-styles.ts, emulation.ts, stateDelta, App.tsx, Chat.tsx, engine listeners and timers). Starts only after 3a is committed.
