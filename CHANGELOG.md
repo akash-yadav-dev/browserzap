@@ -2,6 +2,34 @@
 
 ## Unreleased (0.9.3)
 
+- **A web page can no longer open the bridge's socket, or pair with it on a fresh install.** The bridge accepts a connection
+  only for a loopback `Host` and with no `Origin` (every Node client) or a browser-extension `Origin`. A page you merely
+  visit, or a rebinding host name, is refused before it can ask for the pairing token. The extension, the MCP server,
+  `browserzap doctor` and the native host connect as before, and a profile that already paired re-pairs as before. Sockets
+  that have not said hello are limited to 16 and to 64 KB per frame.
+- **Windows helper programs run from the system folder.** `tasklist`, `taskkill`, `netstat` and `cmd.exe` (used when
+  `restart-bridge` or `doctor` need them) are started by their full System32 path, as `reg` already was, so a file of that name
+  in the folder the server was started in is never run. `doctor` refuses to start an MCP client command whose arguments hold
+  a `%` or a quote that `cmd.exe` cannot pass safely, and says so.
+- **`file_upload` refuses more secrets.** Browser profiles on macOS and Linux (Chrome, Chromium, Edge, Brave, Firefox),
+  Keychains, Windows Credentials, Protect and Vault, `~/.config/gh`, `.pgpass` and `.bzkey` files join the list; BrowserZap's
+  own folder is recognised through a symlink or a trailing slash. A file named `..notes.txt` inside the upload folder is no
+  longer taken for one outside it.
+- **A Chrome profile can only answer for its own sessions.** With two profiles connected, one profile's extension can no
+  longer send a result or an event to a session that works in the other, or end that session's call.
+- **A saved comment batch cannot point outside its folder, and its page URLs carry no credentials.** File names read back
+  from `batch.json` must be ones BrowserZap wrote, and a `user:password@`, a token, key, session or password in a stored
+  page URL (query or fragment) is replaced by `[redacted]`. Ordinary queries stay.
+- **Saved files are written safely.** Comment batches and profile names are written to a temporary file and renamed, so a
+  crash cannot leave half a file; profile names for ids such as `__proto__` or `constructor` are ordinary names.
+- **Workflow results keep placeholders.** The summary, error and next action of a stopped run show `{{name}}` where the page
+  repeated a parameter value, so the "last run" the side panel keeps holds no value. A parameter that fills a sensitive field
+  (a password, a code) can no longer have a default stored in the file, and the log shows a template URL without
+  `user:password@`. Step arguments nested more than 8 levels are refused.
+- **`browserzap uninstall --purge` needs proof.** A folder is deleted only when it holds `bridge-secret` or
+  `paired.json`; `logs/`, `runs/` or `workflows/` alone no longer count. `browserzap restart-bridge` stops a process only
+  after confirming it is a BrowserZap bridge (an old or differently-keyed one still is), and leaves any other program on the
+  port alone.
 - **The agent's own clicks can no longer press the approval card, the hand-off "Done" or "Stop".** The card's buttons
   asked the page to take pointer events themselves, so the step-aside that protects Stop did not cover them. They now
   follow their card, and every trusted press the agent makes (a click, a drag, a text selection, a caret click, a file

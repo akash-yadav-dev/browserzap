@@ -476,6 +476,27 @@ test('--purge refuses a config folder that holds no BrowserZap data', () => {
   }
 });
 
+test('SEC-M6: --purge needs bridge-secret or paired.json; logs/, runs/ and workflows/ alone do not make a folder BrowserZap\'s', () => {
+  const box = makeSandbox();
+  try {
+    const project = path.join(box.root, 'some-project');
+    for (const rel of ['logs/app.log', 'runs/a.json', 'workflows/ci.yml', 'screenshots/x.png', 'license']) writeFile(path.join(project, rel), 'keep');
+    const refused = runCli(box, ['--uninstall', '--purge'], { env: { BROWSERZAP_HOME: project } });
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /not recognised as BrowserZap's folder/);
+    assert.equal(fs.readFileSync(path.join(project, 'logs', 'app.log'), 'utf8'), 'keep', 'nothing was deleted');
+
+    const paired = path.join(box.root, 'paired-only');
+    writeFile(path.join(paired, 'paired.json'), '{"instances":{},"windowUntil":0}');
+    writeFile(path.join(paired, 'workflows', 'wf.json'), '{}');
+    const accepted = runCli(box, ['--uninstall', '--purge'], { env: { BROWSERZAP_HOME: paired } });
+    assert.equal(accepted.status, 0, accepted.stderr);
+    assert.equal(fs.existsSync(paired), false, 'a pairing record proves the folder is ours');
+  } finally {
+    cleanup(box);
+  }
+});
+
 test('--purge refuses a config folder that contains the home directory', () => {
   const box = makeSandbox();
   try {

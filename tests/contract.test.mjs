@@ -365,3 +365,17 @@ test('only these files send a mouse press, and each of them asks the page to ste
   assert.match(text('src/engine/snapshot.ts'), /yieldOverlays\(point\)/);
   assert.match(text('src/engine/cursor.ts'), /yieldOverlays\(draw\.point\)/);
 });
+
+test('SEC-M7: required keys are own properties, and a cleanup step of a retry takes no unknown field', () => {
+  const { check } = require('../bridge-server/tools.js');
+  const schema = { type: 'object', required: ['toString', 'name'], properties: { toString: { type: 'string' }, name: { type: 'string' } } };
+  // `'toString' in {}` is true through the prototype: it must not count as given.
+  assert.match(check(schema, { name: 'x' }, 'arguments'), /arguments\.toString is required/);
+  assert.equal(check(schema, { toString: 'a', name: 'x' }, 'arguments'), null);
+
+  const save = MCP_TOOLS.find((t) => t.name === 'workflow_save');
+  const wf = (before) => ({ name: 'w', steps: [{ tool: 'element_click', args: { target: { name: 'x' } }, retry: { from: 0, attempts: 1, before } }] });
+  assert.equal(validateArguments(save, wf([{ tool: 'browser_press_key', args: { key: 'Escape' }, note: 'close it' }])), null);
+  assert.match(validateArguments(save, wf([{ tool: 'browser_press_key', args: { key: 'Escape' }, retry: { from: 0, attempts: 1 } }])),
+    /not a known parameter/);
+});

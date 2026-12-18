@@ -102,7 +102,7 @@ test('Windows: tasklist output decides whether Chrome is running', () => {
   const running = (output, options = {}) => launcher.isChromeRunning({
     platform: 'win32',
     exec: (command, args) => {
-      assert.equal(command, 'tasklist');
+      assert.match(command, /^[A-Za-z]:\\.*\\System32\\tasklist\.exe$/i, 'the system tasklist by its full path, not a bare name (SEC-H2)');
       assert.deepEqual(args, ['/FI', 'IMAGENAME eq chrome.exe', '/NH', '/FO', 'CSV']);
       if (output instanceof Error) throw output;
       return output;

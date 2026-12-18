@@ -382,3 +382,35 @@ test('S-1 (Windows only, real behaviour): a reg.exe planted in the working direc
   // The same lookup from the clean directory agrees (so "planted" changed nothing).
   assert.equal(runChild('downloads-prewarm', clean, script).value, expectedDir);
 });
+
+// ─── 4. SEC-H2: the other Windows programs (tasklist, taskkill, netstat, cmd) are system ones too ────────────────────
+
+test('SEC-H2: systemExecutable gives <SystemRoot>\\System32\\<name>.exe on win32 and the bare name elsewhere', () => {
+  const { systemExecutable, cmdExecutable } = require(SYSTEM_BIN);
+  assert.equal(systemExecutable('tasklist', { SystemRoot: 'C:\\Windows' }, 'win32'), 'C:\\Windows\\System32\\tasklist.exe');
+  assert.equal(systemExecutable('netstat', { windir: 'E:\\W' }, 'win32'), 'E:\\W\\System32\\netstat.exe');
+  assert.equal(systemExecutable('taskkill', {}, 'win32'), 'C:\\Windows\\System32\\taskkill.exe');
+  assert.equal(systemExecutable('tasklist', { SystemRoot: 'C:\\Windows' }, 'linux'), 'tasklist');
+  assert.equal(cmdExecutable({ ComSpec: 'C:\\Windows\\System32\\cmd.exe' }, 'win32'), 'C:\\Windows\\System32\\cmd.exe');
+  assert.equal(cmdExecutable({ SystemRoot: 'D:\\WIN' }, 'win32'), 'D:\\WIN\\System32\\cmd.exe', 'no ComSpec: the system cmd, never a bare "cmd.exe"');
+});
+
+test('SEC-H2: probe.js runs netstat by its full system path', { skip: !WIN && 'needs Windows' }, () => {
+  const PROBE = require.resolve('../bridge-server/probe.js');
+  const seen = [];
+  const mod = loadWithSpies(PROBE, ['execFileSync'], seen);
+  withEnv({ SystemRoot: 'Z:\\FakeWin' }, () => { mod.nodePidsOnPort(1); });
+  assert.equal(seen[0].file, 'Z:\\FakeWin\\System32\\netstat.exe');
+});
+
+test('SEC-H2: no source under bridge-server/ starts tasklist, taskkill, netstat or cmd.exe by a bare name', () => {
+  const dir = path.dirname(DOWNLOADS);
+  const offenders = [];
+  for (const name of fs.readdirSync(dir)) {
+    if (!name.endsWith('.js')) continue;
+    const text = fs.readFileSync(path.join(dir, name), 'utf8');
+    if (/(?:spawn|spawnSync|exec|execFile|execFileSync)\(\s*['"](?:tasklist|taskkill|netstat|cmd|cmd\.exe|reg|where|wsl|powershell)(?:\.exe)?['"]/.test(text)
+      || /\|\|\s*['"]cmd(?:\.exe)?['"]/.test(text)) offenders.push(name);
+  }
+  assert.deepEqual(offenders, []);
+});

@@ -28,6 +28,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { getOrCreateSecret, configDir } = require('./secret');
+const { secretLooking, isInside } = require('./upload-guard');
 const { BIND_HOST, DEFAULT_PORT, PROTOCOL_VERSION, sanitizeSessionName } = require('./server');
 const { ensureBridge: ensureBridgeListening } = require('./ensure-bridge');
 const {
@@ -1308,19 +1309,6 @@ async function downloadsTool(traceId, args) {
 
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 
-/** What a file looks like when it must never leave the machine through file_upload, or null. */
-function secretLooking(file) {
-  const lower = file.toLowerCase().replace(/\\/g, '/');
-  const name = path.basename(lower);
-  const config = configDir().toLowerCase().replace(/\\/g, '/');
-  if (lower.startsWith(`${config}/`)) return 'BrowserZap\'s own data (pairing secret, licence, workflows)';
-  if (/\/\.(ssh|gnupg|aws|azure|kube|docker|config\/gcloud)\//.test(lower)) return 'a credentials folder';
-  if (/\/(google\/chrome|microsoft\/edge|bravesoftware|mozilla\/firefox)\/(user data|profiles?)\//.test(lower)) return 'a browser profile (cookies, saved passwords)';
-  if (/^(id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|known_hosts|authorized_keys|\.netrc|\.npmrc|\.pypirc|\.git-credentials|credentials(\.json)?|\.env(\..+)?)$/.test(name)) return 'a key or credentials file';
-  if (/\.(pem|key|p12|pfx|jks|keystore|kdbx|ppk|ovpn)$/.test(name)) return 'a private key or password store';
-  return null;
-}
-
 /**
  * Check a file_upload path before anything reaches the browser: absolute, an
  * existing regular file, ≤ 50 MB, and inside BROWSERZAP_UPLOAD_DIR when that is
@@ -1335,7 +1323,7 @@ function checkUpload(traceId, args) {
   let real;
   let stat;
   try {
-    real = fs.realpathSync(raw);
+    real = fs.realpathSync.native(raw); // .native expands Windows 8.3 short names and drops NTFS stream suffixes
     stat = fs.statSync(real);
   } catch {
     return { error: errorEnvelope(traceId, 'INVALID_ARGUMENT', `No file at ${raw}.`) };
@@ -1343,7 +1331,7 @@ function checkUpload(traceId, args) {
   if (!stat.isFile()) return { error: errorEnvelope(traceId, 'INVALID_ARGUMENT', `${raw} is not a file.`) };
   // A page can try to talk the agent into uploading secrets (prompt injection).
   // The person approves every file, and these are refused even then.
-  const secret = secretLooking(real);
+  const secret = secretLooking(real, configDir());
   if (secret) {
     return { error: errorEnvelope(traceId, 'POLICY_BLOCKED', `${path.basename(real)} looks like ${secret}; file_upload never sends it.`, 'Choose the document the task needs, or ask the user to attach it themselves.') };
   }
@@ -1354,8 +1342,7 @@ function checkUpload(traceId, args) {
   if (dir) {
     let allowed;
     try { allowed = fs.realpathSync(dir); } catch { allowed = path.resolve(dir); }
-    const rel = path.relative(allowed, real);
-    if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    if (!isInside(allowed, real)) {
       return { error: errorEnvelope(traceId, 'POLICY_BLOCKED', `Uploads are limited to ${allowed} (BROWSERZAP_UPLOAD_DIR).`) };
     }
   }

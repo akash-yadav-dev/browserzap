@@ -272,6 +272,23 @@ function remove(name) {
 
 // ─── Validation ──────────────────────────────────────────────────────────────
 
+/** Real step arguments nest a few levels (expect.target.within); this leaves room and stops a hostile value. */
+const MAX_ARGS_DEPTH = 8;
+
+/** How many levels of objects and arrays `value` has, counted without recursion and stopping once past the limit. */
+function nestingDepth(value, limit = MAX_ARGS_DEPTH) {
+  let deepest = 0;
+  const stack = [[value, 1]];
+  while (stack.length) {
+    const [item, depth] = stack.pop();
+    if (!item || typeof item !== 'object') continue;
+    deepest = Math.max(deepest, depth);
+    if (deepest > limit) return deepest;
+    for (const child of Object.values(item)) stack.push([child, depth + 1]);
+  }
+  return deepest;
+}
+
 function hasRef(value) {
   if (!value || typeof value !== 'object') return false;
   if (Object.hasOwn(value, 'ref')) return true;
@@ -319,6 +336,8 @@ function canonicalStep(step, at, allowed = STEP_FIELDS) {
   }
   const args = step.args ?? {};
   if (!args || typeof args !== 'object' || Array.isArray(args)) throw new WorkflowError('INVALID_ARGUMENT', `${at}.args must be an object.`);
+  // The helpers below walk args recursively; a deeply nested value must not be able to exhaust the stack.
+  if (nestingDepth(args) > MAX_ARGS_DEPTH) throw new WorkflowError('INVALID_ARGUMENT', `${at}.args is nested more than ${MAX_ARGS_DEPTH} levels deep.`);
   if (Object.hasOwn(args, 'approvalId')) {
     throw new WorkflowError('INVALID_ARGUMENT', `${at}: approvals are given per run, never stored in a workflow.`);
   }
@@ -525,6 +544,18 @@ function normalise(data, { name }) {
       param.default = spec.default;
     }
     params[key] = param;
+  }
+  // A default is stored in the file, so a parameter that feeds a sensitive field must be asked for each run (SEC-M4).
+  // A retry's cleanup steps fill fields too, so they count the same.
+  for (const step of outSteps.flatMap((s) => [s, ...(s.retry?.before ?? [])])) {
+    if (step.tool !== 'field_fill' || !SENSITIVE_TARGET.test(targetWords(step.args.target))) continue;
+    for (const key of placeholdersIn(step.args.value)) {
+      if (params[key]?.default) {
+        throw new WorkflowError('INVALID_ARGUMENT',
+          `Parameter "${key}" fills "${targetWords(step.args.target)}", a sensitive field, so it cannot have a default: the file would keep the value.`,
+          'Remove the default; the value is then asked for on every run.');
+      }
+    }
   }
   if (Object.keys(params).length > MAX_PARAMS) throw new WorkflowError('INVALID_ARGUMENT', `A workflow can have at most ${MAX_PARAMS} parameters.`);
 
@@ -870,10 +901,10 @@ async function run(wf, {
         onStep({ index: i, tool: step.tool, skipped: true });
         continue;
       }
-      let next = env.nextAction ?? null;
+      let next = env.nextAction ? mask(String(env.nextAction)) : null;
       if (code === 'USER_CONFIRMATION_REQUIRED') {
         record.approvalId = env.approvalId;
-        next = `Ask the user to approve "${env.summary}" in the BrowserZap side panel, then call workflow_run with ` +
+        next = `Ask the user to approve "${mask(String(env.summary))}" in the BrowserZap side panel, then call workflow_run with ` +
           `startAt: ${i}, approvalId: "${env.approvalId}" and the same params.`;
       } else if (code === 'USER_ACTION_REQUIRED') {
         next = `Call task_pause so the user can finish this step, then workflow_run with startAt: ${i + 1} once page_inspect shows it is done.`;
@@ -889,7 +920,7 @@ async function run(wf, {
       if (recovery?.default) groupAttempts += 1;
       if (recovery?.reason) {
         await captureFailure(record, code);
-        return stopped(code, `Step ${i + 1} of ${wf.steps.length} (${step.tool}) did not complete: ${env.summary} ` +
+        return stopped(code, `Step ${i + 1} of ${wf.steps.length} (${step.tool}) did not complete: ${mask(String(env.summary))} ` +
           `Not retried: ${recovery.reason}.`, i, next, env.state, {
           ...(env.candidates ? { candidates: env.candidates } : {}),
           retrySkipped: { from: recovery.from, reason: recovery.reason },
@@ -919,7 +950,7 @@ async function run(wf, {
       // Stopped inside a replay, before the step that first failed: name that step too.
       const first = recoveries[0];
       const context = first && i < first.at ? ` (while retrying after step ${first.at + 1} failed with ${first.code})` : '';
-      return stopped(code, `Step ${i + 1} of ${wf.steps.length} (${step.tool}) did not complete${context}: ${env.summary}`, i, next,
+      return stopped(code, `Step ${i + 1} of ${wf.steps.length} (${step.tool}) did not complete${context}: ${mask(String(env.summary))}`, i, next,
         env.state, env.candidates ? { candidates: env.candidates } : {});
     }
     if (step.expectChange && env.evidence?.noObservableChange) {
@@ -1087,7 +1118,7 @@ const clipText = (s, n) => (typeof s === 'string' && s.length > n ? `${s.slice(0
 function describeTarget(tool, args = {}) {
   if (tool === 'browser_navigate') {
     if (typeof args.url !== 'string') return null;
-    if (args.url.includes('{{')) return clipText(args.url.split(/[?#]/)[0], 120);
+    if (args.url.includes('{{')) return clipText(args.url.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@?#]*@/i, '$1').split(/[?#]/)[0], 120);
     try {
       const u = new URL(args.url);
       return `${u.origin}${u.pathname}`;

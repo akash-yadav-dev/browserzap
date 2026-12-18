@@ -63,7 +63,8 @@ const clip = (v) => (typeof v === 'string' && v.length > MAX_TEXT ? `${v.slice(0
 /** origin + path only: query strings and fragments often carry tokens or personal data. */
 function safeUrl(raw) {
   if (typeof raw !== 'string' || !raw) return undefined;
-  if (raw.includes('{{')) return clip(raw.split(/[?#]/)[0]);
+  // A template URL is not parsed, so a `user:password@` in it is cut out by hand before it is logged.
+  if (raw.includes('{{')) return clip(raw.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@?#]*@/i, '$1').split(/[?#]/)[0]);
   try {
     const u = new URL(raw);
     return `${u.origin}${u.pathname}`;

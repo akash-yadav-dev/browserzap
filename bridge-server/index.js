@@ -32,6 +32,7 @@ const { getOrCreateSecret, secretPath, configDir } = require('./secret');
 const { BIND_HOST, DEFAULT_PORT, PROTOCOL_VERSION } = require('./server');
 const { EXTENSION_ID, STORE_EXTENSION_ID } = require('./extension-id');
 const { STORE_URL } = require('./setup');
+const { isInside: pathInside } = require('./upload-guard');
 
 const args = process.argv.slice(2);
 
@@ -143,14 +144,8 @@ function installExtension({ quiet = false } = {}) {
 
 // ─── Uninstall ───────────────────────────────────────────────────────────────
 
-/** Top-level entries BrowserZap itself creates in its config directory. */
-const CONFIG_MARKERS = ['bridge-secret', 'license', 'workflows', 'runs', 'logs', 'screenshots'];
-
-/** True when `child` is `parent` or inside it. */
-function pathInside(parent, child) {
-  const rel = path.relative(path.resolve(parent), path.resolve(child));
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
-}
+/** What proves a folder is BrowserZap's config directory: the install secret or the pairing record (--purge needs one). */
+const CONFIG_PROOF = ['bridge-secret', 'paired.json'];
 
 /**
  * Why `target` must not be deleted, or null.
@@ -241,11 +236,12 @@ function uninstallExtension(purge, { register = true } = {}) {
   const configWhat = 'config, pairing token, workflows, run reports, screenshots and licence';
   if (purge && fs.existsSync(config)) {
     const reason = unsafeTarget(config);
-    const ours = CONFIG_MARKERS.some((name) => fs.existsSync(path.join(config, name)));
+    // Only a file BrowserZap alone writes counts as proof: `logs/` or `runs/` also exist in many unrelated folders.
+    const ours = CONFIG_PROOF.some((name) => fs.existsSync(path.join(config, name)));
     if (reason) {
       refused.push(`${config} — ${reason}`);
     } else if (!ours && !isEmptyDir(config)) {
-      refused.push(`${config} — it holds no BrowserZap data`);
+      refused.push(`${config} — it has no bridge-secret or paired.json, so it is not recognised as BrowserZap's folder`);
     } else {
       removeTree(config);
       removed.push(`${config}  (${configWhat})`);
@@ -491,7 +487,7 @@ if (command === 'setup') {
     const still = await isListening(port);
     process.stdout.write(pids.length
       ? `Stopped the bridge on 127.0.0.1:${port} (pid ${pids.join(', ')}). Open the BrowserZap side panel (or press Reconnect) to start the current one.\n`
-      : `No BrowserZap bridge was holding 127.0.0.1:${port}.${still ? ' Something else listens there; it was left alone.' : ''}\n`);
+      : `No BrowserZap bridge was holding 127.0.0.1:${port}.${still ? ' Something listens there that did not identify itself as a BrowserZap bridge within 3 seconds (another program, or a bridge that is stuck); it was left alone. Close that program, or end the stuck node process in Task Manager, then run this again.' : ''}\n`);
     process.exit(still ? 1 : 0);
   }).catch((err) => {
     process.stderr.write(`[browserzap] restart-bridge failed: ${err.message}\n`);

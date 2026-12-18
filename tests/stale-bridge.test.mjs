@@ -75,6 +75,36 @@ test('an outdated bridge is stopped and replaced by a current one, which logs to
   assert.equal(text.includes('e'.repeat(64)), false, 'never the token');
 });
 
+/** A node program on the port that is not a bridge: it accepts WebSocket connections and never closes them with a bridge code. */
+function foreignServer(port) {
+  const code = `
+    const { WebSocketServer } = require(${JSON.stringify(require.resolve('ws'))});
+    const wss = new WebSocketServer({ port: ${port}, host: '127.0.0.1' });
+    wss.on('connection', (ws) => ws.on('message', () => ws.send('hello from a dev server')));
+    wss.on('listening', () => process.stdout.write('listening'));`;
+  const child = spawn(process.execPath, ['-e', code], { stdio: ['ignore', 'pipe', 'ignore'] });
+  return new Promise((resolve) => child.stdout.once('data', () => resolve(child)));
+}
+
+test('SEC-M6: restart-bridge stops a bridge with another secret, and leaves a node program that is not a bridge alone', async (t) => {
+  const { isBrowserZapBridge } = require('../bridge-server/probe.js');
+  const foreignPort = await freePort();
+  const foreign = await foreignServer(foreignPort);
+  const bridgePort = await freePort();
+  const wrongKey = await fakeBridge(bridgePort, PROTOCOL_VERSION); // answers every hello with a 4005 close, like an old bridge
+  t.after(() => { foreign.kill(); wrongKey.kill(); });
+
+  assert.equal(await isBrowserZapBridge(foreignPort), false);
+  assert.deepEqual(await stopBridgeOnPort(foreignPort), [], 'nothing is stopped');
+  assert.equal(foreign.exitCode, null, 'the other program is still running');
+  assert.ok(await isListening(foreignPort));
+
+  assert.equal(await isBrowserZapBridge(bridgePort), true);
+  const exited = new Promise((resolve) => wrongKey.once('exit', resolve));
+  assert.equal((await stopBridgeOnPort(bridgePort)).length, 1);
+  await exited;
+});
+
 test('a newer bridge is left alone', async (t) => {
   const port = await freePort();
   const home = fs.mkdtempSync(path.join(sandbox, 'home-'));
