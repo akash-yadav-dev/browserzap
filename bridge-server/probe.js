@@ -12,7 +12,7 @@ const { execFileSync } = require('child_process');
 const { systemExecutable } = require('./system-bin');
 const { WebSocket } = require('ws');
 
-const { BIND_HOST, PROTOCOL_VERSION } = require('./server');
+const { BIND_HOST, PROTOCOL_VERSION } = require('./constants');
 
 /** Whether anything accepts TCP connections on host:port. */
 function isListening(port, host = BIND_HOST, timeoutMs = 500) {

@@ -28,7 +28,7 @@ const { regExecutable, systemExecutable, cmdExecutable } = require('./system-bin
 const { version: PACKAGE_VERSION } = require('../package.json');
 const { configDir } = require('./secret');
 const { isListening, helloProbe } = require('./probe');
-const { DEFAULT_PORT } = require('./server');
+const { DEFAULT_PORT } = require('./constants');
 const { planAgentGuide, applyAgentGuide, agentGuideStatus } = require('./agent-guide');
 const { readSecret } = require('./secret');
 const {

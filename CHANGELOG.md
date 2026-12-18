@@ -121,6 +121,15 @@
   the port you set instead of 9334, an attach started during a detach is not started twice, a condition set after Chrome
   dropped the debugger is re-attached instead of reported unsupported, a zoom after a device keeps what the conditions need,
   and the Settings page is checked for remote loads like the side panel is.
+- **`browser_downloads` with `waitForMs` no longer slows down on a big Downloads folder.** The wait looked at every file
+  in the folder four times a second (about 280 ms per look with 3000 files, longer than the interval itself); it now reads
+  only new, growing and renamed files while the folder itself is not changing (a file created, renamed or deleted makes it look at everything once). The result is the same.
+- **BrowserZap's helpers start faster.** The native messaging host (started each time Chrome asks for the token), `doctor`,
+  `setup` and the MCP server no longer load the whole WebSocket bridge just to read the port number: the native host loads
+  in about half the time, the others 10 to 25 milliseconds sooner. The host also opens its log folder once per run
+  instead of once per log line.
+- **A finished side-panel or background batch where every set succeeded no longer keeps its parameter values in memory.**
+  They are only held while a "Re-run failed" could still need them.
 
 ## 0.9.2 — faster, surer clicks and one-call forms (2026-12-14)
 

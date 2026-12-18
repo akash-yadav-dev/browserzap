@@ -29,7 +29,7 @@ const path = require('path');
 
 const { getOrCreateSecret, configDir } = require('./secret');
 const { secretLooking, isInside } = require('./upload-guard');
-const { BIND_HOST, DEFAULT_PORT, PROTOCOL_VERSION, sanitizeSessionName } = require('./server');
+const { BIND_HOST, DEFAULT_PORT, PROTOCOL_VERSION, sanitizeSessionName } = require('./constants');
 const { ensureBridge: ensureBridgeListening } = require('./ensure-bridge');
 const {
   LIMITS, CALL_DEADLINE_MS, STATUS_DEADLINE_MS, FEEDBACK_WAIT_DEFAULT_MS, FEEDBACK_WAIT_MAX_MS, FEEDBACK_POLL_MS,
@@ -1436,10 +1436,10 @@ async function feedbackWait(requestId, traceId, args, progress) {
       }
       const left = deadline - Date.now();
       if (left <= 0) break;
-      await new Promise((resolve) => {
-        wake = resolve;
-        setTimeout(resolve, Math.min(FEEDBACK_POLL_MS, left));
-      });
+      const pause = feedback.wakeableDelay(Math.min(FEEDBACK_POLL_MS, left));
+      wake = pause.wake;
+      await pause.promise;
+      wake = null;
     }
     const seconds = Math.round(waitMs / 1000);
     const env = okEnvelope(traceId,

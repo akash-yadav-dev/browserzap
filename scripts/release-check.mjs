@@ -69,11 +69,11 @@ if (mismatched.length) {
   );
 }
 
-const bridgeProtocol = protocolOf('bridge-server/server.js');
+const bridgeProtocol = protocolOf('bridge-server/constants.js');
 const extensionProtocol = protocolOf('src/bridge/websocket-bridge.ts');
 if (bridgeProtocol === null || bridgeProtocol !== extensionProtocol) {
   fail(
-    `bridge protocol mismatch — bridge-server/server.js says ${bridgeProtocol}, ` +
+    `bridge protocol mismatch — bridge-server/constants.js says ${bridgeProtocol}, ` +
       `src/bridge/websocket-bridge.ts says ${extensionProtocol}. Bump both (docs/RELEASE.md §1).`,
   );
 }

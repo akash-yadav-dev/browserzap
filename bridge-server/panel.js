@@ -38,7 +38,7 @@ const { CALL_DEADLINE_MS } = require('./limits');
 const { createWorkflowService, checkStep, stepLogEntry } = require('./workflow-service');
 const { createSessionLog, describeResult } = require('./session-log');
 const { parseParamSets } = require('./param-sets');
-const { resumePlan, probeResume } = require('./background-runs');
+const { probeResume, keepForRerun } = require('./background-runs');
 const screenshots = require('./screenshots');
 const feedback = require('./feedback');
 
@@ -231,15 +231,9 @@ function createPanelRunner({ deliver, toExtension, isSessionLive = () => true, o
         runOnce: (setParams, setStartAt) => runOnce(setParams, setStartAt ?? 0),
       });
       const runs = result.evidence?.runs ?? [];
-      lastBatch = {
-        workflow: wf.name,
-        paramSets: batch.paramSets,
-        labels: batch.labels,
-        unfinished: batch.paramSets.map((_, i) => i).filter((i) => !runs.some((r) => r.index === i && r.ok)),
-        // Where each set may resume when the person presses "Re-run failed" (0.6.0):
-        // the plan a probe proves before it is used (A6-09).
-        resumeByIndex: Object.fromEntries(runs.filter((r) => !r.ok).map((r) => [r.index, resumePlan(wf, r)])),
-      };
+      // null when every set completed: nothing is kept then, values included.
+      lastBatch = keepForRerun({ wf, paramSets: batch.paramSets, labels: batch.labels, runs });
+      const unfinishedCount = lastBatch ? lastBatch.unfinished.length : 0;
       // What the person needs to find each problem: step, cause, screenshot. Never values.
       const attention = runs.filter((r) => !r.ok).map((r) => ({
         label: r.label ?? `#${r.index + 1}`,
@@ -254,9 +248,9 @@ function createPanelRunner({ deliver, toExtension, isSessionLive = () => true, o
         status: result.ok ? 'completed' : controller.signal.aborted ? 'cancelled' : 'failed',
         summary: result.summary,
         code: result.error?.code ?? null,
-        nextAction: lastBatch.unfinished.length ? `${lastBatch.unfinished.length} set(s) did not complete. "Re-run failed" runs just those, from the step that failed where the page allows it.` : null,
+        nextAction: unfinishedCount ? `${unfinishedCount} set(s) did not complete. "Re-run failed" runs just those, from the step that failed where the page allows it.` : null,
         canContinueFrom: null,
-        batch: { ...current.batch, attention, report: result.evidence?.report ?? null, canRerun: lastBatch.unfinished.length > 0 },
+        batch: { ...current.batch, attention, report: result.evidence?.report ?? null, canRerun: unfinishedCount > 0 },
         finishedAt: new Date().toISOString(),
       });
       const lastRuns = readLastRuns();

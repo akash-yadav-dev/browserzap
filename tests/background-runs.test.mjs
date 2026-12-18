@@ -17,7 +17,7 @@ import { createRequire } from 'node:module';
 import { startStdioStack } from './helpers/stdio-stack.mjs';
 
 const require = createRequire(import.meta.url);
-const { resumeAtFor, resumePlan, probeResume } = require('../bridge-server/background-runs.js');
+const { resumeAtFor, resumePlan, probeResume, createRunRegistry, keepForRerun, unfinishedIndexes } = require('../bridge-server/background-runs.js');
 const wfs = require('../bridge-server/workflows.js');
 const { LIMITS } = require('../bridge-server/limits.js');
 
@@ -463,6 +463,50 @@ test('browserzap run --params with one row is an ordinary run, so the free plan 
   assert.equal(out.includes('FEATURE_REQUIRES_PRO'), false);
 });
 
+// ─── perf 3a: parameter values are kept only while a re-run could still need them ───
+
+test('a finished batch where every set completed keeps no parameter values; one with a failure keeps them for a re-run (perf 3a)', async () => {
+  const wf = { name: 'w', version: 1, steps: [{ tool: 'browser_navigate', args: { url: 'https://example.com' } }] };
+  const runsOf = (oks) => ({ ok: oks.every(Boolean), evidence: { runs: oks.map((ok, index) => ({ index, ok })) } });
+  let next;
+  const registry = createRunRegistry({ execute: async () => next });
+
+  next = runsOf([true, true]);
+  const clean = registry.start({ wf, paramSets: [{ account: 'secret-1' }, { account: 'secret-2' }], labels: ['a', 'b'] });
+  await clean.promise;
+  assert.equal(clean.state, 'completed');
+  assert.deepEqual([clean.paramSets, clean.labels, clean.resume], [[], [], []], 'every set completed: no values kept');
+  assert.equal(clean.total, 2, 'the count stays for the one-line status');
+  assert.match(registry.line(clean), /2 of 2 done/);
+  assert.deepEqual(registry.failedSets(clean.runId).paramSets, [], 'nothing to run again');
+
+  next = runsOf([true, false]);
+  const partial = registry.start({ wf, paramSets: [{ account: 'secret-1' }, { account: 'secret-2' }], labels: ['a', 'b'] });
+  await partial.promise;
+  assert.equal(partial.paramSets.length, 2, 'a set failed: the values stay for "re-run failed"');
+  const again = registry.failedSets(partial.runId);
+  assert.deepEqual(again.paramSets, [{ account: 'secret-2' }]);
+  assert.deepEqual(again.labels, ['b']);
+
+  // A batch cancelled before some sets ran still has sets that did not complete.
+  next = { ok: false, evidence: { runs: [{ index: 0, ok: true }] } };
+  const cut = registry.start({ wf, paramSets: [{ account: 'secret-1' }, { account: 'secret-2' }], labels: ['a', 'b'] });
+  await cut.promise;
+  assert.deepEqual(registry.failedSets(cut.runId).paramSets, [{ account: 'secret-2' }], 'a set that never ran is kept');
+});
+
+test('keepForRerun: nothing is kept when every set completed, the unfinished sets and their resume plans otherwise (perf 3a)', () => {
+  const wf = { name: 'w', steps: [{ tool: 'browser_navigate', args: {} }, { tool: 'element_click', args: { target: { text: 'Go' } } }] };
+  const paramSets = [{ a: '1' }, { a: '2' }, { a: '3' }];
+  assert.deepEqual(unfinishedIndexes(3, [{ index: 0, ok: true }, { index: 2, ok: true }]), [1]);
+  assert.equal(keepForRerun({ wf, paramSets, labels: [], runs: paramSets.map((_, index) => ({ index, ok: true })) }), null);
+  const kept = keepForRerun({ wf, paramSets, labels: ['x'], runs: [{ index: 0, ok: true }, { index: 1, ok: false, stoppedAt: 1, checkpoint: 0 }] });
+  assert.equal(kept.workflow, 'w');
+  assert.deepEqual(kept.unfinished, [1, 2], 'the failed set and the one that never ran');
+  assert.equal(kept.paramSets, paramSets);
+  assert.deepEqual(Object.keys(kept.resumeByIndex), ['1']);
+});
+
 test('BUG-H1: the side panel\'s "Re-run failed" resumes at the failed step, after probing it', async (t) => {
   const home = fs.mkdtempSync(path.join(sandbox, 'panel-home-'));
   license(home);
@@ -513,4 +557,18 @@ test('BUG-H1: the side panel\'s "Re-run failed" resumes at the failed step, afte
   assert.equal(actions[0].action, 'wait_for', 'the failed step\'s target is probed first');
   assert.equal(actions[1].action, 'click', 'then the set resumes at the failed click');
   assert.equal(actions.some((a) => a.action === 'navigate' || a.action === 'fill'), false, 'steps 1 and 2 are not repeated');
+
+  // perf 3a: a batch where every set completes leaves nothing to re-run (and the panel keeps none of its values).
+  await finished();
+  const clean = await panel.handle('run_batch', { name: 'switch-account', text: 'account\nAA-1\nAA-2' });
+  assert.equal(clean.ok, true, JSON.stringify(clean));
+  const cleanRun = await until(async () => {
+    const { data } = await panel.handle('list', {}, { profile: null });
+    return data.run?.runId === clean.data.runId && data.run.status !== 'running' ? data.run : null;
+  });
+  assert.equal(cleanRun.status, 'completed');
+  assert.equal(cleanRun.batch.canRerun, false);
+  const nothing = await panel.handle('rerun_failed', {});
+  assert.equal(nothing.ok, false);
+  assert.equal(nothing.error.code, 'INVALID_ARGUMENT');
 });

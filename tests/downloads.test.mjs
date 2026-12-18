@@ -112,6 +112,100 @@ test('waitFor waits (bounded) until the download is complete, and says when it g
   assert.equal(gaveUp.entries[0].state, 'in_progress');
 });
 
+function pause(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
+
+/** Stat patch for a folder: names starting `old-` (and any `extra` test) look a minute old; counts every stat by name. */
+function patchStat(isOld, birthZero = () => false) {
+  const realStat = fs.statSync;
+  const statted = new Map();
+  fs.statSync = function patched(target, ...rest) {
+    const st = realStat.call(this, target, ...rest);
+    const name = path.basename(String(target));
+    statted.set(name, (statted.get(name) ?? 0) + 1);
+    if (!st.isFile() || !isOld(name, st)) return st;
+    return { isFile: () => true, size: st.size, mtimeMs: st.mtimeMs - 60_000, birthtimeMs: birthZero(name) ? 0 : st.birthtimeMs - 60_000 };
+  };
+  return { statted, restore: () => { fs.statSync = realStat; } };
+}
+
+test('a wait does not stat the old files again while the folder is unchanged, and still sees growing and renamed files (perf 3a)', () => {
+  const dir = freshDir();
+  for (let i = 0; i < 50; i++) fs.writeFileSync(path.join(dir, `old-${i}.bin`), 'x');
+  // The old files look a minute old (a birth time cannot be set); everything made during the test is new.
+  const { statted, restore } = patchStat((name) => name.startsWith('old-'));
+  const reads = () => statted.get('old-0.bin') ?? 0;
+  try {
+    const sinceMs = Date.now() - 30_000;
+    const old = new Set();
+    assert.deepEqual(downloads.since(dir, sinceMs, old), []);
+    assert.equal(old.size, 50, 'the 50 old files are remembered as old');
+    assert.equal(reads(), 1);
+    downloads.since(dir, sinceMs, old);
+    downloads.since(dir, sinceMs, old);
+    assert.equal(reads(), 1, 'two more polls of an unchanged folder read none of the old files again');
+
+    pause(40);
+    fs.writeFileSync(path.join(dir, 'a.zip.crdownload'), 'par');
+    let got = downloads.since(dir, sinceMs, old);
+    assert.deepEqual(got.map((e) => [e.fileName, e.state, e.sizeBytes]), [['a.zip', 'in_progress', 3]]);
+    const afterCreate = reads();
+    fs.appendFileSync(path.join(dir, 'a.zip.crdownload'), 'tial-more');
+    got = downloads.since(dir, sinceMs, old);
+    assert.deepEqual(got.map((e) => [e.fileName, e.state, e.sizeBytes]), [['a.zip', 'in_progress', 12]], 'a growing file is read every poll');
+    assert.equal(reads(), afterCreate, 'growth does not change the folder, so the old files are still skipped');
+    pause(40);
+    fs.renameSync(path.join(dir, 'a.zip.crdownload'), path.join(dir, 'a.zip'));
+    got = downloads.since(dir, sinceMs, old);
+    assert.deepEqual(got.map((e) => [e.fileName, e.state, e.sizeBytes]), [['a.zip', 'complete', 12]], 'a renamed file is a new name and is read');
+
+    // A name that left the folder is forgotten, so a new file reusing it is looked at.
+    pause(40);
+    fs.rmSync(path.join(dir, 'old-0.bin'));
+    downloads.since(dir, sinceMs, old);
+    assert.equal(old.has('old-0.bin'), false);
+    assert.equal(old.size, 49);
+    // Without the set the result is the same as with it.
+    assert.deepEqual(downloads.since(dir, sinceMs), downloads.since(dir, sinceMs, old));
+  } finally {
+    restore();
+  }
+});
+
+test('a new file renamed over a name the wait had skipped as old is a download (perf 3a)', () => {
+  const dir = freshDir();
+  fs.writeFileSync(path.join(dir, 'report.pdf'), 'old');
+  // Only the 3-byte original looks old; whatever replaces it has a fresh birth time.
+  const { restore } = patchStat((name, st) => name === 'report.pdf' && st.size === 3);
+  try {
+    const sinceMs = Date.now() - 30_000;
+    const old = new Set();
+    assert.deepEqual(downloads.since(dir, sinceMs, old), []);
+    assert.ok(old.has('report.pdf'), 'the old file is skipped from now on');
+    pause(40);
+    fs.writeFileSync(path.join(dir, 'report.pdf.crdownload'), 'the new content of the report');
+    fs.renameSync(path.join(dir, 'report.pdf.crdownload'), path.join(dir, 'report.pdf'));
+    const got = downloads.since(dir, sinceMs, old);
+    assert.deepEqual(got.map((e) => [e.fileName, e.state, e.sizeBytes]), [['report.pdf', 'complete', 29]]);
+  } finally {
+    restore();
+  }
+});
+
+test('a file with no birth time is read on every poll, never skipped (perf 3a)', () => {
+  const dir = freshDir();
+  fs.writeFileSync(path.join(dir, 'old-1.bin'), 'x');
+  const { statted, restore } = patchStat((name) => name.startsWith('old-'), () => true);
+  try {
+    const old = new Set();
+    downloads.since(dir, Date.now() - 30_000, old);
+    downloads.since(dir, Date.now() - 30_000, old);
+    assert.equal(old.size, 0);
+    assert.equal(statted.get('old-1.bin'), 2);
+  } finally {
+    restore();
+  }
+});
+
 test('through the MCP server: a click that downloads says so, and browser_downloads lists and waits', async () => {
   const dir = freshDir();
   const home = fs.mkdtempSync(path.join(sandbox, 'home-'));

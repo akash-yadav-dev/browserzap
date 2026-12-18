@@ -99,7 +99,7 @@ export interface ProfileInfo {
 // The bridge listens on loopback only. `localhost` would also resolve to ::1 on
 // some Windows configurations, so the address is pinned.
 const BRIDGE_HOST = '127.0.0.1';
-// Must equal PROTOCOL_VERSION in bridge-server/server.js.
+// Must equal PROTOCOL_VERSION in bridge-server/constants.js.
 const PROTOCOL_VERSION = 4;
 
 const DEFAULT_PORT = 9334;

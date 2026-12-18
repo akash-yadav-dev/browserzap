@@ -182,6 +182,38 @@ test('the host only answers a hello request', async () => {
   assert.deepEqual(reply, { type: 'error', error: 'unsupported_request' });
 });
 
+test('the host builds its file logger once per config folder, not once per log line (perf 3a)', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-native-host-logger-'));
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-native-host-logger2-'));
+  const realReaddir = fs.readdirSync;
+  const listed = [];
+  fs.readdirSync = function patched(target, ...rest) {
+    listed.push(String(target));
+    return realReaddir.call(this, target, ...rest);
+  };
+  const ask = () => handleRequest({ type: 'nope' }, { port: 9555, getSecret: () => 'e'.repeat(64) });
+  try {
+    process.env.BROWSERZAP_HOME = home;
+    for (let i = 0; i < 5; i++) await ask();
+    const logs = path.join(home, 'logs');
+    assert.equal(listed.filter((d) => d === logs).length, 1, 'the log folder is read (to prune old files) once for five lines');
+    const lines = fs.readdirSync(logs).map((f) => fs.readFileSync(path.join(logs, f), 'utf8')).join('');
+    assert.equal(lines.split('\n').filter((l) => l.includes('request_rejected')).length, 5, 'every line is still written');
+
+    // Another config folder gets its own logger and its own lines.
+    process.env.BROWSERZAP_HOME = other;
+    await ask();
+    const otherLogs = path.join(other, 'logs');
+    assert.equal(listed.filter((d) => d === otherLogs).length, 1);
+    assert.match(fs.readdirSync(otherLogs).map((f) => fs.readFileSync(path.join(otherLogs, f), 'utf8')).join(''), /request_rejected/);
+  } finally {
+    fs.readdirSync = realReaddir;
+    process.env.BROWSERZAP_HOME = logHome;
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(other, { recursive: true, force: true });
+  }
+});
+
 // ─── Real child process against a real bridge on port 0 ─────────────────────
 
 /**
