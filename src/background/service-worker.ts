@@ -13,7 +13,7 @@
  *   - redacted activity log (never field values)
  */
 
-import { WebSocketBridge } from '../bridge/websocket-bridge';
+import { WebSocketBridge, isValidPort } from '../bridge/websocket-bridge';
 import { PROBE_ACTIVITY_KEY, PROBE_OPT_OUT_KEY } from '../settings/probe-keys';
 import { lastNativeError, requestNativeHello } from '../bridge/native-messaging';
 import { LIMITS } from '../types/limits';
@@ -26,6 +26,7 @@ import {
   holdDebugger,
   isPageAction,
   markDetached,
+  newTabRefusal,
   releaseDebugger,
   runEngine,
   BOOKKEEPING_TIMEOUT_MS,
@@ -42,6 +43,7 @@ import type {
   ControlMode,
   ExtensionMessage,
   ExtensionState,
+  PauseState,
   PendingApproval,
   ProfileActionMessage,
   ProfileSummary,
@@ -65,6 +67,8 @@ import { PROFILE_ALIASES_KEY, normalizeAliases } from '../settings/aliases';
 import { emulationDetached, reapplyZoom, resetViewport, viewportList } from '../actions/emulation';
 import { dialogIsOpen, forgetDialogs } from '../actions/dialogs';
 import { createOrderedQueue } from './note-queue';
+import { redactUrl } from '../actions/secret-redact';
+import { holdAgentTabUrl, isAgentTabUrl } from './agent-tab-urls';
 
 // ─── State ───────────────────────────────────────────────────────────────────
 
@@ -195,6 +199,7 @@ function getState(): ExtensionState {
     authorizationError,
     versionError,
     paired: bridge.isPaired,
+    bridgePort: bridge.bridgePort,
     nativeHost: nativeHostAvailable,
     nativeError: lastNativeError(),
     ...(workflowPanel?.state() ?? {}),
@@ -203,8 +208,11 @@ function getState(): ExtensionState {
   };
 }
 
-/** Addresses an agent is opening a tab at right now: such a tab never takes a closed tab's conversation. */
-const agentTabUrls = new Set<string>();
+/** Open a tab at an address we chose: it never counts as a closed tab coming back (agent-tab-urls.ts). */
+function createAgentTab(url: string): Promise<chrome.tabs.Tab> {
+  const release = holdAgentTabUrl(url);
+  return chrome.tabs.create({ url, active: false }).finally(release);
+}
 
 /** The transcript entry for a log line: the same thing the panel shows, stored per tab (utils/transcript). */
 function transcriptEntryOf(entry: ActionLogEntry): TranscriptEntry | null {
@@ -618,6 +626,8 @@ function takeControl(session: AgentSession, reason: string): void {
     session.pendingUserAction = null;
     chrome.notifications.clear(`user-action-${session.id}`).catch(() => {});
   }
+  // After the pause is dropped: the saved state is "the person has control, no hand-off open" (SEC-H10).
+  saveControl(session);
   if (session.activeTabId !== null) {
     const tabId = session.activeTabId;
     clearAgentOverlays(tabId);
@@ -659,6 +669,7 @@ function handBack(session: AgentSession, userMessage: string | null): void {
     pauseWaiters.get(session.pause.id)?.splice(0).forEach((wake) => wake());
   }
   session.pendingUserAction = null;
+  saveControl(session);
   if (session.activeTabId !== null) clearAgentOverlays(session.activeTabId);
   chrome.notifications.clear(`user-action-${session.id}`).catch(() => {});
   send({
@@ -715,15 +726,20 @@ async function createSession(sessionId: string, name: string): Promise<void> {
     // Storage read failed — no reclaim
   }
 
+  // The same session after a service-worker restart: the person's Stop and an open hand-off are still theirs. Read
+  // before the session exists, so the first action after the restart is judged by them (SEC-H10).
+  const control = await loadControl(sessionId);
+  if (sessions.has(sessionId)) return;
+
   // Tabs are created on demand by getSessionTab, new_tab or navigate.
   const session: AgentSession = {
     id: sessionId,
     name,
     tabGroupId,
     activeTabId,
-    controlMode: 'collaborative',
-    pendingUserAction: null,
-    pause: null,
+    controlMode: control?.controlMode ?? 'collaborative',
+    pendingUserAction: control?.pendingUserAction ?? null,
+    pause: control?.pause ?? null,
     approvals: [],
     ownedTabIds,
     mainTabId,
@@ -789,6 +805,65 @@ function forgetSavedSession(sessionId: string): void {
 }
 
 /**
+ * Who has control of a session, kept in chrome.storage.session (SEC-H10). Chrome stops an idle service worker and
+ * starts a new one on the next event; the session map above lives in memory and is rebuilt from the bridge's
+ * `session_start`, which used to make every session start over as "collaborative" with no hand-off open. A person's
+ * Stop (or an open hand-off) then vanished with the restart and the agent could act on their tab again. The entry is
+ * written whenever the control mode or the pause changes, read when the same session id is announced again, and removed
+ * when the session ends. A session with a new id never finds one; the browser session's storage is cleared when Chrome
+ * closes. Nothing here holds a value from a page: the pause carries the agent's own words and an address.
+ */
+const CONTROL_KEY = 'bz_control';
+const MAX_SAVED_CONTROL = 20;
+interface StoredControl { controlMode: ControlMode; pause: PauseState | null; pendingUserAction: string | null }
+let controlWrites: Promise<void> = Promise.resolve();
+
+/** Write one session's control state, or drop it when the session is back to the default (collaborative, no pause). */
+function saveControl(session: AgentSession): void {
+  // A call that was still running when the session ended must not write the entry back after `forgetControl` removed it:
+  // an id that is announced again would find a Stop or a hand-off that belongs to a session that no longer exists.
+  if (sessions.get(session.id) !== session) return;
+  const entry: StoredControl | null = session.controlMode === 'collaborative' && !session.pause
+    ? null
+    : { controlMode: session.controlMode, pause: session.pause, pendingUserAction: session.pendingUserAction };
+  changeControl(session.id, entry ? JSON.parse(JSON.stringify(entry)) as StoredControl : null);
+}
+
+function forgetControl(sessionId: string): void {
+  changeControl(sessionId, null);
+}
+
+function changeControl(sessionId: string, entry: StoredControl | null): void {
+  controlWrites = controlWrites.then(async () => {
+    const stored = await chrome.storage.session.get(CONTROL_KEY);
+    const data = { ...((stored[CONTROL_KEY] ?? {}) as Record<string, StoredControl>) };
+    delete data[sessionId];
+    if (entry) data[sessionId] = entry;
+    for (const id of Object.keys(data).slice(0, Math.max(0, Object.keys(data).length - MAX_SAVED_CONTROL))) delete data[id];
+    await chrome.storage.session.set({ [CONTROL_KEY]: data });
+  }).catch(() => {});
+}
+
+/** The control state saved for a session id, or null. Waits for every earlier write, so it never reads a stale list. */
+async function loadControl(sessionId: string): Promise<StoredControl | null> {
+  await controlWrites;
+  try {
+    const stored = await chrome.storage.session.get(CONTROL_KEY);
+    const entry = ((stored[CONTROL_KEY] ?? {}) as Record<string, StoredControl | undefined>)[sessionId];
+    if (!entry || typeof entry !== 'object') return null;
+    if (!['ai', 'user', 'collaborative'].includes(entry.controlMode)) return null;
+    const pause = entry.pause && typeof entry.pause === 'object' && typeof entry.pause.id === 'string' ? entry.pause : null;
+    return {
+      controlMode: entry.controlMode,
+      pause,
+      pendingUserAction: typeof entry.pendingUserAction === 'string' ? entry.pendingUserAction : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The session is over. The tab group is the contract (K-7, owner decision
  * 2026-10-30): while the agent was connected its tabs stayed open in the
  * group, and now every tab still in that group closes — including the one on
@@ -800,6 +875,7 @@ function forgetSavedSession(sessionId: string): void {
  */
 async function cleanupSession(sessionId: string, session: AgentSession): Promise<void> {
   forgetSavedSession(sessionId);
+  forgetControl(sessionId);
   await releaseSessionTabs(sessionId, session);
   for (const entry of inflight.values()) {
     if (entry.session === sessionId) entry.controller.abort();
@@ -889,6 +965,7 @@ async function releaseSessionTabs(
     pauseWaiters.delete(session.pause.id);
     session.pause = null;
     session.pendingUserAction = null;
+    saveControl(session);
   }
   // The helper reminder is per tab, not per session: a tab the next agent gets
   // (a kept hand-off tab, a shared tab) must be reminded about again.
@@ -1391,6 +1468,7 @@ async function beginHandoff(session: AgentSession, request: HandoffRequest, tabI
   };
   session.pendingUserAction = request.message;
   session.controlMode = 'user';
+  saveControl(session);
   if (tab) {
     // The agent's own layer stands down; the person's prompt takes its place.
     indicator(tab, 'hide');
@@ -1472,6 +1550,7 @@ async function handleResume(message: AgentAction, session: AgentSession, signal:
   }
   session.pause = null;
   pauseWaiters.delete(pause.id);
+  saveControl(session);
   const userNote = pause.userMessage ? ` The user said: "${pause.userMessage}".` : '';
   const summary = pause.kind === 'sensitive'
     ? evidence.fieldFilled === true
@@ -1506,6 +1585,11 @@ async function withTabLock<T>(tabId: number, sessionId: string, run: () => Promi
 
 // ─── Message Handling ────────────────────────────────────────────────────────
 
+/** Whether a message came from a page of this extension (the side panel, Settings), not from a content script in a website. */
+function isOwnExtensionPage(sender: chrome.runtime.MessageSender): boolean {
+  return typeof sender.url === 'string' && sender.url.startsWith(chrome.runtime.getURL(''));
+}
+
 async function handleBridgeMessage(message: AgentMessage): Promise<void> {
   // A read-only question about this Chrome profile rather than about a session
   // (B4, B6; 0.9.1). It is answered on its own channel and never blocks the
@@ -1530,6 +1614,9 @@ async function handleBridgeMessage(message: AgentMessage): Promise<void> {
     const session = sessions.get(message.session);
     clearTimeout(orphanTimers.get(message.session));
     orphanTimers.delete(message.session);
+    // Also when this worker no longer knows the session (it was restarted while the agent ended): the saved control
+    // entry would otherwise stay and count toward MAX_SAVED_CONTROL until the browser closes.
+    forgetControl(message.session);
     if (session) {
       void cleanupSession(message.session, session);
       sessions.delete(message.session);
@@ -1771,6 +1858,25 @@ function collectProbeSignals(find: string | null = null): ProbeSignals {
   return { url: location.href, account, signIn, controls, exact, partial };
 }
 
+/**
+ * Whether a probe tab has ended up somewhere the session may not use. A tab that has not committed its first page yet
+ * (no address, or about:blank) has not left anything; a non-http page (a Chrome error page) is not a site it may use.
+ */
+function probeLeftOrigins(url: string, allowed: string[]): boolean {
+  if (!url || url === 'about:blank') return false;
+  try {
+    const parsed = new URL(url);
+    return !((parsed.protocol === 'http:' || parsed.protocol === 'https:') && allowed.includes(parsed.origin));
+  } catch {
+    return true;
+  }
+}
+
+/** What a probe knows about a page it must not read: its address, and no control at all. */
+function addressOnlySignals(url: string): ProbeSignals {
+  return { url, account: null, signIn: null, controls: [] };
+}
+
 /** B6's verdict from named signals only, so the agent can say why. */
 function classifyProbe(signals: ProbeSignals): { verdict: 'signedIn' | 'signedOut' | 'unknown'; signals: string[] } {
   let signInPath = false;
@@ -1809,27 +1915,33 @@ async function profileProbe(rawUrl: unknown, rawAllowed?: unknown, rawFind?: unk
     throw new ProfileProbeFailure('POLICY_BLOCKED', 'The person keeps this profile out of agent searches (BrowserZap Settings in that profile).');
   }
   // The session's origin limit holds here too: a probe opens the page in a profile the session is not bound to.
-  if (Array.isArray(rawAllowed)) {
-    const allowed = rawAllowed.filter((origin): origin is string => typeof origin === 'string');
-    if (!allowed.includes(new URL(url).origin)) {
-      throw new ProfileProbeFailure('POLICY_BLOCKED', 'That site is outside the origins this session may use.');
-    }
+  const allowed = Array.isArray(rawAllowed) ? rawAllowed.filter((origin): origin is string => typeof origin === 'string') : null;
+  if (allowed && !allowed.includes(new URL(url).origin)) {
+    throw new ProfileProbeFailure('POLICY_BLOCKED', 'That site is outside the origins this session may use.');
   }
   const started = Date.now();
   const deadline = started + PROBE_READY_MS;
   let tabId: number | undefined;
   // A tab opened at an address by us is not a closed tab coming back (tabs.onCreated).
-  agentTabUrls.add(url);
   try {
-    const tab = await chrome.tabs.create({ url, active: false }).finally(() => agentTabUrls.delete(url));
+    const tab = await createAgentTab(url);
     tabId = tab.id;
     if (tabId === undefined) throw new ProfileProbeFailure('INTERNAL', 'Chrome did not open a tab.');
     let signals: ProbeSignals | null = null;
     let lastFailure: unknown = null;
+    // A redirect can end on a site the session may not use. Nothing is injected there (SEC-H5): the verdict comes from
+    // the address alone, which is the honest answer for the usual case, a redirect to a login host ("signed out").
+    let leftOrigins = false;
     while (Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, PROBE_POLL_MS));
       const current = await chrome.tabs.get(tabId).catch(() => null);
       if (!current) throw new ProfileProbeFailure('TAB_CLOSED', 'The tab closed before the page could be read.');
+      const here = current.url || current.pendingUrl || '';
+      if (allowed && probeLeftOrigins(here, allowed)) {
+        signals = addressOnlySignals(here);
+        leftOrigins = true;
+        break;
+      }
       // A heavy app (a dashboard that keeps loading) may never report "complete": after half the time, read the page
       // as it is. A page without the signals yet is "cannot tell", never a guess.
       if (current.status !== 'complete' && Date.now() < started + PROBE_READY_MS / 2) continue;
@@ -1837,6 +1949,12 @@ async function profileProbe(rawUrl: unknown, rawAllowed?: unknown, rawFind?: unk
       try {
         const [frame] = await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, func: collectProbeSignals, args: [find] });
         read = (frame?.result as ProbeSignals | undefined) ?? null;
+        // The page may have moved between the check above and the script: what it read there is dropped.
+        if (read && allowed && probeLeftOrigins(read.url, allowed)) {
+          signals = addressOnlySignals(read.url);
+          leftOrigins = true;
+          break;
+        }
       } catch (err) {
         // A document being replaced cannot be scripted yet: read the tab again.
         lastFailure = err;
@@ -1854,6 +1972,7 @@ async function profileProbe(rawUrl: unknown, rawAllowed?: unknown, rawFind?: unk
         : `The page did not finish loading within ${PROBE_READY_MS} ms.`);
     }
     const classified = classifyProbe(signals);
+    if (leftOrigins) classified.signals.push('the page ended outside the origins this session may use, so it was not read');
     // Origin and path only: a redirect's query can carry an OAuth code or a token.
     let finalUrl = '';
     try { const u = new URL(signals.url); finalUrl = `${u.origin}${u.pathname}`; } catch { /* left empty */ }
@@ -1949,7 +2068,11 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
     return;
   }
 
-  if (session.controlMode === 'user' && message.action !== 'pause') {
+  // The person has control: every action is refused. The one exception is an agent's own task_pause while its own
+  // hand-off is still open (a refused sensitive fill opens one, and the agent then asks in its own words). A pause when
+  // the person took control (Stop, or the control switch) and no hand-off is open would bring the tab to the front, draw
+  // a prompt and, when the person pressed Done, hand control back to an agent they had stopped (SEC-H4).
+  if (session.controlMode === 'user' && !(message.action === 'pause' && session.pause)) {
     reply(sessionId, failed(message.id, 'USER_ACTION_REQUIRED',
       'The user currently has control of this session.', {
         nextAction: session.pause ? 'Call task_resume to wait for the user.' : 'Wait for the user to hand control back.',
@@ -1964,15 +2087,20 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
 
   if (message.action === 'new_tab') {
     const requestedUrl = typeof params.url === 'string' ? params.url : 'about:blank';
-    if (requestedUrl !== 'about:blank' && !isSafeUrl(requestedUrl)) {
-      reply(sessionId, failed(message.id, 'POLICY_BLOCKED', 'Only http and https URLs are allowed.'));
-      return;
+    if (requestedUrl !== 'about:blank') {
+      // The same rules as browser_navigate (SEC-H5): http(s) only, no user:password@ in the address, and an address
+      // inside the session's allowed origins. A tab opened outside them could be read by the next page action only
+      // after the fact; refuse it here, before anything is opened.
+      const refusal = newTabRefusal(requestedUrl, params.allowedOrigins);
+      if (refusal) {
+        reply(sessionId, failed(message.id, refusal.code, refusal.message));
+        return;
+      }
     }
     // Make room first: at the limit, the least recently used helper goes (D-38).
     const closed = await trimSessionTabs(session, LIMITS.MAX_SESSION_TABS - 1);
     // An agent's new tab at an address is not a closed tab coming back (tabs.onCreated, reopenTranscript).
-    agentTabUrls.add(requestedUrl);
-    const tab = await chrome.tabs.create({ url: requestedUrl, active: false }).finally(() => agentTabUrls.delete(requestedUrl));
+    const tab = await createAgentTab(requestedUrl);
     if (tab.id) await adoptTab(session, tab.id);
     session.activeTabId = tab.id ?? null;
     session.tabNotice = null;
@@ -2350,7 +2478,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 chrome.tabs.onCreated.addListener((tab) => {
   // A tab nobody opened from a page and no agent opened, already at an address: a closed tab coming back.
   const at = tab.pendingUrl ?? tab.url;
-  if (tab.id !== undefined && tab.openerTabId === undefined && !(at && agentTabUrls.has(at))) void reopenTranscript(tab.id, at);
+  if (tab.id !== undefined && tab.openerTabId === undefined && !isAgentTabUrl(at)) void reopenTranscript(tab.id, at);
   if (tab.id === undefined || tab.openerTabId === undefined) return;
   for (const session of sessions.values()) {
     if (!session.ownedTabIds.has(tab.openerTabId) || session.ownedTabIds.has(tab.id)) continue;
@@ -2616,7 +2744,7 @@ async function giveTabToAgent(tabId: number): Promise<boolean> {
   const previous = session.activeTabId;
   await adoptTab(session, tabId);
   session.activeTabId = tabId;
-  session.tabNotice = `The person gave you the tab they are looking at: "${tab.title ?? ''}" (${tab.url ?? ''}). Your next action works there; call page_inspect first.`
+  session.tabNotice = `The person gave you the tab they are looking at: "${tab.title ?? ''}" (${redactUrl(tab.url ?? '')}). Your next action works there; call page_inspect first.`
     + (previous !== null && previous !== tabId ? ` Your previous tab ${previous} is still yours (browser_switch_tab to go back).` : '');
   persistSessions();
   addLog({ source: 'system', session: session.id, action: `${session.name} now works in this tab`, status: 'success' });
@@ -2718,8 +2846,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
     return false;
   }
-  // Only our own side panel may drive control state.
-  if (sender.id !== chrome.runtime.id || message?.source !== 'sidepanel') return false;
+  // Only our own side panel (or Settings) may drive control state. `sender.id` is also ours for the page engine, which
+  // runs in web pages as a content script, so the sender must be one of this extension's own pages (SEC-M8). Not
+  // `!sender.tab`: the panel and Settings are opened as tabs too (the options page, the E2E harness).
+  if (sender.id !== chrome.runtime.id || message?.source !== 'sidepanel' || !isOwnExtensionPage(sender)) return false;
 
   switch (message.type) {
     case 'get_state':
@@ -2730,7 +2860,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       break;
 
     case 'connect':
-      if (message.port) bridge.setPort(message.port);
+      if (isValidPort(message.port)) bridge.setPort(message.port);
       bridge.connect();
       sendResponse({ ok: true });
       break;
@@ -2954,11 +3084,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case 'set_control_mode': {
       const sessionId = message.sessionId as string;
       const newMode = message.data as ControlMode;
-      const session = sessions.get(sessionId);
+      const session = typeof sessionId === 'string' ? sessions.get(sessionId) : undefined;
       if (!session || !['ai', 'user', 'collaborative'].includes(newMode)) break;
 
       const oldMode = session.controlMode;
       session.controlMode = newMode;
+      saveControl(session);
 
       // User handing back control: the same path the page's Done button takes.
       if (oldMode === 'user' && newMode !== 'user') {

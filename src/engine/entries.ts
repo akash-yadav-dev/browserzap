@@ -9,6 +9,7 @@ import type { Candidate, ChallengeInfo, Risk } from '../types/engine';
 import { nearestContainer } from './context';
 import { clean, clip, elementsIn, norm, textOf } from './dom';
 import { accessibleName, isFormField, isInteractive, roleOf } from './names';
+import { isOverlayNode } from './overlay';
 import { state } from './state';
 import { clickProxy, isVisible } from './visibility';
 import { DESTRUCTIVE_RE, FINANCIAL_RE, HUMAN_RE, MAX_CONTEXT, MAX_NAME, MFA_RE, SIDE_EFFECT_RE, TEXT_ROLES } from './vocabulary';
@@ -124,6 +125,9 @@ function nameNow(el: Element): { name: string; source: string } {
 export function collectByRole(role: string): Entry[] {
   const entries: Entry[] = [];
   for (const el of elementsIn(document)) {
+    // Our own overlays announce themselves with a role (the hand-off prompt is an alertdialog, the note a status): they
+    // are not part of the page an agent targets or waits on (BUG-H3).
+    if (isOverlayNode(el)) continue;
     if (roleOf(el) !== role) continue;
     const { name, source } = accessibleName(el);
     entries.push({ el, role, name: clip(name, 200), source, proxy: false });

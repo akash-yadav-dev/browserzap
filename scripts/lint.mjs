@@ -119,6 +119,8 @@ if (!/BIND_HOST\s*=\s*'127\.0\.0\.1'/.test(serverSource)) {
 const extensionPageFiles = [
   path.join(root, 'src', 'sidepanel', 'sidepanel.html'),
   path.join(root, 'src', 'sidepanel', 'sidepanel.css'),
+  // The Settings page is an extension page too (SEC-M12): same rule, no third-party loads.
+  path.join(root, 'src', 'settings', 'settings.html'),
 ];
 for (const file of extensionPageFiles) {
   if (!fs.existsSync(file)) continue;

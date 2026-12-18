@@ -30,7 +30,7 @@ import type { EngineFailure } from '../types/engine';
 import { originAllowed, originOf, pageState, type ActionContext, type Params } from './context';
 import { cdp, ensureDebuggerAttached } from './input';
 import { engine } from './engine-client';
-import { redactUrl } from './secret-redact';
+import { redactCssUrls, redactUrl } from './secret-redact';
 import { ActionFailure, completed, failed, fromEngine } from './results';
 
 // ─── Bounds ─────────────────────────────────────────────────────────────────
@@ -49,6 +49,11 @@ const MAX_TREE_NODES = 50_000;
 const MAX_ANCESTORS = 40;
 const SELECTOR_MAX = 300;
 const VALUE_MAX = 300;
+
+/** A CSS value for the result: the addresses inside `url(…)` lose their credentials (a signed image), then it is cut to size. */
+function cssValue(raw: string): string {
+  return clip(redactCssUrls(raw), VALUE_MAX);
+}
 const CONDITION_MAX = 200;
 const URL_MAX = 300;
 /** Box sizes are compared in CSS pixels; a transformed element can be a hair off. */
@@ -508,7 +513,7 @@ export async function doStyles(id: string, ctx: ActionContext, params: Params): 
     }
     for (const property of properties) {
       const name = String(property.name);
-      const value = clip(String(property.value ?? ''), VALUE_MAX);
+      const value = cssValue(String(property.value ?? ''));
       if (name.startsWith('--')) {
         if (declaredCustom.length < MAX_CUSTOM_PROPERTIES) declaredCustom.push({ name: clip(name, 80), value });
       }
@@ -531,7 +536,7 @@ export async function doStyles(id: string, ctx: ActionContext, params: Params): 
   const customProperties: SeenCustomProperty[] = [];
   for (const [name, value] of computedByName) {
     if (!name.startsWith('--') || customProperties.length >= MAX_CUSTOM_PROPERTIES) continue;
-    customProperties.push({ name: clip(name, 80), value: clip(value, VALUE_MAX), resolved: true });
+    customProperties.push({ name: clip(name, 80), value: cssValue(value), resolved: true });
   }
   for (const declared of declaredCustom) {
     if (customProperties.length >= MAX_CUSTOM_PROPERTIES) break;
@@ -546,7 +551,7 @@ export async function doStyles(id: string, ctx: ActionContext, params: Params): 
   for (const property of appearing) {
     if (values.length >= MAX_COMPUTED) break;
     const value = computedByName.get(property);
-    if (typeof value === 'string') values.push({ property, value: clip(value, VALUE_MAX) });
+    if (typeof value === 'string') values.push({ property, value: cssValue(value) });
   }
 
   const inline = (matched.inlineStyle?.cssProperties ?? []).filter((property) => property.disabled !== true).length;

@@ -219,7 +219,7 @@ export function SettingsApp() {
   const state = useExtensionState();
   const { plan, device, refresh } = usePlan();
   const agents = (state?.sessions ?? []).filter((s) => s.id !== PANEL_SESSION).length;
-  const connection = connectionOf(state, 9334, agents);
+  const connection = connectionOf(state, state?.bridgePort ?? 9334, agents);
   const [active, setActive] = useState<string>(SECTIONS[0].id);
   const [model, setModel] = useState<{ saved: SettingsValues; draft: SettingsValues }>({ saved: DEFAULT_SETTINGS, draft: DEFAULT_SETTINGS });
   const [saving, setSaving] = useState(false);

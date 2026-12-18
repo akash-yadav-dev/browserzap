@@ -151,6 +151,8 @@ export function snapshot(args: Record<string, unknown>) {
   const wantedScope = within ? norm(within) : null;
   const headings = Array.from(document.querySelectorAll('h1,h2,h3,h4,h5,h6'))
     .filter((h) => isVisible(h))
+    // While a modal is open only it is in reach, as for its controls: the page behind lists no headings (SEC-M9).
+    .filter((h) => !modal || composedContains(modal, h))
     // A scoped snapshot keeps only the headings of that scope.
     .filter((h) => !wantedScope || norm(textOf(h)) === wantedScope || containerChain(h).some((l) => norm(l) === wantedScope))
     .slice(0, MAX_HEADINGS)

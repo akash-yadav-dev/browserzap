@@ -106,25 +106,64 @@ function liveUntil(rect: DOMRect | null, now: number): number {
  *    is not clickable there either, not only a part that was there when the press was announced;
  *  - overlapping presses last until the newest one ends (an older timer never re-enables the part early).
  * The parts inside inherit `pointer-events` from the element handed in; they never set their own.
+ *
+ * `limit` is for the one part whose being pressed by the agent costs the person nothing: the Stop pill (the agent only
+ * ends its own run). Presses that follow one another closer than the window (1.2 s) keep a part dead for as long as
+ * they last, and an agent that does that near the pill would keep the person from pressing Stop at all. With a limit,
+ * a part dead for `deadMs` without a break is live for the next `liveMs` whatever the presses, so the person can
+ * always press it within `deadMs` + `liveMs`. A press that lands on the pill in that gap presses Stop: the safe way
+ * round. The approval card and Done decide something for the person, so they have no limit.
  */
 export interface PointerYield {
   aside(el: HTMLElement): void;
   apply(el: HTMLElement): void;
 }
 
-export function pointerYield(): PointerYield {
+export interface YieldLimit { deadMs: number; liveMs: number }
+
+export function pointerYield(limit?: YieldLimit): PointerYield {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let current: HTMLElement | null = null;
   let listening = false;
+  /** When the part went dead without a break since, and until when it is held live by the limit. */
+  let deadSince: number | null = null;
+  let liveGapUntil = 0;
+  /** When the part last stopped being held by a press; a gap shorter than `liveMs` does not restart the dead-time count. */
+  let freeSince: number | null = null;
   const retest = (): void => {
     if (timer !== null) clearTimeout(timer);
     timer = null;
     if (!current) return;
     const now = Date.now();
     // A part that is not in the page yet cannot be measured: while any press is live it waits, as if it were on it.
-    const until = current.isConnected ? liveUntil(current.getBoundingClientRect(), now) : liveUntil(null, now);
+    let until = current.isConnected ? liveUntil(current.getBoundingClientRect(), now) : liveUntil(null, now);
+    let wake = until;
+    if (limit) {
+      if (now < liveGapUntil) {
+        freeSince = null;
+        until = 0;
+        wake = liveGapUntil;
+      } else if (until > now) {
+        // A press that follows a gap of a few milliseconds is the same unbroken run: only a gap the person could use
+        // (`liveMs`) starts the count again, or an agent could re-arm the pill with a 1 ms pause between presses.
+        if (freeSince !== null && now - freeSince >= limit.liveMs) deadSince = null;
+        freeSince = null;
+        deadSince ??= now;
+        if (now - deadSince >= limit.deadMs) {
+          liveGapUntil = now + limit.liveMs;
+          deadSince = null;
+          until = 0;
+          wake = liveGapUntil;
+        } else {
+          wake = Math.min(until, deadSince + limit.deadMs);
+        }
+      } else {
+        freeSince ??= now;
+        if (now - freeSince >= limit.liveMs) deadSince = null;
+      }
+    }
     current.style.setProperty('pointer-events', until > now ? 'none' : 'auto');
-    if (until > now) timer = setTimeout(retest, until - now + 1);
+    if (wake > now) timer = setTimeout(retest, wake - now + 1);
   };
   const onMoved = (): void => {
     const now = Date.now();

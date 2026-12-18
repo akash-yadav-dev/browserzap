@@ -172,7 +172,7 @@ export function App() {
       : `Sent to ${lastSent.agent ?? 'your agent'}. It reads this on its next step.` }
     : null;
 
-  const port = 9334;
+  const port = state?.bridgePort ?? 9334;
   const connection = connectionOf(state, port, agents.length, agents.filter(inThisTab).length);
   const detail = state?.authorizationError ?? state?.conflictReason ?? '';
   // Which Chrome profile this panel is in, and how many are connected (A4). Both

@@ -94,6 +94,33 @@
   id that a running call already uses, so a duplicate id can no longer make a running call impossible to cancel.
 - **Windows: `reg` is run by its full system path** (the Downloads folder lookup that now starts with the MCP server, the Chrome
   lookup and setup), so a `reg.exe` sitting in a project folder is never run in its place.
+- **Taking control survives a restart of the extension's service worker.** Chrome stops an idle worker and starts a new one; it
+  forgot who had control, so the agent could carry on after you pressed Stop or Take over, and a hand-off in progress
+  vanished. Who has control, an open hand-off and the tabs where you pressed Cancel on Chrome's debugging bar are now kept for
+  the browser session, and the first action waits for them. A new session starts with none of it.
+- **An agent cannot hand itself back control.** While you have taken over, `task_pause` is refused (`USER_ACTION_REQUIRED`)
+  instead of opening a prompt whose Done button gives control back. An agent's own hand-off (a refused password fill, then
+  `task_pause`) works as before.
+- **`browser_new_tab`, `page_emulate` and `browser_profile_probe` keep to the allowed origins.** A new tab outside
+  `BROWSERZAP_ALLOWED_ORIGINS` is refused, `page_emulate` refuses a page outside them (`reset: true` still works), and a probe
+  that is redirected off them reads nothing there and answers from the address alone. This needs the matching MCP server (the
+  one in this release); an older MCP server sends no list, as before.
+- **Credentials stay out of more of what the debugging tools show.** Five-part encrypted tokens (JWE), `Link` and `Refresh`
+  headers, `name="value"` pairs with a credential name, `url(...)` in a CSS value (`page_styles`), and a token in the path of a
+  request to another site are redacted; so are credentials in the address of the "the tab changed" note. Counts and limits such
+  as `max_tokens` or `"tokens": 123` stay readable.
+- **Comment mode and recording keep more secrets out.** A card number typed into an editable region is not in the text sent
+  with a comment on its panel, the screenshot masks password fields inside a shadow root and `contenteditable="plaintext-only"`
+  boxes too, and the recorder no longer keeps a copy of a sensitive field's value.
+- **The Stop pill cannot be kept unclickable.** An agent that keeps pressing next to it made it pass-through for as long as it
+  liked; it is now pressable for a moment after 2.5 s of unbroken presses. The approval card and Done are unchanged.
+- **The approval ring follows its element when you use reduced motion**, and a page behind an open dialog no longer lists
+  its headings.
+- **Smaller fixes:** the side panel keeps its keepalive connection (it was lost after the first 20 s), Settings no longer
+  counts as an open side panel, a run's status pill and the Cancel run button are drawn in readable colours, the panel names
+  the port you set instead of 9334, an attach started during a detach is not started twice, a condition set after Chrome
+  dropped the debugger is re-attached instead of reported unsupported, a zoom after a device keeps what the conditions need,
+  and the Settings page is checked for remote loads like the side panel is.
 
 ## 0.9.2 — faster, surer clicks and one-call forms (2026-12-14)
 

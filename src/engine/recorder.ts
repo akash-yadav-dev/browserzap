@@ -23,6 +23,25 @@ import { sensitivity } from './visibility';
 export let recording: { off: () => void } | null = null;
 export let recordSeq = 0;
 export const recordedValues = new WeakMap<Element, string>();
+/** Sensitive fields already recorded once. Their value is never kept, not even for comparing (SEC-H8). */
+const recordedSensitive = new WeakSet<Element>();
+
+/**
+ * Whether this field's current value still has to be recorded as a step, remembering what is needed to say "already
+ * recorded". An ordinary field remembers its value, so the same value is not recorded twice (change, then Enter). A
+ * sensitive field (password, card number, one-time code) remembers only that it was recorded: its step carries no value
+ * anyway, and a copy of the secret in a map would outlive the step. Exported for tests/recorder.test.mjs.
+ */
+export function noteRecorded(el: Element, value: string, sensitive: boolean): boolean {
+  if (sensitive) {
+    if (recordedSensitive.has(el)) return false;
+    recordedSensitive.add(el);
+    return true;
+  }
+  if (recordedValues.get(el) === value) return false;
+  recordedValues.set(el, value);
+  return true;
+}
 
 export function controlFor(node: EventTarget | null): Element | null {
   let current = node instanceof Element ? node : null;
@@ -60,11 +79,11 @@ export function isTextField(el: Element): boolean {
 
 /** Record a text field's current value once (on change, or just before Enter submits it). */
 export function recordFill(el: Element): void {
-  const value = (el as HTMLInputElement | HTMLTextAreaElement).value;
-  if (recordedValues.get(el) === value) return;
-  recordedValues.set(el, value);
   const { target, ambiguous, name } = recordTarget(el);
   const sensitive = Boolean(sensitivity(el, name));
+  // A sensitive field's value is not even read here: nothing below uses it.
+  const value = sensitive ? '' : (el as HTMLInputElement | HTMLTextAreaElement).value;
+  if (!noteRecorded(el, value, sensitive)) return;
   emit({ tool: 'field_fill', args: { target }, label: `Type into "${name || 'field'}"`, param: name || 'value', sensitive, ambiguous },
     sensitive ? undefined : value);
 }

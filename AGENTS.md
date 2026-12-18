@@ -15,7 +15,7 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 - `docs/STATUS.md` — **current status**: phases, defect log (D-20…D-34), the audit summary, latest
   results, pending work in priority order, decisions needed. Update it when any of those change.
 - `docs/TOOL_CONTRACT.md` — 55 tools, result envelope, 28-code error taxonomy, target matching.
-- `docs/DECISIONS.md` — **decisions that are easy to undo by accident** (D-0.8-1…12, D-0.9-1, D-0.9-2): no workflow cap in early access, addressed chat messages, choices vs risky words, stored profile names, 0.8 public, the site follows the store, trusted input at the caret (D-0.8-10), the three tab rules (D-0.8-11) , the style-fix guardrails (D-0.9-1) and the settle filter (D-0.9-2). Read before touching those areas.
+- `docs/DECISIONS.md` — **decisions that are easy to undo by accident** (D-0.8-1…12, D-0.9-1…4): no workflow cap in early access, addressed chat messages, choices vs risky words, stored profile names, 0.8 public, the site follows the store, trusted input at the caret (D-0.8-10), the three tab rules (D-0.8-11) , the style-fix guardrails (D-0.9-1) and the settle filter (D-0.9-2). Read before touching those areas.
 - `docs/AUTO_LAUNCH.md` — the first browser call opens the user's Chrome when none is connected; opt-out,
   limits, errors (`EXTENSION_NOT_CONNECTED`, `CHROME_NOT_FOUND`).
 - `docs/RELEASE_CHECKLIST.md` — **public vs internal releases** and the checklist every public release passes.
@@ -168,7 +168,9 @@ JavaScript and test hooks: keep them.
 - **The Stop pill must never be reachable by the agent.** The pill is the one overlay part that takes
   pointer events, so `resolve` treats our hosts as "not covering" a target and the pill turns
   pointer-transparent for the moment of an agent's own trusted click (`stepAside`). Drop either and
-  a control under the pill is reported as covered — or the agent's click presses Stop.
+  a control under the pill is reported as covered — or the agent's click presses Stop. The step-aside is bounded for
+  the pill only (D-0.9-4): after 2.5 s of unbroken presses beside it, it is pressable for 0.6 s whatever the agent
+  does, so an agent that keeps pressing near it cannot make Stop unreachable. The card and Done have no such bound.
 - **Done has the same rule as Stop, for a different reason.** The hand-off prompt's **Done** button
   hands control back, so an agent that could press it would unlock itself. It acts only on a trusted
   click, it is `tabIndex = -1` (a trusted Tab + Enter must not reach it), and the service worker

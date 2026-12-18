@@ -308,3 +308,17 @@ After the press, the guard's answer decides:
 
 What the guard counts as the target is unchanged, so labels, click proxies, shadow roots and icons inside buttons are
 still `hit`. A click at an `offset` and the in-page fallback arm no guard and are not affected.
+
+## D-0.9-4 · The Stop pill's step-aside has a limit; the approval card's and Done's have none (2026-12-18, audit 2b)
+
+Every trusted press the agent sends first makes our overlay parts take no pointer events near the press for about 1.2 s
+(`pointerYield`, and the trap in AGENTS.md), so the agent's own click can never land on Stop, the approval card
+or Done. Pressed again and again beside the pill, that made Stop unclickable for as long as the agent liked.
+
+For the Stop pill only: once the pill has been pass-through for 2.5 s without a break, it is pressable for the next
+0.6 s whatever the presses (`STOP_DEAD_MS`, `STOP_LIVE_MS` in `src/engine/indicator.ts`). A press that lands on it in
+that gap presses Stop, which only ends the agent's own run: the safe way round, and the person can always stop within
+about 3 s. The approval card and Done decide something for the person, so a press landing on them in a gap would let
+the agent approve itself or take control back: they keep the unbounded step-aside. Do not give them a limit, and do not
+add a limit to the pill's single-press window (a click is still never routed to Stop). Tests:
+`tests/overlay-parts.test.mjs` ("SEC-C1 / 2b").

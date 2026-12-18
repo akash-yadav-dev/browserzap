@@ -379,3 +379,55 @@ test('SEC-M7: required keys are own properties, and a cleanup step of a retry ta
   assert.match(validateArguments(save, wf([{ tool: 'browser_press_key', args: { key: 'Escape' }, retry: { from: 0, attempts: 1 } }])),
     /not a known parameter/);
 });
+
+// ─── Audit phase 2b ───
+
+test('SEC-H5: the origin allowlist is attached to browser_new_tab too, so the extension can refuse an address outside it', async (t) => {
+  const stack = await startStack({ env: { BROWSERZAP_ALLOWED_ORIGINS: 'http://127.0.0.1:8788' } });
+  t.after(() => stack.stop());
+  await stack.call('browser_new_tab', { url: 'http://127.0.0.1:8788/a' });
+  await stack.call('browser_list_tabs', {});
+  const [open, list] = stack.received.filter((m) => m.type === 'action');
+  assert.equal(open.action, 'new_tab');
+  assert.deepEqual(open.params.allowedOrigins, ['http://127.0.0.1:8788']);
+  assert.equal(list.params.allowedOrigins, undefined, 'tab listing is still not an origin-scoped action');
+});
+
+test('SEC-M12: the lint checks the Settings page for remote loads like the side panel', () => {
+  assert.match(fs.readFileSync(path.join(root, 'scripts', 'lint.mjs'), 'utf8'), /'settings', 'settings\.html'/);
+  assert.doesNotMatch(fs.readFileSync(path.join(root, 'src', 'settings', 'settings.html'), 'utf8').replace(/127\.0\.0\.1|localhost/g, ''), /https?:\/\//i);
+});
+
+test('SEC-M10: every pill-* class the side panel uses has a style (a pill with no class rendered unstyled)', () => {
+  const css = fs.readFileSync(path.join(root, 'src', 'sidepanel', 'sidepanel.css'), 'utf8');
+  const defined = new Set([...css.matchAll(/\.pill-([a-z]+)\b/g)].map((m) => m[1]));
+  const used = new Set();
+  const dir = path.join(root, 'src', 'sidepanel');
+  for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.tsx'))) {
+    const src = fs.readFileSync(path.join(dir, f), 'utf8');
+    for (const m of src.matchAll(/pill-([a-z]+)\b/g)) used.add(m[1]);
+    // `pill-${x}`: every value x can take in a ternary next to it.
+    for (const m of src.matchAll(/const pill = ([^;]+);/g)) for (const v of m[1].matchAll(/[?:]\s*'([a-z]+)'/g)) used.add(v[1]);
+  }
+  for (const name of used) assert.ok(defined.has(name), `pill-${name} is used but has no rule in sidepanel.css`);
+});
+
+test('SEC-M10: the side panel and Settings name the bridge port the worker reports, not a fixed 9334', () => {
+  const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
+  assert.match(read('src/sidepanel/App.tsx'), /state\?\.bridgePort \?\? 9334/);
+  assert.match(read('src/settings/SettingsApp.tsx'), /state\?\.bridgePort \?\? 9334/);
+  assert.match(read('src/background/service-worker.ts'), /bridgePort: bridge\.bridgePort/);
+});
+
+test('2b: the Stop pill is the one overlay part with a bounded "dead" time; the approval card and Done have none', () => {
+  const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
+  assert.match(read('src/engine/indicator.ts'), /pointerYield\(\{ deadMs: STOP_DEAD_MS, liveMs: STOP_LIVE_MS \}\)/);
+  assert.doesNotMatch(read('src/engine/approval.ts'), /deadMs/);
+  assert.doesNotMatch(read('src/engine/handoff.ts'), /deadMs/);
+});
+
+test('SEC-H10: a call still running when its session ended cannot write the control state back', () => {
+  const source = fs.readFileSync(path.join(root, 'src', 'background', 'service-worker.ts'), 'utf8');
+  const body = source.slice(source.indexOf('function saveControl('), source.indexOf('function forgetControl('));
+  assert.match(body, /if \(sessions\.get\(session\.id\) !== session\) return;/, 'saveControl must skip a session that is no longer the live one');
+});

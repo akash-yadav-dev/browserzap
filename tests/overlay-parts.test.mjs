@@ -104,3 +104,70 @@ test('SEC-H7: restoring a suppressed host keeps display:block !important', () =>
   suppressHost(null);
   restoreHost(null);
 });
+
+test('SEC-C1 / 2b: a part with a limit (the Stop pill) is live for a moment even while an agent presses beside it without a break', (t) => {
+  mockClock(t);
+  const pill = fakeElement();
+  const yielder = pointerYield({ deadMs: 2500, liveMs: 600 });
+  yielder.apply(pill);
+  const states = [];
+  // The agent presses on the pill's place every 500 ms for 8 s, with no pause longer than the press window.
+  for (let ms = 0; ms <= 8000; ms += 100) {
+    if (ms % 500 === 0) { noteYieldPoint({ x: 50, y: 20 }, 1200); yielder.aside(pill); }
+    states.push([ms, pe(pill)]);
+    t.mock.timers.tick(100);
+  }
+  const live = states.filter(([, v]) => v === 'auto').map(([ms]) => ms);
+  assert.ok(live.length > 0, 'the pill became pressable at least once');
+  assert.ok(live[0] <= 2500 + 600, `first live window starts by ${2500 + 600} ms, was ${live[0]}`);
+  // It is dead first (the press is honoured), live for a bounded gap, dead again, and never dead for longer than deadMs + a tick.
+  assert.equal(states[1][1], 'none', 'a fresh press still makes the pill yield');
+  let run = 0, longest = 0;
+  for (const [, v] of states) { run = v === 'none' ? run + 100 : 0; longest = Math.max(longest, run); }
+  assert.ok(longest <= 2500 + 200, `longest unbroken dead time ${longest} ms`);
+});
+
+test('SEC-C1 / 2b: the approval card and Done have no such limit: continuous presses keep them dead', (t) => {
+  mockClock(t);
+  const card = fakeElement();
+  const yielder = pointerYield();
+  yielder.apply(card);
+  for (let ms = 0; ms <= 8000; ms += 100) {
+    if (ms % 500 === 0) { noteYieldPoint({ x: 50, y: 20 }, 1200); yielder.aside(card); }
+    assert.equal(pe(card), 'none', `still dead at ${ms} ms`);
+    t.mock.timers.tick(100);
+  }
+});
+
+test('SEC-C1 / 2b: a limited part still yields to a single press for its whole window', (t) => {
+  mockClock(t);
+  const pill = fakeElement();
+  const yielder = pointerYield({ deadMs: 2500, liveMs: 600 });
+  yielder.apply(pill);
+  noteYieldPoint({ x: 50, y: 20 }, 1200);
+  yielder.aside(pill);
+  t.mock.timers.tick(1100);
+  assert.equal(pe(pill), 'none', 'inside the window');
+  t.mock.timers.tick(200);
+  assert.equal(pe(pill), 'auto', 'after it');
+});
+
+test('SEC-C1 / 2b: a gap of a few milliseconds between presses does not restart the Stop pill\'s dead-time count', (t) => {
+  mockClock(t);
+  const pill = fakeElement();
+  const yielder = pointerYield({ deadMs: 2500, liveMs: 600 });
+  yielder.apply(pill);
+  // Each press holds the pill for 1200 ms; the agent presses again 1210 ms later, so the pill is pressable for 10 ms only.
+  let liveFor = 0;
+  let longest = 0;
+  let run = 0;
+  for (let ms = 0; ms <= 12000; ms += 10) {
+    if (ms % 1210 === 0) { noteYieldPoint({ x: 50, y: 20 }, 1200); yielder.aside(pill); }
+    if (pe(pill) === 'auto') liveFor += 10; // eslint-disable-line
+    run = pe(pill) === 'none' ? run + 10 : 0;
+    longest = Math.max(longest, run);
+    t.mock.timers.tick(10);
+  }
+  assert.ok(liveFor >= 600, `the pill was pressable for ${liveFor} ms in 12 s`);
+  assert.ok(longest <= 2500 + 200, `longest unbroken dead time ${longest} ms`);
+});

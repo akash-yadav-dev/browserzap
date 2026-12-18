@@ -111,6 +111,60 @@ e2e('browser_profile_info and browser_profile_probe: hosts only, and a signed-ou
 
 // ─── Network depth ──────────────────────────────────────────────────────────
 
+/** A second MCP session whose origin allowlist is the primary fixture origin only. */
+async function restricted(run) {
+  const limited = startMcp({ home: stack.home, port: stack.bridgePort, env: { BROWSERZAP_ALLOWED_ORIGINS: base } });
+  try {
+    await until(() => limited.stderr().includes('session_registered'), { what: 'restricted MCP session' });
+    return await run(async (name, args = {}) => limited.call(name, args));
+  } finally {
+    await limited.stop();
+  }
+}
+
+e2e('SEC-H5: a profile probe that is redirected off the session\'s origins reads nothing there: the verdict comes from the address alone', async () => {
+  const altBase = stack.fixtures.altBase;
+  await restricted(async (limited) => {
+    // The shared cookie makes account.html read "signed in" on any fixture origin: if the probe read the page it landed
+    // on, the verdict would be signedIn, and the allowlist would not have held.
+    assert.equal((await call('browser_navigate', { url: `${base}/debug-tools.html` })).ok, true);
+    const off = await limited('browser_profile_probe', { url: `${base}/__redirect?to=${encodeURIComponent(`${altBase}/account.html`)}`, fresh: true });
+    assert.equal(off.ok, true, off.summary);
+    assert.notEqual(off.results[0].classification, 'signedIn', `the page outside the allowlist was read: ${JSON.stringify(off.results[0])}`);
+    assert.equal(off.results[0].classification, 'unknown', JSON.stringify(off.results[0]));
+    assert.match(JSON.stringify(off.results[0]), /outside the origins this session may use/);
+    // A redirect to a login address is an honest "signed out" verdict (from the address), not an error.
+    const login = await limited('browser_profile_probe', { url: `${base}/__redirect?to=${encodeURIComponent(`${altBase}/login`)}`, fresh: true });
+    assert.equal(login.ok, true, login.summary);
+    assert.equal(login.results[0].classification, 'signedOut', JSON.stringify(login.results[0]));
+    assert.match(JSON.stringify(login.results[0]), /sign-in path/);
+    // On the allowed origin the page is still read as before.
+    const same = await limited('browser_profile_probe', { url: `${base}/account.html`, fresh: true });
+    assert.equal(same.results[0].classification, 'signedIn', JSON.stringify(same.results[0]));
+  });
+});
+
+e2e('SEC-H5: browser_new_tab keeps to the allowed origins, and page_emulate on an off-list page is refused except reset', async () => {
+  const altBase = stack.fixtures.altBase;
+  await restricted(async (limited) => {
+    const refused = await limited('browser_new_tab', { url: `${altBase}/index.html` });
+    assert.equal(refused.ok, false, refused.summary);
+    assert.equal(refused.error.code, 'POLICY_BLOCKED');
+    const fine = await limited('browser_new_tab', { url: `${base}/index.html` });
+    assert.equal(fine.ok, true, fine.summary);
+    assert.equal((await limited('browser_close_tab', {})).ok, true);
+
+    // Land the session's tab off the list by a redirect (the navigation itself is reported blocked).
+    assert.equal((await limited('browser_navigate', { url: `${base}/index.html` })).ok, true);
+    const redirected = await limited('browser_navigate', { url: `${base}/redirect.html?to=${encodeURIComponent(`${altBase}/scoped.html`)}` });
+    assert.equal(redirected.error?.code, 'POLICY_BLOCKED');
+    const emulate = await limited('page_emulate', { colorScheme: 'dark' });
+    assert.equal(emulate.error?.code, 'POLICY_BLOCKED', `page_emulate acted on a page outside the allowlist: ${emulate.summary}`);
+    const reset = await limited('page_emulate', { reset: true });
+    assert.notEqual(reset.error?.code, 'POLICY_BLOCKED', 'a reset only gives back what BrowserZap set, and is always allowed');
+  });
+});
+
 e2e('page_request: headers and body, with every credential redacted and the rest intact', async () => {
   // Perf wave 1 (A11, owner decision N-2): response bodies are kept only from the first page_request / page_har of
   // the tab on. Updated by V2: the first call says capture started and has no body for the earlier request; after

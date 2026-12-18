@@ -1303,6 +1303,8 @@ const PAGE_TOOLS = new Set([
   'wait_for_state', 'screenshot_capture', 'browser_press_key', 'browser_scroll', 'element_drag', 'text_select',
   'style_apply', 'style_list', 'style_remove',
   'page_viewport', 'page_emulate', 'page_measure', 'page_check',
+  // A new tab starts on a URL the session may only open inside the allowed origins (0.9.3: the extension checks it).
+  'browser_new_tab',
   // The debugging reads of 0.9.1 all read (or emulate on) the session tab, so the same allowlist applies.
   'page_request', 'page_stream', 'page_har', 'page_dialog', 'page_styles', 'page_storage',
 ]);

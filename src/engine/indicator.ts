@@ -24,6 +24,12 @@ const IDLE_MS = 1500;
 export const INDICATOR_IDLE_MS = IDLE_MS;
 const PULSE_MS = 1500;
 const RING_PULSE_MS = 1100;
+/**
+ * The most the Stop pill stays unpressable to the person because the agent keeps pressing near it, and how long it is
+ * pressable after that (see `pointerYield`). A single press holds it for about 1.2 s, well inside the first.
+ */
+const STOP_DEAD_MS = 2500;
+const STOP_LIVE_MS = 600;
 /** A ring never outlives the question: the approval expires long before this. */
 const RING_MAX_MS = 120_000;
 
@@ -153,7 +159,7 @@ function createParts(root: ShadowRoot): Parts {
 }
 
 /** The pill's step-aside, shared by every redraw (see `pointerYield`). */
-const yielder = pointerYield();
+const yielder = pointerYield({ deadMs: STOP_DEAD_MS, liveMs: STOP_LIVE_MS });
 
 /**
  * A click the agent is about to make lands where the cursor is going. Input
@@ -266,14 +272,17 @@ function showRing(ref: string): void {
   follow();
   ring = { host: fresh, follow };
   ringTimer = setTimeout(() => hideRing(), RING_MAX_MS);
+  // The ring follows its element however motion is set: under "reduce motion" only the pulse is dropped. Without the
+  // listeners a static ring stayed where the page was when it was drawn and, once the page scrolled, circled nothing
+  // (SEC-M9); hideRing removes them either way.
   if (!reducedMotion()) {
     box.animate(
       [{ opacity: 0.5, transform: 'scale(1)' }, { opacity: 1, transform: 'scale(1.015)' }],
       { duration: RING_PULSE_MS, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' },
     );
-    addEventListener('scroll', follow, { capture: true, passive: true });
-    addEventListener('resize', follow, { passive: true });
   }
+  addEventListener('scroll', follow, { capture: true, passive: true });
+  addEventListener('resize', follow, { passive: true });
 }
 
 // ─── Operation ───────────────────────────────────────────────────────────────
