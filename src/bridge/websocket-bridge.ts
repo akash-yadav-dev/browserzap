@@ -24,10 +24,19 @@ const VALID_INBOUND_TYPES = new Set([
   'action', 'cancel', 'ping', 'session_start', 'session_end', 'session_update', 'profile_action',
 ]);
 
-function isValidAgentMessage(msg: unknown): msg is AgentMessage {
+/** A TCP port the bridge can listen on: a whole number from 1 to 65535. */
+export function isValidPort(port: unknown): port is number {
+  return typeof port === 'number' && Number.isInteger(port) && port >= 1 && port <= 65535;
+}
+
+/** Messages that belong to one session carry its id (a string): the service worker looks sessions up by it. */
+const SESSION_MESSAGE_TYPES = new Set(['action', 'cancel', 'session_start', 'session_end', 'session_update']);
+
+export function isValidAgentMessage(msg: unknown): msg is AgentMessage {
   if (!msg || typeof msg !== 'object') return false;
   const m = msg as Record<string, unknown>;
   if (typeof m.type !== 'string' || !VALID_INBOUND_TYPES.has(m.type)) return false;
+  if (SESSION_MESSAGE_TYPES.has(m.type) && (typeof m.session !== 'string' || !m.session)) return false;
   if (m.type === 'action') {
     if (typeof m.id !== 'string' || !m.id) return false;
     if (typeof m.action !== 'string' || !VALID_AGENT_ACTIONS.has(m.action)) return false;
@@ -210,6 +219,11 @@ export class WebSocketBridge {
     return this._status;
   }
 
+  /** The port this bridge connects to (the side panel and Settings name it in their messages). */
+  get bridgePort(): number {
+    return this.port;
+  }
+
   /** True once a non-empty pairing token has been applied. */
   get isPaired(): boolean {
     return this.identity.token.length > 0;
@@ -260,6 +274,8 @@ export class WebSocketBridge {
   }
 
   setPort(port: number): void {
+    // A stored or pasted value that is not a port must not take the bridge off the one it has (SEC-M8).
+    if (!isValidPort(port)) return;
     const changed = this.port !== port;
     this.port = port;
     if (changed) {

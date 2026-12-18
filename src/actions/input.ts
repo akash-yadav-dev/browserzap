@@ -19,6 +19,45 @@ import { MODIFIER_BITS, printableSpec } from '../input/key-spec';
 const attachedTabs = new Set<number>();
 /** Tabs where the user pressed "Cancel" on Chrome's debugging bar. Never re-attach silently. */
 const userDetachedTabs = new Set<number>();
+/**
+ * The same tabs in chrome.storage.session, which outlives a service-worker restart (Chrome stops an idle worker and
+ * starts a new one on the next event): a person's Cancel must not be forgotten because the worker was restarted
+ * (SEC-H10). Browser-session memory only; it clears when the browser closes. The first attach waits for the read.
+ */
+const USER_DETACHED_KEY = 'bz_user_detached';
+let userDetachedLoaded: Promise<void> | null = null;
+let userDetachedWrites: Promise<void> = Promise.resolve();
+
+function loadUserDetached(): Promise<void> {
+  userDetachedLoaded ??= (async () => {
+    try {
+      const stored = await chrome.storage?.session?.get(USER_DETACHED_KEY);
+      const ids: unknown = stored?.[USER_DETACHED_KEY];
+      if (Array.isArray(ids)) for (const id of ids) if (Number.isInteger(id)) userDetachedTabs.add(id as number);
+    } catch { /* no session storage: memory only */ }
+  })();
+  return userDetachedLoaded;
+}
+
+// Read as soon as this worker starts, so the list is almost always in memory before the first action asks.
+void loadUserDetached();
+
+/** Remember a tab the person detached, or forget one; written to the browser session at once. */
+function setUserDetached(tabId: number, on: boolean): void {
+  if (userDetachedTabs.has(tabId) === on) return;
+  if (on) userDetachedTabs.add(tabId);
+  else userDetachedTabs.delete(tabId);
+  saveUserDetached();
+}
+
+function saveUserDetached(): void {
+  // Written in order, and read after the stored list was merged in, so a change made before the first read finished
+  // never leaves the older list behind.
+  userDetachedWrites = userDetachedWrites.then(async () => {
+    await loadUserDetached();
+    await chrome.storage?.session?.set({ [USER_DETACHED_KEY]: [...userDetachedTabs] });
+  }).catch(() => {});
+}
 /** When BrowserZap last attached to each tab: a "canceled" detach right after it is Chrome's, not the person's. */
 const attachedAt = new Map<number, number>();
 /**
@@ -102,7 +141,9 @@ export async function ensureDebuggerAttached(tabId: number): Promise<void> {
   if (attachedTabs.has(tabId)) return;
   const running = attaching.get(tabId);
   if (running) return running;
-  const work = attachAndSetUp(tabId).finally(() => { attaching.delete(tabId); });
+  // Removed only by this attach itself: clearSession (a detach arriving mid-attach) must not make the next caller start
+  // a second attach beside the one still in flight (BUG-H3).
+  const work = attachAndSetUp(tabId).finally(() => { if (attaching.get(tabId) === work) attaching.delete(tabId); });
   attaching.set(tabId, work);
   return work;
 }
@@ -113,6 +154,8 @@ export async function ensureDebuggerAttached(tabId: number): Promise<void> {
  * one of these runs per tab at a time (`attaching`).
  */
 async function attachAndSetUp(tabId: number): Promise<void> {
+  // After a service-worker restart the list comes from the browser session: wait for it before judging the tab.
+  await loadUserDetached();
   if (userDetachedTabs.has(tabId)) {
     throw new ActionFailure(
       'PERMISSION_REQUIRED',
@@ -220,9 +263,9 @@ export async function ensureNetworkDomain(tabId: number): Promise<void> {
  */
 function clearSession(tabId: number, { forgetCancel = false }: { forgetCancel?: boolean } = {}): void {
   attachedTabs.delete(tabId);
-  if (forgetCancel) userDetachedTabs.delete(tabId);
+  if (forgetCancel) setUserDetached(tabId, false);
   attachedAt.delete(tabId);
-  attaching.delete(tabId);
+  // `attaching` is left alone: an attach in flight removes its own entry when it ends (ensureDebuggerAttached).
   networkOn.delete(tabId);
   bodiesOn.delete(tabId);
   networkEnabling.delete(tabId);
@@ -307,7 +350,9 @@ function scheduleIdleDetach(tabId: number): void {
 
 /** The user handed control back; they may now be re-attached. */
 export function clearUserDetached(): void {
+  if (userDetachedTabs.size === 0) return;
   userDetachedTabs.clear();
+  saveUserDetached();
 }
 
 chrome.debugger.onDetach.addListener((source, reason) => {
@@ -319,7 +364,7 @@ chrome.debugger.onDetach.addListener((source, reason) => {
   devlogDetached(source.tabId);
   // Chrome clears its emulation overrides with the debugger: the record must go too.
   emulationDetached(source.tabId);
-  if (reason === 'canceled_by_user' && sinceAttach >= CANCEL_GRACE_MS) userDetachedTabs.add(source.tabId);
+  if (reason === 'canceled_by_user' && sinceAttach >= CANCEL_GRACE_MS) setUserDetached(source.tabId, true);
 });
 
 /**

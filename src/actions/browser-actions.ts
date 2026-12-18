@@ -92,7 +92,7 @@ export type { ActionContext, ApprovalDecision, ApprovalRequest } from './context
 export { completed, failed } from './results';
 export { clearUserDetached, detachDebugger, holdDebugger, markDetached, releaseDebugger } from './input';
 export { BOOKKEEPING_TIMEOUT_MS, runEngine } from './engine-client';
-export { validateNavigationUrl } from './navigation';
+export { newTabRefusal, validateNavigationUrl } from './navigation';
 
 // ─── Limits ──────────────────────────────────────────────────────────────────
 
@@ -2247,13 +2247,12 @@ async function doViewport(id: string, ctx: ActionContext, params: Params): Promi
       await pageState(ctx.tabId));
   }
 
-  const before = viewportFor(ctx.tabId);
   try {
+    // The hold a device took is given back (or handed to the conditions that share it) inside applyZoom.
     await applyZoom(ctx.tabId, zoom as number);
   } catch (err) {
     throw new ActionFailure('INTERNAL', `Chrome did not change this tab's zoom: ${err instanceof Error ? err.message : String(err)}`);
   }
-  if (before?.held) releaseDebugger(ctx.tabId);
   const percent = Math.round((zoom as number) * 100);
   return completed(id, `Zoom ${percent} % for this tab only.`,
     { payload: { viewport: { active: true, mode: 'zoom', zoom } } }, await pageState(ctx.tabId));
@@ -2354,7 +2353,13 @@ const HANDLERS: Record<string, (id: string, ctx: ActionContext, params: Params) 
   streams: doStreams,
   har: doHar,
   dialogs: doDialogs,
-  emulate: doEmulate,
+  // SEC-H5: setting a condition acts on the session tab, so the origin allowlist applies exactly as it does for
+  // page_viewport. `reset: true` is the one exception: it only gives back what BrowserZap set, and a tab that has since
+  // moved off the allowed origins (or to a page we cannot read) must still be clearable.
+  emulate: async (id: string, ctx: ActionContext, params: Params) => {
+    if (params.reset !== true) await checkPage(ctx);
+    return doEmulate(id, ctx, params);
+  },
   styles: doStyles,
   storage: doStorage,
 };

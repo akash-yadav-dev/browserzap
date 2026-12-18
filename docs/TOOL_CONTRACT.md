@@ -301,7 +301,8 @@ Names are compared exactly (after whitespace and case folding), so `within: "Pro
 
 **Open modal dialogs.** While a native modal `<dialog>` or a visible `aria-modal="true"` dialog is open, only the
 controls inside it are candidates and only they appear in `page_inspect` — as for a person, the page behind is out
-of reach. A background "Confirm" never makes "Confirm" ambiguous (0.3.0).
+of reach. A background "Confirm" never makes "Confirm" ambiguous (0.3.0). The page's headings behind an open modal are
+left out of the snapshot too (0.9.3).
 
 **Popups without dialog markup (0.9).** A plain layer that covers the page counts too: pinned (`position: fixed`),
 over at least 85 % of the viewport in both directions, the topmost element at 60 % of nine sample points, and

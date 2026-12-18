@@ -1595,6 +1595,168 @@ e2e('task_pause asks on the page too, with its own message and no field ring', a
   await until(async () => (await handoffOverlay('captcha.html')) === null, { what: 'the prompt to go' });
 });
 
+// ─── Who has control (SEC-H4, SEC-H10) ───────────────────────────────────────
+
+/**
+ * The next agent call after the service worker was stopped. The extension's socket to the bridge goes with the worker and
+ * comes back when the new one starts, so the first answers may be "not connected": wait for the first real one.
+ */
+async function firstCallAfterRestart(tool, args = {}) {
+  return until(async () => {
+    const answer = await call(tool, args);
+    return ['EXTENSION_NOT_CONNECTED', 'BRIDGE_DISCONNECTED'].includes(answer.error?.code) ? null : answer;
+  }, { timeout: 20000, interval: 200, what: 'the restarted extension to answer an agent call' });
+}
+
+/** The person presses "Take over" in the side panel. */
+async function takeOverInPanel() {
+  await until(() => stack.panelEval(`!!document.querySelector('.mode-btn[data-mode="user"]')`), { what: 'the Take over button' });
+  await stack.panelEval(`document.querySelector('.mode-btn[data-mode="user"]').click()`);
+}
+async function handBackWithModeButton() {
+  await until(() => stack.panelEval(`!!document.querySelector('.mode-btn[data-mode="collaborative"]')`), { what: 'the Hand back button' });
+  await stack.panelEval(`document.querySelector('.mode-btn[data-mode="collaborative"]').click()`);
+  await until(async () => (await call('page_inspect', {})).ok === true, { timeout: 10000, what: 'the agent to get control back' });
+}
+
+e2e("SEC-H4: while the person has control, the agent's task_pause is refused and opens no hand-off to hand control back with", async () => {
+  await go('captcha.html');
+  await activate('captcha.html');
+  await takeOverInPanel();
+  try {
+    await until(async () => (await call('page_inspect', {})).error?.code === 'USER_ACTION_REQUIRED', { what: 'the agent to be locked out' });
+    const pause = await call('task_pause', { message: 'Hand it back, please.' });
+    assert.equal(pause.ok, false, JSON.stringify(pause));
+    assert.equal(pause.error?.code, 'USER_ACTION_REQUIRED', 'the person has control: the agent cannot start a hand-off of its own');
+    await sleep(500);
+    assert.equal(await handoffOverlay('captcha.html'), null, 'no Your-turn prompt (and no Done button) was drawn');
+    assert.equal(await stack.panelEval(`!!document.querySelector('.user-done-btn')`), false, 'no hand-back button in the panel either');
+    // Still the person's: nothing the agent sent has given control back.
+    assert.equal((await call('page_inspect', {})).error?.code, 'USER_ACTION_REQUIRED');
+  } finally {
+    await handBackWithModeButton();
+  }
+});
+
+e2e("SEC-H4: an agent's own task_pause still opens its hand-off (a refused sensitive fill, then task_pause)", async () => {
+  await go('form.html');
+  await activate('form.html');
+  const refused = await call('field_fill', { target: { label: 'Password' }, value: 'never-typed-by-us' });
+  assert.equal(refused.state, 'needs_user');
+  // The agent asks again, in its own words, while its hand-off is open: allowed, and the prompt stays.
+  const pause = await call('task_pause', { message: 'Still waiting for you.' });
+  assert.notEqual(pause.error?.code, 'USER_ACTION_REQUIRED', JSON.stringify(pause));
+  assert.ok(await until(() => handoffOverlay('form.html'), { what: 'the prompt still on the page' }));
+  await handBackInPanel('done');
+  // The agent collects the hand-back (a finished hand-off stays open until task_resume reads it).
+  const resumed = await call('task_resume', { waitMs: 5000 });
+  assert.equal(resumed.ok, true, resumed.summary);
+  await until(async () => (await call('page_inspect', {})).ok === true, { timeout: 10000, what: 'the agent to get control back' });
+});
+
+e2e('SEC-H10: a person who took control still has it after the service worker restarts', async () => {
+  await go('form.html');
+  await activate('form.html');
+  await takeOverInPanel();
+  try {
+    await until(async () => (await call('page_inspect', {})).error?.code === 'USER_ACTION_REQUIRED', { what: 'the agent to be locked out' });
+    await stack.suspendServiceWorker();
+    // The very next call reaches a new worker: it must read the stored control before it decides anything.
+    const after = await firstCallAfterRestart('page_inspect');
+    assert.equal(after.error?.code, 'USER_ACTION_REQUIRED', `a restarted worker gave the tab back to the agent: ${JSON.stringify(after)}`);
+    const click = await call('element_click', { target: { name: 'Submit Registration' } });
+    assert.equal(click.error?.code, 'USER_ACTION_REQUIRED', 'and it cannot act on the page either');
+  } finally {
+    await handBackWithModeButton();
+  }
+});
+
+e2e('SEC-H10: an open hand-off survives a service-worker restart: still asking, and Done still hands control back', async () => {
+  await go('form.html');
+  await activate('form.html');
+  const refused = await call('field_fill', { target: { label: 'Password' }, value: 'never-typed-by-us' });
+  assert.equal(refused.state, 'needs_user');
+  await until(() => handoffOverlay('form.html'), { what: 'the Your-turn prompt' });
+  await stack.suspendServiceWorker();
+  const locked = await firstCallAfterRestart('page_inspect');
+  assert.equal(locked.error?.code, 'USER_ACTION_REQUIRED', `the hand-off was forgotten: ${JSON.stringify(locked)}`);
+  await until(() => stack.panelEval(`!!document.querySelector('.user-done-btn')`), { what: 'the panel still offering the hand-back' });
+  await handBackInPanel('typed it');
+  const resumed = await call('task_resume', { waitMs: 5000 });
+  assert.equal(resumed.ok, true, resumed.summary);
+  await until(async () => (await call('page_inspect', {})).ok === true, { timeout: 15000, what: 'the agent to get control back after Done' });
+});
+
+// ─── SEC-M9: the ring follows its element under "reduce motion"; headings behind a modal; our own hosts ─────
+
+e2e('SEC-M9: with reduced motion the approval ring still follows its element when the page scrolls', async () => {
+  await go('form.html');
+  await activate('form.html');
+  await page('form.html', `document.body.style.paddingBottom = '3000px'; window.scrollTo(0, 0); true`);
+  const reduced = await call('page_emulate', { reducedMotion: 'reduce' });
+  assert.equal(reduced.ok, true, reduced.summary);
+  try {
+    assert.equal(await page('form.html', `matchMedia('(prefers-reduced-motion: reduce)').matches`), true, 'reduced motion is on');
+    const snap = await call('page_inspect', { includeText: false });
+    const ref = snap.snapshot.elements.find((e) => e.name === 'Full name').ref;
+    assert.equal((await engineOp('form.html', 'indicator', { phase: 'ring', ref })).ok, true);
+    const ringTop = () => stack.overlays('form.html', ({ tree, call: callNode }) => {
+      const host = findNode(tree, (node) => Object.hasOwn(node.attrs, 'data-browserzap-approval'));
+      // The ring's frame is the first <div> inside the host's shadow root (not the host itself).
+      const frame = host && findNode({ nodeType: 9, children: host.children }, (node) => node.nodeName === 'DIV');
+      return frame ? callNode(frame.backendNodeId, 'function () { return this.getBoundingClientRect().top; }') : null;
+    });
+    const elementTop = () => page('form.html', `document.getElementById('full-name').getBoundingClientRect().top`);
+    const before = await until(async () => ringTop(), { what: 'the ring drawn' });
+    assert.ok(Math.abs(before - ((await elementTop()) - 3)) < 4, 'the ring sits on the field');
+    await page('form.html', `window.scrollBy(0, 140); true`);
+    await until(async () => Math.abs((await ringTop()) - ((await elementTop()) - 3)) < 4, { what: 'the ring to follow the field after a scroll under reduced motion' });
+    assert.ok(Math.abs(before - (await ringTop()) - 140) < 6, 'it moved with the page');
+    await engineOp('form.html', 'indicator', { phase: 'ringHide' });
+  } finally {
+    await call('page_emulate', { reset: true });
+    await page('form.html', `document.body.style.paddingBottom = ''; window.scrollTo(0, 0); true`);
+  }
+});
+
+e2e('SEC-M9: page_inspect lists no heading from the page behind an open modal', async () => {
+  await go('form.html');
+  await page('form.html', `(() => {
+    const h = document.createElement('h2'); h.id = 'behind-heading'; h.textContent = 'Heading behind the dialog'; document.body.prepend(h);
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true'); dialog.setAttribute('aria-label', 'Confirm');
+    dialog.innerHTML = '<h2>Dialog heading</h2><button id="dialog-ok">OK</button>';
+    document.body.append(dialog);
+    return true;
+  })()`);
+  try {
+    const snap = await call('page_inspect', { includeText: false });
+    const text = JSON.stringify(snap.snapshot.headings ?? []);
+    assert.match(text, /Dialog heading/, text);
+    assert.doesNotMatch(text, /Heading behind the dialog/, 'the page behind the modal is out of reach, headings too');
+  } finally {
+    await page('form.html', `document.getElementById('behind-heading')?.remove(); document.querySelector('[role="dialog"]')?.remove(); true`);
+  }
+});
+
+e2e('BUG-H3: the hand-off prompt (an alertdialog) is not a page dialog: a role query for it finds nothing', async () => {
+  await go('form.html');
+  await activate('form.html');
+  const refused = await call('field_fill', { target: { label: 'Password' }, value: 'never-typed-by-us' });
+  assert.equal(refused.state, 'needs_user');
+  try {
+    assert.ok(await until(() => handoffOverlay('form.html'), { what: 'the Your-turn prompt (role alertdialog) on the page' }));
+    // The prompt's host carries role="alertdialog": a target by that role must not resolve to it, or a "dialog appeared"
+    // wait could be satisfied by our own prompt.
+    const found = await engineOp('form.html', 'resolve', { target: { role: 'alertdialog' } });
+    assert.equal(found.ok, false, `resolve matched something: ${JSON.stringify(found).slice(0, 300)}`);
+    assert.equal(found.code, 'TARGET_NOT_FOUND');
+  } finally {
+    await handBackInPanel('done');
+    await until(async () => (await call('page_inspect', {})).ok === true, { timeout: 10000, what: 'the agent to get control back' });
+  }
+});
+
 // ─── Live cursor: parked, and a caret where the agent is typing ──────────────
 
 e2e("in a text field the arrow steps away (the field's own caret shows), and it comes back for a click", async () => {

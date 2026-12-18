@@ -494,6 +494,8 @@ export interface ExtensionState {
   authorizationError?: string | null;
   /** Whether a pairing token has been configured at all. */
   paired: boolean;
+  /** The port the bridge connection uses (9334 unless the person changed it), so the panel names the real one. */
+  bridgePort?: number;
   /** Whether Chrome could start the native messaging host. null until first tried; false means setup is needed. */
   nativeHost?: boolean | null;
   /** The helper's last error: "bridge_foreign" when another install's bridge holds the port. */

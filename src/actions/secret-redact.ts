@@ -11,8 +11,10 @@
  *     signature, csrf, otp, cvv, …);
  *   - in a query string only, also `code`, `key` and `sig` (OAuth codes, API
  *     keys, signed URLs) — as JSON keys those are usually error codes and ids;
- *   - anywhere in a header value or a body: a JWT, and a Bearer/Basic/Token
- *     credential.
+ *   - anywhere in a header value or a body: a JWT (signed, three parts, or
+ *     encrypted, five), and a Bearer/Basic/Token credential;
+ *   - a credential name with a quoted value (`token="…"`, `'secret': '…'`), and
+ *     `url(…)` values in CSS and URLs inside `Link` and `Refresh` headers.
  *
  * It is text-based on purpose: a body cut at 64 KB is no longer valid JSON, and
  * reformatting a body would change the evidence. The rest of the text is left
@@ -34,6 +36,13 @@ const SECRET_NAMES = new Set([
   'xauthkey', 'ocpapimsubscriptionkey', 'xsecretkey', 'secretkey', 'authkey', 'sessionkey', 'xcsrf',
   'samlresponse', 'authcode', 'accesscode',
 ]);
+
+/**
+ * Plural names that are credentials only when the value is a string (SEC-H6): `"secrets": "…"` is one, `"tokens": 123`
+ * (a count), `max_tokens` and `total_tokens` are numbers an agent needs to read. No blanket "plural of a secret
+ * name" rule: that would hide usage counters in every LLM API response.
+ */
+const PLURAL_SECRET_NAMES = new Set(['secrets', 'passwords', 'apikeys', 'accesstokens', 'refreshtokens', 'idtokens']);
 
 /** Extra names that are credentials in a URL query (an OAuth code, a ?key= API key, a signed URL). */
 const QUERY_ONLY_NAMES = new Set(['code', 'key', 'sig', 'accesskey', 'xamzsignature', 'ticket', 'samlrequest']);
@@ -59,7 +68,11 @@ export function isSecretQueryName(name: string): boolean {
   return isSecretName(name) || QUERY_ONLY_NAMES.has(normalise(name));
 }
 
-const JWT = /\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\b/g;
+// The start is `(?<![A-Za-z0-9_-])`, not `\b`: `-` is a character of the token, so `\b` let `-eyJ-eyJ-eyJ…` restart at every dash and
+// scan the rest each time (quadratic, seconds for a 64 KB address).
+const JWT = /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\b/g;
+/** A five-part JWE (compact serialisation): header . encrypted key . iv . ciphertext . tag. The key part is empty for direct encryption. */
+const JWE = /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\b/g;
 const SCHEME_CREDENTIAL = /\b(Bearer|Basic|Token|Digest)\s+[A-Za-z0-9._~+/=-]{8,}/gi;
 
 /** A counter the callers share, so a result can say how many values it hid. */
@@ -69,15 +82,52 @@ function bump(counter: RedactCount | undefined, by = 1): void {
   if (counter) counter.count += by;
 }
 
+/** `name="value"` and `name='value'` (an HTML attribute, a header parameter, an object in text) with a credential name. */
+const QUOTED_PAIR = /(^|[\s,;(?&<{[])([A-Za-z0-9_.-]{1,80})(\s*=\s*)(["'])([^"'\r\n]{1,500})\4/g;
+
 /** JWTs and scheme credentials anywhere in free text. */
 function redactPatterns(text: string, counter?: RedactCount): string {
-  let out = text.replace(JWT, () => { bump(counter); return REDACTED; });
+  // The five-part form first: its first three parts also look like a JWT.
+  let out = text.replace(JWE, () => { bump(counter); return REDACTED; });
+  out = out.replace(JWT, () => { bump(counter); return REDACTED; });
   out = out.replace(SCHEME_CREDENTIAL, (_m, scheme: string) => { bump(counter); return `${scheme} ${REDACTED}`; });
+  out = out.replace(QUOTED_PAIR, (match, lead: string, name: string, eq: string, quote: string, value: string) => {
+    if (!isSecretName(name) || value === REDACTED) return match;
+    bump(counter);
+    return `${lead}${name}${eq}${quote}${REDACTED}${quote}`;
+  });
   return out;
 }
 
+const CSS_SCAN_MAX = 4096;
+
+/**
+ * A CSS value with the address inside each `url(…)` treated like any other URL: its credential parameters, `user:pass@`
+ * and JWTs are replaced (`background-image: url("https://cdn.test/a.png?sig=…")`; page_styles).
+ */
+export function redactCssUrls(value: string, counter?: RedactCount): string {
+  // Only the first CSS_SCAN_MAX characters are read and returned: `url(url(url(…` with no closing bracket makes the
+  // pattern scan to the end from every start, so a long value from a page could cost seconds. What is cut is dropped,
+  // never passed on, and callers clip far shorter than this anyway.
+  const text = value.length > CSS_SCAN_MAX ? value.slice(0, CSS_SCAN_MAX) : value;
+  return text.replace(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s"']*))\s*\)/gi, (match, dq: string | undefined, sq: string | undefined, bare: string | undefined) => {
+    const inner = dq ?? sq ?? bare ?? '';
+    const clean = redactUrl(inner, counter);
+    if (clean === inner) return match;
+    const quote = dq !== undefined ? '"' : sq !== undefined ? "'" : '';
+    return `url(${quote}${clean}${quote})`;
+  });
+}
+
 /** Headers whose value is a URL: an OAuth redirect carries its code or token there. */
-const URL_HEADERS = new Set(['location', 'contentlocation', 'referer', 'refresh']);
+const URL_HEADERS = new Set(['location', 'contentlocation', 'referer']);
+/** Headers that hold URLs among other text: `Link: <https://…?token=…>; rel="next"`, `Refresh: 0; url=https://…`. */
+const EMBEDDED_URL_HEADERS = new Set(['refresh', 'link']);
+/**
+ * A target in these headers: `<…>` (Link, relative or absolute), `url=…` (Refresh), or a bare absolute address. One pattern, so
+ * an address inside `<…>` is read once.
+ */
+const EMBEDDED_URL = /<([^<>\s]*)>|\burl\s*=\s*([^\s;,]+)|https?:\/\/[^\s<>"',;]+/gi;
 
 /**
  * One header value: the whole value when the name is a credential, the URL's
@@ -90,6 +140,14 @@ export function redactHeaderValue(name: string, value: string, counter?: RedactC
     return REDACTED;
   }
   if (URL_HEADERS.has(normalise(name))) return redactUrl(value, counter);
+  if (EMBEDDED_URL_HEADERS.has(normalise(name))) {
+    const clean = value.replace(EMBEDDED_URL, (match, angle: string | undefined, named: string | undefined) => {
+      if (angle !== undefined) return `<${redactUrl(angle, counter)}>`;
+      if (named !== undefined) return match.slice(0, match.length - named.length) + redactUrl(named, counter);
+      return redactUrl(match, counter);
+    });
+    return redactPatterns(clean, counter);
+  }
   // Kubernetes and others pass a bearer token as a WebSocket subprotocol.
   if (normalise(name) === 'secwebsocketprotocol') {
     value = value.replace(/(base64url\.bearer\.authorization\.k8s\.io\.)[A-Za-z0-9_=-]+/g, (_m, head: string) => { bump(counter); return `${head}${REDACTED}`; });
@@ -132,9 +190,9 @@ export function redactUrl(url: string, counter?: RedactCount): string {
  * null. A body cut at its size limit can end inside a string, so an unclosed
  * string at the very end counts as a value too.
  */
-const JSON_PAIR = /("([^"\\]{1,80})"\s*:\s*)("(?:[^"\\]|\\.)*(?:"|\\?$)|-?\d[\d.eE+-]*|true|false|null)/g;
+const JSON_PAIR = /("([^"\\]{1,80})"\s*:\s*)("(?:[^"\\]|\\.)*(?:"|\\?$)|\[\s*"(?:[^"\\]|\\.)*"(?:\s*,\s*"(?:[^"\\]|\\.)*")*\s*\]|-?\d[\d.eE+-]*|true|false|null)/g;
 /** name=value pairs in form-encoded text (a body, an SSE line, a query inside a frame). */
-const FORM_PAIR = /(^|[?#&\s;,])([A-Za-z0-9_.\-[\]]{1,80})=([^&\s;,"']+)/g;
+const FORM_PAIR = /(^|[?#&\s;,"'])([A-Za-z0-9_.\-[\]]{1,80})=([^&\s;,"']+)/g;
 /** JSON inside a JSON string ("identifier":"{\"token\":\"…\"}", ActionCable and friends). */
 const ESCAPED_JSON_PAIR = /(\\"([^"\\]{1,80})\\"\s*:\s*)\\"((?:[^"\\]|\\[^"])*)\\"/g;
 /** JavaScript object literals: an unquoted or single-quoted key, a quoted string value. */
@@ -152,9 +210,12 @@ const HTML_VALUE = /(\b(?:value|content)\s*=\s*)(["'])([^"']*)\2/gi;
 export function redactText(text: string, counter?: RedactCount): string {
   if (!text) return text;
   let out = text.replace(JSON_PAIR, (match, head: string, name: string, value: string) => {
-    if (!isSecretName(name) || value === 'null' || value === '""') return match;
+    const text = value.startsWith('"') || value.startsWith('[');
+    const secret = isSecretName(name) || (PLURAL_SECRET_NAMES.has(normalise(name)) && text);
+    if (!secret || value === 'null' || value === '""') return match;
     bump(counter);
-    return `${head}"${REDACTED}"`;
+    // A list of strings (`"Set-Cookie": ["sid=…"]`, `"secrets": ["…"]`) is one value: it goes whole.
+    return value.startsWith('[') ? `${head}["${REDACTED}"]` : `${head}"${REDACTED}"`;
   });
   out = out.replace(ESCAPED_JSON_PAIR, (match, head: string, name: string, value: string) => {
     if (!isSecretName(name) || !value) return match;

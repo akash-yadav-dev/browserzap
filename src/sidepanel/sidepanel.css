@@ -127,7 +127,8 @@
   .btn { @apply cursor-pointer rounded-lg border border-line bg-bg-1 px-2.5 py-1 text-[12px] font-medium text-fg-0 transition-colors hover:bg-bg-2 disabled:opacity-50; }
   .btn-primary { @apply border-ink bg-ink text-ink-fg hover:bg-ink/85; }
   .btn-ghost { @apply bg-transparent hover:bg-bg-2; }
-  .btn-danger { @apply border-danger/40 bg-danger/10 text-danger hover:bg-danger/20; }
+  /* The ink variant, not the raw danger colour: red on its own 10% tint was 3.47:1 in the light theme (needs 4.5). */
+  .btn-danger { @apply border-danger/40 bg-danger/10 hover:bg-danger/20; color: var(--bz-danger-ink); }
   .card { @apply flex flex-col gap-1.5 rounded-lg border border-line bg-bg-1 p-2.5; }
   .pill { @apply rounded-full px-2 py-px text-[10px] font-bold uppercase tracking-wide; }
   .pill-ok { @apply bg-ok/15; color: var(--bz-ok-ink); }
@@ -140,7 +141,7 @@
   /* The one place the panel asks the person to do something about the connection. */
   .notice { @apply mx-2 mt-2 rounded-xl border border-warn/40 bg-warn/10 p-2.5 text-[12px]; }
   .notice-muted { @apply border-line bg-bg-1; }
-  .notice-bad {@apply border-danger/40 bg-danger/10 text-danger; }
+  .notice-bad { @apply border-danger/40 bg-danger/10; color: var(--bz-danger-ink); }
   .workspace-nav { @apply flex gap-4 border-b border-line bg-bg-1 px-3; }
   .workspace-tab {
     @apply -mb-px cursor-pointer border-0 border-b-2 border-solid border-transparent bg-transparent px-0 py-2 text-[12px] font-medium text-fg-2 transition-colors hover:text-fg-0;

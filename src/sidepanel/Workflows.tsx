@@ -237,7 +237,7 @@ function RunCard({ run, onDismiss, say, params }: {
   run: NonNullable<ExtensionState['workflowRun']>; onDismiss: () => void; say: (t: string, e?: boolean) => void; params: { current: Record<string, string> };
 }) {
   const active = run.status === 'running' || run.status === 'awaiting_approval';
-  const pill = run.status === 'completed' ? 'ok' : active || run.status === 'needs_user' ? 'wait' : 'bad';
+  const pill = run.status === 'completed' ? 'ok' : active || run.status === 'needs_user' ? 'warn' : 'bad';
   const batch = run.batch;
   return (
     <div class="card border-accent/40 bg-accent/10">

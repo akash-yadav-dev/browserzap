@@ -260,7 +260,8 @@ export function requestUrl(raw: string, documentUrl?: string): string {
     let same = false;
     try { same = Boolean(documentUrl) && new URL(documentUrl!).origin === u.origin; } catch { same = false; }
     // A same-origin query keeps its names, and loses the values of credential parameters (?token=, ?code=, ?key=).
-    return clip(same ? redactUrl(`${u.origin}${u.pathname}${u.search}`) : `${u.origin}${u.pathname}`, URL_MAX);
+    // Off the page's origin only the path stays, and a token can sit in a path too (/verify/eyJ…): the same scan as above.
+    return clip(redactUrl(same ? `${u.origin}${u.pathname}${u.search}` : `${u.origin}${u.pathname}`), URL_MAX);
   } catch {
     return '(unparsable url)';
   }
