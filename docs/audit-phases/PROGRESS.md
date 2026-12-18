@@ -16,7 +16,8 @@ Per phase: one Sonnet implementer with rules.md + phaseN.md, then one Sonnet rev
 | 1 | Critical approval bypasses, 30 s test hang, Re-run failed | yes | DONE, committed ("fix(security): an agent can no longer approve its own action...") |
 | 2a | Security and reliability: bridge (Node) | yes | DONE, committed ("fix(security): bridge accepts only the extension and local clients...") |
 | 2b | Security and reliability: extension | yes | DONE, committed ("fix(security): ...") |
-| 3 | Performance and leaks | yes | not started |
+| 3a | Performance and leaks: bridge (Node) | yes | implementer in progress |
+| 3b | Performance and leaks: extension | yes | not started |
 | 4 | Test suite | partly | not started |
 | 5 | Dead code, shared helpers | partly | not started |
 | 6 | Split large files | no | not started |
@@ -177,3 +178,6 @@ Phase 1 coordinator edits (keys.ts labelLike/pressedControl, NEAR_PX, requireApp
 ### Phase 2b review and gate
 Reviewer round 1 (details partly lost to a usage-limit cut; coordinator fixed): stale session write-back after session end (saveControl now skips a session that is no longer the live one), Stop pill re-armed by a few-millisecond gap between presses (freeSince in pointerYield), quadratic css url() regex (redactCssUrls reads 4096 chars). Reviewer round 2 (fresh reviewer): fixes verified; new must-fix: JWT/JWE regexes quadratic on `-eyJ-eyJ...` (now a lookbehind start, 25000 repeats under 1.5 s); should-fix: relative Link/Refresh targets leaked, first form field inside a JSON string leaked, string lists under credential names (`Set-Cookie`, `secrets`) leaked; nits fixed: session_end for an unknown session now forgets saved control, emulation docblock moved, AGENTS.md decision range. Each fix mutation-proved. Not changed (accepted): finding 5 older redaction gaps (`user:pw@` in JSON URLs, `x-api-key:` at start of free text, `X-Authorization`, CSS `image-set("...")`, names `session`/`jwt`/`pass`/`bearer`, tab title), finding 6 structural-only test for the saveControl guard, finding 8 labelLike can be evaded by a page that uses an unlisted role or a long label (documented risk), finding 11 trace tolerance 5 ms.
 Gate: verify 766/766 (lint PASS, tsc clean). E2E one file at a time: debug-tools 11, scenarios 67, panel 23, comment-mode 5, workflows 5, perf-wave2-security 4, perf-wave2-phaseB-trace 2. Headed `npm run demo`: 14 steps ok. Full per-file run by the implementer earlier: 364/368, the 4 failures re-ran green.
+
+## Phase 3a item log
+(The implementer writes here after each item.)
