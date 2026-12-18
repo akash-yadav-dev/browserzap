@@ -29,7 +29,7 @@ const path = require('path');
 const os = require('os');
 
 const { getOrCreateSecret, secretPath, configDir } = require('./secret');
-const { BIND_HOST, DEFAULT_PORT, PROTOCOL_VERSION } = require('./server');
+const { BIND_HOST, DEFAULT_PORT, PROTOCOL_VERSION } = require('./constants');
 const { EXTENSION_ID, STORE_EXTENSION_ID } = require('./extension-id');
 const { STORE_URL } = require('./setup');
 const { isInside: pathInside } = require('./upload-guard');

@@ -107,12 +107,20 @@ for (const file of codeFiles) {
 }
 
 // INV-2: the bridge must never bind a wildcard address.
-const serverSource = read(path.join(root, 'bridge-server', 'server.js'));
-if (/0\.0\.0\.0/.test(serverSource.replace(/\/\/.*$/gm, ''))) {
-  problems.push('INV-2 bridge-server/server.js: contains 0.0.0.0 outside a comment (finding SEC-01).');
+// BIND_HOST is defined in constants.js (server.js imports it): neither file may name a wildcard address, and the one
+// definition must be the loopback address.
+for (const name of ['server.js', 'constants.js']) {
+  const source = read(path.join(root, 'bridge-server', name));
+  if (/0\.0\.0\.0/.test(source.replace(/\/\/.*$/gm, ''))) {
+    problems.push(`INV-2 bridge-server/${name}: contains 0.0.0.0 outside a comment (finding SEC-01).`);
+  }
 }
-if (!/BIND_HOST\s*=\s*'127\.0\.0\.1'/.test(serverSource)) {
-  problems.push("INV-2 bridge-server/server.js: BIND_HOST must be '127.0.0.1'.");
+const constantsSource = read(path.join(root, 'bridge-server', 'constants.js'));
+if (!/const BIND_HOST\s*=\s*'127\.0\.0\.1'/.test(constantsSource)) {
+  problems.push("INV-2 bridge-server/constants.js: BIND_HOST must be '127.0.0.1'.");
+}
+if (/BIND_HOST\s*=[^=]/.test(read(path.join(root, 'bridge-server', 'server.js')).replace(/\/\/.*$/gm, ''))) {
+  problems.push('INV-2 bridge-server/server.js: BIND_HOST must come from constants.js, not be set here.');
 }
 
 // INV-3: the extension must not load remote resources into extension pages.

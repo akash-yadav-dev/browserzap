@@ -100,17 +100,18 @@ test('isLoopbackAddress recognises loopback forms and rejects everything else', 
 });
 
 test('the bind host is never a wildcard', () => {
-  const source = fs.readFileSync(
-    path.join(import.meta.dirname, '..', 'bridge-server', 'server.js'),
-    'utf8',
-  );
-  const withoutComments = source
-    .split('\n')
-    .filter((line) => !line.trimStart().startsWith('//') && !line.trimStart().startsWith('*'))
-    .join('\n');
-
-  assert.doesNotMatch(withoutComments, /0\.0\.0\.0/, 'no wildcard bind in executable code');
-  assert.match(withoutComments, /BIND_HOST = '127\.0\.0\.1'/);
+  // BIND_HOST is defined in constants.js and imported by server.js (and by everything else that needs it).
+  for (const file of ['server.js', 'constants.js']) {
+    const source = fs.readFileSync(path.join(import.meta.dirname, '..', 'bridge-server', file), 'utf8');
+    const withoutComments = source
+      .split('\n')
+      .filter((line) => !line.trimStart().startsWith('//') && !line.trimStart().startsWith('*'))
+      .join('\n');
+    assert.doesNotMatch(withoutComments, /0\.0\.0\.0/, `no wildcard bind in executable code of ${file}`);
+    if (file === 'constants.js') assert.match(withoutComments, /BIND_HOST = '127\.0\.0\.1'/);
+    else assert.doesNotMatch(withoutComments, /BIND_HOST\s*=[^=]/, 'server.js takes BIND_HOST from constants.js');
+  }
+  assert.equal(require('../bridge-server/server.js').BIND_HOST, '127.0.0.1');
 });
 
 // ─── SEC-01: authentication ──────────────────────────────────────────────────

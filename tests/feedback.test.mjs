@@ -219,3 +219,27 @@ test('feedback_list and feedback_get through the MCP server, with the images inl
     await s.stop();
   }
 });
+
+// ─── perf 3a: feedback_wait's pause leaves no timer behind when it is woken early ───
+
+const timers = () => process.getActiveResourcesInfo().filter((r) => r === 'Timeout').length;
+
+test('wakeableDelay: an early wake clears its timer, a quiet one ends on its own (perf 3a)', async () => {
+  const { wakeableDelay } = require('../bridge-server/feedback.js');
+  const base = timers();
+  const woken = wakeableDelay(60_000);
+  assert.equal(timers(), base + 1, 'the pause holds one timer');
+  woken.wake();
+  await woken.promise;
+  assert.equal(timers(), base, 'an early wake leaves no timer holding the process for the rest of the interval');
+
+  const quiet = wakeableDelay(5);
+  await quiet.promise; // runs out on its own
+  quiet.wake(); // waking a finished pause is harmless
+});
+
+test('feedback_wait pauses through wakeableDelay, so every wake clears its timer (perf 3a)', () => {
+  const source = fs.readFileSync(path.join(import.meta.dirname, '..', 'bridge-server', 'mcp-server.js'), 'utf8');
+  assert.match(source, /feedback\.wakeableDelay\(Math\.min\(FEEDBACK_POLL_MS, left\)\)/);
+  assert.doesNotMatch(source, /setTimeout\(resolve, Math\.min\(FEEDBACK_POLL_MS/);
+});

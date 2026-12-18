@@ -14,7 +14,7 @@
 const path = require('path');
 const { spawn } = require('child_process');
 
-const { BIND_HOST, DEFAULT_PORT, PROTOCOL_VERSION } = require('./server');
+const { BIND_HOST, DEFAULT_PORT, PROTOCOL_VERSION } = require('./constants');
 const { isListening, helloProbe, bridgeProtocolFrom, stopBridgeOnPort } = require('./probe');
 
 /** Attempts and spacing for the start-up wait: at most 2 s (20 × 100 ms). */

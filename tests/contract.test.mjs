@@ -38,6 +38,32 @@ test.after(() => {
   fs.rmSync(sandbox, { recursive: true, force: true });
 });
 
+// ─── Cold start (perf 3a): the shared constants do not pull in the whole bridge ─────────────────────────────────────
+
+test('modules that need only the port, the loopback host or the protocol number do not load server.js', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const code = (file) =>
+    `require(${JSON.stringify(path.join(root, 'bridge-server', file))});` +
+    "console.log(JSON.stringify(Object.keys(require.cache).filter((f) => /bridge-server[\\\\/](server|panel)\\.js$/.test(f))))";
+  for (const file of ['ensure-bridge.js', 'probe.js', 'native-host.js', 'setup.js']) {
+    const run = spawnSync(process.execPath, ['-e', code(file)], { encoding: 'utf8', env: { ...process.env, BROWSERZAP_HOME: sandbox } });
+    assert.equal(run.status, 0, `${file} loads: ${run.stderr}`);
+    assert.deepEqual(JSON.parse(run.stdout), [], `${file} must not load server.js or panel.js just to read a constant`);
+  }
+  // index.js and mcp-server.js start things when loaded, so read their top-level requires instead.
+  for (const file of ['index.js', 'mcp-server.js']) {
+    const top = fs.readFileSync(path.join(root, 'bridge-server', file), 'utf8').split(/\r?\n/).filter((line) => /^\S/.test(line));
+    assert.deepEqual(top.filter((line) => /require\('\.\/server(\.js)?'\)/.test(line)), [], `${file} takes its constants from ./constants`);
+  }
+  // server.js still exports the same values, so every other caller keeps working.
+  const constants = require('../bridge-server/constants.js');
+  const server = require('../bridge-server/server.js');
+  for (const name of ['DEFAULT_PORT', 'BIND_HOST', 'PROTOCOL_VERSION', 'sanitizeSessionName', 'fileLogger']) {
+    assert.equal(server[name], constants[name], `server.${name} is the constants.js export`);
+  }
+  assert.equal(constants.BIND_HOST, '127.0.0.1');
+});
+
 // ─── Static contract ─────────────────────────────────────────────────────────
 
 test('MCP tools, the bridge allowlist and the extension allowlist agree', () => {

@@ -125,7 +125,8 @@ function createHintStore({ file, now = Date.now, ttlMs = HINT_TTL_MS } = {}) {
   };
   return {
     get(origin) {
-      const entry = Object.hasOwn(read(), origin) ? read()[origin] : null;
+      const data = read();
+      const entry = Object.hasOwn(data, origin) ? data[origin] : null;
       if (!entry || typeof entry.profileId !== 'string' || !Number.isFinite(entry.at)) return null;
       return now() - entry.at > ttlMs ? null : entry;
     },

@@ -42,20 +42,12 @@ const { LIMITS, MAX_PROBE_PROFILES, PROFILE_PROBE_TIMEOUT_MS, PROFILE_ACTION_TIM
 const { compareVersions } = require('./extension-version');
 const { trace, enabled: traceEnabled } = require('./trace');
 const { STORE_EXTENSION_ID } = require('./extension-id');
+const { DEFAULT_PORT, BIND_HOST, PROTOCOL_VERSION, sanitizeSessionName, fileLogger } = require('./constants');
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
-const DEFAULT_PORT = 9334;
-
-// BROWSERZAP: SEC-01 — loopback only. Never 0.0.0.0.
-const BIND_HOST = '127.0.0.1';
-
-// 2: the task-level tool contract (docs/TOOL_CONTRACT.md). 3: side-panel workflow
-// requests (panel_request / panel_response / panel_event, ADR-008). 4: several
-// Chrome profiles at once (profile_update, profiles_list, profile_select;
-// docs/MULTI_PROFILE.md). The
-// extension must speak the same version; a mismatch closes with 4005.
-const PROTOCOL_VERSION = 4;
+// DEFAULT_PORT, BIND_HOST (loopback only, SEC-01) and PROTOCOL_VERSION live in ./constants so the modules that only need
+// them do not load this whole file; they are imported above and exported again at the bottom.
 
 // BROWSERZAP: SEC-05 — bounds. Agent frames are small (tool arguments). The
 // extension's frames carry screenshots, so it gets a larger cap — but only once
@@ -164,7 +156,6 @@ const PROFILE_ACTIONS = new Set(['profile_info', 'profile_probe']);
 
 // Agent-chosen session ids end up in extension UI and in action ids.
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
-const MAX_SESSION_NAME = 80;
 
 const CLOSE_UNAUTHORIZED = 4003;
 const CLOSE_PROTOCOL = 4004;
@@ -220,14 +211,6 @@ function isValidMessage(msg) {
   if (msg.type === 'profile_action' && (typeof msg.id !== 'string' || !msg.id || !PROFILE_ACTIONS.has(msg.action))) return false;
   if (msg.type === 'profile_reply' && (typeof msg.id !== 'string' || !msg.id || typeof msg.ok !== 'boolean')) return false;
   return true;
-}
-
-function sanitizeSessionName(name) {
-  if (typeof name !== 'string') return null;
-  // Strip control characters; the name is shown in Chrome's tab-group title.
-  // eslint-disable-next-line no-control-regex
-  const cleaned = name.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, MAX_SESSION_NAME);
-  return cleaned || null;
 }
 
 /**
@@ -1477,25 +1460,6 @@ if (require.main === module) {
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
-}
-
-/** Append-only daily log file for a background bridge; files older than 14 days are removed. */
-function fileLogger() {
-  const dir = path.join(configDir(), 'logs');
-  try {
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const cutoff = Date.now() - 14 * 86_400_000;
-    for (const f of fs.readdirSync(dir)) {
-      const m = /^bridge-(\d{4}-\d{2}-\d{2})\.log$/.exec(f);
-      if (m && Date.parse(m[1]) < cutoff) fs.unlinkSync(path.join(dir, f));
-    }
-  } catch { /* logging must never stop the bridge */ }
-  return (msg) => {
-    const now = new Date();
-    try {
-      fs.appendFileSync(path.join(dir, `bridge-${now.toISOString().slice(0, 10)}.log`), `${now.toISOString()} ${msg}\n`, { mode: 0o600 });
-    } catch { /* best effort */ }
-  };
 }
 
 module.exports = {

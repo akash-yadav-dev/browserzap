@@ -100,6 +100,28 @@ test('hints: site → profile only (never what was searched), expire, can be for
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('hints.get reads the file once per lookup (perf 3a)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bz-hints-'));
+  const file = path.join(dir, 'profile-hints.json');
+  const hints = pf.createHintStore({ file });
+  hints.remember('https://dash.cloudflare.com', work);
+  const real = fs.readFileSync;
+  let reads = 0;
+  fs.readFileSync = function patched(target, ...rest) {
+    if (String(target) === file) reads += 1;
+    return real.call(this, target, ...rest);
+  };
+  try {
+    assert.equal(hints.get('https://dash.cloudflare.com').profileId, 'w');
+    assert.equal(reads, 1, 'a hit reads the hints file once');
+    assert.equal(hints.get('https://elsewhere.example'), null);
+    assert.equal(reads, 2, 'a miss reads it once too');
+  } finally {
+    fs.readFileSync = real;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a profile that could not tell is never reported as signed out', () => {
   const unsure = { profile: work, ok: true, classification: 'unknown', found: 'none' };
   assert.match(pf.decideFind([unsure], { find: 'xyz' }).reason, /could not be told whether "work" is signed in/);

@@ -337,4 +337,21 @@ function prune({ now = Date.now(), days = keepDays() } = {}) {
   return removed;
 }
 
-module.exports = { saveBatch, list, get, markDelivered, pendingCount, releaseOrphans, prune, feedbackDir, FeedbackError, MAX_COMMENTS };
+/**
+ * A pause of at most `ms` that ends early when `wake()` is called (feedback_wait's poll interval). Waking clears the
+ * timer, so an early wake leaves no timer behind that holds the process for the rest of the interval.
+ */
+function wakeableDelay(ms) {
+  let timer;
+  let wake;
+  const promise = new Promise((resolve) => {
+    timer = setTimeout(resolve, ms);
+    wake = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+  });
+  return { promise, wake };
+}
+
+module.exports = { saveBatch, list, get, markDelivered, pendingCount, releaseOrphans, prune, feedbackDir, wakeableDelay, FeedbackError, MAX_COMMENTS };
