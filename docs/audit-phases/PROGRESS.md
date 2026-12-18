@@ -15,7 +15,7 @@ Per phase: one Sonnet implementer with rules.md + phaseN.md, then one Sonnet rev
 |---|---|---|---|
 | 1 | Critical approval bypasses, 30 s test hang, Re-run failed | yes | DONE, committed ("fix(security): an agent can no longer approve its own action...") |
 | 2a | Security and reliability: bridge (Node) | yes | DONE, committed ("fix(security): bridge accepts only the extension and local clients...") |
-| 2b | Security and reliability: extension | yes | not started |
+| 2b | Security and reliability: extension | yes | implementer in progress |
 | 3 | Performance and leaks | yes | not started |
 | 4 | Test suite | partly | not started |
 | 5 | Dead code, shared helpers | partly | not started |
@@ -148,3 +148,6 @@ All Phase 2a items implemented. Remaining: CHANGELOG, gate (verify, build:e2e, E
 Reviewer round 1: CHANGES NEEDED (R1 over-cap close code 4003 was read as a wrong token and locked clients out; R2 SEC-H3 bypass through Windows 8.3 names, NTFS streams and UNC admin shares; R3 no test freed a slot on close; R4 SEC-M4 skipped retry.before steps). Fixed by the coordinator: close 1013 and cap 64 (probe still recognises a bridge at its cap), realpathSync.native + realFile + identity (dev/ino) check, slot test, retry.before loop; also R5 message, R9 and `comments:[null]`. Reviewer round 2: only the UNC gap left, fixed with the identity check. Each fix mutation-proved. Not changed (nits, accepted): R6 test for the inflight.delete gate, R7 masking very short values, R8 URL redaction is a blocklist.
 Gate: verify 729/729 (lint PASS, tsc clean). E2E one file at a time: panel 21, workflows 5, upload 6, concurrent-agents 4, misc 5, comment-mode 4, phaseC-sessions 9, perf-wave2-security 4. Flaky and unrelated to 2a: tests/note-queue.test.mjs "a drain does not forget a newer operation" under CPU load (40 ms timings); perf-wave2-phaseC timing tests under load.
 Compatibility: no wire or protocol change. A web page or foreign Host can no longer open the socket; saved workflows with a default on a sensitive field now fail to load with the reason; `--purge` needs bridge-secret or paired.json.
+
+## Phase 2b item log
+(The implementer writes here after each item.)
