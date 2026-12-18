@@ -103,6 +103,7 @@ const PACING = {
 const RETRY_STEP = {
   type: 'object',
   description: 'A cleanup step (e.g. press Escape) run before repeating a group of steps. Same shape as a step.',
+  additionalProperties: false,
   required: ['tool'],
   properties: {
     tool: { type: 'string', maxLength: 32 },
@@ -1371,7 +1372,7 @@ function check(schema, value, at, root = schema) {
       return `${at} needs at least one of: ${Object.keys(schema.properties || {}).join(', ')}`;
     }
     for (const key of schema.required || []) {
-      if (!(key in value)) return `${at}.${key} is required`;
+      if (!Object.hasOwn(value, key)) return `${at}.${key} is required`;
     }
     for (const key of keys) {
       // Own properties only: `__proto__` or `constructor` must not resolve

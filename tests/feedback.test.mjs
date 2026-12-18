@@ -83,6 +83,66 @@ test('unknown attachment types are dropped and long strings are cut', () => with
   assert.deepEqual(batch.comments[0].attachments, []);
 }));
 
+test('SEC-M5: file names in batch.json cannot point outside the batch folder, and its id is not trusted', () => withHome((feedback, home) => {
+  const saved = feedback.saveBatch({ comments: [comment()] });
+  const secretFile = path.join(home, 'outside.txt');
+  fs.writeFileSync(secretFile, 'secret');
+  const file = path.join(saved.dir, 'batch.json');
+  const record = JSON.parse(fs.readFileSync(file, 'utf8'));
+  record.id = 'fb-20200101000000-aaaaaa';
+  record.comments[0].screenshot = '../../outside.txt';
+  record.comments[0].attachments = ['c1-a1.png', '..\\..\\outside.txt', '/etc/passwd', 'c1/../../x.png', 42];
+  fs.writeFileSync(file, JSON.stringify(record));
+  const batch = feedback.get(saved.id);
+  assert.equal(batch.id, saved.id, 'the folder that was asked for, not the id the file claims');
+  assert.equal(batch.dir, saved.dir);
+  assert.equal(batch.comments[0].screenshot, null, 'a name that is not one this module writes is dropped');
+  assert.deepEqual(batch.comments[0].attachments, [path.join(saved.dir, 'c1-a1.png')]);
+  // A batch.json without the arrays does not throw either.
+  fs.writeFileSync(file, JSON.stringify({ ...record, comments: [{ ...record.comments[0], attachments: null }] }));
+  assert.deepEqual(feedback.get(saved.id).comments[0].attachments, []);
+  // Nor does a batch.json whose comments is not a list (get() goes through list()).
+  fs.writeFileSync(file, JSON.stringify({ ...record, comments: 'oops' }));
+  assert.doesNotThrow(() => feedback.get(saved.id));
+  assert.doesNotThrow(() => feedback.list());
+  fs.writeFileSync(file, JSON.stringify({ ...record, comments: [null, 3, record.comments[0]] }));
+  assert.equal(feedback.get(saved.id).comments.length, 1, 'entries that are not objects are dropped');
+}));
+
+test('SEC-M5: a credential in a stored page URL is redacted, an ordinary query is kept', () => withHome((feedback) => {
+  const urls = {
+    'https://user:hunter2@app.example/p?tab=2&q=shoes': 'https://app.example/p?tab=2&q=shoes',
+    'https://app.example/cb?access_token=abc123&state=x': 'https://app.example/cb?access_token=%5Bredacted%5D&state=x',
+    'https://app.example/cb?code=4%2F0AfJohXn1234567890abcdefghijk&page=3': 'https://app.example/cb?code=%5Bredacted%5D&page=3',
+    'https://app.example/shop?code=SAVE10&country=DE': 'https://app.example/shop?code=SAVE10&country=DE',
+    'https://app.example/x?apiKey=k1&api_key=k2&sig=s&password=p&next=%2Fhome': 'https://app.example/x?apiKey=%5Bredacted%5D&api_key=%5Bredacted%5D&sig=%5Bredacted%5D&password=%5Bredacted%5D&next=%2Fhome',
+    'https://app.example/x?foo=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc123def': 'https://app.example/x?foo=%5Bredacted%5D',
+    'https://app.example/cb#access_token=zzz&token_type=bearer': 'https://app.example/cb#access_token=%5Bredacted%5D&token_type=bearer',
+    'https://app.example/docs?max_tokens=5&monkey=1#pricing': 'https://app.example/docs?max_tokens=5&monkey=1#pricing',
+  };
+  for (const [input, expected] of Object.entries(urls)) {
+    const saved = feedback.saveBatch({ comments: [comment({ page: { url: input, title: 't' } })] });
+    assert.equal(feedback.get(saved.id).comments[0].page.url, expected, input);
+    assert.ok(!fs.readFileSync(path.join(saved.dir, 'batch.json'), 'utf8').includes('hunter2'), 'not on disk either');
+  }
+}));
+
+test('SEC-M12: batch.json is replaced through a temporary file, never written in place', () => withHome((feedback) => {
+  const saved = feedback.saveBatch({ comments: [comment()] });
+  const file = path.join(saved.dir, 'batch.json');
+  const writes = [];
+  const realWrite = fs.writeFileSync;
+  fs.writeFileSync = (target, ...rest) => { writes.push(String(target)); return realWrite.call(fs, target, ...rest); };
+  try {
+    feedback.markDelivered(saved.id);
+  } finally {
+    fs.writeFileSync = realWrite;
+  }
+  assert.ok(writes.length >= 1 && !writes.includes(file), 'the live file is not opened for writing');
+  assert.deepEqual(fs.readdirSync(saved.dir).sort(), ['batch.json', 'c1-a1.png', 'c1.png'], 'no temporary file is left');
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).delivered, true);
+}));
+
 test('old batches are pruned', () => withHome((feedback) => {
   feedback.saveBatch({ comments: [comment()] }, { now: new Date(Date.now() - 10 * 86_400_000) });
   assert.equal(feedback.list().length, 1);

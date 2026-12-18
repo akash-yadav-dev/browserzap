@@ -9,6 +9,7 @@
 
 const net = require('net');
 const { execFileSync } = require('child_process');
+const { systemExecutable } = require('./system-bin');
 const { WebSocket } = require('ws');
 
 const { BIND_HOST, PROTOCOL_VERSION } = require('./server');
@@ -148,12 +149,12 @@ function nodePidsOnPort(port) {
   const pids = new Set();
   try {
     if (process.platform === 'win32') {
-      const lines = execFileSync('netstat', ['-ano', '-p', 'TCP'], { encoding: 'utf8', windowsHide: true }).split(/\r?\n/);
+      const lines = execFileSync(systemExecutable('netstat'), ['-ano', '-p', 'TCP'], { encoding: 'utf8', windowsHide: true }).split(/\r?\n/);
       for (const line of lines) {
         const cols = line.trim().split(/\s+/);
         if (cols[1] === `${BIND_HOST}:${port}` && cols[3] === 'LISTENING') pids.add(cols[4]);
       }
-      return [...pids].filter((pid) => /node\.exe/i.test(execFileSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true })));
+      return [...pids].filter((pid) => /node\.exe/i.test(execFileSync(systemExecutable('tasklist'), ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true })));
     }
     for (const pid of execFileSync('lsof', ['-ti', `tcp:${port}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).split(/\s+/).filter(Boolean)) {
       // `comm` can be Node's thread name ("MainThread") on Linux; the command line names node.
@@ -163,12 +164,29 @@ function nodePidsOnPort(port) {
   return [...pids];
 }
 
-/** Stop the node processes holding the port and wait (bounded) until it is free. */
+/**
+ * Is what listens on `port` a BrowserZap bridge, whatever its secret or version? A bridge answers a hello with a token it
+ * does not know by closing with one of its own codes (4001 to 4005: replaced, conflict, unauthorized, protocol, version),
+ * which an old or differently-keyed bridge does too. Another node program on the port never does.
+ */
+async function isBrowserZapBridge(port) {
+  const hello = await helloProbe({ port, token: '', session: 'identify', name: 'identify', timeoutMs: PROBE_IDENTIFY_MS });
+  if (hello.ok) {
+    hello.ws.close();
+    return true;
+  }
+  // A bridge at its unauthenticated-socket cap still answers, with 1013 (try again later).
+  return (hello.code >= 4001 && hello.code <= 4005) || (hello.code === 1013 && hello.reason === 'too-many-connections');
+}
+const PROBE_IDENTIFY_MS = 3000;
+
+/** Stop the node processes holding the port and wait (bounded) until it is free. Only a BrowserZap bridge is ever stopped. */
 async function stopBridgeOnPort(port) {
+  if (!(await isBrowserZapBridge(port))) return [];
   const pids = nodePidsOnPort(port);
   for (const pid of pids) {
     try {
-      if (process.platform === 'win32') execFileSync('taskkill', ['/PID', pid, '/F'], { stdio: 'ignore', windowsHide: true });
+      if (process.platform === 'win32') execFileSync(systemExecutable('taskkill'), ['/PID', pid, '/F'], { stdio: 'ignore', windowsHide: true });
       else process.kill(Number(pid), 'SIGTERM');
     } catch { /* already gone */ }
   }
@@ -176,4 +194,4 @@ async function stopBridgeOnPort(port) {
   return pids;
 }
 
-module.exports = { isListening, helloProbe, listProfiles, bridgeProtocolFrom, nodePidsOnPort, stopBridgeOnPort };
+module.exports = { isListening, helloProbe, listProfiles, bridgeProtocolFrom, nodePidsOnPort, stopBridgeOnPort, isBrowserZapBridge };

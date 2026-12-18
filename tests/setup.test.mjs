@@ -807,3 +807,19 @@ test('doctor: an npx entry on Windows is a batch shim and is started through cmd
   assert.equal(seen.options.windowsVerbatimArguments, true);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('SEC-H11: cmdArg quotes what cmd.exe treats as syntax and refuses a % or a quote it cannot pass safely', async () => {
+  const { cmdArg, mcpHandshake } = require('../bridge-server/setup.js');
+  assert.equal(cmdArg('plain-arg_1.2'), 'plain-arg_1.2');
+  assert.equal(cmdArg('has space'), '"has space"');
+  assert.equal(cmdArg('a&b'), '"a&b"');
+  for (const bad of ['%COMSPEC%', '50%', 'say "hi"', 'two\nlines', 'a\0b']) {
+    assert.throws(() => cmdArg(bad), { code: 'UNSAFE_CMD_ARG' }, JSON.stringify(bad));
+  }
+  let spawned = false;
+  const result = await mcpHandshake({ command: 'npx', args: ['-y', '%USERPROFILE%'], batch: true, timeoutMs: 200,
+    spawnProcess: () => { spawned = true; throw new Error('must not run'); } });
+  assert.equal(spawned, false, 'nothing is started for an unsafe argument');
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /cmd\.exe cannot pass safely/);
+});

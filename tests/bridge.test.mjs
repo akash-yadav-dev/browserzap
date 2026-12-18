@@ -768,3 +768,265 @@ test('PERF-01: a live bridge still gives a dropped agent its grace period', asyn
   assert.equal(started.length, 1, 'the dropped session waits out SESSION_GRACE_MS');
   for (const timer of started) clearTimeout(timer);
 });
+
+// ─── SEC-H1: who may open the socket (Host and Origin) ───────────────────────
+
+const { isLoopbackHost, isAllowedOrigin } = require('../bridge-server/server.js');
+const pairing = require('../bridge-server/pairing.js');
+const EXT_ORIGIN = `chrome-extension://${'a'.repeat(32)}`;
+
+/** Try to open a socket with the given handshake options; resolve 'open' or the HTTP status that refused it. */
+function openOutcome(port, options = {}, url) {
+  return new Promise((resolve) => {
+    const ws = new WebSocket(url ?? `ws://127.0.0.1:${port}`, options);
+    ws.on('open', () => { ws.close(); resolve('open'); });
+    ws.on('unexpected-response', (_req, res) => { res.resume(); resolve(res.statusCode); });
+    ws.on('error', () => {});
+  });
+}
+
+test('SEC-H1: isLoopbackHost accepts only our own loopback names, with any port', () => {
+  for (const ok of ['127.0.0.1', '127.0.0.1:9334', 'localhost', 'LOCALHOST:5', 'localhost:65535', '[::1]', '[::1]:9334', '127.1.2.3:80']) {
+    assert.equal(isLoopbackHost(ok), true, ok);
+  }
+  for (const bad of ['evil.example', 'evil.example:9334', 'localhost.evil.example', '127.0.0.1.evil.example', 'x.localhost.evil.com:80',
+    '0.0.0.0:9334', '192.168.1.5', '[fe80::1]', '', undefined, 'localhost:abc', 'localhost:1:2', ' localhost', '127.0.0.1@evil.example']) {
+    assert.equal(isLoopbackHost(bad), false, String(bad));
+  }
+});
+
+test('SEC-H1: isAllowedOrigin accepts no origin or an extension origin, never a web page', () => {
+  assert.equal(isAllowedOrigin(undefined), true);
+  assert.equal(isAllowedOrigin(EXT_ORIGIN), true);
+  assert.equal(isAllowedOrigin(`chrome-extension://${'gienkaoaimdjmcjdejjanmbkpfakmkno'}`), true);
+  for (const bad of ['https://evil.example', 'http://127.0.0.1:9334', 'http://localhost', 'null', '', 'file://', 'moz-extension://abc',
+    `chrome-extension://${'a'.repeat(31)}`, `chrome-extension://${'z'.repeat(32)}`, `${EXT_ORIGIN}/x`, `chrome-extension://${'a'.repeat(32)}.evil.example`]) {
+    assert.equal(isAllowedOrigin(bad), false, bad);
+  }
+});
+
+test('SEC-H1: a web page cannot open the socket; an extension, a Node client and every loopback name can', async (t) => {
+  const { server, port } = await startBridge();
+  t.after(() => server.close());
+
+  assert.equal(await openOutcome(port, { origin: 'https://evil.example' }), 401, 'a web origin is refused');
+  assert.equal(await openOutcome(port, { origin: 'http://127.0.0.1:9334' }), 401, 'even a page served from loopback is refused');
+  assert.equal(await openOutcome(port, { headers: { Host: 'evil.example:9334' } }), 401, 'a rebinding host name is refused');
+  assert.equal(await openOutcome(port, { origin: EXT_ORIGIN }), 'open', 'the extension connects');
+  assert.equal(await openOutcome(port, {}), 'open', 'a Node client (no Origin) connects');
+  assert.equal(await openOutcome(port, {}, `ws://localhost:${port}`), 'open', 'localhost works');
+});
+
+test('SEC-H1: on a fresh install a web page cannot pair; the extension still can', async (t) => {
+  pairing.clear();
+  const { server, port } = await startBridge({ secret: 'c'.repeat(64) });
+  t.after(() => { server.close(); pairing.clear(); });
+
+  const hello = { type: 'hello', role: 'extension', pair: true, instanceId: 'fresh-instance', protocolVersion: PROTOCOL_VERSION, browser: 'chrome' };
+  // The attack: a page the person visits opens ws://127.0.0.1 and asks to pair; the reply would hand it the install token.
+  const page = new WebSocket(`ws://127.0.0.1:${port}`, { origin: 'https://evil.example' });
+  const pageMessages = [];
+  page.on('message', (d) => pageMessages.push(d.toString()));
+  page.on('error', () => {});
+  page.on('open', () => page.send(JSON.stringify(hello)));
+  await new Promise((r) => page.on('close', r));
+  assert.deepEqual(pageMessages, [], 'no token is handed to a page');
+  assert.equal(pairing.canAutoPair('another'), true, 'nothing was recorded: the install is still fresh');
+  assert.deepEqual(Object.keys(pairing.read().instances), [], 'the page did not pair');
+
+  // The legitimate case: the extension (an extension origin) pairs and receives the token.
+  const ext = new WebSocket(`ws://127.0.0.1:${port}`, { origin: EXT_ORIGIN });
+  const seen = [];
+  ext.on('message', (d) => seen.push(JSON.parse(d.toString())));
+  ext.on('open', () => ext.send(JSON.stringify(hello)));
+  await waitFor(() => seen.some((m) => m.event === 'paired'));
+  assert.equal(seen.find((m) => m.event === 'paired').data.token, 'c'.repeat(64));
+  ext.close();
+  assert.deepEqual(Object.keys(pairing.read().instances), ['fresh-instance']);
+});
+
+// ─── SEC-H11: sockets that have not said hello ───────────────────────────────
+
+test('SEC-H11: a frame past the pre-auth cap closes a socket that has not said hello', async (t) => {
+  const { MAX_PRE_AUTH_FRAME_BYTES } = require('../bridge-server/server.js');
+  const { server, port } = await startBridge();
+  t.after(() => server.close());
+  assert.ok(MAX_PRE_AUTH_FRAME_BYTES >= 16 * 1024 && MAX_PRE_AUTH_FRAME_BYTES < MAX_FRAME_BYTES, 'a hello must fit, an agent frame is far larger');
+
+  const ws = connect(port);
+  await new Promise((r) => ws.on('open', r));
+  ws.send(JSON.stringify({ type: 'hello', role: 'agent', token: TEST_SECRET, pad: 'x'.repeat(MAX_PRE_AUTH_FRAME_BYTES) }));
+  assert.equal(await closedWith(ws), 1009, 'a big first frame is refused before it is parsed');
+
+  // A normal hello (even a fat one) is still fine.
+  const ok = connect(port);
+  await new Promise((r) => ok.on('open', r));
+  ok.send(JSON.stringify({ type: 'hello', role: 'agent', token: TEST_SECRET, protocolVersion: PROTOCOL_VERSION, name: 'n'.repeat(500) }));
+  const reply = await firstMessage(ok);
+  assert.equal(reply?.type, 'session_started');
+  ok.close();
+});
+
+test('SEC-H11: only a few sockets may wait without a hello, and a slot frees when one closes or identifies', async (t) => {
+  const { MAX_UNAUTHENTICATED_SOCKETS } = require('../bridge-server/server.js');
+  const { server, port } = await startBridge();
+  t.after(() => server.close());
+
+  const waiting = [];
+  for (let i = 0; i < MAX_UNAUTHENTICATED_SOCKETS; i++) {
+    const ws = connect(port);
+    await new Promise((r) => ws.on('open', r));
+    waiting.push(ws);
+  }
+  const extra = connect(port);
+  extra.on('error', () => {});
+  // 1013 "try again later", never 4003: the MCP server and the extension read 4003 as a wrong token and stop reconnecting.
+  assert.equal(await closedWith(extra), 1013, 'the next one is turned away, and told to retry');
+  assert.equal(await require('../bridge-server/probe.js').isBrowserZapBridge(port), true, 'a bridge at its cap is still recognised as one');
+
+  // One identifies: its slot is free for another.
+  waiting[0].send(JSON.stringify({ type: 'hello', role: 'agent', token: TEST_SECRET, protocolVersion: PROTOCOL_VERSION }));
+  assert.equal((await firstMessage(waiting[0]))?.type, 'session_started');
+  const again = connect(port);
+  await new Promise((r) => again.on('open', r));
+  again.send(JSON.stringify({ type: 'hello', role: 'agent', token: TEST_SECRET, protocolVersion: PROTOCOL_VERSION }));
+  assert.equal((await firstMessage(again))?.type, 'session_started', 'a freed slot is reused');
+
+  for (const ws of [...waiting, again]) ws.close();
+});
+
+test('SEC-H11: a full house of sockets that close, or never identify, frees every slot', async (t) => {
+  const { MAX_UNAUTHENTICATED_SOCKETS } = require('../bridge-server/server.js');
+  const { server, port } = await startBridge();
+  t.after(() => server.close());
+
+  const waiting = [];
+  for (let i = 0; i < MAX_UNAUTHENTICATED_SOCKETS; i++) {
+    const ws = connect(port);
+    await new Promise((r) => ws.on('open', r));
+    waiting.push(ws);
+  }
+  const closed = waiting.map((ws) => closedWith(ws));
+  for (const ws of waiting) ws.close();
+  await Promise.all(closed);
+  // The server learns of each close a moment after the client does: a slot must come back, not stay taken for good.
+  let outcome = null;
+  for (const end = Date.now() + 3000; Date.now() < end && outcome !== 'session_started';) {
+    const ws = connect(port);
+    ws.on('error', () => {});
+    await new Promise((r) => ws.on('open', r));
+    ws.send(JSON.stringify({ type: 'hello', role: 'agent', token: TEST_SECRET, protocolVersion: PROTOCOL_VERSION }));
+    outcome = (await firstMessage(ws).catch(() => null))?.type ?? null;
+    ws.close();
+    if (outcome !== 'session_started') await new Promise((r) => setTimeout(r, 20));
+  }
+  assert.equal(outcome, 'session_started', 'closed sockets gave their slots back');
+});
+
+// ─── SEC-H3: files file_upload must never send, and "inside a folder" ────────
+
+const { secretLooking, isInside } = require('../bridge-server/upload-guard.js');
+
+test('SEC-H3: secretLooking names browser profiles on every system, credential stores and BrowserZap\'s own data', () => {
+  const config = path.join(sandbox, 'cfg');
+  fs.mkdirSync(config, { recursive: true });
+  const refused = [
+    ['C:\\Users\\a\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Cookies', /browser profile/],
+    ['/Users/a/Library/Application Support/Google/Chrome/Default/Cookies', /browser profile/],
+    ['/Users/a/Library/Application Support/Firefox/Profiles/x.default/cookies.sqlite', /browser profile/],
+    ['/home/a/.config/google-chrome/Default/Cookies', /browser profile/],
+    ['/home/a/.config/chromium/Default/Login Data', /browser profile/],
+    ['/home/a/.mozilla/firefox/x.default/logins.json', /browser profile/],
+    ['/Users/a/Library/Keychains/login.keychain-db', /credentials store/],
+    ['C:\\Users\\a\\AppData\\Roaming\\Microsoft\\Credentials\\ABC', /credentials store/],
+    ['C:\\Users\\a\\AppData\\Roaming\\Microsoft\\Protect\\S-1-5\\key', /credentials store/],
+    ['C:\\Users\\a\\AppData\\Local\\Microsoft\\Vault\\x', /credentials store/],
+    ['/home/a/.config/gh/hosts.yml', /credentials folder/],
+    ['/home/a/.ssh/config', /credentials folder/],
+    ['/home/a/.pgpass', /credentials file/],
+    ['/home/a/work/.bzkey', /credentials file/],
+    [path.join(config, 'bridge-secret'), /BrowserZap's own data/],
+    [`${config}${path.sep}${path.sep}bridge-secret`, /BrowserZap's own data/],
+  ];
+  for (const [file, expected] of refused) {
+    assert.match(String(secretLooking(file, config)), expected, file);
+  }
+  for (const fine of ['/home/a/Documents/cv.pdf', 'C:\\Users\\a\\Desktop\\invoice.docx', '/home/a/.config/notes/todo.txt', '/home/a/Downloads/google-chrome-notes.txt']) {
+    assert.equal(secretLooking(fine, config), null, fine);
+  }
+});
+
+test('SEC-H3: the config directory is matched after realpath, with or without a trailing slash', () => {
+  const real = path.join(sandbox, 'realcfg');
+  fs.mkdirSync(real, { recursive: true });
+  const link = path.join(sandbox, 'linkcfg');
+  try { fs.symlinkSync(real, link, 'junction'); } catch { return; /* no permission to link here: the slash case below still runs */ }
+  assert.match(String(secretLooking(path.join(fs.realpathSync(link), 'license'), link)), /own data/, 'a linked BROWSERZAP_HOME');
+  assert.match(String(secretLooking(path.join(real, 'license'), `${real}${path.sep}`)), /own data/, 'a trailing slash on BROWSERZAP_HOME');
+});
+
+test('SEC-H3: a Windows 8.3 short name, an NTFS stream and a \\\\?\\ prefix are matched like the real name', () => {
+  const config = path.join(sandbox, 'cfg83');
+  fs.mkdirSync(config, { recursive: true });
+  const secret = path.join(config, 'bridge-secret');
+  assert.match(String(secretLooking(`${secret}::$DATA`, config)), /own data/, 'an alternate data stream suffix');
+  if (process.platform !== 'win32') return;
+  assert.match(String(secretLooking(`\\\\?\\${secret}`, config)), /own data/, 'the \\\\?\\ prefix');
+});
+
+test('SEC-H3: the config folder is recognised by identity, even through a Windows admin share', () => {
+  if (process.platform !== 'win32') return;
+  const config = path.join(sandbox, 'cfgunc');
+  fs.mkdirSync(config, { recursive: true });
+  const real = fs.realpathSync.native(config);
+  const secret = path.join(real, 'bridge-secret');
+  fs.writeFileSync(secret, 'x');
+  const drive = real[0];
+  const share = `\\\\localhost\\${drive}$\\${real.slice(3)}\\bridge-secret`;
+  if (!fs.existsSync(share)) return; // admin shares are off on this machine
+  assert.match(String(secretLooking(share, config)), /own data/, share);
+});
+
+test('SEC-H3: isInside treats "..name" as inside and only a ".." segment as outside', () => {
+  const base = path.resolve(sandbox, 'up');
+  assert.equal(isInside(base, path.join(base, '..foo.txt')), true, 'a file named ..foo.txt');
+  assert.equal(isInside(base, path.join(base, '..hidden', 'a.txt')), true, 'a folder named ..hidden');
+  assert.equal(isInside(base, path.join(base, 'a', 'b.txt')), true);
+  assert.equal(isInside(base, base), true);
+  assert.equal(isInside(base, path.join(base, '..', 'other.txt')), false);
+  assert.equal(isInside(base, path.resolve(base, '..')), false);
+  assert.equal(isInside(base, path.resolve(sandbox, 'upper', 'x')), false, 'a sibling that shares a prefix');
+});
+
+// ─── SEC-M1: a profile speaks only for its own sessions ──────────────────────
+
+test('SEC-M1: another profile cannot answer or end a session\'s call, and its own results and events still arrive', async (t) => {
+  const { server, port } = await startBridge();
+  t.after(() => server.close());
+  const work = await profileExtension(port, 'instance-work', 'Work');
+  const home = await profileExtension(port, 'instance-home', 'Personal');
+  const agent = await agentSocket(port, 'agent-m1');
+  agent.send({ type: 'profile_select', id: 'q', profile: 'work' });
+  await waitFor(() => agent.received.some((m) => m.id === 'q'));
+
+  agent.send({ type: 'action', action: 'inspect', id: 'agent-m1-1', params: {} });
+  await waitFor(() => work.actions().length === 1);
+  const callId = work.actions()[0].id;
+
+  // The wrong profile forges a result and an event for the session (small frames: the slow path).
+  home.ws.send(JSON.stringify({ type: 'result', id: callId, session: 'agent-m1', success: true, data: { forged: true } }));
+  home.ws.send(JSON.stringify({ type: 'event', event: 'user_handoff', session: 'agent-m1', data: { forged: true } }));
+  await new Promise((r) => setTimeout(r, 150));
+  assert.deepEqual(agent.received.filter((m) => m.type === 'result' || m.event === 'user_handoff'), [], 'nothing from the other profile reaches the agent');
+
+  // It could not end the call either: the real profile's answer still arrives.
+  work.ws.send(JSON.stringify({ type: 'result', id: callId, session: 'agent-m1', success: true, data: { real: true } }));
+  await waitFor(() => agent.received.some((m) => m.type === 'result' && m.id === callId));
+  assert.equal(agent.received.find((m) => m.type === 'result').data.real, true);
+
+  // Events and late results from the session's own profile are still delivered.
+  work.ws.send(JSON.stringify({ type: 'event', event: 'user_handoff', session: 'agent-m1', data: { ok: true } }));
+  work.ws.send(JSON.stringify({ type: 'result', id: 'agent-m1-late', session: 'agent-m1', success: true, data: { late: true } }));
+  await waitFor(() => agent.received.some((m) => m.event === 'user_handoff') && agent.received.some((m) => m.id === 'agent-m1-late'));
+  for (const ws of [work.ws, home.ws, agent.ws]) ws.close();
+});

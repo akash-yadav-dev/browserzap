@@ -23,7 +23,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
-const { regExecutable } = require('./system-bin');
+const { regExecutable, systemExecutable, cmdExecutable } = require('./system-bin');
 
 const { version: PACKAGE_VERSION } = require('../package.json');
 const { configDir } = require('./secret');
@@ -444,10 +444,17 @@ function windowsBatch(command, { env = process.env, platform = process.platform 
   return false;
 }
 
-/** One argument for cmd.exe, quoted only when it has to be. */
+/**
+ * One argument for cmd.exe, quoted only when it has to be. cmd expands `%NAME%` even inside quotes and has no reliable
+ * way to carry a `"`, so an argument with either (or a line break) is refused instead of being passed on half-escaped.
+ * The text is the person's own MCP client entry (doctor only), so refusing is cheap and safe.
+ */
 function cmdArg(value) {
   const text = String(value);
-  return /[\s"&|<>^()%!]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  if (/["%\r\n\0]/.test(text)) {
+    throw Object.assign(new Error('an argument has a character cmd.exe cannot pass safely'), { code: 'UNSAFE_CMD_ARG' });
+  }
+  return /[\s&|<>^()!]/.test(text) ? `"${text}"` : text;
 }
 
 /** The MCP revision this handshake asks for; the server negotiates down if it knows an older one. */
@@ -473,7 +480,7 @@ function mcpHandshake({ command, args = [], timeoutMs = MCP_INITIALIZE_TIMEOUT_M
       try { child?.stdin?.end(); } catch { /* already closed */ }
       // cmd.exe's own children (npx's node) outlive a kill of cmd.exe: end the whole tree.
       if (batch && child?.pid) {
-        try { spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); } catch { /* gone */ }
+        try { spawnSync(systemExecutable('taskkill'), ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); } catch { /* gone */ }
       }
       try { child?.kill(); } catch { /* already gone */ }
       resolve(result);
@@ -481,11 +488,13 @@ function mcpHandshake({ command, args = [], timeoutMs = MCP_INITIALIZE_TIMEOUT_M
     const timer = setTimeout(() => finish({ ok: false, reason: `no answer in ${Math.round(timeoutMs / 1000)} s` }), timeoutMs);
     try {
       child = batch
-        ? spawnProcess(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${[command, ...args].map(cmdArg).join(' ')}"`],
+        ? spawnProcess(cmdExecutable(), ['/d', '/s', '/c', `"${[command, ...args].map(cmdArg).join(' ')}"`],
           { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, windowsVerbatimArguments: true })
         : spawnProcess(command, args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
-    } catch {
-      finish({ ok: false, reason: 'the command could not be started' });
+    } catch (error) {
+      finish({ ok: false, reason: error?.code === 'UNSAFE_CMD_ARG'
+        ? 'the command line has a % or a quote that cmd.exe cannot pass safely, so it was not started'
+        : 'the command could not be started' });
       return;
     }
     child.on('error', () => finish({ ok: false, reason: 'the command could not be started' }));
@@ -1214,6 +1223,7 @@ module.exports = {
   checkMcpClients,
   commandOnDisk,
   windowsBatch,
+  cmdArg,
   mcpHandshake,
   otherBrowserServer,
   RESTART_NOTICE,

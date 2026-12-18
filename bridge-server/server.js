@@ -66,6 +66,12 @@ const MAX_EXTENSION_FRAME_BYTES = 8 * 1024 * 1024;
 const MAX_PENDING_REQUESTS = 64;
 const PENDING_TIMEOUT_MS = 25_000;
 const HANDSHAKE_TIMEOUT_MS = 5_000;
+// SEC-H11: a socket that has not said hello yet is not trusted with a big frame (a hello is a few hundred bytes plus the
+// action list), and there is only room for a few of them, so a local process cannot fill memory with half-open sockets.
+const MAX_PRE_AUTH_FRAME_BYTES = 64 * 1024;
+const MAX_UNAUTHENTICATED_SOCKETS = 64;
+// Over the cap a client is told to try again (1013), never 4003: the MCP server and the extension treat 4003 as a wrong token and stop.
+const CLOSE_TRY_AGAIN_LATER = 1013;
 const MAX_MESSAGES_PER_SECOND = 50;
 // The authenticated extension carries every session's results, events and
 // side-panel requests; closing it on a burst would fail all in-flight actions
@@ -224,6 +230,30 @@ function sanitizeSessionName(name) {
   return cleaned || null;
 }
 
+/**
+ * Is this the `Host` header of a request aimed at our own loopback listener? A web page can reach 127.0.0.1 from the
+ * browser (and a rebinding name can resolve to it), but it cannot make the browser send any other Host than its own
+ * name, so a request for "evil.example:9334" is never ours. Any port: tests, `--port` and E2E use their own.
+ */
+function isLoopbackHost(host) {
+  if (typeof host !== 'string' || host.length === 0 || host.length > 100) return false;
+  const m = /^(\[[0-9a-f:.]+\]|[^:\[\]]+)(?::\d{1,5})?$/i.exec(host);
+  if (!m) return false;
+  const name = m[1].toLowerCase();
+  if (name === 'localhost' || name === '[::1]') return true;
+  return net.isIPv4(name) && name.startsWith('127.');
+}
+
+/**
+ * An `Origin` we accept: none (every Node client: MCP server, native host, probe, CLI) or the origin of an extension
+ * page (`chrome-extension://<32 letters a-p>`, also Edge/Brave). Never a web origin: a page that the person merely
+ * visits must not open this socket, let alone pair on a fresh install. Ids are not pinned (dev and E2E builds differ).
+ */
+function isAllowedOrigin(origin) {
+  if (origin === undefined) return true;
+  return typeof origin === 'string' && /^chrome-extension:\/\/[a-p]{32}$/.test(origin);
+}
+
 function isLoopbackAddress(address) {
   if (!address) return false;
   if (address === '::1' || address === '::ffff:127.0.0.1') return true;
@@ -256,7 +286,8 @@ function createBridgeServer(options = {}) {
     port,
     host,
     maxPayload: MAX_EXTENSION_FRAME_BYTES,
-    verifyClient: ({ req }) => isLoopbackAddress(req.socket.remoteAddress),
+    verifyClient: ({ req }) => isLoopbackAddress(req.socket.remoteAddress) && isLoopbackHost(req.headers.host) &&
+      isAllowedOrigin(req.headers.origin),
   });
 
   // ─── State ─────────────────────────────────────────────────────────────────
@@ -892,6 +923,7 @@ function createBridgeServer(options = {}) {
 
   // ─── Connections ───────────────────────────────────────────────────────────
 
+  let unauthenticatedSockets = 0;
   wss.on('connection', (ws, req) => {
     const remote = req?.socket?.remoteAddress ?? '';
 
@@ -902,6 +934,21 @@ function createBridgeServer(options = {}) {
       ws.close(CLOSE_UNAUTHORIZED, 'loopback-only');
       return;
     }
+
+    if (unauthenticatedSockets >= MAX_UNAUTHENTICATED_SOCKETS) {
+      log(`Rejected a connection: ${unauthenticatedSockets} sockets are still waiting to identify themselves`);
+      ws.close(CLOSE_TRY_AGAIN_LATER, 'too-many-connections');
+      return;
+    }
+    unauthenticatedSockets += 1;
+    let counted = true;
+    /** Leave the "has not identified yet" count once, whether by saying hello or by closing. */
+    const leaveUnauthenticated = () => {
+      if (counted) {
+        counted = false;
+        unauthenticatedSockets -= 1;
+      }
+    };
 
     let identified = false;
     let role = null;
@@ -927,7 +974,7 @@ function createBridgeServer(options = {}) {
         return;
       }
 
-      const cap = role === 'extension' ? MAX_EXTENSION_FRAME_BYTES : MAX_FRAME_BYTES;
+      const cap = !identified ? MAX_PRE_AUTH_FRAME_BYTES : role === 'extension' ? MAX_EXTENSION_FRAME_BYTES : MAX_FRAME_BYTES;
       if (data.length > cap) {
         log(`Closing connection: ${data.length}-byte frame exceeds the ${cap}-byte cap`);
         ws.close(1009, 'frame-too-large');
@@ -983,6 +1030,7 @@ function createBridgeServer(options = {}) {
         }
         clearTimeout(handshakeTimer);
         identified = true;
+        leaveUnauthenticated();
         role = msg.role;
 
         // Hand the install token to the extension so it never has to be pasted.
@@ -1056,17 +1104,24 @@ function createBridgeServer(options = {}) {
             });
           return;
         }
-        if (msg.type === 'result' && typeof msg.id === 'string') {
+        // A profile speaks only for its own sessions (SEC-M1), as the fast path above already requires: a result is
+        // accepted for a call this very socket was sent, or for a session that is bound to this profile (a late result
+        // after a cancel, an event such as user_handoff). Another profile's extension can neither answer nor end a call.
+        // The side panel's built-in session is bound to no profile (its run picks one), so it keeps receiving the events
+        // of whichever profile ran it, but a result for it must still be one this socket was asked for.
+        const targetSession = typeof msg.session === 'string' ? msg.session : null;
+        const agent = targetSession ? agentSessions.get(targetSession) : undefined;
+        const flying = msg.type === 'result' && typeof msg.id === 'string' ? inflight.get(msg.id) : undefined;
+        const ownCall = flying?.extension === ws && flying.session === targetSession;
+        if (!agent) return;
+        if (!ownCall && (agent.builtIn ? msg.type === 'result' : agent.profile !== fromProfile)) return;
+        if (ownCall) {
           inflight.delete(msg.id);
           trace('bridge.from_ext', msg.id);
         }
-        const targetSession = msg.session;
-        if (targetSession && agentSessions.has(targetSession)) {
-          const agent = agentSessions.get(targetSession);
-          if (agent.ws && agent.ws.readyState === WebSocket.OPEN) {
-            if (msg.type === 'result') trace('bridge.to_agent', msg.id);
-            agent.ws.send(data.toString());
-          }
+        if (agent.ws && agent.ws.readyState === WebSocket.OPEN) {
+          if (msg.type === 'result') trace('bridge.to_agent', msg.id);
+          agent.ws.send(data.toString());
         }
         return;
       }
@@ -1154,6 +1209,7 @@ function createBridgeServer(options = {}) {
 
     ws.on('close', () => {
       clearTimeout(handshakeTimer);
+      leaveUnauthenticated();
       // A per-profile request that socket never answered can never be answered now (0.9.1).
       for (const waiter of [...profileActionWaiters.values()]) {
         if (waiter.ws !== ws) continue;
@@ -1445,6 +1501,8 @@ function fileLogger() {
 module.exports = {
   createBridgeServer,
   isLoopbackAddress,
+  isLoopbackHost,
+  isAllowedOrigin,
   isValidMessage,
   resultRoute,
   FAST_RELAY_MIN_BYTES,
@@ -1461,6 +1519,8 @@ module.exports = {
   fileLogger,
   MAX_FRAME_BYTES,
   MAX_EXTENSION_FRAME_BYTES,
+  MAX_PRE_AUTH_FRAME_BYTES,
+  MAX_UNAUTHENTICATED_SOCKETS,
   MAX_PENDING_REQUESTS,
   MAX_MESSAGES_PER_SECOND,
   MAX_EXTENSION_MESSAGES_PER_SECOND,
