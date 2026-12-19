@@ -7,7 +7,7 @@ import { isChipRemove } from './chip-rules';
 import { consentChoice, looksLikeConsent } from './popup-rules';
 import type { Candidate, ChallengeInfo, Risk } from '../types/engine';
 import { nearestContainer } from './context';
-import { clean, clip, elementsIn, norm, textOf } from './dom';
+import { clean, clip, elementsIn, norm, textOf, textStart } from './dom';
 import { accessibleName, isFormField, isInteractive, roleOf } from './names';
 import { isOverlayNode } from './overlay';
 import { state } from './state';
@@ -209,7 +209,7 @@ function chipRemove(el: Element, name: string): boolean {
 function insideConsentBanner(el: Element): boolean {
   let node: Element | null = el;
   for (let depth = 0; node && depth < 12; depth += 1, node = node.parentElement) {
-    if (looksLikeConsent(clean(textOf(node)).slice(0, 2000))) return true;
+    if (looksLikeConsent(textStart(node, 2000))) return true;
   }
   return false;
 }

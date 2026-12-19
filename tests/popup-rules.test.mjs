@@ -5,6 +5,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { register } from 'node:module';
 import { closeName, closeScore, isBlockingLayer } from '../src/engine/popup-rules.ts';
 
 const layer = (over = {}) => ({
@@ -77,4 +78,61 @@ test('consent banners: the text that marks one, and which choice each button is'
   for (const label of ['Accept the terms and place my order', 'Book a service', 'Close', '']) {
     assert.equal(consentChoice(label), null, label);
   }
+});
+
+// Documents the order closeControlOf relies on (cheap facts before the accessible name). It also passes on the old
+// code, which read the label eagerly in closeControlOf rather than in closeScore.
+test('perf 3b-1: closeScore reads the label only for a visible, clickable, small element', () => {
+  let reads = 0;
+  const facts = (over) => ({
+    get label() { reads += 1; return 'x'; }, hint: '', classAndId: '', clickable: true, visible: true, width: 20, height: 20, ...over,
+  });
+  assert.equal(closeScore(facts({ visible: false })), 0);
+  assert.equal(closeScore(facts({ clickable: false })), 0);
+  assert.equal(closeScore(facts({ width: 300 })), 0);
+  assert.equal(closeScore(facts({ height: 100 })), 0);
+  assert.equal(reads, 0, 'the accessible name is not computed for an element the cheap tests already reject');
+  assert.equal(closeScore(facts({})), 4);
+  assert.equal(reads, 1);
+});
+
+// textStart: the first characters of a subtree's text without walking all of it.
+register('./helpers/ts-hooks.mjs', import.meta.url);
+globalThis.Node = { TEXT_NODE: 3, ELEMENT_NODE: 1 };
+const { textOf, textStart, clean } = await import('../src/engine/dom.ts');
+
+test('perf 3b-1: textStart gives exactly the first characters of clean(textOf(node)) and stops walking early', () => {
+  let seed = 7;
+  const rnd = (n) => { seed = (seed * 1664525 + 1013904223) % 4294967296; return Math.floor((seed / 4294967296) * n); };
+  let visited = 0;
+  const words = ['', ' ', '   ', 'a', 'Cookies', ' we use cookies ', '\n\t', 'x y', ' ', 'Accept all'];
+  const display = ['inline', 'block', 'flex', 'contents'];
+  const text = (value) => ({ nodeType: 3, get textContent() { visited += 1; return value; } });
+  const el = (children, tag = 'DIV') => {
+    const style = { display: display[rnd(display.length)] };
+    return { nodeType: 1, tagName: tag, childNodes: children, getAttribute: () => 'alt text', ownerDocument: { defaultView: { getComputedStyle: () => style } } };
+  };
+  const tree = (depth) => {
+    const kids = [];
+    for (let i = rnd(5); i >= 0; i -= 1) {
+      const pick = rnd(6);
+      if (depth > 0 && pick < 2) kids.push(el(tree(depth - 1).childNodes));
+      else if (pick === 2) kids.push(el([], 'IMG'));
+      else if (pick === 3) kids.push(el([text('x')], 'SCRIPT'));
+      else kids.push(text(words[rnd(words.length)]));
+    }
+    return el(kids);
+  };
+  for (let i = 0; i < 300; i += 1) {
+    const root = tree(4);
+    for (const max of [1, 3, 10, 40, 2000]) {
+      assert.equal(textStart(root, max), clean(textOf(root)).slice(0, max), `tree ${i}, first ${max}`);
+    }
+  }
+  // A large subtree: the walk stops once enough text has been read.
+  const big = el(Array.from({ length: 5000 }, () => text('some words here ')));
+  visited = 0;
+  assert.equal(textStart(big, 100), clean(textOf(big)).slice(0, 100));
+  const bounded = (visited = 0, textStart(big, 100), visited);
+  assert.ok(bounded < 100, `walked ${bounded} of 5000 text nodes`);
 });

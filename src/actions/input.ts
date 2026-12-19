@@ -419,8 +419,14 @@ onCdpEvent(['Page.screencastFrame'], (source, method, params) => {
   if (sessionId !== undefined) cdp(source.tabId, 'Page.screencastFrameAck', { sessionId }).catch(() => {});
 });
 
-function stopRendering(tabId: number): void {
+/**
+ * `own` is the timer that fired. A start that failed or timed out forgets its tab (so the next call can try again) but
+ * its stop timer keeps running, as it must when the start still lands later; that old timer must not stop, or take the
+ * entry of, a newer start on the same tab.
+ */
+function stopRendering(tabId: number, own?: ReturnType<typeof setTimeout>): void {
   const timer = rendering.get(tabId);
+  if (own !== undefined && timer !== undefined && timer !== own) return;
   if (timer) clearTimeout(timer);
   rendering.delete(tabId);
   // Only while the session is still ours: `cdp` attaches again when Chrome says
@@ -434,7 +440,8 @@ function stopRendering(tabId: number): void {
 export async function keepRendering(tabId: number): Promise<void> {
   const running = rendering.get(tabId);
   if (running) clearTimeout(running);
-  rendering.set(tabId, setTimeout(() => stopRendering(tabId), KEEP_RENDERING_MS));
+  const timer: ReturnType<typeof setTimeout> = setTimeout(() => stopRendering(tabId, timer), KEEP_RENDERING_MS);
+  rendering.set(tabId, timer);
   if (running) return;
   // Bounded: a hidden tab mid-navigation must not hold the screenshot until the bridge's deadline. On a timeout the
   // capture goes ahead (it brings the tab forward if no frame is drawn); the stop timer above still runs.

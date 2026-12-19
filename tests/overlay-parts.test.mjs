@@ -171,3 +171,41 @@ test('SEC-C1 / 2b: a gap of a few milliseconds between presses does not restart 
   assert.ok(liveFor >= 600, `the pill was pressable for ${liveFor} ms in 12 s`);
   assert.ok(longest <= 2500 + 200, `longest unbroken dead time ${longest} ms`);
 });
+
+// ─── perf 3b-1: the approval card's placement measures the page once ──────────────────────────────────────────
+
+globalThis.document = { addEventListener() {}, visibilityState: 'visible' };
+globalThis.innerWidth = 1000;
+globalThis.innerHeight = 700;
+globalThis.getComputedStyle = (el) => el.computed ?? { display: 'block', visibility: 'visible' };
+const { findSpot } = await import('../src/engine/approval.ts');
+
+const box = (left, top, width, height, computed) => {
+  const rect = { left, top, right: left + width, bottom: top + height, width, height };
+  return { computed, rects: 0, getBoundingClientRect() { this.rects += 1; return rect; }, contains: () => false };
+};
+const page = (controls) => {
+  const doc = { queries: 0, querySelectorAll() { doc.queries += 1; return controls; } };
+  globalThis.document = { ...globalThis.document, ...doc, querySelectorAll: () => doc.querySelectorAll() };
+  return doc;
+};
+
+test('perf 3b-1: findSpot walks the page controls once, not once per candidate spot, and still avoids them', () => {
+  // A row of fields right under the target: the first candidates all cover something, so many spots are tried.
+  const target = box(400, 300, 120, 30);
+  const fields = [];
+  for (let x = 0; x < 1000; x += 110) fields.push(box(x, 340, 100, 30), box(x, 380, 100, 30));
+  fields.push(box(0, 0, 0, 0), box(10, 10, 50, 20, { display: 'none', visibility: 'visible' }), box(10, 40, 50, 20, { display: 'block', visibility: 'hidden' }), box(-200, 5, 50, 20));
+  const doc = page([target, ...fields]);
+  const spot = findSpot(target, target.getBoundingClientRect(), 300, 96);
+  assert.equal(doc.queries, 1, 'one query of the page per placement');
+  for (const f of fields) assert.ok(f.rects <= 1, 'each control measured at most once');
+  // The card never overlaps a visible control it could avoid, nor the target.
+  const r = { left: spot.left, top: spot.top, right: spot.left + 300, bottom: spot.top + 96 };
+  const overlaps = (b) => { const o = b.getBoundingClientRect(); return Math.min(r.right, o.right) > Math.max(r.left, o.left) && Math.min(r.bottom, o.bottom) > Math.max(r.top, o.top); };
+  assert.equal(overlaps(target), false);
+  for (const f of fields.slice(0, 18)) assert.equal(overlaps(f), false);
+  // On an empty page the usual place is chosen: below the target, left edges aligned.
+  page([target]);
+  assert.deepEqual(findSpot(target, target.getBoundingClientRect(), 300, 96), { left: 400, top: 338 });
+});

@@ -666,6 +666,68 @@ e2e('the hand-off prompt\'s Done steps aside for the agent\'s own press too', as
   assert.equal(resumed.ok, true, resumed.summary);
 });
 
+/** The approval card's box and computed `pointer-events`, or null when no card is up. */
+function approvalCardBox(fragment) {
+  return stack.overlays(fragment, ({ tree, call: callNode }) => {
+    const host = findNode(tree, (node) => Object.hasOwn(node.attrs, 'data-browserzap-approve'));
+    const card = host && findNode(host, (node) => node.nodeType === 1 && node !== host);
+    return card ? callNode(card.backendNodeId, `function () { const r = this.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, pe: getComputedStyle(this).pointerEvents }; }`) : null;
+  });
+}
+
+/** The card's box once its entry animation is over (two readings agree). */
+async function restingCardBox(fragment) {
+  let last = null;
+  return until(async () => {
+    const box = await approvalCardBox(fragment);
+    const same = box && last && Math.abs(box.top - last.top) < 0.5 && Math.abs(box.left - last.left) < 0.5;
+    last = box;
+    return same ? box : null;
+  }, { what: 'the approval card at rest' });
+}
+
+e2e('a scroll that moves the approval card onto a live press point leaves it dead there; a burst of scrolls ends in the right place', async () => {
+  await go('form.html');
+  await activate('form.html');
+  await page('form.html', `document.body.style.paddingTop = '400px'; document.body.style.paddingBottom = '3000px'; window.scrollTo(0, 0); true`);
+  const snap = await call('page_inspect', { includeText: false });
+  const ref = snap.snapshot.elements.find((e) => e.name === 'Full name').ref;
+  const shown = await engineOp('form.html', 'approval', { phase: 'show', approvalId: 'scroll-card', summary: 'x', risk: 'r', ref });
+  assert.equal(shown.ok, true);
+  const atTop = await restingCardBox('form.html');
+  // Scroll further than the card is tall, so the spot it moves to does not overlap where it rests.
+  const step = Math.ceil(atTop.bottom - atTop.top) + 40;
+
+  // Where the card sits after that scroll.
+  await page('form.html', `window.scrollTo(0, ${step}); true`);
+  await until(async () => Math.abs((await approvalCardBox('form.html')).top - atTop.top) > 20, { what: 'the card to follow the scroll' });
+  const scrolled = await restingCardBox('form.html');
+  await page('form.html', `window.scrollTo(0, 0); true`);
+  await until(async () => Math.abs((await approvalCardBox('form.html')).top - atTop.top) < 1, { what: 'the card back at the top' });
+  await until(async () => (await approvalCardBox('form.html')).pe === 'auto', { what: 'the card to take clicks' });
+
+  // The agent names a press point where the scrolled card will land, then the page scrolls: the card is dead on arrival.
+  const point = { x: (scrolled.left + scrolled.right) / 2, y: (scrolled.top + scrolled.bottom) / 2 };
+  assert.equal((await engineOp('form.html', 'cursor', { phase: 'yield', points: [point] })).ok, true);
+  assert.equal((await approvalCardBox('form.html')).pe, 'auto', 'the point is not on the card where it rests');
+  await page('form.html', `window.scrollTo(0, ${step}); true`);
+  const arrived = await until(async () => {
+    const box = await approvalCardBox('form.html');
+    return Math.abs(box.top - scrolled.top) < 1 ? box : null;
+  }, { what: 'the card at the scrolled spot' });
+  assert.equal(arrived.pe, 'none', 'the card moved onto the agent\'s press point does not take the press');
+
+  // Many scrolls in one task: placement is coalesced per frame and still ends where the last scroll leaves the page.
+  await page('form.html', `window.scrollTo(0, 0); true`);
+  await until(async () => Math.abs((await approvalCardBox('form.html')).top - atTop.top) < 1, { what: 'the card back at the top' });
+  await page('form.html', `for (let i = 0; i < 20; i++) window.scrollTo(0, ${step} + (i % 2)); window.scrollTo(0, ${step}); true`);
+  await until(async () => Math.abs((await approvalCardBox('form.html')).top - scrolled.top) < 1, { what: 'the card at the final scroll spot' });
+  await engineOp('form.html', 'approval', { phase: 'hide' });
+  assert.equal(await approvalCardBox('form.html'), null);
+  await page('form.html', `document.body.style.paddingTop = ''; document.body.style.paddingBottom = ''; window.scrollTo(0, 0); true`);
+});
+
 /** Every BUTTON of BrowserZap's overlays: `{ 'approve:Deny': { x, y, ... } }` (centre points, computed pointer-events). */
 function overlayButtons(fragment) {
   return stack.overlays(fragment, async ({ tree, call: callNode }) => {

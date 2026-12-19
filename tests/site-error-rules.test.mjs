@@ -56,3 +56,17 @@ test('a phrase in the body needs a 5xx from the page at the same time', () => {
   assert.equal(detectSiteError({ ...body, headings: [h(1, 'Dashboard')], text: 'All good', network5xx: true }), null,
     'a 5xx alone is not a page');
 });
+
+test('perf 3b-1: the body text is read only when a 5xx makes it count', () => {
+  let reads = 0;
+  const text = () => { reads += 1; return 'Sorry, something went wrong.'; };
+  const body = { headings: [h(1, 'Dashboard')], text };
+  assert.equal(detectSiteError(body), null);
+  assert.equal(detectSiteError({ ...body, network5xx: false }), null);
+  assert.equal(reads, 0, 'no 5xx: the page text is never read');
+  assert.equal(detectSiteError({ headings: [h(1, '500')], text, network5xx: false })?.status, 500);
+  assert.equal(reads, 0, 'a heading decides on its own');
+  assert.deepEqual(detectSiteError({ ...body, network5xx: true }), { status: null, text: 'something went wrong' });
+  assert.equal(reads, 1);
+  assert.equal(detectSiteError({ headings: [h(1, 'Dashboard')], text: () => 'All good', network5xx: true }), null);
+});

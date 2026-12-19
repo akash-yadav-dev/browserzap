@@ -400,3 +400,28 @@ test('SEC-H10: a reset whose clear Chrome refused keeps the tab marked, so a lat
   assert.ok(!stored().includes(tabId), 'a reset that Chrome took drops it');
   input.releaseDebugger(tabId);
 });
+
+// ─── perf 3b-1: keepRendering's stop timer after a failed start ──────────────────────────────────────────────
+
+test('perf 3b-1: a screencast that failed to start leaves a stop timer that must not stop the next start early', async (t) => {
+  const tabId = tab++;
+  // Timers are mocked before the attach, so the tab's idle-detach timer is a mocked one too (a real one would outlive the test).
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  await input.ensureDebuggerAttached(tabId);
+  const stops = () => sendLog.filter(([id, method]) => id === tabId && method === 'Page.stopScreencast').length;
+  let failStart = true;
+  sendHandler = (id, method) => (id === tabId && method === 'Page.startScreencast' && failStart ? new Error('Chrome says no') : {});
+  try {
+    await input.keepRendering(tabId); // t=0: the start fails; its stop timer (10 s) stays
+    failStart = false;
+    t.mock.timers.tick(6000);
+    await input.keepRendering(tabId); // t=6 s: starts, and should keep drawing until t=16 s
+    t.mock.timers.tick(4001); // t=10 s: the first call's timer fires
+    assert.equal(stops(), 0, 'the old timer did not stop the screencast the second call started');
+    t.mock.timers.tick(6000); // t=16 s: the second call's own timer
+    assert.equal(stops(), 1, 'the second call stops it once, at its own time');
+  } finally {
+    sendHandler = () => ({});
+    input.markDetached(tabId);
+  }
+});
