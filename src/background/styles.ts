@@ -32,18 +32,66 @@ import {
   type TabStyleFix,
 } from '../styles/rules';
 
+/**
+ * What storage holds, read and validated once per change instead of on every page load of every tab (a navigation
+ * asked for both lists twice: when the page starts loading and when it completes). The copy lives in this worker's
+ * memory only, so a restarted worker starts empty and reads storage again. It is dropped, never patched, whenever the
+ * stored value may differ from it:
+ * - any write of the key from any extension page (Settings writes chrome.storage.local itself) arrives through
+ *   `chrome.storage.onChanged`;
+ * - this module's own writes drop it before the write is sent and again once it is done;
+ * - a read that was in flight while one of those happened is not kept (`generation` moved), so it can never put an
+ *   older value back.
+ * What is returned is shared: callers build new lists (rules.ts) and never change one in place.
+ */
+interface Cached<T> {
+  value: T | null;
+  generation: number;
+}
+const siteStore: Cached<StyleStore> = { value: null, generation: 0 };
+const tabStore: Cached<Record<string, TabStyleFix[]>> = { value: null, generation: 0 };
+
+function drop(cache: Cached<unknown>): void {
+  cache.value = null;
+  cache.generation++;
+}
+
+/** Forget what was read; the next read goes to storage. */
+export function forgetStyleCache(): void {
+  drop(siteStore);
+  drop(tabStore);
+}
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes[STYLES_KEY]) drop(siteStore);
+  if (area === 'session' && changes[TAB_STYLES_KEY]) drop(tabStore);
+});
+
 export async function readStyles(): Promise<StyleStore> {
+  if (siteStore.value) return siteStore.value;
+  const generation = siteStore.generation;
   const stored = await chrome.storage.local.get(STYLES_KEY);
-  return normalizeStyles(stored[STYLES_KEY]);
+  const store = normalizeStyles(stored[STYLES_KEY]);
+  if (generation === siteStore.generation) siteStore.value = store;
+  return store;
 }
 
 export async function writeStyles(store: StyleStore): Promise<void> {
-  await chrome.storage.local.set({ [STYLES_KEY]: store });
+  drop(siteStore);
+  try {
+    await chrome.storage.local.set({ [STYLES_KEY]: store });
+  } finally {
+    drop(siteStore);
+  }
 }
 
 async function readAllTabStyles(): Promise<Record<string, TabStyleFix[]>> {
+  if (tabStore.value) return tabStore.value;
+  const generation = tabStore.generation;
   const stored = await chrome.storage.session.get(TAB_STYLES_KEY);
-  return normalizeTabStyles(stored[TAB_STYLES_KEY]);
+  const all = normalizeTabStyles(stored[TAB_STYLES_KEY]);
+  if (generation === tabStore.generation) tabStore.value = all;
+  return all;
 }
 
 export async function readTabStyles(tabId: number): Promise<TabStyleFix[]> {
@@ -51,10 +99,18 @@ export async function readTabStyles(tabId: number): Promise<TabStyleFix[]> {
 }
 
 export async function writeTabStyles(tabId: number, fixes: TabStyleFix[]): Promise<void> {
-  const all = await readAllTabStyles();
+  // A copy: the read may be the shared one.
+  const all = { ...(await readAllTabStyles()) };
+  // Forgetting a tab that has no fixes (every tab that closes) has nothing to write.
+  if (!fixes.length && !(String(tabId) in all)) return;
   if (fixes.length) all[String(tabId)] = fixes;
   else delete all[String(tabId)];
-  await chrome.storage.session.set({ [TAB_STYLES_KEY]: all });
+  drop(tabStore);
+  try {
+    await chrome.storage.session.set({ [TAB_STYLES_KEY]: all });
+  } finally {
+    drop(tabStore);
+  }
 }
 
 export async function forgetTabStyles(tabId: number): Promise<void> {
@@ -146,6 +202,8 @@ chrome.tabs.onRemoved.addListener((tabId) => early.delete(tabId));
  * fixes changed gets its list synced (turned off and removed fixes go away).
  */
 export async function restyleTabs(oldRaw: unknown, newRaw: unknown): Promise<void> {
+  // The worker's own change listener may run after this one: the sync below must read what was just saved.
+  drop(siteStore);
   const before = normalizeStyles(oldRaw);
   const after = normalizeStyles(newRaw);
   const tabs = await chrome.tabs.query({});

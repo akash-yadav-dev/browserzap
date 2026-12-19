@@ -425,3 +425,165 @@ test('perf 3b-1: a screencast that failed to start leaves a stop timer that must
     input.markDetached(tabId);
   }
 });
+
+// ─── perf 3b-2: a reset sends its clears together ──────────────────────────────────────────────────────────
+
+/** Hold every debugger command for `tabId` unanswered until the test lets them go. */
+function holdCommands(tabId) {
+  const original = chromeStub.debugger.sendCommand;
+  const held = [];
+  chromeStub.debugger.sendCommand = (target, method, params, cb) => {
+    if (target.tabId !== tabId) return original(target, method, params, cb);
+    held.push({ method, cb });
+  };
+  return { held, restore: () => { chromeStub.debugger.sendCommand = original; } };
+}
+
+const ALL_CONDITIONS = { offline: true, cpuRate: 4, mediaType: 'print', geolocation: { latitude: 1, longitude: 2 }, timezone: 'Europe/Paris', locale: 'fr-FR' };
+
+test('perf 3b-2: a reset sends every clear without waiting for the one before it, conditions first, and keeps the result per field', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const tabId = tab++;
+  await deviceOn(tabId);
+  const out = await emulation.doEmulate('p1', emuCtx(tabId), ALL_CONDITIONS);
+  assert.equal(out.success, true, JSON.stringify(out));
+  const hold = holdCommands(tabId);
+  try {
+    const reset = emulation.resetViewport(tabId, true);
+    await flush();
+    const sent = hold.held.map((h) => h.method);
+    assert.equal(sent.length, 9, `all nine clears were sent before any answer: ${sent.join(', ')}`);
+    const firstDevice = sent.findIndex((m) => /DeviceMetrics|TouchEmulation|UserAgent/.test(m));
+    assert.equal(firstDevice, 6, `the six conditions go before the device's three: ${sent.join(', ')}`);
+    for (const h of hold.held) h.cb({});
+    const result = await reset;
+    assert.equal(result.wasActive, true);
+    assert.ok(!(sessionStore.bz_emulated_tabs ?? []).includes(tabId), 'every clear answered: the mark is gone');
+  } finally {
+    hold.restore();
+    input.releaseDebugger(tabId);
+  }
+});
+
+test('perf 3b-2: clears Chrome never answers cost one time limit together, not one each, and leave the mark', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const tabId = tab++;
+  await deviceOn(tabId);
+  await emulation.doEmulate('p2', emuCtx(tabId), ALL_CONDITIONS);
+  const hold = holdCommands(tabId);
+  try {
+    let done = false;
+    const reset = emulation.resetViewport(tabId, true).then(() => { done = true; });
+    await flush();
+    t.mock.timers.tick(2000); // CLEAR_TIMEOUT_MS: every one of the nine is past it
+    await flush(); await flush();
+    assert.equal(done, true, 'one time limit was enough for the whole reset');
+    await reset;
+    assert.ok((sessionStore.bz_emulated_tabs ?? []).includes(tabId), 'clears that timed out leave the tab marked for a later reset');
+  } finally {
+    hold.restore();
+  }
+  await emulation.resetViewport(tabId, true);
+  input.releaseDebugger(tabId);
+});
+
+test('perf 3b-2: page_emulate reset still names the fields Chrome cleared, in order, and leaves out the one it refused', async () => {
+  const tabId = tab++;
+  const set = await emulation.doEmulate('p3', emuCtx(tabId), ALL_CONDITIONS);
+  assert.equal(set.success, true, JSON.stringify(set));
+  sendHandler = (t, method) => (t === tabId && method === 'Emulation.setTimezoneOverride' ? new Error('Chrome says no') : {});
+  try {
+    const out = await emulation.doEmulate('p4', emuCtx(tabId), { reset: true });
+    assert.deepEqual(out.data.evidence.cleared, ['network', 'cpuRate', 'media', 'geolocation', 'locale']);
+  } finally {
+    sendHandler = () => ({});
+  }
+  await emulation.resetViewport(tabId, true);
+  input.releaseDebugger(tabId);
+});
+
+// ─── perf 3b-2: the side panel's state delta ───────────────────────────────────────────────────────────────
+
+const { createStateDelta, logFingerprint } = await import('../src/background/state-delta.ts');
+
+const logEntry = (n, status = 'success') => ({ timestamp: 1_700_000_000_000 + n, source: 'ai', action: 'click', details: `target=Button ${n}`, status });
+const baseState = (over = {}) => ({
+  connected: true, sessions: [], actionLog: [], activity: null, sharedTabs: [], profile: null, connectedProfiles: [],
+  conflictReason: null, authorizationError: null, versionError: null, paired: true, bridgePort: 9334, nativeHost: true,
+  nativeError: null, comments: { activeTabId: null, comments: [] }, viewports: [],
+  ...over,
+});
+
+test('perf 3b-2: a slice that did not change is not written out again; one that did is sent, whichever way it changed', () => {
+  const tracker = createStateDelta();
+  const log = [logEntry(1, 'pending'), logEntry(2)];
+  let comments = { activeTabId: 5, comments: [] };
+  const state = () => baseState({ actionLog: log, comments });
+
+  const first = tracker.delta(state());
+  assert.deepEqual(Object.keys(first).sort(), Object.keys(state()).sort(), 'the first broadcast sends every key');
+  assert.equal(tracker.delta(state()), null, 'nothing changed, nothing sent');
+
+  log[0].status = 'success'; // the log entry of a finished action is edited in place
+  assert.deepEqual(Object.keys(tracker.delta(state())), ['actionLog'], 'an in-place status change is sent');
+  assert.equal(tracker.delta(state()), null);
+
+  log.push(logEntry(3));
+  assert.deepEqual(Object.keys(tracker.delta(state())), ['actionLog'], 'an appended entry is sent');
+  log.splice(0, 2);
+  assert.deepEqual(Object.keys(tracker.delta(state())), ['actionLog'], 'a trim is sent');
+
+  comments = { activeTabId: 5, comments: [{ cid: 'c1', text: 'hi' }] };
+  assert.deepEqual(Object.keys(tracker.delta(state())), ['comments'], 'a new comment state is sent');
+
+  // The other keys are still compared by value: a new object with the same content is not a change.
+  assert.equal(tracker.delta(baseState({ actionLog: log, comments, sessions: [] })), null);
+  assert.deepEqual(Object.keys(tracker.delta(baseState({ actionLog: log, comments, bridgePort: 9400 }))), ['bridgePort']);
+});
+
+test('perf 3b-2: comment screenshots and the activity log are not stringified on a broadcast where they did not change', () => {
+  let commentWrites = 0;
+  let logWrites = 0;
+  const comments = { activeTabId: 1, comments: [{ screenshot: 'A'.repeat(1000) }], toJSON() { commentWrites++; return { activeTabId: 1 }; } };
+  const log = [logEntry(1)];
+  log.toJSON = () => { logWrites++; return []; };
+  const tracker = createStateDelta();
+  const state = (over = {}) => baseState({ actionLog: log, comments, ...over });
+  tracker.delta(state());
+  for (let i = 0; i < 10; i++) tracker.delta(state({ activity: { sessionId: 's', text: `step ${i}`, since: i } }));
+  assert.equal(commentWrites, 0, 'the screenshots were never written out');
+  assert.equal(logWrites, 0, 'neither was the log');
+});
+
+test('perf 3b-2: after the panel read the whole state, the next broadcast sends every key again', () => {
+  const tracker = createStateDelta();
+  const state = baseState({ actionLog: [logEntry(1)] });
+  tracker.delta(state);
+  assert.equal(tracker.delta(state), null);
+  tracker.reset();
+  assert.equal(Object.keys(tracker.delta(state)).length, Object.keys(state).length);
+});
+
+test('perf 3b-2: the log fingerprint tells a pending entry from a finished one, and an append from a trim', () => {
+  const a = [logEntry(1, 'pending')];
+  assert.notEqual(logFingerprint(a), logFingerprint([logEntry(1, 'success')]));
+  assert.notEqual(logFingerprint(a), logFingerprint([...a, logEntry(2)]));
+  assert.notEqual(logFingerprint([logEntry(1), logEntry(2)]), logFingerprint([logEntry(2)]));
+  assert.equal(logFingerprint(a), logFingerprint([logEntry(1, 'pending')]));
+});
+
+// ─── perf 3b-2: bounded records ────────────────────────────────────────────────────────────────────────────
+
+const { setBounded } = await import('../src/utils/bounded-map.ts');
+
+test('perf 3b-2: setBounded keeps the newest entries, and setting a key again makes it the newest', () => {
+  const map = new Map();
+  for (let i = 0; i < 10; i++) setBounded(map, `doc${i}`, `s${i}`, 4);
+  assert.deepEqual([...map.keys()], ['doc6', 'doc7', 'doc8', 'doc9'], 'the oldest went first');
+  setBounded(map, 'doc6', 'again', 4);
+  setBounded(map, 'doc10', 's10', 4);
+  assert.deepEqual([...map.keys()], ['doc8', 'doc9', 'doc6', 'doc10'], 'a key set again is not the next to go');
+  assert.equal(map.get('doc6'), 'again');
+  for (let i = 0; i < 1000; i++) setBounded(map, `x${i}`, i, 4);
+  assert.equal(map.size, 4);
+});

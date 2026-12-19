@@ -250,3 +250,140 @@ test('the overlay guard is linear: hostile input at the 64 KB cap is scanned in 
     assert.ok(ms < 250, `${css.slice(0, 12).replace(/\W/g, '?')}… took ${ms} ms`);
   }
 });
+
+// ─── The worker's copy of what storage holds (src/background/styles.ts, audit phase 3b-2) ───────────────────────
+
+register('./helpers/ts-transpile-hooks.mjs', import.meta.url);
+globalThis.__BROWSERZAP_E2E__ = false;
+
+/** Any chrome.* member the imported modules touch while loading answers with a stub (events take listeners and ignore them). */
+function loose() {
+  return new Proxy(function stub() {}, {
+    get(target, key) {
+      if (typeof key !== 'string') return undefined;
+      if (Object.hasOwn(target, key)) return target[key];
+      if (key === 'lastError') return undefined;
+      return (target[key] = key.startsWith('on') ? { addListener() {}, removeListener() {}, hasListener: () => false } : loose());
+    },
+    apply: () => Promise.resolve(undefined),
+  });
+}
+
+/** A chrome.storage stand-in with change events; `gets` counts reads per area, `sets` writes. */
+function fakeStorage(local = {}, session = {}) {
+  const areas = { local: { ...local }, session: { ...session } };
+  const gets = { local: 0, session: 0 };
+  const sets = { local: 0, session: 0 };
+  const listeners = [];
+  const gate = { local: null };
+  const area = (name) => ({
+    get: async (key) => {
+      gets[name]++;
+      const copy = structuredClone(key in areas[name] ? { [key]: areas[name][key] } : {});
+      if (gate[name]) await gate[name];
+      return copy;
+    },
+    set: async (items) => { sets[name]++; Object.assign(areas[name], structuredClone(items)); },
+  });
+  globalThis.chrome = Object.assign(loose(), {
+    storage: { local: area('local'), session: area('session'), onChanged: { addListener: (fn) => listeners.push(fn) } },
+    tabs: Object.assign(loose(), { get: async () => null, query: async () => [] }),
+    scripting: { insertCSS: async () => {}, removeCSS: async () => {} },
+  });
+  return {
+    areas, gets, sets, gate,
+    /** What another extension page (Settings) does: write the key, and the worker is told. */
+    writeElsewhere(name, key, value) {
+      const oldValue = areas[name][key];
+      areas[name][key] = structuredClone(value);
+      for (const fn of listeners) fn({ [key]: { oldValue, newValue: value } }, name);
+    },
+  };
+}
+
+const siteWith = (css) => addSiteStyle(normalizeStyles(undefined), SITE, { css, label: css }).store;
+
+test('perf 3b-2: the fix lists are read from storage once, then served until something changes', async () => {
+  const fake = fakeStorage({ bz_styles: siteWith('a { color: red }') });
+  const styles = await import('../src/background/styles.ts?cache-reads');
+  for (let i = 0; i < 6; i++) {
+    assert.equal(siteStyles(await styles.readStyles(), SITE).length, 1);
+    assert.deepEqual(await styles.readTabStyles(5), []);
+  }
+  assert.equal(fake.gets.local, 1, 'one storage.local read for six page loads');
+  assert.equal(fake.gets.session, 1, 'one storage.session read for six page loads');
+
+  // A restarted worker has an empty memory: its own copy reads storage again.
+  const restarted = await import('../src/background/styles.ts?cache-restarted');
+  assert.equal(siteStyles(await restarted.readStyles(), SITE).length, 1);
+  assert.equal(fake.gets.local, 2);
+});
+
+test('perf 3b-2: a change saved from Settings (another page) or by the worker itself is never answered with the old list', async () => {
+  const fake = fakeStorage({ bz_styles: siteWith('a { color: red }') });
+  const styles = await import('../src/background/styles.ts?cache-fresh');
+  assert.equal(siteStyles(await styles.readStyles(), SITE)[0].css, 'a { color: red }');
+
+  // Settings: the person turns the fix off and adds another one, straight into chrome.storage.local.
+  const edited = siteWith('b { color: blue }');
+  fake.writeElsewhere('local', 'bz_styles', edited);
+  assert.equal(siteStyles(await styles.readStyles(), SITE)[0].css, 'b { color: blue }', 'a Settings write is seen');
+
+  const off = setStyleEnabled(edited, siteStyles(edited, SITE)[0].id, false);
+  fake.writeElsewhere('local', 'bz_styles', off);
+  assert.equal(siteStyles(await styles.readStyles(), SITE)[0].enabled, false, 'a fix turned off is seen');
+
+  // The worker's own write (style_apply, style_remove).
+  await styles.writeStyles(siteWith('c { color: green }'));
+  assert.equal(siteStyles(await styles.readStyles(), SITE)[0].css, 'c { color: green }', 'the worker\'s own write is seen');
+  await styles.writeStyles(normalizeStyles(undefined));
+  assert.deepEqual(siteStyles(await styles.readStyles(), SITE), [], 'a removal is seen');
+
+  // Tab fixes in the session store.
+  const tabFix = { id: 'st_t1', css: 'p { margin: 0 }', label: '', enabled: true, createdAt: 1, origin: SITE };
+  await styles.writeTabStyles(7, [tabFix]);
+  assert.deepEqual((await styles.readTabStyles(7)).map((f) => f.id), ['st_t1']);
+  await styles.writeTabStyles(7, []);
+  assert.deepEqual(await styles.readTabStyles(7), []);
+});
+
+test('perf 3b-2: a read that was already under way when a change landed does not put the old list back', async () => {
+  const fake = fakeStorage({ bz_styles: siteWith('a { color: red }') });
+  const styles = await import('../src/background/styles.ts?cache-race');
+  let release;
+  fake.gate.local = new Promise((resolve) => { release = resolve; });
+  const slow = styles.readStyles(); // reads the old list, and is held up
+  await new Promise((resolve) => setImmediate(resolve));
+  fake.gate.local = null;
+  fake.writeElsewhere('local', 'bz_styles', siteWith('b { color: blue }'));
+  release();
+  await slow;
+  assert.equal(siteStyles(await styles.readStyles(), SITE)[0].css, 'b { color: blue }', 'the next read is the new list, not the held-up old one');
+});
+
+test('perf 3b-2: forgetting a closed tab that had no fix writes nothing, and one that had is cleared', async () => {
+  const fake = fakeStorage();
+  const styles = await import('../src/background/styles.ts?cache-forget');
+  await styles.forgetTabStyles(11);
+  await styles.forgetTabStyles(12);
+  assert.equal(fake.sets.session, 0, 'tabs without fixes cost no write');
+  await styles.writeTabStyles(11, [{ id: 'st_x', css: 'p { margin: 0 }', label: '', enabled: true, createdAt: 1, origin: SITE }]);
+  assert.equal(fake.sets.session, 1);
+  await styles.forgetTabStyles(11);
+  assert.equal(fake.sets.session, 2);
+  assert.deepEqual(await styles.readTabStyles(11), []);
+});
+
+test('perf 3b-2: re-styling the open tabs after a Settings change reads the new list, even before the change event reached the worker', async () => {
+  const before = siteWith('a { color: red }');
+  const fake = fakeStorage({ bz_styles: before });
+  chrome.tabs.query = async () => [{ id: 3, url: `${SITE}/page` }];
+  const styles = await import('../src/background/styles.ts?cache-restyle');
+  await styles.readStyles(); // the worker holds the old list
+  const after = siteWith('b { color: blue }');
+  fake.areas.local.bz_styles = structuredClone(after); // saved by Settings; no event delivered yet
+  const readsBefore = fake.gets.local;
+  await styles.restyleTabs(before, after);
+  assert.ok(fake.gets.local > readsBefore, 'the sync read storage instead of the old copy');
+  assert.equal(siteStyles(await styles.readStyles(), SITE)[0].css, 'b { color: blue }');
+});

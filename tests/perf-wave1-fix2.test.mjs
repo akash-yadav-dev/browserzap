@@ -361,16 +361,17 @@ test('R2-02: the panel feed marks status changes urgent and calls runEnded once 
 
 // ─── R2-07: bounded clears, bounded and cancellable finish wait ─────────────
 
-test('R2-07: resetViewport with a CDP clear that never answers returns in ~2 s per clear', async () => {
+test('R2-07: resetViewport with CDP clears that never answer returns in ~2 s in all, however many clears there are', async () => {
   reset();
   cdpHandler = (method) => (method.startsWith('Emulation.') ? 'hang' : undefined);
   const started = Date.now();
   const out = await resetViewport(nextTab++, true);
   const took = Date.now() - started;
   const clears = cdpCalls.filter(([m]) => m.startsWith('Emulation.')).length;
-  assert.ok(clears >= 1, 'a clear was sent');
-  assert.ok(took >= clears * 1900, `each clear waited its bound (${took} ms for ${clears})`);
-  assert.ok(took < clears * 2000 + 1500, `each clear is bounded at ~2 s (${took} ms for ${clears})`);
+  assert.ok(clears >= 3, 'every clear was sent, none waited for the one before it');
+  assert.ok(took >= 1900, `the clears waited their bound (${took} ms for ${clears})`);
+  // Before phase 3b-2 the clears went one after the other and this was clears x 2 s; the bound is now one limit.
+  assert.ok(took < 2000 + 1500, `all clears are bounded together at ~2 s (${took} ms for ${clears})`);
   assert.equal(out.wasActive, false);
 });
 

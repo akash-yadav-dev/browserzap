@@ -2,6 +2,14 @@
 
 ## Unreleased (0.9.3)
 
+- **Less work in the extension's background page.** Starting Chrome with many tabs read all saved conversations once per tab
+  (about 0.7 s for 150 tabs); it now reads them once. Style fixes are read and checked once, not on every page load of every
+  tab (a store of 8 sites with 6 fixes each took 32 ms per read, twice per navigation), and a fix saved from Settings or by the
+  agent still applies at once. Ending a task clears every emulated condition together instead of one after the other, so a
+  Chrome that does not answer holds the end for one time limit, not one per condition. The side panel's updates no longer
+  write the comment screenshots and the log out again when only the activity line changed (4 ms down to 0.04 ms with four
+  screenshots), and the panel skips a second redraw when its tab group has not changed.
+  Small records the extension kept for good (a queue per tab, tab-group labels, cleared verification pages) are now dropped or capped.
 - **The approval card no longer slows a busy page.** Placing the card measured every control on the page once per candidate spot (over a
   second on a page with thousands of controls, and again on every scroll). It now measures them once per placement and places at most once
   per frame; where the card goes is unchanged. A screencast that failed to start in a hidden canvas editor can also no longer be stopped

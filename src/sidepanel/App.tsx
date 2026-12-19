@@ -48,7 +48,13 @@ function useGroupTabs(state: unknown): Set<number> | null {
     let live = true;
     chrome.tabs.get(PANEL_TAB)
       .then((tab) => (tab.groupId >= 0 ? chrome.tabs.query({ groupId: tab.groupId }) : [tab]))
-      .then((list) => { if (live) setTabs(new Set(list.map((t) => t.id).filter((id): id is number => id !== undefined))); })
+      // The same tabs as before keep the same Set: a new one would render the whole panel again for nothing, and the
+      // answer is usually unchanged (the state changes on every step of an agent, the group seldom does).
+      .then((list) => {
+        if (!live) return;
+        const next = new Set(list.map((t) => t.id).filter((id): id is number => id !== undefined));
+        setTabs((previous) => (previous !== null && previous.size === next.size && [...next].every((id) => previous.has(id)) ? previous : next));
+      })
       .catch(() => {});
     return () => { live = false; };
   }, [state]);
