@@ -2,6 +2,10 @@
 
 ## Unreleased (0.9.3)
 
+- **The approval card no longer slows a busy page.** Placing the card measured every control on the page once per candidate spot (over a
+  second on a page with thousands of controls, and again on every scroll). It now measures them once per placement and places at most once
+  per frame; where the card goes is unchanged. A screencast that failed to start in a hidden canvas editor can also no longer be stopped
+  early by the failed attempt's old timer. Snapshots read a page's text for the error-page check only when a 5xx makes it count.
 - **A web page can no longer open the bridge's socket, or pair with it on a fresh install.** The bridge accepts a connection
   only for a loopback `Host` and with no `Origin` (every Node client) or a browser-extension `Origin`. A page you merely
   visit, or a rebinding host name, is refused before it can ask for the pairing token. The extension, the MCP server,

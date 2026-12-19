@@ -13,7 +13,7 @@
  */
 
 import { collectClickable } from './clickable';
-import { clean, composedContains, elementsIn, parentOf, textOf } from './dom';
+import { clean, composedContains, elementsIn, parentOf, textOf, textStart } from './dom';
 import { type Entry, collectInteractive, visibleOf } from './entries';
 import { accessibleName, isInteractive } from './names';
 import { isOverlayNode } from './overlay';
@@ -393,13 +393,14 @@ export function closeControlOf(popup: Element): Element | null {
   for (const el of within(popup)) {
     if (isOverlayNode(el)) continue;
     const rect = el.getBoundingClientRect();
-    const label = clean(accessibleName(el).name || textOf(el));
+    // Read on demand and in closeScore's own order: most elements of a popup are not visible controls or are too big,
+    // and computing the accessible name of each of them first is the expensive part.
     const score = closeScore({
-      label,
-      hint: `${el.getAttribute('aria-label') ?? ''} ${el.getAttribute('title') ?? ''}`.trim(),
-      classAndId: `${typeof el.className === 'string' ? el.className : ''} ${el.id}`,
-      clickable: clickable(el),
-      visible: isVisible(el),
+      get label() { return clean(accessibleName(el).name || textOf(el)); },
+      get hint() { return `${el.getAttribute('aria-label') ?? ''} ${el.getAttribute('title') ?? ''}`.trim(); },
+      get classAndId() { return `${typeof el.className === 'string' ? el.className : ''} ${el.id}`; },
+      get clickable() { return clickable(el); },
+      get visible() { return isVisible(el); },
       width: rect.width,
       height: rect.height,
     });
@@ -440,7 +441,7 @@ export function consentControlsOf(entries: Entry[], popup: Element | null = null
   const found: ConsentControls = { accept: null, reject: null, settings: null };
   // A popup over the page that talks about cookies is the banner as a whole: its buttons can sit far from the text
   // (Le Monde's "Accept" button is many levels away from the paragraph that says "cookies").
-  const popupIsConsent = popup !== null && looksLikeConsent(clean(textOf(popup)).slice(0, 4000));
+  const popupIsConsent = popup !== null && looksLikeConsent(textStart(popup, 4000));
   let banner: Element | null = popupIsConsent ? popup : null;
   for (const entry of entries) {
     const choice = consentChoice(entry.name);
@@ -453,7 +454,7 @@ export function consentControlsOf(entries: Entry[], popup: Element | null = null
     let block: Element | null = null;
     let el: Element | null = entry.el;
     for (let depth = 0; el && depth < CONSENT_DEPTH; depth += 1, el = parentOf(el)) {
-      if (looksLikeConsent(clean(textOf(el)).slice(0, 2000))) { block = el; break; }
+      if (looksLikeConsent(textStart(el, 2000))) { block = el; break; }
     }
     if (!block) continue;
     if (banner && !composedContains(banner, entry.el) && !composedContains(block, banner)) continue;
