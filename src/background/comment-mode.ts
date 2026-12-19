@@ -158,6 +158,7 @@ export function createCommentMode(deps: Deps) {
     deps.changed();
   }
 
+  /** The state object itself: it is replaced on every change, never edited, so the panel broadcast compares it by identity. */
   function view(): CommentState {
     return state;
   }

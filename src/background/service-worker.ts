@@ -50,6 +50,8 @@ import type {
 } from '../types/protocol';
 import { isSafeUrl } from '../utils/url-utils';
 import { createWorkflowPanel } from './workflow-panel';
+import { createStateDelta } from './state-delta';
+import { setBounded } from '../utils/bounded-map';
 import { createCommentMode } from './comment-mode';
 import { initPanelScope, enablePanelFor, drawTabBadges } from './panel-scope';
 import { createApprovals, notify, waitFor } from './approvals';
@@ -167,8 +169,12 @@ function clearActivity(sessionId: string): void {
 const PANEL_SESSION_ID = 'panel';
 
 const pauseWaiters = new Map<string, Array<() => void>>();
-/** Documents where the user completed a verification handoff (docId → session). */
+/**
+ * Documents where the user completed a verification handoff (docId → session). Dropped when the session ends; the cap
+ * is for a session that keeps going (the oldest document is asked about again, which costs the person one more check).
+ */
 const clearedChallenges = new Map<string, string>();
+const MAX_CLEARED_CHALLENGES = 200;
 /**
  * In-flight actions, for cancellation, with the session that sent each. Session ids may contain "-", so "<session>-" is
  * not enough to tell whose call an id is: session `a` is a prefix of session `a-b`'s ids (C5). Compare the session.
@@ -1538,7 +1544,7 @@ async function handleResume(message: AgentAction, session: AgentSession, signal:
   };
   if (pause.docId && now.docId === pause.docId) {
     // The user attested they completed the step on this document.
-    clearedChallenges.set(pause.docId, session.id);
+    setBounded(clearedChallenges, pause.docId, session.id, MAX_CLEARED_CHALLENGES);
   }
   // Was the field filled? A boolean, from the engine's own control state —
   // never what was typed into it.
@@ -2321,6 +2327,7 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
     }
   }
   if (result === 'busy') {
+    // In place: state-delta.ts fingerprints log entries by time and status, so an in-place edit of another field needs a new fingerprint.
     logEntry.status = 'error';
     reply(sessionId, failed(message.id, 'TAB_BUSY', 'Another agent session is acting on this tab.'));
     broadcastState();
@@ -2345,6 +2352,7 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
   if (!result.success && result.code === 'USER_ACTION_REQUIRED' && (message.action === 'fill' || message.action === 'press_key')) {
     await handOffSensitive(session, tabId, result);
   }
+  // In place: state-delta.ts fingerprints log entries by time and status, so an in-place edit of another field needs a new fingerprint.
   logEntry.status = result.success ? 'success' : 'error';
   const timings = (result.data?.evidence as { timings?: Record<string, number> } | undefined)?.timings;
   if (timings && preparedMs !== null) Object.assign(timings, { prepare: preparedMs, extension: Date.now() - receivedAt });
@@ -2537,20 +2545,8 @@ function broadcastState(urgent?: boolean): void {
  */
 const BROADCAST_MIN_GAP_MS = 100;
 let lastBroadcastAt = 0;
-const broadcastSent = new Map<string, string>();
-
-function stateDelta(state: ExtensionState): Partial<ExtensionState> | null {
-  const delta: Record<string, unknown> = {};
-  let changed = false;
-  for (const [key, value] of Object.entries(state)) {
-    const json = JSON.stringify(value) ?? 'undefined';
-    if (broadcastSent.get(key) === json) continue;
-    broadcastSent.set(key, json);
-    delta[key] = value;
-    changed = true;
-  }
-  return changed ? delta as Partial<ExtensionState> : null;
-}
+const broadcastTracker = createStateDelta();
+const stateDelta = (state: ExtensionState): Partial<ExtensionState> | null => broadcastTracker.delta(state);
 
 // ─── Store updates ───────────────────────────────────────────────────────────
 
@@ -2656,8 +2652,9 @@ async function endPersonModes(tabId: number): Promise<boolean> {
  */
 /** Most tab groups one agent session works in: its own plus three workspaces. */
 const MAX_WORKSPACES_PER_SESSION = 4;
-/** Workspace group id → its label, for browser_list_tabs. */
+/** Workspace group id → its label, for browser_list_tabs. A group Chrome removes (its last tab closed) takes its label. */
 const workspaceTitles = new Map<number, string>();
+chrome.tabGroups?.onRemoved.addListener((group) => { workspaceTitles.delete(group.id); });
 
 /** A session's tab-group title: branded, so the person can tell BrowserZap's tabs from another extension's. */
 function groupLabel(name: string): string {
@@ -2856,7 +2853,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendResponse(getState());
       // A panel that just read the whole state must not miss a later change back to an older value: the next
       // broadcast sends every key again (A16).
-      broadcastSent.clear();
+      broadcastTracker.reset();
       break;
 
     case 'connect':

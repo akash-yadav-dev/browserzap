@@ -65,11 +65,16 @@ const chains = new Map<number, Promise<unknown>>();
 /** Each tab's last http(s) address, stored with its conversation for a later restore. */
 const urls = new Map<number, string>();
 
-/** Serialise work per tab: two appends must not read-modify-write over each other. */
+/**
+ * Serialise work per tab: two appends must not read-modify-write over each other. The tab's entry in `chains` goes
+ * once its last queued piece of work is done, so a tab id that is used once (every tab ever opened) leaves nothing behind.
+ */
 function enqueue<T>(tabId: number, work: () => Promise<T>): Promise<T> {
   const previous = chains.get(tabId) ?? Promise.resolve();
   const next = previous.then(work, work);
-  chains.set(tabId, next.catch(() => undefined));
+  const tail = next.catch(() => undefined);
+  chains.set(tabId, tail);
+  void tail.then(() => { if (chains.get(tabId) === tail) chains.delete(tabId); });
   return next;
 }
 
@@ -154,11 +159,14 @@ function ensureBoot(): Promise<void> {
     }
     const maxAgeMs = (await historyDays()) * 86_400_000;
     const taken = new Set<string>();
-    const kept = new Set((await storedTranscripts()).map((item) => item.record.tabId));
+    // One read of the whole store for every tab below, not one per open tab (a restored browser has dozens).
+    // `taken` keeps a record from being given to two tabs, which is all a second read would have told us.
+    const { stored, closed } = await storedAndClosed();
+    const kept = new Set(stored.map((item) => item.record.tabId));
     for (const tab of live.values()) {
       if (tab.id === undefined || kept.has(tab.id)) continue;
       // Tabs Chrome restored at start: any age within the retention (they come back however long Chrome was shut).
-      await restoreInto(tab.id, tab.url, { maxAgeMs, taken });
+      await restoreInto(tab.id, tab.url, { maxAgeMs, taken, closed });
     }
     await chrome.storage.session.set({ [BOOT_KEY]: Date.now() }).catch(() => {});
   })().catch(() => {});
@@ -171,8 +179,12 @@ async function moveToClosed(key: string, record: StoredTranscript, closedAt: num
   await chrome.storage.local.set({ [`${CLOSED_PREFIX}${closedAt}_${record.tabId}`]: { ...record, closedAt } }).catch(() => {});
 }
 
-async function restoreInto(tabId: number, url: string | undefined, { maxAgeMs, taken }: { maxAgeMs: number; taken?: Set<string> }): Promise<boolean> {
-  const chosen = pickClosed(await closedTranscripts(), url, { maxAgeMs, taken });
+async function restoreInto(
+  tabId: number,
+  url: string | undefined,
+  { maxAgeMs, taken, closed }: { maxAgeMs: number; taken?: Set<string>; closed?: Item[] },
+): Promise<boolean> {
+  const chosen = pickClosed(closed ?? await closedTranscripts(), url, { maxAgeMs, taken });
   if (!chosen) return false;
   taken?.add(chosen.key);
   const { closedAt: _closed, ...record } = chosen.record;
@@ -272,18 +284,24 @@ export async function clearTranscript(tabId: number): Promise<void> {
 
 type Item = { key: string; record: StoredTranscript };
 
-async function storedWith(prefix: string): Promise<Item[]> {
-  const all = await chrome.storage.local.get(null).catch(() => ({} as Record<string, unknown>));
-  return Object.keys(all)
-    .filter((key) => key.startsWith(prefix))
-    .map((key) => ({ key, record: all[key] as StoredTranscript }))
-    .filter((item) => item.record && typeof item.record === 'object');
+const itemsWith = (all: Record<string, unknown>, prefix: string): Item[] => Object.keys(all)
+  .filter((key) => key.startsWith(prefix))
+  .map((key) => ({ key, record: all[key] as StoredTranscript }))
+  .filter((item) => item.record && typeof item.record === 'object');
+
+async function readEverything(): Promise<Record<string, unknown>> {
+  return chrome.storage.local.get(null).catch(() => ({} as Record<string, unknown>));
 }
 
 /** Conversations of open tabs. */
-const storedTranscripts = (): Promise<Item[]> => storedWith(KEY_PREFIX);
+const storedTranscripts = async (): Promise<Item[]> => itemsWith(await readEverything(), KEY_PREFIX);
 /** Conversations of closed tabs, waiting for a restore. */
-const closedTranscripts = (): Promise<Item[]> => storedWith(CLOSED_PREFIX);
+const closedTranscripts = async (): Promise<Item[]> => itemsWith(await readEverything(), CLOSED_PREFIX);
+/** Both lists from one read of the store. */
+async function storedAndClosed(): Promise<{ stored: Item[]; closed: Item[] }> {
+  const all = await readEverything();
+  return { stored: itemsWith(all, KEY_PREFIX), closed: itemsWith(all, CLOSED_PREFIX) };
+}
 
 async function dropOldest(candidates: Item[]): Promise<void> {
   const oldest = candidates.sort((a, b) => (a.record.updatedAt ?? 0) - (b.record.updatedAt ?? 0))[0];
@@ -327,3 +345,5 @@ export async function pruneTranscripts(now = Date.now()): Promise<void> {
 
 /** Exposed for the unit tests and the diagnostics in the panel. */
 export const limits = { MAX_BYTES_PER_TAB, MAX_TOTAL_BYTES, FLUSH_MS, REOPEN_MAX_MS };
+/** Tabs with work still queued (the unit tests check it drains to zero). */
+export const queuedTabs = (): number => chains.size;

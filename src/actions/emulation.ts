@@ -201,17 +201,21 @@ export async function resetViewport(tabId: number, force = false): Promise<{ was
   if (!record && !condition && !force && !changedBefore) return { wasActive: false, held: false };
   const held = record?.held === true || condition?.held === true;
   records.delete(tabId);
-  // The conditions first: they are the ones Chrome still has to be told about.
-  const wanted = condition ? conditionFields(condition) : 0;
-  const cleared = await clearConditions(tabId);
+  // The conditions first: they are the ones Chrome still has to be told about. Their commands are sent before the
+  // device's (a command is sent when its call is made, and Chrome runs them in that order), but nothing waits for
+  // an answer before the next is sent: the clears are independent, each has its own time limit, and a reset used to
+  // take the sum of nine answers (a session end waits for it, R2-07). Now it takes the slowest one.
   // Never attaches (attemptClear): a reset at the end of a session must leave the
   // tab let go of, not take it back.
-  const failures = [
-    await attemptClear(tabId, 'Emulation.clearDeviceMetricsOverride'),
-    await attemptClear(tabId, 'Emulation.setTouchEmulationEnabled', { enabled: false }),
-    await attemptClear(tabId, 'Emulation.setUserAgentOverride', { userAgent: '' }),
-  ].filter((reason) => reason !== null);
-  await setZoom(tabId, 1).catch(() => {});
+  const wanted = condition ? conditionFields(condition) : 0;
+  const [cleared, metrics, touch, userAgent] = await Promise.all([
+    clearConditions(tabId),
+    attemptClear(tabId, 'Emulation.clearDeviceMetricsOverride'),
+    attemptClear(tabId, 'Emulation.setTouchEmulationEnabled', { enabled: false }),
+    attemptClear(tabId, 'Emulation.setUserAgentOverride', { userAgent: '' }),
+    setZoom(tabId, 1).catch(() => {}),
+  ]);
+  const failures = [metrics, touch, userAgent].filter((reason) => reason !== null);
   // The "BrowserZap changed this tab" mark goes last, and only when Chrome took every clear: a clear that failed or
   // timed out leaves the mark, so a later reset (after a worker restart too) still knows there is something to undo
   // (SEC-H10). A tab that is already detached answers "not attached", which counts as cleared.
@@ -520,27 +524,20 @@ async function clearConditions(tabId: number): Promise<string[]> {
   const state = conditions.get(tabId);
   if (!state) return [];
   conditions.delete(tabId);
-  const cleared: string[] = [];
+  // Every clear is sent at once, in this order, and answered on its own (attemptClear never throws): one that
+  // Chrome refuses or leaves unanswered for CLEAR_TIMEOUT_MS does not hold up the rest.
+  const clears: Array<[string, Promise<string | null>]> = [];
   if (state.network) {
     const clear = NETWORK_CLEAR[state.network.route];
-    if (await attemptClear(tabId, clear.method, clear.params) === null) cleared.push('network');
+    clears.push(['network', attemptClear(tabId, clear.method, clear.params)]);
   }
-  if (state.cpuRate !== null) {
-    if (await attemptClear(tabId, 'Emulation.setCPUThrottlingRate', { rate: 1 }) === null) cleared.push('cpuRate');
-  }
-  if (state.media) {
-    if (await attemptClear(tabId, 'Emulation.setEmulatedMedia', { media: '', features: [] }) === null) cleared.push('media');
-  }
-  if (state.geolocation) {
-    if (await attemptClear(tabId, 'Emulation.clearGeolocationOverride') === null) cleared.push('geolocation');
-  }
-  if (state.timezone !== null) {
-    if (await attemptClear(tabId, 'Emulation.setTimezoneOverride', { timezoneId: '' }) === null) cleared.push('timezone');
-  }
-  if (state.locale !== null) {
-    if (await attemptClear(tabId, 'Emulation.setLocaleOverride', { locale: '' }) === null) cleared.push('locale');
-  }
-  return cleared;
+  if (state.cpuRate !== null) clears.push(['cpuRate', attemptClear(tabId, 'Emulation.setCPUThrottlingRate', { rate: 1 })]);
+  if (state.media) clears.push(['media', attemptClear(tabId, 'Emulation.setEmulatedMedia', { media: '', features: [] })]);
+  if (state.geolocation) clears.push(['geolocation', attemptClear(tabId, 'Emulation.clearGeolocationOverride')]);
+  if (state.timezone !== null) clears.push(['timezone', attemptClear(tabId, 'Emulation.setTimezoneOverride', { timezoneId: '' })]);
+  if (state.locale !== null) clears.push(['locale', attemptClear(tabId, 'Emulation.setLocaleOverride', { locale: '' })]);
+  const answers = await Promise.all(clears.map(([, answer]) => answer));
+  return clears.filter((_, i) => answers[i] === null).map(([field]) => field);
 }
 
 interface NotApplied {

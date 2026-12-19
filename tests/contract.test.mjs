@@ -457,3 +457,17 @@ test('SEC-H10: a call still running when its session ended cannot write the cont
   const body = source.slice(source.indexOf('function saveControl('), source.indexOf('function forgetControl('));
   assert.match(body, /if \(sessions\.get\(session\.id\) !== session\) return;/, 'saveControl must skip a session that is no longer the live one');
 });
+
+test('perf 3b-2: Comment mode replaces its state object and never edits one in place (the panel broadcast compares it by identity)', () => {
+  const source = fs.readFileSync(path.join(root, 'src', 'background', 'comment-mode.ts'), 'utf8');
+  assert.doesNotMatch(source, /\bstate\.(comments|activeTabId)\s*(=(?!=)|\.(push|splice|pop|shift|unshift|sort|reverse|fill|copyWithin)\()/, 'edit a copy and assign `state = { ... }`');
+  assert.doesNotMatch(source, /\bstate\.comments\[[^\]]+\]\s*(\.\w+\s*)?=(?!=)/, 'a comment is replaced, not edited');
+  assert.match(fs.readFileSync(path.join(root, 'src', 'background', 'state-delta.ts'), 'utf8'), /comments: \(comments\) => comments/);
+});
+
+test('perf 3b-2: the worker bounds what it remembers about challenges and workspaces', () => {
+  const source = fs.readFileSync(path.join(root, 'src', 'background', 'service-worker.ts'), 'utf8');
+  assert.match(source, /setBounded\(clearedChallenges, pause\.docId, session\.id, MAX_CLEARED_CHALLENGES\)/);
+  assert.doesNotMatch(source, /clearedChallenges\.set\(/, 'every cleared challenge goes through the cap');
+  assert.match(source, /chrome\.tabGroups\?\.onRemoved\.addListener\(\(group\) => \{ workspaceTitles\.delete\(group\.id\); \}\)/);
+});
