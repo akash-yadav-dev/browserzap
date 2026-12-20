@@ -21,7 +21,7 @@ Per phase: one Sonnet implementer with rules.md + phaseN.md, then one Sonnet rev
 | 3b-2 | Performance and leaks: extension, worker and panel | yes | DONE, committed ("perf: transcripts start up with one read...") |
 | 4a | Test suite: baseline and cheap wins (see phase4.md) | yes | DONE, committed ("test: ...mock clock, polls instead of blind sleeps...") |
 | 4b-1 | Test suite: merge the 11 perf-wave/phase/audit unit files into domain suites | yes | DONE, committed ("test: wave-named unit test files merged into their areas...") |
-| 4b-2 | Test suite: merge the 9 perf-wave E2E files into domain suites | partly | not started |
+| 4b-2 | Test suite: merge the 9 perf-wave E2E files into domain suites | yes | DONE, committed ("test: wave-named E2E files merged into their areas...") |
 | 4c | Test suite: parallelism | partly | not started |
 | 5 | Dead code, shared helpers | partly | not started |
 | 6 | Split large files | no | not started |
@@ -589,3 +589,214 @@ Receiving files run green: debugger-emulation 12/12, action-layer 54/54, bridge-
 ## Phase 4b-1 review
 First review NOT GREEN (completeness clean: all 799 test calls matched one-to-one by AST, bodies unchanged). Must-fix: a root test.after registered before a later top-level await can run while module evaluation waits, so moved tests failed alone (contract.test.mjs: the sandbox was deleted under the close-all, form_fill and R1-10 tests; action-layer.test.mjs: tabs untracked mid-test, V4-2). Coordinator fixes: contract's bounded-map import hoisted above its hook; the hook moved to the end of action-layer and debugger-emulation; SEC-H8 moved from fill-modes to a new tests/recorder.test.mjs (domain fit); TESTING.md updated (63 files).
 Re-review GREEN: every test in contract (39), action-layer (54) and bridge (93) passes run alone; no other file has a root hook before a module-level await; verify 799/799. Pre-existing, not a regression: three debugger-emulation tests (BUG-H3 condition re-attach, SEC-H10 refused clear, perf 3b-2 reset names) hang when run alone, as they did at HEAD in audit-phase2b; they pass in the file run. Duplicate candidate kept: R2-07 resetViewport bound (action-layer) vs perf 3b-2 clears bound (debugger-emulation). Left for 4b-2: tests/e2e/perf-wave2-phaseC-sessions.e2e.mjs:284 and perf-wave2-security.e2e.mjs:10 name the deleted phaseC-ids file.
+
+## Phase 4b-2 item log
+Implementer started. Log each file here as it lands, with the title -> new file table.
+
+Method for 4b-2: title lists come from a TypeScript-AST scan (scratchpad `e2e-titles.mjs`; 358 call titles = 368 runtime tests, 4 are template titles that run as 3 + 5 + 5 + 1 tests); before list = `git show HEAD:<file>` for all 34 E2E files. All boots are `startStack()` with no options, so "boot compatibility" means: the receiving file's `test.before` (shared `mcp` or none, a license key, a stand-in bridge, a process env) must not change what a moved test needs. Plan: tracing-ON (process env) and the stand-in bridge (replaces the bridge for every test) cannot share a file, so they keep their own files; the rest goes by area. Moved sections are appended at the end of the receiving file, each in its own `{ ... }` block with its own helpers, so a helper of the receiving file is never shadowed or changed; the receiving file's hooks stay where they were (no module-level await after any registered test in any file).
+
+#### tests/e2e/perf-wave2-phaseB-trace.e2e.mjs: DONE (file deleted)
+Renamed to tests/e2e/trace.e2e.mjs (area name; own file because BROWSERZAP_TRACE is set for the whole process). Only the header comment and the temp trace file name changed. Both tests pass (2/2, 10.4 s; the old file 12.8 s in the same run).
+
+(mapping table: see "Phase 4b-2 mapping tables" at the end)
+
+#### tests/e2e/perf-wave2-security.e2e.mjs: DONE (file deleted)
+Renamed to tests/e2e/call-ids.e2e.mjs (area name). It cannot share a file: its `test.before` stops the real bridge and puts a stand-in WebSocket server on the bridge port for every test, and its `test.after` restores the bridge. Header only changed: names the unit file `tests/bridge.test.mjs` (was the deleted phaseC-ids file) and `concurrent-agents.e2e.mjs` (where the other stand-in test goes), run command updated. 4/4, 21.0 s (baseline 23 s).
+
+(mapping table: see "Phase 4b-2 mapping tables" at the end)
+
+#### tests/e2e/perf-wave1-fix3.e2e.mjs: DONE (file deleted)
+Split by area into two NEW files (no existing file fits: they need the page-engine helpers and the swallow fixtures). Boot is the same plain `startStack()` in both; no shared mcp, each test connects its own MCP session as before. The 4 "V3-1 engine" tests (guard ids in a real page) went to tests/e2e/hit-guard.e2e.mjs together with their helpers (inEngineWorld, engineOp, armTarget, clicksOn); the 4 behaviour tests (swallowed presses, the false-refusal cases) went to tests/e2e/press-unseen.e2e.mjs with clickOn, assertUnconfirmedWording, assertChangedWording, describe. hit-guard receives more from perf-wave1 and perf-wave1-fix2 (below). Both files 4/4 on their own: hit-guard 11 s of tests, press-unseen 93 s (the fix3 file was 103 s).
+
+#### tests/e2e/perf-wave1-fix2.e2e.mjs: DONE (file deleted; 21 runtime tests = 13 call titles, 2 of them templates run 5x each)
+All five areas moved with their helpers; same plain `startStack()` boot everywhere, hooks stay at the top of each file.
+- R2-01 (engine x2, 5 drawer runs + the "at least 3 of 5" summary with its `lateShiftRuns`/`drawerRuns` counters, "kept moving") -> tests/e2e/hit-guard.e2e.mjs (with centreOf). 13/13 there together with the 4 V3-1 engine tests (about 40 s).
+- R2-09 slow in-app error page SITE_ERROR -> tests/e2e/reliability.e2e.mjs, own `{ }` block with its own connect/go (the file has a shared mcp with a test licence key; the moved test opens its own MCP session as before). 6/6.
+- R2-05 engine near-miss measuring (SPY, inEngineWorld, engineOp) -> tests/e2e/duplicates.e2e.mjs, own block, own connect/go. 10/10.
+- R2-06 (engine x2, 10 000-control click; WALK_SPY, rememberWalks) -> NEW tests/e2e/change-report.e2e.mjs (change report and large pages; A12 and R1-03 from perf-wave1 follow). 3/3, 35 s.
+- R2-03 (5 dragged-out runs, shared tab, typed hand-off tab) -> NEW tests/e2e/finished-note.e2e.mjs (more from perf-wave1 and phaseC follow). 7/7, 17 s.
+
+#### tests/e2e/perf-wave1-fix5.e2e.mjs: DONE (file deleted; 5 tests)
+Plain `startStack()` boot. F1 x3 and F2/F6 -> NEW tests/e2e/request-holds.e2e.mjs (what a click or key press waits for; receives the phaseB/phaseC press-key holds and wave1 navigation-follow tests next). F7 (close-all finishes the task) -> tests/e2e/session-tabs.e2e.mjs, own block with its own `go` (the file's `connect` is identical). request-holds 4/4 (13 s), session-tabs 16/16 (about 40 s).
+
+#### tests/e2e/perf-wave2-phaseB.e2e.mjs: DONE (file deleted; 13 tests)
+- B2 x6 (a click or key press that asks for a file reports `fileChooser` and opens no dialog; the page_dialog race) -> tests/e2e/upload.e2e.mjs, own `{ }` block with its own connect/go/median. Boot note: upload has a shared mcp and a per-file temp `dir` removed in its after hook; the moved B2(b) writes `chooser.png` into that same `dir` (the file's own test already writes the same name with the same bytes), so the phaseB file's own mkdtemp and its after-hook cleanup were not needed and were dropped. 12/12 in upload (was 6 tests, 9 s baseline; now about 55 s).
+- B3 x6 (press_key holds for the requests it started) and the tracing-OFF B-trace test -> tests/e2e/request-holds.e2e.mjs, with `delete process.env.BROWSERZAP_TRACE` kept at the top of that file (an inherited variable would turn tracing on; the ON half is trace.e2e.mjs, which sets it) and the `timed` helper and `openSearch`. 11/11, about 50 s.
+
+#### tests/e2e/perf-wave2-phaseC.e2e.mjs: DONE (file deleted; 8 tests)
+Plain `startStack()` boot, `delete process.env.BROWSERZAP_TRACE` kept in the two files that had it (request-holds; call-cancel carries it with a comment).
+- B1 fix x3 (an ordinary key is not held; Enter and Ctrl/Shift+Enter are) -> tests/e2e/request-holds.e2e.mjs (with openSuggest). 14/14, about 80 s.
+- C2 x2 (close-all ends another call of the session with CANCELLED, 9 kinds x 25 rounds; an uncancelled call keeps its code) -> NEW tests/e2e/call-cancel.e2e.mjs (LANDING_MS, SLOW_CALLS). 2/2, 29 s. The wave1 R1-08 and the sessions navigation test follow.
+- C3 x3 (finished note on kept tabs that have no engine) -> tests/e2e/finished-note.e2e.mjs (with hasEngine, notes). 10/10, about 25 s.
+
+#### tests/e2e/perf-wave2-phaseC-sessions.e2e.mjs: DONE (file deleted; 9 tests)
+All 9 -> tests/e2e/concurrent-agents.e2e.mjs (several sessions at once, whose call is whose), in one `{ }` block at the end with the block's own `e2e` wrapper (keeps `attachFailureBundle`, which the receiving file did not use), the raw-WebSocket `agent`/`pair`/`endSessions` helpers and the original header comment. The receiving file gained the imports (createRequire, EFFECTIVE_LIMITS, attachFailureBundle), a module-level `sockets` set and one added line in its existing `test.after` that closes the sockets (same as the old file's after hook). No module-level await anywhere. The stand-in-bridge test inside it stops and restarts the bridge by itself and the navigation test after it runs on the real bridge again (as in the old file). Comment naming the deleted unit file (:284) now names tests/bridge.test.mjs. 13/13, about 55 s (concurrent-agents was 33 s with 4 tests).
+
+#### tests/e2e/perf-wave1.e2e.mjs: DONE (file deleted; 30 runtime tests = 28 call titles, A7 is a template run 3x)
+Plain `startStack()` boot, no per-test options in the file, so every test moved with its own `connect()`/`go()` MCP session. Receivers with a shared `mcp` got the tests in a `{ }` block with block-local helpers (the moved tests keep opening their own session, as before). Where the receiving file already had an identical helper (session-tabs `connect`/`tabsWith`, debugger-detach `connect`) it is used as is.
+- A7 (3 variants), "wrong clicks: ... invisible overlay (A7)", V2 R1-05 -> tests/e2e/hit-guard.e2e.mjs (18/18, with overlayHosts added)
+- A8, "wrong clicks": near-miss (A9), clipped name shared, ref replaced, V2 R1-15 -> tests/e2e/duplicates.e2e.mjs (block; 15/15)
+- A12, V2 R1-03 -> tests/e2e/change-report.e2e.mjs (5/5)
+- A10 right/double/modifier clicks -> tests/e2e/input-fidelity.e2e.mjs (block; 18/18)
+- A10/D-36 helper tabs from ctrl/middle click, A14 background screenshot, close-all x4 (nothing open; main tab no tabId; another session's tabs; person's own unrelated tab), close: plain close_tab in a shared tab -> tests/e2e/session-tabs.e2e.mjs (block with go/tabOf; 23/23)
+- close-all: dragged-out tab keeps the note; shared tab kept; typed hand-off kept -> tests/e2e/finished-note.e2e.mjs (13/13)
+- B-02 form POST in a background tab, A4 plain button navigates later, V2 R1-04/N-6 GET-only SPA click -> tests/e2e/request-holds.e2e.mjs (approveInPanel added; 17/17)
+- A11 page_console after debugger re-attach -> tests/e2e/debugger-detach.e2e.mjs (block; imports sleep and E2E_LIMITS added; 4/4)
+- the two dialog-during-wait tests (A13) -> tests/e2e/debug-tools.e2e.mjs (block; EFFECTIVE_LIMITS import added; 13/13)
+- V2 R1-08 close-all while a call is in flight -> tests/e2e/call-cancel.e2e.mjs (3/3)
+All 9 wave files are now deleted; the AST title list of the tree equals the HEAD list (358 call titles, scratchpad `e2e-ast-before.txt` / `e2e-ast-after.txt`, diff empty).
+
+#### Phase 4b-2 summary (all 9 files merged, implementer done)
+- E2E files: 34 at HEAD -> 33 now (9 wave-named files deleted; 8 area-named files added: trace, call-ids, hit-guard, press-unseen, change-report, finished-note, request-holds, call-cancel; tests added to 8 existing files: concurrent-agents, debug-tools, debugger-detach, duplicates, input-fidelity, reliability, session-tabs, upload). E2E test lines (`tests/e2e/*.e2e.mjs`): 10807 at HEAD -> 10888 now (+81: new file headers and the helpers that each block carries so no helper of a receiving file is shadowed or changed).
+- Title check: the TypeScript-AST scan of `git show HEAD:<file>` for all 34 files and of the tree (33 files) gives the same sorted list, 358 call titles, diff empty (scratchpad e2e-ast-before.txt / e2e-ast-after.txt; the 4 template titles A7, R2-01 drawer, R2-03 dragged-out, many-tabs OTHER_TABS run as 3 + 5 + 5 + 1). Runtime names: the 16 touched files were run and their timing JSON names (scratchpad e2e-after/*.timings.json) plus the untouched files' names from the 4a baseline list e2e-names-before.txt sort to exactly the 368 baseline names (e2e-names-after.txt vs e2e-names-before-only.txt: identical). No title, assertion or fixture was changed in any moved test; bodies are moved text (only the file's line endings follow the receiving file).
+- Gate: npm run verify green (lint, typecheck, 799/799 unit tests, 66.9 s wall). npm run build:e2e fresh. Every receiving and new E2E file run one at a time (--test-concurrency=1 --e2e-limits), all pass first time, no flake seen, so no solo re-run was needed.
+- Boot and option compatibility (every boot is plain startStack(); there are no per-file stack options): the only things that differ between files are the hooks and process state. (1) tracing: BROWSERZAP_TRACE ON is process-wide, so the two ON tests live alone in trace.e2e.mjs; the tracing-OFF test keeps its `delete process.env.BROWSERZAP_TRACE` at the top of request-holds.e2e.mjs (call-cancel carries it too, as the old phaseC file did). (2) call-ids.e2e.mjs: its test.before replaces the real bridge with a stand-in for every test, so nothing else can share it; the one stand-in test inside the old sessions file stops and restores the bridge by itself and went to concurrent-agents. (3) shared-mcp files (duplicates, input-fidelity, debug-tools, reliability, upload): the moved tests keep opening their own MCP session through a block-local connect(), so the shared session is only an idle neighbour; block-local go/connect/helpers shadow nothing. (4) upload: the B2(b) test writes chooser.png into the file's own temp dir (the file's own test writes the same name and bytes) instead of a second mkdtemp, so no extra after-hook is needed. (5) concurrent-agents: the raw-socket tests need a module-level sockets set that its after hook closes; one line added to that hook. (6) No module-level await exists after any registered test in any E2E file (checked with grep for top-level await in all 33 files), so the 4b-1 trap cannot occur. Hooks were never moved; moved tests are appended after the receiving file's existing tests.
+- Live references updated: docs/TESTING.md (E2E row: 368 tests in 33 files, per-file counts and the new area files), AGENTS.md (368 tests), comments in tests/action-layer.test.mjs and four fixture pages (fix5/slow-click.html, phaseB/busy-upload.html, phaseB/spa-search.html, phaseC/block-after-load.html), the two comments that named the deleted unit file (now tests/bridge.test.mjs). package.json scripts and scripts/e2e-lanes.mjs (FAST list) never named a wave file: no change. Left on purpose: docs/releases/0.9.3-release-checklist.md and docs/reports/*.html (historical), artifacts/ and comments that cite artifacts/perf-wave*/ report paths, the fixture directory names phaseB/phaseC/fix5/v2/v3/v4 (data, not tests).
+- Per-file before -> after (seconds, tests; before = 4a baseline of HEAD 201d03f, after = this run; both noisy on this machine):
+  - deleted: perf-wave1 172 (30), perf-wave1-fix2 106 (21), perf-wave1-fix3 103 (8), perf-wave2-phaseB 100 (13), perf-wave2-phaseC 73 (8), perf-wave2-phaseC-sessions 50 (9), perf-wave2-security 23 (4), perf-wave1-fix5 17 (5), perf-wave2-phaseB-trace 11 (2): 655 s (100 tests)
+  - new: hit-guard 111.5 (18), press-unseen 94.1 (4), request-holds 81.7 (17), change-report 53.2 (5), finished-note 50.9 (13), call-cancel 37.0 (3), call-ids 21.9 (4), trace 9.8 (2)
+  - receiving: concurrent-agents 33 (4) -> 101.9 (13), session-tabs 59 (15) -> 79.9 (23), input-fidelity 65 (17) -> 88.7 (18), upload 9 (6) -> 79.2 (12), debug-tools 42 (11) -> 63.0 (13), duplicates 22 (9) -> 53.8 (15), debugger-detach 14 (3) -> 53.3 (4), reliability 29 (5) -> 36.3 (6)
+  - slowest E2E file is still scenarios (321 s, untouched); longest new/changed: hit-guard 111 s, concurrent-agents 102 s, press-unseen 94 s. Summed time is about the same as before (the same tests run; per-file boot overhead of one stack per file drops by one boot per deleted file, about 3 s each).
+- Duplicate candidates (kept both, not merged): in hit-guard, 'V3-1 engine: arm id 2, a trusted press on the target ...' and 'R2-01 engine: a second hitCheck { guard } ...' exercise the same engine ops with different ids; request-holds 'F1: a click that starts no request is not held and reports no timings.requests' vs 'B3(3): Enter that starts no request returns quickly ...' (a click vs a key); finished-note 'R2-03: a tab the person shared keeps the finished note after close-all' vs 'close-all: a tab the person shared is kept' vs 'C3: a tab the person shared and the agent never touched ...' (differ by whether the engine ever ran in the tab); session-tabs 'K-7/K-10: a tab the person dragged out of the group stays...' vs finished-note 'close-all: a tab the person dragged out stays, with the note ...' (session end vs close-all); request-holds 'F2/F6' vs 'B-trace: with tracing off ...' (both read timings fields).
+- What a reviewer should look hardest at: (a) that every moved block really is block-scoped (no helper leaks or shadows the receiving file's own, notably duplicates/input-fidelity/debug-tools where `go`/`connect` are redefined in blocks); (b) concurrent-agents: the new module-level sockets set and the extra line in test.after, plus the stand-in-bridge test followed by tests that need the real bridge; (c) upload: B2(b) sharing the file's temp dir; (d) request-holds keeps process.env.BROWSERZAP_TRACE deleted while trace.e2e.mjs sets it (they must never share a process: node --test runs each file in its own process, but a future parallel runner in 4c must keep that); (e) the finished-note and call-cancel file names/membership are a judgment call (close-all keep-the-tab tests went to finished-note, in-flight cancel tests to call-cancel).
+
+
+### Phase 4b-2 mapping tables (old file -> new location, generated from git HEAD and the tree by the AST scan; each row = one call title, template titles run several times)
+
+#### tests/e2e/perf-wave1.e2e.mjs
+
+| test title (unchanged) | now in |
+|---|---|
+| `A7: a ${variant === 'slide' ? 'sliding target' : variant === 'shift' ? 'layout shift' : 'drawer sliding over the target'} never gets a wrong click` | tests/e2e/hit-guard.e2e.mjs |
+| A8: a container name clipped at 60 characters resolves by prefix, and a shared prefix is still ambiguous | tests/e2e/duplicates.e2e.mjs |
+| A12: a click and a key press report the controls they added and removed, value-free | tests/e2e/change-report.e2e.mjs |
+| A10: right, double and modifier clicks arrive as trusted events with the asked-for button and keys | tests/e2e/input-fidelity.e2e.mjs |
+| A10/D-36: a ctrl-click and a middle click on a link open helper tabs; the agent stays on its main tab | tests/e2e/session-tabs.e2e.mjs |
+| B-02: a form POST in a background tab is still followed to the new page | tests/e2e/request-holds.e2e.mjs |
+| A4: a plain button that posts and then navigates 400 ms later is reported as navigated | tests/e2e/request-holds.e2e.mjs |
+| A14: a screenshot of a background session tab does not bring it to the front | tests/e2e/session-tabs.e2e.mjs |
+| A11: page_console still captures after the debugger was let go of and attached again | tests/e2e/debugger-detach.e2e.mjs |
+| a dialog that opens during the post-click watch is reported, and the call stays bounded | tests/e2e/debug-tools.e2e.mjs |
+| a dialog that opens while the page loads keeps browser_navigate bounded (A13) | tests/e2e/debug-tools.e2e.mjs |
+| close-all: nothing open succeeds with zeros, and it is idempotent | tests/e2e/session-tabs.e2e.mjs |
+| close-all: the main tab with no tabId finishes the task, and the next call opens a fresh group | tests/e2e/session-tabs.e2e.mjs |
+| close-all: a tab the person dragged out stays, with the note, and no agent overlay | tests/e2e/finished-note.e2e.mjs |
+| close-all: another session's tabs are never closed | tests/e2e/session-tabs.e2e.mjs |
+| close-all: a tab the person shared is kept | tests/e2e/finished-note.e2e.mjs |
+| close-all: a hand-off the person typed in is kept | tests/e2e/finished-note.e2e.mjs |
+| wrong clicks: a near-miss name fails fast and never clicks the near miss (A9) | tests/e2e/duplicates.e2e.mjs |
+| wrong clicks: a clipped name shared by two controls is ambiguous; a unique clipped name clicks only its own | tests/e2e/duplicates.e2e.mjs |
+| wrong clicks: a target under an invisible overlay is refused, and the overlay never receives the click (A7) | tests/e2e/hit-guard.e2e.mjs |
+| wrong clicks: a ref whose element was replaced in place never clicks the replacement | tests/e2e/duplicates.e2e.mjs |
+| close-all: the person's own unrelated tab, and a tab of theirs the agent named, stay open | tests/e2e/session-tabs.e2e.mjs |
+| close: a plain browser_close_tab while working in a tab the person shared does not close it | tests/e2e/session-tabs.e2e.mjs |
+| V2 R1-04/N-6: a GET-only SPA click still skips the navigation follow | tests/e2e/request-holds.e2e.mjs |
+| V2 R1-03: a click on a 5 000-control page does not wait out the 500 ms conclude, and SITE_ERROR is still found | tests/e2e/change-report.e2e.mjs |
+| V2 R1-05: the hit guard never refuses a label, a click proxy, a shadow-root button, an icon inside a button, or a button under the Stop pill | tests/e2e/hit-guard.e2e.mjs |
+| V2 R1-08: close-all while a call is in flight cancels it, and a tab opened during the finish is never orphaned | tests/e2e/call-cancel.e2e.mjs |
+| V2 R1-15: a button whose value is changed by script is found by its new name right after a cached lookup | tests/e2e/duplicates.e2e.mjs |
+
+#### tests/e2e/perf-wave1-fix2.e2e.mjs
+
+| test title (unchanged) | now in |
+|---|---|
+| R2-01 engine: a second hitCheck { guard } moves the guard to the new point; the old point is not looked at | tests/e2e/hit-guard.e2e.mjs |
+| R2-01 engine: hitGuard { disarm: true } leaves no guard; a press at the armed point is not cancelled | tests/e2e/hit-guard.e2e.mjs |
+| `R2-01: a drawer that shifts again after the last sample never gets its neighbour clicked (run ${run}/5)` | tests/e2e/hit-guard.e2e.mjs |
+| R2-01: the late shift happened in at least 3 of the 5 drawer runs | tests/e2e/hit-guard.e2e.mjs |
+| R2-01: after a "kept moving" refusal, presses along the target's path within 1.5 s reach their own element | tests/e2e/hit-guard.e2e.mjs |
+| R2-09: a click that navigates to a slow in-app error page (HTTP 200) returns SITE_ERROR | tests/e2e/reliability.e2e.mjs |
+| R2-05 engine: a failing lookup on 2 000 controls measures only the near misses, and lists the visible ones in order | tests/e2e/duplicates.e2e.mjs |
+| R2-06 engine: on a page whose last walk found 2 000 controls, the baseline does not walk and the report says large page | tests/e2e/change-report.e2e.mjs |
+| R2-06 engine: on a 100-control page the report still works | tests/e2e/change-report.e2e.mjs |
+| R2-06: a click on a 10 000-control page with a ticking clock succeeds, with no TIMEOUT and no change report | tests/e2e/change-report.e2e.mjs |
+| `R2-03: a helper tab the person dragged out gets the finished note (run ${run}/5)` | tests/e2e/finished-note.e2e.mjs |
+| R2-03: a tab the person shared keeps the finished note after close-all | tests/e2e/finished-note.e2e.mjs |
+| R2-03: a hand-off tab the person typed in keeps the finished note when the agent goes away | tests/e2e/finished-note.e2e.mjs |
+
+#### tests/e2e/perf-wave1-fix3.e2e.mjs
+
+| test title (unchanged) | now in |
+|---|---|
+| V3-1 engine: arm id 2, then a stale disarm with id 1: id 2 is still waiting and still guards its point | tests/e2e/hit-guard.e2e.mjs |
+| V3-1 engine: arm id 2, then a late arm with id 1 is ignored; a read with id 1 is none, id 2 still waiting | tests/e2e/hit-guard.e2e.mjs |
+| V3-1 engine: arm id 2, a trusted press on the target: read id 1 is none, id 2 is hit once, then none | tests/e2e/hit-guard.e2e.mjs |
+| V3-1 engine: a disarm with the aim's own id that runs while that aim is still gliding leaves no guard | tests/e2e/hit-guard.e2e.mjs |
+| V3-1: a swallowed press with no visible effect is POSTCONDITION_NOT_MET + pressUnseen, never ok (x3 each) | tests/e2e/press-unseen.e2e.mjs |
+| V3-1: a swallowed press that opened a dialog or added a control is ok + pressUnseen (x3 each) | tests/e2e/press-unseen.e2e.mjs |
+| V3-1: a page that swallows the whole click: refused as not confirmed, and the page did nothing (x3 each) | tests/e2e/press-unseen.e2e.mjs |
+| V3-1: labels, a click proxy, a hidden checkbox behind a label, a shadow root, an icon in a button and a button under the Stop pill are never refused (x5) | tests/e2e/press-unseen.e2e.mjs |
+
+#### tests/e2e/perf-wave1-fix5.e2e.mjs
+
+| test title (unchanged) | now in |
+|---|---|
+| F1: an SPA click with no expect returns with the panel its lazy script draws, and reports timings.requests | tests/e2e/request-holds.e2e.mjs |
+| F1: a click whose request takes 3 s is held at most about 1.2 s, then returns ok | tests/e2e/request-holds.e2e.mjs |
+| F1: a click that starts no request is not held and reports no timings.requests | tests/e2e/request-holds.e2e.mjs |
+| F2/F6: timings.prepare and timings.extension are on acting results only | tests/e2e/request-holds.e2e.mjs |
+| F7: on the current build close-all still finishes the task: main and helper closed | tests/e2e/session-tabs.e2e.mjs |
+
+#### tests/e2e/perf-wave2-phaseB.e2e.mjs
+
+| test title (unchanged) | now in |
+|---|---|
+| B2(a): a click that asks for a file still reports evidence.fileChooser and opens no dialog | tests/e2e/upload.e2e.mjs |
+| B2(a): on a busy page (180 ms tasks) a file-asking click still reports the chooser, every time, and a plain click after it does not | tests/e2e/upload.e2e.mjs |
+| B2: a click on a busy page pays no extra page round trip after timings.total | tests/e2e/upload.e2e.mjs |
+| B2(b): the interception does not stay on or go stale: repeated file-asking clicks, a plain click, then file_upload through the chooser all work | tests/e2e/upload.e2e.mjs |
+| B2(b): a key press that triggers a file chooser (Enter on a focused file input) reports it too, and the next press is clean | tests/e2e/upload.e2e.mjs |
+| B2(c): a JS dialog opened by a click returns at once, page_dialog answers it, and the file-picker guard works afterwards | tests/e2e/upload.e2e.mjs |
+| B3(1): Enter in an SPA search holds until the request it started has answered and the rows are drawn | tests/e2e/request-holds.e2e.mjs |
+| B3(1b): typed with field_fill first (the usual flow), Enter holds for its request too and reports the hold | tests/e2e/request-holds.e2e.mjs |
+| B3(2): Enter whose request never answers returns within about 1.2 s + slack, ok, not hung | tests/e2e/request-holds.e2e.mjs |
+| B3(2b): a response slower than the budget (3 s) is not waited for: back in under 3 s, rows not there yet | tests/e2e/request-holds.e2e.mjs |
+| B3(3): Enter that starts no request returns quickly; so do an ordinary key, Tab and Escape (no regression) | tests/e2e/request-holds.e2e.mjs |
+| B3(3b): a non-Enter key on the search page (where a request is possible) starts none and is not held | tests/e2e/request-holds.e2e.mjs |
+| B-trace: with tracing off no result carries timings.receivedAt (click, press_key, navigate, fill) | tests/e2e/request-holds.e2e.mjs |
+
+#### tests/e2e/perf-wave2-phaseB-trace.e2e.mjs
+
+| test title (unchanged) | now in |
+|---|---|
+| B-trace: with BROWSERZAP_TRACE set a timed result carries timings.receivedAt and the trace file has the hops of the call | tests/e2e/trace.e2e.mjs |
+| B-trace: a result that is not timed (list tabs) does not gain a timings.receivedAt | tests/e2e/trace.e2e.mjs |
+
+#### tests/e2e/perf-wave2-phaseC.e2e.mjs
+
+| test title (unchanged) | now in |
+|---|---|
+| B1 fix: an ordinary key (a, ArrowDown, Escape) that starts a slow request is NOT held for it | tests/e2e/request-holds.e2e.mjs |
+| B1 fix: on the same autosuggest page Enter still holds for its request, and so do Ctrl+Enter and Shift+Enter | tests/e2e/request-holds.e2e.mjs |
+| B1 fix: Ctrl+Enter whose request never answers is bounded like Enter (about 1.2 s + slack), not hung | tests/e2e/request-holds.e2e.mjs |
+| C2: close-all while another call of the same session is running ends that call with CANCELLED, every time (nine kinds of call, 25 rounds) | tests/e2e/call-cancel.e2e.mjs |
+| C2: a call that is NOT cancelled keeps its own error code (an unknown target is still TARGET_NOT_FOUND, not CANCELLED) | tests/e2e/call-cancel.e2e.mjs |
+| C3: a helper tab nobody inspected (no engine in it), dragged out by the person, shows exactly one finished note after close-all, and keeps it | tests/e2e/finished-note.e2e.mjs |
+| C3: a tab the person shared and the agent never touched (no engine in it) shows the finished note after close-all | tests/e2e/finished-note.e2e.mjs |
+| C3: the same dragged-out helper at SESSION END (not close-all) gets the note too | tests/e2e/finished-note.e2e.mjs |
+
+#### tests/e2e/perf-wave2-phaseC-sessions.e2e.mjs
+
+| test title (unchanged) | now in |
+|---|---|
+| finishTask: `p` finishing its task (close-all) ends its own call with CANCELLED, and does NOT cancel the running call of session `p-b`, which then completes with its real result | tests/e2e/concurrent-agents.e2e.mjs |
+| finishTask (control): the same close-all from `p-b` itself DOES cancel its own call, and `p`'s call is not touched | tests/e2e/concurrent-agents.e2e.mjs |
+| cleanupSession: session `p` ending (session_end) does NOT cancel the running call of session `p-b`, which then completes with its real result | tests/e2e/concurrent-agents.e2e.mjs |
+| cleanupSession: `p` ending because its socket dropped (after the grace period) leaves `p-b`'s running call alone too | tests/e2e/concurrent-agents.e2e.mjs |
+| takeControl: the person taking control of `p` cancels p's own call and does NOT cancel the running call of session `p-b`, which then completes with its real result | tests/e2e/concurrent-agents.e2e.mjs |
+| takeControl (control): the person taking control of `p-b` DOES cancel its call, and `p`'s call is not touched | tests/e2e/concurrent-agents.e2e.mjs |
+| cancel message: each session cancels only its own call; `p` naming `p-b`'s call changes nothing (the bridge does not forward it), `p-b` cancelling its own call does | tests/e2e/concurrent-agents.e2e.mjs |
+| cancel (the extension alone, behind a stand-in bridge): a cancel stamped with session `q` naming `q-b`'s call does NOT cancel it; one stamped `q-b` does | tests/e2e/concurrent-agents.e2e.mjs |
+| navigation: close-all while browser_navigate reads the load info of a page that blocks after load ends CANCELLED, not NO_ACTIVE_TAB | tests/e2e/concurrent-agents.e2e.mjs |
+
+#### tests/e2e/perf-wave2-security.e2e.mjs
+
+| test title (unchanged) | now in |
+|---|---|
+| S-4: a second action with the id of a running call is refused INVALID_ARGUMENT and does nothing; the first call completes normally; the id is free again afterwards | tests/e2e/call-ids.e2e.mjs |
+| S-4: after a duplicate was refused, the running call is still cancellable by its own cancel frame; its id is free afterwards | tests/e2e/call-ids.e2e.mjs |
+| S-4: a duplicate from ANOTHER session (same id string) is refused and answered to that session; only the owning session can cancel the running call | tests/e2e/call-ids.e2e.mjs |
+| S-4 (control): two actions with DIFFERENT ids from one session both run, and each is answered with its own result | tests/e2e/call-ids.e2e.mjs |
+
+## Phase 4b-2 review
+Reviewer GREEN, no must-fix. AST check: 358 calls (368 runtime tests) identical by title and normalised body; every identifier a test uses resolved and compared to HEAD (only harmless differences: failure-bundle options, a renamed parameter, phaseB's superset `timed`, two temp-file names). Isolation: the stand-in bridge in concurrent-agents restores the real bridge in `finally`; moved tests pass alone (concurrent-agents 9/9, upload B2 6/6, session-tabs 8/8) and every receiving file passes whole; no module-level await in any .e2e.mjs. Should-fix applied by the coordinator: the docs said the fast lane takes 2-3 min, but by the measured per-file times it was ~9 min before 4b-2 and ~11 min after (duplicates 22->54 s, upload 9->79 s); TESTING.md and AGENTS.md now say ~11 min, and the moved tests stay in their area files. Nits left: C2/R1-08 cancel tests split between call-cancel and concurrent-agents; unindented `{}` blocks with repeated connect/go helpers. Pre-existing: fixed sleeps in the moved concurrent-agents tests (moved verbatim).

@@ -11,7 +11,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { startStack, startMcp, until, EFFECTIVE_LIMITS } from './harness.mjs';
+import { startStack, startMcp, until, sleep, EFFECTIVE_LIMITS, E2E_LIMITS } from './harness.mjs';
 import { attachFailureBundle } from './bundle.mjs';
 
 let stack;
@@ -97,3 +97,39 @@ e2e('a tab the agent stopped using is let go of after DEBUGGER_IDLE_MS, and atta
     await mcp.stop();
   }
 });
+
+// ─── Console capture survives an idle detach (A11, 0.9.3) ───────────────────────
+
+{
+async function go(mcp, path) {
+  const r = await mcp.call('browser_navigate', { url: `${base}/${path}` });
+  assert.equal(r.ok, true, r.summary);
+  return r;
+}
+
+e2e('A11: page_console still captures after the debugger was let go of and attached again', async (t) => {
+  if (!E2E_LIMITS) {
+    t.skip('needs the E2E build: the production idle detach is 300 s (DEBUGGER_IDLE_MS)');
+    return;
+  }
+  const mcp = await connect();
+  try {
+    await go(mcp, 'perf1/console.html?t1=console');
+    const first = await mcp.call('page_console', {});
+    assert.equal(first.ok, true, first.summary);
+    assert.ok(first.entries.some((e) => e.text.includes('t1-marker-on-load')), 'messages from before the first call are replayed');
+    assert.equal((await mcp.call('element_click', { target: { name: 'Write a log line' } })).ok, true);
+    await until(async () => (await mcp.call('page_console', { contains: 't1-marker-click-1' })).entries.length === 1, { what: 'click 1 logged' });
+    // Let the debugger go (D-35 idle detach), then act again: the action attaches again.
+    await sleep(EFFECTIVE_LIMITS.DEBUGGER_IDLE_MS + 2000);
+    assert.equal((await mcp.call('element_click', { target: { name: 'Write a log line' } })).ok, true);
+    const after = await until(async () => {
+      const r = await mcp.call('page_console', { contains: 't1-marker-click-2' });
+      return r.entries.length === 1 ? r : null;
+    }, { what: 'click 2 captured after the reattach', timeout: 6000 });
+    assert.equal(after.ok, true);
+  } finally {
+    await mcp.stop();
+  }
+});
+}

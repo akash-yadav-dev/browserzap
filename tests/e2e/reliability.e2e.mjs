@@ -221,3 +221,32 @@ e2e('a counter badge stays a separate word, and a fixed-value bar is not a loadi
   assert.equal(waited.evidence.busyIndicator, undefined, `blamed: ${waited.evidence.busyIndicator}`);
   assert.doesNotMatch(waited.summary, /TypeScript|still working/);
 });
+
+// ─── A click that navigates to a slow in-app error page (R2-09, 0.9.3) ─────────
+
+{
+async function connect() {
+  const mcp = startMcp({ home: stack.home, port: stack.bridgePort });
+  await until(() => mcp.stderr().includes('session_registered'), { what: 'MCP session' });
+  return mcp;
+}
+
+async function go(mcp, path) {
+  const r = await mcp.call('browser_navigate', { url: `${base}/${path}` });
+  assert.equal(r.ok, true, r.summary);
+  return r;
+}
+
+e2e('R2-09: a click that navigates to a slow in-app error page (HTTP 200) returns SITE_ERROR', async (t) => {
+  const mcp = await connect();
+  try {
+    await go(mcp, 'v3/slow-error-start.html?v3=slowerr');
+    const r = await mcp.call('element_click', { target: { role: 'link', name: 'Open the report' } });
+    t.diagnostic(`${r.ok ? 'ok' : r.error?.code}: ${r.summary} ${JSON.stringify(r.evidence?.timings ?? r.error?.evidence?.timings ?? {})}`);
+    assert.equal(r.ok, false, r.summary);
+    assert.equal(r.error.code, 'SITE_ERROR', r.summary);
+  } finally {
+    await mcp.stop();
+  }
+});
+}

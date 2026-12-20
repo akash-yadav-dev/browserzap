@@ -15,7 +15,7 @@
  * - approval hold: the first-call hold in approvals.ts (B7, D-B12).
  *
  * The engine-side halves (hit guard re-arm/disarm in a real page, R2-05 near-miss measuring, R2-06 walk skip) need a
- * real DOM and are in tests/e2e/perf-wave1-fix2.e2e.mjs and tests/e2e/perf-wave1-fix3.e2e.mjs.
+ * real DOM and are in tests/e2e/hit-guard.e2e.mjs, tests/e2e/change-report.e2e.mjs and tests/e2e/duplicates.e2e.mjs.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';

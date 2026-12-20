@@ -1,12 +1,12 @@
 /**
- * Perf wave 2, Phase B (0.9.3), tracing ON: with BROWSERZAP_TRACE set (here to a throwaway file) the bridge asks the
- * extension for `msg.trace === true` and a timed result carries `timings.receivedAt`; the trace file gets one JSON line
- * per hop. The tracing-OFF half is in perf-wave2-phaseB.e2e.mjs (no receivedAt anywhere).
+ * Request tracing ON (0.9.3): with BROWSERZAP_TRACE set (here to a throwaway file) the bridge asks the extension for
+ * `msg.trace === true` and a timed result carries `timings.receivedAt`; the trace file gets one JSON line per hop.
+ * The tracing-OFF half (no receivedAt anywhere) is in request-holds.e2e.mjs.
  *
- *   npm run build:e2e && node scripts/run-tests.mjs tests/e2e perf-wave2-phaseB-trace.e2e.mjs --test-concurrency=1 --e2e-limits
+ *   npm run build:e2e && node scripts/run-tests.mjs tests/e2e trace.e2e.mjs --test-concurrency=1 --e2e-limits
  *
- * Own file because trace.js reads the variable when it loads: one process cannot be both on and off. Written by the
- * test layer from the contract, not by the implementer.
+ * Own file because trace.js reads the variable when it loads: one process cannot be both on and off. The unit tests of
+ * trace.js itself are tests/trace.test.mjs.
  */
 
 import test from 'node:test';
@@ -17,7 +17,7 @@ import path from 'node:path';
 import { startStack, startMcp, until } from './harness.mjs';
 import { attachFailureBundle } from './bundle.mjs';
 
-const TRACE_FILE = path.join(os.tmpdir(), `browserzap-phaseB-trace-${process.pid}.jsonl`);
+const TRACE_FILE = path.join(os.tmpdir(), `browserzap-trace-${process.pid}.jsonl`);
 fs.rmSync(TRACE_FILE, { force: true });
 // Set before the stack starts: the harness requires the bridge in this process, and the MCP server child inherits it.
 process.env.BROWSERZAP_TRACE = TRACE_FILE;

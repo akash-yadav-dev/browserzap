@@ -3,7 +3,7 @@
 <body>
 <h1>Phase B: an SPA search on Enter</h1>
 <p>Not a form: Enter in the box starts a fetch and renders the rows when it answers. Used by
-tests/e2e/perf-wave2-phaseB.e2e.mjs (press_key holds for the requests the key started).
+tests/e2e/request-holds.e2e.mjs (press_key holds for the requests the key started).
 Query: <code>?mode=slow</code> (answers after <code>delay</code> ms, 500 by default), <code>?mode=never</code> (the request never answers),
 <code>?mode=none</code> (Enter starts no request, it only counts), <code>&amp;log=1</code> (every key adds a row to the key log),
 <code>&amp;onkey=1</code> (every key except Enter starts a slow request too, like an autosuggest box: the status says "Suggesting…" at once and the suggestions are drawn when the request answers).</p>
