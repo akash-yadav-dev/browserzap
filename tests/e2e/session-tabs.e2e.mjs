@@ -419,3 +419,186 @@ e2e('K-7: a hand-off nobody typed in closes with the rest', async () => {
     what: 'the untouched hand-off tab to close',
   });
 });
+
+// ─── Close-all on the current build (F7, 0.9.3) ─────────────────────────────────
+
+{
+async function go(mcp, path) {
+  const r = await mcp.call('browser_navigate', { url: `${base}/${path}` });
+  assert.equal(r.ok, true, r.summary);
+  return r;
+}
+
+e2e('F7: on the current build close-all still finishes the task: main and helper closed', async () => {
+  const mcp = await connect();
+  try {
+    await go(mcp, 'bench2/click.html?fix5=close');
+    const helper = await mcp.call('browser_new_tab', { url: `${base}/bench2/helper.html?fix5=helper` });
+    assert.equal(helper.ok, true, helper.summary);
+    const r = await mcp.call('browser_close_tab', { all: true });
+    assert.equal(r.ok, true, r.summary);
+    assert.equal(r.finished ?? r.evidence?.finished, true, JSON.stringify(r));
+    assert.equal(r.closed ?? r.evidence?.closed, 2, JSON.stringify(r));
+    const after = await mcp.call('browser_list_tabs', {});
+    assert.equal((after.tabs ?? []).length, 0, after.summary);
+  } finally {
+    await mcp.stop();
+  }
+});
+}
+
+// ─── Helper tabs from modified clicks, background screenshots and close-all (0.9.3) ───
+
+{
+async function go(mcp, path) {
+  const r = await mcp.call('browser_navigate', { url: `${base}/${path}` });
+  assert.equal(r.ok, true, r.summary);
+  return r;
+}
+
+const tabOf = (marker) => stack.panelEval(
+  `chrome.tabs.query({}).then((ts) => { const t = ts.find((x) => (x.url || x.pendingUrl || '').includes(${JSON.stringify(marker)})); return t ? { id: t.id, groupId: t.groupId, active: t.active } : null; })`,
+);
+
+e2e('A10/D-36: a ctrl-click and a middle click on a link open helper tabs; the agent stays on its main tab', async () => {
+  const mcp = await connect();
+  try {
+    await go(mcp, 'perf1/variants.html?t1=newtab');
+    const ctrl = await mcp.call('element_click', { target: { role: 'link', name: 'Helper page' }, modifiers: ['Control'] });
+    assert.equal(ctrl.ok, true, ctrl.summary);
+    assert.match(ctrl.page.url, /t1=newtab/, 'the main tab did not navigate');
+    await until(async () => (await tabsWith('from=variants')) === 1, { what: 'the helper tab from ctrl-click' });
+    const mid = await mcp.call('element_click', { target: { role: 'link', name: 'Helper page' }, button: 'middle' });
+    assert.equal(mid.ok, true, mid.summary);
+    await until(async () => (await tabsWith('from=variants')) === 2, { what: 'the helper tab from middle click' });
+    const list = await mcp.call('browser_list_tabs', {});
+    const helpers = list.tabs.filter((tb) => /from=variants/.test(tb.url));
+    assert.equal(helpers.length, 2, JSON.stringify(list.tabs));
+    assert.ok(helpers.every((tb) => tb.role === 'helper'), 'site-opened tabs are helpers (D-36)');
+    const status = await mcp.call('page_inspect', {});
+    assert.match(status.page.url, /t1=newtab/, 'the agent is still on its main tab');
+    const done = await mcp.call('browser_close_tab', { all: true });
+    assert.equal(done.ok, true, done.summary);
+    await until(async () => (await tabsWith('from=variants')) === 0 && (await tabsWith('t1=newtab')) === 0, { what: 'all closed' });
+  } finally {
+    await mcp.stop();
+  }
+});
+
+e2e('A14: a screenshot of a background session tab does not bring it to the front', async () => {
+  const mcp = await connect();
+  try {
+    await go(mcp, 'bench2/click.html?t1=shot');
+    await stack.background('t1=shot');
+    const r = await mcp.call('screenshot_capture', {});
+    assert.equal(r.ok, true, r.summary);
+    assert.equal(await stack.tabActive('t1=shot'), false, `the person's tab stayed in front (${r.summary})`);
+    assert.doesNotMatch(r.summary, /front/i);
+    const image = r._content.find((c) => c.type === 'image');
+    assert.ok(image && image.data.length > 1000, 'an image came back');
+  } finally {
+    await mcp.stop();
+  }
+});
+
+e2e('close-all: nothing open succeeds with zeros, and it is idempotent', async () => {
+  const mcp = await connect();
+  try {
+    const empty = await mcp.call('browser_close_tab', { all: true });
+    assert.equal(empty.ok, true, empty.summary);
+    assert.equal(empty.finished, true);
+    assert.equal(empty.closed, 0);
+    await go(mcp, 'bench2/click.html?t1=idem');
+    assert.equal((await mcp.call('browser_new_tab', { url: `${base}/bench2/helper.html?t1=idem-helper` })).ok, true);
+    const first = await mcp.call('browser_close_tab', { all: true });
+    assert.equal(first.closed, 2, first.summary);
+    const again = await mcp.call('browser_close_tab', { all: true });
+    assert.equal(again.ok, true);
+    assert.equal(again.closed, 0);
+    assert.equal(again.kept, 0);
+    await until(async () => (await tabsWith('t1=idem')) === 0, { what: 'both tabs closed' });
+  } finally {
+    await mcp.stop();
+  }
+});
+
+e2e('close-all: the main tab with no tabId finishes the task, and the next call opens a fresh group', async () => {
+  const mcp = await connect();
+  try {
+    await go(mcp, 'bench2/click.html?t1=main1');
+    const before = await tabOf('t1=main1');
+    const status1 = await mcp.call('browser_status', {});
+    const r = await mcp.call('browser_close_tab', {});
+    assert.equal(r.ok, true, r.summary);
+    assert.equal(r.finished, true, 'closing the main tab ends the task');
+    await until(async () => (await tabsWith('t1=main1')) === 0, { what: 'main tab closed' });
+    await go(mcp, 'bench2/click.html?t1=main2');
+    const after = await tabOf('t1=main2');
+    assert.notEqual(after.id, before.id);
+    assert.ok(after.groupId !== -1 && after.groupId !== before.groupId, 'a new group');
+    const status2 = await mcp.call('browser_status', {});
+    assert.equal(status2.ok, true);
+    assert.equal(JSON.stringify(status2.session?.name ?? status2.sessionName ?? null), JSON.stringify(status1.session?.name ?? status1.sessionName ?? null), 'same session name');
+  } finally {
+    await mcp.stop();
+  }
+});
+
+e2e("close-all: another session's tabs are never closed", async () => {
+  const a = await connect();
+  const b = await connect();
+  try {
+    await go(a, 'bench2/click.html?t1=sess-a');
+    await go(b, 'bench2/click.html?t1=sess-b');
+    const r = await b.call('browser_close_tab', { all: true });
+    assert.equal(r.ok, true, r.summary);
+    await until(async () => (await tabsWith('t1=sess-b')) === 0, { what: "b's tab closed" });
+    assert.equal(await tabsWith('t1=sess-a'), 1, "a's tab is untouched");
+    const still = await a.call('element_click', { target: { name: 'Add item' } });
+    assert.equal(still.ok, true, 'session a keeps working in its tab');
+  } finally {
+    await Promise.all([a.stop(), b.stop()]);
+  }
+});
+
+e2e("close-all: the person's own unrelated tab, and a tab of theirs the agent named, stay open", async () => {
+  const personTab = await stack.panelEval(`chrome.tabs.create({ url: ${JSON.stringify(`${base}/bench2/click.html?t1=persons-own`)}, active: false }).then((t) => t.id)`);
+  await until(async () => (await stack.panelEval(`chrome.tabs.get(${personTab}).then((t) => t.status)`)) === 'complete', { what: "the person's tab" });
+  const mcp = await connect();
+  try {
+    await go(mcp, 'bench2/click.html?t1=own-main');
+    assert.equal((await mcp.call('browser_new_tab', { url: `${base}/bench2/helper.html?t1=own-helper` })).ok, true);
+    // An agent that names the person's tab by id is refused, by close and by close-all alike.
+    const named = await mcp.call('browser_close_tab', { tabId: personTab });
+    assert.equal(named.ok, false, named.summary);
+    const r = await mcp.call('browser_close_tab', { all: true });
+    assert.equal(r.ok, true, r.summary);
+    assert.equal(r.closed, 2, r.summary);
+    assert.equal(r.kept, 0, r.summary);
+    await until(async () => (await tabsWith('t1=own-main')) === 0 && (await tabsWith('t1=own-helper')) === 0, { what: 'session tabs closed' });
+    assert.equal(await tabsWith('t1=persons-own'), 1, "the person's tab is still open");
+    assert.equal(await stack.panelEval(`chrome.tabs.get(${personTab}).then((t) => t.groupId)`), -1, 'and not grouped');
+  } finally {
+    await mcp.stop();
+    await stack.closePage('t1=persons-own').catch(() => {});
+  }
+});
+
+e2e('close: a plain browser_close_tab while working in a tab the person shared does not close it', async () => {
+  const tabId = await stack.panelEval(`chrome.tabs.create({ url: ${JSON.stringify(`${base}/bench2/click.html?t1=shared-plain`)}, active: true }).then((t) => t.id)`);
+  await until(async () => (await stack.panelEval(`chrome.tabs.get(${tabId}).then((t) => t.status)`)) === 'complete', { what: "the person's tab" });
+  const bg = (type, data = {}) => stack.panelEval(`chrome.runtime.sendMessage(${JSON.stringify({ source: 'sidepanel', type, ...data })})`);
+  assert.equal((await bg('share_tab', { tabId, share: true })).ok, true);
+  const mcp = await connect();
+  try {
+    const seen = await mcp.call('page_inspect', {});
+    assert.match(seen.page.url, /t1=shared-plain/);
+    const r = await mcp.call('browser_close_tab', {});
+    await sleep(500);
+    assert.equal(await tabsWith('t1=shared-plain'), 1, `the person's shared tab was closed: ${r.summary}`);
+  } finally {
+    await mcp.stop();
+    await stack.closePage('t1=shared-plain').catch(() => {});
+  }
+});
+}

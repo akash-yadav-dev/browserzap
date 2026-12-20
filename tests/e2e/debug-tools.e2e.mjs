@@ -13,7 +13,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { startStack, startMcp, until } from './harness.mjs';
+import { startStack, startMcp, until, EFFECTIVE_LIMITS } from './harness.mjs';
 import { attachFailureBundle } from './bundle.mjs';
 
 const FIXTURE_SECRET = 'fixture-secret-9f8e7d6c5b4a';
@@ -377,3 +377,66 @@ e2e('page_dialog: accepting "Delete the draft?" needs the person’s approval; d
   assert.deepEqual(accepted.dialog.handled, { type: 'confirm', action: 'accept' });
   assert.equal((await call('wait_for_state', { text: 'confirmed' })).ok, true);
 });
+
+// ─── Dialogs during the new waits stay bounded (A13, 0.9.3) ──────────────────────
+
+{
+async function connect() {
+  const mcp = startMcp({ home: stack.home, port: stack.bridgePort });
+  await until(() => mcp.stderr().includes('session_registered'), { what: 'MCP session' });
+  return mcp;
+}
+
+async function go(mcp, path) {
+  const r = await mcp.call('browser_navigate', { url: `${base}/${path}` });
+  assert.equal(r.ok, true, r.summary);
+  return r;
+}
+
+e2e('a dialog that opens during the post-click watch is reported, and the call stays bounded', async () => {
+  const mcp = await connect();
+  try {
+    await go(mcp, 'perf1/dialog.html?t1=dialog');
+    const started = Date.now();
+    const r = await mcp.call('element_click', { target: { name: 'Show notice later' } });
+    const ms = Date.now() - started;
+    assert.ok(ms < 10_000, `returned after ${ms} ms`);
+    const pending = r.evidence?.pendingDialog ?? (r.error?.code === 'DIALOG_OPEN' ? true : null);
+    // The dialog may open after the watch ended; then the next call must say so instead of timing out.
+    // Updated by T1b: the click may return before the 300 ms alert; ask again until the dialog is there (bounded).
+    const next = pending ? r : await until(async () => {
+      const x = await mcp.call('page_inspect', {});
+      return x.evidence?.pendingDialog || x.error?.code === 'DIALOG_OPEN' ? x : null;
+    }, { what: 'the dialog reported by the next call', timeout: 5000 });
+    assert.ok(next.evidence?.pendingDialog || next.error?.code === 'DIALOG_OPEN', JSON.stringify({ code: next.error?.code, ev: next.evidence }));
+    const answered = await mcp.call('page_dialog', { action: 'accept' });
+    assert.equal(answered.ok, true, answered.summary);
+    await until(async () => (await stack.pageEval('t1=dialog', `document.getElementById('status').textContent`)) === 'notice closed', { what: 'dialog closed' });
+  } finally {
+    await mcp.stop();
+  }
+});
+
+// Was a todo (T1b finding); fixed by 6399072 (R1-02: Page.enable before Page.navigate). Navigate now ends at once with
+// evidence.pendingDialog, and page_dialog answers it.
+e2e('a dialog that opens while the page loads keeps browser_navigate bounded (A13)', async (t) => {
+  const mcp = await connect();
+  try {
+    await go(mcp, 'bench2/click.html?t1=dlgload-start');
+    const started = Date.now();
+    const r = await mcp.call('browser_navigate', { url: `${base}/perf1/dialog.html?onload=1&t1=dlgload` });
+    const ms = Date.now() - started;
+    t.diagnostic(`navigate with a DOMContentLoaded alert: ${ms} ms, ${r.error?.code ?? 'ok'}, pendingDialog=${JSON.stringify(r.evidence?.pendingDialog ?? null)}`);
+    // Bounded by its own budget (NAVIGATION_TIMEOUT_MS) plus overhead. Updated by T1b: 16 s was below budget + overhead.
+    assert.ok(ms < EFFECTIVE_LIMITS.NAVIGATION_TIMEOUT_MS + 3000, `navigate returned after ${ms} ms (${r.error?.code ?? 'ok'})`);
+    assert.equal(r.evidence?.pendingDialog?.message, 'T1 load notice', `navigate reports the open dialog: ${r.summary}`);
+    const answered = await until(async () => {
+      const x = await mcp.call('page_dialog', { action: 'accept' });
+      return x.ok ? x : null;
+    }, { what: 'page_dialog to answer the load-time alert', timeout: 6000 }).catch((e) => ({ ok: false, summary: String(e.message) }));
+    assert.equal(answered.ok, true, `${answered.summary} / navigate said: ${r.summary}`);
+  } finally {
+    await mcp.stop();
+  }
+});
+}

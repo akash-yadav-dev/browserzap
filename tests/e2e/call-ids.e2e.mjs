@@ -1,5 +1,5 @@
 /**
- * Perf wave 2 / 0.9.3, security review finding S-4 (d05e6bf): the extension refuses a call whose id is already in use by a
+ * Call ids in the extension (0.9.3, security review finding S-4, d05e6bf): the extension refuses a call whose id is already in use by a
  * running call, and the running call's entry (and so its cancel) stays intact.
  *
  * src/background/service-worker.ts keeps the running calls in `inflight`, keyed by call id. Before the fix a second `action` with
@@ -7,13 +7,13 @@
  * cancelled, finished or taken over. Now the second action is answered INVALID_ARGUMENT ("already in use by a running call") before
  * anything is done, and the cleanup deletes the entry only if it is its own.
  *
- * The bridge refuses a cross-session duplicate itself (tests/perf-wave2-phaseC-ids.test.mjs), so the extension's own check cannot be
- * reached through the real bridge. These tests replace the bridge with a stand-in (as tests/e2e/perf-wave2-phaseC-sessions.e2e.mjs
+ * The bridge refuses a cross-session duplicate itself (tests/bridge.test.mjs), so the extension's own check cannot be
+ * reached through the real bridge. These tests replace the bridge with a stand-in (as tests/e2e/concurrent-agents.e2e.mjs
  * does for the extension's `cancel` check): a WebSocket server on the bridge port that answers the extension's hello and sends it the
  * frames the real bridge would never send, here two `action` frames with one id. Real extension, real Chromium. A wait_for on
  * phaseC/late-text.html completes only when the test runs window.reveal(), so "still running" is a state the test controls.
  *
- *   npm run build:e2e && node scripts/run-tests.mjs tests/e2e perf-wave2-security.e2e.mjs --test-concurrency=1 --e2e-limits
+ *   npm run build:e2e && node scripts/run-tests.mjs tests/e2e call-ids.e2e.mjs --test-concurrency=1 --e2e-limits
  *
  * Written by the test layer, not by the implementer.
  */
