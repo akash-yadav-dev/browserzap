@@ -227,8 +227,10 @@ test('MCP cancellation reaches the extension and the request gets no response', 
   const id = stack.send('tools/call', { name: 'wait_for_state', arguments: { text: 'never' } });
   let responded = false;
   stack.pending.set(id, () => { responded = true; });
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  // The call is in flight once the extension has been asked to run it; cancel then, not after a guessed pause.
+  for (let i = 0; i < 200 && !stack.received.some((m) => m.type === 'action'); i++) await new Promise((resolve) => setTimeout(resolve, 10));
   stack.send('notifications/cancelled', { requestId: id, reason: 'test' }, undefined);
+  // Keep the 500 ms window after the cancel: it is the proof that a cancelled request is never answered.
   await new Promise((resolve) => setTimeout(resolve, 500));
 
   const action = stack.received.find((m) => m.type === 'action');

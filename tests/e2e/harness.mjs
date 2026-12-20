@@ -893,14 +893,14 @@ async function launch(cleanup) {
     killTree(browser);
     killTree(fixtures.child);
     await bridge.close().catch(() => {});
-    await sleep(500);
 
     // Orphan scan (T7): a process this stack started must be gone; a temp folder
     // Windows still holds open is reported but cannot fail an otherwise good run.
+    // (This used to sleep 500 ms first; the poll below waits for the thing the sleep stood for, the processes being gone.)
     const leftovers = [];
     for (const [label, pid] of [['chromium', browser.pid], ['fixtures', fixtures.child.pid]]) {
       if (isAlive(pid)) {
-        await until(() => !isAlive(pid), { timeout: 5000, interval: 100, what: `${label} to exit` })
+        await until(() => !isAlive(pid), { timeout: 5000, interval: 25, what: `${label} to exit` })
           .catch(async () => {
             // One more attempt, then report the pid so it can be closed rather than leaking silently.
             killTree({ pid });
