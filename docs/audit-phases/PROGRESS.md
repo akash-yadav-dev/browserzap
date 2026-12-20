@@ -20,7 +20,8 @@ Per phase: one Sonnet implementer with rules.md + phaseN.md, then one Sonnet rev
 | 3b-1 | Performance and leaks: extension, page side (see phase3.md) | yes | DONE, committed ("perf: approval card placement...") |
 | 3b-2 | Performance and leaks: extension, worker and panel | yes | DONE, committed ("perf: transcripts start up with one read...") |
 | 4a | Test suite: baseline and cheap wins (see phase4.md) | yes | DONE, committed ("test: ...mock clock, polls instead of blind sleeps...") |
-| 4b | Test suite: merge perf-wave/phase files into domain suites | partly | not started |
+| 4b-1 | Test suite: merge the 11 perf-wave/phase/audit unit files into domain suites | yes | DONE, committed ("test: wave-named unit test files merged into their areas...") |
+| 4b-2 | Test suite: merge the 9 perf-wave E2E files into domain suites | partly | not started |
 | 4c | Test suite: parallelism | partly | not started |
 | 5 | Dead code, shared helpers | partly | not started |
 | 6 | Split large files | no | not started |
@@ -297,3 +298,294 @@ Reviewer verdict GREEN, no must-fix. Mutation-checked: withTimeout x10, /3 and n
 
 ## Open decision for the owner (from 4a)
 The per-call log showed 1088 s of E2E time inside tool calls: no-change watch 411 s (1.5 s floor), approval holds 177 s (APPROVAL_HOLD_MS 20 s, FIRST_APPROVAL_HOLD_MS 8 s; scenarios "...start on Approve" alone 116 s), failing target waits 52 s. Adding APPROVAL_HOLD_MS to the e2e-build overrides (src/types/limits.ts, mirror in bridge-server/limits.js, contract test) would save about 170 s. It is a product-side change, so 4a did not make it; awaiting the owner.
+
+## Phase 4b-1 item log
+Implementer started. Log each domain here as it lands, with the old-name -> new-name table.
+
+#### tests/phaseB-trace.test.mjs: DONE (file deleted)
+Renamed to tests/trace.test.mjs (no existing file tests bridge-server/trace.js; named by area). Only the header comment changed. Children run in their own processes with their own env, so no shared state.
+
+| test title (unchanged) | now in |
+|---|---|
+| trace.js exports exactly { trace, enabled } | tests/trace.test.mjs |
+| unset: trace() is a no-op: no file, no output, no throw, returns undefined | tests/trace.test.mjs |
+| an empty BROWSERZAP_TRACE counts as unset | tests/trace.test.mjs |
+| set: one JSON line per call with t (epoch ms), pid, hop, id and the extra fields | tests/trace.test.mjs |
+| set: lines are appended, an existing file is kept, and several processes can share one file | tests/trace.test.mjs |
+| set: a value that cannot be serialised or a huge extra does not throw | tests/trace.test.mjs |
+| set but unwritable: enabled is true, trace() never throws and the process is unaffected | tests/trace.test.mjs |
+
+#### tests/phaseB-downloads.test.mjs: DONE (file deleted)
+All 14 appended to tests/downloads.test.mjs (existing domain file, CRLF kept) with their helpers (load, withEnv, answers, topLevelLines, GUID_LINE, MODULE, WIN) and a section comment; added the childProcess import and dropped the duplicate createRequire line. State isolation: load() always deletes require.cache for downloads.js before and after, so the fresh copies never replace the `downloads` instance the older tests use; withEnv saves and restores BROWSERZAP_DOWNLOAD_DIR and BROWSERZAP_REG_BIN in a finally, and node:test runs a file's tests one after another, so the existing prewarm test (which sets and restores the same variable) cannot overlap. No suite-wide env at module top.
+
+| test title (unchanged) | now in |
+|---|---|
+| B1: a prewarmed answer is returned by downloadDir() with no synchronous reg query at all | tests/downloads.test.mjs |
+| B1: before the background lookup answers, downloadDir() does the lookup it always did; afterwards it does not | tests/downloads.test.mjs |
+| B1: downloadDir(options) never uses the prewarmed value, even an empty options object | tests/downloads.test.mjs |
+| B1: a platform that is not win32 starts no lookup, whatever the environment | tests/downloads.test.mjs |
+| B1: an env override starts no lookup, and still wins over a prewarmed answer | tests/downloads.test.mjs |
+| B1: a failing, throwing, timing-out or garbled lookup never throws and leaves the old fallback in place | tests/downloads.test.mjs |
+| B1: a failed lookup after a good one does not unset the good one | tests/downloads.test.mjs |
+| B1: REG_EXPAND_SZ values are expanded with the given env (any case); an unresolvable variable is not used | tests/downloads.test.mjs |
+| B1: a path with spaces and a trailing newline/space is taken whole and trimmed | tests/downloads.test.mjs |
+| B1: the lookup is the documented one: the system reg.exe by its full path (or BROWSERZAP_REG_BIN) query of the Downloads GUID, hidden window, bounded by a timeout | tests/downloads.test.mjs |
+| B1: prewarmDownloadDir returns at once and does not run reg itself in the calling thread | tests/downloads.test.mjs |
+| B1 (Windows only): the real background lookup finds the same folder as the synchronous one and the first call spawns nothing | tests/downloads.test.mjs |
+| B1 (b2): mcp-server.js, which `browserzap run` starts directly, calls prewarmDownloadDir() at module top level, right after requiring downloads; index.js no longer does | tests/downloads.test.mjs |
+| B1 (b2): the call is really made when the MCP server module loads, by either entry point (win32: one background reg query each), on a private bridge port, without touching port 9334 or starting a bridge that would outlive it | tests/downloads.test.mjs |
+
+#### tests/perf-wave2-sec-regbin.test.mjs: DONE (file deleted)
+Renamed to tests/system-bin.test.mjs (LF kept), not split: bridge-server/system-bin.js has no domain test file, and all 20 tests share one set of helpers (loadWithSpies, withEnv, the planted-reg child) and one concern (every caller runs system programs by full path). Splitting the call-site checks into downloads/chrome-launcher/setup tests would have duplicated those helpers. Header comment reworded to name the area. State: every env change goes through a saving/restoring withEnv or try/finally; spies replace child_process members only inside loadWithSpies and are restored; the fresh module copies delete require.cache before and after. Nothing at module top changes process.env.
+
+| test title (unchanged) | now in |
+|---|---|
+| S-1: BROWSERZAP_REG_BIN wins on every platform, even when SystemRoot is set | tests/system-bin.test.mjs |
+| S-1: win32 uses <SystemRoot>\System32\reg.exe | tests/system-bin.test.mjs |
+| S-1: win32 with SystemRoot unset falls back to windir, and SystemRoot wins when both are set | tests/system-bin.test.mjs |
+| S-1: win32 with neither set uses C:\Windows\System32\reg.exe | tests/system-bin.test.mjs |
+| S-1: an empty BROWSERZAP_REG_BIN counts as unset | tests/system-bin.test.mjs |
+| S-1: the win32 answer is always an absolute path, whatever the environment | tests/system-bin.test.mjs |
+| S-1: every non-win32 platform keeps the bare `reg` (not used there; no Windows path leaks in) | tests/system-bin.test.mjs |
+| S-1: with no arguments it reads the real process.env and process.platform | tests/system-bin.test.mjs |
+| S-1 (Windows only): on a real Windows the default answer is the system reg.exe and it exists | tests/system-bin.test.mjs |
+| S-1: prewarmDownloadDir starts the system reg by its full path (injected execFileFn, env as given) | tests/system-bin.test.mjs |
+| S-1: the default prewarm (real execFile, spied) passes the system path from the process environment | tests/system-bin.test.mjs |
+| S-1: downloads.defaultRun (the synchronous lookup) spawns the system reg by its full path | tests/system-bin.test.mjs |
+| S-1: downloads.defaultRun keeps BROWSERZAP_REG_BIN as the way to point at a stub | tests/system-bin.test.mjs |
+| S-1: chrome-launcher readRegistryDefault runs the system reg by its full path (and still returns null when it fails) | tests/system-bin.test.mjs |
+| S-1: setup.defaultRegistryRunner runs the system reg by its full path, and reports a failed start as status 1 | tests/system-bin.test.mjs |
+| S-1: no source file under bridge-server/ starts `reg` by its bare name any more | tests/system-bin.test.mjs |
+| S-1 (Windows only, real behaviour): a reg.exe planted in the working directory does not run, with NoDefaultCurrentDirectoryInExePath unset | tests/system-bin.test.mjs |
+| SEC-H2: systemExecutable gives <SystemRoot>\System32\<name>.exe on win32 and the bare name elsewhere | tests/system-bin.test.mjs |
+| SEC-H2: probe.js runs netstat by its full system path | tests/system-bin.test.mjs |
+| SEC-H2: no source under bridge-server/ starts tasklist, taskkill, netstat or cmd.exe by a bare name | tests/system-bin.test.mjs |
+
+#### tests/perf-wave1-spoof.test.mjs: DONE (file deleted)
+All 7 appended to tests/bridge.test.mjs (LF) at the end, in their own `{ ... }` block with their own helpers (until, settle, stack, SECRET) unchanged, so nothing collides with bridge.test.mjs helpers (waitFor, connect, startBridge) or with the other bridge-side sections merged later. Dropped the file's own sandbox and BROWSERZAP_HOME assignment: bridge.test.mjs already sets BROWSERZAP_HOME to its sandbox before requiring server.js, and these tests pass an explicit secret and port 0 (49 existing tests share that sandbox the same way). Each test's stack is closed by its own t.after.
+
+| test title (unchanged) | now in |
+|---|---|
+| spoof: no approval action exists for an agent to send | tests/bridge.test.mjs |
+| spoof: an approval-shaped action from an agent is refused by the bridge and never reaches the extension | tests/bridge.test.mjs |
+| spoof: result, event, finish and session-end frames from an agent are stamped with its own session | tests/bridge.test.mjs |
+| spoof: a session_end from one agent never ends another session | tests/bridge.test.mjs |
+| spoof: an agent cannot reach a session it guessed by sending a pre-prefixed action id | tests/bridge.test.mjs |
+| spoof: a cancel naming another session's call does not stop that call from failing fast when the extension drops | tests/bridge.test.mjs |
+| a session's own cancel still ends its call: nothing is failed on a later extension drop | tests/bridge.test.mjs |
+
+#### tests/perf-wave1-fix5.test.mjs: DONE (file deleted)
+Split by what runs: the 5 `actions gate` tests (bridge + fake extension, no MCP server) went to tests/bridge.test.mjs (LF) in their own block with their own helpers (until, settle, SECRET, STORE_ID, gateStack); the 5 `close-all` tests (real MCP server over stdio) went to tests/contract.test.mjs (CRLF) in their own block, using that file's `sandbox` and `startStdioStack` instead of the old file's own sandbox (the old BROWSERZAP_HOME assignment is dropped: both files already set BROWSERZAP_HOME before requiring server.js). Block scope keeps the helpers (and the local STORE_ID, TABS, oldBuild) from colliding with the receiving file or with the other bridge sections merged later. One first-run failure seen in a combined bridge+contract run (not reproduced in 4 further runs, test not identified); watch for it in the two verify runs.
+
+| test title (unchanged) | now in |
+|---|---|
+| actions gate: a hello without `actions` (store 0.9.1) gets UNSUPPORTED for finish_task at once, and it is not forwarded | tests/bridge.test.mjs |
+| actions gate: a hello whose `actions` lists finish_task gets it forwarded | tests/bridge.test.mjs |
+| actions gate: the listed actions are what counts, not the version; unknown names in the list are ignored | tests/bridge.test.mjs |
+| actions gate: a 0.9.0 build still gets the NEEDS_0_9_1 message for har, and finish_task is refused too | tests/bridge.test.mjs |
+| actions gate: a reconnect without `actions` does not keep the list of the earlier connection | tests/bridge.test.mjs |
+| close-all on a build without `actions`: one close_tab per helper only, UNSUPPORTED/needs_user, fast | tests/contract.test.mjs |
+| close-all on a build without `actions` while the person has control: refused, nothing closed | tests/contract.test.mjs |
+| close-all on a build with no helper tab to close: closed 0, the main tab kept, counts at the top level and in evidence | tests/contract.test.mjs |
+| close-all on a current extension: finished, closed, kept and the tab ids are at the top level of the envelope (docs/TOOL_CONTRACT.md) | tests/contract.test.mjs |
+| close-all on a build that lists finish_task: finish_task is sent, no helper-only path | tests/contract.test.mjs |
+
+#### tests/perf-wave2-phaseC-ids.test.mjs: DONE (file deleted)
+All 24 appended to tests/bridge.test.mjs (LF) as the last block `{ ... }`, with their own helpers (until, settle, bridge, SECRET) and a block-local `const { WebSocket } = require('ws')`. State isolation: the file's own sandbox, `process.env.BROWSERZAP_HOME` assignment and `test.after` cleanup were dropped because bridge.test.mjs already sets and removes its sandbox; the old header and imports became the section comment. Checked the block for `process.env`, `require.cache`, `globalThis`, mock timers and shared files: none. Every test builds its own bridge on port 0 and closes it in `t.after`, so nothing outlives a test. Verified before deleting: the 24 titles all exist in bridge.test.mjs and the block body is the old file body byte for byte except the header and the three sandbox lines.
+
+| test title (unchanged) | now in |
+|---|---|
+| C5(ii): `a` + `b-1` against an in-flight `a-b` + `1`: refused INVALID_ARGUMENT, the first call is unharmed and still answered | tests/bridge.test.mjs |
+| C5(ii): the other order (`a` + `b-1` in flight first, then `a-b` + `1`): the later call is refused, the first is unharmed | tests/bridge.test.mjs |
+| C5(ii): an agent that names the colliding id in full (`a` + `a-b-1`) is refused the same way | tests/bridge.test.mjs |
+| C5(ii): a collision with a call still QUEUED for the extension is refused too, and the queued call is delivered once, intact | tests/bridge.test.mjs |
+| C5(ii): the same session may reuse its own id (that is not another session's call), and a finished id is free again | tests/bridge.test.mjs |
+| C5(ii): two sessions with unrelated ids behave as before (both forwarded, each answered to its own agent) | tests/bridge.test.mjs |
+| C5(i): a session's own cancel is forwarded to the extension, and the call is no longer failed when the extension drops | tests/bridge.test.mjs |
+| C5(i): a session whose id contains "-" cancels its own call (`a-b` cancels `a-b-1`): forwarded | tests/bridge.test.mjs |
+| C5(i): session `a` naming `a-b-1` while `a-b`'s call is in flight: not forwarded, and the in-flight entry stays (a drop still fails it fast) | tests/bridge.test.mjs |
+| C5(i): the same holds for a cancel naming a call of another session that has nothing to do with its prefix (`zed` names `a-1`) | tests/bridge.test.mjs |
+| C5(i): the one-sided check is on the sender's own prefix: `a-b` cancelling `a-1` (a call of `a`) is not forwarded | tests/bridge.test.mjs |
+| S-3: a call queued while no extension is connected, then cancelled by its owner, is never delivered when an extension connects | tests/bridge.test.mjs |
+| S-3: only the cancelled call is dropped from the queue: the same session's other queued calls are delivered, in order | tests/bridge.test.mjs |
+| S-3: a cancel that names the sender's own prefix but no queued call (a-9) leaves the queue alone | tests/bridge.test.mjs |
+| S-3: another session's queued call is not removed by a cancel: not by a stranger, not by a prefix session, not by a colliding id | tests/bridge.test.mjs |
+| S-3: a queued call whose final id carries another session's prefix (a + b-9 = a-b-9): the owner's cancel drops it, the prefix session a-b's cancel does not | tests/bridge.test.mjs |
+| S-3: a cancel that arrives after the call was delivered is still forwarded to the extension (the queue branch changes nothing there) | tests/bridge.test.mjs |
+| S-3: a call queued for the extension is dropped from the queue by its cancel even when other sessions queued calls first (no index mix-up) | tests/bridge.test.mjs |
+| S-3: cancelling a queued call twice, and from a stranger, is harmless: the call stays out and a later call still goes through | tests/bridge.test.mjs |
+| C5(i): a cancel with a malformed, foreign, empty, overlong or non-string id never throws; the bridge keeps working | tests/bridge.test.mjs |
+| C5(i): a forged `session` in a cancel frame is overwritten by the bridge (the cancel is judged on the real sender) | tests/bridge.test.mjs |
+| C5(i): with `a` and `a-b` both live, each session's own cancel is forwarded, stamped with its own session, and only its own entry is dropped | tests/bridge.test.mjs |
+| C5(i): `a` that owns a call whose final id is `a-b-9` (its own id `b-9`) cancels it: forwarded as `a`'s, while the live session `a-b` naming it is not | tests/bridge.test.mjs |
+| C5(i): the refused cancel of a prefix-colliding id leaves the owner's call failing fast on a drop (the owner is `a`, the sender `a-b`) | tests/bridge.test.mjs |
+
+#### tests/perf-wave1-waiting.test.mjs: DONE (file deleted)
+Renamed to tests/waiting.test.mjs (CRLF kept), not merged: nothing else tests the waiting core (polling.ts, settle.ts, engine-client.ts, verify.ts), and its stub (`globalThis.chrome` as a Proxy with an engine handler) cannot share a process with the other extension-side stubs (see the action-layer and debugger-emulation entries). Only the header's first line changed (it no longer names the wave). Module-level state: its own chrome stand-in and `globalThis.__BROWSERZAP_E2E__`, both unchanged from the old file, in a file of their own as before. 24/24 pass.
+
+| test title (unchanged) | now in |
+|---|---|
+| poll: a check that is done at once returns without sleeping | tests/waiting.test.mjs |
+| poll: backs off to maxIntervalMs and never starts a sleep that would end after the budget | tests/waiting.test.mjs |
+| poll: retryInMs looks again soon without backing off | tests/waiting.test.mjs |
+| poll: a cancelled call stops the wait | tests/waiting.test.mjs |
+| poll (sleepFirst, the post-action watch): no check starts after the budget; the last one lands on it | tests/waiting.test.mjs |
+| poll (sleepFirst): a budget of 0 still makes its one check, and a done check returns at once | tests/waiting.test.mjs |
+| settle: no network view (debugger not attached) waits for nothing and says so in timings | tests/waiting.test.mjs |
+| settle: busy scripts and images do not hold an action, only the settle view does (A5) | tests/waiting.test.mjs |
+| settle: waits for an XHR to end and then SETTLE_QUIET_MS of quiet | tests/waiting.test.mjs |
+| settle: a page that never goes quiet is bounded by SETTLE_MAX_MS | tests/waiting.test.mjs |
+| fail fast: only a not-found with near misses, after 1 s, on a quiet page, when allowed | tests/waiting.test.mjs |
+| target wait: a target that appears at 1.5 s is clicked at once, and the wait is reported | tests/waiting.test.mjs |
+| target wait: a wrong name on a quiet page fails after ~1 s with near misses (A8) | tests/waiting.test.mjs |
+| target wait: the same miss on a page whose DOM keeps changing waits the full budget | tests/waiting.test.mjs |
+| target wait: the same miss while a request is in flight waits the full budget | tests/waiting.test.mjs |
+| target wait: an explicit bound (failFast off) is always honoured | tests/waiting.test.mjs |
+| target wait: ambiguity and staleness are never waited for | tests/waiting.test.mjs |
+| target wait: a frozen page fails with TIMEOUT inside the budget, and no engine call outlasts the wait | tests/waiting.test.mjs |
+| follow: an SPA click that fetched data returns without the navigation follow (A4) | tests/waiting.test.mjs |
+| follow: a link or submit control still follows after a request (B-02) | tests/waiting.test.mjs |
+| follow: a plain button whose page starts a main-frame navigation is followed | tests/waiting.test.mjs |
+| follow: an embedded frame loading is not a navigation signal | tests/waiting.test.mjs |
+| follow: a plain button that posts, then navigates 400 ms after the page settled, is reported as navigated | tests/waiting.test.mjs |
+| follow: a plain button whose only request is a GET does not follow, even if the page navigates later (N-6) | tests/waiting.test.mjs |
+
+#### tests/perf-wave1-fix2.test.mjs: DONE (file deleted)
+Renamed to tests/action-layer.test.mjs (CRLF kept) together with perf-wave1-fix3 and the approval-hold tests of perf-wave1-surface (one file for the extension's action layer: click, press, guard, conclude, approvals, emulation clears, finish wait). The old header comment now describes the area; the stub, helpers and tests of this file are unchanged. State isolation: the two chrome stand-ins of fix2 and fix3 were nearly the same, so only fix2's (the superset: it also records `sent`, notifications and storage writes) is installed, once, and fix3's tests use its shared `engineCalls`/`cdpCalls`/`engineHandler`/`context()`/`target()`/`presses()`/`reset()`/`nextTab` (fix3's own copies of those helpers and its stub were dropped; its `reset()` is a subset of fix2's; its tab ids now come from the shared counter instead of starting at 300). fix3's `globalThis.window ??=` stand-in is now installed once at module level (no worker module checks `window`; grep of src/actions, background, pointer, selection, utils found none). fix3's own `test.after` (markDetached for tabs 300..) was dropped: fix2's `test.after` already releases every tab from 100 to `nextTab`, which now covers fix3's. Ran 3 times in a row, 51/51 each.
+
+| test title (unchanged) | now in |
+|---|---|
+| R2-01: a moving target is re-sampled with guard: true at the last measured point, and pressed there | tests/action-layer.test.mjs |
+| R2-01: "kept moving" is refused with nothing pressed, and the guard is disarmed | tests/action-layer.test.mjs |
+| R2-01: a first-check failure (covered) is refused and disarmed | tests/action-layer.test.mjs |
+| R2-01: a re-sample that fails (covered mid-move) is refused and disarmed | tests/action-layer.test.mjs |
+| R2-01: an aim that does not answer is refused with TIMEOUT, nothing pressed, and the guard is disarmed | tests/action-layer.test.mjs |
+| R2-01: an offset click (no re-check) sends no disarm when its aim times out | tests/action-layer.test.mjs |
+| R2-09: SITE_ERROR_TIMEOUT_MS is main's 3 s | tests/action-layer.test.mjs |
+| R2-09: a failed joint conclude without a report (a navigating click) still asks the site-error check | tests/action-layer.test.mjs |
+| R2-09: the site-error check alone waits up to 3 s (a slow error page answering at ~1.2 s is reported) | tests/action-layer.test.mjs |
+| R2-09: a joint conclude that answers is used as is (no second call) | tests/action-layer.test.mjs |
+| R2-02: a new approval and a decision broadcast urgently | tests/action-layer.test.mjs |
+| R2-02: dropPendingApprovals removes only that session's pending records, wakes waiters, broadcasts urgently | tests/action-layer.test.mjs |
+| SEC-H9: an expired approval cannot be decided, and "Always allow" is never written from it | tests/action-layer.test.mjs |
+| a call cancelled while the permissions are read leaves no approval behind | tests/action-layer.test.mjs |
+| R2-02: a drop with nothing pending does not broadcast | tests/action-layer.test.mjs |
+| R2-02: the panel feed marks status changes urgent and calls runEnded once per ended run | tests/action-layer.test.mjs |
+| R2-07: resetViewport with CDP clears that never answer returns in ~2 s in all, however many clears there are | tests/action-layer.test.mjs |
+| R2-07: the finish wait is bounded at 15 s and a cancel ends it at once | tests/action-layer.test.mjs |
+| R2-07: the call is registered for cancel before it waits, and a refused wait replies without acting | tests/action-layer.test.mjs |
+| SEC-C1: trustedClickPoint asks the page to step Stop, the card and Done aside before it presses | tests/action-layer.test.mjs |
+| SEC-C1: when the page does not confirm the step-aside, nothing is pressed | tests/action-layer.test.mjs |
+| SEC-C1: a drag asks the page to step the overlays aside at its press point before it presses | tests/action-layer.test.mjs |
+| SEC-C1: a text selection with the mouse asks the page to step the overlays aside at its press point before it presses | tests/action-layer.test.mjs |
+| SEC-C1: a drag or a text selection the page did not confirm is never pressed | tests/action-layer.test.mjs |
+| a cancelled call never takes away the approval of a live one | tests/action-layer.test.mjs |
+
+#### tests/perf-wave1-fix3.test.mjs: DONE (file deleted)
+All 20 moved into tests/action-layer.test.mjs (see the fix2 entry for how the shared stub, helpers, `window` stand-in and tab cleanup were merged), in their own section after fix2's tests; only `guardCalls` and `movingThenRead` are fix3's own helpers. The old header and stub were dropped; the tests are unchanged.
+
+| test title (unchanged) | now in |
+|---|---|
+| V3-1 (a): aim, every re-sample and the read carry the same guardId; a second click uses a larger id | tests/action-layer.test.mjs |
+| V3-1 (a): a refused attempt disarms with its own id, and the retry arms with a larger one | tests/action-layer.test.mjs |
+| V3-1 (a): an aim TIMEOUT disarms with that attempt's id; nothing pressed | tests/action-layer.test.mjs |
+| V3-1 (a): an offset click (no re-check) arms no guard and sends no id | tests/action-layer.test.mjs |
+| V3-1 (b): a read answering `hit` is confirmed: no pressUnseen, no guardPending | tests/action-layer.test.mjs |
+| V3-1 (b): a read answering `none` (the guard never saw the press) returns pressUnseen: true | tests/action-layer.test.mjs |
+| V3-1 (b): a read answering `waiting` returns guardPending: true with the id for the concluding read | tests/action-layer.test.mjs |
+| V3-1 (b): a read that rejects with a navigation (frame removed) is confirmed: {} | tests/action-layer.test.mjs |
+| V3-1 (b): a read that times out (busy page) returns guardPending: true, never plain success | tests/action-layer.test.mjs |
+| V3-1 (b): a read answering `blocked` still refuses the click (nothing clicked) | tests/action-layer.test.mjs |
+| V3-1 (c): concludeReads(tab, false, 123) sends { guard: true, guardId: 123 } and returns the raw guard | tests/action-layer.test.mjs |
+| V3-1 (d): a stale disarm (older id) leaves the current guard armed | tests/action-layer.test.mjs |
+| V3-1 (d): a late arm with an older id is ignored; a read with that id answers none | tests/action-layer.test.mjs |
+| V3-1 (d): a read with a different id answers none and does not consume nor end the current guard | tests/action-layer.test.mjs |
+| V3-1 (d): the same id may re-arm (a re-sample), and without an id calls act on any guard (engine tests) | tests/action-layer.test.mjs |
+| V4-1 (d): a disarm that arrives before its own aim arms retires the id: the late arm is refused, nothing is armed | tests/action-layer.test.mjs |
+| V4-1 (d): a retry (newer id) after a retired id arms normally | tests/action-layer.test.mjs |
+| V4-1 (d): a stale disarm of an older id does not block a re-sample of the live attempt | tests/action-layer.test.mjs |
+| V4-2: pressUnseen on an idle, tracked page is press_unconfirmed, never "not on this page" | tests/action-layer.test.mjs |
+| V4-2: pressUnseen with no network view (unknown) is press_unconfirmed; a loading page keeps its own cause | tests/action-layer.test.mjs |
+
+#### tests/perf-wave1-surface.test.mjs: DONE (file deleted)
+Split by what each test exercises (22 tests, 4 files), each part in its own `{ ... }` block with its own helpers:
+- 4 `$ref` tests -> tests/tools-budget.test.mjs (CRLF): block with `check`, `publishedTools` and a local `tool` helper; the pre-existing top-level `MCP_TOOLS`/`validateArguments` are reused. A comment in that file that pointed at the old file now points at the block.
+- 6 `approval hold` tests -> tests/action-layer.test.mjs, in a block (own `approvalsUnderTest`, `session`, `request`, `flush`); they run under that file's chrome stub instead of the old file's smaller one (it has the same `notifications` and `storage.local`). The old file's `register(...)`, `__BROWSERZAP_E2E__` and `globalThis.chrome` assignments were dropped (the host file already has them).
+- 8 `fast relay` tests (the bridge ones plus the `reply()` composition test) -> tests/bridge.test.mjs (LF): block with its own helpers (relayStack, until, pad, settleBriefly, SECRET). The reply() test imports src/actions/results.ts, so the block registers the TypeScript loader hook with `require('node:module').register(...)`; the hook only affects `.ts` imports and bridge.test.mjs makes no other, and no `globalThis` flag or chrome stub is needed there (checked: it passes without them).
+- 3 `form_fill` tests and the large-non-JSON-result test (R1-10) -> tests/contract.test.mjs (CRLF): block with `formSite`, `SECRET_VALUE` and `FAST_RELAY_MIN_BYTES`; it uses contract.test.mjs's own `sandbox` and `startStdioStack` instead of the old file's sandbox and BROWSERZAP_HOME assignment.
+The old file's sandbox (`BROWSERZAP_HOME` + `test.after` rm) was dropped; each receiving file already has its own. Receiving files run green: tools-budget 15/15, bridge 93/93, contract 38/38, action-layer 51/51.
+
+| test title (unchanged) | now in |
+|---|---|
+| no published tool uses $ref, and every schema node with properties has a type (fix round 3, HOSTS-REF) | tests/tools-budget.test.mjs |
+| $ref: a shared target validates exactly like the inline one (nested messages unchanged) | tests/tools-budget.test.mjs |
+| $ref: prototype keys, chains, foreign pointers and non-strings never resolve (D-22) | tests/tools-budget.test.mjs |
+| $ref: a polluted Object.prototype cannot supply a schema | tests/tools-budget.test.mjs |
+| approval hold: without a watched panel nothing changes (pending at once) | tests/action-layer.test.mjs |
+| approval hold: the person approves during the hold; the same call goes ahead, single use | tests/action-layer.test.mjs |
+| approval hold: the agent cannot approve itself during the hold | tests/action-layer.test.mjs |
+| approval hold: an unanswered hold ends with pending after FIRST_APPROVAL_HOLD_MS and the approval stays open | tests/action-layer.test.mjs |
+| approval hold: a cancelled call ends the hold at once | tests/action-layer.test.mjs |
+| approval hold: closing the side panel during the hold ends it | tests/action-layer.test.mjs |
+| fast relay: resultRoute reads only the exact head and tail shape | tests/bridge.test.mjs |
+| fast relay: a large result in the extension's key order reaches its session byte for byte | tests/bridge.test.mjs |
+| fast relay: a session named inside the payload text never routes a frame | tests/bridge.test.mjs |
+| fast relay: reordered keys take the full path and still reach the right session | tests/bridge.test.mjs |
+| fast relay: an agent cannot use a result-shaped frame to reach another agent | tests/bridge.test.mjs |
+| fast relay: a malformed large frame reaches only the asking session (it answers that session's own call) | tests/bridge.test.mjs |
+| fast relay: a malformed frame for an id this bridge never sent is not relayed | tests/bridge.test.mjs |
+| fast relay: the extension's reply() puts type and id first and session last, so a large result takes the fast path (R1-10) | tests/bridge.test.mjs |
+| form_fill: stops at the sensitive field, attempts nothing after it, and logs no value | tests/contract.test.mjs |
+| form_fill: a native <select> becomes select_option; a missing field stops the rest | tests/contract.test.mjs |
+| form_fill: more than 25 fields, or none, is refused before anything reaches the page | tests/contract.test.mjs |
+| fast relay: a large result that is not JSON fails its MCP call at once with INTERNAL, not at the deadline (R1-10) | tests/contract.test.mjs |
+
+#### tests/audit-phase2b.test.mjs: DONE (file deleted)
+The only file of the set that is not one area, so it was split in six (25 tests); every part runs under the loader hook and globals it needs, and each stub is the one the old file used, reduced to what that part touches:
+- 12 debugger and emulation tests (BUG-H3, SEC-H10, SEC-M11 bad latency, perf 3b-1, perf 3b-2 resets) -> tests/debugger-emulation.test.mjs (new, CRLF; no existing file tests input.ts attach or emulation.ts). It keeps the old file's stand-in whole (event recorder, `sessionStore`, `attachGate`, `sendLog`, `sendHandler`) and its `test.after` that detaches every fake tab 5000..; test order is unchanged.
+- 3 tests (SEC-M11 x2 agent-tab hold, SEC-H5 new-tab origins) -> tests/action-layer.test.mjs, in a block. First tried tests/tab-changes.test.mjs; navigation.ts needs the TypeScript-transpile hook, `__BROWSERZAP_E2E__` and a chrome stand-in, which would have leaked into that file's pure tests, so it went where those are already installed.
+- 3 tests (SEC-M8) -> tests/bridge-restart.test.mjs (CRLF), in a block: same module (websocket-bridge.ts), same hook; they need no chrome stand-in (checked: the file's own test sets and deletes `globalThis.chrome` itself, and `new WebSocketBridge` here never reads it).
+- 1 test (SEC-H8, noteRecorded) -> tests/fill-modes.test.mjs (CRLF), appended as a section: it imports src/engine/recorder.ts with that file's plain hook and needs no stand-in. Closest existing home (page-side engine rules for what a field fill remembers), not a perfect one.
+- 1 test (perf 3b-2 setBounded) -> tests/contract.test.mjs (CRLF), right after the test that checks the worker uses setBounded for its challenge and workspace maps; `bounded-map.ts` has no relative imports so it loads without a hook.
+- 5 tests (BUG-H2 keepalive port, 4 state-delta tests) -> tests/side-panel.test.mjs (new, CRLF): the stand-in reduced to loose namespaces, events, storage and runtime; BUG-H2 still sets `globalThis.location` and a recording `chrome.runtime.connect` itself, which is why it is not in a file with other chrome users.
+Receiving files run green: debugger-emulation 12/12, action-layer 54/54, bridge-restart 4/4, fill-modes 6/6, contract 39/39, side-panel 5/5. A duplicate candidate (kept, not merged): action-layer's `R2-07: resetViewport with CDP clears that never answer returns in ~2 s ...` and debugger-emulation's `perf 3b-2: clears Chrome never answers cost one time limit together ...` check the same bound from two stubs.
+
+| test title (unchanged) | now in |
+|---|---|
+| SEC-M11: two holds on one address: the first release does not free the second | tests/action-layer.test.mjs |
+| SEC-M11: a release is idempotent and another address is not held | tests/action-layer.test.mjs |
+| SEC-H5: browser_new_tab: allowed origins apply, credentials and non-http addresses are refused | tests/action-layer.test.mjs |
+| SEC-M8: only whole numbers from 1 to 65535 are ports | tests/bridge-restart.test.mjs |
+| SEC-M8: a session message without a string session id is refused | tests/bridge-restart.test.mjs |
+| SEC-M8: setPort ignores a value that is not a port; bridgePort reports the real one | tests/bridge-restart.test.mjs |
+| BUG-H3: a detach that lands while an attach is in flight does not let a second attach start beside it | tests/debugger-emulation.test.mjs |
+| SEC-H10: a person's Cancel on the debugging bar is written to the browser session | tests/debugger-emulation.test.mjs |
+| SEC-H10: after a worker restart the stored Cancel is still honoured | tests/debugger-emulation.test.mjs |
+| BUG-H3: a condition set after Chrome dropped the debugger is re-attached and applied, not reported as unsupported | tests/debugger-emulation.test.mjs |
+| SEC-M11: a bad latency names latencyMs only, and the network condition is not half-applied | tests/debugger-emulation.test.mjs |
+| BUG-H2: the keepalive port is rebuilt by the panel itself every 20 s, and a worker-side drop reconnects once | tests/side-panel.test.mjs |
+| SEC-H8: noteRecorded keeps an ordinary value so it is not recorded twice, and no copy of a sensitive one | tests/fill-modes.test.mjs |
+| BUG-H3: a zoom over a device that has a condition beside it keeps the debugger held; reset then lets go once | tests/debugger-emulation.test.mjs |
+| BUG-H3: a zoom over a device with no condition releases its hold exactly once | tests/debugger-emulation.test.mjs |
+| SEC-H10: a reset whose clear Chrome refused keeps the tab marked, so a later reset still clears it | tests/debugger-emulation.test.mjs |
+| perf 3b-1: a screencast that failed to start leaves a stop timer that must not stop the next start early | tests/debugger-emulation.test.mjs |
+| perf 3b-2: a reset sends every clear without waiting for the one before it, conditions first, and keeps the result per field | tests/debugger-emulation.test.mjs |
+| perf 3b-2: clears Chrome never answers cost one time limit together, not one each, and leave the mark | tests/debugger-emulation.test.mjs |
+| perf 3b-2: page_emulate reset still names the fields Chrome cleared, in order, and leaves out the one it refused | tests/debugger-emulation.test.mjs |
+| perf 3b-2: a slice that did not change is not written out again; one that did is sent, whichever way it changed | tests/side-panel.test.mjs |
+| perf 3b-2: comment screenshots and the activity log are not stringified on a broadcast where they did not change | tests/side-panel.test.mjs |
+| perf 3b-2: after the panel read the whole state, the next broadcast sends every key again | tests/side-panel.test.mjs |
+| perf 3b-2: the log fingerprint tells a pending entry from a finished one, and an append from a trim | tests/side-panel.test.mjs |
+| perf 3b-2: setBounded keeps the newest entries, and setting a key again makes it the newest | tests/contract.test.mjs |
+
+#### Phase 4b-1 summary (all 11 files merged, implementer done)
+- Unit files: 67 at HEAD -> 62 now (11 wave/phase-named files deleted; 6 area-named files added: trace, system-bin, waiting, action-layer, debugger-emulation, side-panel; the rest went into existing files: bridge, contract, downloads, tools-budget, bridge-restart, fill-modes). Unit test lines (`wc -l tests/*.test.mjs`): 16292 at HEAD -> 16193 now (-99; the old headers, duplicate stubs and sandbox setup are gone, nothing else).
+- Title check: titles extracted from `git show HEAD:<file>` for every tests/*.test.mjs (67 files) and from the working tree (62 files), sorted: identical, 799 = 799 (scratchpad before.txt / after.txt). `node --test` reports 799 tests, 799 pass.
+- Gate: `npm run verify` green twice in a row (lint, typecheck, 799/799; 59 s and 72 s test time). Combined runs of bridge + contract + action-layer + debugger-emulation, twice: 198/198 both times. The one unidentified first-run failure the earlier implementer saw in a combined bridge+contract run did not reappear in any run.
+- State isolation: each moved section is its own `{ ... }` block with its own helpers, or a file of its own when its chrome stand-in could not share a process with another (the stubs write `globalThis.chrome` once at load, so the last one loaded would win for every test). Files that share a process now: action-layer holds one stand-in for fix2 + fix3 + the approval hold; debugger-emulation, side-panel and waiting each hold their own. The only loader hook added to an existing file is `register('./helpers/ts-transpile-hooks.mjs')` inside bridge.test.mjs's fast-relay block (it only affects `.ts` imports, which that file makes nowhere else).
+- Live references updated: docs/TESTING.md (unit file list and count), a comment in tests/tools-budget.test.mjs. Left alone on purpose: tests/e2e (4b-2) still names `tests/perf-wave2-phaseC-ids.test.mjs` in the header of tests/e2e/perf-wave2-security.e2e.mjs; docs/releases/0.9.3-release-checklist.md and artifacts/ are historical.
+- Duplicate candidates (kept both, not merged): action-layer `R2-07: resetViewport with CDP clears that never answer ...` vs debugger-emulation `perf 3b-2: clears Chrome never answers cost one time limit together ...`.
+
+## Phase 4b-1 review
+First review NOT GREEN (completeness clean: all 799 test calls matched one-to-one by AST, bodies unchanged). Must-fix: a root test.after registered before a later top-level await can run while module evaluation waits, so moved tests failed alone (contract.test.mjs: the sandbox was deleted under the close-all, form_fill and R1-10 tests; action-layer.test.mjs: tabs untracked mid-test, V4-2). Coordinator fixes: contract's bounded-map import hoisted above its hook; the hook moved to the end of action-layer and debugger-emulation; SEC-H8 moved from fill-modes to a new tests/recorder.test.mjs (domain fit); TESTING.md updated (63 files).
+Re-review GREEN: every test in contract (39), action-layer (54) and bridge (93) passes run alone; no other file has a root hook before a module-level await; verify 799/799. Pre-existing, not a regression: three debugger-emulation tests (BUG-H3 condition re-attach, SEC-H10 refused clear, perf 3b-2 reset names) hang when run alone, as they did at HEAD in audit-phase2b; they pass in the file run. Duplicate candidate kept: R2-07 resetViewport bound (action-layer) vs perf 3b-2 clears bound (debugger-emulation). Left for 4b-2: tests/e2e/perf-wave2-phaseC-sessions.e2e.mjs:284 and perf-wave2-security.e2e.mjs:10 name the deleted phaseC-ids file.

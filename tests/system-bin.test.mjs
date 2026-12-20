@@ -1,5 +1,7 @@
 /**
- * Perf wave 2 / 0.9.3, security review finding S-1 (d05e6bf): `reg` is run by its full system path, never by the bare name.
+ * System programs run by their full system path (bridge-server/system-bin.js), 0.9.3 security review findings S-1 (d05e6bf) and SEC-H2.
+ *
+ * S-1: `reg` is run by its full system path, never by the bare name.
  *
  * On Windows a bare `reg` is looked up in the current directory before PATH unless the process was started with
  * NoDefaultCurrentDirectoryInExePath, so a `reg.exe` in the folder an MCP server was started in would run with the user's

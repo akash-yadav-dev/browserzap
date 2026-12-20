@@ -1,17 +1,22 @@
 /**
- * Perf wave 1, fix round 2: independent tests (V3) for the claims in artifacts/perf-wave1/FIXES-2.md.
+ * The extension's action layer under a fake page (a recording engine stand-in) and a recording CDP stub: what a click, a
+ * drag and a text selection do before, during and after the trusted press, how the page-side hit guard follows the
+ * attempt, how the site-error check is concluded, how approvals and panel runs are broadcast and held, and how the
+ * emulation clears and the finish wait are bounded.
  *
- * Written by the test layer, not by the implementer. Each block attacks one finding:
  * - R2-01: the moving-target re-sample re-arms the hit guard where the press goes, and every refusal before the press
  *   disarms it (input.ts, with a fake engine and a recording CDP stub);
  * - R2-09: the site-error check is retried on its own whenever the joint conclude call fails, with main's 3 s bound;
  * - R2-02: approvals and panel run changes are broadcast urgently; an ended panel run drops its pending approvals;
- * - R2-07: each emulation clear is bounded at 2 s; the wait for a running finish is bounded and cancellable.
+ * - R2-07: each emulation clear is bounded at 2 s; the wait for a running finish is bounded and cancellable;
+ * - SEC-C1: a press steps the overlay parts aside first;
+ * - V3-1 / V4-1 / V4-2: guard ids, the strict reading after the press, the in-page guard (src/engine/hit-guard.ts, with a
+ *   stand-in `window`), and the cause named for an unconfirmed press;
+ * - approval hold: the first-call hold in approvals.ts (B7, D-B12).
  *
  * The engine-side halves (hit guard re-arm/disarm in a real page, R2-05 near-miss measuring, R2-06 walk skip) need a
- * real DOM and are in tests/e2e/perf-wave1-fix2.e2e.mjs.
+ * real DOM and are in tests/e2e/perf-wave1-fix2.e2e.mjs and tests/e2e/perf-wave1-fix3.e2e.mjs.
  */
-
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -22,7 +27,7 @@ import { underClock } from './helpers/clock.mjs';
 register('./helpers/ts-transpile-hooks.mjs', import.meta.url);
 globalThis.__BROWSERZAP_E2E__ = false;
 
-// ─── A minimal chrome stand-in (as in perf-wave1-waiting.test.mjs) ───────────
+// ─── A minimal chrome stand-in ───────────────────────────────────────────────
 
 const listeners = new Map();
 function chromeEvent(name) {
@@ -88,6 +93,9 @@ Object.assign(chromeStub, {
 });
 globalThis.chrome = chromeStub;
 
+// The in-page hit guard (V3-1 (d) below) only needs `window` to add and remove its capture listeners.
+globalThis.window ??= { addEventListener: () => {}, removeEventListener: () => {} };
+
 const { clickResolved, trustedClickPoint, STABLE_BUDGET_MS } = await import('../src/actions/input.ts');
 const { doDrag } = await import('../src/pointer/actions.ts');
 const { doSelectText } = await import('../src/selection/actions.ts');
@@ -95,6 +103,7 @@ const { concludeReads, siteErrorOn, SITE_ERROR_TIMEOUT_MS } = await import('../s
 const { createApprovals } = await import('../src/background/approvals.ts');
 const { createWorkflowPanel } = await import('../src/background/workflow-panel.ts');
 const { resetViewport } = await import('../src/actions/emulation.ts');
+const guardModule = await import('../src/engine/hit-guard.ts');
 
 const flush = () => new Promise((r) => setImmediate(r));
 const never = () => new Promise(() => {});
@@ -441,12 +450,6 @@ test('R2-07: the call is registered for cancel before it waits, and a refused wa
   assert.match(refusal, /return;/);
 });
 
-test.after(async () => {
-  // Let every fake tab go, so no per-tab timer keeps the test process alive.
-  const { markDetached } = await import('../src/actions/input.ts');
-  for (let tabId = 100; tabId < nextTab; tabId++) markDetached(tabId);
-});
-
 // ─── SEC-C1: a press with no aim of its own still lets our overlay parts step aside first ───────────
 
 test('SEC-C1: trustedClickPoint asks the page to step Stop, the card and Done aside before it presses', async () => {
@@ -540,4 +543,442 @@ test('a cancelled call never takes away the approval of a live one', async () =>
   dead.abort();
   await a.makeApprover({ id: 'panel', name: 'Panel' }, dead.signal)(request);
   assert.equal(a.approvals.get(live.approvalId)?.status, 'pending', 'the live request still waits for the person');
+});
+
+// ─── Guard ids, the strict reading after the press, the in-page guard (perf wave 1, fix round 3) ───
+// The same stub, `context()`, `target()`, `presses()`, `reset()` and tab counter as above; a click attempt's engine calls
+// are what the checks below read.
+
+const guardCalls = () => engineCalls.filter(([op, a]) => op === 'aimAndCheck' || op === 'hitCheck' || op === 'hitGuard' || (op === 'conclude' && a.guard));
+
+/** A target that moves once and then rests: aim, two re-samples, the press, then the read answers `read`. */
+function movingThenRead(read) {
+  let sample = 0;
+  return (op) => {
+    if (op === 'aimAndCheck') return { ok: true, mutations: 1, check: { ok: true, point: { x: 105, y: 50 }, moved: true, mutations: 1 } };
+    if (op === 'hitCheck') { sample += 1; return { ok: true, point: { x: 110, y: 50 }, moved: sample < 2, mutations: 1 }; }
+    if (op === 'hitGuard') return typeof read === 'function' ? read() : { ok: true, outcome: read };
+    return { ok: true };
+  };
+}
+
+// ─── (a) one id per attempt, on every call of that attempt ──────────────────
+
+test('V3-1 (a): aim, every re-sample and the read carry the same guardId; a second click uses a larger id', async () => {
+  reset();
+  engineHandler = movingThenRead('hit');
+  const first = await clickResolved(context(), target());
+  assert.equal(first.via, 'trusted');
+  const calls = guardCalls();
+  assert.deepEqual(calls.map(([op]) => op), ['aimAndCheck', 'hitCheck', 'hitCheck', 'hitGuard'], JSON.stringify(calls));
+  const ids = calls.map(([, a]) => a.guardId);
+  assert.equal(typeof ids[0], 'number', `the aim carries an id: ${JSON.stringify(calls[0][1])}`);
+  for (const id of ids) assert.equal(id, ids[0], `same id on every call: ${JSON.stringify(ids)}`);
+  for (const [op, a] of calls.slice(1, 3)) assert.equal(a.guard, true, `${op} re-arms`);
+  assert.equal(presses().length, 1);
+
+  reset();
+  engineHandler = movingThenRead('hit');
+  await clickResolved(context(), target());
+  const second = guardCalls().map(([, a]) => a.guardId);
+  assert.ok(second[0] > ids[0], `the next attempt's id is larger (${ids[0]} -> ${second[0]})`);
+  for (const id of second) assert.equal(id, second[0]);
+});
+
+test('V3-1 (a): a refused attempt disarms with its own id, and the retry arms with a larger one', async () => {
+  reset();
+  engineHandler = (op) => {
+    if (op === 'aimAndCheck') return { ok: true, check: { ok: false, code: 'TARGET_NOT_INTERACTABLE', message: 'covered' } };
+    return { ok: true, outcome: 'none' };
+  };
+  await assert.rejects(clickResolved(context(), target()), (err) => err.code === 'TARGET_NOT_INTERACTABLE');
+  await flush();
+  const aimId = engineCalls.find(([op]) => op === 'aimAndCheck')[1].guardId;
+  const disarm = engineCalls.filter(([op, a]) => op === 'hitGuard' && a.disarm === true);
+  assert.equal(disarm.length, 1);
+  assert.equal(typeof aimId, 'number');
+  assert.equal(disarm[0][1].guardId, aimId, 'the disarm names the refused attempt\'s guard');
+
+  reset();
+  engineHandler = movingThenRead('hit');
+  await clickResolved(context(), target());
+  const retryId = engineCalls.find(([op]) => op === 'aimAndCheck')[1].guardId;
+  assert.ok(retryId > aimId, `retry id ${retryId} > refused id ${aimId}`);
+});
+
+test('V3-1 (a): an aim TIMEOUT disarms with that attempt\'s id; nothing pressed', async (t) => {
+  reset();
+  engineHandler = (op) => (op === 'aimAndCheck' ? never() : { ok: true, outcome: 'none' });
+  await underClock(t, () => assert.rejects(clickResolved(context(), target()), (err) => err.code === 'TIMEOUT'));
+  await flush();
+  const aimId = engineCalls.find(([op]) => op === 'aimAndCheck')[1].guardId;
+  const disarm = engineCalls.filter(([op, a]) => op === 'hitGuard' && a.disarm === true);
+  assert.equal(presses().length, 0);
+  assert.deepEqual(disarm.map(([, a]) => a.guardId), [aimId]);
+});
+
+test('V3-1 (a): an offset click (no re-check) arms no guard and sends no id', async () => {
+  reset();
+  engineHandler = movingThenRead('hit');
+  const out = await clickResolved(context(), target(), 'click', false);
+  assert.equal(out.via, 'trusted');
+  assert.equal(out.guardId, undefined);
+  assert.ok(engineCalls.every(([, a]) => a.guardId === undefined), JSON.stringify(engineCalls));
+  assert.equal(engineCalls.some(([op]) => op === 'hitGuard'), false);
+});
+
+// ─── (b) the strict reading of the guard after the press ────────────────────
+
+test('V3-1 (b): a read answering `hit` is confirmed: no pressUnseen, no guardPending', async () => {
+  reset();
+  engineHandler = movingThenRead('hit');
+  const out = await clickResolved(context(), target());
+  assert.equal(out.pressUnseen, undefined);
+  assert.equal(out.guardPending, undefined);
+  assert.equal(typeof out.guardId, 'number');
+});
+
+test('V3-1 (b): a read answering `none` (the guard never saw the press) returns pressUnseen: true', async () => {
+  reset();
+  engineHandler = movingThenRead('none');
+  const out = await clickResolved(context(), target());
+  assert.equal(out.pressUnseen, true, JSON.stringify(out));
+  assert.notEqual(out.guardPending, true);
+  assert.equal(presses().length, 1, 'the press was sent (the caller decides with other evidence)');
+});
+
+test('V3-1 (b): a read answering `waiting` returns guardPending: true with the id for the concluding read', async () => {
+  reset();
+  engineHandler = movingThenRead('waiting');
+  const out = await clickResolved(context(), target());
+  assert.equal(out.guardPending, true);
+  assert.equal(out.pressUnseen, undefined);
+  const readId = engineCalls.findLast(([op]) => op === 'hitGuard')[1].guardId;
+  assert.equal(out.guardId, readId);
+});
+
+test('V3-1 (b): a read that rejects with a navigation (frame removed) is confirmed: {}', async () => {
+  reset();
+  engineHandler = movingThenRead(() => { throw new Error('Frame with ID 0 was removed.'); });
+  const out = await clickResolved(context(), target());
+  assert.equal(out.via, 'trusted');
+  assert.equal(out.pressUnseen, undefined, JSON.stringify(out));
+  assert.equal(out.guardPending, undefined, JSON.stringify(out));
+});
+
+test('V3-1 (b): a read that times out (busy page) returns guardPending: true, never plain success', async (t) => {
+  reset();
+  engineHandler = movingThenRead(() => never());
+  const started = Date.now();
+  const out = await underClock(t, () => clickResolved(context(), target()));
+  assert.equal(out.guardPending, true, JSON.stringify(out));
+  assert.equal(out.pressUnseen, undefined);
+  assert.ok(Date.now() - started < 1500, 'bounded by the bookkeeping timeout');
+});
+
+test('V3-1 (b): a read answering `blocked` still refuses the click (nothing clicked)', async () => {
+  reset();
+  engineHandler = movingThenRead('blocked');
+  await assert.rejects(clickResolved(context(), target()), (err) => err.code === 'TARGET_NOT_INTERACTABLE');
+});
+
+// ─── (c) the concluding read ────────────────────────────────────────────────
+
+test('V3-1 (c): concludeReads(tab, false, 123) sends { guard: true, guardId: 123 } and returns the raw guard', async () => {
+  for (const outcome of ['hit', 'none', 'waiting']) {
+    reset();
+    engineHandler = (op) => (op === 'conclude' ? { ok: true, siteError: null, report: null, guard: outcome } : { ok: true });
+    const out = await concludeReads(nextTab++, false, 123);
+    const [op, args] = engineCalls[0];
+    assert.equal(op, 'conclude');
+    assert.equal(args.guard, true);
+    assert.equal(args.guardId, 123);
+    assert.equal(out.guard, outcome, `returns guard ${outcome}`);
+    assert.equal(out.blocked, undefined);
+  }
+  reset();
+  engineHandler = (op) => (op === 'conclude' ? { ok: true, siteError: null, report: null, guard: 'blocked' } : { ok: true });
+  const blocked = await concludeReads(nextTab++, false, 7);
+  assert.equal(blocked.blocked, true);
+  assert.equal(blocked.guard, 'blocked');
+  // No guard asked: no guard keys sent.
+  reset();
+  engineHandler = (op) => (op === 'conclude' ? { ok: true, siteError: null, report: null } : { ok: true });
+  const plain = await concludeReads(nextTab++, true);
+  assert.equal(engineCalls[0][1].guard, undefined);
+  assert.equal(engineCalls[0][1].guardId, undefined);
+  assert.equal(plain.guard, undefined);
+});
+
+// ─── (d) the in-page guard with ids (src/engine/hit-guard.ts) ───────────────
+
+const el = {};
+const point = { x: 10, y: 10 };
+const { armHitGuard, disarmHitGuard, hitGuardOutcome } = guardModule;
+
+test('V3-1 (d): a stale disarm (older id) leaves the current guard armed', () => {
+  assert.equal(armHitGuard(el, null, point, 1001), true);
+  assert.equal(armHitGuard(el, null, point, 1002), true);
+  disarmHitGuard(1001);
+  assert.equal(hitGuardOutcome(1002), 'waiting', 'id 1002 is still armed');
+  disarmHitGuard(1002);
+  assert.equal(hitGuardOutcome(1002), 'none');
+});
+
+test('V3-1 (d): a late arm with an older id is ignored; a read with that id answers none', () => {
+  assert.equal(armHitGuard(el, null, point, 2002), true);
+  assert.equal(armHitGuard(el, null, { x: 99, y: 99 }, 2001), false, 'the late, older arm is refused');
+  assert.equal(hitGuardOutcome(2001), 'none');
+  assert.equal(hitGuardOutcome(2002), 'waiting', 'the newer guard is untouched');
+  disarmHitGuard(2002);
+});
+
+test('V3-1 (d): a read with a different id answers none and does not consume nor end the current guard', () => {
+  assert.equal(armHitGuard(el, null, point, 3001), true);
+  assert.equal(hitGuardOutcome(2999), 'none');
+  assert.equal(hitGuardOutcome(9999), 'none');
+  assert.equal(hitGuardOutcome(3001), 'waiting');
+  disarmHitGuard(3001);
+});
+
+test('V3-1 (d): the same id may re-arm (a re-sample), and without an id calls act on any guard (engine tests)', () => {
+  assert.equal(armHitGuard(el, null, point, 4001), true);
+  assert.equal(armHitGuard(el, null, { x: 12, y: 10 }, 4001), true, 're-sample of the same attempt re-arms');
+  assert.equal(hitGuardOutcome(), 'waiting');
+  disarmHitGuard();
+  assert.equal(hitGuardOutcome(4001), 'none');
+});
+
+// ─── V4-1 (fix round 4): a disarm retires its id (src/engine/hit-guard.ts) ─────
+// Ids here are above every id the (d) tests used, as the module state is shared.
+
+test('V4-1 (d): a disarm that arrives before its own aim arms retires the id: the late arm is refused, nothing is armed', () => {
+  disarmHitGuard(5001);
+  assert.equal(armHitGuard(el, null, point, 5001), false, 'the late aim of a disarmed attempt does not arm');
+  assert.equal(hitGuardOutcome(5001), 'none');
+  assert.equal(hitGuardOutcome(), 'none', 'no guard of any id is armed');
+});
+
+test('V4-1 (d): a retry (newer id) after a retired id arms normally', () => {
+  assert.equal(armHitGuard(el, null, point, 5002), true);
+  assert.equal(hitGuardOutcome(5002), 'waiting');
+  disarmHitGuard(5002);
+  assert.equal(hitGuardOutcome(5002), 'none');
+});
+
+test('V4-1 (d): a stale disarm of an older id does not block a re-sample of the live attempt', () => {
+  assert.equal(armHitGuard(el, null, point, 6002), true);
+  disarmHitGuard(6001);
+  assert.equal(hitGuardOutcome(6002), 'waiting', 'the stale disarm left the live guard alone');
+  assert.equal(armHitGuard(el, null, { x: 11, y: 10 }, 6002), true, 're-sample of the live attempt re-arms');
+  assert.equal(hitGuardOutcome(6002), 'waiting');
+  disarmHitGuard(6002);
+  assert.equal(armHitGuard(el, null, point, 6002), false, 'once disarmed, that id never arms again');
+});
+
+// ─── V4-2 (fix round 4): an unconfirmed press has its own likely cause ───────
+
+const { withDiagnosis } = await import('../src/actions/diagnosis.ts');
+const { trackTab, untrackTab } = await import('../src/actions/network.ts');
+
+function unconfirmed(evidence) {
+  return {
+    success: false,
+    code: 'POSTCONDITION_NOT_MET',
+    error: 'Pressed button "Save", but the press was not seen reaching it and the page showed no effect, so the click is not confirmed.',
+    data: {
+      summary: 'Pressed button "Save", but the press was not seen reaching it and the page showed no effect, so the click is not confirmed.',
+      evidence,
+    },
+  };
+}
+
+test('V4-2: pressUnseen on an idle, tracked page is press_unconfirmed, never "not on this page"', async () => {
+  const ctx = context();
+  trackTab(ctx.tabId);
+  try {
+    engineHandler = (op) => (op === 'busyState' ? { readyState: 'complete', indicator: null } : { ok: true });
+    const out = await withDiagnosis('click', ctx, unconfirmed({ pressUnseen: true, clickDispatched: true }));
+    assert.equal(out.data.evidence.likelyCause, 'press_unconfirmed');
+    assert.doesNotMatch(out.data.summary, /not on this page/);
+    assert.match(out.data.summary, /no effect that confirms it reached the element/);
+    // Without pressUnseen the same idle page still means the element is missing.
+    const plain = await withDiagnosis('click', ctx, unconfirmed({}));
+    assert.equal(plain.data.evidence.likelyCause, 'not_on_page');
+    assert.match(plain.data.summary, /not on this page/);
+  } finally {
+    untrackTab(ctx.tabId);
+  }
+});
+
+test('V4-2: pressUnseen with no network view (unknown) is press_unconfirmed; a loading page keeps its own cause', async () => {
+  engineHandler = (op) => (op === 'busyState' ? { readyState: 'complete', indicator: null } : { ok: true });
+  const untracked = await withDiagnosis('click', context(), unconfirmed({ pressUnseen: true }));
+  assert.equal(untracked.data.evidence.likelyCause, 'press_unconfirmed');
+  engineHandler = (op) => (op === 'busyState' ? { readyState: 'loading', indicator: null } : { ok: true });
+  const ctx = context();
+  trackTab(ctx.tabId);
+  try {
+    const loading = await withDiagnosis('click', ctx, unconfirmed({ pressUnseen: true }));
+    assert.equal(loading.data.evidence.likelyCause, 'downloading');
+  } finally {
+    untrackTab(ctx.tabId);
+  }
+});
+
+// ─── The first-call approval hold (B7) ───────────────────────────────────────
+// This section sits in its own block: its helpers (approvalsUnderTest, session, request, flush) are its own and do not touch
+// the ones above.
+{
+const { createApprovals, FIRST_APPROVAL_HOLD_MS } = await import('../src/background/approvals.ts');
+
+function approvalsUnderTest() {
+  const log = [];
+  const api = createApprovals({ addLog: (e) => { log.push(e); return e; }, broadcastState: () => {} });
+  return { ...api, log };
+}
+const session = (id = 's1') => ({ id, name: 'Agent' });
+const request = { fingerprint: 'button|send order', origin: 'http://shop.test', summary: 'Click button "Send order"', risk: 'consequential' };
+const flush = () => new Promise((r) => setImmediate(r));
+
+test('approval hold: without a watched panel nothing changes (pending at once)', async () => {
+  const a = approvalsUnderTest();
+  const started = Date.now();
+  const out = await a.makeApprover(session(), new AbortController().signal)(request);
+  assert.equal(out.status, 'pending');
+  assert.ok(Date.now() - started < 200);
+});
+
+test('approval hold: the person approves during the hold; the same call goes ahead, single use', async () => {
+  const a = approvalsUnderTest();
+  const approver = a.makeApprover(session(), new AbortController().signal, { watched: () => true });
+  const result = approver(request);
+  await flush();
+  const [pending] = a.approvalsFor('s1');
+  assert.ok(pending, 'the panel lists it during the hold');
+  a.decideApproval('s1', pending.id, true);
+  assert.deepEqual(await result, { status: 'approved', by: 'person' });
+  assert.equal(a.approvalsFor('s1').length, 0, 'single use: gone after approving');
+});
+
+test('approval hold: the agent cannot approve itself during the hold', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const a = approvalsUnderTest();
+  const controller = new AbortController();
+  const approver = a.makeApprover(session(), controller.signal, { watched: () => true });
+  const first = approver(request);
+  await flush();
+  const [pending] = a.approvalsFor('s1');
+  // 1. A decision for another session, or a second agent session, is ignored.
+  a.decideApproval('s2', pending.id, true);
+  assert.equal(a.approvals.get(pending.id).status, 'pending');
+  const other = a.makeApprover(session('s2'), controller.signal);
+  const otherTry = other(request, pending.id);
+  // 2. The same agent re-sending the call with the id it guessed does not approve it either: it waits too.
+  const sameTry = approver(request, pending.id);
+  await flush();
+  assert.equal(a.approvals.get(pending.id).status, 'pending');
+  // 3. A fresh request from the agent supersedes the held one and wakes it, as `pending`, never `approved`.
+  const superseding = approver({ ...request, fingerprint: 'button|send it now' });
+  await flush();
+  t.mock.timers.tick(FIRST_APPROVAL_HOLD_MS + 20_000);
+  await flush();
+  const outcomes = await Promise.all([first, otherTry, sameTry, superseding]);
+  assert.ok(outcomes.every((o) => o.status !== 'approved'), JSON.stringify(outcomes));
+  assert.equal(outcomes[0].status, 'pending');
+});
+
+test('approval hold: an unanswered hold ends with pending after FIRST_APPROVAL_HOLD_MS and the approval stays open', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const a = approvalsUnderTest();
+  const result = a.makeApprover(session(), new AbortController().signal, { watched: () => true })(request);
+  await flush();
+  let settled = false;
+  result.then(() => { settled = true; });
+  t.mock.timers.tick(FIRST_APPROVAL_HOLD_MS - 10);
+  await flush();
+  assert.equal(settled, false, 'still holding just before the end');
+  t.mock.timers.tick(20);
+  const out = await result;
+  assert.equal(out.status, 'pending');
+  assert.ok(out.approvalId);
+  assert.equal(a.approvalsFor('s1').length, 1, 'the person can still approve it on the page card');
+  assert.equal(FIRST_APPROVAL_HOLD_MS, 8000);
+});
+
+test('approval hold: a cancelled call ends the hold at once', async () => {
+  const a = approvalsUnderTest();
+  const controller = new AbortController();
+  const started = Date.now();
+  const result = a.makeApprover(session(), controller.signal, { watched: () => true })(request);
+  await flush();
+  controller.abort();
+  const out = await result;
+  assert.equal(out.status, 'pending');
+  assert.ok(Date.now() - started < 500);
+});
+
+// Was a todo (T1 finding, D-B12); fixed by a051c49 (R1-16): the hold re-checks watched() every 250 ms.
+test('approval hold: closing the side panel during the hold ends it', async () => {
+  const a = approvalsUnderTest();
+  let open = true;
+  setTimeout(() => { open = false; }, 300);
+  const started = Date.now();
+  const out = await a.makeApprover(session(), new AbortController().signal, { watched: () => open })(request);
+  assert.equal(out.status, 'pending');
+  assert.ok(Date.now() - started < 1500, `held ${Date.now() - started} ms after the panel closed at 300 ms`);
+});
+}
+
+// ─── The agent-tab hold and the new-tab origin rule (audit 2b: SEC-M11, SEC-H5) ───
+// The hold on an address the agent is opening is counted (agent-tab-urls.ts), and browser_new_tab keeps to the allowed
+// origins (navigation.ts). This section sits in its own block; it needs only the stand-in and loader hook installed above.
+{
+const { holdAgentTabUrl, isAgentTabUrl } = await import('../src/background/agent-tab-urls.ts');
+
+test('SEC-M11: two holds on one address: the first release does not free the second', () => {
+  const a = holdAgentTabUrl('https://x.test/a');
+  const b = holdAgentTabUrl('https://x.test/a');
+  assert.equal(isAgentTabUrl('https://x.test/a'), true);
+  a();
+  assert.equal(isAgentTabUrl('https://x.test/a'), true, 'the second open is still being made');
+  b();
+  assert.equal(isAgentTabUrl('https://x.test/a'), false);
+});
+
+test('SEC-M11: a release is idempotent and another address is not held', () => {
+  const a = holdAgentTabUrl('https://x.test/one');
+  const b = holdAgentTabUrl('https://x.test/one');
+  a(); a(); a();
+  assert.equal(isAgentTabUrl('https://x.test/one'), true, 'a repeated release counts once');
+  assert.equal(isAgentTabUrl('https://x.test/two'), false);
+  assert.equal(isAgentTabUrl(undefined), false);
+  b();
+  assert.equal(isAgentTabUrl('https://x.test/one'), false);
+});
+
+// ─── SEC-H5: a new tab keeps to the allowed origins ─────────────────────────
+
+const { newTabRefusal } = await import('../src/actions/navigation.ts');
+
+test('SEC-H5: browser_new_tab: allowed origins apply, credentials and non-http addresses are refused', () => {
+  assert.equal(newTabRefusal('https://app.test/x', null), null, 'no allowlist: any http(s) address');
+  assert.equal(newTabRefusal('https://app.test/x', []), null, 'an empty allowlist is no allowlist');
+  assert.equal(newTabRefusal('https://app.test/x', ['https://app.test']), null);
+  const outside = newTabRefusal('https://evil.test/x', ['https://app.test']);
+  assert.equal(outside?.code, 'POLICY_BLOCKED');
+  assert.match(outside.message, /evil\.test/);
+  assert.equal(newTabRefusal('javascript:alert(1)', null)?.code !== undefined, true);
+  assert.notEqual(newTabRefusal('file:///c:/x', null), null);
+  assert.notEqual(newTabRefusal('https://u:p@app.test/', null), null);
+  assert.equal(newTabRefusal('https://app.test/x', 'not-a-list'), null, 'a malformed allowlist is treated as none, like everywhere else');
+});
+}
+
+// Last in the file on purpose: the file has top-level awaits further up, and node:test may run a root hook
+// registered before one of them as soon as the tests registered so far finish (it then untracks tabs mid-test).
+test.after(async () => {
+  // Let every fake tab go, so no per-tab timer keeps the test process alive.
+  const { markDetached } = await import('../src/actions/input.ts');
+  for (let tabId = 100; tabId < nextTab; tabId++) markDetached(tabId);
 });

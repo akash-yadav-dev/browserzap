@@ -32,6 +32,8 @@ process.env.BROWSERZAP_HOME = sandbox;
 
 const { VALID_AGENT_ACTIONS, PROTOCOL_VERSION } = require('../bridge-server/server.js');
 const { MCP_TOOLS, TOOL_TO_ACTION, INTERNAL_ACTIONS, PAGE_TOOLS, LOCAL_TOOLS, validateArguments } = require('../bridge-server/tools.js');
+// Top-level awaits must come before the first test.after: node:test may run that hook while evaluation waits.
+const { setBounded } = await import('../src/utils/bounded-map.ts');
 
 
 test.after(() => {
@@ -473,3 +475,234 @@ test('perf 3b-2: the worker bounds what it remembers about challenges and worksp
   assert.doesNotMatch(source, /clearedChallenges\.set\(/, 'every cleared challenge goes through the cap');
   assert.match(source, /chrome\.tabGroups\?\.onRemoved\.addListener\(\(group\) => \{ workspaceTitles\.delete\(group\.id\); \}\)/);
 });
+
+test('perf 3b-2: setBounded keeps the newest entries, and setting a key again makes it the newest', () => {
+  const map = new Map();
+  for (let i = 0; i < 10; i++) setBounded(map, `doc${i}`, `s${i}`, 4);
+  assert.deepEqual([...map.keys()], ['doc6', 'doc7', 'doc8', 'doc9'], 'the oldest went first');
+  setBounded(map, 'doc6', 'again', 4);
+  setBounded(map, 'doc10', 's10', 4);
+  assert.deepEqual([...map.keys()], ['doc8', 'doc9', 'doc6', 'doc10'], 'a key set again is not the next to go');
+  assert.equal(map.get('doc6'), 'again');
+  for (let i = 0; i < 1000; i++) setBounded(map, `x${i}`, i, 4);
+  assert.equal(map.size, 4);
+});
+
+// ─── browser_close_tab { all: true } through the real MCP server on an old build (perf wave 1, fix round 5) ───
+// On an extension that does not list `finish_task`, the MCP server closes only the helper tabs that build can close
+// itself (artifacts/perf-wave1/FIXES-5.md). The bridge's own gate for the same build is in tests/bridge.test.mjs.
+{
+const STORE_ID = 'bbnmhaonicbmljhbahimpgfafbjoijpe';
+
+const TABS = [
+  { id: 11, url: 'http://127.0.0.1:8788/a.html', title: 'A', active: true, role: 'main' },
+  { id: 12, url: 'http://127.0.0.1:8788/b.html', title: 'B', active: false, role: 'helper' },
+  { id: 13, url: 'http://127.0.0.1:8788/c.html', title: 'C', active: false, role: 'shared' },
+  { id: 14, url: 'http://127.0.0.1:8788/d.html', title: 'D', active: false, role: 'workspace', workspace: 'Mine' },
+  { id: 15, url: 'http://127.0.0.1:8788/e.html', title: 'E', active: false, role: 'shared-available' },
+];
+
+/** A fake 0.9.1 extension: answers list_tabs with TABS and close_tab with ok (or every action with `fail`). */
+function oldBuild({ fail } = {}) {
+  return (msg, reply) => {
+    if (fail) return reply({ success: false, code: fail, error: 'The user currently has control of this session.', data: { state: 'needs_user', summary: 'The user currently has control of this session.', evidence: {} } });
+    if (msg.action === 'list_tabs') return reply({ success: true, data: { state: 'completed', summary: `${TABS.length} tab(s)`, evidence: {}, tabs: TABS } });
+    if (msg.action === 'close_tab') return reply({ success: true, data: { state: 'completed', summary: 'Closed the tab.', evidence: {} } });
+    return reply({ success: true, data: { state: 'completed', summary: 'ok', evidence: {} } });
+  };
+}
+
+test('close-all on a build without `actions`: one close_tab per helper only, UNSUPPORTED/needs_user, fast', async (t) => {
+  const s = await startStdioStack({ sandbox, onAction: oldBuild(), hello: { extensionId: STORE_ID, extensionVersion: '0.9.1' } });
+  t.after(() => s.stop());
+  const t0 = Date.now();
+  const { envelope } = await s.call('browser_close_tab', { all: true });
+  const ms = Date.now() - t0;
+  assert.ok(ms < 3000, `answered in ${ms} ms`);
+  assert.equal(envelope.ok, false);
+  assert.equal(envelope.error.code, 'UNSUPPORTED');
+  assert.equal(envelope.state, 'needs_user');
+  assert.equal(envelope.evidence.finished, false);
+  assert.equal(envelope.evidence.closed, 1);
+  assert.deepEqual(envelope.evidence.closedTabIds, [12]);
+  // Main, shared and workspace stay; a tab only offered to the session is not one of its tabs.
+  assert.deepEqual(envelope.evidence.keptTabIds, [11, 13, 14]);
+  assert.equal(envelope.evidence.kept, 3);
+  assert.equal(envelope.evidence.unsupportedAction, 'finish_task');
+  assert.equal(envelope.evidence.extensionVersion, '0.9.1');
+  // C1 (perf wave 2): the release counts sit at the TOP LEVEL of the envelope, where a current extension's answer puts
+  // them, and a copy stays in `evidence` for agents that read it there. The two are the same values.
+  assert.equal(envelope.finished, false);
+  assert.equal(envelope.closed, 1);
+  assert.equal(envelope.kept, 3);
+  assert.deepEqual(envelope.closedTabIds, [12]);
+  assert.deepEqual(envelope.keptTabIds, [11, 13, 14]);
+  for (const key of ['finished', 'closed', 'kept', 'closedTabIds', 'keptTabIds']) {
+    assert.deepEqual(envelope[key], envelope.evidence[key], `top-level ${key} equals the copy in evidence`);
+  }
+  assert.match(envelope.summary, /^Closed 1 helper tab\(s\)\. The BrowserZap extension in Chrome \(0\.9\.1\) is too old to close the main tab/);
+  assert.match(envelope.nextAction, /Do not repeat this call/);
+  const actions = s.received.filter((m) => m.type === 'action');
+  assert.equal(actions.filter((m) => m.action === 'finish_task').length, 0, 'finish_task never reached the old build');
+  assert.deepEqual(actions.filter((m) => m.action === 'close_tab').map((m) => m.params?.tabId), [12]);
+});
+
+test('close-all on a build without `actions` while the person has control: refused, nothing closed', async (t) => {
+  const s = await startStdioStack({ sandbox, onAction: oldBuild({ fail: 'USER_ACTION_REQUIRED' }), hello: { extensionId: STORE_ID, extensionVersion: '0.9.1' } });
+  t.after(() => s.stop());
+  const { envelope } = await s.call('browser_close_tab', { all: true });
+  assert.equal(envelope.ok, false);
+  assert.equal(envelope.error.code, 'USER_ACTION_REQUIRED');
+  assert.equal(s.received.filter((m) => m.type === 'action' && m.action === 'close_tab').length, 0);
+});
+
+test('close-all on a build with no helper tab to close: closed 0, the main tab kept, counts at the top level and in evidence', async (t) => {
+  const onlyMain = [{ id: 11, url: 'http://127.0.0.1:8788/a.html', title: 'A', active: true, role: 'main' }];
+  const s = await startStdioStack({
+    sandbox, hello: { extensionId: STORE_ID, extensionVersion: '0.9.1' },
+    onAction: (msg, reply) => reply(msg.action === 'list_tabs'
+      ? { success: true, data: { state: 'completed', summary: '1 tab(s)', evidence: {}, tabs: onlyMain } }
+      : { success: true, data: { state: 'completed', summary: 'ok', evidence: {} } }),
+  });
+  t.after(() => s.stop());
+  const { envelope } = await s.call('browser_close_tab', { all: true });
+  assert.equal(envelope.error.code, 'UNSUPPORTED');
+  assert.deepEqual([envelope.finished, envelope.closed, envelope.kept, envelope.closedTabIds, envelope.keptTabIds], [false, 0, 1, [], [11]]);
+  assert.deepEqual([envelope.evidence.finished, envelope.evidence.closed, envelope.evidence.kept, envelope.evidence.closedTabIds, envelope.evidence.keptTabIds], [false, 0, 1, [], [11]]);
+  assert.doesNotMatch(envelope.summary, /^Closed 0/);
+});
+
+test('close-all on a current extension: finished, closed, kept and the tab ids are at the top level of the envelope (docs/TOOL_CONTRACT.md)', async (t) => {
+  // The shape the real service worker sends: the release counts are the answer's own fields, next to `state` and `summary`.
+  const s = await startStdioStack({
+    sandbox, hello: { extensionVersion: '0.9.3', actions: [...VALID_AGENT_ACTIONS] },
+    onAction: (msg, reply) => reply({
+      success: true,
+      data: { state: 'completed', summary: 'Task finished: closed 2 tab(s), kept 1 for the person (ungrouped, with a note).', evidence: {}, finished: true, closed: 2, kept: 1, closedTabIds: [21, 22], keptTabIds: [23] },
+    }),
+  });
+  t.after(() => s.stop());
+  const { envelope } = await s.call('browser_close_tab', { all: true });
+  assert.equal(envelope.ok, true);
+  assert.equal(envelope.finished, true);
+  assert.equal(envelope.closed, 2);
+  assert.equal(envelope.kept, 1);
+  assert.deepEqual(envelope.closedTabIds, [21, 22]);
+  assert.deepEqual(envelope.keptTabIds, [23]);
+  // The old-extension answer has the same top-level shape, so an agent reads one place for both.
+  assert.deepEqual(Object.keys(envelope).filter((k) => ['finished', 'closed', 'kept', 'closedTabIds', 'keptTabIds'].includes(k)).sort(), ['closed', 'closedTabIds', 'finished', 'kept', 'keptTabIds']);
+});
+
+test('close-all on a build that lists finish_task: finish_task is sent, no helper-only path', async (t) => {
+  const s = await startStdioStack({
+    sandbox, hello: { extensionVersion: '0.9.1', actions: [...VALID_AGENT_ACTIONS] },
+    onAction: (msg, reply) => reply({ success: true, data: { state: 'completed', summary: 'Finished: closed 2 tab(s).', evidence: { finished: true, closed: 2, kept: 0 } } }),
+  });
+  t.after(() => s.stop());
+  const { envelope } = await s.call('browser_close_tab', { all: true });
+  assert.equal(envelope.ok, true);
+  assert.equal(envelope.evidence.finished, true);
+  assert.deepEqual(s.received.filter((m) => m.type === 'action').map((m) => m.action), ['finish_task']);
+});
+}
+
+// ─── form_fill and a large non-JSON result through the real MCP server (perf wave 1, B6 and B4/R1-10) ───
+// form_fill stops at the first failing field, sends nothing after it and never puts a value in a log; a large extension
+// result that is not JSON fails its MCP call at once. This section sits in its own block: `formSite` and `SECRET_VALUE`
+// are its own, and it uses this file's `sandbox` and `startStdioStack`.
+{
+const { FAST_RELAY_MIN_BYTES } = require('../bridge-server/server.js');
+const SECRET_VALUE = 'hunter2-perf-wave1';
+
+function formSite(msg, reply) {
+  const p = msg.params || {};
+  const pageState = { url: 'http://127.0.0.1:8788/form.html', title: 'Form' };
+  if (msg.action === 'fill') {
+    const label = p.target?.label;
+    if (label === 'Password') {
+      return reply({ success: false, code: 'USER_ACTION_REQUIRED', error: 'This is a password field: the person types it.',
+        data: { state: 'needs_user', summary: 'This is a password field: the person types it.' }, pageState });
+    }
+    if (label === 'Plan') {
+      return reply({ success: false, code: 'UNSUPPORTED_CONTROL', error: 'Plan is a <select>: use select_option.',
+        data: { state: 'failed', summary: 'Plan is a <select>: use select_option.' }, pageState });
+    }
+    if (label === 'Missing') {
+      return reply({ success: false, code: 'TARGET_NOT_FOUND', error: 'No textbox labelled "Missing".',
+        data: { state: 'failed', summary: 'No textbox labelled "Missing".' }, pageState });
+    }
+    return reply({ success: true, data: { state: 'completed', summary: `Filled ${label}`, evidence: { verified: true, length: String(p.value).length } }, pageState });
+  }
+  if (msg.action === 'select_option' || msg.action === 'select') {
+    return reply({ success: true, data: { state: 'completed', summary: 'Selected', evidence: { verified: true } }, pageState });
+  }
+  return reply({ success: true, data: { state: 'completed', summary: 'ok', evidence: {} }, pageState });
+}
+
+test('form_fill: stops at the sensitive field, attempts nothing after it, and logs no value', async (t) => {
+  const s = await startStdioStack({ sandbox, onAction: formSite });
+  t.after(() => s.stop());
+  const { envelope } = await s.call('form_fill', { fields: [
+    { target: { label: 'Email' }, value: 'pat@example.invalid' },
+    { target: { label: 'Password' }, value: SECRET_VALUE },
+    { target: { label: 'City' }, value: 'Lisbon' },
+    { target: { label: 'Notes' }, value: 'later' },
+  ] });
+  assert.equal(envelope.ok, false);
+  assert.equal(envelope.error.code, 'USER_ACTION_REQUIRED');
+  assert.equal(envelope.evidence.failedField, 2);
+  assert.deepEqual(envelope.evidence.notAttempted, [3, 4]);
+  const fills = s.received.filter((m) => m.type === 'action' && m.action === 'fill');
+  assert.deepEqual(fills.map((m) => m.params.target.label), ['Email', 'Password'], 'nothing after the refused field reached the page');
+  assert.ok(!JSON.stringify(envelope).includes(SECRET_VALUE), 'the value is not in the result');
+  assert.ok(!s.stderr().includes(SECRET_VALUE), 'the value is not in the MCP log');
+  const logDir = path.join(s.home, 'logs');
+  if (fs.existsSync(logDir)) {
+    for (const f of fs.readdirSync(logDir)) assert.ok(!fs.readFileSync(path.join(logDir, f), 'utf8').includes(SECRET_VALUE), `session log ${f}`);
+  }
+});
+
+test('form_fill: a native <select> becomes select_option; a missing field stops the rest', async (t) => {
+  const s = await startStdioStack({ sandbox, onAction: formSite });
+  t.after(() => s.stop());
+  const { envelope } = await s.call('form_fill', { fields: [
+    { target: { label: 'Plan' }, value: 'Team' },
+    { target: { label: 'Missing' }, value: 'x' },
+    { target: { label: 'City' }, value: 'Lisbon' },
+  ] });
+  assert.equal(envelope.ok, false);
+  assert.equal(envelope.evidence.fields[0].tool, 'select_option');
+  assert.equal(envelope.evidence.failedField, 2);
+  assert.deepEqual(envelope.evidence.notAttempted, [3]);
+  assert.equal(s.received.filter((m) => m.type === 'action' && m.action === 'fill' && m.params.target.label === 'City').length, 0);
+});
+
+test('form_fill: more than 25 fields, or none, is refused before anything reaches the page', async (t) => {
+  const s = await startStdioStack({ sandbox, onAction: formSite });
+  t.after(() => s.stop());
+  const many = Array.from({ length: 26 }, (_, i) => ({ target: { label: `F${i}` }, value: 'v' }));
+  for (const fields of [many, []]) {
+    const { envelope } = await s.call('form_fill', { fields });
+    assert.equal(envelope.ok, false);
+    assert.equal(envelope.error.code, 'INVALID_ARGUMENT');
+  }
+  assert.equal(s.received.filter((m) => m.type === 'action').length, 0);
+});
+test('fast relay: a large result that is not JSON fails its MCP call at once with INTERNAL, not at the deadline (R1-10)', async (t) => {
+  let ws;
+  const s = await startStdioStack({ sandbox, extension: false, onAction: (msg) => {
+    ws.send(`{"type":"result","id":"${msg.id}","data":${'x'.repeat(FAST_RELAY_MIN_BYTES + 1000)},"session":"${msg.session}"}`);
+  } });
+  t.after(() => s.stop());
+  ws = await s.connectExtension();
+  // The bridge registers the profile when it reads the hello; wait until the MCP server sees it.
+  for (let i = 0; i < 40 && (await s.call('browser_list_profiles', {})).envelope.profiles?.length !== 1; i++) await new Promise((r) => setTimeout(r, 50));
+  const started = Date.now();
+  const { envelope } = await s.call('page_inspect', {});
+  assert.equal(envelope.ok, false);
+  assert.equal(envelope.error.code, 'INTERNAL');
+  assert.match(envelope.error.message ?? envelope.summary ?? '', /could not be read/);
+  assert.ok(Date.now() - started < 5000, `answered after ${Date.now() - started} ms`);
+});
+
+}
