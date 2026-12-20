@@ -16,6 +16,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
+import { underClock } from './helpers/clock.mjs';
 
 register('./helpers/ts-transpile-hooks.mjs', import.meta.url);
 globalThis.__BROWSERZAP_E2E__ = false;
@@ -142,10 +143,10 @@ test('V3-1 (a): a refused attempt disarms with its own id, and the retry arms wi
   assert.ok(retryId > aimId, `retry id ${retryId} > refused id ${aimId}`);
 });
 
-test('V3-1 (a): an aim TIMEOUT disarms with that attempt\'s id; nothing pressed', async () => {
+test('V3-1 (a): an aim TIMEOUT disarms with that attempt\'s id; nothing pressed', async (t) => {
   reset();
   engineHandler = (op) => (op === 'aimAndCheck' ? never() : { ok: true, outcome: 'none' });
-  await assert.rejects(clickResolved(context(), target()), (err) => err.code === 'TIMEOUT');
+  await underClock(t, () => assert.rejects(clickResolved(context(), target()), (err) => err.code === 'TIMEOUT'));
   await flush();
   const aimId = engineCalls.find(([op]) => op === 'aimAndCheck')[1].guardId;
   const disarm = engineCalls.filter(([op, a]) => op === 'hitGuard' && a.disarm === true);
@@ -202,11 +203,11 @@ test('V3-1 (b): a read that rejects with a navigation (frame removed) is confirm
   assert.equal(out.guardPending, undefined, JSON.stringify(out));
 });
 
-test('V3-1 (b): a read that times out (busy page) returns guardPending: true, never plain success', async () => {
+test('V3-1 (b): a read that times out (busy page) returns guardPending: true, never plain success', async (t) => {
   reset();
   engineHandler = movingThenRead(() => never());
   const started = Date.now();
-  const out = await clickResolved(context(), target());
+  const out = await underClock(t, () => clickResolved(context(), target()));
   assert.equal(out.guardPending, true, JSON.stringify(out));
   assert.equal(out.pressUnseen, undefined);
   assert.ok(Date.now() - started < 1500, 'bounded by the bookkeeping timeout');

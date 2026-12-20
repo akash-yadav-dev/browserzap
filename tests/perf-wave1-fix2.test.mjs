@@ -17,6 +17,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { register } from 'node:module';
+import { underClock } from './helpers/clock.mjs';
 
 register('./helpers/ts-transpile-hooks.mjs', import.meta.url);
 globalThis.__BROWSERZAP_E2E__ = false;
@@ -146,7 +147,7 @@ test('R2-01: a moving target is re-sampled with guard: true at the last measured
   assert.equal(disarms().length, 0, 'a press that was sent is not disarmed');
 });
 
-test('R2-01: "kept moving" is refused with nothing pressed, and the guard is disarmed', async () => {
+test('R2-01: "kept moving" is refused with nothing pressed, and the guard is disarmed', async (t) => {
   reset();
   let x = 100;
   engineHandler = (op) => {
@@ -155,11 +156,11 @@ test('R2-01: "kept moving" is refused with nothing pressed, and the guard is dis
     return { ok: true, outcome: 'none' };
   };
   const started = Date.now();
-  await assert.rejects(clickResolved(context(), target()), (err) => {
+  await underClock(t, () => assert.rejects(clickResolved(context(), target()), (err) => {
     assert.equal(err.code, 'TARGET_NOT_INTERACTABLE');
     assert.match(err.message, /kept moving/);
     return true;
-  });
+  }));
   assert.ok(Date.now() - started < STABLE_BUDGET_MS + 1000, 'bounded by the stable budget');
   await flush();
   assert.equal(presses().length, 0, 'nothing pressed');
@@ -195,22 +196,23 @@ test('R2-01: a re-sample that fails (covered mid-move) is refused and disarmed',
   assert.equal(disarms().length, 1);
 });
 
-test('R2-01: an aim that does not answer is refused with TIMEOUT, nothing pressed, and the guard is disarmed', async () => {
+test('R2-01: an aim that does not answer is refused with TIMEOUT, nothing pressed, and the guard is disarmed', async (t) => {
   reset();
   engineHandler = (op) => (op === 'aimAndCheck' ? never() : { ok: true, outcome: 'none' });
-  await assert.rejects(clickResolved(context(), target()), (err) => {
+  // The 1.5 s aim limit passes on a mock clock; it still has to fire for the call to end.
+  await underClock(t, () => assert.rejects(clickResolved(context(), target()), (err) => {
     assert.equal(err.code, 'TIMEOUT');
     return true;
-  });
+  }));
   await flush();
   assert.equal(presses().length, 0);
   assert.equal(disarms().length, 1, 'the late aim may still arm the guard, so it is disarmed');
 });
 
-test('R2-01: an offset click (no re-check) sends no disarm when its aim times out', async () => {
+test('R2-01: an offset click (no re-check) sends no disarm when its aim times out', async (t) => {
   reset();
   engineHandler = (op) => (op === 'aimAndCheck' ? never() : { ok: true, outcome: 'none' });
-  await assert.rejects(clickResolved(context(), target(), 'click', false), (err) => err.code === 'TIMEOUT');
+  await underClock(t, () => assert.rejects(clickResolved(context(), target(), 'click', false), (err) => err.code === 'TIMEOUT'));
   await flush();
   assert.equal(disarms().length, 0);
 });
@@ -221,7 +223,7 @@ test('R2-09: SITE_ERROR_TIMEOUT_MS is main\'s 3 s', () => {
   assert.equal(SITE_ERROR_TIMEOUT_MS, 3000);
 });
 
-test('R2-09: a failed joint conclude without a report (a navigating click) still asks the site-error check', async () => {
+test('R2-09: a failed joint conclude without a report (a navigating click) still asks the site-error check', async (t) => {
   reset();
   const site = { kind: 'app-error', status: null, title: 'Something went wrong' };
   engineHandler = (op) => {
@@ -229,13 +231,13 @@ test('R2-09: a failed joint conclude without a report (a navigating click) still
     if (op === 'siteError') return { ok: true, siteError: site };
     return { ok: true };
   };
-  const out = await concludeReads(nextTab++, false);
+  const out = await underClock(t, () => concludeReads(nextTab++, false));
   assert.deepEqual(out.site, site, 'the site error is found on its own');
   assert.equal(out.report, null);
   assert.deepEqual(engineCalls.map(([op]) => op), ['conclude', 'siteError']);
 });
 
-test('R2-09: the site-error check alone waits up to 3 s (a slow error page answering at ~1.2 s is reported)', async () => {
+test('R2-09: the site-error check alone waits up to 3 s (a slow error page answering at ~1.2 s is reported)', async (t) => {
   reset();
   const site = { kind: 'app-error', status: null, title: 'Broken' };
   engineHandler = (op) => {
@@ -243,14 +245,15 @@ test('R2-09: the site-error check alone waits up to 3 s (a slow error page answe
     if (op === 'siteError') return new Promise((r) => setTimeout(() => r({ ok: true, siteError: site }), 1200));
     return { ok: true };
   };
+  // Mock clock (setTimeout and Date): the limits fire at their exact mock times, so the bounds below are exact.
   const started = Date.now();
-  const out = await concludeReads(nextTab++, true);
+  const out = await underClock(t, () => concludeReads(nextTab++, true));
   assert.deepEqual(out.site, site);
   assert.ok(Date.now() - started < 2500);
   // And siteErrorOn alone gives up at ~3 s, never hangs.
   engineHandler = () => never();
   const t0 = Date.now();
-  assert.equal(await siteErrorOn(nextTab++), null);
+  assert.equal(await underClock(t, () => siteErrorOn(nextTab++)), null);
   const took = Date.now() - t0;
   assert.ok(took >= 2900 && took < 4000, `siteErrorOn bounded at 3 s (${took} ms)`);
 });
@@ -361,11 +364,11 @@ test('R2-02: the panel feed marks status changes urgent and calls runEnded once 
 
 // ─── R2-07: bounded clears, bounded and cancellable finish wait ─────────────
 
-test('R2-07: resetViewport with CDP clears that never answer returns in ~2 s in all, however many clears there are', async () => {
+test('R2-07: resetViewport with CDP clears that never answer returns in ~2 s in all, however many clears there are', async (t) => {
   reset();
   cdpHandler = (method) => (method.startsWith('Emulation.') ? 'hang' : undefined);
   const started = Date.now();
-  const out = await resetViewport(nextTab++, true);
+  const out = await underClock(t, () => resetViewport(nextTab++, true));
   const took = Date.now() - started;
   const clears = cdpCalls.filter(([m]) => m.startsWith('Emulation.')).length;
   assert.ok(clears >= 3, 'every clear was sent, none waited for the one before it');
