@@ -1,5 +1,5 @@
 /**
- * Perf wave 1, independent tests (T1): the waiting core under a fake clock and a fake engine.
+ * The waiting core (ADR-007: poll, settle, the fail-fast target wait, the navigation follow) under a fake clock and a fake engine.
  *
  * Written by the test layer, not by the implementers, to attack the claims in REPORT-A.md / DECISIONS-A.md:
  * - poll() never sleeps past its budget, backs off, honours retryInMs and cancellation (ADR-007);

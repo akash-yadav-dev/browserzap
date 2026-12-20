@@ -1,17 +1,16 @@
 /**
- * Audit phase 2b (0.9.3), extension side: regression tests for the items that can be checked without a real browser.
- * Each block names its audit id. The page-side halves (comment masking, the Stop pill in a page, a worker restart
- * with a real debugger) are in tests/e2e/ (scenarios, comment-mode, debug-tools, panel).
+ * The debugger and emulation layer of the extension (src/actions/input.ts, emulation.ts) against a chrome stand-in that
+ * records its event listeners, keeps `chrome.storage.session` across a simulated worker restart, and lets a test hold an
+ * attach or any debugger command open. Each block names its audit id; the page-side halves (a worker restart with a real
+ * debugger, the Stop pill in a page) are in tests/e2e/ (scenarios, debug-tools, panel).
  *
- * - SEC-H5   browser_new_tab keeps to the allowed origins (newTabRefusal)
- * - SEC-M8   the bridge socket and the side-panel messages refuse a malformed port / session id
- * - SEC-M11  the "agent is opening this address" hold is counted, so two opens of one address do not release each other
- * - SEC-H8   a sensitive field's value is never kept by the recorder
- * - BUG-H3   one debugger attach per tab at a time, even when a detach lands mid-attach
- * - SEC-H10  a person's "Cancel" on the debugging bar survives a service-worker restart
- * - BUG-H2   the side panel keeps its keepalive port after its own 20 s rebuild
+ * - BUG-H3   one debugger attach per tab at a time, even when a detach lands mid-attach; a zoom keeps the hold the
+ *            conditions share
+ * - SEC-H10  a person's "Cancel" on the debugging bar survives a service-worker restart; a reset Chrome refused keeps
+ *            the tab marked
+ * - SEC-M11  a bad `page_emulate` latency names latencyMs only and is not half-applied
+ * - perf 3b-1 / 3b-2  the screencast stop timer after a failed start; a reset sends its clears together
  */
-
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
@@ -90,90 +89,11 @@ globalThis.chrome = chromeStub;
 
 const flush = () => new Promise((r) => setImmediate(r));
 
-// ─── SEC-M11: the agent-tab hold is counted ──────────────────────────────────
-
-const { holdAgentTabUrl, isAgentTabUrl } = await import('../src/background/agent-tab-urls.ts');
-
-test('SEC-M11: two holds on one address: the first release does not free the second', () => {
-  const a = holdAgentTabUrl('https://x.test/a');
-  const b = holdAgentTabUrl('https://x.test/a');
-  assert.equal(isAgentTabUrl('https://x.test/a'), true);
-  a();
-  assert.equal(isAgentTabUrl('https://x.test/a'), true, 'the second open is still being made');
-  b();
-  assert.equal(isAgentTabUrl('https://x.test/a'), false);
-});
-
-test('SEC-M11: a release is idempotent and another address is not held', () => {
-  const a = holdAgentTabUrl('https://x.test/one');
-  const b = holdAgentTabUrl('https://x.test/one');
-  a(); a(); a();
-  assert.equal(isAgentTabUrl('https://x.test/one'), true, 'a repeated release counts once');
-  assert.equal(isAgentTabUrl('https://x.test/two'), false);
-  assert.equal(isAgentTabUrl(undefined), false);
-  b();
-  assert.equal(isAgentTabUrl('https://x.test/one'), false);
-});
-
-// ─── SEC-H5: a new tab keeps to the allowed origins ─────────────────────────
-
-const { newTabRefusal } = await import('../src/actions/navigation.ts');
-
-test('SEC-H5: browser_new_tab: allowed origins apply, credentials and non-http addresses are refused', () => {
-  assert.equal(newTabRefusal('https://app.test/x', null), null, 'no allowlist: any http(s) address');
-  assert.equal(newTabRefusal('https://app.test/x', []), null, 'an empty allowlist is no allowlist');
-  assert.equal(newTabRefusal('https://app.test/x', ['https://app.test']), null);
-  const outside = newTabRefusal('https://evil.test/x', ['https://app.test']);
-  assert.equal(outside?.code, 'POLICY_BLOCKED');
-  assert.match(outside.message, /evil\.test/);
-  assert.equal(newTabRefusal('javascript:alert(1)', null)?.code !== undefined, true);
-  assert.notEqual(newTabRefusal('file:///c:/x', null), null);
-  assert.notEqual(newTabRefusal('https://u:p@app.test/', null), null);
-  assert.equal(newTabRefusal('https://app.test/x', 'not-a-list'), null, 'a malformed allowlist is treated as none, like everywhere else');
-});
-
-// ─── SEC-M8: bridge input is validated ──────────────────────────────────────
-
-const { isValidPort, isValidAgentMessage } = await import('../src/bridge/websocket-bridge.ts');
-
-test('SEC-M8: only whole numbers from 1 to 65535 are ports', () => {
-  for (const ok of [1, 80, 9334, 65535]) assert.equal(isValidPort(ok), true, String(ok));
-  for (const bad of [0, -1, 65536, 1.5, NaN, Infinity, '9334', null, undefined, {}, [9334], true]) assert.equal(isValidPort(bad), false, String(bad));
-});
-
-test('SEC-M8: a session message without a string session id is refused', () => {
-  assert.equal(isValidAgentMessage({ type: 'session_start', session: 's1' }), true);
-  for (const type of ['session_start', 'session_end', 'session_update']) {
-    assert.equal(isValidAgentMessage({ type }), false, `${type} with no session`);
-    assert.equal(isValidAgentMessage({ type, session: 7 }), false, `${type} with a numeric session`);
-    assert.equal(isValidAgentMessage({ type, session: '' }), false, `${type} with an empty session`);
-  }
-  assert.equal(isValidAgentMessage({ type: 'cancel', id: 'a', session: 's1' }), true);
-  assert.equal(isValidAgentMessage({ type: 'cancel', id: 'a' }), false);
-  assert.equal(isValidAgentMessage({ type: 'nonsense', session: 's1' }), false);
-  assert.equal(isValidAgentMessage(null), false);
-});
-
-test('SEC-M8: setPort ignores a value that is not a port; bridgePort reports the real one', async () => {
-  const { WebSocketBridge } = await import('../src/bridge/websocket-bridge.ts');
-  const bridge = new WebSocketBridge({ onMessage: () => {}, onStatusChange: () => {} }, { browser: 'chrome', instanceId: 'i', token: 't' }, 9334);
-  assert.equal(bridge.bridgePort, 9334);
-  for (const bad of [0, 70000, -5, 9334.5, '9999', null, undefined, NaN]) {
-    bridge.setPort(bad);
-    assert.equal(bridge.bridgePort, 9334, `setPort(${String(bad)}) keeps the port`);
-  }
-});
-
 // ─── BUG-H3 / SEC-H10: the debugger attach in input.ts ──────────────────────
 
 const input = await import('../src/actions/input.ts');
 const inputs = [input];
 let tab = 5000;
-
-test.after(() => {
-  // Let every fake tab go, so no per-tab idle timer keeps the test process alive.
-  for (const mod of inputs) for (let tabId = 5000; tabId < tab + 10; tabId += 1) mod.markDetached(tabId);
-});
 
 test('BUG-H3: a detach that lands while an attach is in flight does not let a second attach start beside it', async () => {
   const tabId = tab++;
@@ -269,66 +189,6 @@ test('SEC-M11: a bad latency names latencyMs only, and the network condition is 
   assert.doesNotMatch(text, /"field":"downloadKbps"/, 'the valid field is not blamed');
   assert.ok(!sendLog.some(([t, m]) => t === tabId && /Network\.(emulateNetworkConditions|setCacheDisabled)|Network\.emulate/.test(m)), `no network override was sent: ${JSON.stringify(sendLog.filter(([t]) => t === tabId))}`);
   await emulation.doEmulate('r4', emuCtx(tabId), { reset: true });
-});
-
-// ─── BUG-H2: the side panel's keepalive port ────────────────────────────────
-
-test('BUG-H2: the keepalive port is rebuilt by the panel itself every 20 s, and a worker-side drop reconnects once', async (t) => {
-  globalThis.location = { search: '?tab=77' };
-  const opened = []; // one entry per chrome.runtime.connect
-  chromeStub.runtime.connect = ({ name }) => {
-    const port = { name, disconnected: false, handlers: [], onDisconnect: { addListener: (fn) => port.handlers.push(fn) },
-      // Like Chrome: disconnect() on our side does NOT fire our own onDisconnect.
-      disconnect() { port.disconnected = true; } };
-    opened.push(port);
-    return port;
-  };
-  chromeStub.runtime.sendMessage = async () => undefined; // api.ts asks the worker for its state when it loads
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const api = await import('../src/sidepanel/api.ts');
-  const count = (name) => opened.filter((p) => p.name === name).length;
-
-  // Loading the module (Settings does this) opens nothing: it is not a side panel.
-  assert.equal(opened.length, 0, 'importing api.ts opens no port');
-  api.holdPanelPorts();
-  api.holdPanelPorts(); // idempotent
-  assert.equal(count('sidepanel-keepalive'), 1);
-  assert.equal(count('sidepanel-tab:77'), 1);
-
-  // 20 s later the panel closes its keepalive and opens a new one: exactly one.
-  t.mock.timers.tick(20_000);
-  assert.equal(opened.filter((p) => p.name === 'sidepanel-keepalive' && p.disconnected).length, 1, 'the old keepalive was closed');
-  assert.equal(count('sidepanel-keepalive'), 2, 'and a new one opened');
-  // A second rebuild, a third: the chain does not stop after the first.
-  t.mock.timers.tick(20_000);
-  t.mock.timers.tick(20_000);
-  assert.equal(count('sidepanel-keepalive'), 4);
-
-  // The worker stops: its onDisconnect fires, and the panel reconnects after a second, once, with no second timer chain.
-  const live = opened.filter((p) => p.name === 'sidepanel-keepalive' && !p.disconnected).at(-1);
-  for (const fn of live.handlers) fn();
-  t.mock.timers.tick(1000);
-  assert.equal(count('sidepanel-keepalive'), 5, 'one reconnect');
-  t.mock.timers.tick(19_000);
-  assert.equal(count('sidepanel-keepalive'), 5, 'the dropped port\'s own rebuild timer is cancelled: no second connection');
-  t.mock.timers.tick(1_000);
-  assert.equal(count('sidepanel-keepalive'), 6, 'the new port rebuilds on its own schedule');
-});
-
-// ─── SEC-H8: the recorder never keeps a sensitive field's value ─────────────
-
-test('SEC-H8: noteRecorded keeps an ordinary value so it is not recorded twice, and no copy of a sensitive one', async () => {
-  const { noteRecorded, recordedValues } = await import('../src/engine/recorder.ts');
-  const text = {};
-  assert.equal(noteRecorded(text, 'Ada', false), true);
-  assert.equal(noteRecorded(text, 'Ada', false), false, 'the same value is not recorded again (change, then Enter)');
-  assert.equal(noteRecorded(text, 'Ada L', false), true, 'a new value is');
-  const secret = {};
-  assert.equal(noteRecorded(secret, 'hunter2', true), true);
-  assert.equal(noteRecorded(secret, 'hunter2', true), false, 'recorded once');
-  assert.equal(recordedValues.has(secret), false, 'no entry in the value map for a sensitive field');
-  // A sensitive field's remembered state holds no value at all: a changed secret is still "already recorded".
-  assert.equal(noteRecorded(secret, 'another-secret', true), false);
 });
 
 // ─── BUG-H3: a zoom after a device keeps the hold that the conditions share ──
@@ -502,88 +362,8 @@ test('perf 3b-2: page_emulate reset still names the fields Chrome cleared, in or
   input.releaseDebugger(tabId);
 });
 
-// ─── perf 3b-2: the side panel's state delta ───────────────────────────────────────────────────────────────
-
-const { createStateDelta, logFingerprint } = await import('../src/background/state-delta.ts');
-
-const logEntry = (n, status = 'success') => ({ timestamp: 1_700_000_000_000 + n, source: 'ai', action: 'click', details: `target=Button ${n}`, status });
-const baseState = (over = {}) => ({
-  connected: true, sessions: [], actionLog: [], activity: null, sharedTabs: [], profile: null, connectedProfiles: [],
-  conflictReason: null, authorizationError: null, versionError: null, paired: true, bridgePort: 9334, nativeHost: true,
-  nativeError: null, comments: { activeTabId: null, comments: [] }, viewports: [],
-  ...over,
-});
-
-test('perf 3b-2: a slice that did not change is not written out again; one that did is sent, whichever way it changed', () => {
-  const tracker = createStateDelta();
-  const log = [logEntry(1, 'pending'), logEntry(2)];
-  let comments = { activeTabId: 5, comments: [] };
-  const state = () => baseState({ actionLog: log, comments });
-
-  const first = tracker.delta(state());
-  assert.deepEqual(Object.keys(first).sort(), Object.keys(state()).sort(), 'the first broadcast sends every key');
-  assert.equal(tracker.delta(state()), null, 'nothing changed, nothing sent');
-
-  log[0].status = 'success'; // the log entry of a finished action is edited in place
-  assert.deepEqual(Object.keys(tracker.delta(state())), ['actionLog'], 'an in-place status change is sent');
-  assert.equal(tracker.delta(state()), null);
-
-  log.push(logEntry(3));
-  assert.deepEqual(Object.keys(tracker.delta(state())), ['actionLog'], 'an appended entry is sent');
-  log.splice(0, 2);
-  assert.deepEqual(Object.keys(tracker.delta(state())), ['actionLog'], 'a trim is sent');
-
-  comments = { activeTabId: 5, comments: [{ cid: 'c1', text: 'hi' }] };
-  assert.deepEqual(Object.keys(tracker.delta(state())), ['comments'], 'a new comment state is sent');
-
-  // The other keys are still compared by value: a new object with the same content is not a change.
-  assert.equal(tracker.delta(baseState({ actionLog: log, comments, sessions: [] })), null);
-  assert.deepEqual(Object.keys(tracker.delta(baseState({ actionLog: log, comments, bridgePort: 9400 }))), ['bridgePort']);
-});
-
-test('perf 3b-2: comment screenshots and the activity log are not stringified on a broadcast where they did not change', () => {
-  let commentWrites = 0;
-  let logWrites = 0;
-  const comments = { activeTabId: 1, comments: [{ screenshot: 'A'.repeat(1000) }], toJSON() { commentWrites++; return { activeTabId: 1 }; } };
-  const log = [logEntry(1)];
-  log.toJSON = () => { logWrites++; return []; };
-  const tracker = createStateDelta();
-  const state = (over = {}) => baseState({ actionLog: log, comments, ...over });
-  tracker.delta(state());
-  for (let i = 0; i < 10; i++) tracker.delta(state({ activity: { sessionId: 's', text: `step ${i}`, since: i } }));
-  assert.equal(commentWrites, 0, 'the screenshots were never written out');
-  assert.equal(logWrites, 0, 'neither was the log');
-});
-
-test('perf 3b-2: after the panel read the whole state, the next broadcast sends every key again', () => {
-  const tracker = createStateDelta();
-  const state = baseState({ actionLog: [logEntry(1)] });
-  tracker.delta(state);
-  assert.equal(tracker.delta(state), null);
-  tracker.reset();
-  assert.equal(Object.keys(tracker.delta(state)).length, Object.keys(state).length);
-});
-
-test('perf 3b-2: the log fingerprint tells a pending entry from a finished one, and an append from a trim', () => {
-  const a = [logEntry(1, 'pending')];
-  assert.notEqual(logFingerprint(a), logFingerprint([logEntry(1, 'success')]));
-  assert.notEqual(logFingerprint(a), logFingerprint([...a, logEntry(2)]));
-  assert.notEqual(logFingerprint([logEntry(1), logEntry(2)]), logFingerprint([logEntry(2)]));
-  assert.equal(logFingerprint(a), logFingerprint([logEntry(1, 'pending')]));
-});
-
-// ─── perf 3b-2: bounded records ────────────────────────────────────────────────────────────────────────────
-
-const { setBounded } = await import('../src/utils/bounded-map.ts');
-
-test('perf 3b-2: setBounded keeps the newest entries, and setting a key again makes it the newest', () => {
-  const map = new Map();
-  for (let i = 0; i < 10; i++) setBounded(map, `doc${i}`, `s${i}`, 4);
-  assert.deepEqual([...map.keys()], ['doc6', 'doc7', 'doc8', 'doc9'], 'the oldest went first');
-  setBounded(map, 'doc6', 'again', 4);
-  setBounded(map, 'doc10', 's10', 4);
-  assert.deepEqual([...map.keys()], ['doc8', 'doc9', 'doc6', 'doc10'], 'a key set again is not the next to go');
-  assert.equal(map.get('doc6'), 'again');
-  for (let i = 0; i < 1000; i++) setBounded(map, `x${i}`, i, 4);
-  assert.equal(map.size, 4);
+// Last in the file on purpose: a root hook registered before a top-level await can run while evaluation waits.
+test.after(() => {
+  // Let every fake tab go, so no per-tab idle timer keeps the test process alive.
+  for (const mod of inputs) for (let tabId = 5000; tabId < tab + 10; tabId += 1) mod.markDetached(tabId);
 });

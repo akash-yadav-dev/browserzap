@@ -1,5 +1,5 @@
 /**
- * Perf wave 2, Phase B (0.9.3): independent tests for bridge-server/trace.js.
+ * Hop tracing (0.9.3): tests for bridge-server/trace.js.
  *
  * `trace(hop, id, extra)` appends `{t,pid,hop,id,...extra}` JSON lines to the file named by BROWSERZAP_TRACE and does
  * nothing when it is unset (no file, no throw, even for an unwritable path); the module exports { trace, enabled }.
