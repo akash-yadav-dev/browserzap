@@ -30,6 +30,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { configDir } = require('./secret');
+const { writeFileAtomic } = require('./fs-util');
 const { MCP_TOOLS, validateArguments } = require('./tools');
 const { LIMITS, RUN_DEADLINE_MS, MAX_STEP_RESOLVE_MS, MAX_RESOLVER_ATTEMPTS, MAX_INPLACE_CLICK_RETRIES } = require('./limits');
 const { classify, mayRetryInPlace, resolveBudget, resolverById, promotable, waitArgsFor, waitForRecordedExpectation, expectBudgetMs } = require('./resolvers');
@@ -144,9 +145,7 @@ function writeAtomic(file, data) {
   if (Buffer.byteLength(body) > MAX_FILE_BYTES) {
     throw new WorkflowError('INVALID_ARGUMENT', `The workflow is larger than ${MAX_FILE_BYTES / 1024} KiB.`);
   }
-  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmp, body, { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, body, { unique: true });
 }
 
 function readJson(file) {

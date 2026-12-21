@@ -22,9 +22,10 @@
  */
 
 import type { Target } from '../types/engine';
+import { clean, clip } from './dom';
 import { match } from './match';
 import { state } from './state';
-import { HANDOFF_HOST_ATTR, type Host, accent, element, ensureHost, pointerYield, reducedMotion, restoreHost, setStyle, suppressHost } from './overlay';
+import { HANDOFF_HOST_ATTR, type Host, accent, element, ensureHost, pointerYield, reducedMotion, restoreHost, setStyle, suppressHost, swallow } from './overlay';
 import { deepActiveElement, editableOf } from './interact';
 
 const PULSE_MS = 1100;
@@ -65,16 +66,6 @@ let typed = false;
 
 function noteTyping(event: Event): void {
   if (event.isTrusted) typed = true;
-}
-
-function clipMessage(text: string): string {
-  const clean = text.replace(/\s+/g, ' ').trim();
-  return clean.length > MESSAGE_MAX ? `${clean.slice(0, MESSAGE_MAX - 1)}…` : clean;
-}
-
-function swallow(event: Event): void {
-  event.preventDefault();
-  event.stopPropagation();
 }
 
 function createParts(root: ShadowRoot): Parts {
@@ -323,7 +314,7 @@ export function handoff(args: Record<string, unknown>): unknown {
   }
 
   pending = {
-    message: clipMessage(String(args.message ?? 'The agent needs you to take over.')),
+    message: clip(clean(String(args.message ?? 'The agent needs you to take over.')), MESSAGE_MAX),
     target: (args.target ?? undefined) as Target | undefined,
     field: null,
   };

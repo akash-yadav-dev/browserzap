@@ -22,6 +22,7 @@
 const fs = require('fs');
 const path = require('path');
 const { configDir } = require('./secret');
+const { writeFileAtomic } = require('./fs-util');
 
 const FILENAME = 'paired.json';
 /** How long `--pair` keeps the door open. */
@@ -45,10 +46,7 @@ function read() {
 
 function write(state) {
   try {
-    fs.mkdirSync(configDir(), { recursive: true });
-    const tmp = `${pairedPath()}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(state, null, 2), { mode: 0o600 });
-    fs.renameSync(tmp, pairedPath());
+    writeFileAtomic(pairedPath(), JSON.stringify(state, null, 2), { dir: true });
   } catch {
     // Read-only home: pairing still works for this process, it just is not remembered.
   }

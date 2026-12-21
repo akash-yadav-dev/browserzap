@@ -21,8 +21,9 @@
  * worker chose to show.
  */
 
+import { clean, clip } from './dom';
 import { state } from './state';
-import { APPROVE_HOST_ATTR, type Host, accent, element, ensureHost, pointerYield, reducedMotion, restoreHost, setStyle, suppressHost } from './overlay';
+import { APPROVE_HOST_ATTR, type Host, accent, element, ensureHost, pointerYield, reducedMotion, restoreHost, setStyle, suppressHost, swallow } from './overlay';
 
 const CARD_MAX_WIDTH = 300;
 const CARD_GAP = 8;
@@ -57,16 +58,6 @@ let follow: (() => void) | null = null;
 /** The animation frame a scroll or resize has asked a placement for; one placement per frame however many events fire. */
 let followFrame = 0;
 let hideTimer: ReturnType<typeof setTimeout> | null = null;
-
-function clip(text: string, max: number): string {
-  const clean = text.replace(/\s+/g, ' ').trim();
-  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
-}
-
-function swallow(event: Event): void {
-  event.preventDefault();
-  event.stopPropagation();
-}
 
 function riskWords(risk: string): string {
   const clean = risk.replace(/_/g, ' ').trim();
@@ -335,7 +326,7 @@ function paint(): Record<string, unknown> {
   }
   if (!parts) parts = createParts(fresh.root);
   const p = parts;
-  p.summary.textContent = clip(current.summary, SUMMARY_MAX);
+  p.summary.textContent = clip(clean(current.summary), SUMMARY_MAX);
   p.risk.textContent = riskWords(current.risk);
   p.always.style.display = current.canRemember ? 'inline-block' : 'none';
   // Measured after the text is in, so the card knows its own size.

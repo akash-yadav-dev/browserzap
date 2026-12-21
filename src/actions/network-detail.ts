@@ -24,7 +24,7 @@ import type { ActionResult } from '../types/protocol';
 import { type ActionContext, type Params, originAllowed, originOf, pageState } from './context';
 import { ActionFailure, completed } from './results';
 import { withTimeout } from './polling';
-import { cdp, ensureBodyCapture, ensureDebuggerAttached } from './input';
+import { cdp, ensureBodyCapture, ensureDebuggerAttached } from './debugger';
 import {
   type HeaderPair,
   type RequestRecord,
@@ -37,6 +37,7 @@ import {
   rememberBody,
 } from './devlog';
 import { type RedactCount, redactText } from './secret-redact';
+import { clip } from './text';
 
 /** The list `page_network` shows by default: an index from that list means a position in here. */
 const PAGE_LIST_LIMIT = 50;
@@ -157,10 +158,7 @@ export interface BodyBlock {
 }
 
 /** Chrome's own error text is safe to repeat; it is never page content. Keep it short. */
-function clipReason(text: string): string {
-  const clean = text.replace(/\s+/g, ' ').trim();
-  return clean.length > 200 ? `${clean.slice(0, 199)}…` : clean;
-}
+const REASON_MAX = 200;
 
 /** The candidates an ambiguous selection names: what to pass as `index`, never a header or a body. */
 function candidateOf(record: RequestRecord, index: number): Record<string, unknown> {
@@ -272,7 +270,7 @@ async function fetchBody(tabId: number, record: RequestRecord): Promise<BodyBloc
     if (err instanceof ActionFailure) throw err;
     return {
       available: false,
-      reason: clipReason(err instanceof Error ? err.message : String(err)),
+      reason: clip(err instanceof Error ? err.message : String(err), REASON_MAX),
       contentType: record.mimeType ?? null,
     };
   }

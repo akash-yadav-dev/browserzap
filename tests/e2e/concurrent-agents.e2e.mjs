@@ -193,6 +193,17 @@ const personTab = async (marker) => {
 const groupOf = (tabId) => stack.panelEval(`chrome.tabs.get(${tabId}).then((t) => t.groupId)`);
 const groupTitle = (groupId) => stack.panelEval(`chrome.tabGroups.get(${groupId}).then((g) => g.title)`);
 
+/**
+ * Close every `ws=` tab a test left. One call per tab: `chrome.tabs.remove([ids])` gives up at the first id that is already
+ * closing (an agent's own tab, just after its stop) and leaves the rest open. A shared tab left that way joins the next
+ * agent, whose finish then keeps it, and later tests in this file wait for a tab that never closes.
+ */
+const closeWorkspaceTabs = () => until(async () => (await stack.panelEval(`chrome.tabs.query({}).then(async (ts) => {
+  const left = ts.filter((t) => /ws=/.test(t.url || t.pendingUrl || ''));
+  await Promise.all(left.map((t) => chrome.tabs.remove(t.id).catch(() => {})));
+  return left.length;
+})`)) === 0, { what: 'the workspace tabs to close' });
+
 e2e('one agent, several workspaces: opening the panel on two more tabs gives the agent two more labelled groups', async () => {
   const agent = await connect();
   const panels = [];
@@ -226,7 +237,7 @@ e2e('one agent, several workspaces: opening the panel on two more tabs gives the
   // Joined tabs are the person's: kept when the agent ends; the agent's own tab closes.
   await sleep(1500);
   assert.equal(await stack.panelEval(`chrome.tabs.query({}).then((ts) => ts.filter((t) => /ws=(one|two)/.test(t.url ?? '')).length)`), 2);
-  await stack.panelEval(`chrome.tabs.query({}).then((ts) => chrome.tabs.remove(ts.filter((t) => /ws=/.test(t.url ?? '')).map((t) => t.id)))`).catch(() => {});
+  await closeWorkspaceTabs();
 });
 
 e2e('several agents: the panel asks which one a tab is for, and the other can never take it', async () => {
@@ -260,7 +271,7 @@ e2e('several agents: the panel asks which one a tab is for, and the other can ne
     await a.stop();
     await b.stop();
   }
-  await stack.panelEval(`chrome.tabs.query({}).then((ts) => chrome.tabs.remove(ts.filter((t) => /ws=/.test(t.url ?? '')).map((t) => t.id)))`).catch(() => {});
+  await closeWorkspaceTabs();
 });
 
 e2e('chat: a message from a tab reaches only its agent, which listens, answers in that tab, and the panel says it is listening', async () => {

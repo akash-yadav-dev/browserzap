@@ -94,7 +94,8 @@ node bridge-server/index.js --uninstall [--purge]
 | `src/selection/` | Select a phrase like a person (`text_select`): pure match rules, the page-side ops (`selectTextPrepare`, `selectTextCheck`, `formatAtCaret`), the action; reports formatting at the caret |
 | `src/pointer/` | Drag and click-at-a-point (0.9): pure rules, the page-side `pointerPoints` op, `element_drag` with trusted mouse and drag events; borrows target/approval rules through a kit, imports no other feature |
 | `src/actions/browser-actions.ts` | The actions and their dispatcher: policy, approvals, target resolution, `element` payload |
-| `src/actions/{polling,engine-client,input,verify,navigation,results,context}.ts` | One `poll()` for every wait; engine calls and target polling; trusted vs in-page input; postcondition watch; navigation; result shapes |
+| `src/actions/{polling,engine-client,input,verify,navigation,results,context}.ts` | One `poll()` for every wait; engine calls and target polling; trusted vs in-page input (`input.ts`: the only action file that sends presses, besides `src/pointer` and `src/selection`); postcondition watch; navigation; result shapes |
+| `src/actions/debugger.ts` | The debugger session of a tab (D-35): attach and set-up, hold/release and the idle detach, the person's own Cancel (kept across a worker restart), the one `Network.enable`, the one `cdp()`. Sends no input. It must not import `emulation.ts` (that was an import cycle): `emulation.ts` registers its clean-up through `onSessionCleanup` (like `onTabReleased` for dialogs) |
 | `src/actions/devlog.ts` | `page_console` / `page_network`: per-tab console and request buffers from the debugger connection, bounded, never logged |
 | `src/actions/secret-redact.ts` | Credential redaction for every network debugging result (headers, URLs, bodies, frames, SSE, HAR), applied at capture; pure, unit-tested |
 | `src/actions/{network-detail,dialogs,storage-view,css-styles,emulation}.ts` | 0.9.1 debugging tools: `page_request`/`page_stream`/`page_har`, `page_dialog` (and the dialog race in `executeAction`), `page_storage`, `page_styles`, `page_emulate` |
@@ -104,6 +105,7 @@ node bridge-server/index.js --uninstall [--purge]
 | `src/background/service-worker.ts` | Sessions, tab groups, approvals, pause/resume, per-tab locks, `tabNotice` |
 | `bridge-server/server.js` | Authenticated loopback-only WebSocket bridge |
 | `bridge-server/native-host.js`, `setup.js`, `extension-id.js` | Chrome native messaging framing, one-time host registration/doctor/MCP client entries, the stable extension id (see ADR-010) |
+| `bridge-server/fs-util.js` | `writeFileAtomic`: the one write-beside-and-rename for the bridge's own files (private 0600 from the temporary file on, keep-mode and directory mode as options); `entitlements.js` and `pro/` keep their own |
 | `bridge-server/ensure-bridge.js` | "Ensure a bridge listens" shared by the MCP server and the native host (bounded polls) |
 | `bridge-server/mcp-server.js` | MCP stdio server, envelope, `executeTool` (live calls and workflow steps), workflow tools, `proGate` |
 | `bridge-server/tools.js` | Tool schemas, validator, `LOCAL_TOOLS` (answered by the MCP server) |

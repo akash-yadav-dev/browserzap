@@ -28,10 +28,8 @@ import type { ActionContext, Params } from './context';
 import { pageState } from './context';
 import { completed, failed } from './results';
 import { withTimeout } from './polling';
-// input.ts imports this module for the detach hooks at the bottom, so the two
-// refer to each other. Only functions cross the cycle and neither module calls
-// one while it is loading, which is what keeps that safe.
-import { cdp, ensureDebuggerAttached, holdDebugger, releaseDebugger } from './input';
+import { clip } from './text';
+import { cdp, ensureDebuggerAttached, holdDebugger, onSessionCleanup, releaseDebugger } from './debugger';
 
 export interface ViewportDevice {
   name: string;
@@ -101,7 +99,7 @@ function commandOnce<T = unknown>(tabId: number, method: string, params: Record<
 
 /**
  * One debugger command. If Chrome dropped the session on its own ("Debugger is not attached", E-12), attach again once
- * and resend. It is input.ts's own `cdp`, so there is one recovery: it forgets the stale attachment first
+ * and resend. It is debugger.ts's own `cdp`, so there is one recovery: it forgets the stale attachment first
  * (ensureDebuggerAttached alone returns at once for a tab it still lists as attached, so the resend failed the same way
  * and a condition applied after Chrome dropped the session was reported as unsupported; BUG-H3).
  */
@@ -275,6 +273,10 @@ export function emulationForgotten(tabId: number): void {
   void setTouched(tabId, false);
 }
 
+// debugger.ts cannot import this module (this one imports it), so what it must do when a session ends is registered
+// here, when the module loads: every importer of this module, the service worker's bundle among them, has it.
+onSessionCleanup({ detached: emulationDetached, forgotten: emulationForgotten });
+
 // ─── Condition emulation (page_emulate, 0.9.1) ───────────────────────────────
 
 export interface NetworkEmulation {
@@ -334,10 +336,8 @@ function conditionFor(tabId: number): ConditionState {
   return state;
 }
 
-function clip(text: string, max = 160): string {
-  const clean = text.replace(/\s+/g, ' ').trim();
-  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
-}
+/** Chrome's reason for a refused command, kept short. */
+const REASON_MAX = 160;
 
 /** Send one best-effort command: null when Chrome took it, else why it did not. */
 async function attempt(tabId: number, method: string, params: Record<string, unknown> = {}): Promise<string | null> {
@@ -345,7 +345,7 @@ async function attempt(tabId: number, method: string, params: Record<string, unk
     await command(tabId, method, params);
     return null;
   } catch (err) {
-    return clip(err instanceof Error ? err.message : String(err));
+    return clip(err instanceof Error ? err.message : String(err), REASON_MAX);
   }
 }
 
@@ -373,7 +373,7 @@ async function attemptClear(tabId: number, method: string, params: Record<string
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     if (/Debugger is not attached/i.test(message)) return null;
-    return clip(message);
+    return clip(message, REASON_MAX);
   }
 }
 

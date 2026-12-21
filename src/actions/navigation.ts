@@ -12,7 +12,7 @@ import { ActionFailure, completed, failed } from './results';
 import { type Clock, realClock, withTimeout } from './polling';
 import { engine } from './engine-client';
 import { onCdpEvent } from './cdp-events';
-import { cdp, ensureDebuggerAttached, setupBound } from './input';
+import { cdp, ensureDebuggerAttached, setupBound } from './debugger';
 import { enablePage } from './dialogs';
 import { describeSiteError, siteErrorOn } from './site';
 

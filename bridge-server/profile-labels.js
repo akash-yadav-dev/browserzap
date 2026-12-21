@@ -14,6 +14,7 @@
  */
 
 const fs = require('fs');
+const { writeFileAtomic } = require('./fs-util');
 
 const MAX_ENTRIES = 50;
 /** Other names per profile (B1: "up to 5, 32 characters each"). */
@@ -76,9 +77,7 @@ function createProfileLabels(file = null) {
     if (!file) return;
     try {
       // Written beside the file and renamed over it: a crash mid-write leaves the old names, not half a file (SEC-M12).
-      const tmp = `${file}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(entries, null, 2), { mode: 0o600 });
-      fs.renameSync(tmp, file);
+      writeFileAtomic(file, JSON.stringify(entries, null, 2));
     } catch {
       /* names still work for this run */
     }

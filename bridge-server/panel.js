@@ -30,6 +30,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { configDir } = require('./secret');
+const { writeFileAtomic } = require('./fs-util');
 const { currentPlan, activateLicense, removeLicense } = require('./entitlements');
 const { getDevice, shortId } = require('./device');
 const workflows = require('./workflows');
@@ -62,10 +63,7 @@ function readLastRuns() {
 
 function writeLastRuns(runs) {
   try {
-    fs.mkdirSync(configDir(), { recursive: true });
-    const tmp = `${lastRunsPath()}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(runs, null, 2), { mode: 0o600 });
-    fs.renameSync(tmp, lastRunsPath());
+    writeFileAtomic(lastRunsPath(), JSON.stringify(runs, null, 2), { dir: true });
   } catch { /* best effort: the panel still shows the live result */ }
 }
 

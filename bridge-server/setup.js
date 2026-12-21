@@ -27,6 +27,7 @@ const { regExecutable, systemExecutable, cmdExecutable } = require('./system-bin
 
 const { version: PACKAGE_VERSION } = require('../package.json');
 const { configDir, readSecret } = require('./secret');
+const { writeFileAtomic: atomicWrite } = require('./fs-util');
 const { isListening, helloProbe, listProfiles } = require('./probe');
 const { DEFAULT_PORT } = require('./constants');
 const { planAgentGuide, applyAgentGuide, agentGuideStatus } = require('./agent-guide');
@@ -115,14 +116,12 @@ function hostManifest({ dir = configDir(), platform = process.platform, nodePath
   };
 }
 
+/**
+ * Replaced whole, never truncated in place (a client writing the same file meanwhile never sees half of it).
+ * Without a `mode` the file keeps the mode it had (0600 when new).
+ */
 function writeFileAtomic(file, content, mode) {
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  const tmp = `${file}.${process.pid}.tmp`;
-  // Replaced whole, never truncated in place (a client writing the same file meanwhile never sees half of it),
-  // keeping the mode the file had.
-  if (mode === undefined) { try { mode = fs.statSync(file).mode & 0o777; } catch { mode = 0o600; } }
-  fs.writeFileSync(tmp, content, { mode });
-  fs.renameSync(tmp, file);
+  atomicWrite(file, content, mode === undefined ? { keepMode: true, dir: 0o700 } : { mode, dir: 0o700 });
 }
 
 /** Write the launcher and the host manifest (all platform locations). */

@@ -28,10 +28,11 @@ import { onCdpEvent } from './cdp-events';
 import type { ActionResult } from '../types/protocol';
 import type { EngineFailure } from '../types/engine';
 import { originAllowed, originOf, pageState, type ActionContext, type Params } from './context';
-import { cdp, ensureDebuggerAttached } from './input';
+import { cdp, ensureDebuggerAttached } from './debugger';
 import { engine } from './engine-client';
 import { redactCssUrls, redactUrl } from './secret-redact';
 import { ActionFailure, completed, failed, fromEngine } from './results';
+import { clip } from './text';
 
 // ─── Bounds ─────────────────────────────────────────────────────────────────
 //
@@ -225,11 +226,6 @@ export interface SeenValue {
 }
 
 // ─── Small helpers ───────────────────────────────────────────────────────────
-
-function clip(text: string, max: number): string {
-  const clean = text.replace(/\s+/g, ' ').trim();
-  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
-}
 
 function texts(list: CssText[] | undefined): string[] {
   return (list ?? [])

@@ -21,6 +21,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const { configDir } = require('./secret');
+const { writeFileAtomic } = require('./fs-util');
 
 const DEFAULT_KEEP_DAYS = 7;
 const MAX_BATCHES = 50;
@@ -128,9 +129,7 @@ function newId(now = new Date()) {
 
 /** Written beside the file and renamed over it, so a crash or a reader never sees half a file (SEC-M12). */
 function writePrivate(file, content) {
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, content, { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, content);
 }
 
 /** Query or fragment names that carry a credential (OAuth and API tokens, sessions, signatures, passwords). */

@@ -24,6 +24,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { writeFileAtomic } = require('./fs-util');
 
 const SKILL_SOURCE = path.join(__dirname, 'agent-guide', 'SKILL.md');
 const SKILL_NAME = 'browserzap';
@@ -63,12 +64,7 @@ function guideTargets({ home = os.homedir() } = {}) {
 
 /** Replace a file whole (never truncate it in place), keeping its mode. */
 function writeAtomic(file, content) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  let mode = 0o644;
-  try { mode = fs.statSync(file).mode & 0o777; } catch { /* new file */ }
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, content, { mode });
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, content, { mode: 0o644, keepMode: true, dir: true });
 }
 
 function readText(file) {
