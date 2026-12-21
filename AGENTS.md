@@ -103,7 +103,8 @@ node bridge-server/index.js --uninstall [--purge]
 | `src/actions/{settle,site}.ts` ↔ `src/engine/site-error*.ts` | Settle before acting (network quiet, bounded); the site's own error page: pure rules, DOM adapter, and the `SITE_ERROR` results |
 | `src/types/limits.ts` ↔ `bridge-server/limits.js` | Every time limit, mirrored and checked by a contract test |
 | `src/background/service-worker.ts` | Sessions, tab groups, approvals, pause/resume, per-tab locks, `tabNotice` |
-| `bridge-server/server.js` | Authenticated loopback-only WebSocket bridge |
+| `bridge-server/server.js` | Authenticated loopback-only WebSocket bridge: listener, loopback/Host/Origin checks, token and pairing, protocol check, rate and size limits, the rule that a profile answers only for its own calls (SEC-M1), call queue and delivery, agent sessions |
+| `bridge-server/profile-router.js` | The profile side of the bridge (`createProfileRouter`, built by server.js): connected profiles and their names, aliases and build, which session is bound to which profile, name matching, `profile_info` / `profile_probe` questions and replies, `profiles` broadcasts. Sole writer of a session's `profile`; never sees the pairing token |
 | `bridge-server/native-host.js`, `setup.js`, `extension-id.js` | Chrome native messaging framing, one-time host registration/doctor/MCP client entries, the stable extension id (see ADR-010) |
 | `bridge-server/fs-util.js` | `writeFileAtomic`: the one write-beside-and-rename for the bridge's own files (private 0600 from the temporary file on, keep-mode and directory mode as options); `entitlements.js` and `pro/` keep their own |
 | `bridge-server/ensure-bridge.js` | "Ensure a bridge listens" shared by the MCP server and the native host (bounded polls) |
