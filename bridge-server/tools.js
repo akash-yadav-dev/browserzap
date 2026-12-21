@@ -128,7 +128,6 @@ const RETRY = {
   },
 };
 
-/** For click / fill / select: the target is polled for until it exists and is usable (default 5000 ms). */
 /** A point inside an element: CSS px from its top-left corner (element_click offset, element_drag). */
 const OFFSET = {
   type: 'object', additionalProperties: false, required: ['x', 'y'],
@@ -1229,11 +1228,9 @@ const ANNOTATIONS = {
 for (const tool of MCP_TOOLS) {
   const [title, hints] = ANNOTATIONS[tool.name];
   tool.title = title;
-  // `tool.title` is the MCP-spec field; `annotations.title` repeated it byte for byte (1,452 B in a payload sent on
-  // every request). The MCP "ToolAnnotations" object does define an optional `title`, so it is only written when it
-  // ever differs from `tool.title` — today it never does.
+  // `tool.title` is the MCP-spec field; `annotations.title` would repeat it byte for byte (1,452 B in a payload sent
+  // on every request), so the annotations carry only the hints.
   tool.annotations = { ...hints };
-  if (hints.title !== undefined && hints.title !== title) tool.annotations.title = hints.title;
   // C3 (0.9.1): one short clause, added here rather than to 54 descriptions, so even a tool read in isolation next
   // to Playwright's tools of the same name says which browser it acts in.
   tool.description = `${OWN_BROWSER_CLAUSE} ${tool.description}`;
@@ -1599,20 +1596,7 @@ function validateArguments(tool, args) {
   return crossFieldProblem(tool.name, args ?? {});
 }
 
-/**
- * Tools held back for internal testing. They are offered only when BROWSERZAP_EXPERIMENTAL lists their feature,
- * e.g. BROWSERZAP_EXPERIMENTAL=chat. A hidden tool is also refused if called (mcp-server.js looks tools up here).
- * Empty since 0.8.0: chat_reply and feedback_wait ship (docs/DECISIONS.md D-0.8-2).
- */
-const EXPERIMENTAL_TOOLS = Object.freeze({});
-const enabledExperiments = new Set(String(process.env.BROWSERZAP_EXPERIMENTAL ?? '').split(',').map((s) => s.trim()).filter(Boolean));
-for (let i = MCP_TOOLS.length - 1; i >= 0; i--) {
-  const feature = EXPERIMENTAL_TOOLS[MCP_TOOLS[i].name];
-  if (feature && !enabledExperiments.has(feature)) MCP_TOOLS.splice(i, 1);
-}
-
 module.exports = {
-  EXPERIMENTAL_TOOLS,
   FORM_FILL_MAX_FIELDS,
   TASK_RESUME_MAX_WAIT_MS,
   RESUME_CHUNK_MS,

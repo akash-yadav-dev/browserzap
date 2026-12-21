@@ -159,7 +159,6 @@ const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 const CLOSE_UNAUTHORIZED = 4003;
 const CLOSE_PROTOCOL = 4004;
-const CLOSE_CONFLICT = 4002;
 const CLOSE_REPLACED = 4001;
 const CLOSE_VERSION = 4005;
 
@@ -637,7 +636,7 @@ function createBridgeServer(options = {}) {
     } else if (signedIn.length > 1) {
       recommendation = `${signedIn.map((r) => `"${r.profile.label}"`).join(' and ')} are signed in on ${host}: ask the person which account to use.`;
     } else {
-      recommendation = `No profile BrowserZap could read looks signed in on ${host}${read.length ? '' : ' (no profile answered)'}.`;
+      recommendation = `No profile BrowserZap could read looks signed in on ${host}.`;
     }
     return { ok: true, data: { url, host, results, recommendation, notProbed } };
   }

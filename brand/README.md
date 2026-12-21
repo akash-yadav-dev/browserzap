@@ -14,7 +14,7 @@ the SVGs by hand.
 | `logo.svg` | black on light, white on dark (follows the viewer's colour scheme) | favicon, extension side panel, anywhere as an `<img>` |
 | `logo-black.svg` | black window, white glyphs | print, light backgrounds, store listings |
 | `logo-white.svg` | white window, black glyphs | dark backgrounds |
-| `site/src/partials/mark.html` | coloured by the site's theme tokens (follows its light/dark toggle) | website header and footer |
+| `web/components/mark.tsx` | coloured by the site's theme tokens (follows its light/dark toggle) | website header and footer |
 
 | Token | Value | Use |
 |---|---|---|

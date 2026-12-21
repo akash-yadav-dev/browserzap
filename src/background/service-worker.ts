@@ -707,8 +707,8 @@ async function createSession(sessionId: string, name: string): Promise<void> {
   const workspaceGroups: number[] = [];
 
   try {
-    const stored = await chrome.storage.local.get([SESSIONS_KEY, LEGACY_SESSIONS_KEY]);
-    const sessionMap = (stored[SESSIONS_KEY] ?? stored[LEGACY_SESSIONS_KEY]) as Record<string, StoredSession> | undefined;
+    const stored = await chrome.storage.local.get(SESSIONS_KEY);
+    const sessionMap = stored[SESSIONS_KEY] as Record<string, StoredSession> | undefined;
     const saved = sessionMap?.[sessionId];
     if (saved?.tabGroupId != null) {
       const groupTabs = await chrome.tabs.query({ groupId: saved.tabGroupId });
@@ -763,9 +763,8 @@ async function createSession(sessionId: string, name: string): Promise<void> {
   }
 }
 
-/** Storage key of the session→tab-group map; the "obc_" name came from the original project (audit AU-29). */
+/** Storage key of the session→tab-group map. */
 const SESSIONS_KEY = 'bz_sessions';
-const LEGACY_SESSIONS_KEY = 'obc_sessions';
 
 interface StoredSession { tabGroupId: number | null; mainTabId?: number | null; workspaceGroups?: number[] }
 
@@ -784,11 +783,8 @@ let persisting: Promise<void> = Promise.resolve();
  */
 function persistSessions(): void {
   persisting = persisting.then(async () => {
-    const stored = await chrome.storage.local.get([SESSIONS_KEY, LEGACY_SESSIONS_KEY]).catch(() => ({} as Record<string, unknown>));
-    const data: Record<string, StoredSession> = {
-      ...((stored[LEGACY_SESSIONS_KEY] ?? {}) as Record<string, StoredSession>),
-      ...((stored[SESSIONS_KEY] ?? {}) as Record<string, StoredSession>),
-    };
+    const stored = await chrome.storage.local.get(SESSIONS_KEY).catch(() => ({} as Record<string, unknown>));
+    const data: Record<string, StoredSession> = { ...((stored[SESSIONS_KEY] ?? {}) as Record<string, StoredSession>) };
     for (const [id, session] of sessions) {
       delete data[id]; // re-added last: the most recent entries survive the cap
       data[id] = { tabGroupId: session.tabGroupId, mainTabId: session.mainTabId, workspaceGroups: session.workspaceGroups ?? [] };
@@ -796,7 +792,6 @@ function persistSessions(): void {
     const ids = Object.keys(data);
     for (const id of ids.slice(0, Math.max(0, ids.length - MAX_SAVED_SESSIONS))) delete data[id];
     await chrome.storage.local.set({ [SESSIONS_KEY]: data });
-    await chrome.storage.local.remove(LEGACY_SESSIONS_KEY);
   }).catch(() => {});
 }
 
@@ -2281,9 +2276,7 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
   // The agent is told when the person's permissions let a final action go
   // ahead without asking (D-0.8-12), the same way it is told when one is blocked.
   // B's first-call approval hold (perf wave 1, B7) applies only while the person has this tab's side panel open.
-  // The cast keeps this compiling before B's optional `options` parameter is merged; drop it after the merge.
-  const approver = (makeApprover as (s: AgentSession, sig: AbortSignal, options?: { watched?: () => boolean }) =>
-    ReturnType<typeof makeApprover>)(session, signal, { watched: () => panelTabs.has(tabId) });
+  const approver = makeApprover(session, signal, { watched: () => panelTabs.has(tabId) });
   let allowedBySettings = false;
   const ctx: ActionContext = {
     tabId,

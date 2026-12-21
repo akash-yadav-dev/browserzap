@@ -26,11 +26,10 @@ const { spawn, spawnSync } = require('child_process');
 const { regExecutable, systemExecutable, cmdExecutable } = require('./system-bin');
 
 const { version: PACKAGE_VERSION } = require('../package.json');
-const { configDir } = require('./secret');
-const { isListening, helloProbe } = require('./probe');
+const { configDir, readSecret } = require('./secret');
+const { isListening, helloProbe, listProfiles } = require('./probe');
 const { DEFAULT_PORT } = require('./constants');
 const { planAgentGuide, applyAgentGuide, agentGuideStatus } = require('./agent-guide');
-const { readSecret } = require('./secret');
 const {
   EXTENSION_ID,
   STORE_EXTENSION_ID,
@@ -900,7 +899,7 @@ async function doctor({
   let extensionVersion = 'not available';
   if (probe.ok) {
     try {
-      const listed = await require('./probe').listProfiles({
+      const listed = await listProfiles({
         port,
         token: secret,
         session: 'doctor-profiles',

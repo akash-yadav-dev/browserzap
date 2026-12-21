@@ -41,10 +41,6 @@ function makeRef(el: Element): string {
   return refFor(el, role, effectiveName(el, role).name, nearestContainer(el));
 }
 
-function roleOfEl(el: Element): string {
-  return effectiveRole(el);
-}
-
 /** Does this element itself hold text (not only its children)? */
 function ownText(el: Element): boolean {
   for (const node of Array.from(el.childNodes)) {
@@ -183,7 +179,7 @@ function auditPage(options: AuditOptions): Audit {
     if (!contrastPasses(foreground, background, large)) {
       contrastCount += 1;
       if (contrastRefs.length < MAX_REFS) {
-        contrastRefs.push({ ref: makeRef(el), role: roleOfEl(el), ratio: formatRatio(contrastRatio(foreground, background)) });
+        contrastRefs.push({ ref: makeRef(el), role: effectiveRole(el), ratio: formatRatio(contrastRatio(foreground, background)) });
       }
     }
   }
