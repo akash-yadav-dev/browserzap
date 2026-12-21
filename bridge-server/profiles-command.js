@@ -41,7 +41,7 @@ function closeHint(code) {
 
 /**
  * One `profiles_list` to the bridge, sent the way the MCP server sends it
- * (`bridgeRequest` in mcp-server.js): a hello with this install's pairing
+ * (`bridgeRequest` in mcp-bridge-link.js): a hello with this install's pairing
  * secret, then the request, then `session_end` on the way out so no session is
  * left behind (D-38). Resolves `{ ok, data }` or `{ ok: false, reason }`; the
  * secret never reaches a message.

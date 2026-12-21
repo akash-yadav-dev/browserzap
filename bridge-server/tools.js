@@ -146,7 +146,7 @@ const FORM_FILL_MAX_FIELDS = 25;
 /**
  * task_resume: how long one call may wait for the person. The extension waits at most RESUME_CHUNK_MS per action
  * (its own RESUME_MAX_WAIT_MS, unchanged so an older store build keeps working), so the MCP server asks again until
- * this budget is spent, sending progress meanwhile (mcp-server.js resumeTool). Same default as feedback_wait.
+ * this budget is spent, sending progress meanwhile (mcp-composite-calls.js resumeTool). Same default as feedback_wait.
  */
 const TASK_RESUME_MAX_WAIT_MS = 60_000;
 const RESUME_CHUNK_MS = 20_000;

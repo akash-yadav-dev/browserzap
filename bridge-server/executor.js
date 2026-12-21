@@ -43,6 +43,10 @@ function errorEnvelope(traceId, code, message, nextAction = null, state = 'faile
   return { ok: false, traceId, state, summary: message, evidence: {}, nextAction, error: { code, message } };
 }
 
+function okEnvelope(traceId, summary, payload = {}, evidence = {}) {
+  return { ok: true, traceId, state: 'completed', summary, evidence, nextAction: null, error: null, ...payload };
+}
+
 /**
  * Run one browser tool through the extension.
  *
@@ -152,4 +156,4 @@ function createActionClient({ session, send, ready = () => Promise.resolve(), de
   return { start, deliver, failAll };
 }
 
-module.exports = { envelope, errorEnvelope, executeStep, createActionClient };
+module.exports = { envelope, errorEnvelope, okEnvelope, executeStep, createActionClient };

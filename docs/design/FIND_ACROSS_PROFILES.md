@@ -10,7 +10,7 @@ browser_profile_probe { url: "https://dash.cloudflare.com/", find: "xyz", select
 
 ## How it works
 
-1. The MCP server checks the call (bridge-server/mcp-server.js `probeTool`). It must pass `checkFind`, the allowed
+1. The MCP server checks the call (bridge-server/mcp-profile-tools.js `probeTool`). It must pass `checkFind`, the allowed
    origins, `probeUrlRisk`, the background-run check and the per-session rate limit.
 2. Hint path. If this site was found in a profile before, and `fresh` is not set, that profile is read alone first.
    An exact match there settles it, and the result lists "every other profile: not searched (remembered)".

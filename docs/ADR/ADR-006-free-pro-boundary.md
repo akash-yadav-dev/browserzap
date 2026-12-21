@@ -62,7 +62,7 @@ Rejected alternatives:
 
 ### Enforcement lives in the MCP server
 
-`proGate()` in `mcp-server.js` is the single place a feature is allowed or refused. The free workflow limit
+`proGate()` in `workflow-service.js` is the single place a feature is allowed or refused. The free workflow limit
 (10 saved) is enforced only when saving a *new* name, so a lapsed subscriber keeps using what they already have.
 
 ### What is never gated

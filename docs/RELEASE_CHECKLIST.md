@@ -40,7 +40,7 @@ For trying work on the owner's own machine before it is public. **It must never 
 - [ ] **Defaults & permissions audit:** verify `DEFAULT_PERMISSIONS` (`src/permissions/rules.ts`) and approval UX
       (on-page card + side panel + "Always allow on this site" + Settings → Permissions + 8 s same-call hold) match
       `/`, `/docs/how-it-works`, `/docs/files`, `/docs/tools`, `/security`, `/privacy`, `pricing.md`, `llms-full.txt`,
-      `README.md`, `bridge-server/tools.js` and `mcp-server.js` instructions. Never describe `file_upload` as always
+      `README.md`, `bridge-server/tools.js` and the `mcp-transport.js` instructions. Never describe `file_upload` as always
       prompting when `upload` defaults to `allow`.
 - [ ] **Behavior & caveats audit:** every behavioral change in the release (e.g., trusted background clicks via focus
       emulation, lazy response-body buffering in `page_request`/`page_har`, remembered profile per folder, new CLI flags

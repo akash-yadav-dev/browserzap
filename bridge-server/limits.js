@@ -106,7 +106,7 @@ const RUN_DEADLINE_MS = 600_000;
  * LIMITS, which is mirrored in src/types/limits.ts and contract-tested.
  *
  * Each number is the same number the extension enforces, and is used by the
- * tool schema (tools.js) and by the handler (mcp-server.js) from here:
+ * tool schema (tools.js) and by the handlers (mcp-server.js clampPageArguments, mcp-file-tools.js saveHarFile) from here:
  *
  *   PAGE_REQUEST_LIST_LIMIT  requests `page_request` can address, newest last
  *                            (the extension lists the newest 50: PAGE_LIST_LIMIT
