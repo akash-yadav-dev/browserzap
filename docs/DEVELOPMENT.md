@@ -232,7 +232,7 @@ sensitive-field or `REBIND_REQUIRED` warning — those are behaviour, not prose.
 **Two things that look like optimisations and are not:**
 
 - **Do not rename a tool** to group it. A saved workflow stores each step's tool **by name** on disk
-  (`bridge-server/workflows.js`), so a rename silently invalidates every workflow a user already has. All 55 names
+  (`bridge-server/workflow-schema.js`), so a rename silently invalidates every workflow a user already has. All 55 names
   together are ~0.9 kB, so a prefix would *cost* bytes anyway. Group by **profile**, not by name.
 - **Do not use JSON `$ref`** to share a schema. Several hosts and model providers reject or garble a `$ref` property
   (docs/MCP_COMPATIBILITY.md, "Tool schemas"); perf wave 1 tried it and dropped it. `check()` resolves a local `$ref`

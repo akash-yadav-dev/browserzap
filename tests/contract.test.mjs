@@ -385,7 +385,7 @@ test('the compile-time E2E build shortens exactly four timers, and nothing else'
 });
 
 test('one sensitive-field word list: the engine and the workflow store agree (AU-16)', () => {
-  const { SENSITIVE_SOURCE } = require('../bridge-server/workflows.js');
+  const { SENSITIVE_SOURCE } = require('../bridge-server/workflow-schema.js');
   const source = fs.readFileSync(path.join(root, 'src', 'types', 'sensitive.ts'), 'utf8');
   const m = source.match(/String\.raw`([^`]*)`/);
   assert.ok(m, 'SENSITIVE_SOURCE must be a String.raw literal in src/types/sensitive.ts');

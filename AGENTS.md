@@ -111,7 +111,8 @@ node bridge-server/index.js --uninstall [--purge]
 | `bridge-server/mcp-server.js` | MCP stdio server, envelope, `executeTool` (live calls and workflow steps), workflow tools, `proGate` |
 | `bridge-server/tools.js` | Tool schemas, validator, `LOCAL_TOOLS` (answered by the MCP server) |
 | `src/engine/comment.ts`, `src/background/comment-mode.ts`, `bridge-server/feedback.js` | Comment mode: picker and pins in the page, component read + element screenshot, batches stored for `feedback_get` (docs/COMMENT_MODE.md) |
-| `bridge-server/workflows.js` | Workflow store, validation, parameters, runner, recorder |
+| `bridge-server/workflows.js` | The one interface to workflows (mcp-server, panel, workflow-service, tests and `pro/` get this module): re-exports the five modules below, no code of its own |
+| `bridge-server/workflow-{schema,store,runner,history,recorder}.js` | `schema`: what a workflow may contain (name check, size and nesting limits, refs and approval ids refused, `SENSITIVE_SOURCE`, `STEP_TOOLS`) and parameters; `store`: the files under `workflows/` and their one atomic write; `runner`: `run()`, every step through the passed `execute`, never repeating a consequential step; `history`: per-step durations and blockers; `recorder`: recording from live calls. None requires `workflows.js` |
 | `bridge-server/resolvers.js` | The resolver registry: what a failed step is blocked on, what clears it, and whether it may be retried in place (D-37) |
 | `bridge-server/panel.js` | Side-panel workflow runner: built-in `panel` session (ADR-008) |
 | `bridge-server/executor.js`, `workflow-service.js` | Shared action client, step execution and workflow rules (agent and panel) |
