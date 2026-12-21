@@ -572,18 +572,15 @@ function buildHar(tabId: number, records: RequestRecord[], title: string, url: s
  * the screenshots folder, writes `payload.har` there and adds the path — nothing in
  * the extension writes a file, and the same JSON is in the result either way.
  *
- * `limit` is accepted but the shipped schema does not expose it, and the capture is
- * already the whole buffer (`HAR_ENTRY_LIMIT` == devlog's MAX_REQUESTS), so the
- * default is also the maximum.
+ * The capture is the whole buffer (`HAR_ENTRY_LIMIT` == devlog's MAX_REQUESTS); the
+ * schema takes no `limit`.
  */
-export async function doHar(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
+export async function doHar(id: string, ctx: ActionContext): Promise<ActionResult> {
   const page = await requireHttpPage(ctx);
-  const asked = finiteNumber(params.limit);
-  const limit = Math.min(Math.max(Math.round(asked ?? HAR_ENTRY_LIMIT), 1), HAR_ENTRY_LIMIT);
   await ensureDebuggerAttached(ctx.tabId);
   // From now on bodies are kept for page_request (A11); a HAR carries only bodies page_request read.
   await ensureBodyCapture(ctx.tabId).catch(() => false);
-  const read = listRequestRecords(ctx.tabId, { limit });
+  const read = listRequestRecords(ctx.tabId, { limit: HAR_ENTRY_LIMIT });
   const creatorVersion = chrome.runtime.getManifest().version;
   const har = buildHar(ctx.tabId, read.records, page.title, page.url, creatorVersion);
   const summary = read.records.length === 0

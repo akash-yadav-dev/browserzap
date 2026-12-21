@@ -21,8 +21,6 @@ const TRACKED_TYPES = new Set(['Document', 'XHR', 'Fetch', 'Script', 'Stylesheet
  * sites they kept restarting the 500 ms quiet window. Diagnosis and `requestsStarted` still see every tracked type.
  */
 const SETTLE_TYPES = new Set(['Document', 'XHR', 'Fetch']);
-/** A page that stays quiet this long, with nothing loading and nothing indicating work, is not going to change. */
-export const QUIET_MS = 3000;
 
 /**
  * Forget a request after this long. A long-poll or stream is not tracked in the

@@ -394,13 +394,3 @@ function measureHit(args: Record<string, unknown>): unknown {
   const moved = !was || Math.abs(Number(was.x) - hit.point.x) > 1 || Math.abs(Number(was.y) - hit.point.y) > 1;
   return { ok: true, point: hit.point, pageRect: hit.pageRect, moved, mutations: state.mutations, el: entry.el, proxy };
 }
-
-/**
- * Click through the page's own event path.
- *
- * Chrome does not route trusted CDP input to a background tab: no frames are
- * rendered, so the events are never delivered (the demo's checkbox stayed
- * unchecked while the result honestly said "no change observed"). Everything
- * here runs inside the page, where a DOM click is delivered regardless of
- * visibility. The click is not `isTrusted`, which the action layer reports.
- */

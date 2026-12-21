@@ -2025,8 +2025,6 @@ async function profileTool(traceId, toolName, args) {
     env.evidence = {
       ...(profiles.length ? { profiles } : {}),
       ...(known.length ? { known } : {}),
-      // A probe that read nothing still says what each profile answered.
-      ...(Array.isArray(reply.data?.results) ? { results: reply.data.results, notProbed: reply.data.notProbed ?? [] } : {}),
       ...(reply.data?.rebindRequired === true ? { rebindRequired: true } : {}),
     };
     return env;

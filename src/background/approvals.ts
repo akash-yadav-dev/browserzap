@@ -246,13 +246,5 @@ export function createApprovals({ addLog, broadcastState }: {
     if (dropped) broadcastState(true);
   }
 
-  /** Every approval still waiting for a person, in any session — the toolbar badge (K-8). */
-  function pendingCount(): number {
-    const now = Date.now();
-    let count = 0;
-    for (const a of approvals.values()) if (a.status === 'pending' && a.expiresAt >= now) count += 1;
-    return count;
-  }
-
-  return { approvals, approvalsFor, makeApprover, decideApproval, dropPendingApprovals, pendingCount };
+  return { approvals, approvalsFor, makeApprover, decideApproval, dropPendingApprovals };
 }

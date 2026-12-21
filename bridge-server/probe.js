@@ -75,7 +75,6 @@ function helloProbe({ port, token, session, name, timeoutMs = 3000 }) {
           };
           finish({ ok: true, ws, session: msg.session, bridgeVersion: typeof msg.bridgeVersion === 'string' ? msg.bridgeVersion : null });
         }
-        else if (msg.type === 'event' && msg.event === 'rejected') finish({ ok: false, code: 4002, reason: 'bridge rejected the client' });
       } catch { /* ignore unparseable frames; the timer covers a stuck handshake */ }
     });
     ws.on('close', (code, reason) => finish({ ok: false, code, reason: String(reason || '') }));

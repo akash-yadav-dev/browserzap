@@ -42,8 +42,7 @@ import {
 import { ActionFailure, completed, failed, fromEngine } from './results';
 import { MAX_POLL_MS, POLL_MS, poll, sleep, withTimeout } from './polling';
 import { BOOKKEEPING_TIMEOUT_MS, Navigating, TARGET_POLL_START_MS, engine, engineCallCount, engineSettled, untilTargetReady } from './engine-client';
-import { keepRendering } from './input';
-import { NotClicked, cdp, clickResolved, movedAtClick, clickVariantOf, cursorLabel, deleteSelectionTrusted, drawCursor, ensureDebuggerAttached, holdDebugger, releaseDebugger, selectAllTrusted, sendInput, setupBound, trustedClickPoint, typeTrusted } from './input';
+import { NotClicked, cdp, clickResolved, movedAtClick, clickVariantOf, cursorLabel, deleteSelectionTrusted, drawCursor, ensureDebuggerAttached, holdDebugger, keepRendering, releaseDebugger, selectAllTrusted, sendInput, setupBound, trustedClickPoint, typeTrusted } from './input';
 import {
   applyEmulation,
   applyZoom,
@@ -768,7 +767,6 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
   // Rich editors, short values and appends keep per-key typing (B-30: editors that act on keypress).
   let typing: 'perKey' | 'bulk' | 'bulkThenPerKey' = bulkInsertFits(prep, value) ? 'bulk' : 'perKey';
   const bulk = typing === 'bulk';
-  const input: 'trusted' | 'dom' = 'trusted';
 
   if (prep.fieldKind === 'rich') {
     // Put the caret in the block with a trusted click, then select exactly that
@@ -826,7 +824,7 @@ async function doFill(id: string, ctx: ActionContext, params: Params): Promise<A
   const evidence: Record<string, unknown> = {
     verified: readback.verified || readback.reformatted,
     method: 'trustedTyping',
-    input,
+    input: 'trusted',
     typing,
     fieldKind: prep.fieldKind,
     mode: prep.mode,
@@ -1654,7 +1652,7 @@ async function doPressKey(id: string, ctx: ActionContext, params: Params): Promi
     input = 'dom';
     try {
       keyResult = await engine<{ ok: true; prevented: boolean; defaultAction: string }>(ctx.tabId, 'pressKey', {
-        key: parsed.named ? parsed.base : parsed.base,
+        key: parsed.base,
         code: parsed.code,
         keyCode: parsed.keyCode,
         modifiers: parsed.modifiers,
@@ -2483,7 +2481,7 @@ export async function executeAction(action: AgentAction, ctx: ActionContext): Pr
   if (result.data && (guarded || !result.success)) {
     const evidence = (result.data.evidence as Record<string, unknown> | undefined) ?? {};
     if (evidence.pendingDialog === undefined) {
-      const pending = await pendingDialog(ctx.tabId);
+      const pending = pendingDialog(ctx.tabId);
       if (pending) result = { ...result, data: { ...result.data, evidence: { ...evidence, pendingDialog: pending } } };
     }
   }

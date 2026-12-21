@@ -28,10 +28,10 @@ import { originAllowed, originOf, pageState, type ActionContext, type Params } f
 import { dialogAcceptRisk } from './dialog-risk';
 import { DESTRUCTIVE_RE, FINANCIAL_RE, SIDE_EFFECT_RE } from '../engine/vocabulary';
 import { poll, withTimeout } from './polling';
+import { completed, failed } from './results';
 
 /** How long releasing the file-chooser interception may wait for Chrome (see releaseDialogs). */
 const RELEASE_WAIT_MS = 1000;
-import { completed, failed } from './results';
 
 interface Chooser {
   multiple: boolean;
@@ -273,10 +273,7 @@ chrome.debugger.onDetach.addListener((source) => {
   if (source.tabId === undefined) return;
   // Chrome dropped its Page session with the debugger: the record, the domain claim
   // and any interception are no longer true, and the hold is given back.
-  openDialogs.delete(source.tabId);
-  choosers.delete(source.tabId);
-  pageOn.delete(source.tabId);
-  releaseDialogHold(source.tabId);
+  forgetDialogs(source.tabId);
 });
 
 /**

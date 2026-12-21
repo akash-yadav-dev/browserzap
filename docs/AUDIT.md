@@ -1,4 +1,4 @@
-**Partly fixed**Phase 1: browser-actions split into `context`, `results`, `polling`, `engine-client`, `input`, `verify`, `navigation` (533 lines left). page-engine and service-worker split still open |**Fixed**Phase 1: `bridge-server/limits.js` ↔ `src/types/limits.ts` (contract test); `sanitizeSessionName` shared |**Fixed**Phase 1: one `poll()` in `src/actions/polling.ts`, used by all six waits |**Fixed**Phase 1: `bridge-server/probe.js` (`isListening`, `helloProbe`); health uses `secret.js` `configDir` |**Fixed**Phase 1: `checkStep` / `stepLogEntry` in `workflow-service.js` |**Fixed**Phase 1: `createActionClient` in `executor.js`; unit tests `tests/executor.test.mjs` |# BrowserZap — audit tracker (2026-10-22)
+# BrowserZap — audit tracker (2026-10-22)
 
 **Living document.** Every finding from the 2026-10-22 audit, with its status. Check here first when picking up
 reliability, security or cleanup work. The visual report is

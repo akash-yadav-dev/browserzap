@@ -81,7 +81,7 @@ holding a switch. Adding a feature = a new folder + one line in `src/features/in
 3. **The safety rules stay in the core**, not in features: approvals, sensitive-field refusal, origin allowlists,
    the never-repeat-a-consequential-step rule, loopback + authentication. A feature cannot bypass them because it
    never sees the raw action path, only the core's guarded entry points.
-4. **Each feature has a switch** (the 0.7 `features.ts` / `BROWSERZAP_EXPERIMENTAL` pattern, generalised): a feature
+4. **Each feature has a switch** (the 0.7 `features.ts` pattern, generalised): a feature
    can be built and tested internally while it is off in a public build.
 5. **Each feature has its own tests and its own E2E file**, so the test lanes can run "only what changed".
 

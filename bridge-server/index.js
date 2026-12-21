@@ -31,7 +31,8 @@ const os = require('os');
 const { getOrCreateSecret, secretPath, configDir } = require('./secret');
 const { BIND_HOST, DEFAULT_PORT, PROTOCOL_VERSION } = require('./constants');
 const { EXTENSION_ID, STORE_EXTENSION_ID } = require('./extension-id');
-const { STORE_URL } = require('./setup');
+const setup = require('./setup');
+const { STORE_URL } = setup;
 const { isInside: pathInside } = require('./upload-guard');
 
 const args = process.argv.slice(2);
@@ -210,7 +211,6 @@ function uninstallExtension(purge, { register = true } = {}) {
 
   // Remove the native messaging host first: it is the integration layer, and
   // leaving a registered host behind after uninstall would be a surprise.
-  const setup = require('./setup');
   const host = setup.unregisterNativeHost({ configDir: configDir(), register });
   if (host.removed) removed.push(`${setup.hostManifestPath(configDir())}  (native messaging host)`);
 
@@ -431,7 +431,7 @@ const command = args[0] && !args[0].startsWith('-') ? args[0] : null;
 
 // Inside WSL there is no Chrome to pair with and no Windows registry: BrowserZap
 // runs on the Windows side and the agent in WSL starts it through interop.
-if (require('./setup').insideWsl() && !process.env.BROWSERZAP_ALLOW_LINUX) {
+if (setup.insideWsl() && !process.env.BROWSERZAP_ALLOW_LINUX) {
   process.stderr.write('BrowserZap runs on Windows, next to Chrome. From WSL, start it through Windows:\n' +
     '  claude mcp add browserzap -- cmd.exe /c browserzap\n' +
     '(install it on Windows first: npm install -g browserzap, then browserzap setup). See docs/WSL.md.\n');
@@ -445,7 +445,7 @@ if (command === 'setup') {
   // none, and the store build is the extension there (D3). Nothing is copied:
   // setup only names the path a developer already has.
   const extensionPath = builtExtensionDir();
-  require('./setup').setupCommand(args.slice(1), { extensionPath })
+  setup.setupCommand(args.slice(1), { extensionPath })
     .then((code) => process.exit(code))
     .catch((err) => {
       process.stderr.write(`[browserzap] setup failed: ${err.message}\n`);
@@ -454,7 +454,7 @@ if (command === 'setup') {
 } else if (command === 'doctor') {
   const portIdx = args.indexOf('--port');
   const port = portIdx !== -1 && args[portIdx + 1] ? parseInt(args[portIdx + 1], 10) : undefined;
-  require('./setup').doctor({ register: !args.includes('--no-registry'), port, json: args.includes('--json') })
+  setup.doctor({ register: !args.includes('--no-registry'), port, json: args.includes('--json') })
     .then((code) => process.exit(code))
     .catch((err) => {
       process.stderr.write(`[browserzap] doctor failed: ${err.message}\n`);
@@ -562,8 +562,6 @@ if (args.includes('--logs')) {
 // ─── Run reports (docs/WORKFLOWS.md §5a) ──────────────────────────────────────
 
 if (args.includes('--runs')) {
-  const fs = require('fs');
-  const { configDir } = require('./secret');
   const dir = path.join(configDir(), 'runs');
   const after = args[args.indexOf('--runs') + 1];
   const limit = after && /^\d+$/.test(after) ? Number(after) : 10;
@@ -687,9 +685,9 @@ Usage:
   browserzap doctor                     Check the host manifest, registry, extension id, bridge and MCP clients
   browserzap doctor --json              The same checks as one JSON object (id, label, pass, detail, file)
   browserzap profiles [--json]          Chrome profiles the bridge can act in now, and the ones it knew before
+                                        but cannot see (--json prints the bridge's own answer)
   browserzap profiles --forget          Forget which profile each site was found in (browser_profile_probe find)
                                         and the profile each MCP client chose last from a folder
-                                        but cannot see (--json prints the bridge's own answer)
   browserzap restart-bridge             Replace a bridge that will not pair (another secret or version)
   browserzap uninstall [--purge]        Remove the host registration, installed extension copy
                                         and agent guide

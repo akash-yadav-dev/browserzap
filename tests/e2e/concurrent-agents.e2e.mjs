@@ -43,8 +43,7 @@ function e2e(name, fn) {
 }
 
 async function connect() {
-  // chat_reply is internal (BROWSERZAP_EXPERIMENTAL=chat) until the 0.8 chat ships.
-  const mcp = startMcp({ home: stack.home, port: stack.bridgePort, env: { BROWSERZAP_EXPERIMENTAL: 'chat' } });
+  const mcp = startMcp({ home: stack.home, port: stack.bridgePort });
   await until(() => mcp.stderr().includes('session_registered'), { what: 'MCP session' });
   return mcp;
 }

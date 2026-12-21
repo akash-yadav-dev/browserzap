@@ -20,8 +20,6 @@ import type { ActionContext } from './context';
 import { engine } from './engine-client';
 import { networkState, type NetworkState } from './network';
 
-export { QUIET_MS } from './network';
-
 export type LikelyCause =
   'server_slow' | 'server_error' | 'still_rendering' | 'downloading' | 'page_busy' | 'not_on_page' | 'site_error' | 'press_unconfirmed' | 'unknown';
 

@@ -278,8 +278,7 @@ e2e("a tab the person shares is the agent's next tab instead of a new one, and i
 
   const tabCount = () => stack.panelEval(`chrome.tabs.query({}).then((ts) => ts.length)`);
   const before = await tabCount();
-  // chat_reply is internal (0.8): this agent turns the experiment on.
-  const mcp = startMcp({ home: stack.home, port: stack.bridgePort, env: { BROWSERZAP_EXPERIMENTAL: 'chat' } });
+  const mcp = startMcp({ home: stack.home, port: stack.bridgePort });
   await until(() => mcp.stderr().includes('session_registered'), { what: 'MCP session' });
   const seen = await mcp.call('page_inspect', {});
   assert.equal(seen.ok, true, seen.summary);

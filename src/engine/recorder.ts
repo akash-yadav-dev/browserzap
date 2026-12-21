@@ -3,7 +3,7 @@
  */
 
 import type { Target } from '../types/engine';
-import { containerChain, nearestContainer } from './context';
+import { containerChain } from './context';
 import { clean, parentOf } from './dom';
 import { match } from './match';
 import { accessibleName, isFormField, isInteractive, roleOf } from './names';
@@ -57,7 +57,7 @@ export function recordTarget(el: Element): { target: Target; ambiguous: boolean;
   const base: Target = isFormField(el) && name && source !== 'placeholder'
     ? { label: name }
     : name && source === 'placeholder' ? { text: name } : { role, name };
-  const scopes = [nearestContainer(el), ...containerChain(el)].filter((s, i, all) => s && all.indexOf(s) === i);
+  const scopes = containerChain(el).filter((s, i, all) => all.indexOf(s) === i);
   for (const target of [base, ...scopes.map((within) => ({ ...base, within }))]) {
     if (!name) break;
     const hit = match(target);

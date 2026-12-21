@@ -29,7 +29,7 @@ For trying work on the owner's own machine before it is public. **It must never 
 - [ ] The list of changes since the last public release is written from git, not from memory:
       `git log --oneline v<last>..HEAD` and the merged pull requests. Every item is either in the CHANGELOG or
       deliberately left out (internal-only, held behind a feature switch).
-- [ ] Features held back (e.g. `src/sidepanel/features.ts`, `BROWSERZAP_EXPERIMENTAL`) are off in this build and not
+- [ ] Features held back (e.g. `src/sidepanel/features.ts`) are off in this build and not
       described anywhere public.
 
 ### 2. Promises match the product
