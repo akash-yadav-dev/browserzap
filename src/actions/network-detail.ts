@@ -54,7 +54,7 @@ const STREAM_LIMIT_MAX = 200;
 
 /**
  * page_har: the whole JSON is capped, and the oldest entries give way to the newest.
- * 4 000 000 is the bridge's own bound (`bridge-server/limits.js` MAX_HAR_BYTES), which
+ * 4 000 000 stays under the bridge's bound (`bridge-server/limits.js` MAX_HAR_BYTES, 4 MiB), which
  * refuses to write a bigger HAR to disk: a larger cap here would produce an export
  * that `save: true` then declines to save.
  */
@@ -518,18 +518,23 @@ function harEntry(tabId: number, record: RequestRecord, pageRef: string): { json
 
 interface HarBuild {
   json: string;
+  /** Size as UTF-8, which is what the bridge measures and writes. */
+  bytes: number;
   entries: number;
   dropped: number;
   bodies: number;
 }
 
+const utf8 = new TextEncoder();
+const byteLength = (text: string): number => utf8.encode(text).length;
+
 /**
- * HAR 1.2 for what the tab's buffer holds, capped at HAR_MAX_BYTES (the bridge's own
- * 4 000 000-byte bound). Assembly is by hand so the cap is exact: entries are
+ * HAR 1.2 for what the tab's buffer holds, capped at HAR_MAX_BYTES
+ * (UTF-8). Assembly is by hand so the cap always holds: entries are
  * serialized newest first into a budget, and the oldest give way rather than the
  * export failing or being cut mid-JSON.
  */
-function buildHar(tabId: number, records: RequestRecord[], title: string, url: string, creatorVersion: string): HarBuild {
+export function buildHar(tabId: number, records: RequestRecord[], title: string, url: string, creatorVersion: string): HarBuild {
   const pageRef = 'page_1';
   const page = {
     startedDateTime: records.length ? isoOf(records[0]) : new Date().toISOString(),
@@ -542,14 +547,15 @@ function buildHar(tabId: number, records: RequestRecord[], title: string, url: s
     + ',"comment":"Captured by BrowserZap through the Chrome DevTools protocol; credential headers, query values and tokens are redacted."'
     + `,"pages":[${JSON.stringify(page)}],"entries":[`;
   const tail = ']}}';
-  const budget = HAR_MAX_BYTES - head.length - tail.length;
+  const frame = byteLength(head) + byteLength(tail);
+  const budget = HAR_MAX_BYTES - frame;
   const serialized: string[] = [];
   let bodies = 0;
   let used = 0;
   // Newest first: a debugging agent cares about the traffic closest to the failure.
   for (let i = records.length - 1; i >= 0; i--) {
     const entry = harEntry(tabId, records[i], pageRef);
-    const cost = entry.json.length + 1;
+    const cost = byteLength(entry.json) + 1; // the comma
     if (used + cost > budget) break;
     serialized.unshift(entry.json);
     used += cost;
@@ -557,6 +563,7 @@ function buildHar(tabId: number, records: RequestRecord[], title: string, url: s
   }
   return {
     json: `${head}${serialized.join(',')}${tail}`,
+    bytes: frame + Math.max(0, used - 1),
     entries: serialized.length,
     dropped: records.length - serialized.length,
     bodies,
@@ -583,20 +590,20 @@ export async function doHar(id: string, ctx: ActionContext): Promise<ActionResul
   const har = buildHar(ctx.tabId, read.records, page.title, page.url, creatorVersion);
   const summary = read.records.length === 0
     ? 'No requests are recorded on this tab yet, so the HAR has no entries. BrowserZap records them while the debugger is attached: navigate or reload, then ask again.'
-    : `HAR 1.2 with ${har.entries} request(s), ${formatBytes(har.json.length)}${har.bodies ? `, ${har.bodies} with a captured body` : ', no bodies (none were asked for with page_request)'}${har.dropped ? `; the oldest ${har.dropped} were left out to stay under ${formatBytes(HAR_MAX_BYTES)}` : ''}.`;
+    : `HAR 1.2 with ${har.entries} request(s), ${formatBytes(har.bytes)}${har.bodies ? `, ${har.bodies} with a captured body` : ', no bodies (none were asked for with page_request)'}${har.dropped ? `; the oldest ${har.dropped} were left out to stay under ${formatBytes(HAR_MAX_BYTES)}` : ''}.`;
 
   return completed(id, summary, {
     evidence: {
       entries: har.entries,
       captured: read.records.length,
       bodies: har.bodies,
-      bytes: har.json.length,
+      bytes: har.bytes,
       limitBytes: HAR_MAX_BYTES,
       redaction: REDACTION_NOTE,
     },
     payload: {
       har: har.json,
-      bytes: har.json.length,
+      bytes: har.bytes,
       entries: har.entries,
       captured: read.records.length,
       bodies: har.bodies,

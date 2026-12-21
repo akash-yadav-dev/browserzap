@@ -63,6 +63,7 @@ import {
 import { normalizeEntry, type TranscriptEntry } from '../utils/transcript';
 import { diffTabState, type TabChanges, type TabSnapshot } from './tab-changes';
 import { panelCloseAction } from './panel-release';
+import { closeTabs, ungroupTabs } from './close-tabs';
 import { applyStyles, applyStylesEarly, forgetTabStyles, restyleTabs } from './styles';
 import { STYLES_KEY } from '../styles/rules';
 import { PROFILE_ALIASES_KEY, normalizeAliases } from '../settings/aliases';
@@ -985,7 +986,7 @@ async function releaseSessionTabs(
   // close; they stay, and say so.
   const movedOut = [...owned].filter((id) => !inGroup.has(id));
   if (keep.length > 0) {
-    await chrome.tabs.ungroup(keep as [number, ...number[]]).catch(() => {});
+    await ungroupTabs(keep);
     for (const id of keep) {
       // The agent is gone: its prompt goes, and the person is told the tab is theirs.
       runEngine(id, 'handoff', { phase: 'hide' }).catch(() => {});
@@ -994,7 +995,7 @@ async function releaseSessionTabs(
     }
   }
   const closeNow = close.filter((id) => !heldElsewhere({ id }));
-  if (closeNow.length > 0) await chrome.tabs.remove(closeNow).catch(() => {});
+  await closeTabs(closeNow);
   const keptOut: number[] = [];
   for (const id of movedOut) {
     // Out of the group already (the person dragged it out): keep it, and say so.
@@ -1302,7 +1303,7 @@ async function trimSessionTabs(session: AgentSession, keep: number): Promise<num
     delete session.tabLastUsed[id];
     void detachDebugger(id);
   }
-  await chrome.tabs.remove(close).catch(() => {});
+  await closeTabs(close);
   addLog({ source: 'system', session: session.id, action: `Closed ${close.length} unused helper tab(s)`, status: 'success' });
   return close.length;
 }

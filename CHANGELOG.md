@@ -2,6 +2,10 @@
 
 ## Unreleased (0.9.3)
 
+- **The agent's tabs all close when its task ends.** If one of them had just been closed (by you, or by the site), Chrome stopped
+  at that tab and the agent's remaining tabs stayed open. Each tab is now closed on its own.
+- **`page_har` measures its size in bytes.** A capture with much Chinese, Japanese, Arabic or similar text could pass the size
+  limit and then be refused by `save: true`. The oldest requests are now left out so that it can be saved.
 - **Less work in the extension's background page.** Starting Chrome with many tabs read all saved conversations once per tab
   (about 0.7 s for 150 tabs); it now reads them once. Style fixes are read and checked once, not on every page load of every
   tab (a store of 8 sites with 6 fixes each took 32 ms per read, twice per navigation), and a fix saved from Settings or by the
