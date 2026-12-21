@@ -620,7 +620,10 @@ e2e('the side panel has no serious accessibility violations while a run is activ
   });
   const axeSource = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
   await stack.layout('sidepanel', 420, `${axeSource}\n;'injected'`);
-  const result = await stack.layout('sidepanel', 420, `axe.run(document, {
+  // Earlier tests can leave the library scrolled past the run card. Bring Cancel into view at the audit width.
+  const result = await stack.layout('sidepanel', 420, `
+    document.querySelector('.wf-cancel').scrollIntoView({ block: 'center', behavior: 'instant' });
+    axe.run(document, {
     runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] },
   }).then((r) => ({
     violations: r.violations
