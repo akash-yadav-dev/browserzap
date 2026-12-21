@@ -18,7 +18,7 @@ const hostOf = (origin: string) => origin.replace(/^https?:\/\/(www\.)?/, '');
 /**
  * The person gives this tab to their agent (or takes the offer back). An agent
  * never takes a tab nobody shared; a shared tab is kept, not closed, when the
- * agent's session ends (service-worker.ts, sharedTabs).
+ * agent's session ends (src/background/tab-ownership.ts, sharedTabs).
  */
 function ShareTab({ tabId, shared, connected, agentName }: { tabId: number; shared: boolean; connected: boolean; agentName: string | null }) {
   const toggle = () => sendToBackground('share_tab', { tabId, share: !shared });
@@ -79,7 +79,7 @@ function SessionCard({ session, activity }: { session: AgentSession; activity?: 
   const setMode = (mode: ControlMode, userMessage?: string) => sendToBackground('set_control_mode', { sessionId: session.id, data: mode, userMessage });
   const mine = session.controlMode === 'user';
   const waiting = waitingIn(session) > 0;
-  // What it is doing right now, from the action in flight (service-worker.ts, activity).
+  // What it is doing right now, from the action in flight (src/background/action-log.ts, activity).
   const doing = activity?.sessionId === session.id ? activity.text : null;
   const status = waiting ? 'waiting for you' : mine ? 'you have control' : doing ? `working: ${doing}` : 'working';
   return (

@@ -392,10 +392,10 @@ test('R2-07: resetViewport with CDP clears that never answer returns in ~2 s in 
  * taken from the file and run on its own, so the bound and the cancel are tested as written.
  */
 function loadWaitForFinish() {
-  const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'background', 'service-worker.ts'), 'utf8');
+  const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'background', 'calls.ts'), 'utf8');
   const bound = src.match(/const FINISH_WAIT_MS = ([\d_]+);/);
   const fn = src.match(/function waitForFinish\([\s\S]*?\r?\n\}\r?\n/);
-  assert.ok(bound && fn, 'service-worker.ts defines FINISH_WAIT_MS and waitForFinish');
+  assert.ok(bound && fn, 'calls.ts defines FINISH_WAIT_MS and waitForFinish');
   return { src, ms: Number(bound[1].replace(/_/g, '')), source: fn[0] };
 }
 
@@ -435,7 +435,9 @@ test('R2-07: the finish wait is bounded at 15 s and a cancel ends it at once', a
 });
 
 test('R2-07: the call is registered for cancel before it waits, and a refused wait replies without acting', () => {
-  const { src } = loadWaitForFinish();
+  // waitForFinish lives in calls.ts (the bound is checked there); the handler that calls it stays in service-worker.ts.
+  loadWaitForFinish();
+  const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'background', 'service-worker.ts'), 'utf8');
   const handler = src.slice(src.indexOf('async function handleBridgeMessage'));
   // dca672e: the entry carries the session that sent the call, so a finish, an end, a takeover or a cancel of session `a` never
   // stops session `a-b`'s call (ids are only "<session>-<n>", and `a` is a prefix of `a-b`'s ids).

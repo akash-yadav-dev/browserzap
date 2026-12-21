@@ -510,7 +510,7 @@ export interface ExtensionState {
   profile?: { label: string; connected: number } | null;
   /** Every connected profile/build as the bridge last reported them; the panel warns on two builds (B-05). */
   connectedProfiles?: ProfileSummary[];
-  /** Tabs the person shared with their agent from the side panel (service-worker.ts, sharedTabs). */
+  /** Tabs the person shared with their agent from the side panel (src/background/tab-ownership.ts, sharedTabs). */
   sharedTabs?: number[];
   /** Comment mode: the tab it is on, and the batch waiting to be sent (docs/COMMENT_MODE.md). */
   comments?: CommentState;

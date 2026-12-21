@@ -2,7 +2,7 @@
  * Call ids in the extension (0.9.3, security review finding S-4, d05e6bf): the extension refuses a call whose id is already in use by a
  * running call, and the running call's entry (and so its cancel) stays intact.
  *
- * src/background/service-worker.ts keeps the running calls in `inflight`, keyed by call id. Before the fix a second `action` with
+ * src/background/calls.ts keeps the running calls in `inflight` (the handler is in service-worker.ts), keyed by call id. Before the fix a second `action` with
  * an id that was already running overwrote the entry; the first call's cleanup then deleted the second's, which could no longer be
  * cancelled, finished or taken over. Now the second action is answered INVALID_ARGUMENT ("already in use by a running call") before
  * anything is done, and the cleanup deletes the entry only if it is its own.

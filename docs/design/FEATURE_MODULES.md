@@ -10,7 +10,7 @@ spread over four places, and three shared files act as switchboards that every f
 
 | Shared file | Lines (2026-11-02) | What every feature adds there |
 |---|---|---|
-| `src/background/service-worker.ts` | 1,722 | a `case` in the panel message switch, an `if (message.action === …)` branch, state in `getState()` |
+| `src/background/service-worker.ts` | 1,722 (1,313 after phase 6f: the profile probe, hand-off, session store, tab bookkeeping and the message switch now live in their own files under `src/background/`; the `case` list is `runtime-messages.ts`) | a `case` in the panel message switch, an `if (message.action === …)` branch, state in `getState()` |
 | `bridge-server/mcp-server.js` | 1,425 | a branch in `callToolWith`, a local tool handler, summary text |
 | `src/actions/browser-actions.ts` | 1,075 (256 after phase 6e: the handlers now live in `src/actions/{interact,forms,keyboard,…}.ts`) | a handler in `HANDLERS` and its helpers |
 | `bridge-server/tools.js` | 844 | the schema, the annotation, the tool → action entry |

@@ -386,7 +386,7 @@ test('the person pressing Stop on the page stops a background run', async (t) =>
   const { runId } = (await s.call('workflow_run', { name: 'switch-account', paramSets: accounts(3), background: true })).envelope;
   await until(() => gate.waiting.length > 0);
   const session = s.received.find((m) => m.type === 'action').session;
-  // What the extension sends when Stop is pressed (service-worker.ts takeControl).
+  // What the extension sends when Stop is pressed (src/background/handoff.ts takeControl).
   s.fromExtension({ type: 'event', event: 'user_handoff', session, data: { message: 'Stopped from the page' } });
   const end = await until(async () => {
     const e = (await s.call('workflow_status', { runId })).envelope;

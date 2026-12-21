@@ -30,7 +30,7 @@ Per phase: one Sonnet implementer with rules.md + phaseN.md, then one Sonnet rev
 | 6c | Split setup.js and index.js (see phase6.md) | yes | DONE, committed ("refactor: setup and the CLI split...") |
 | 6d | Split mcp-server.js (see phase6.md) | yes | DONE, committed ("refactor: the MCP server split...") |
 | 6e | Split browser-actions.ts (see phase6.md) | yes | DONE, committed ("refactor: browser actions split..."; log in phase6e-log.md) |
-| 6f | Split service-worker.ts (see phase6.md) | yes | in progress (worktree D:\projects\browserzap-6e; log in phase6f-log.md) |
+| 6f | Split service-worker.ts (see phase6.md) | yes | DONE, see [integration and review](phase6f-log.md) |
 
 ## Phase 1 item log
 State at last update: all 7 items implemented in the working tree (uncommitted); tests written; mutation proofs done except PERF-01 (see its entry); report to the coordinator still to write.

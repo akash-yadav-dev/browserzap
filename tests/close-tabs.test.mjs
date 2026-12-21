@@ -35,8 +35,14 @@ test('a tab that is already gone does not keep the others in the group', async (
 });
 
 test('the service worker never closes or ungroups a list of tabs in one call', () => {
-  const source = fs.readFileSync(new URL('../src/background/service-worker.ts', import.meta.url), 'utf8');
+  // Every file of the worker, not only service-worker.ts: the code that closes tabs lives in several (phase 6f). close-tabs.ts is the helper itself.
+  const dir = new URL('../src/background/', import.meta.url);
+  const files = fs.readdirSync(dir).filter((name) => name.endsWith('.ts') && name !== 'close-tabs.ts');
+  assert.ok(files.includes('service-worker.ts') && files.includes('profile-probe.ts') && files.includes('session-tabs.ts'));
   const single = /^(?:tabId|tab\.id)$/;
-  const calls = [...source.matchAll(/chrome\.tabs\.(?:remove|ungroup)\(([^)]*)\)/g)].map((m) => m[1]);
-  for (const arg of calls) assert.match(arg, single, `chrome.tabs.remove/ungroup(${arg}): use closeTabs / ungroupTabs for a list`);
+  for (const file of files) {
+    const source = fs.readFileSync(new URL(file, dir), 'utf8');
+    const calls = [...source.matchAll(/chrome\.tabs\.(?:remove|ungroup)\(([^)]*)\)/g)].map((m) => m[1]);
+    for (const arg of calls) assert.match(arg, single, `${file}: chrome.tabs.remove/ungroup(${arg}): use closeTabs / ungroupTabs for a list`);
+  }
 });
