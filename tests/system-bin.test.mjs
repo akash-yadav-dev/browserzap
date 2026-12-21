@@ -6,7 +6,7 @@
  * On Windows a bare `reg` is looked up in the current directory before PATH unless the process was started with
  * NoDefaultCurrentDirectoryInExePath, so a `reg.exe` in the folder an MCP server was started in would run with the user's
  * rights. bridge-server/system-bin.js `regExecutable(env, platform)` is the one place that decides; downloads.js (defaultRun and
- * prewarmDownloadDir), chrome-launcher.js (readRegistryDefault) and setup.js (defaultRegistryRunner) use it.
+ * prewarmDownloadDir), chrome-launcher.js (readRegistryDefault) and host-install.js (defaultRegistryRunner, which setup.js re-exports) use it.
  *
  *  1. unit tests of every branch of regExecutable;
  *  2. each of the four call sites passes that path to the process-spawning function (spy on child_process, no real reg);
@@ -34,7 +34,7 @@ const WIN = process.platform === 'win32';
 const SYSTEM_BIN = require.resolve('../bridge-server/system-bin.js');
 const DOWNLOADS = require.resolve('../bridge-server/downloads.js');
 const LAUNCHER = require.resolve('../bridge-server/chrome-launcher.js');
-const SETUP = require.resolve('../bridge-server/setup.js');
+const HOST_INSTALL = require.resolve('../bridge-server/host-install.js');
 const { regExecutable } = require(SYSTEM_BIN);
 
 const SHELL_FOLDERS = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders';
@@ -232,7 +232,7 @@ test('S-1: chrome-launcher readRegistryDefault runs the system reg by its full p
 
 test('S-1: setup.defaultRegistryRunner runs the system reg by its full path, and reports a failed start as status 1', () => {
   const seen = [];
-  const mod = loadWithSpies(SETUP, ['spawnSync'], seen);
+  const mod = loadWithSpies(HOST_INSTALL, ['spawnSync'], seen);
   let result;
   withEnv(SYSTEM_ENV, () => { result = mod.defaultRegistryRunner(['query', 'HKCU\\Software\\X']); });
   assert.equal(seen.length, 1);
@@ -240,7 +240,7 @@ test('S-1: setup.defaultRegistryRunner runs the system reg by its full path, and
   assert.deepEqual(seen[0].args, ['query', 'HKCU\\Software\\X']);
   assert.equal(result.status, 1);
   const stubbed = [];
-  const again = loadWithSpies(SETUP, ['spawnSync'], stubbed);
+  const again = loadWithSpies(HOST_INSTALL, ['spawnSync'], stubbed);
   withEnv({ ...SYSTEM_ENV, BROWSERZAP_REG_BIN: 'D:\\stub.cmd' }, () => again.defaultRegistryRunner(['add', 'K']));
   assert.equal(stubbed[0].file, 'D:\\stub.cmd', 'BROWSERZAP_REG_BIN still wins');
 });

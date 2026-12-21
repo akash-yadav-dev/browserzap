@@ -48,7 +48,7 @@ For trying work on the owner's own machine before it is public. **It must never 
       `/docs/profiles`, `/docs/configuration`, `/docs/troubleshooting`, and `/docs/tools` (including tool options,
       error codes, and accurate `since` badges — only badge newly added tools, not existing tools with added options).
 - [ ] **Setup & client-list parity:** the copyable setup prompt on `/docs` (Option A), Option B, `llms-full.txt`, and
-      `README.md` all list the exact same auto-configured MCP clients as `mcpClientFiles()` in `bridge-server/setup.js`.
+      `README.md` all list the exact same auto-configured MCP clients as `mcpClientFiles()` in `bridge-server/mcp-clients.js`.
 - [ ] **CI & testing claims match `.github/workflows/ci.yml`:** never claim E2E or macOS runs "on every change" unless
       those jobs actually trigger on every PR.
 - [ ] **Homepage & agent files stay current:** the homepage "New in …" highlight uses the current release's highlights
