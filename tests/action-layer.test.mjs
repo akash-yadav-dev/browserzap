@@ -979,6 +979,6 @@ test('SEC-H5: browser_new_tab: allowed origins apply, credentials and non-http a
 // registered before one of them as soon as the tests registered so far finish (it then untracks tabs mid-test).
 test.after(async () => {
   // Let every fake tab go, so no per-tab timer keeps the test process alive.
-  const { markDetached } = await import('../src/actions/input.ts');
+  const { markDetached } = await import('../src/actions/debugger.ts');
   for (let tabId = 100; tabId < nextTab; tabId++) markDetached(tabId);
 });

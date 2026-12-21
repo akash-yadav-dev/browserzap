@@ -42,7 +42,8 @@ import {
 import { ActionFailure, completed, failed, fromEngine } from './results';
 import { MAX_POLL_MS, POLL_MS, poll, sleep, withTimeout } from './polling';
 import { BOOKKEEPING_TIMEOUT_MS, Navigating, TARGET_POLL_START_MS, engine, engineCallCount, engineSettled, untilTargetReady } from './engine-client';
-import { NotClicked, cdp, clickResolved, movedAtClick, clickVariantOf, cursorLabel, deleteSelectionTrusted, drawCursor, ensureDebuggerAttached, holdDebugger, keepRendering, releaseDebugger, selectAllTrusted, sendInput, setupBound, trustedClickPoint, typeTrusted } from './input';
+import { NotClicked, clickResolved, movedAtClick, clickVariantOf, cursorLabel, deleteSelectionTrusted, drawCursor, keepRendering, selectAllTrusted, sendInput, trustedClickPoint, typeTrusted } from './input';
+import { cdp, ensureDebuggerAttached, holdDebugger, releaseDebugger, setupBound } from './debugger';
 import {
   applyEmulation,
   applyZoom,
@@ -89,7 +90,7 @@ import type { RuleEffect, StyleOutcome } from '../engine/style-sheets';
 
 export type { ActionContext, ApprovalDecision, ApprovalRequest } from './context';
 export { completed, failed } from './results';
-export { clearUserDetached, detachDebugger, holdDebugger, markDetached, releaseDebugger } from './input';
+export { clearUserDetached, detachDebugger, holdDebugger, markDetached, releaseDebugger } from './debugger';
 export { BOOKKEEPING_TIMEOUT_MS, runEngine } from './engine-client';
 export { newTabRefusal, validateNavigationUrl } from './navigation';
 

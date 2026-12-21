@@ -347,6 +347,29 @@ test('production time limits are the same in the bridge and the extension', () =
   assert.equal(extension.SESSION_GRACE_MS, 30000);
 });
 
+test('the debugging limits the bridge puts in its schemas are the ones the extension enforces', () => {
+  // bridge-server/limits.js names them "the same number the extension enforces"; nothing but this test says so.
+  const bridge = require('../bridge-server/limits.js');
+  const read = (file, name) => {
+    const m = fs.readFileSync(path.join(root, file), 'utf8').match(new RegExp(`^const ${name} = ([\\d_]+);`, 'm'));
+    assert.ok(m, `${name} must be declared in ${file}`);
+    return Number(m[1].replace(/_/g, ''));
+  };
+  const detail = 'src/actions/network-detail.ts';
+  const storage = 'src/actions/storage-view.ts';
+  assert.equal(bridge.PAGE_REQUEST_LIST_LIMIT, read(detail, 'PAGE_LIST_LIMIT'), 'requests page_request can address');
+  assert.equal(bridge.DEFAULT_STREAM_MESSAGES, read(detail, 'STREAM_LIMIT_DEFAULT'), 'page_stream default');
+  assert.equal(bridge.MAX_STREAM_MESSAGES, read(detail, 'STREAM_LIMIT_MAX'), 'page_stream maximum');
+  assert.equal(bridge.DEFAULT_STORAGE_ITEMS, read(storage, 'DEFAULT_LIMIT'), 'page_storage default');
+  assert.equal(bridge.MAX_STORAGE_ITEMS, read(storage, 'MAX_LIMIT'), 'page_storage maximum');
+  // The bridge's probe wait is the extension's own bound (its answer must arrive first: PROFILE_REPLY_MARGIN_MS on top).
+  assert.equal(bridge.PROFILE_PROBE_TIMEOUT_MS, read('src/background/service-worker.ts', 'PROBE_READY_MS'), 'profile probe bound');
+  // A HAR the extension builds must always fit what `save: true` agrees to write: the bridge's cap is the larger one
+  // (4 MiB against the extension's 4 000 000 bytes today), never the smaller.
+  assert.ok(read(detail, 'HAR_MAX_BYTES') <= bridge.MAX_HAR_BYTES, 'the extension never builds a HAR the bridge refuses to save');
+  assert.ok(bridge.DEFAULT_STREAM_MESSAGES <= bridge.MAX_STREAM_MESSAGES && bridge.DEFAULT_STORAGE_ITEMS <= bridge.MAX_STORAGE_ITEMS);
+});
+
 test('the compile-time E2E build shortens exactly three timers, and nothing else', () => {
   const source = fs.readFileSync(path.join(root, 'src', 'types', 'limits.ts'), 'utf8');
   const block = source.match(/E2E_LIMITS = \{([\s\S]*?)\} as const/);

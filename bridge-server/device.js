@@ -15,6 +15,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { configDir } = require('./secret');
+const { writeFileAtomic } = require('./fs-util');
 
 const FILENAME = 'device.json';
 const ID_PATTERN = /^[a-f0-9]{32}$/;
@@ -40,10 +41,7 @@ function getDevice() {
 
   const record = { id: crypto.randomBytes(16).toString('hex'), createdAt: new Date().toISOString() };
   try {
-    fs.mkdirSync(configDir(), { recursive: true });
-    const tmp = `${devicePath()}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(record, null, 2), { mode: 0o600 });
-    fs.renameSync(tmp, devicePath());
+    writeFileAtomic(devicePath(), JSON.stringify(record, null, 2), { dir: true });
   } catch {
     return record;
   }

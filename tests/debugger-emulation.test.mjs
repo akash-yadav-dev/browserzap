@@ -1,5 +1,5 @@
 /**
- * The debugger and emulation layer of the extension (src/actions/input.ts, emulation.ts) against a chrome stand-in that
+ * The debugger and emulation layer of the extension (src/actions/debugger.ts, input.ts, emulation.ts) against a chrome stand-in that
  * records its event listeners, keeps `chrome.storage.session` across a simulated worker restart, and lets a test hold an
  * attach or any debugger command open. Each block names its audit id; the page-side halves (a worker restart with a real
  * debugger, the Stop pill in a page) are in tests/e2e/ (scenarios, debug-tools, panel).
@@ -89,10 +89,11 @@ globalThis.chrome = chromeStub;
 
 const flush = () => new Promise((r) => setImmediate(r));
 
-// ─── BUG-H3 / SEC-H10: the debugger attach in input.ts ──────────────────────
+// ─── BUG-H3 / SEC-H10: the debugger attach in debugger.ts ──────────────────────
 
+const dbg = await import('../src/actions/debugger.ts');
 const input = await import('../src/actions/input.ts');
-const inputs = [input];
+const sessions = [dbg];
 let tab = 5000;
 
 test('BUG-H3: a detach that lands while an attach is in flight does not let a second attach start beside it', async () => {
@@ -101,12 +102,12 @@ test('BUG-H3: a detach that lands while an attach is in flight does not let a se
   let release;
   attachGate = new Promise((r) => { release = r; });
   try {
-    const first = input.ensureDebuggerAttached(tabId);
+    const first = dbg.ensureDebuggerAttached(tabId);
     await flush();
     assert.deepEqual(attachCalls, [tabId], 'one attach so far');
     // Chrome tells us the session ended (a navigation, DevTools) while our attach is still being set up.
     fire('debugger.onDetach', { tabId }, 'target_closed');
-    const second = input.ensureDebuggerAttached(tabId);
+    const second = dbg.ensureDebuggerAttached(tabId);
     await flush();
     assert.deepEqual(attachCalls, [tabId], 'the second caller shares the attach in flight');
     release();
@@ -119,23 +120,23 @@ test('BUG-H3: a detach that lands while an attach is in flight does not let a se
 
 test('SEC-H10: a person\'s Cancel on the debugging bar is written to the browser session', async () => {
   const tabId = tab++;
-  await input.ensureDebuggerAttached(tabId);
+  await dbg.ensureDebuggerAttached(tabId);
   // CANCEL_GRACE_MS after the attach: the cancel is the person's, not Chrome's startup quirk.
   const realNow = Date.now;
   Date.now = () => realNow() + 60_000;
   try { fire('debugger.onDetach', { tabId }, 'canceled_by_user'); } finally { Date.now = realNow; }
   await flush(); await flush();
   assert.ok(sessionStore.bz_user_detached?.includes(tabId), `stored: ${JSON.stringify(sessionStore)}`);
-  await assert.rejects(input.ensureDebuggerAttached(tabId), (err) => err.code === 'PERMISSION_REQUIRED', 'and the tab stays the person\'s');
+  await assert.rejects(dbg.ensureDebuggerAttached(tabId), (err) => err.code === 'PERMISSION_REQUIRED', 'and the tab stays the person\'s');
 });
 
 test('SEC-H10: after a worker restart the stored Cancel is still honoured', async () => {
-  // A new worker is a new module instance: load input.ts again, with the session storage the old one wrote.
+  // A new worker is a new module instance: load debugger.ts again, with the session storage the old one wrote.
   const tabId = tab++;
   sessionStore = { bz_user_detached: [tabId] };
   storageSlow = true;
-  const fresh = await import(`../src/actions/input.ts?restart=${tabId}`);
-  inputs.push(fresh);
+  const fresh = await import(`../src/actions/debugger.ts?restart=${tabId}`);
+  sessions.push(fresh);
   attachCalls = [];
   // The very first action of the new worker: the stored list is still being read. It must wait for it.
   await assert.rejects(fresh.ensureDebuggerAttached(tabId), (err) => err.code === 'PERMISSION_REQUIRED');
@@ -157,7 +158,7 @@ chromeStub.tabs.get = async () => ({ url: 'https://app.test/', title: 'App' });
 
 test('BUG-H3: a condition set after Chrome dropped the debugger is re-attached and applied, not reported as unsupported', async () => {
   const tabId = tab++;
-  await input.ensureDebuggerAttached(tabId); // the worker believes it is attached
+  await dbg.ensureDebuggerAttached(tabId); // the worker believes it is attached
   let refused = 0;
   sendHandler = (t, method) => {
     if (t === tabId && method === 'Emulation.setCPUThrottlingRate' && refused === 0) { refused += 1; return new Error('Debugger is not attached to the tab with id: ' + t); }
@@ -198,9 +199,9 @@ const PHONE = { name: 'Test phone', width: 390, height: 844, scale: 3, mobile: t
 
 /** What page_viewport { device } does: attach, apply, hold once, mark the record. */
 async function deviceOn(tabId) {
-  await input.ensureDebuggerAttached(tabId);
+  await dbg.ensureDebuggerAttached(tabId);
   await emulation.applyEmulation(tabId, PHONE);
-  input.holdDebugger(tabId);
+  dbg.holdDebugger(tabId);
   emulation.markHeld(tabId);
 }
 
@@ -233,12 +234,12 @@ test('BUG-H3: a zoom over a device with no condition releases its hold exactly o
   t.mock.timers.tick(LIMITS.DEBUGGER_IDLE_MS + 1000);
   assert.ok(detachCalls.includes(tabId), 'idle again: detached');
   // A second zoom is not a second release of a hold that is gone.
-  input.holdDebugger(tabId); // another action's own hold on the tab
+  dbg.holdDebugger(tabId); // another action's own hold on the tab
   await emulation.applyZoom(tabId, 1.5);
   detachCalls.length = 0;
   t.mock.timers.tick(LIMITS.DEBUGGER_IDLE_MS + 1000);
   assert.ok(!detachCalls.includes(tabId), 'the other action keeps its hold');
-  input.releaseDebugger(tabId);
+  dbg.releaseDebugger(tabId);
   await emulation.resetViewport(tabId, true);
 });
 
@@ -258,7 +259,7 @@ test('SEC-H10: a reset whose clear Chrome refused keeps the tab marked, so a lat
   }
   await emulation.resetViewport(tabId, true);
   assert.ok(!stored().includes(tabId), 'a reset that Chrome took drops it');
-  input.releaseDebugger(tabId);
+  dbg.releaseDebugger(tabId);
 });
 
 // ─── perf 3b-1: keepRendering's stop timer after a failed start ──────────────────────────────────────────────
@@ -267,7 +268,7 @@ test('perf 3b-1: a screencast that failed to start leaves a stop timer that must
   const tabId = tab++;
   // Timers are mocked before the attach, so the tab's idle-detach timer is a mocked one too (a real one would outlive the test).
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
-  await input.ensureDebuggerAttached(tabId);
+  await dbg.ensureDebuggerAttached(tabId);
   const stops = () => sendLog.filter(([id, method]) => id === tabId && method === 'Page.stopScreencast').length;
   let failStart = true;
   sendHandler = (id, method) => (id === tabId && method === 'Page.startScreencast' && failStart ? new Error('Chrome says no') : {});
@@ -282,7 +283,7 @@ test('perf 3b-1: a screencast that failed to start leaves a stop timer that must
     assert.equal(stops(), 1, 'the second call stops it once, at its own time');
   } finally {
     sendHandler = () => ({});
-    input.markDetached(tabId);
+    dbg.markDetached(tabId);
   }
 });
 
@@ -321,7 +322,7 @@ test('perf 3b-2: a reset sends every clear without waiting for the one before it
     assert.ok(!(sessionStore.bz_emulated_tabs ?? []).includes(tabId), 'every clear answered: the mark is gone');
   } finally {
     hold.restore();
-    input.releaseDebugger(tabId);
+    dbg.releaseDebugger(tabId);
   }
 });
 
@@ -344,7 +345,7 @@ test('perf 3b-2: clears Chrome never answers cost one time limit together, not o
     hold.restore();
   }
   await emulation.resetViewport(tabId, true);
-  input.releaseDebugger(tabId);
+  dbg.releaseDebugger(tabId);
 });
 
 test('perf 3b-2: page_emulate reset still names the fields Chrome cleared, in order, and leaves out the one it refused', async () => {
@@ -359,11 +360,47 @@ test('perf 3b-2: page_emulate reset still names the fields Chrome cleared, in or
     sendHandler = () => ({});
   }
   await emulation.resetViewport(tabId, true);
-  input.releaseDebugger(tabId);
+  dbg.releaseDebugger(tabId);
+});
+
+// ─── Session clean-up reaches emulation without debugger.ts importing it ────────────────────────────────────
+
+test('emulation registers its clean-up with the debugger: each way a session ends clears the tab\'s emulation record before the release hooks run', async () => {
+  const seen = [];
+  let watched = -1;
+  dbg.onTabReleased((tabId) => { if (tabId === watched) seen.push(emulation.viewportFor(tabId)); });
+
+  // The debugger is let go of by BrowserZap (idle or planned detach): Chrome clears the override, so the record goes.
+  const detached = tab++;
+  await deviceOn(detached);
+  assert.ok(emulation.viewportFor(detached), 'the device is recorded');
+  watched = detached;
+  await dbg.detachDebugger(detached);
+  assert.equal(emulation.viewportFor(detached), null, 'detachDebugger forgot the record');
+  assert.deepEqual(seen, [null], 'and had done so before the release hooks ran');
+
+  // The agent's control of the tab ends for good.
+  const forgotten = tab++;
+  // A zoom, because only `forgotten` drops it: after a mere detach the zoom is still on the tab and its record stays.
+  await emulation.applyZoom(forgotten, 1.5);
+  assert.equal(emulation.viewportFor(forgotten)?.zoom, 1.5);
+  watched = forgotten;
+  seen.length = 0;
+  dbg.markDetached(forgotten);
+  assert.equal(emulation.viewportFor(forgotten), null, 'markDetached forgot the record');
+  assert.deepEqual(seen, [null], 'before the release hooks ran');
+
+  // Chrome ends the session (a navigation to a blocked page, DevTools taking over).
+  const chrome = tab++;
+  await deviceOn(chrome);
+  assert.ok(emulation.viewportFor(chrome));
+  fire('debugger.onDetach', { tabId: chrome }, 'target_closed');
+  assert.equal(emulation.viewportFor(chrome), null, 'the onDetach listener forgot the record');
+  watched = -1;
 });
 
 // Last in the file on purpose: a root hook registered before a top-level await can run while evaluation waits.
 test.after(() => {
   // Let every fake tab go, so no per-tab idle timer keeps the test process alive.
-  for (const mod of inputs) for (let tabId = 5000; tabId < tab + 10; tabId += 1) mod.markDetached(tabId);
+  for (const mod of sessions) for (let tabId = 5000; tabId < tab + 10; tabId += 1) mod.markDetached(tabId);
 });

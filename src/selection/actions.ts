@@ -11,7 +11,8 @@ import type { ResolvedTarget, Target } from '../types/engine';
 import type { ActionContext } from '../actions/context';
 import { pageState } from '../actions/context';
 import { engine } from '../actions/engine-client';
-import { ensureDebuggerAttached, sendInput, yieldAt } from '../actions/input';
+import { ensureDebuggerAttached } from '../actions/debugger';
+import { sendInput, yieldAt } from '../actions/input';
 import { ActionFailure, completed, fromEngine } from '../actions/results';
 
 type Params = Record<string, unknown>;

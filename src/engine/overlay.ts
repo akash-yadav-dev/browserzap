@@ -119,6 +119,12 @@ export interface PointerYield {
   apply(el: HTMLElement): void;
 }
 
+/** A part's own pointer events never reach the page's listeners (the Stop pill, the approval card, Done, the note's close). */
+export function swallow(event: Event): void {
+  event.preventDefault();
+  event.stopPropagation();
+}
+
 export interface YieldLimit { deadMs: number; liveMs: number }
 
 export function pointerYield(limit?: YieldLimit): PointerYield {

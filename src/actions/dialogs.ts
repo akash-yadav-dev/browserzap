@@ -23,12 +23,14 @@
 
 import { onCdpEvent } from './cdp-events';
 import type { ActionResult } from '../types/protocol';
-import { cdp, ensureDebuggerAttached, holdDebugger, onTabReleased, releaseDebugger, setupBound, trustedClickPoint } from './input';
+import { cdp, ensureDebuggerAttached, holdDebugger, onTabReleased, releaseDebugger, setupBound } from './debugger';
+import { trustedClickPoint } from './input';
 import { originAllowed, originOf, pageState, type ActionContext, type Params } from './context';
 import { dialogAcceptRisk } from './dialog-risk';
 import { DESTRUCTIVE_RE, FINANCIAL_RE, SIDE_EFFECT_RE } from '../engine/vocabulary';
 import { poll, withTimeout } from './polling';
 import { completed, failed } from './results';
+import { clip } from './text';
 
 /** How long releasing the file-chooser interception may wait for Chrome (see releaseDialogs). */
 const RELEASE_WAIT_MS = 1000;
@@ -231,11 +233,6 @@ function dialogKind(value: unknown): DialogKind {
   return value === 'alert' || value === 'prompt' || value === 'beforeunload' ? value : 'confirm';
 }
 
-function clipMessage(text: string): string {
-  const clean = text.replace(/\s+/g, ' ').trim();
-  return clean.length > MESSAGE_MAX ? `${clean.slice(0, MESSAGE_MAX - 1)}…` : clean;
-}
-
 onCdpEvent(['Page.javascriptDialogOpening', 'Page.javascriptDialogClosed'], (source, method, params) => {
   const tabId = source.tabId;
   if (tabId === undefined) return;
@@ -244,7 +241,7 @@ onCdpEvent(['Page.javascriptDialogOpening', 'Page.javascriptDialogClosed'], (sou
     const raw = String(p?.message ?? '');
     openDialogs.set(tabId, {
       type: dialogKind(p?.type),
-      message: clipMessage(raw),
+      message: clip(raw, MESSAGE_MAX),
       riskText: raw.replace(/\s+/g, ' ').slice(0, RISK_TEXT_MAX),
       hasDefaultPrompt: typeof p?.defaultPrompt === 'string' && p.defaultPrompt !== '',
     });
