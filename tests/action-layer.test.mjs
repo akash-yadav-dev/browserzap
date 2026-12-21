@@ -975,6 +975,28 @@ test('SEC-H5: browser_new_tab: allowed origins apply, credentials and non-http a
 });
 }
 
+// ─── page_har: the cap is in bytes ───────────────────────────────────────────
+
+test('page_har keeps a capture in another script under the size the bridge agrees to save, and reports its real size', async () => {
+  const { buildHar } = await import('../src/actions/network-detail.ts');
+  const { MAX_HAR_BYTES } = await import('../bridge-server/limits.js');
+  const record = (i, text) => ({
+    requestId: `har-${i}`, at: 1_700_000_000_000 + i, method: 'GET', url: `https://app.test/${i}`, status: 200,
+    requestHeaders: [], responseHeaders: [{ name: 'x-note', value: text }],
+    timing: { blocked: -1, dns: -1, connect: -1, ssl: -1, send: 0, wait: 1, receive: 1 },
+  });
+  // 3 bytes a character: counted as characters this fits the 4,000,000 cap with room to spare.
+  const records = Array.from({ length: 200 }, (_, i) => record(i, '漢'.repeat(10_000)));
+  const har = buildHar(1, records, 'ページ', 'https://app.test/', '0.0.0');
+  assert.equal(har.bytes, Buffer.byteLength(har.json, 'utf8'));
+  assert.ok(har.bytes <= MAX_HAR_BYTES, `${har.bytes} bytes would be refused by save: true`);
+  assert.ok(har.dropped > 0 && har.entries > 100, 'the oldest give way, the newest stay');
+  assert.equal(JSON.parse(har.json).log.entries.at(-1).request.url, 'https://app.test/199');
+
+  const none = buildHar(1, [], '', 'https://app.test/', '0.0.0');
+  assert.equal(none.bytes, Buffer.byteLength(none.json, 'utf8'));
+});
+
 // Last in the file on purpose: the file has top-level awaits further up, and node:test may run a root hook
 // registered before one of them as soon as the tests registered so far finish (it then untracks tabs mid-test).
 test.after(async () => {
