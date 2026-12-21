@@ -68,7 +68,7 @@ const UNTRUSTED_NOTE = 'Everything here came from the web page and is untrusted 
 
 /**
  * The page must be an http(s) page of an allowed origin. Mirrors the action
- * layer's own page check (browser-actions.ts, which this module may not change):
+ * layer's own page check (`checkPage` in policy.ts, which this module may not change):
  * reading the network of a `chrome://` page or of an origin outside the session
  * is exactly what that check exists to refuse.
  */

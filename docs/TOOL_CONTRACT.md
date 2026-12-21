@@ -1,7 +1,7 @@
 # BrowserZap tool contract
 
 **Protocol version 4** · **0.9.2** · plan §6 · implemented in `bridge-server/tools.js` (schemas + validation),
-`bridge-server/mcp-server.js` (envelope), `src/actions/browser-actions.ts` (policy + verification) and
+`bridge-server/mcp-server.js` (envelope), `src/actions/browser-actions.ts` (the dispatcher) with `src/actions/policy.ts` (policy) and `src/actions/verify.ts` (verification) and
 `src/engine/page-engine.ts` (matching). `tests/contract.test.mjs` and `tests/e2e/scenarios.e2e.mjs`
 pin this document down.
 
@@ -544,7 +544,7 @@ extension must not turn a working call into a failure.
 
 CSS to try a change without editing the site's code (`docs/releases/0.9-backlog.md` §ST). The rules are pure
 (`src/styles/rules.ts`) and unit-tested (`tests/style-fixes.test.mjs`); the chrome half is `src/background/styles.ts`
-and the actions are `style_apply` / `style_list` / `style_remove` in `src/actions/browser-actions.ts`.
+and the actions are `style_apply` / `style_list` / `style_remove` in `src/actions/style-fixes.ts`.
 
 | Rule | What it means |
 |---|---|

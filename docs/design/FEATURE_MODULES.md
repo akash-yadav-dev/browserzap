@@ -12,7 +12,7 @@ spread over four places, and three shared files act as switchboards that every f
 |---|---|---|
 | `src/background/service-worker.ts` | 1,722 | a `case` in the panel message switch, an `if (message.action === …)` branch, state in `getState()` |
 | `bridge-server/mcp-server.js` | 1,425 | a branch in `callToolWith`, a local tool handler, summary text |
-| `src/actions/browser-actions.ts` | 1,075 | a handler in `HANDLERS` and its helpers |
+| `src/actions/browser-actions.ts` | 1,075 (256 after phase 6e: the handlers now live in `src/actions/{interact,forms,keyboard,…}.ts`) | a handler in `HANDLERS` and its helpers |
 | `bridge-server/tools.js` | 844 | the schema, the annotation, the tool → action entry |
 
 Comment mode, for example, lives in `src/engine/comment.ts`, `src/background/comment-mode.ts`, the panel's
