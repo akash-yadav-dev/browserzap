@@ -1447,7 +1447,7 @@ function crossFieldProblem(toolName, args) {
  * and every one of the 55 tools belongs to exactly one family. Naming them is what a profile can then be expressed in.
  *
  * Names are never changed by a profile. A saved workflow stores each step's tool BY NAME on disk
- * (github workflows.js `step.tool`), so a rename would silently invalidate every workflow users already saved, and all
+ * (`step.tool`, checked in workflow-schema.js), so a rename would silently invalidate every workflow users already saved, and all
  * 55 names together cost only ~0.9 kB — prefixing them would ADD bytes for no saving.
  */
 const TOOL_FAMILIES = Object.freeze({

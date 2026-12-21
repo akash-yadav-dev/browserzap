@@ -155,7 +155,7 @@ test('every caller keeps its own mode and folder rules: a private file never bec
       'writeFileAtomic(plan.file, `${content}${spacer}${codexBlock({ nodePath, serverPath })}`);',
       'writeFileAtomic(plan.file, `${JSON.stringify(config, null, 2)}\\n`);',
     ],
-    'workflows.js': ['writeFileAtomic(file, body, { unique: true });'],
+    'workflow-store.js': ['writeFileAtomic(file, body, { unique: true });'],
   };
   const folder = path.join(import.meta.dirname, '..', 'bridge-server');
   const users = fs.readdirSync(folder).filter((f) => f.endsWith('.js') && f !== 'fs-util.js'

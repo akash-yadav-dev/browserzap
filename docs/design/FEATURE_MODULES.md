@@ -97,7 +97,7 @@ wire protocol unchanged, and passes `npm run verify` and the E2E lane for what i
 | M3 | Move **chat** (0.8 work goes straight into a feature folder) | new work never lands in a switchboard |
 | M4 | **devtools**, **files** | small, few cross-links |
 | M5 | **approvals**, **handoff** | safety-critical: their rules stay in core, only UI and wiring move |
-| M6 | **workflows** (bridge side is the largest: `workflows.js` 1,446 lines) | split runner / recorder / store |
+| M6 | **workflows** (bridge side is the largest: `workflows.js` 1,446 lines) | split runner / recorder / store — done on the bridge side: `workflow-{schema,store,runner,history,recorder}.js` |
 | M7 | **tabs**, **targeting**; the switchboards shrink to the core | last, because everything depends on them |
 | M8 | INV-9 lint: no cross-feature imports; a test that every feature has a README and tests | locks the shape in |
 
