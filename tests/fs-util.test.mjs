@@ -148,18 +148,22 @@ test('every caller keeps its own mode and folder rules: a private file never bec
     'panel.js': ['writeFileAtomic(lastRunsPath(), JSON.stringify(runs, null, 2), { dir: true });'],
     'profile-find.js': ['writeFileAtomic(file, JSON.stringify(data, null, 2), { dir: 0o700 });'],
     'profile-labels.js': ['writeFileAtomic(file, JSON.stringify(entries, null, 2));'],
-    'setup.js': [
-      'atomicWrite(file, content, mode === undefined ? { keepMode: true, dir: 0o700 } : { mode, dir: 0o700 });',
+    'host-install.js': [
       'writeFileAtomic(launcher, launcherContents({ platform, nodePath }), 0o700);',
       "for (const target of manifests) writeFileAtomic(target, `${JSON.stringify(manifest, null, 2)}\\n`, 0o600);",
+    ],
+    'mcp-clients.js': [
       'writeFileAtomic(plan.file, `${content}${spacer}${codexBlock({ nodePath, serverPath })}`);',
       'writeFileAtomic(plan.file, `${JSON.stringify(config, null, 2)}\\n`);',
+    ],
+    'setup-write.js': [
+      'atomicWrite(file, content, mode === undefined ? { keepMode: true, dir: 0o700 } : { mode, dir: 0o700 });',
     ],
     'workflow-store.js': ['writeFileAtomic(file, body, { unique: true });'],
   };
   const folder = path.join(import.meta.dirname, '..', 'bridge-server');
   const users = fs.readdirSync(folder).filter((f) => f.endsWith('.js') && f !== 'fs-util.js'
-    && fs.readFileSync(path.join(folder, f), 'utf8').includes("require('./fs-util')"));
+    && /require\('\.\/(fs-util|setup-write)'\)/.test(fs.readFileSync(path.join(folder, f), 'utf8')));
   assert.deepEqual(users.sort(), Object.keys(calls).sort(), 'a new caller states its rules here');
   for (const [file, expected] of Object.entries(calls)) {
     const found = fs.readFileSync(path.join(folder, file), 'utf8').split(/\r?\n/).map((line) => line.trim())

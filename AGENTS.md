@@ -105,7 +105,12 @@ node bridge-server/index.js --uninstall [--purge]
 | `src/background/service-worker.ts` | Sessions, tab groups, approvals, pause/resume, per-tab locks, `tabNotice` |
 | `bridge-server/server.js` | Authenticated loopback-only WebSocket bridge: listener, loopback/Host/Origin checks, token and pairing, protocol check, rate and size limits, the rule that a profile answers only for its own calls (SEC-M1), call queue and delivery, agent sessions |
 | `bridge-server/profile-router.js` | The profile side of the bridge (`createProfileRouter`, built by server.js): connected profiles and their names, aliases and build, which session is bound to which profile, name matching, `profile_info` / `profile_probe` questions and replies, `profiles` broadcasts. Sole writer of a session's `profile`; never sees the pairing token |
-| `bridge-server/native-host.js`, `setup.js`, `extension-id.js` | Chrome native messaging framing, one-time host registration/doctor/MCP client entries, the stable extension id (see ADR-010) |
+| `bridge-server/native-host.js`, `extension-id.js` | Chrome native messaging framing, the stable extension id and the `setup --dev` flag (see ADR-010) |
+| `bridge-server/setup.js` | The `setup` command and its prompts, and the one place tests import every setup name from (it re-exports the modules below). Offers the agent guide |
+| `bridge-server/host-install.js`, `setup-write.js` | The native host: launcher, host manifest, per-platform locations, the HKCU Chrome and Edge keys, Chrome policy checks, `register`/`unregisterNativeHost`. `setup-write.js` is the one atomic write (and its modes) for the host files and the client configs |
+| `bridge-server/mcp-clients.js`, `mcp-client-check.js` | The MCP clients setup knows (file, TOML/JSON reading, plan, apply, other-browser detection); and the live check of a configured client for `doctor` (handshake, `cmdArg` cmd.exe quoting, system `cmd`/`taskkill` by full path) |
+| `bridge-server/doctor.js`, `wsl.js` | `browserzap doctor` (text and `--json`); WSL detection, kept dependency-free because `index.js` asks `insideWsl` on every start |
+| `bridge-server/extension-install.js`, `profiles-command.js` | `--extension` (the unpacked copy) and `uninstall`/`--uninstall` with its path guards (`unsafeTarget`); `browserzap profiles`. `index.js` is argument dispatch and start-up and loads these only for their command |
 | `bridge-server/fs-util.js` | `writeFileAtomic`: the one write-beside-and-rename for the bridge's own files (private 0600 from the temporary file on, keep-mode and directory mode as options); `entitlements.js` and `pro/` keep their own |
 | `bridge-server/ensure-bridge.js` | "Ensure a bridge listens" shared by the MCP server and the native host (bounded polls) |
 | `bridge-server/mcp-server.js` | MCP stdio server, envelope, `executeTool` (live calls and workflow steps), workflow tools, `proGate` |
@@ -253,9 +258,11 @@ JavaScript and test hooks: keep them.
   policy. Never store refs, approval ids or sensitive values in a workflow.
 - Never gate a safety control behind Pro. Licensing and any network call stay out of `src/` (INV-7);
   `pro/` stays out of the core package (INV-8).
-- Native messaging (`setup.js`, ADR-010) is registered per user under HKCU. Tests must inject the
+- Native messaging (`host-install.js`, driven by `setup.js`, ADR-010) is registered per user under HKCU. Tests must inject the
   registry runner and a sandbox config dir, or use `--no-registry`; never run `setup` against the
-  real registry or edit the owner's real Claude Code / Codex / Cursor configs. The extension's private
+  real registry or edit the owner's real Claude Code / Codex / Cursor configs. The legacy `--uninstall` flag has no
+  `--no-registry` and deletes the real HKCU keys whenever a manifest exists in the (sandbox) config dir: in a sandbox run set
+  `BROWSERZAP_REG_BIN` to a harmless program (for example `node.exe`) first. The extension's private
   key is at `%USERPROFILE%\.browserzap-extension\key.pem` — never print, copy or commit it.
 - The licence-signing private key lives in `%USERPROFILE%\.browserzap-licensing\` and must never be read
   into output, copied into the repository or logged.
