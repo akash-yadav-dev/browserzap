@@ -133,7 +133,7 @@ const CLOSE_VERSION = 4005;
 
 /**
  * F18 (perf wave 1): a result frame from the extension is `JSON.stringify({ type: 'result', id, …, session })`
- * (src/actions/results.ts builds `type` and `id` first; service-worker.ts `reply` appends `session` last). For a large
+ * (src/actions/results.ts builds `type` and `id` first; src/background/calls.ts `reply` appends `session` last). For a large
  * one — a screenshot is up to 6 MB of base64 — the bridge needs only those two strings to route it, so it reads the
  * first and last bytes instead of parsing and re-serialising the whole frame.
  *

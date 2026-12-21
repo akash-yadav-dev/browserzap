@@ -316,8 +316,8 @@ e2e('chat: a message from a tab reaches only its agent, which listens, answers i
  *
  * Session ids may contain "-". Session `p` is a prefix of session `p-b`'s call ids (`p-b-w1` starts with `p-`), so before the
  * fix `p` finishing its task (browser_close_tab { all: true }), `p` ending, the person taking control of `p`, or a cancel
- * naming `p-b-w1` stopped `p-b`'s call. The four sites are finishTask, cleanupSession, takeControl and the `cancel` message in
- * src/background/service-worker.ts.
+ * naming `p-b-w1` stopped `p-b`'s call. The four sites are finishTask, cleanupSession and the `cancel` message in
+ * src/background/service-worker.ts, and takeControl in src/background/handoff.ts.
  *
  * Real bridge, real extension, real Chromium. The two agents are raw WebSocket clients with the pairing token, because an MCP
  * server always has a random session id and only a custom agent can pick `p` and `p-b` (the bridge accepts ids that match

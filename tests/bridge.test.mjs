@@ -1036,7 +1036,7 @@ test('SEC-M1: another profile cannot answer or end a session\'s call, and its ow
 // An agent (or a page whose text an agent relays) must not be able to forge a result, an approval, a finish or a
 // session end for another session. The bridge decides which session a frame belongs to (server.js "The bridge, not
 // the agent, decides"); the extension only acts on `action`, `cancel` (own ids only) and session messages, and
-// approvals are decided only by the person's trusted click (service-worker.ts `engine-approval`, side panel).
+// approvals are decided only by the person's trusted click (src/background/runtime-messages.ts `engine-approval`, side panel).
 // This section sits in its own block: its helpers (until, settle, stack, SECRET) are the section's own.
 {
 const SECRET = 'f'.repeat(64);
@@ -1995,8 +1995,8 @@ test('fast relay: a malformed frame for an id this bridge never sent is not rela
 
 test('fast relay: the extension\'s reply() puts type and id first and session last, so a large result takes the fast path (R1-10)', async () => {
   const { completed, failed } = await import('../src/actions/results.ts');
-  // The service worker's reply() is not exported; pin its composition, then run the same composition on real results.
-  const sw = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'background', 'service-worker.ts'), 'utf8');
+  // The worker's reply() (src/background/calls.ts) is not exported to tests; pin its composition, then run the same composition on real results.
+  const sw = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'background', 'calls.ts'), 'utf8');
   assert.match(sw, /const \{ type, id, \.\.\.rest \} = result;\s*send\(\{ type, id, \.\.\.rest, session: sessionId \}/);
   const compose = (result, sessionId) => { const { type, id, ...rest } = result; return { type, id, ...rest, session: sessionId }; };
   const big = { payload: { shot: pad() }, evidence: { note: '"session":"victim"}' } };

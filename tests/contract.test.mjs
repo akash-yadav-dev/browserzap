@@ -365,7 +365,7 @@ test('the debugging limits the bridge puts in its schemas are the ones the exten
   assert.equal(bridge.DEFAULT_STORAGE_ITEMS, read(storage, 'DEFAULT_LIMIT'), 'page_storage default');
   assert.equal(bridge.MAX_STORAGE_ITEMS, read(storage, 'MAX_LIMIT'), 'page_storage maximum');
   // The bridge's probe wait is the extension's own bound (its answer must arrive first: PROFILE_REPLY_MARGIN_MS on top).
-  assert.equal(bridge.PROFILE_PROBE_TIMEOUT_MS, read('src/background/service-worker.ts', 'PROBE_READY_MS'), 'profile probe bound');
+  assert.equal(bridge.PROFILE_PROBE_TIMEOUT_MS, read('src/background/profile-probe.ts', 'PROBE_READY_MS'), 'profile probe bound');
   // A HAR the extension builds must always fit what `save: true` agrees to write: the bridge's cap is the larger one
   // (4 MiB against the extension's 4 000 000 bytes today, both counted as UTF-8), never the smaller.
   assert.ok(read(detail, 'HAR_MAX_BYTES') <= bridge.MAX_HAR_BYTES, 'the extension never builds a HAR the bridge refuses to save');
@@ -482,7 +482,7 @@ test('2b: the Stop pill is the one overlay part with a bounded "dead" time; the 
 });
 
 test('SEC-H10: a call still running when its session ended cannot write the control state back', () => {
-  const source = fs.readFileSync(path.join(root, 'src', 'background', 'service-worker.ts'), 'utf8');
+  const source = fs.readFileSync(path.join(root, 'src', 'background', 'session-store.ts'), 'utf8');
   const body = source.slice(source.indexOf('function saveControl('), source.indexOf('function forgetControl('));
   assert.match(body, /if \(sessions\.get\(session\.id\) !== session\) return;/, 'saveControl must skip a session that is no longer the live one');
 });
@@ -496,8 +496,13 @@ test('perf 3b-2: Comment mode replaces its state object and never edits one in p
 
 test('perf 3b-2: the worker bounds what it remembers about challenges and workspaces', () => {
   const source = fs.readFileSync(path.join(root, 'src', 'background', 'service-worker.ts'), 'utf8');
-  assert.match(source, /setBounded\(clearedChallenges, pause\.docId, session\.id, MAX_CLEARED_CHALLENGES\)/);
-  assert.doesNotMatch(source, /clearedChallenges\.set\(/, 'every cleared challenge goes through the cap');
+  const handoff = fs.readFileSync(path.join(root, 'src', 'background', 'handoff.ts'), 'utf8');
+  assert.match(handoff, /setBounded\(clearedChallenges, pause\.docId, session\.id, MAX_CLEARED_CHALLENGES\)/);
+  // The map lives in handoff.ts and is exported: no file of the worker may write it except through the cap.
+  for (const file of fs.readdirSync(path.join(root, 'src', 'background')).filter((name) => name.endsWith('.ts'))) {
+    const text = fs.readFileSync(path.join(root, 'src', 'background', file), 'utf8');
+    assert.doesNotMatch(text, /clearedChallenges\.set\(/, `${file}: every cleared challenge goes through the cap`);
+  }
   assert.match(source, /chrome\.tabGroups\?\.onRemoved\.addListener\(\(group\) => \{ workspaceTitles\.delete\(group\.id\); \}\)/);
 });
 

@@ -71,7 +71,7 @@ const LIMITS = Object.freeze({
  * Chrome process), each within PROFILE_PROBE_TIMEOUT_MS: about 10 s at worst.
  *
  * PROFILE_PROBE_TIMEOUT_MS is the extension's own bound (PROBE_READY_MS in
- * src/background/service-worker.ts: 10 s to open the tab, load it and read it).
+ * src/background/profile-probe.ts: 10 s to open the tab, load it and read it).
  * The bridge waits that plus PROFILE_REPLY_MARGIN_MS, so the extension's own
  * answer — "TIMEOUT, the page did not finish loading" with its reason — arrives
  * before the bridge gives up. Waiting exactly as long as the extension does

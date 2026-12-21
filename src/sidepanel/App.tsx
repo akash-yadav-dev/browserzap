@@ -161,7 +161,7 @@ export function App() {
     || inGroup(e.tabId) || (e.tabId === undefined && hereIds.has(e.session)));
   const listening = here.find((s) => s.listening)?.name ?? null;
 
-  // What the agent is doing right now (service-worker.ts, activity) — the one-line status under the chat.
+  // What the agent is doing right now (src/background/action-log.ts, activity) — the one-line status under the chat.
   const activity = state?.activity ?? null;
   const workingSession = activity ? here.find((s) => s.id === activity.sessionId) : undefined;
   const working = workingSession && activity ? { name: workingSession.name, text: activity.text } : null;
