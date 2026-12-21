@@ -945,7 +945,7 @@ e2e('a key approved for one control is not pressed when the focus moves to anoth
   const card = await until(() => approvalCard('key-activation.html'), { what: 'the on-page approval card' });
   assert.match(card.text, /presses button "Delete account"/);
 
-  // The repeated call waits for the decision (up to 20 s). The focus moves while it waits, then the person approves.
+  // The repeated call waits for the decision (up to APPROVAL_HOLD_MS). The focus moves while it waits, then the person approves.
   const held = call('browser_press_key', { key: 'Space', approvalId: ask.approvalId });
   await sleep(500);
   await page('key-activation.html', `document.getElementById('save-draft').focus()`);

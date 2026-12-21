@@ -87,13 +87,18 @@ e2e('B-trace: with BROWSERZAP_TRACE set a timed result carries timings.receivedA
     // File order, not a sort on `t`: every hop is one synchronous append by the process that reached it, so the order of
     // lines IS the order of events. Sorting on the millisecond stamp reordered two hops that share a millisecond, or that
     // two processes stamp a millisecond apart the wrong way round (a coarse per-process clock), and failed an order that
-    // was in fact right. The stamps are still held to "never more than a few ms backwards" below.
+    // was in fact right. The stamps are held to a bound below: 5 ms within one process; 35 ms between two, because each
+    // process reads its own copy of the Windows clock, which can be a tick (about 16 ms) off either way.
     const chain = rows.filter((r) => r.id === clickStart.id);
     const order = ['exec.start', 'exec.send', 'bridge.in', 'bridge.to_ext', 'bridge.from_ext', 'bridge.to_agent', 'exec.result'];
     const seen = chain.map((r) => r.hop).filter((h) => order.includes(h));
     assert.deepEqual(seen, order, `one call's hops in order: ${seen.join(' > ')}`);
+    const notBefore = (later, earlier, slack) => assert.ok(later.t >= earlier.t - slack,
+      `stamp of ${later.hop} (${later.t}) is before ${earlier.hop} (${earlier.t}) by more than ${slack} ms`);
     for (let i = 1; i < chain.length; i += 1) {
-      assert.ok(chain[i].t >= chain[i - 1].t - 5, `stamp of ${chain[i].hop} (${chain[i].t}) is not before ${chain[i - 1].hop} (${chain[i - 1].t}) by more than clock jitter`);
+      notBefore(chain[i], chain[i - 1], chain[i].pid === chain[i - 1].pid ? 5 : 35);
+      const samePid = chain.slice(0, i).findLast((r) => r.pid === chain[i].pid);
+      if (samePid) notBefore(chain[i], samePid, 5);
     }
     // The extension's stamp sits between the bridge handing it the call and the bridge hearing back.
     const toExt = chain.find((r) => r.hop === 'bridge.to_ext').t;

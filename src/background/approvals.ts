@@ -18,8 +18,8 @@ const APPROVAL_TTL_MS = 5 * 60_000;
  * agent's call this long for their answer, so the common "person is watching" case needs one call instead of a
  * refusal and a repeat. Nothing else changes: only `decideApproval` (a trusted click on the card or the panel's
  * button, re-checked by the service worker) can approve, the agent's call is blocked for the whole hold, and a hold
- * that ends unanswered returns USER_CONFIRMATION_REQUIRED exactly as before. Well inside the repeat hold
- * (LIMITS.APPROVAL_HOLD_MS) that every acting call's bridge deadline already allows for (bridge-server/limits.js).
+ * that ends unanswered returns USER_CONFIRMATION_REQUIRED exactly as before. Well inside the production repeat hold
+ * (LIMITS.APPROVAL_HOLD_MS, 20 s) that every acting call's bridge deadline already allows for (bridge-server/limits.js).
  */
 export const FIRST_APPROVAL_HOLD_MS = 8_000;
 

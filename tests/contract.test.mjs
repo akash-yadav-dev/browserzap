@@ -339,7 +339,7 @@ test('production time limits are the same in the bridge and the extension', () =
   assert.deepEqual(extension, { ...LIMITS });
 
   // Pinned so a test speed-up can never move a production behaviour. The E2E
-  // build may only override the three timers below (webpack `--env e2e`).
+  // build may only override the four timers below (webpack `--env e2e`).
   assert.equal(extension.DEFAULT_SETTLE_MS, 1500, 'the blind click settle is a safety behaviour, not a test knob');
   // Perf wave 1 tried 60 s (A11); the owner put it back to 300 s (N-3, D-35), so the pin is main's value again.
   assert.equal(extension.DEBUGGER_IDLE_MS, 300000);
@@ -365,18 +365,18 @@ test('the debugging limits the bridge puts in its schemas are the ones the exten
   // The bridge's probe wait is the extension's own bound (its answer must arrive first: PROFILE_REPLY_MARGIN_MS on top).
   assert.equal(bridge.PROFILE_PROBE_TIMEOUT_MS, read('src/background/service-worker.ts', 'PROBE_READY_MS'), 'profile probe bound');
   // A HAR the extension builds must always fit what `save: true` agrees to write: the bridge's cap is the larger one
-  // (4 MiB against the extension's 4 000 000 bytes today), never the smaller.
+  // (4 MiB against the extension's 4 000 000 bytes today, both counted as UTF-8), never the smaller.
   assert.ok(read(detail, 'HAR_MAX_BYTES') <= bridge.MAX_HAR_BYTES, 'the extension never builds a HAR the bridge refuses to save');
   assert.ok(bridge.DEFAULT_STREAM_MESSAGES <= bridge.MAX_STREAM_MESSAGES && bridge.DEFAULT_STORAGE_ITEMS <= bridge.MAX_STORAGE_ITEMS);
 });
 
-test('the compile-time E2E build shortens exactly three timers, and nothing else', () => {
+test('the compile-time E2E build shortens exactly four timers, and nothing else', () => {
   const source = fs.readFileSync(path.join(root, 'src', 'types', 'limits.ts'), 'utf8');
   const block = source.match(/E2E_LIMITS = \{([\s\S]*?)\} as const/);
   assert.ok(block, 'E2E_LIMITS must be declared in src/types/limits.ts');
   assert.match(block[1], /\.\.\.PRODUCTION_LIMITS/, 'everything else comes from the production values');
   const overrides = Object.fromEntries([...block[1].matchAll(/([A-Z_]+):\s*([\d_]+)/g)].map((m) => [m[1], Number(m[2].replace(/_/g, ''))]));
-  assert.deepEqual(overrides, { DEBUGGER_IDLE_MS: 2500, TAB_TRIM_IDLE_MS: 3000, SESSION_GRACE_MS: 2000 });
+  assert.deepEqual(overrides, { DEBUGGER_IDLE_MS: 2500, TAB_TRIM_IDLE_MS: 3000, SESSION_GRACE_MS: 2000, APPROVAL_HOLD_MS: 5000 });
   assert.match(source, /LIMITS = __BROWSERZAP_E2E__ \? E2E_LIMITS : PRODUCTION_LIMITS/, 'one compile-time choice, no runtime switch');
 
   const webpackConfig = fs.readFileSync(path.join(root, 'webpack.config.js'), 'utf8');

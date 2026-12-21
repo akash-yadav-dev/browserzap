@@ -152,20 +152,20 @@ the run lists every failed file with the command that re-runs it alone. `npm run
 - **Runs alone (`SERIAL`):** `many-tabs.e2e.mjs`, for its memory (1.6× an ordinary file) and because its 15 s bound is a timing assertion
   over 50 tabs. Nothing is there for a shared port or folder.
 - **Results.** Same tests, same machine: one worker 1566.6 s (368/368); two workers 813.2 s (367/368) and 808.7 s (368/368), 1.93×.
-  The one failure, `trace.e2e.mjs` (hop stamps from two processes may differ by more than the test's 5 ms), also fails when the file
-  runs alone (2 of 3 solo runs), so it is not caused by the worker count; see the 4c notes in `docs/audit-phases/PROGRESS.md`.
+  The one failure, `trace.e2e.mjs`, came from comparing the clocks of two processes to within 5 ms, not from the worker count; the
+  test now allows 35 ms between processes (two Windows clock ticks) and still 5 ms within one.
 - **A failure in a parallel run:** re-run that file alone with the printed command. Passing alone and failing beside another file is
   a parallel-isolation bug (fix it, or add the file to `SERIAL` with the measured reason), not a flake to ignore.
 
-`npm run build:e2e` compiles the same extension into `extension-e2e/` with exactly three timers at
-test values: `DEBUGGER_IDLE_MS` 2.5 s, `TAB_TRIM_IDLE_MS` 3 s and `SESSION_GRACE_MS` 2 s. It is a
+`npm run build:e2e` compiles the same extension into `extension-e2e/` with exactly four timers at
+test values: `DEBUGGER_IDLE_MS` 2.5 s, `TAB_TRIM_IDLE_MS` 3 s, `SESSION_GRACE_MS` 2 s and `APPROVAL_HOLD_MS` 5 s. It is a
 webpack `--env e2e` define, so a shipped build has no runtime switch that can shorten them
-(`tests/contract.test.mjs` pins the production values and the three overrides).
+(`tests/contract.test.mjs` pins the production values and the four overrides).
 `DEFAULT_SETTLE_MS` and every other production value are untouched. The runner refuses to start a
 lane whose build is missing instead of letting every file skip.
 
-The E2E build also shortens three timers on the bridge side only where the harness creates the
-bridge: `createBridgeServer({ limits })` is a test-only seam, used for the session grace period;
+On the bridge side only the session grace period is shortened, where the harness creates the
+bridge: `createBridgeServer({ limits })` is a test-only seam;
 production callers pass none.
 
 ### Diagnostics

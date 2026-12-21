@@ -987,3 +987,9 @@ Findings (reviewer): no must-fix. Should-fix: S1 no test pins the call-site opti
 Not checked: the ts-hooks measurement (item 4, left as the implementer decided), a real POSIX umask, the full E2E suite, real-timers, headed demo, setup/uninstall.
 
 Coordinator, after the 5b review: S1 (each caller's mode and folder rules pinned in fs-util.test.mjs, proven with two mutants), S2 (zoom in the clean-up test, proven with one mutant) and all nits applied. S3 (HAR size counted in characters) and S4 (one stale tab id keeps the others open) are older bugs: fixed in a separate commit.
+
+## After phase 5: two older bugs, two owner decisions (2026-12-21)
+- Fixed, each with a test that fails without the fix: S4, one tab that was already gone kept the agent's other tabs open (src/background/close-tabs.ts, one call per tab); S3, page_har counted characters, not bytes.
+- Owner approved both open decisions. trace.e2e.mjs: hop order still exact, stamps within 5 ms in one process and 35 ms between two (6 of 6 solo runs passed). APPROVAL_HOLD_MS 5 s in the E2E build only; shipped build checked at 20 s, bridge allowance unchanged.
+- Review GREEN; its wording findings applied. Full E2E, one worker: 367/368 before the two decisions (the trace clock check), 368/368 after. Wall time 1556 s -> 1447 s (109 s saved, less than the 170 s estimated).
+- Phase 5 is complete. Next: phase 6.

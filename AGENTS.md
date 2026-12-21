@@ -65,7 +65,7 @@ npm run release:check                   :: version/protocol agreement + verify +
 npm run build                           :: webpack -> extension/
 npm run build:e2e                       :: webpack --env e2e -> extension-e2e/ (test timers only; never shipped)
 npm run test:e2e:fast                   :: ~11 min before a commit (needs build:e2e)
-npm run test:e2e                        :: 368 real-browser tests in thirty-three files, E2E build, 26 min at one worker, 13.5 min at two (before a PR); two files at once only with 4.5 GB free and 8+ CPUs, or --workers=N
+npm run test:e2e                        :: 368 real-browser tests in thirty-three files, E2E build, 24 min at one worker, 13.5 min at two (before a PR); two files at once only with 4.5 GB free and 8+ CPUs, or --workers=N
 npm run test:e2e:parallel               :: the same, two files at a time (wants 4.5 GB free: 1.5 GB reserve + 1.5 GB per file; scripts/e2e-workers.mjs)
 npm run test:e2e:per-file               :: the same, one process per file, one at a time (a busy or small machine; same result)
 npm run test:e2e:real-timers            :: the same suite against production timers, ~15 min+ (nightly/release)
