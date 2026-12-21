@@ -101,7 +101,7 @@ test('isLoopbackAddress recognises loopback forms and rejects everything else', 
 
 test('the bind host is never a wildcard', () => {
   // BIND_HOST is defined in constants.js and imported by server.js (and by everything else that needs it).
-  for (const file of ['server.js', 'constants.js']) {
+  for (const file of ['server.js', 'constants.js', 'profile-router.js']) {
     const source = fs.readFileSync(path.join(import.meta.dirname, '..', 'bridge-server', file), 'utf8');
     const withoutComments = source
       .split('\n')
