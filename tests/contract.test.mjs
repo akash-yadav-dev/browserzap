@@ -47,7 +47,9 @@ test('modules that need only the port, the loopback host or the protocol number 
   const code = (file) =>
     `require(${JSON.stringify(path.join(root, 'bridge-server', file))});` +
     "console.log(JSON.stringify(Object.keys(require.cache).filter((f) => /bridge-server[\\\\/](server|panel)\\.js$/.test(f))))";
-  for (const file of ['ensure-bridge.js', 'probe.js', 'native-host.js', 'setup.js', 'setup-write.js', 'host-install.js', 'mcp-clients.js', 'mcp-client-check.js', 'doctor.js', 'wsl.js', 'extension-install.js', 'profiles-command.js']) {
+  for (const file of ['ensure-bridge.js', 'probe.js', 'native-host.js', 'setup.js', 'setup-write.js', 'host-install.js', 'mcp-clients.js', 'mcp-client-check.js', 'doctor.js', 'wsl.js', 'extension-install.js', 'profiles-command.js',
+    'mcp-bridge-link.js', 'mcp-auto-launch.js', 'mcp-profile-tools.js', 'mcp-status.js', 'mcp-file-tools.js', 'mcp-feedback.js',
+    'mcp-workflow-tools.js', 'mcp-composite-calls.js', 'mcp-transport.js']) {
     const run = spawnSync(process.execPath, ['-e', code(file)], { encoding: 'utf8', env: { ...process.env, BROWSERZAP_HOME: sandbox } });
     assert.equal(run.status, 0, `${file} loads: ${run.stderr}`);
     assert.deepEqual(JSON.parse(run.stdout), [], `${file} must not load server.js or panel.js just to read a constant`);
