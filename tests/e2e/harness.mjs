@@ -78,8 +78,8 @@ export function isAlive(pid) {
 
 /**
  * Which build the lanes run (T2): the normal build keeps production timers;
- * `extension-e2e/` is the same code compiled with the three long timers at
- * 2–3 s (`npm run build:e2e`). The runner sets this from `--e2e-limits` /
+ * `extension-e2e/` is the same code compiled with four long timers at
+ * 2–5 s (`npm run build:e2e`). The runner sets this from `--e2e-limits` /
  * `--real-timers`; nothing in a shipped build can switch it at runtime.
  */
 export const E2E_LIMITS = process.env.BROWSERZAP_E2E_LIMITS === '1';
@@ -90,6 +90,7 @@ export const E2E_LIMIT_OVERRIDES = Object.freeze({
   DEBUGGER_IDLE_MS: 2_500,
   TAB_TRIM_IDLE_MS: 3_000,
   SESSION_GRACE_MS: 2_000,
+  APPROVAL_HOLD_MS: 5_000,
 });
 
 const { LIMITS: PRODUCTION_LIMITS } = require('../../bridge-server/limits.js');

@@ -75,7 +75,7 @@ npm ci
 :: 2. Verify your environment — this is the command to trust
 npm run verify          :: lint + typecheck + tests
 npm run build           :: produces extension/ (for your checkout, the E2E suite and package:store)
-npm run build:e2e       :: produces extension-e2e/ (the test build; the three long timers at 2–3 s)
+npm run build:e2e       :: produces extension-e2e/ (the test build; four long timers at 2–5 s)
 
 :: 3. One-time setup: register the native messaging host. --dev also accepts this checkout's
 ::    unpacked build; without it the host accepts only the Chrome Web Store extension.

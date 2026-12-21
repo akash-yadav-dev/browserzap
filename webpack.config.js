@@ -10,7 +10,7 @@ const { E2E_DIST_DIR, E2E_MARKER_FILE } = require('./scripts/e2e-build.cjs');
  * (decision recorded in docs/archive/PHASE_1_REPORT.md) so every permission and policy
  * change only has to be reasoned about once.
  *
- * `--env e2e` (npm run build:e2e) compiles the three long timers at their test
+ * `--env e2e` (npm run build:e2e) compiles four long timers at their test
  * values. It is a compile-time constant: a shipped build has no runtime switch
  * that can shorten them (docs/TESTING.md, T2 of the E2E plan). That build is
  * written to its own folder and carries a marker, so it can never be packaged

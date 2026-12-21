@@ -106,7 +106,7 @@ export function zip(files) {
 export function storeFiles(extensionDir, expectedVersion) {
   const manifestFile = path.join(extensionDir, 'manifest.json');
   if (!fs.existsSync(manifestFile)) throw new Error(`${manifestFile} not found. Run "npm run build" first.`);
-  // The E2E build runs the three long timers at 2–3 s (dist/chrome-e2e, then
+  // The E2E build runs four long timers at 2–5 s (dist/chrome-e2e, then
   // extension-e2e). Shipping it would make a release detach the debugger, trim
   // tabs and drop sessions almost immediately, so it is refused by name.
   if (hasE2EMarker(extensionDir)) {
