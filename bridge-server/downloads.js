@@ -139,7 +139,10 @@ const MAX_WATCHED_NAMES = 500;
  * `arrivedSince(ms)` follows `arrived`: files that appeared during the call, partial ones collapsed into their final
  * name. A name touched but born before the call (an old file rewritten) is not a download, like `since`.
  */
-function createArrivalWatcher(dir, { watch = fs.watch, now = Date.now } = {}) {
+function createArrivalWatcher(dir, { watch = fs.watch, now = Date.now, platform = process.platform } = {}) {
+  // macOS can batch notifications past the click reply. Use the caller's
+  // before/after name snapshots so even an immediate reply sees a new file.
+  if (platform === 'darwin') return null;
   /** name → when it was last created or renamed. Insertion order is age order (re-set on every event). */
   const seen = new Map();
   let healthy = true;
