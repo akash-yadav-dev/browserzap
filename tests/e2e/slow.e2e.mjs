@@ -47,13 +47,15 @@ function e2e(name, fn) {
 
 const call = (tool, args) => mcp.call(tool, args);
 const events = async () => JSON.parse(await stack.pageEval('slow.html', 'JSON.stringify(window.__events)'));
-const open = async () => {
-  const r = await call('browser_navigate', { url: `${base}/slow.html` });
+const open = async (query = '') => {
+  const r = await call('browser_navigate', { url: `${base}/slow.html${query}` });
   assert.equal(r.ok, true, r.summary);
 };
 
-e2e('a form rendered 1.4 s after load is filled and submitted with no wait call', async () => {
-  await open();
+e2e('a form rendered after 1.4 s is filled and submitted with no wait call', async () => {
+  await open('?manualProfile');
+  // Navigation and browser startup must not consume the target wait under test.
+  await stack.pageEval('slow.html', 'window.loadProfile(); true');
   const fill = await call('field_fill', { target: { label: 'Display name' }, value: 'Slow Sam' });
   assert.equal(fill.ok, true, fill.summary);
   assert.ok(fill.evidence.waitedForTargetMs > 500, `waited ${fill.evidence.waitedForTargetMs} ms`);
