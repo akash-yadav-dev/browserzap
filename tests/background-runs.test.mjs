@@ -164,6 +164,25 @@ test('20 sets in the background: the agent makes 3 calls and gets under 6 KB; a 
   assert.equal(note.params.message, '19 of 20 done, 1 need attention.');
 });
 
+test('closing stdin mid-batch delivers the completion notice before session_end', async (t) => {
+  const gate = { hold: true, waiting: [] };
+  const s = await stack({ gate });
+  let stopping;
+  t.after(() => stopping ?? s.stop());
+  const start = await s.call('workflow_run', { name: 'switch-account', paramSets: accounts(2), background: true });
+  assert.equal(start.envelope.ok, true, start.envelope.summary);
+  await until(() => gate.waiting.length);
+  stopping = s.stop();
+  await until(() => s.stderr().includes('waiting_for_background_run'));
+  gate.hold = false;
+  gate.waiting.shift()();
+  await stopping;
+  const session = s.received.find((m) => m.action === 'click').session;
+  const events = s.received.filter((m) => m.session === session && (m.action === 'notify' || m.type === 'session_end'));
+  assert.deepEqual(events.map((m) => m.action ?? m.type), ['notify', 'session_end']);
+  assert.equal(events[0].params.message, '2 of 2 done.');
+});
+
 test('rerunFailed repeats only the sets that did not complete, and resumes at the failed step', async (t) => {
   const s = await stack();
   t.after(() => s.stop());
