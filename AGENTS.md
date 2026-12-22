@@ -272,8 +272,7 @@ JavaScript and test hooks: keep them.
   `pro/` stays out of the core package (INV-8).
 - Native messaging (`host-install.js`, driven by `setup.js`, ADR-010) is registered per user under HKCU. Tests must inject the
   registry runner and a sandbox config dir, or use `--no-registry`; never run `setup` against the
-  real registry or edit the owner's real Claude Code / Codex / Cursor configs. The legacy `--uninstall` flag has no
-  `--no-registry` and deletes the real HKCU keys whenever a manifest exists in the (sandbox) config dir: in a sandbox run set
+  real registry or edit the owner's real Claude Code / Codex / Cursor configs. Both uninstall spellings accept `--no-registry`. In sandbox tests also set
   `BROWSERZAP_REG_BIN` to a harmless program (for example `node.exe`) first. The extension's private
   key is at `%USERPROFILE%\.browserzap-extension\key.pem` — never print, copy or commit it.
 - The licence-signing private key lives in `%USERPROFILE%\.browserzap-licensing\` and must never be read

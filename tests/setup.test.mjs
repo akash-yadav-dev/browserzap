@@ -66,6 +66,7 @@ function makeSandbox() {
 function sandboxEnv(box, extra = {}) {
   return {
     ...process.env,
+    BROWSERZAP_REG_BIN: process.execPath, // Never touch HKCU, even if a CLI flag regresses.
     HOME: box.home,
     USERPROFILE: box.home,
     LOCALAPPDATA: box.local,

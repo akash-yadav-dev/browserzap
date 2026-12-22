@@ -90,6 +90,7 @@ function makeSandbox() {
     extension: path.join(home, 'BrowserZap', 'extension'),
     env: {
       ...process.env,
+      BROWSERZAP_REG_BIN: process.execPath, // Never touch HKCU, even if a CLI flag regresses.
       HOME: home,
       USERPROFILE: home,
       LOCALAPPDATA: local,
@@ -426,6 +427,28 @@ test('uninstall is non-interactive, needs no installed copy and is safe to repea
     const misuse = runCli(box, ['--purge']);
     assert.equal(misuse.status, 2, '--purge on its own is a usage error');
     assert.match(misuse.stderr, /--uninstall --purge/);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('both uninstall spellings honor --no-registry and register by default', () => {
+  const box = makeSandbox();
+  try {
+    // Stop at the CLI boundary so the same check runs on every platform.
+    const probe = path.join(box.root, 'probe.cjs');
+    fs.writeFileSync(probe, [
+      "const install = require(require('node:path').join(require('node:path').dirname(process.argv[1]), 'extension-install.js'));",
+      "install.uninstallExtension = (purge, { register = true } = {}) => { console.log(JSON.stringify({ purge, register })); process.exit(0); };",
+    ].join(' '));
+    for (const command of ['uninstall', '--uninstall']) {
+      for (const register of [false, true]) {
+        const args = [command, '--purge', ...(register ? [] : ['--no-registry'])];
+        const result = runCli(box, args, { env: { NODE_OPTIONS: '--require="' + probe.split(path.sep).join('/') + '"' } });
+        assert.equal(result.status, 0, result.stderr);
+        assert.deepEqual(JSON.parse(result.stdout), { purge: true, register }, args.join(' '));
+      }
+    }
   } finally {
     cleanup(box);
   }
