@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@react-three/fiber": "9.2.0",
-    "@remotion/cli": "^4.0.0",
+    "@remotion/cli": "^4.0.551",
     "@remotion/three": "^4.0.0",
     "react": "19.2.3",
     "react-dom": "19.2.3",
