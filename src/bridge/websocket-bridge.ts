@@ -24,10 +24,19 @@ const VALID_INBOUND_TYPES = new Set([
   'action', 'cancel', 'ping', 'session_start', 'session_end', 'session_update', 'profile_action',
 ]);
 
-function isValidAgentMessage(msg: unknown): msg is AgentMessage {
+/** A TCP port the bridge can listen on: a whole number from 1 to 65535. */
+export function isValidPort(port: unknown): port is number {
+  return typeof port === 'number' && Number.isInteger(port) && port >= 1 && port <= 65535;
+}
+
+/** Messages that belong to one session carry its id (a string): the service worker looks sessions up by it. */
+const SESSION_MESSAGE_TYPES = new Set(['action', 'cancel', 'session_start', 'session_end', 'session_update']);
+
+export function isValidAgentMessage(msg: unknown): msg is AgentMessage {
   if (!msg || typeof msg !== 'object') return false;
   const m = msg as Record<string, unknown>;
   if (typeof m.type !== 'string' || !VALID_INBOUND_TYPES.has(m.type)) return false;
+  if (SESSION_MESSAGE_TYPES.has(m.type) && (typeof m.session !== 'string' || !m.session)) return false;
   if (m.type === 'action') {
     if (typeof m.id !== 'string' || !m.id) return false;
     if (typeof m.action !== 'string' || !VALID_AGENT_ACTIONS.has(m.action)) return false;
@@ -90,7 +99,7 @@ export interface ProfileInfo {
 // The bridge listens on loopback only. `localhost` would also resolve to ::1 on
 // some Windows configurations, so the address is pinned.
 const BRIDGE_HOST = '127.0.0.1';
-// Must equal PROTOCOL_VERSION in bridge-server/server.js.
+// Must equal PROTOCOL_VERSION in bridge-server/constants.js.
 const PROTOCOL_VERSION = 4;
 
 const DEFAULT_PORT = 9334;
@@ -115,42 +124,22 @@ const HELPER_RESTART_RETRY_MS = 10_000;
 // and the extension stayed offline for good after a reconnect.
 const CONNECT_TIMEOUT_MS = 5000;
 
-// MV3 backgrounds (Chrome SW, Firefox event page) idle-stop after ~30s,
-// which kills setInterval. We ride chrome.alarms as a backup.
+// The MV3 service worker idle-stops after ~30s, which kills setInterval. We ride chrome.alarms as a backup.
 //
-// Firefox MV3 has a hard 1-minute minimum for alarm periods — a single
-// 1-min alarm fires too late to prevent the very first idle-stop, which
-// means the bg keeps flapping. The documented workaround is three alarms
-// staggered 20s apart (see Mozilla Discourse #128327): together they
-// produce an alarm event every 20s, well under Firefox's idle threshold,
-// which resets the idle timer and keeps the bg alive between reconnects.
+// Chrome (120+) accepts a 30 s alarm period, so one alarm is enough (perf wave 1, A16): one wake every 30 s, under
+// the idle limit, that also pokes a reconnect after the worker died. The names keep their old shape on purpose:
+// Chrome keeps alarms across extension updates, so an alarm created by an earlier version must be replaced under the
+// same name (renaming would leave the old one firing) and the two extra names, which older versions created, are
+// cleared.
 const POLL_ALARM_NAMES = ['obc-bridge-poll-0', 'obc-bridge-poll-1', 'obc-bridge-poll-2'];
-const POLL_ALARM_PERIOD_MINUTES = 1;
-const POLL_ALARM_STAGGER_MS = 20_000;
-/**
- * Chrome (120+) accepts a 30 s alarm period, so one alarm does what the three staggered ones do (perf wave 1, A16):
- * one wake every 30 s, under the service worker's idle limit, instead of three timers and their extra wakes.
- * Firefox keeps the staggered three (its 1-minute minimum).
- */
-const CHROME_POLL_ALARM_PERIOD_MINUTES = 0.5;
-const isFirefox = typeof navigator !== 'undefined' && /\bFirefox\//.test(navigator.userAgent);
+const POLL_ALARM_PERIOD_MINUTES = 0.5;
 
-/** (Re)create the reconnect/keep-awake alarms; creating an alarm with an existing name replaces it. */
+/** (Re)create the reconnect/keep-awake alarm; creating an alarm with an existing name replaces it. */
 function schedulePollAlarms(): void {
   if (typeof chrome === 'undefined' || !chrome.alarms) return;
-  if (!isFirefox) {
-    chrome.alarms.create(POLL_ALARM_NAMES[0], { periodInMinutes: CHROME_POLL_ALARM_PERIOD_MINUTES });
-    // Left over from a version that used three: one is enough now.
-    for (const name of POLL_ALARM_NAMES.slice(1)) chrome.alarms.clear(name).catch(() => {});
-    return;
-  }
   chrome.alarms.create(POLL_ALARM_NAMES[0], { periodInMinutes: POLL_ALARM_PERIOD_MINUTES });
-  setTimeout(() => {
-    try { chrome.alarms.create(POLL_ALARM_NAMES[1], { periodInMinutes: POLL_ALARM_PERIOD_MINUTES }); } catch {}
-  }, POLL_ALARM_STAGGER_MS);
-  setTimeout(() => {
-    try { chrome.alarms.create(POLL_ALARM_NAMES[2], { periodInMinutes: POLL_ALARM_PERIOD_MINUTES }); } catch {}
-  }, POLL_ALARM_STAGGER_MS * 2);
+  // Left over from a version that used three: one is enough now.
+  for (const name of POLL_ALARM_NAMES.slice(1)) chrome.alarms.clear(name).catch(() => {});
 }
 
 // Bridge rejects us because another extension (different instanceId) owns
@@ -180,7 +169,6 @@ export class WebSocketBridge {
   private socketCreatedAt = 0;
   private _status: ConnectionStatus = 'disconnected';
   private conflictReason: string | null = null;
-  private pendingRejectionReason: string | null = null;
   private messageQueue: Promise<void> = Promise.resolve();
   private nativeHello: (() => Promise<NativeHello | null>) | null;
   private lastNativeAttempt = 0;
@@ -208,6 +196,11 @@ export class WebSocketBridge {
 
   get status(): ConnectionStatus {
     return this._status;
+  }
+
+  /** The port this bridge connects to (the side panel and Settings name it in their messages). */
+  get bridgePort(): number {
+    return this.port;
   }
 
   /** True once a non-empty pairing token has been applied. */
@@ -260,6 +253,8 @@ export class WebSocketBridge {
   }
 
   setPort(port: number): void {
+    // A stored or pasted value that is not a port must not take the bridge off the one it has (SEC-M8).
+    if (!isValidPort(port)) return;
     const changed = this.port !== port;
     this.port = port;
     if (changed) {
@@ -447,19 +442,13 @@ export class WebSocketBridge {
           this.callbacks.onProfiles?.(parsed.data.profiles as ProfileSummary[]);
           return;
         }
-        // Bridge-originated event signalling we're being rejected. Stash the
-        // reason — onclose will flip us to the 'conflict' state with it.
-        if (parsed?.type === 'event' && parsed?.event === 'rejected') {
-          this.pendingRejectionReason = typeof parsed.data?.reason === 'string' ? parsed.data.reason : null;
-          return;
-        }
         if ((parsed?.type === 'panel_response' && typeof parsed.id === 'string') ||
           (parsed?.type === 'panel_event' && parsed.event === 'run_update' && parsed.data && typeof parsed.data === 'object')) {
           this.callbacks.onPanel?.(parsed);
           return;
         }
         if (!isValidAgentMessage(parsed)) {
-          console.warn('[OBCBridge] Rejected invalid message:', parsed?.type);
+          console.warn('[BrowserZap] Rejected invalid message:', parsed?.type);
           return;
         }
         // Lifecycle messages are processed in order so createSession finishes
@@ -472,7 +461,7 @@ export class WebSocketBridge {
         };
         this.messageQueue = this.messageQueue.then(handle, handle);
       } catch (err) {
-        console.error('[OBCBridge] Failed to parse message:', err);
+        console.error('[BrowserZap] Failed to parse message:', err);
       }
     };
 
@@ -494,7 +483,6 @@ export class WebSocketBridge {
         // before declaring the install unpaired.
         if (this.nativeHello && this.identity.token && !this.nativeRecoveryUsed) {
           this.nativeRecoveryUsed = true;
-          this.pendingRejectionReason = null;
           this.identity = { ...this.identity, token: '' };
           this.lastNativeAttempt = 0;
           this.setStatus('connecting');
@@ -507,7 +495,6 @@ export class WebSocketBridge {
           clearInterval(this.pollTimer);
           this.pollTimer = null;
         }
-        this.pendingRejectionReason = null;
         // A short reason with no token in it, shown in the side panel: the one
         // action that fixes it is the setup command (A5).
         this.setStatus('unauthorized', this.identity.token
@@ -523,19 +510,17 @@ export class WebSocketBridge {
           clearInterval(this.pollTimer);
           this.pollTimer = null;
         }
-        // Keep the staggered alarms running — we want to wake and re-check
+        // Keep the alarm running — we want to wake and re-check
         // whenever the other browser lets go. The fast 2s setInterval stays
         // off to avoid spamming rejections.
         schedulePollAlarms();
         // The panel shows the port by name: changing it is the one action that
         // fixes a port another install already owns (A5). The bridge's own
         // reason, when it sent one, follows in brackets.
-        const detail = (this.pendingRejectionReason || event.reason || '').trim();
-        this.pendingRejectionReason = null;
+        const detail = (event.reason || '').trim();
         this.setStatus('conflict', `Another install owns port ${this.port}: change the port in Settings.${detail ? ` (${detail})` : ''}`);
         return;
       }
-      this.pendingRejectionReason = null;
       this.setStatus('disconnected');
       // Nothing may be listening (an extension reload, a bridge that stopped):
       // the next poll asks the helper to start it, then reconnects (B-10).
@@ -550,12 +535,9 @@ export class WebSocketBridge {
   }
 
   private startPolling(): void {
-    // Schedule three alarms staggered 20s apart. Each has the minimum
-    // 1-minute period Firefox MV3 allows, but because they're offset they
-    // collectively fire every 20s — frequent enough to reset Firefox's
-    // idle timer and also serve as a reconnect poke after the bg dies.
-    // Overwrites any existing alarms with the same names on re-invocation
-    // (e.g. after the bg wakes from suspension).
+    // The 30 s alarm keeps the worker's idle timer from running out and also serves as a reconnect poke after
+    // the bg dies. Overwrites the existing alarm with the same name on re-invocation (e.g. after the bg wakes
+    // from suspension).
     schedulePollAlarms();
     if (this.pollTimer) return;
     this.pollTimer = setInterval(() => {

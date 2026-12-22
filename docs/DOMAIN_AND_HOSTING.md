@@ -18,9 +18,9 @@ Everything here is done in your Cloudflare and registrar accounts; nothing in th
 
 ## 2. The website (Cloudflare Pages)
 
-The site lives in `site/`: plain HTML pages sharing one header and footer (`site/src/partials/`), Tailwind compiled at
-build time, fonts self-hosted from `@fontsource-variable` (Newsreader for headlines, Inter for text), one 1 KB script
-(`site/public/theme.js`, the light/dark toggle, remembered on the visitor's device only), no cookies, no analytics.
+The site lives in `web/`: a Next.js app exported as static pages (`web/README.md`), Tailwind compiled at
+build time, fonts self-hosted from `web/public/fonts/` (Newsreader for headlines, Inter for text), one 1 KB script
+(`web/public/theme.js`, the light/dark toggle, remembered on the visitor's device only), no cookies, no analytics.
 
 Design rules (inspired by the calm, editorial style of mailcheap.ai, not copied): one neutral grey ramp carries
 canvas, cards, text and borders in light and dark; the brand blue from the logo appears only on the logo, links, focus
@@ -29,10 +29,10 @@ instead of shadows. The product demo on the home page is CSS-only tabs (Inspect,
 showing real BrowserZap result shapes.
 
 ```cmd
-npm run build:site                                    :: site/src → site/dist
+npm run build:site                                    :: web/ → web/out
 npx --yes wrangler@4.20.0 login                       :: once: opens Cloudflare in your browser
 npx --yes wrangler@4.20.0 pages project create browserzap --production-branch main   :: once
-npm run deploy:site                                   :: build + upload site/dist
+npm run deploy:site                                   :: build + upload web/out
 ```
 
 Then in **Workers & Pages → browserzap → Custom domains**: add `browserzap.com` and `www.browserzap.com`. Cloudflare

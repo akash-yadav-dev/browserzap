@@ -159,7 +159,7 @@ test('the schema keywords the validator implements are still the only ones used'
   // tools.js `check()` implements exactly this subset; a schema that used
   // anything else would validate as "unconstrained" and silently pass.
   // `$ref` since perf wave 1 (B5): check() resolves `#/properties/x` and `#/$defs/x` by own-property lookup and refuses
-  // chains (tests/perf-wave1-surface.test.mjs attacks it). Updated by T1 as an intended change.
+  // chains (the $ref block at the end of this file attacks it). Updated by T1 as an intended change.
   const ALLOWED = new Set(['type', 'properties', 'required', 'enum', 'minimum', 'maximum', 'minLength', 'maxLength',
     'minItems', 'maxItems', 'minProperties', 'additionalProperties', 'items', 'description', '$ref']);
   const seen = new Set();
@@ -253,3 +253,81 @@ test('publishing never changes a tool: same names, descriptions, required fields
   // MCP_TOOLS itself is untouched: the validator keeps every length cap.
   assert.equal(MCP_TOOLS.find((t) => t.name === 'element_click').inputSchema.properties.target.properties.ref.maxLength, 32);
 });
+
+// ─── $ref in tool schemas (perf wave 1, B5): the validator resolves by own properties only (D-22) ───
+// This section sits in its own block: `check`, `publishedTools` and `tool` are its own.
+{
+const { check, publishedTools } = require('../bridge-server/tools.js');
+const tool = (name) => MCP_TOOLS.find((t) => t.name === name);
+
+test('no published tool uses $ref, and every schema node with properties has a type (fix round 3, HOSTS-REF)', () => {
+  // Fix round 3 dropped B5's `$ref` sharing: a type-less `{ $ref }` breaks Continue + Gemini, Kimi-backed hosts, Claude
+  // Code before 2.1.131 and some Cursor calls (artifacts/perf-wave1/HOSTS-REF.md). The validator still resolves a
+  // local `$ref` safely (tests below), but nothing may publish one.
+  const problems = [];
+  const walk = (node, at) => {
+    if (!node || typeof node !== 'object') return;
+    if (Object.hasOwn(node, '$ref')) problems.push(`${at}: $ref ${node.$ref}`);
+    if (Object.hasOwn(node, '$defs') || Object.hasOwn(node, 'definitions')) problems.push(`${at}: $defs/definitions`);
+    if (!Array.isArray(node) && Object.hasOwn(node, 'properties') && !Object.hasOwn(node, 'type')) problems.push(`${at}: properties without type`);
+    for (const [k, v] of Object.entries(node)) walk(v, `${at}/${k}`);
+  };
+  for (const t of MCP_TOOLS) walk(t.inputSchema, `MCP_TOOLS ${t.name}`);
+  for (const t of publishedTools(MCP_TOOLS)) walk(t.inputSchema, `published ${t.name}`);
+  assert.deepEqual(problems, []);
+  // The nested copies are real inline objects, not references.
+  const props = (name) => publishedTools(MCP_TOOLS).find((t) => t.name === name).inputSchema.properties;
+  assert.equal(props('element_click').expect.properties.target.type, 'object');
+  assert.equal(props('element_drag').to.type, 'object');
+  assert.equal(props('wait_for_state').targetGone.type, 'object');
+});
+
+test('$ref: a shared target validates exactly like the inline one (nested messages unchanged)', () => {
+  const click = tool('element_click');
+  assert.match(validateArguments(click, { target: { name: 'x' }, expect: { target: { bogus: 1 } } }), /expect\.target\.bogus is not a known parameter/);
+  assert.match(validateArguments(click, { target: { name: 'x' }, expect: { target: {} } }), /expect\.target needs at least one of/);
+  assert.match(validateArguments(click, { target: { name: 'x' }, expect: { target: { name: 7 } } }), /expect\.target\.name must be a string/);
+  assert.equal(validateArguments(click, { target: { name: 'x' }, expect: { target: { role: 'heading', name: 'Done' } } }), null);
+  // Own-property lookups inside a referenced schema too: a JSON `__proto__` key is an unknown parameter, never a pass.
+  for (const raw of ['{"__proto__":{"name":"x"}}', '{"constructor":{"name":"x"}}', '{"hasOwnProperty":"x"}']) {
+    assert.match(validateArguments(click, { target: { name: 'x' }, expect: { target: JSON.parse(raw) } }), /not a known parameter|needs at least one of/, raw);
+  }
+});
+
+test('$ref: prototype keys, chains, foreign pointers and non-strings never resolve (D-22)', () => {
+  const root = (ref, extra = {}) => ({ type: 'object', additionalProperties: false, properties: { a: { type: 'string' }, b: { $ref: ref }, ...extra } });
+  const bad = [
+    '#/properties/__proto__', '#/properties/constructor', '#/properties/toString', '#/properties/hasOwnProperty',
+    '#/$defs/__proto__', '#/$defs/a', '#/properties/a/b', '#/properties/', 'http://evil.test/schema#/a', '#/properties/a ',
+    '#/../properties/a', '/properties/a', '#/PROPERTIES/a',
+  ];
+  for (const ref of bad) {
+    assert.match(check(root(ref), { b: 'x' }, 'args'), /does not resolve/, ref);
+  }
+  for (const ref of [42, null, { $ref: '#/properties/a' }, ['#/properties/a']]) {
+    assert.match(check(root(ref), { b: 'x' }, 'args'), /does not resolve/, JSON.stringify(ref));
+  }
+  // A reference to a reference is refused, so resolving can never loop.
+  assert.match(check(root('#/properties/c', { c: { $ref: '#/properties/c' } }), { b: 'x' }, 'args'), /does not resolve/);
+  assert.match(check(root('#/properties/c', { c: { $ref: '#/properties/b' } }), { b: 'x' }, 'args'), /does not resolve/);
+  // A good one works, and the type check still applies through it.
+  assert.equal(check(root('#/properties/a'), { b: 'x' }, 'args'), null);
+  assert.match(check(root('#/properties/a'), { b: 1 }, 'args'), /args\.b must be a string/);
+});
+
+test('$ref: a polluted Object.prototype cannot supply a schema', () => {
+  const schema = { type: 'object', additionalProperties: false, properties: { b: { $ref: '#/properties/polluted' } } };
+  const schemaDefs = { type: 'object', additionalProperties: false, properties: { b: { $ref: '#/$defs/polluted' } } };
+  Object.prototype.polluted = { type: 'string' }; // eslint-disable-line no-extend-native
+  Object.prototype.$defs = { polluted: { type: 'string' } }; // eslint-disable-line no-extend-native
+  try {
+    assert.match(check(schema, { b: 'x' }, 'args'), /does not resolve/);
+    assert.match(check(schemaDefs, { b: 'x' }, 'args'), /does not resolve/);
+    // And the argument side: an inherited "known parameter" is still unknown.
+    assert.match(validateArguments(tool('browser_status'), { polluted: 1 }), /not a known parameter/);
+  } finally {
+    delete Object.prototype.polluted;
+    delete Object.prototype.$defs;
+  }
+});
+}

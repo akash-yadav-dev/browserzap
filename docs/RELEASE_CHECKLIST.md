@@ -29,7 +29,7 @@ For trying work on the owner's own machine before it is public. **It must never 
 - [ ] The list of changes since the last public release is written from git, not from memory:
       `git log --oneline v<last>..HEAD` and the merged pull requests. Every item is either in the CHANGELOG or
       deliberately left out (internal-only, held behind a feature switch).
-- [ ] Features held back (e.g. `src/sidepanel/features.ts`, `BROWSERZAP_EXPERIMENTAL`) are off in this build and not
+- [ ] Features held back (e.g. `src/sidepanel/features.ts`) are off in this build and not
       described anywhere public.
 
 ### 2. Promises match the product
@@ -40,7 +40,7 @@ For trying work on the owner's own machine before it is public. **It must never 
 - [ ] **Defaults & permissions audit:** verify `DEFAULT_PERMISSIONS` (`src/permissions/rules.ts`) and approval UX
       (on-page card + side panel + "Always allow on this site" + Settings → Permissions + 8 s same-call hold) match
       `/`, `/docs/how-it-works`, `/docs/files`, `/docs/tools`, `/security`, `/privacy`, `pricing.md`, `llms-full.txt`,
-      `README.md`, `bridge-server/tools.js` and `mcp-server.js` instructions. Never describe `file_upload` as always
+      `README.md`, `bridge-server/tools.js` and the `mcp-transport.js` instructions. Never describe `file_upload` as always
       prompting when `upload` defaults to `allow`.
 - [ ] **Behavior & caveats audit:** every behavioral change in the release (e.g., trusted background clicks via focus
       emulation, lazy response-body buffering in `page_request`/`page_har`, remembered profile per folder, new CLI flags
@@ -48,7 +48,7 @@ For trying work on the owner's own machine before it is public. **It must never 
       `/docs/profiles`, `/docs/configuration`, `/docs/troubleshooting`, and `/docs/tools` (including tool options,
       error codes, and accurate `since` badges — only badge newly added tools, not existing tools with added options).
 - [ ] **Setup & client-list parity:** the copyable setup prompt on `/docs` (Option A), Option B, `llms-full.txt`, and
-      `README.md` all list the exact same auto-configured MCP clients as `mcpClientFiles()` in `bridge-server/setup.js`.
+      `README.md` all list the exact same auto-configured MCP clients as `mcpClientFiles()` in `bridge-server/mcp-clients.js`.
 - [ ] **CI & testing claims match `.github/workflows/ci.yml`:** never claim E2E or macOS runs "on every change" unless
       those jobs actually trigger on every PR.
 - [ ] **Homepage & agent files stay current:** the homepage "New in …" highlight uses the current release's highlights

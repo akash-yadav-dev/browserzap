@@ -72,3 +72,14 @@ test('a fragment-only address change is not a navigation', () => {
     null,
   );
 });
+
+test('SEC-H6: the note carries the address with credential parameters removed, before and after', () => {
+  const changes = diffTabState(
+    snapshot({ url: 'https://example.test/cb?code=oneTimeCode123&state=s1' }),
+    snapshot({ url: 'https://example.test/done#access_token=tok999tok999&expires_in=3600', docId: 'doc-2' }),
+  );
+  assert.ok(changes);
+  const text = JSON.stringify(changes);
+  assert.ok(!text.includes('oneTimeCode123') && !text.includes('tok999tok999'), text);
+  assert.ok(changes.urlBefore.includes('state=s1') && changes.urlAfter.includes('expires_in=3600'), 'the rest of the address stays');
+});

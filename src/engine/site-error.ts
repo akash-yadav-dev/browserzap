@@ -19,13 +19,15 @@ const MAX_HEADINGS = 2;
 export function siteErrorOf(network5xx: boolean): SiteError | null {
   const main = (document.querySelector('main') ?? document.body) as HTMLElement | null;
   if (!main) return null;
-  const headings = Array.from(document.querySelectorAll('h1,h2'))
-    .filter((h) => isVisible(h))
-    .slice(0, MAX_HEADINGS)
-    .map((h) => ({ level: Number(h.tagName[1]), text: clip(clean(textOf(h)), 120) }));
+  const headings: Array<{ level: number; text: string }> = [];
+  for (const h of document.querySelectorAll('h1,h2')) {
+    if (headings.length >= MAX_HEADINGS) break;
+    if (isVisible(h)) headings.push({ level: Number(h.tagName[1]), text: clip(clean(textOf(h)), 120) });
+  }
   return detectSiteError({
     headings,
-    text: clean(visibleTextUpTo(main, MAX_MAIN_TEXT)).slice(0, MAX_MAIN_TEXT),
+    // Only read when a 5xx makes a body phrase count (every snapshot calls this, almost always without one).
+    text: () => clean(visibleTextUpTo(main, MAX_MAIN_TEXT)).slice(0, MAX_MAIN_TEXT),
     network5xx,
   });
 }

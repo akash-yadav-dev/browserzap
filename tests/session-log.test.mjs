@@ -86,3 +86,10 @@ test(`files older than ${log.KEEP_DAYS} days are pruned`, async () => {
   fresh.createSessionLog({ session: 'p', client: () => 'x' }).write({ kind: 'tool', tool: 'browser_status', ok: true });
   assert.equal(fs.existsSync(old), false);
 });
+
+test('SEC-M4: a template URL is logged without user:password@, a query or a fragment', () => {
+  assert.equal(log.safeUrl('https://{{user}}:{{pw}}@shop.example/{{id}}/pay?token=1#x'), 'https://shop.example/{{id}}/pay');
+  assert.equal(log.safeUrl('https://admin:hunter2@shop.example/{{id}}'), 'https://shop.example/{{id}}');
+  assert.equal(log.safeUrl('https://u:p@shop.example/plain?a=b'), 'https://shop.example/plain', 'a parsed URL keeps origin and path only');
+  assert.equal(JSON.stringify(log.describeArgs({ url: 'https://{{user}}:secret@shop.example/{{id}}' })).includes('secret'), false);
+});

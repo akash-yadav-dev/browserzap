@@ -101,7 +101,10 @@ test('a message from the side panel wakes a waiting feedback_wait at once, not o
   try {
     for (let i = 0; i < 3; i++) {
       const waiting = s.call('feedback_wait', { waitMs: 10000 });
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      // The waiter is parked once the extension has been told it listens (the MCP server sends that after it
+      // registers its wake-up and before it first sleeps), so nothing but the bridge's nudge can answer it now.
+      for (let n = 0; n < 200 && s.received.filter((m) => m.type === 'session_update' && m.listening === true).length < i + 1; n++) await new Promise((resolve) => setTimeout(resolve, 10));
+      assert.ok(s.received.filter((m) => m.type === 'session_update' && m.listening === true).length >= i + 1, `the extension was told the agent listens (round ${i})`);
       const sentAt = Date.now();
       // Exactly what the extension sends when the person presses Send (comment-mode.ts sendMessage).
       s.fromExtension({ type: 'panel_request', id: `wake-${i}`, op: 'feedback_submit', args: { batch: message(`wake ${i}`) } });

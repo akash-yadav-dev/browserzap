@@ -109,3 +109,38 @@ test('B-10: a paired extension asks the helper to start the bridge after a faile
     delete globalThis.chrome;
   }
 });
+
+// ─── Bridge input is validated (audit 2b: SEC-M8) ───
+// A port is a whole number from 1 to 65535, and an agent session message needs a string session id. Same module as above
+// (src/bridge/websocket-bridge.ts), loaded with the same hook; no chrome stand-in is needed for these.
+{
+const { isValidPort, isValidAgentMessage } = await import('../src/bridge/websocket-bridge.ts');
+
+test('SEC-M8: only whole numbers from 1 to 65535 are ports', () => {
+  for (const ok of [1, 80, 9334, 65535]) assert.equal(isValidPort(ok), true, String(ok));
+  for (const bad of [0, -1, 65536, 1.5, NaN, Infinity, '9334', null, undefined, {}, [9334], true]) assert.equal(isValidPort(bad), false, String(bad));
+});
+
+test('SEC-M8: a session message without a string session id is refused', () => {
+  assert.equal(isValidAgentMessage({ type: 'session_start', session: 's1' }), true);
+  for (const type of ['session_start', 'session_end', 'session_update']) {
+    assert.equal(isValidAgentMessage({ type }), false, `${type} with no session`);
+    assert.equal(isValidAgentMessage({ type, session: 7 }), false, `${type} with a numeric session`);
+    assert.equal(isValidAgentMessage({ type, session: '' }), false, `${type} with an empty session`);
+  }
+  assert.equal(isValidAgentMessage({ type: 'cancel', id: 'a', session: 's1' }), true);
+  assert.equal(isValidAgentMessage({ type: 'cancel', id: 'a' }), false);
+  assert.equal(isValidAgentMessage({ type: 'nonsense', session: 's1' }), false);
+  assert.equal(isValidAgentMessage(null), false);
+});
+
+test('SEC-M8: setPort ignores a value that is not a port; bridgePort reports the real one', async () => {
+  const { WebSocketBridge } = await import('../src/bridge/websocket-bridge.ts');
+  const bridge = new WebSocketBridge({ onMessage: () => {}, onStatusChange: () => {} }, { browser: 'chrome', instanceId: 'i', token: 't' }, 9334);
+  assert.equal(bridge.bridgePort, 9334);
+  for (const bad of [0, 70000, -5, 9334.5, '9999', null, undefined, NaN]) {
+    bridge.setPort(bad);
+    assert.equal(bridge.bridgePort, 9334, `setPort(${String(bad)}) keeps the port`);
+  }
+});
+}

@@ -12,6 +12,7 @@ import { fail, isDialogElement, match, notInteractable, quoted, resolveRef, with
 import { accessibleName, labelsOf } from './names';
 import { isOverlayNode } from './overlay';
 import { armHitGuard, disarmHitGuard } from './hit-guard';
+import { yieldOverlays } from './yield';
 import { type ModalLayer, closeControlOf, consentControlsOf, modalLayers } from './popup';
 import { type ModalLayerRole, closeName } from './popup-rules';
 import { siteErrorOf } from './site-error';
@@ -150,6 +151,8 @@ export function snapshot(args: Record<string, unknown>) {
   const wantedScope = within ? norm(within) : null;
   const headings = Array.from(document.querySelectorAll('h1,h2,h3,h4,h5,h6'))
     .filter((h) => isVisible(h))
+    // While a modal is open only it is in reach, as for its controls: the page behind lists no headings (SEC-M9).
+    .filter((h) => !modal || composedContains(modal, h))
     // A scoped snapshot keeps only the headings of that scope.
     .filter((h) => !wantedScope || norm(textOf(h)) === wantedScope || containerChain(h).some((l) => norm(l) === wantedScope))
     .slice(0, MAX_HEADINGS)
@@ -365,6 +368,9 @@ export function hitCheck(args: Record<string, unknown>): unknown {
     const id = typeof args.guardId === 'number' ? args.guardId : undefined;
     if ((checked as { ok?: unknown }).ok === true) {
       const { el, proxy, point } = checked as { el: Element; proxy: Element; point: { x: number; y: number } };
+      // The press goes out at this point (a target that moved since the aim gets a new one): Stop, the approval card
+      // and Done step aside here too, not only at the aim's point.
+      yieldOverlays(point);
       armHitGuard(el, proxy, point, id);
     } else {
       disarmHitGuard(id);
@@ -388,13 +394,3 @@ function measureHit(args: Record<string, unknown>): unknown {
   const moved = !was || Math.abs(Number(was.x) - hit.point.x) > 1 || Math.abs(Number(was.y) - hit.point.y) > 1;
   return { ok: true, point: hit.point, pageRect: hit.pageRect, moved, mutations: state.mutations, el: entry.el, proxy };
 }
-
-/**
- * Click through the page's own event path.
- *
- * Chrome does not route trusted CDP input to a background tab: no frames are
- * rendered, so the events are never delivered (the demo's checkbox stayed
- * unchecked while the result honestly said "no change observed"). Everything
- * here runs inside the page, where a DOM click is delivered regardless of
- * visibility. The click is not `isTrusted`, which the action layer reports.
- */

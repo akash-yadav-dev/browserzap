@@ -17,7 +17,7 @@
  */
 
 import { recordTarget } from './recorder';
-import { clean, parentOf } from './dom';
+import { clean, elementsIn, parentOf } from './dom';
 import { accessibleName, isFormField, roleOf } from './names';
 import { resetMemos } from './state';
 import { sensitivity } from './visibility';
@@ -85,6 +85,57 @@ export function domPath(el: Element): string {
   return parts.join(' > ');
 }
 
+/** Text boxes whose content a picture or an excerpt must never show: inputs, textareas and editable regions (plaintext-only too). */
+function isTextEntry(el: Element): boolean {
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return true;
+  const editable = el.getAttribute('contenteditable');
+  return editable !== null && editable.toLowerCase() !== 'false';
+}
+
+/** Whether this text box is one the person types a secret into (a password, a card number, a one-time code). */
+function holdsSecret(el: Element): boolean {
+  const { name } = accessibleName(el);
+  return Boolean(sensitivity(el, name));
+}
+
+/**
+ * The visible text of a container, leaving out the text boxes inside it that hold a secret (SEC-H8). `innerText`
+ * includes a contenteditable's text and a textarea's default text, so a card number typed into an editable region of
+ * a checkout panel would be sent to the agent in the panel's excerpt. When nothing inside is sensitive this is the
+ * ordinary `innerText`, unchanged.
+ */
+function containerText(el: Element): string {
+  const secret = new Set<Element>();
+  const scan = (root: Element | ShadowRoot): void => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const found = node as Element;
+      if (isTextEntry(found) && holdsSecret(found)) secret.add(found);
+      if (found.shadowRoot) scan(found.shadowRoot);
+    }
+  };
+  resetMemos();
+  scan(el);
+  if (secret.size === 0) return clean((el as HTMLElement).innerText ?? el.textContent ?? '');
+  const parts: string[] = [];
+  const walk = (node: Node): void => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      parts.push(node.textContent ?? '');
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE && node.nodeType !== Node.DOCUMENT_FRAGMENT_NODE) return;
+    const found = node as Element;
+    if (secret.has(found) || isOverlayNode(found)) return;
+    if (found.nodeType === Node.ELEMENT_NODE && ['SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT'].includes(found.tagName)) return;
+    parts.push(' ');
+    for (const child of Array.from(found.childNodes)) walk(child);
+    if (found.shadowRoot) walk(found.shadowRoot);
+    parts.push(' ');
+  };
+  walk(el);
+  return clean(parts.join(''));
+}
+
 /** What the agent needs to find the element in the code. Never a field value. */
 export function describe(el: Element): Record<string, unknown> {
   resetMemos();
@@ -107,7 +158,7 @@ export function describe(el: Element): Record<string, unknown> {
   };
   if (field) out.sensitive = Boolean(sensitivity(el, name));
   else {
-    const text = clean((el as HTMLElement).innerText ?? el.textContent ?? '');
+    const text = containerText(el);
     if (text) out.text = text.length > EXCERPT_MAX ? `${text.slice(0, EXCERPT_MAX - 1)}…` : text;
   }
   return out;
@@ -364,7 +415,9 @@ export async function commentCaptureStart(args: Record<string, unknown>): Promis
   try { el = document.querySelector(`[${COMMENT_TARGET_ATTR}="${CSS.escape(cid)}"]`); } catch { el = null; }
   for (const child of Array.from(mode.host.root.children)) (child as HTMLElement).style.visibility = 'hidden';
   resetMemos();
-  for (const field of Array.from(document.querySelectorAll('input, textarea, [contenteditable=""], [contenteditable="true"]'))) {
+  // Every text box on the page, open shadow roots included, and every kind of editable region (`contenteditable` with
+  // no value, "true" and "plaintext-only"): a field the selector missed was in the picture uncovered (SEC-H8).
+  for (const field of Array.from(elementsIn(document)).filter(isTextEntry)) {
     const { name } = accessibleName(field);
     if (!sensitivity(field, name)) continue;
     const r = field.getBoundingClientRect();

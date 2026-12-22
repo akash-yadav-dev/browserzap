@@ -171,8 +171,12 @@ test('an approval stop returns the approval id, and continuing with startAt + ap
 
   const third = scripted([]);
   await wfs.run(wf, { params: { full_name: 'R' }, execute: third.execute, startAt: 1, approvalId: 'appr-1' });
-  assert.equal(Object.hasOwn(third.calls[0].args, 'approvalId'), false, 'approvalId only goes to click/key steps');
-  assert.equal(Object.hasOwn(third.calls[2].args, 'approvalId'), false, 'and only to the step at startAt');
+  assert.equal(third.calls[0].args.approvalId, 'appr-1', 'a field_fill step can be the one that asked (a consequential checkbox, SEC-C2)');
+  assert.equal(Object.hasOwn(third.calls[2].args, 'approvalId'), false, 'but only the step at startAt gets it');
+
+  const fourth = scripted([]);
+  await wfs.run(wf, { params: { full_name: 'R' }, execute: fourth.execute, startAt: 2, approvalId: 'appr-1' });
+  assert.equal(Object.hasOwn(fourth.calls[0].args, 'approvalId'), false, 'approvalId only goes to click, key and fill steps');
 });
 
 test('a click that changed the page when recorded must change it again', async () => {
@@ -1170,6 +1174,68 @@ test('a step record keeps the placeholder, not the value the page repeated in it
   const failed = result.evidence.steps.at(-1);
   assert.equal(failed.error.message, 'No element matches text="{{account}}". (waited 4959 ms)');
   assert.equal(JSON.stringify(result.evidence.steps).includes('AA-10003'), false);
+});
+
+test('SEC-M3: the run result (stored as last run) keeps the placeholder too, in the summary, the error and the next action', async () => {
+  const wf = optional([
+    { tool: 'browser_navigate', args: { url: `${ORIGIN}/a.html` } },
+    { tool: 'element_click', args: { target: { text: '{{account}}' } } },
+  ]);
+  const miss = scripted([ok(), fail('TARGET_NOT_FOUND', { summary: 'No element matches text="AA-10003". (waited 4959 ms)', nextAction: 'Try text="AA-10003" again.' })]);
+  const result = await wfs.run(wf, { execute: miss.execute, params: { account: 'AA-10003' }, groupRetryDelaysMs: [] });
+  assert.equal(result.ok, false);
+  assert.match(result.summary, /did not complete: No element matches text="\{\{account\}\}"\./);
+  for (const text of [result.summary, result.error.message, result.nextAction ?? '']) assert.equal(text.includes('AA-10003'), false, text);
+  assert.match(result.summary, /^Step 2 of 2/, 'only the quoted page text is masked, not the step numbers');
+
+  const ask = scripted([ok(), fail('USER_CONFIRMATION_REQUIRED', { summary: 'Click "AA-10003"?', approvalId: 'ap-1' })]);
+  const asked = await wfs.run(wf, { execute: ask.execute, params: { account: 'AA-10003' }, groupRetryDelaysMs: [] });
+  assert.equal(JSON.stringify(asked).includes('AA-10003'), false, 'the approval prompt names the placeholder');
+  assert.match(asked.nextAction, /approve "Click "\{\{account\}\}"\?"/);
+});
+
+test('SEC-M4: a parameter that fills a sensitive field cannot carry a default, and a template URL is described without user:password@', () => {
+  const def = (extra) => ({
+    name: 'pw', origins: [ORIGIN],
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/login.html` } },
+      { tool: 'field_fill', args: { target: { label: 'Password' }, value: '{{pw}}' } },
+      { tool: 'field_fill', args: { target: { label: 'Full name' }, value: '{{who}}' } },
+    ],
+    ...extra,
+  });
+  assert.throws(() => wfs.normalise(def({ params: { pw: { default: 'hunter2' } } }), { name: 'pw' }),
+    (err) => err.code === 'INVALID_ARGUMENT' && /"pw".*sensitive field.*default/.test(err.message));
+  // A default is fine for an ordinary field, and a sensitive parameter without one is fine.
+  const ok = wfs.normalise(def({ params: { pw: { description: 'asked every run' }, who: { default: 'Robin' } } }), { name: 'pw' });
+  assert.equal(ok.params.who.default, 'Robin');
+  assert.equal(ok.params.pw.default, undefined);
+  // An empty default stores no value (the side panel's own sensitive-field workflow uses one to make the field optional).
+  assert.doesNotThrow(() => wfs.normalise(def({ params: { pw: { default: '' } } }), { name: 'pw' }));
+
+  // The same fill in a retry's cleanup steps is refused too (it used to slip through and keep the default).
+  const viaRetry = def({
+    params: { pw: { default: 'hunter2' } },
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${ORIGIN}/login.html` } },
+      { tool: 'element_click', args: { target: { label: 'Sign in' } },
+        retry: { from: 0, attempts: 2, before: [{ tool: 'field_fill', args: { target: { label: 'Password' }, value: '{{pw}}' } }] } },
+    ],
+  });
+  assert.throws(() => wfs.normalise(viaRetry, { name: 'pw' }), (err) => err.code === 'INVALID_ARGUMENT' && /"pw".*sensitive field/.test(err.message));
+
+  assert.equal(wfs.describeTarget('browser_navigate', { url: 'https://{{user}}:{{pw}}@shop.example/{{id}}?x=1' }), 'https://shop.example/{{id}}');
+  assert.equal(wfs.describeTarget('browser_navigate', { url: 'https://admin:hunter2@shop.example/{{id}}' }), 'https://shop.example/{{id}}');
+});
+
+test('SEC-M7: a step whose args nest absurdly deep is refused instead of exhausting the stack', () => {
+  let deep = { name: 'x' };
+  for (let i = 0; i < 50_000; i++) deep = { within: deep };
+  const def = { name: 'deep', origins: [ORIGIN], steps: [{ tool: 'element_click', args: { target: deep } }] };
+  assert.throws(() => wfs.normalise(def, { name: 'deep' }), (err) => err.code === 'INVALID_ARGUMENT' && /nested more than \d+ levels/.test(err.message));
+  // Real steps are far shallower than the bound.
+  const real = wfs.normalise({ name: 'real', origins: [ORIGIN], steps: [{ tool: 'element_click', args: { target: { role: 'button', name: 'Save', within: 'Form' }, expect: { target: { name: 'Done' } } } }] }, { name: 'real' });
+  assert.equal(real.steps.length, 1);
 });
 
 test('a dropped bridge connection is retried for safe steps only, never for a click', async () => {

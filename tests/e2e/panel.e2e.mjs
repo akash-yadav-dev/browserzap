@@ -239,11 +239,16 @@ e2e('teach by demonstration: real clicks and typing become a workflow that repla
   await runFromPanel('demo-registration', { full_name: 'Replay Person', email_address: 'replay@example.invalid' });
   await runStatus(['awaiting_approval']);
   // Read the tab this test taught in: other library tests leave their own form.html tabs around.
-  const filled = JSON.parse(await page('teach=1', `JSON.stringify({ n: document.getElementById('full-name').value,
+  const form = async () => JSON.parse(await page('teach=1', `JSON.stringify({ n: document.getElementById('full-name').value,
     e: document.getElementById('email').value, t: document.getElementById('terms').checked })`));
-  assert.deepEqual(filled, { n: 'Replay Person', e: 'replay@example.invalid', t: true });
+  // The consent checkbox asks first, as a click on it would (SEC-C2): the fields before it are filled, it is not.
+  assert.deepEqual(await form(), { n: 'Replay Person', e: 'replay@example.invalid', t: false });
   // Only this run's request is shown (an earlier cancelled run's card was dropped, R2-02).
   await until(async () => (await panel(`document.querySelectorAll('.approval-btn[data-decision="approve"]').length`)) === 1, { what: 'exactly one approval card' });
+  await approveInPanel();
+  await until(async () => (await form()).t === true, { what: 'the checkbox to be set after its approval' });
+  // Then the submit asks, and the run finishes after that one.
+  await until(async () => (await panel(`document.querySelectorAll('.approval-btn[data-decision="approve"]').length`)) === 1, { what: 'the submit approval card' });
   await approveInPanel();
   const done = await runStatus(['completed', 'failed']);
   assert.equal(done.status, 'completed', done.summary);
@@ -596,6 +601,64 @@ e2e('the side panel has no serious accessibility violations (axe-core from a loc
   })()`);
   assert.ok(ratios.light >= 4.5, `light never-run pill contrast ${ratios.light.toFixed(2)}:1 (${ratios.color} on ${ratios.background})`);
   assert.ok(ratios.dark !== null && ratios.dark >= 4.5, `dark never-run pill contrast ${ratios.dark}`);
+});
+
+e2e('the side panel has no serious accessibility violations while a run is active (Cancel run button and the waiting pill)', async () => {
+  // The first axe pass runs with no run; the Cancel button (.btn-danger) and the run pill exist only during one (AUD-2b:
+  // red on its own tint was 3.47:1).
+  await save({
+    name: 'submit-form',
+    steps: [
+      { tool: 'browser_navigate', args: { url: `${base}/form.html` } },
+      { tool: 'element_click', args: { target: { name: 'Submit Registration' }, expect: { urlContains: 'submit-result.html' } } },
+    ],
+  });
+  await runFromPanel('submit-form');
+  await runStatus(['awaiting_approval']);
+  await until(() => panel(`!!document.querySelector('.wf-cancel') && !!document.querySelector('#wf-run .pill-warn')`), {
+    what: 'the Cancel button and the waiting pill on screen',
+  });
+  const axeSource = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+  await stack.layout('sidepanel', 420, `${axeSource}\n;'injected'`);
+  // Earlier tests can leave the library scrolled past the run card. Bring Cancel into view at the audit width.
+  const result = await stack.layout('sidepanel', 420, `
+    document.querySelector('.wf-cancel').scrollIntoView({ block: 'center', behavior: 'instant' });
+    axe.run(document, {
+    runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] },
+  }).then((r) => ({
+    violations: r.violations
+      .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+      .map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.map((n) => ({ target: n.target.join(' '), why: n.any.map((a) => a.message).join('; ').slice(0, 160) })) })),
+    contrastPassed: (r.passes.find((p) => p.id === 'color-contrast')?.nodes ?? []).map((n) => n.html),
+  }))`);
+  assert.deepEqual(result.violations, [], `serious violations: ${JSON.stringify(result.violations)}`);
+  assert.ok(result.contrastPassed.some((html) => /wf-cancel/.test(html)), 'axe checked the Cancel run button and its contrast passed');
+  await panel(`document.querySelector('.wf-cancel').click()`);
+  await runStatus(['cancelled', 'failed']);
+});
+
+e2e('SEC-M8: the panel reads the real bridge port from the worker, and only an extension page of ours may speak as the side panel', async () => {
+  // The state names the port the bridge connection uses (the panel and Settings print it).
+  const s = await state();
+  assert.equal(s.bridgePort, stack.bridgePort, `get_state.bridgePort ${s.bridgePort} vs ${stack.bridgePort}`);
+
+  // A malformed port from the panel is ignored: the bridge stays where it is and stays connected.
+  for (const bad of ['9999', -1, 70000, 1.5, null]) await bg('connect', { port: bad });
+  assert.equal((await state()).bridgePort, stack.bridgePort, 'a bad port did not move the bridge');
+  assert.equal((await state()).connected, true);
+
+  // A content script claiming source "sidepanel" (a page's isolated world has chrome.runtime too) gets no answer.
+  const tabId = await panel(`chrome.tabs.create({ url: ${JSON.stringify(`${base}/index.html?m8=1`)}, active: false }).then((t) => t.id)`);
+  try {
+    await until(async () => (await panel(`chrome.tabs.get(${tabId}).then((t) => t.status)`)) === 'complete', { what: 'the page to load' });
+    const answer = await panel(`chrome.scripting.executeScript({
+      target: { tabId: ${tabId} },
+      func: () => chrome.runtime.sendMessage({ source: 'sidepanel', type: 'get_state' }).then((r) => ({ answered: r !== undefined, hasSessions: !!(r && r.sessions) }), () => ({ answered: false })),
+    }).then((r) => r[0].result)`);
+    assert.equal(answer.answered, false, `a content script was answered as the side panel: ${JSON.stringify(answer)}`);
+  } finally {
+    await panel(`chrome.tabs.remove(${tabId})`);
+  }
 });
 
 e2e('keyboard: a workspace tab takes focus and Enter switches the panel', async () => {

@@ -13,7 +13,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { startStack, startMcp, until } from './harness.mjs';
+import { startStack, startMcp, until, EFFECTIVE_LIMITS } from './harness.mjs';
 import { attachFailureBundle } from './bundle.mjs';
 
 const FIXTURE_SECRET = 'fixture-secret-9f8e7d6c5b4a';
@@ -110,6 +110,60 @@ e2e('browser_profile_info and browser_profile_probe: hosts only, and a signed-ou
 });
 
 // ─── Network depth ──────────────────────────────────────────────────────────
+
+/** A second MCP session whose origin allowlist is the primary fixture origin only. */
+async function restricted(run) {
+  const limited = startMcp({ home: stack.home, port: stack.bridgePort, env: { BROWSERZAP_ALLOWED_ORIGINS: base } });
+  try {
+    await until(() => limited.stderr().includes('session_registered'), { what: 'restricted MCP session' });
+    return await run(async (name, args = {}) => limited.call(name, args));
+  } finally {
+    await limited.stop();
+  }
+}
+
+e2e('SEC-H5: a profile probe that is redirected off the session\'s origins reads nothing there: the verdict comes from the address alone', async () => {
+  const altBase = stack.fixtures.altBase;
+  await restricted(async (limited) => {
+    // The shared cookie makes account.html read "signed in" on any fixture origin: if the probe read the page it landed
+    // on, the verdict would be signedIn, and the allowlist would not have held.
+    assert.equal((await call('browser_navigate', { url: `${base}/debug-tools.html` })).ok, true);
+    const off = await limited('browser_profile_probe', { url: `${base}/__redirect?to=${encodeURIComponent(`${altBase}/account.html`)}`, fresh: true });
+    assert.equal(off.ok, true, off.summary);
+    assert.notEqual(off.results[0].classification, 'signedIn', `the page outside the allowlist was read: ${JSON.stringify(off.results[0])}`);
+    assert.equal(off.results[0].classification, 'unknown', JSON.stringify(off.results[0]));
+    assert.match(JSON.stringify(off.results[0]), /outside the origins this session may use/);
+    // A redirect to a login address is an honest "signed out" verdict (from the address), not an error.
+    const login = await limited('browser_profile_probe', { url: `${base}/__redirect?to=${encodeURIComponent(`${altBase}/login`)}`, fresh: true });
+    assert.equal(login.ok, true, login.summary);
+    assert.equal(login.results[0].classification, 'signedOut', JSON.stringify(login.results[0]));
+    assert.match(JSON.stringify(login.results[0]), /sign-in path/);
+    // On the allowed origin the page is still read as before.
+    const same = await limited('browser_profile_probe', { url: `${base}/account.html`, fresh: true });
+    assert.equal(same.results[0].classification, 'signedIn', JSON.stringify(same.results[0]));
+  });
+});
+
+e2e('SEC-H5: browser_new_tab keeps to the allowed origins, and page_emulate on an off-list page is refused except reset', async () => {
+  const altBase = stack.fixtures.altBase;
+  await restricted(async (limited) => {
+    const refused = await limited('browser_new_tab', { url: `${altBase}/index.html` });
+    assert.equal(refused.ok, false, refused.summary);
+    assert.equal(refused.error.code, 'POLICY_BLOCKED');
+    const fine = await limited('browser_new_tab', { url: `${base}/index.html` });
+    assert.equal(fine.ok, true, fine.summary);
+    assert.equal((await limited('browser_close_tab', {})).ok, true);
+
+    // Land the session's tab off the list by a redirect (the navigation itself is reported blocked).
+    assert.equal((await limited('browser_navigate', { url: `${base}/index.html` })).ok, true);
+    const redirected = await limited('browser_navigate', { url: `${base}/redirect.html?to=${encodeURIComponent(`${altBase}/scoped.html`)}` });
+    assert.equal(redirected.error?.code, 'POLICY_BLOCKED');
+    const emulate = await limited('page_emulate', { colorScheme: 'dark' });
+    assert.equal(emulate.error?.code, 'POLICY_BLOCKED', `page_emulate acted on a page outside the allowlist: ${emulate.summary}`);
+    const reset = await limited('page_emulate', { reset: true });
+    assert.notEqual(reset.error?.code, 'POLICY_BLOCKED', 'a reset only gives back what BrowserZap set, and is always allowed');
+  });
+});
 
 e2e('page_request: headers and body, with every credential redacted and the rest intact', async () => {
   // Perf wave 1 (A11, owner decision N-2): response bodies are kept only from the first page_request / page_har of
@@ -323,3 +377,66 @@ e2e('page_dialog: accepting "Delete the draft?" needs the person’s approval; d
   assert.deepEqual(accepted.dialog.handled, { type: 'confirm', action: 'accept' });
   assert.equal((await call('wait_for_state', { text: 'confirmed' })).ok, true);
 });
+
+// ─── Dialogs during the new waits stay bounded (A13, 0.9.3) ──────────────────────
+
+{
+async function connect() {
+  const mcp = startMcp({ home: stack.home, port: stack.bridgePort });
+  await until(() => mcp.stderr().includes('session_registered'), { what: 'MCP session' });
+  return mcp;
+}
+
+async function go(mcp, path) {
+  const r = await mcp.call('browser_navigate', { url: `${base}/${path}` });
+  assert.equal(r.ok, true, r.summary);
+  return r;
+}
+
+e2e('a dialog that opens during the post-click watch is reported, and the call stays bounded', async () => {
+  const mcp = await connect();
+  try {
+    await go(mcp, 'perf1/dialog.html?t1=dialog');
+    const started = Date.now();
+    const r = await mcp.call('element_click', { target: { name: 'Show notice later' } });
+    const ms = Date.now() - started;
+    assert.ok(ms < 10_000, `returned after ${ms} ms`);
+    const pending = r.evidence?.pendingDialog ?? (r.error?.code === 'DIALOG_OPEN' ? true : null);
+    // The dialog may open after the watch ended; then the next call must say so instead of timing out.
+    // Updated by T1b: the click may return before the 300 ms alert; ask again until the dialog is there (bounded).
+    const next = pending ? r : await until(async () => {
+      const x = await mcp.call('page_inspect', {});
+      return x.evidence?.pendingDialog || x.error?.code === 'DIALOG_OPEN' ? x : null;
+    }, { what: 'the dialog reported by the next call', timeout: 5000 });
+    assert.ok(next.evidence?.pendingDialog || next.error?.code === 'DIALOG_OPEN', JSON.stringify({ code: next.error?.code, ev: next.evidence }));
+    const answered = await mcp.call('page_dialog', { action: 'accept' });
+    assert.equal(answered.ok, true, answered.summary);
+    await until(async () => (await stack.pageEval('t1=dialog', `document.getElementById('status').textContent`)) === 'notice closed', { what: 'dialog closed' });
+  } finally {
+    await mcp.stop();
+  }
+});
+
+// Was a todo (T1b finding); fixed by 6399072 (R1-02: Page.enable before Page.navigate). Navigate now ends at once with
+// evidence.pendingDialog, and page_dialog answers it.
+e2e('a dialog that opens while the page loads keeps browser_navigate bounded (A13)', async (t) => {
+  const mcp = await connect();
+  try {
+    await go(mcp, 'bench2/click.html?t1=dlgload-start');
+    const started = Date.now();
+    const r = await mcp.call('browser_navigate', { url: `${base}/perf1/dialog.html?onload=1&t1=dlgload` });
+    const ms = Date.now() - started;
+    t.diagnostic(`navigate with a DOMContentLoaded alert: ${ms} ms, ${r.error?.code ?? 'ok'}, pendingDialog=${JSON.stringify(r.evidence?.pendingDialog ?? null)}`);
+    // Bounded by its own budget (NAVIGATION_TIMEOUT_MS) plus overhead. Updated by T1b: 16 s was below budget + overhead.
+    assert.ok(ms < EFFECTIVE_LIMITS.NAVIGATION_TIMEOUT_MS + 3000, `navigate returned after ${ms} ms (${r.error?.code ?? 'ok'})`);
+    assert.equal(r.evidence?.pendingDialog?.message, 'T1 load notice', `navigate reports the open dialog: ${r.summary}`);
+    const answered = await until(async () => {
+      const x = await mcp.call('page_dialog', { action: 'accept' });
+      return x.ok ? x : null;
+    }, { what: 'page_dialog to answer the load-time alert', timeout: 6000 }).catch((e) => ({ ok: false, summary: String(e.message) }));
+    assert.equal(answered.ok, true, `${answered.summary} / navigate said: ${r.summary}`);
+  } finally {
+    await mcp.stop();
+  }
+});
+}

@@ -1,0 +1,31 @@
+{
+  "name": "browserzap-teaser",
+  "version": "1.0.0",
+  "private": true,
+  "description": "BrowserZap teaser - 15s cinematic 3D, rendered locally with Remotion + three.js.",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": "^20.19.0 || ^22.13.0 || >=24"
+  },
+  "scripts": {
+    "studio": "remotion studio",
+    "assets": "node scripts/fetch-assets.mjs",
+    "audio": "node scripts/build-audio.mjs",
+    "typecheck": "tsc --noEmit",
+    "render": "node scripts/render-all.mjs"
+  },
+  "dependencies": {
+    "@react-three/fiber": "9.2.0",
+    "@remotion/cli": "^4.0.0",
+    "@remotion/three": "^4.0.0",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "remotion": "^4.0.0",
+    "three": "0.178.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.7",
+    "@types/three": "0.170.0",
+    "typescript": "5.9.3"
+  }
+}

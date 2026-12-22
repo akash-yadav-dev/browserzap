@@ -3,7 +3,7 @@
 <body>
 <h1>Fix5: a click whose request takes 3 s</h1>
 <p>"Load slowly" shows "Loading…" at once, then fetches an API that answers after 3 s (server delay) and shows the
-result. Used by tests/e2e/perf-wave1-fix5.e2e.mjs: the click may wait for its own request, but at most about 1.2 s.</p>
+result. Used by tests/e2e/request-holds.e2e.mjs: the click may wait for its own request, but at most about 1.2 s.</p>
 <button type="button" id="load">Load slowly</button>
 <div id="out" role="status">Nothing loaded.</div>
 <script>

@@ -219,7 +219,7 @@ export function SettingsApp() {
   const state = useExtensionState();
   const { plan, device, refresh } = usePlan();
   const agents = (state?.sessions ?? []).filter((s) => s.id !== PANEL_SESSION).length;
-  const connection = connectionOf(state, 9334, agents);
+  const connection = connectionOf(state, state?.bridgePort ?? 9334, agents);
   const [active, setActive] = useState<string>(SECTIONS[0].id);
   const [model, setModel] = useState<{ saved: SettingsValues; draft: SettingsValues }>({ saved: DEFAULT_SETTINGS, draft: DEFAULT_SETTINGS });
   const [saving, setSaving] = useState(false);
@@ -269,7 +269,9 @@ export function SettingsApp() {
   const changed = new Set<string>(dirtySections(model.draft, model.saved));
   if (pendingToken.trim()) changed.add('advanced');
 
-  useEffect(() => { if (dirty) setSavedNote(false); }, [dirty]);
+  // The draft is a dependency too: a change made while Save was writing leaves `dirty` true across the save, and the
+  // "Saved" note must not stay up for it.
+  useEffect(() => { if (dirty) setSavedNote(false); }, [dirty, model.draft]);
 
   // Closing, reloading or following a link with unsaved changes asks first.
   useEffect(() => {
@@ -307,8 +309,11 @@ export function SettingsApp() {
         await sendToBackground('disconnect');
         await sendToBackground('connect', { port: target.bridgePort });
       }
-      setPendingToken('');
-      setModel({ saved: target, draft: target });
+      // Whatever the person changed while the save was writing (a Reset, an edit, a pasted token) is theirs: keep it as an
+      // unsaved change on top of what was just saved, never overwrite it with the values that were submitted.
+      const submitted = model.draft;
+      setPendingToken((current) => (current.trim() === token ? '' : current));
+      setModel((current) => ({ saved: target, draft: rebaseDraft(current.draft, submitted, target) }));
       setSavedNote(true);
     } catch {
       setSaveError('Could not save. Try again.');

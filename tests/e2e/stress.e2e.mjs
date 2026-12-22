@@ -158,7 +158,12 @@ e2e('parallel fills on one tab are serialised and every value lands exactly', as
 e2e('40 rapid scoped clicks register exactly 40 times, in order, on the right button', async () => {
   await go('ambiguous.html');
   for (let i = 0; i < 40; i++) {
-    const r = await call('element_click', { target: { name: 'Continue', within: 'Billing account' } });
+    // Each click waits for its own log line, so it returns when that line appears instead of watching 1.5 s for a
+    // change it cannot see (the log is not counted as one). "N. clicked" cannot match an earlier line: those are 1..N-1.
+    const r = await call('element_click', {
+      target: { name: 'Continue', within: 'Billing account' },
+      expect: { text: `${i + 1}. clicked: Billing account -> Continue` },
+    });
     assert.equal(r.ok, true, `click ${i + 1}: ${r.summary}`);
   }
   const lines = (await page('ambiguous.html', `document.getElementById('click-log').textContent`)).split('\n');

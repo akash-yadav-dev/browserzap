@@ -75,7 +75,7 @@ npm ci
 :: 2. Verify your environment — this is the command to trust
 npm run verify          :: lint + typecheck + tests
 npm run build           :: produces extension/ (for your checkout, the E2E suite and package:store)
-npm run build:e2e       :: produces extension-e2e/ (the test build; the three long timers at 2–3 s)
+npm run build:e2e       :: produces extension-e2e/ (the test build; four long timers at 2–5 s)
 
 :: 3. One-time setup: register the native messaging host. --dev also accepts this checkout's
 ::    unpacked build; without it the host accepts only the Chrome Web Store extension.
@@ -232,7 +232,7 @@ sensitive-field or `REBIND_REQUIRED` warning — those are behaviour, not prose.
 **Two things that look like optimisations and are not:**
 
 - **Do not rename a tool** to group it. A saved workflow stores each step's tool **by name** on disk
-  (`bridge-server/workflows.js`), so a rename silently invalidates every workflow a user already has. All 55 names
+  (`bridge-server/workflow-schema.js`), so a rename silently invalidates every workflow a user already has. All 55 names
   together are ~0.9 kB, so a prefix would *cost* bytes anyway. Group by **profile**, not by name.
 - **Do not use JSON `$ref`** to share a schema. Several hosts and model providers reject or garble a `$ref` property
   (docs/MCP_COMPATIBILITY.md, "Tool schemas"); perf wave 1 tried it and dropped it. `check()` resolves a local `$ref`
@@ -292,6 +292,15 @@ keys and payments: [`docs/PRO.md`](PRO.md). Decision record: [ADR-006](ADR/ADR-0
 | `node bridge-server/index.js --uninstall` | remove that copy (`--purge` also removes the config folder) |
 | `node bridge-server/index.js --license-status` | plan, licence status and expiry (`--license <token>` activates, `--license-remove` removes) |
 | `node pro/scripts/issue-license.mjs --id <id> --days 31` | seller side: issue a Pro licence (needs the private signing key; see docs/PRO.md §4) |
+
+### Tracing where a call spends its time
+
+`BROWSERZAP_TRACE=<absolute file path>`, set for the MCP server and the bridge, makes every process append one JSON line per
+hop of a call (`exec.start`, `exec.send`, `bridge.in`, `bridge.to_ext`, `bridge.from_ext`, `bridge.to_agent`, `exec.result`:
+epoch ms, pid, hop name, call id, the action name on `bridge.in`) and asks the extension to add `timings.receivedAt` (when
+the service worker received the call) to the result. Unset, nothing is written and results are unchanged. It never records
+parameters, page content or tokens. `tests/e2e/trace-hops.mjs` runs a set of scenarios and joins the hops (`TRACE_ONLY`,
+`TRACE_OUT`; see its header). Use an absolute path: each process resolves a relative one against its own directory.
 
 ## Security invariants enforced by `npm run lint`
 

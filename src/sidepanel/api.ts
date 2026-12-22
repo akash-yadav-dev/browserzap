@@ -39,15 +39,26 @@ export async function panelTab(): Promise<chrome.tabs.Tab | undefined> {
 // Keep the background alive while the panel is open by cycling a port every
 // 20s, so Chrome's inactivity timers on the port never tear it down.
 const KEEPALIVE_REBUILD_MS = 20_000;
+const KEEPALIVE_RECONNECT_MS = 1000;
 
 function openKeepalivePort(): void {
   const port = chrome.runtime.connect({ name: 'sidepanel-keepalive' });
-  port.onDisconnect.addListener(() => {
-    setTimeout(openKeepalivePort, 1000);
-  });
-  setTimeout(() => {
-    try { port.disconnect(); } catch {}
+  // One reconnect per port. `onDisconnect` fires when the OTHER end drops the port (the worker stopped or restarted),
+  // never for a `disconnect()` we call ourselves, so our own 20 s rebuild reconnects directly: before, it only closed
+  // the port and the keepalive was gone after the first 20 s (BUG-H2). Whichever happens first reconnects, once.
+  let finished = false;
+  const rebuild = setTimeout(() => {
+    if (finished) return;
+    finished = true;
+    try { port.disconnect(); } catch { /* already closed */ }
+    openKeepalivePort();
   }, KEEPALIVE_REBUILD_MS);
+  port.onDisconnect.addListener(() => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(rebuild);
+    setTimeout(openKeepalivePort, KEEPALIVE_RECONNECT_MS);
+  });
 }
 
 /**
@@ -61,6 +72,19 @@ function openTabPort(): void {
   port.onDisconnect.addListener(() => { setTimeout(openTabPort, 250); });
 }
 
+/**
+ * The ports a side panel holds while it is open: the keepalive and, for a panel that belongs to a tab, its tab port.
+ * Called once by the side panel's entry (main.tsx), before the first paint. Settings imports this file for the extension
+ * state but is not a panel: it must not open them, or the worker would count it as an open side panel (BUG-H2).
+ */
+let portsHeld = false;
+export function holdPanelPorts(): void {
+  if (portsHeld) return;
+  portsHeld = true;
+  openKeepalivePort();
+  openTabPort();
+}
+
 let started = false;
 let latest: ExtensionState | null = null;
 const listeners = new Set<(s: ExtensionState) => void>();
@@ -68,8 +92,6 @@ const listeners = new Set<(s: ExtensionState) => void>();
 function start(): void {
   if (started) return;
   started = true;
-  openKeepalivePort();
-  openTabPort();
   chrome.runtime.onMessage.addListener((message) => {
     if (message.source === 'background' && message.type === 'state_update') {
       latest = message.data as ExtensionState;
@@ -90,8 +112,7 @@ function start(): void {
   }).catch(() => {});
 }
 
-// Connect as soon as the page loads, not in a Preact effect: effects wait for a
-// paint, and a panel that is not painted yet must still hold its tab port.
+// Listen as soon as the page loads, not in a Preact effect: effects wait for a paint.
 start();
 
 /** The service worker's state; re-renders on every state_update. */

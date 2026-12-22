@@ -18,8 +18,7 @@
  * the person can see typing is about to happen there.
  */
 
-import { stepAside } from './indicator';
-import { approveStepAside } from './approval';
+import { yieldOverlays } from './yield';
 import { deepActiveElement, editableOf } from './interact';
 import {
   type Box, type Host, type Point, CURSOR_HOST_ATTR, element, ensureHost, reducedMotion, setStyle,
@@ -235,8 +234,7 @@ async function move(point: Point, allowCaret: boolean): Promise<void> {
   const p = ensureOverlay();
   if (!p) return;
   // The click the agent is about to make lands here: keep Stop and the approval card out of its way.
-  stepAside(point);
-  approveStepAside(point);
+  yieldOverlays(point);
   const first = lastPoint === null;
   // A key press that moved focus into a field shows the caret, not an arrow.
   if (allowCaret && showCaret(p)) {
@@ -308,8 +306,7 @@ function showOutline(p: Parts, box: Box): void {
 function click(point: Point, labelText: string): void {
   const p = ensureOverlay();
   if (!p) return;
-  stepAside(point);
-  approveStepAside(point);
+  yieldOverlays(point);
   cancelAnimations(p.ripple);
   cancelAnimations(p.outline);
   p.outline.style.opacity = '0';
@@ -397,7 +394,7 @@ function hide(immediate: boolean): void {
 function follow(point: Point): void {
   const p = ensureOverlay();
   if (!p) return;
-  stepAside(point);
+  yieldOverlays(point);
   showArrow(p);
   cancelAnimations(p.cursor);
   p.cursor.style.opacity = '1';
@@ -411,8 +408,7 @@ function follow(point: Point): void {
  * when the glide arrives. In a tab nobody can see, nothing is drawn now; the click is remembered for when it shows.
  */
 async function aim(draw: Draw): Promise<void> {
-  stepAside(draw.point);
-  approveStepAside(draw.point);
+  yieldOverlays(draw.point);
   if (document.visibilityState !== 'visible') return;
   const p = ensureOverlay();
   if (!p) return;
@@ -520,6 +516,15 @@ export async function cursor(args: Record<string, unknown>): Promise<unknown> {
   }
   // Idle: the marker stays where the agent last acted, so the person always sees it.
   if (phase === 'idle') return { ok: true };
+  // Yield: a trusted press with no glide is about to land at these points (a caret click in an editor, a text
+  // selection, a drag's two ends, a file chooser). Nothing is drawn; Stop, the approval card and Done step aside.
+  if (phase === 'yield') {
+    const points = Array.isArray(args.points) ? args.points : [];
+    for (const p of points as Array<Partial<Point>>) {
+      if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) yieldOverlays(p as Point);
+    }
+    return { ok: true };
+  }
 
   const point = args.point as Point | undefined;
   if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {

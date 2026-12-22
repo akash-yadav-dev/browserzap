@@ -65,7 +65,7 @@ today.
 |---|---|---|
 | `package.json` | `version` | the package version and the `npm pack` filename |
 | `src/manifest.json` | `version` | the extension version Chrome shows as `BrowserZap v0.7.0`, and the version the store publishes |
-| `bridge-server/server.js` | `PROTOCOL_VERSION` | the wire protocol the bridge speaks |
+| `bridge-server/constants.js` | `PROTOCOL_VERSION` | the wire protocol the bridge speaks |
 | `src/bridge/websocket-bridge.ts` | `PROTOCOL_VERSION` | must equal the bridge's; checked by `tests/contract.test.mjs` and `release:check` |
 
 `npm run release:check` refuses to continue when `package.json` and `src/manifest.json` disagree, or when the two

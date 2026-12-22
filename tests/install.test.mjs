@@ -90,6 +90,7 @@ function makeSandbox() {
     extension: path.join(home, 'BrowserZap', 'extension'),
     env: {
       ...process.env,
+      BROWSERZAP_REG_BIN: process.execPath, // Never touch HKCU, even if a CLI flag regresses.
       HOME: home,
       USERPROFILE: home,
       LOCALAPPDATA: local,
@@ -431,6 +432,28 @@ test('uninstall is non-interactive, needs no installed copy and is safe to repea
   }
 });
 
+test('both uninstall spellings honor --no-registry and register by default', () => {
+  const box = makeSandbox();
+  try {
+    // Stop at the CLI boundary so the same check runs on every platform.
+    const probe = path.join(box.root, 'probe.cjs');
+    fs.writeFileSync(probe, [
+      "const install = require(require('node:path').join(require('node:path').dirname(process.argv[1]), 'extension-install.js'));",
+      "install.uninstallExtension = (purge, { register = true } = {}) => { console.log(JSON.stringify({ purge, register })); process.exit(0); };",
+    ].join(' '));
+    for (const command of ['uninstall', '--uninstall']) {
+      for (const register of [false, true]) {
+        const args = [command, '--purge', ...(register ? [] : ['--no-registry'])];
+        const result = runCli(box, args, { env: { NODE_OPTIONS: '--require="' + probe.split(path.sep).join('/') + '"' } });
+        assert.equal(result.status, 0, result.stderr);
+        assert.deepEqual(JSON.parse(result.stdout), { purge: true, register }, args.join(' '));
+      }
+    }
+  } finally {
+    cleanup(box);
+  }
+});
+
 test('--uninstall also removes a native messaging host installed by setup', () => {
   const box = makeSandbox();
   try {
@@ -471,6 +494,27 @@ test('--purge refuses a config folder that holds no BrowserZap data', () => {
     assert.equal(result.status, 1);
     assert.match(result.stderr, /refused/);
     assert.equal(fs.readFileSync(precious, 'utf8'), 'precious', 'the folder was left exactly as it was');
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('SEC-M6: --purge needs bridge-secret or paired.json; logs/, runs/ and workflows/ alone do not make a folder BrowserZap\'s', () => {
+  const box = makeSandbox();
+  try {
+    const project = path.join(box.root, 'some-project');
+    for (const rel of ['logs/app.log', 'runs/a.json', 'workflows/ci.yml', 'screenshots/x.png', 'license']) writeFile(path.join(project, rel), 'keep');
+    const refused = runCli(box, ['--uninstall', '--purge'], { env: { BROWSERZAP_HOME: project } });
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /not recognised as BrowserZap's folder/);
+    assert.equal(fs.readFileSync(path.join(project, 'logs', 'app.log'), 'utf8'), 'keep', 'nothing was deleted');
+
+    const paired = path.join(box.root, 'paired-only');
+    writeFile(path.join(paired, 'paired.json'), '{"instances":{},"windowUntil":0}');
+    writeFile(path.join(paired, 'workflows', 'wf.json'), '{}');
+    const accepted = runCli(box, ['--uninstall', '--purge'], { env: { BROWSERZAP_HOME: paired } });
+    assert.equal(accepted.status, 0, accepted.stderr);
+    assert.equal(fs.existsSync(paired), false, 'a pairing record proves the folder is ours');
   } finally {
     cleanup(box);
   }

@@ -269,7 +269,8 @@ export const BUSY_WORDS = /load|wait|fetch|progress|processing|please|searching|
 export function busyState() {
   let indicator: string | null = null;
   for (const el of Array.from(document.querySelectorAll(BUSY_SELECTOR))) {
-    if (!isVisible(el)) continue;
+    // Our own status note is not the page working (BUG-H3).
+    if (isOverlayNode(el) || !isVisible(el)) continue;
     const role = el.getAttribute('role');
     const text = clean((el as HTMLElement).innerText ?? el.textContent);
     if ((role === 'status' || role === 'alert') && !BUSY_WORDS.test(text)) continue;

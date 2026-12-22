@@ -92,7 +92,11 @@ e2e('record a real form (including a ref-based fill and an approved submit), the
   assert.equal((await call('field_fill', { target: { ref: nameRef }, value: 'Recorded Person' })).ok, true);
   assert.equal((await call('field_fill', { target: { label: 'Email address' }, value: 'recorded@example.invalid' })).ok, true);
   assert.equal((await call('select_option', { target: { label: 'Plan' }, option: { label: 'Team' } })).ok, true);
-  assert.equal((await call('field_fill', { target: { label: 'I accept the fixture terms' }, value: 'true' })).ok, true);
+  // Accepting terms is a consent: a click on it asks, so a fill does too (SEC-C2). The approval id is never recorded.
+  const termsAsk = await call('field_fill', { target: { label: 'I accept the fixture terms' }, value: 'true' });
+  assert.equal(termsAsk.error.code, 'USER_CONFIRMATION_REQUIRED');
+  await approveInPanel(termsAsk.approvalId);
+  assert.equal((await call('field_fill', { target: { label: 'I accept the fixture terms' }, value: 'true', approvalId: termsAsk.approvalId })).ok, true);
   const ask = await call('element_click', { target: { name: 'Submit Registration' } });
   assert.equal(ask.error.code, 'USER_CONFIRMATION_REQUIRED');
   await approveInPanel(ask.approvalId);
@@ -107,7 +111,14 @@ e2e('record a real form (including a ref-based fill and an approved submit), the
   assert.equal(JSON.stringify(wf).includes('Recorded Person'), false);
 
   // Replay with new values: it stops for the submit approval with every field filled.
-  const first = await call('workflow_run', { name: 'registration', params: { full_name: 'Replayed Person', email_address: 'replay@example.invalid' } });
+  // The replay stops at the consent checkbox first, and the approval id goes to that step alone.
+  const params = { full_name: 'Replayed Person', email_address: 'replay@example.invalid' };
+  const consent = await call('workflow_run', { name: 'registration', params });
+  assert.equal(consent.error?.code, 'USER_CONFIRMATION_REQUIRED', consent.summary);
+  assert.equal(consent.evidence.stoppedAt, 4);
+  assert.equal(Object.hasOwn((await call('workflow_get', { name: 'registration' })).workflow.steps[4].args, 'approvalId'), false);
+  await approveInPanel(consent.evidence.steps.at(-1).approvalId);
+  const first = await call('workflow_run', { name: 'registration', params, startAt: 4, approvalId: consent.evidence.steps.at(-1).approvalId });
   assert.equal(first.error?.code, 'USER_CONFIRMATION_REQUIRED', first.summary);
   assert.equal(first.evidence.stoppedAt, 5);
   assert.deepEqual(await formValues(), { name: 'Replayed Person', email: 'replay@example.invalid', plan: 'team', terms: true });

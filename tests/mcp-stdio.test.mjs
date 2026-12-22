@@ -67,8 +67,9 @@ async function startMcpServer() {
     }
   });
 
-  // Keep stderr drained so the child never blocks on a full pipe.
-  child.stderr.on('data', () => {});
+  // Keep stderr drained so the child never blocks on a full pipe (and keep it, to see when the session is registered).
+  let stderr = '';
+  child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
 
   function request(method, params) {
     const id = nextId++;
@@ -85,7 +86,7 @@ async function startMcpServer() {
     });
   }
 
-  return { child, request, bridge, port };
+  return { child, request, bridge, port, stderr: () => stderr };
 }
 
 function stop({ child, bridge }) {
@@ -216,8 +217,9 @@ test('a tool call fails closed when no browser extension is attached', async (t)
   const server = await startMcpServer();
   t.after(() => stop(server));
 
-  // Wait for the MCP server to finish authenticating to the bridge.
-  await new Promise((resolve) => setTimeout(resolve, 600));
+  // Wait for the MCP server to finish authenticating to the bridge (it says so on stderr).
+  for (let i = 0; i < 200 && !server.stderr().includes('session_registered'); i++) await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.ok(server.stderr().includes('session_registered'), 'the MCP server registered its session with the bridge');
 
   const response = await server.request('tools/call', {
     name: 'browser_status',
@@ -241,12 +243,14 @@ test('malformed input does not take the server down', async (t) => {
   server.child.stdin.write('this is not json\n');
   server.child.stdin.write('{"jsonrpc":"2.0","id":\n');
 
-  await new Promise((resolve) => setTimeout(resolve, 300));
-
-  // Still responsive afterwards.
+  // Still responsive afterwards: the lines are read in order, so the answer to this ping comes after both bad ones.
   const response = await server.request('ping', {});
   assert.ok(response.result !== undefined, 'server should still answer after malformed input');
   assert.equal(server.child.exitCode, null, 'the process must still be running');
+  // Both bad lines were read and refused (stderr is a separate pipe, so it may trail the ping's answer).
+  const parseErrors = () => server.stderr().split('\n').filter((l) => l.includes('"parse_error"')).length;
+  for (let i = 0; i < 200 && parseErrors() < 2; i++) await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.equal(parseErrors(), 2, 'each malformed line is logged as a parse error');
 });
 
 test('closing stdin shuts the server down cleanly', async (t) => {

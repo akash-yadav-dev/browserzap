@@ -84,3 +84,8 @@ async function concludeOnce(tabId: number, wantReport: boolean, guard: boolean |
 export function describeSiteError(site: SiteError): string {
   return `the site is showing its own error page${site.status ? ` (HTTP ${site.status})` : ''}`;
 }
+
+/** What an agent can do on a page that is showing the site's own error page. */
+export const SITE_ERROR_NEXT =
+  'The site showed its own error page and will not recover by itself. Wait a moment, then go back (browser_navigate) ' +
+  'and try again; a saved workflow retries from the last page-opening step on its own.';

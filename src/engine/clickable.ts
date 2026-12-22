@@ -36,7 +36,7 @@ function cursorOf(el: Element): string {
  * The facts a decision needs, computed on demand: getComputedStyle and layout
  * are the expensive part, and most elements fail an earlier, cheaper test.
  */
-function factsFor(el: Element, accepted: Set<Element>): ClickableFacts {
+function factsFor(el: Element, accepted: Set<Element>): ClickableFacts & { name(): string } {
   let cursor: string | null = null;
   const selfCursor = () => (cursor ??= cursorOf(el));
   let parent: Element | null | undefined;
@@ -78,6 +78,8 @@ function factsFor(el: Element, accepted: Set<Element>): ClickableFacts {
     get visible() { return isVisible(el); },
     get enabled() { return !isDisabled(el); },
     get hasText() { return (text ??= visibleText(el)).length > 0; },
+    /** The region's name: the text the decision already read (laying it out is the costly part), clipped like any name. */
+    name() { return clip((text ??= visibleText(el)), CLICKABLE_NAME_MAX); },
   };
 }
 
@@ -87,9 +89,11 @@ function visibleText(el: Element): string {
   return clean(typeof laidOut === 'string' && laidOut ? laidOut : textOf(el));
 }
 
+const CLICKABLE_NAME_MAX = 200;
+
 /** A clickable region's name: its visible text, clipped like any other name. */
 export function clickableName(el: Element): string {
-  return clip(visibleText(el), 200);
+  return clip(visibleText(el), CLICKABLE_NAME_MAX);
 }
 
 /** Whether this one element is a clickable region right now (used for refs). */
@@ -123,9 +127,10 @@ export function collectClickable(): Entry[] {
   const accepted = new Set<Element>();
   const entries: Entry[] = [];
   for (const el of elementsIn(document)) {
-    if (!isClickableRegion(factsFor(el, accepted))) continue;
+    const facts = factsFor(el, accepted);
+    if (!isClickableRegion(facts)) continue;
     accepted.add(el);
-    entries.push({ el, role: CLICKABLE_ROLE, name: clickableName(el), source: 'content', proxy: false });
+    entries.push({ el, role: CLICKABLE_ROLE, name: facts.name(), source: 'content', proxy: false });
   }
   return entries;
 }

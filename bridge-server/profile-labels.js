@@ -14,6 +14,7 @@
  */
 
 const fs = require('fs');
+const { writeFileAtomic } = require('./fs-util');
 
 const MAX_ENTRIES = 50;
 /** Other names per profile (B1: "up to 5, 32 characters each"). */
@@ -51,12 +52,18 @@ function cleanAliases(aliases) {
 }
 
 function createProfileLabels(file = null) {
+  // No prototype: an install id is whatever a client sends in its hello, so "__proto__", "constructor" and "toString" must
+  // be ordinary keys, never the object's own machinery (SEC-M2). Applies to what is loaded from the file as well.
   /** @type {Record<string, { label: string, custom: boolean, number?: number, seen: number, aliases?: string[] }>} */
-  let entries = {};
+  const entries = Object.create(null);
   if (file) {
     try {
       const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) entries = parsed;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        for (const [id, entry] of Object.entries(parsed)) {
+          if (entry && typeof entry === 'object' && !Array.isArray(entry) && typeof entry.label === 'string') entries[id] = entry;
+        }
+      }
     } catch {
       /* first run or unreadable: start empty */
     }
@@ -69,7 +76,8 @@ function createProfileLabels(file = null) {
     }
     if (!file) return;
     try {
-      fs.writeFileSync(file, JSON.stringify(entries, null, 2), { mode: 0o600 });
+      // Written beside the file and renamed over it: a crash mid-write leaves the old names, not half a file (SEC-M12).
+      writeFileAtomic(file, JSON.stringify(entries, null, 2));
     } catch {
       /* names still work for this run */
     }

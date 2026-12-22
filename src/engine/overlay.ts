@@ -57,6 +57,142 @@ export function isOverlayNode(node: Node | null): boolean {
   );
 }
 
+/**
+ * Take an overlay host out of a screenshot for a moment, and bring it back. Restoring puts back the `display:block
+ * !important` that `ensureHost` pins (D-0.9-1) instead of removing the property: without it a saved style fix such as
+ * `div { display: none }` would hide the card after the first screenshot.
+ */
+export function suppressHost(host: Host | null): void {
+  host?.el.style.setProperty('display', 'none', 'important');
+}
+
+export function restoreHost(host: Host | null): void {
+  host?.el.style.setProperty('display', 'block', 'important');
+}
+
+/** The points trusted presses are landing at, each with the moment its step-aside ends. Shared by every part. */
+let livePoints: Array<{ x: number; y: number; until: number }> = [];
+/**
+ * How far outside a part's box a point still counts as on it. Wide enough for the shift a vanishing scrollbar gives a
+ * centred part, which fires neither scroll nor resize.
+ */
+const NEAR_PX = 16;
+
+/** A trusted press is about to land at `point`: for `ms`, any interactive part that is (or comes to be) there takes no pointer events. */
+export function noteYieldPoint(point: { x: number; y: number }, ms: number): void {
+  const now = Date.now();
+  livePoints = livePoints.filter((p) => p.until > now);
+  livePoints.push({ x: point.x, y: point.y, until: now + ms });
+}
+
+/** The latest end of a live point that is on `rect`, or 0 when none is. */
+function liveUntil(rect: DOMRect | null, now: number): number {
+  let until = 0;
+  for (const p of livePoints) {
+    if (p.until > now && (rect === null || (p.x >= rect.left - NEAR_PX && p.x <= rect.right + NEAR_PX && p.y >= rect.top - NEAR_PX && p.y <= rect.bottom + NEAR_PX))) {
+      until = Math.max(until, p.until);
+    }
+  }
+  return until;
+}
+
+/**
+ * The agent's own trusted click is about to land where an interactive overlay part (the Stop pill, the approval card,
+ * the Done button) is. Input over CDP is trusted like the person's, so the part must stop taking pointer events for the
+ * moment of that click: the page underneath then gets it. One yielder per part, shared by every way it is drawn.
+ * The rule is "no live press point is on the part": `aside` and `apply` both test the part's rectangle now against every
+ * live point (see `noteYieldPoint`), so
+ *  - a part created, repainted, moved or resized (scroll and resize are listened for) onto a point that is still live
+ *    is not clickable there either, not only a part that was there when the press was announced;
+ *  - overlapping presses last until the newest one ends (an older timer never re-enables the part early).
+ * The parts inside inherit `pointer-events` from the element handed in; they never set their own.
+ *
+ * `limit` is for the one part whose being pressed by the agent costs the person nothing: the Stop pill (the agent only
+ * ends its own run). Presses that follow one another closer than the window (1.2 s) keep a part dead for as long as
+ * they last, and an agent that does that near the pill would keep the person from pressing Stop at all. With a limit,
+ * a part dead for `deadMs` without a break is live for the next `liveMs` whatever the presses, so the person can
+ * always press it within `deadMs` + `liveMs`. A press that lands on the pill in that gap presses Stop: the safe way
+ * round. The approval card and Done decide something for the person, so they have no limit.
+ */
+export interface PointerYield {
+  aside(el: HTMLElement): void;
+  apply(el: HTMLElement): void;
+}
+
+/** A part's own pointer events never reach the page's listeners (the Stop pill, the approval card, Done, the note's close). */
+export function swallow(event: Event): void {
+  event.preventDefault();
+  event.stopPropagation();
+}
+
+export interface YieldLimit { deadMs: number; liveMs: number }
+
+export function pointerYield(limit?: YieldLimit): PointerYield {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let current: HTMLElement | null = null;
+  let listening = false;
+  /** When the part went dead without a break since, and until when it is held live by the limit. */
+  let deadSince: number | null = null;
+  let liveGapUntil = 0;
+  /** When the part last stopped being held by a press; a gap shorter than `liveMs` does not restart the dead-time count. */
+  let freeSince: number | null = null;
+  const retest = (): void => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    if (!current) return;
+    const now = Date.now();
+    // A part that is not in the page yet cannot be measured: while any press is live it waits, as if it were on it.
+    let until = current.isConnected ? liveUntil(current.getBoundingClientRect(), now) : liveUntil(null, now);
+    let wake = until;
+    if (limit) {
+      if (now < liveGapUntil) {
+        freeSince = null;
+        until = 0;
+        wake = liveGapUntil;
+      } else if (until > now) {
+        // A press that follows a gap of a few milliseconds is the same unbroken run: only a gap the person could use
+        // (`liveMs`) starts the count again, or an agent could re-arm the pill with a 1 ms pause between presses.
+        if (freeSince !== null && now - freeSince >= limit.liveMs) deadSince = null;
+        freeSince = null;
+        deadSince ??= now;
+        if (now - deadSince >= limit.deadMs) {
+          liveGapUntil = now + limit.liveMs;
+          deadSince = null;
+          until = 0;
+          wake = liveGapUntil;
+        } else {
+          wake = Math.min(until, deadSince + limit.deadMs);
+        }
+      } else {
+        freeSince ??= now;
+        if (now - freeSince >= limit.liveMs) deadSince = null;
+      }
+    }
+    current.style.setProperty('pointer-events', until > now ? 'none' : 'auto');
+    if (wake > now) timer = setTimeout(retest, wake - now + 1);
+  };
+  const onMoved = (): void => {
+    const now = Date.now();
+    livePoints = livePoints.filter((p) => p.until > now);
+    if (livePoints.length) retest();
+  };
+  return {
+    aside(el) {
+      current = el;
+      retest();
+    },
+    apply(el) {
+      current = el;
+      retest();
+      if (!listening) {
+        listening = true;
+        addEventListener('scroll', onMoved, { capture: true, passive: true });
+        addEventListener('resize', onMoved, { passive: true });
+      }
+    },
+  };
+}
+
 export function setStyle(el: HTMLElement, props: Record<string, string>): void {
   for (const [key, value] of Object.entries(props)) el.style.setProperty(key, value);
 }
@@ -150,8 +286,20 @@ export function ensureHost(current: Host | null, attr: string, announce?: { role
     transform: 'none',
     filter: 'none',
     'clip-path': 'none',
+    // The legacy `clip` and `offset-path` also draw a fixed host nowhere (`clip: rect(0,0,0,0)`, a far-away path).
+    clip: 'auto',
+    'offset-path': 'none',
     mask: 'none',
     'content-visibility': 'visible',
+    // Inherited: `interactivity: inert` on the host would make Stop, the card and Done ignore the person's clicks.
+    interactivity: 'auto',
+    // The individual transform properties are not part of `transform`: a selector that reaches a host without naming
+    // its attribute (`html > :last-child { scale: 0 }`) must not shrink or move it either.
+    translate: 'none',
+    scale: 'none',
+    rotate: 'none',
+    'max-width': 'none',
+    'max-height': 'none',
     width: 'auto',
     height: 'auto',
     margin: '0',

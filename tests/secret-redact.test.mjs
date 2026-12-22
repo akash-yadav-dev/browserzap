@@ -120,3 +120,105 @@ test('0.9.1 review: credential shapes in bodies and the names APIs use', () => {
   assert.equal(redactText("{color:'red', size: \"10px\"}"), "{color:'red', size: \"10px\"}");
   assert.equal(redactText('<input name="email" value="a@b.c">'), '<input name="email" value="a@b.c">');
 });
+
+// ─── 0.9.3 audit phase 2b (SEC-H6): what the first pass missed ───────────────
+
+import { register } from 'node:module';
+import { redactCssUrls } from '../src/actions/secret-redact.ts';
+
+register('./helpers/ts-hooks.mjs', import.meta.url);
+// devlog.ts registers chrome event listeners when it loads: a stand-in that accepts everything.
+const anything = () => new Proxy(function () {}, { get: () => anything(), apply: () => undefined });
+globalThis.chrome = anything();
+const { requestUrl } = await import('../src/actions/devlog.ts');
+
+const JWE = 'eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIn0..Yw8nT4pQ1o0aKq7z.dGhlIGNpcGhlcnRleHQgYm9keSBoZXJl.c2lnbmF0dXJlLXRhZy0xMjM0';
+
+test('SEC-H6: a five-part JWE token is redacted whole, in a header and in a body', () => {
+  const full = 'eyJhbGciOiJSU0EtT0FFUCIsImVuYyI6IkEyNTZHQ00ifQ.OKOawDo13gRp2ojaHV7LFpZcgV7T6DVZKTyKOMTYUmKoTCVJRgckCL9kiMT03JGeipsEdY3mx_etLbbWSrFr05kLzcSr4qKAq7YN7e9jwQRb23nfa6c9d-StnImGyFDbSv04uVuxIp5Zms1gNxKKK2Da14B8S4rzVRltdYwam_lDp5XnZAYpQdb76FdIKLaVmqgfwX7XWRxv2322i-vDxRfqNzo_tETKzpVLzfiwQyeyPGLBIO56YJ7eObdv0je81860ppamavo35UgoRdbYaBcoh9QcfylQr66oc6vFWXRcZ_ZT2LawVCWTIy3brGPi6UklfCpIMfIjf7iGdXKHzg.48V1_ALb6US04U3b.5eym8TW_c8SuK0ltJ3rpYIzOeDQz7TALvtu6UG9oMo4vpzs9tX_EFShS8iB7j6jiSdiwkIr3ajwQzaBtQD_A.XFBoMYUZodetZdvTiFvSkQ';
+  assert.equal(redactHeaderValue('X-Debug', `token ${full}`), `token ${REDACTED}`, 'no part of the JWE is left');
+  assert.equal(redactText(`{"note":"${full}"}`), `{"note":"${REDACTED}"}`);
+  assert.ok(!redactText(JWE).includes('dGhlIGNpcGhlcnRleHQ'), 'a JWE with an empty key part too');
+});
+
+test('SEC-H6: Link and Refresh headers lose the credentials inside the URLs they embed', () => {
+  const link = redactHeaderValue('Link', '<https://api.test/page2?access_token=abc123secret&page=2>; rel="next"');
+  assert.ok(!link.includes('abc123secret'), link);
+  assert.ok(link.includes('page=2') && link.includes('rel="next"'), 'the rest of the header stays');
+  const refresh = redactHeaderValue('Refresh', '0; url=https://app.test/cb?code=oneTimeCode987&state=xyz');
+  assert.ok(!refresh.includes('oneTimeCode987'), refresh);
+  assert.ok(refresh.includes('state=xyz'));
+  assert.equal(redactHeaderValue('Link', '<https://api.test/page2>; rel="next"'), '<https://api.test/page2>; rel="next"', 'a plain link stays');
+});
+
+test('SEC-H6: a quoted name="value" pair with a credential name loses its value (header parameters, attributes, text)', () => {
+  const out = redactText(`Set it with password="hunter2hunter2" and color="red"`);
+  assert.ok(!out.includes('hunter2hunter2'), out);
+  assert.ok(out.includes('color="red"'), 'other pairs stay');
+  assert.ok(!redactHeaderValue('WWW-Authenticate', `Digest realm="api", nonce="abc", access_token='zzz999yyy'`).includes('zzz999yyy'));
+  assert.equal(redactText(`name="email" value="a@b.c"`), `name="email" value="a@b.c"`);
+});
+
+test('SEC-H6: plural names are redacted only when the value is a string; counts and limits stay readable', () => {
+  assert.ok(!redactText('{"secrets": "s3cr3tvalue"}').includes('s3cr3tvalue'));
+  assert.ok(!redactText('{"passwords": "pa55w0rdvalue"}').includes('pa55w0rdvalue'));
+  assert.ok(!redactText('{"refreshTokens": "r3fr3shvalue"}').includes('r3fr3shvalue'));
+  // No blanket plural-token rule: these are numbers and settings, and the tools must keep showing them.
+  assert.equal(redactText('{"max_tokens": 1024}'), '{"max_tokens": 1024}');
+  assert.equal(redactText('{"total_tokens": 5120, "prompt_tokens": 80}'), '{"total_tokens": 5120, "prompt_tokens": 80}');
+  assert.equal(redactText('{"tokens": 123}'), '{"tokens": 123}');
+  assert.equal(redactText('{"tokens": [1,2,3]}'), '{"tokens": [1,2,3]}');
+});
+
+test('SEC-H6: url(...) in a CSS value is cleaned like any other URL', () => {
+  assert.equal(redactCssUrls('url(https://cdn.test/a.png)'), 'url(https://cdn.test/a.png)', 'a plain image stays');
+  const quoted = redactCssUrls('url("https://cdn.test/a.png?sig=abc999secret&w=10")');
+  assert.ok(!quoted.includes('abc999secret') && quoted.startsWith('url("') && quoted.endsWith('")'), quoted);
+  assert.ok(quoted.includes('w=10'));
+  const bare = redactCssUrls('image-set(url(https://u:pw12345@cdn.test/a.png) 1x)');
+  assert.ok(!bare.includes('pw12345'), bare);
+  assert.ok(!redactCssUrls("url('https://x.test/f?access_token=tok55tok55')").includes('tok55tok55'));
+});
+
+test('SEC-H6: a cross-origin request keeps its path but a token in that path is redacted', () => {
+  const url = requestUrl(`https://auth.other.test/verify/${JWT}?token=abc`, 'https://app.test/');
+  assert.ok(!url.includes(JWT.slice(0, 20)), url);
+  assert.ok(!url.includes('token=abc'), 'the query was already dropped off the page origin');
+  assert.ok(url.startsWith('https://auth.other.test/verify/'));
+  assert.equal(requestUrl('https://cdn.other.test/lib/app.js?v=3', 'https://app.test/'), 'https://cdn.other.test/lib/app.js');
+});
+
+test('SEC-H6: a long css value that never closes its url( is read in bounded time and nothing past the cap is passed on', () => {
+  const hostile = 'url('.repeat(60000);
+  const t0 = Date.now();
+  redactCssUrls(hostile);
+  assert.ok(Date.now() - t0 < 1000, `took ${Date.now() - t0} ms`);
+  const late = `${'a'.repeat(5000)} url("https://cdn.test/a.png?sig=latesecret123")`;
+  assert.ok(!redactCssUrls(late).includes('latesecret123'));
+});
+
+test('SEC-H6: hostile long tokens are scanned in linear time', () => {
+  const t0 = Date.now();
+  const long = '-eyJ'.repeat(25000);
+  redactText(long);
+  redactHeaderValue('Link', long);
+  redactUrl(`https://x.test/${long}`);
+  assert.ok(Date.now() - t0 < 1500, `took ${Date.now() - t0} ms`);
+  assert.ok(!redactText(`x ${JWT}`).includes(JWT.slice(0, 20)), 'a normal JWT is still found');
+});
+
+test('SEC-H6: Link and Refresh targets are redacted when relative, and the first form field inside JSON goes too', () => {
+  assert.ok(!redactHeaderValue('Link', '</next?token=SECRETVAL1>; rel="next"').includes('SECRETVAL1'));
+  assert.ok(!redactHeaderValue('Refresh', '5;URL=/x?token=SECRETVAL2').includes('SECRETVAL2'));
+  assert.ok(!redactHeaderValue('Link', '<../n?access_token=SECRETVAL3>; rel=next').includes('SECRETVAL3'));
+  assert.ok(redactHeaderValue('Link', '<https://a.test/p?page=2>; rel="next"').includes('page=2'), 'a page number stays');
+  assert.ok(!redactText('{"body":"token=SECRETVAL4&x=1"}').includes('SECRETVAL4'));
+  assert.ok(redactText('{"body":"x=1"}').includes('x=1'));
+});
+
+test('SEC-H6: a list of strings under a credential name goes whole, and other lists are left alone', () => {
+  assert.ok(!redactText('{"Set-Cookie":["sid=SECRETVAL5","b=2"]}').includes('SECRETVAL5'));
+  assert.ok(!redactText('{"secrets": [ "SECRETVAL6" , "x" ]}').includes('SECRETVAL6'));
+  assert.equal(redactText('{"items":["a","b"]}'), '{"items":["a","b"]}');
+  assert.ok(!redactText('{"data":[{"password":"SECRETVAL7"}]}').includes('SECRETVAL7'), 'an object inside a list is still read');
+});

@@ -12,7 +12,7 @@
  * change tracker can see it. Dismiss only acts on a trusted click.
  */
 
-import { NOTE_HOST_ATTR, type Host, accent, element, ensureHost, reducedMotion, setStyle } from './overlay';
+import { NOTE_HOST_ATTR, type Host, accent, element, ensureHost, reducedMotion, setStyle, swallow } from './overlay';
 import { INDICATOR_IDLE_MS } from './indicator';
 
 const CARD_MAX_WIDTH = 380;
@@ -33,11 +33,6 @@ let host: Host | null = null;
 let parts: Parts | null = null;
 let message: string | null = null;
 let hideTimer: ReturnType<typeof setTimeout> | null = null;
-
-function swallow(event: Event): void {
-  event.preventDefault();
-  event.stopPropagation();
-}
 
 function clearTimer(): void {
   if (hideTimer !== null) {

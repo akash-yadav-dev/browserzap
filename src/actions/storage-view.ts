@@ -19,8 +19,9 @@
 
 import type { ActionResult } from '../types/protocol';
 import { originAllowed, originOf, pageState, type ActionContext, type Params } from './context';
-import { cdp, ensureDebuggerAttached, ensureNetworkDomain } from './input';
+import { cdp, ensureDebuggerAttached, ensureNetworkDomain } from './debugger';
 import { ActionFailure, completed, failed } from './results';
+import { clip } from './text';
 
 /** Rows returned when the call does not ask: 50, as in the schema (bridge-server/limits.js DEFAULT_STORAGE_ITEMS). */
 const DEFAULT_LIMIT = 50;
@@ -85,11 +86,6 @@ function storageKeySizes(local: boolean, max: number): { ok: boolean; entries?: 
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
-}
-
-function clip(text: string, max = KEY_MAX): string {
-  const clean = text.replace(/\s+/g, ' ').trim();
-  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
 }
 
 /** Chrome reports Strict/Lax/None; lower case reads better and matches the page's own API. */
@@ -191,8 +187,8 @@ export async function doStorage(id: string, ctx: ActionContext, params: Params):
     }
     const matched = key === null ? cookies : cookies.filter((cookie) => cookie.name === key);
     const entries: CookieMeta[] = matched.slice(0, limit).map((cookie) => ({
-      name: clip(String(cookie.name ?? '')),
-      domain: clip(String(cookie.domain ?? '')),
+      name: clip(String(cookie.name ?? ''), KEY_MAX),
+      domain: clip(String(cookie.domain ?? ''), KEY_MAX),
       path: clip(String(cookie.path ?? ''), 120),
       expires: Number(cookie.expires ?? -1),
       session: cookie.session === true || Number(cookie.expires ?? -1) <= 0,
@@ -255,7 +251,7 @@ export async function doStorage(id: string, ctx: ActionContext, params: Params):
     if (entries.length >= limit) continue;
     // Measured in the page (storageKeySizes): no value ever reached this worker.
     const size = Number.isFinite(entry[1]) ? Number(entry[1]) : 0;
-    entries.push({ key: clip(name), size, ...(key === null ? {} : { matches: name === key }) });
+    entries.push({ key: clip(name, KEY_MAX), size, ...(key === null ? {} : { matches: name === key }) });
   }
   const bytes = entries.reduce((sum, entry) => sum + entry.size, 0);
   const truncated = total > entries.length || raw.length > scanned;

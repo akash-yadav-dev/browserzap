@@ -1,0 +1,13 @@
+# Rules for every phase (BrowserZap, D:\projects\browserzap)
+- Read AGENTS.md ("Known traps", "Ground rules") and the relevant entries of docs/DECISIONS.md before editing.
+- Work in the existing checkout on the current branch feature/perf-wave2. No new branches, worktrees, commits, stashes, resets or pushes; leave changes in the working tree. The coordinator commits.
+- You are a subagent: do the work yourself, spawn no agents. Do not poll or sleep; run long commands in the foreground with a timeout up to 600000 ms.
+- Source report: docs/reports/browserzap-architecture-and-optimization-audit.html. It is a lead, not truth. The phase brief overrides it. Open the code and confirm each item first; if an item is wrong or already fixed, skip it and say so.
+- Update docs/audit-phases/PROGRESS.md after EVERY item (done, rejected, or in progress with what is left), so another session can resume if you are cut off.
+- Minimal, readable change at the root cause. No speculative abstraction, no new dependency, no renamed tools or wire changes. The protocol version must not change; the current store extension must keep working with the new bridge and vice versa.
+- Every bug fix gets a regression test that FAILS without the fix. Prove it (temporarily undo the fix, or explain precisely how it fails). Put tests in the existing suite for that area, not in new perf-wave/phase files. Prefer unit tests; E2E only for what needs a real browser.
+- Never weaken a security check, approval, invariant or assertion to make a test pass. Never add fixed sleeps in product code.
+- Never run `browserzap setup`/uninstall against the real registry or the real config; tests use sandboxes. Never open or read %USERPROFILE%\.browserzap-extension\key.pem or .browserzap-licensing.
+- Do not touch video/, web/, bridge-server/entitlements.js, or the audit report.
+- CHANGELOG.md: short plain entries under "Unreleased (0.9.3)" for user-visible fixes. Update docs/TOOL_CONTRACT.md or docs/STATUS.md only where behaviour they describe changes. No AI attribution anywhere.
+- Gate: `npm run verify`, then `npm run build:e2e`, then the E2E files that touch what you changed: `node scripts/run-tests.mjs tests/e2e <file-suffix>.e2e.mjs --test-concurrency=1 --e2e-limits` (e.g. suffix `pointer.e2e.mjs`). Report exact pass/fail counts; never claim something you did not run.

@@ -10,6 +10,8 @@
  * Pure so the diff can be unit tested (tests/tab-changes.test.mjs).
  */
 
+import { redactUrl } from '../actions/secret-redact';
+
 export interface TabSnapshot {
   url: string;
   title: string;
@@ -63,8 +65,10 @@ export function diffTabState(before: TabSnapshot | null | undefined, after: TabS
   if (parts.length === 0) parts.push('the tab changed');
 
   return {
-    urlBefore: before.url,
-    urlAfter: after.url,
+    // An address can carry a credential (an OAuth redirect lands on `?code=…` or `#access_token=…`): the note goes to the
+    // agent, so the credential parameters are replaced first (SEC-H6).
+    urlBefore: redactUrl(before.url),
+    urlAfter: redactUrl(after.url),
     titleBefore: before.title,
     titleAfter: after.title,
     documentChanged,
@@ -83,9 +87,9 @@ function short(url: string): string {
   if (!url) return '(blank)';
   try {
     const parsed = new URL(url);
-    return `${parsed.origin}${parsed.pathname}`;
+    return redactUrl(`${parsed.origin}${parsed.pathname}`);
   } catch {
-    return trim(url, 80);
+    return trim(redactUrl(url), 80);
   }
 }
 

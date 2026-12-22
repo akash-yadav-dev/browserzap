@@ -19,7 +19,8 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnSync, execFile } = require('child_process');
+const { regExecutable } = require('./system-bin');
 
 const DOWNLOADS_GUID = '{374DE290-123F-4565-9164-39C4925E467B}';
 const SHELL_FOLDERS = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders';
@@ -29,7 +30,7 @@ const MAX_WAIT_MS = 120_000;
 const MAX_LISTED = 50;
 
 function defaultRun(argv) {
-  const result = spawnSync(process.env.BROWSERZAP_REG_BIN || 'reg', argv, { encoding: 'utf8', windowsHide: true });
+  const result = spawnSync(regExecutable(), argv, { encoding: 'utf8', windowsHide: true });
   return { status: result.status ?? 1, stdout: result.stdout ?? '' };
 }
 
@@ -41,16 +42,47 @@ function expandWindowsVars(value, env) {
   });
 }
 
+/** The Downloads folder out of `reg query` output, or null. */
+function folderFromRegistry(stdout, env) {
+  const match = /REG_(?:EXPAND_)?SZ\s+(.+?)\s*$/m.exec(stdout ?? '');
+  if (!match) return null;
+  const dir = expandWindowsVars(match[1], env);
+  return /%/.test(dir) ? null : dir;
+}
+
+/** The Windows Downloads folder as `prewarmDownloadDir` found it, or null while it has not (or could not). */
+let prewarmed = null;
+
+/**
+ * Look the Windows Downloads folder up in the background (perf wave 2, B1). Without it the first click or Enter of an MCP
+ * server ran `reg query` synchronously on the call's own path: about 0.65 s measured, with the event loop blocked.
+ * Called once when the MCP server starts; a call that arrives before the answer does the same lookup as before, so this
+ * can only make the first call faster.
+ */
+function prewarmDownloadDir({ env = process.env, platform = process.platform, execFileFn = execFile } = {}) {
+  if (platform !== 'win32' || env.BROWSERZAP_DOWNLOAD_DIR) return;
+  try {
+    execFileFn(regExecutable(env, platform), ['query', SHELL_FOLDERS, '/v', DOWNLOADS_GUID],
+      { encoding: 'utf8', windowsHide: true, timeout: 10_000 }, (error, stdout) => {
+        if (error) return;
+        const dir = folderFromRegistry(stdout, env);
+        if (dir) prewarmed = dir;
+      });
+  } catch {
+    // The synchronous lookup in downloadDir() still works.
+  }
+}
+
 /** Where the browser saves downloads. */
-function downloadDir({ env = process.env, platform = process.platform, home = os.homedir(), run = defaultRun } = {}) {
+function downloadDir(options) {
+  const { env = process.env, platform = process.platform, home = os.homedir(), run = defaultRun } = options ?? {};
   if (env.BROWSERZAP_DOWNLOAD_DIR) return path.resolve(env.BROWSERZAP_DOWNLOAD_DIR);
+  // Only the real lookup (no options) may use the background answer; a test or caller that injects its own never does.
+  if (options === undefined && prewarmed) return prewarmed;
   if (platform === 'win32') {
     const result = run(['query', SHELL_FOLDERS, '/v', DOWNLOADS_GUID]);
-    const match = result.status === 0 && /REG_(?:EXPAND_)?SZ\s+(.+?)\s*$/m.exec(result.stdout ?? '');
-    if (match) {
-      const dir = expandWindowsVars(match[1], env);
-      if (!/%/.test(dir)) return dir;
-    }
+    const dir = result.status === 0 ? folderFromRegistry(result.stdout, env) : null;
+    if (dir) return dir;
   }
   return path.join(home, 'Downloads');
 }
@@ -166,14 +198,47 @@ function collapse(entries) {
     .sort((a, b) => a.at.localeCompare(b.at));
 }
 
-/** Downloads that arrived at or after `sinceMs` (new files only; touched old files are not downloads). */
-function since(dir, sinceMs) {
+/** The folder's modification stamp each `old` set was last checked against (see `since`). */
+const oldStamps = new WeakMap();
+
+/**
+ * Downloads that arrived at or after `sinceMs` (new files only; touched old files are not downloads).
+ *
+ * `old` is optional: a Set the caller keeps between polls of the same wait. A file whose birth time is known and
+ * before `sinceMs` is kept there and later polls skip its stat. A name that is new, renamed (a finished .crdownload)
+ * or still growing is not in the set and is read every poll, so growth and renames are seen as before. A name that left
+ * the folder is dropped from the set. The set is emptied whenever the folder itself changed (a file created, renamed or
+ * deleted; file growth does not change it): a new file renamed over an old name keeps the name but not the birth time,
+ * and without this it would be skipped for the rest of the wait. A quiet folder costs one stat per poll.
+ */
+function since(dir, sinceMs, old) {
   const entries = [];
-  for (const [name, info] of snapshot(dir)) {
-    const born = Math.max(info.birthtimeMs || 0, 0);
-    // A rename keeps the birth time of the .crdownload, which is after sinceMs.
-    if ((born || info.mtimeMs) + 1000 < sinceMs) continue;
-    entries.push(entry(dir, name, info));
+  if (old) {
+    // Read before the listing, so a change after this point shows up as a different stamp at the next poll.
+    let stamp = null;
+    try { const d = fs.statSync(dir); stamp = `${d.mtimeMs}:${d.ctimeMs}`; } catch { /* unreadable: nothing is trusted */ }
+    if (stamp === null || oldStamps.get(old) !== stamp) old.clear();
+    oldStamps.set(old, stamp);
+  }
+  let listed = [];
+  try { listed = fs.readdirSync(dir); } catch { return entries; }
+  if (old && old.size) {
+    const present = new Set(listed);
+    for (const name of old) if (!present.has(name)) old.delete(name);
+  }
+  for (const name of listed) {
+    if (old && old.has(name)) continue;
+    try {
+      const st = fs.statSync(path.join(dir, name));
+      if (!st.isFile()) continue;
+      const birth = st.birthtimeMs || 0;
+      // A rename keeps the birth time of the .crdownload, which is after sinceMs.
+      if ((birth || st.mtimeMs) + 1000 < sinceMs) {
+        if (old && birth > 0) old.add(name);
+        continue;
+      }
+      entries.push(entry(dir, name, { size: st.size, mtimeMs: st.mtimeMs, birthtimeMs: birth || st.mtimeMs }));
+    } catch { /* gone meanwhile */ }
   }
   return collapse(entries).slice(-MAX_LISTED);
 }
@@ -185,10 +250,11 @@ function since(dir, sinceMs) {
  */
 async function waitFor(dir, sinceMs, waitMs, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now } = {}) {
   const deadline = now() + Math.min(Math.max(waitMs, 0), MAX_WAIT_MS);
-  let entries = since(dir, sinceMs);
+  const old = new Set();
+  let entries = since(dir, sinceMs, old);
   while (now() < deadline && (entries.length === 0 || entries.some((e) => e.state === 'in_progress'))) {
     await sleep(POLL_MS);
-    entries = since(dir, sinceMs);
+    entries = since(dir, sinceMs, old);
   }
   const settled = entries.length > 0 && entries.every((e) => e.state === 'complete');
   return { entries, timedOut: !settled && waitMs > 0 };
@@ -223,6 +289,6 @@ function describe(e) {
 }
 
 module.exports = {
-  asksWhereToSave, ASK_HINT, downloadDir, snapshot, names, arrived, createArrivalWatcher, since, waitFor, describe, finalName,
+  asksWhereToSave, ASK_HINT, downloadDir, prewarmDownloadDir, snapshot, names, arrived, createArrivalWatcher, since, waitFor, describe, finalName,
   expandWindowsVars, PARTIAL_RE,
 };

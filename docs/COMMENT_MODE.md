@@ -110,5 +110,5 @@ Values from the page are display hints only: a page can put anything in them.
 | `src/sidepanel/sidepanel.{html,ts}` | Comments section |
 | `bridge-server/feedback.js` | Storage, validation, retention |
 | `bridge-server/panel.js` | `feedback_submit` |
-| `bridge-server/mcp-server.js`, `tools.js` | `feedback_list`, `feedback_get`; `browser_status` note |
+| `bridge-server/mcp-feedback.js`, `tools.js` | `feedback_list`, `feedback_get`, `feedback_wait`; the unread-messages note on every result (`mcp-server.js`) and `browser_status` (`mcp-status.js`) |
 | `tests/feedback.test.mjs`, `tests/e2e/comment-mode.e2e.mjs`, `fixtures/site/comment.html` | Tests |

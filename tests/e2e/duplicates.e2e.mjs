@@ -170,3 +170,182 @@ e2e('page_inspect within: a 700-control page shrinks to one row', async () => {
   assert.equal(none.snapshot.elements.length, 0);
   assert.match(none.snapshot.limits.note, /No visible controls/);
 });
+
+// ─── A failing lookup measures only the near misses (R2-05, 0.9.3) ─────────────
+
+{
+async function connect() {
+  const mcp = startMcp({ home: stack.home, port: stack.bridgePort });
+  await until(() => mcp.stderr().includes('session_registered'), { what: 'MCP session' });
+  return mcp;
+}
+
+async function go(mcp, path) {
+  const r = await mcp.call('browser_navigate', { url: `${base}/${path}` });
+  assert.equal(r.ok, true, r.summary);
+  return r;
+}
+
+/**
+ * Run `func(...args)` in the extension's isolated world of the first tab whose URL contains `marker`: the world the
+ * page engine lives in. `func` is source text of a function expression.
+ */
+async function inEngineWorld(marker, func, args = []) {
+  return stack.panelEval(`(async () => {
+    const tabs = await chrome.tabs.query({});
+    const tab = tabs.find((x) => (x.url || '').includes(${JSON.stringify(marker)}));
+    if (!tab) throw new Error('no tab ${marker}');
+    if (!(await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, func: () => !!globalThis.__browserzapEngine }))[0].result) {
+      await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, files: ['engine.js'] });
+    }
+    const [frame] = await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, func: ${func}, args: ${JSON.stringify(args)} });
+    return frame.result;
+  })()`);
+}
+const engineOp = (marker, op, args = {}) =>
+  inEngineWorld(marker, '(op, args) => globalThis.__browserzapEngine.run(op, args)', [op, args]);
+
+const SPY = `() => {
+  const g = globalThis;
+  g.__v3Measured = [];
+  if (g.__v3Spied) return true;
+  g.__v3Spied = true;
+  for (const key of ['checkVisibility', 'getBoundingClientRect']) {
+    const original = Element.prototype[key];
+    Element.prototype[key] = function (...a) { if (g.__v3Measured) g.__v3Measured.push((this.textContent || '').trim()); return original.apply(this, a); };
+  }
+  return true;
+}`;
+
+e2e('R2-05 engine: a failing lookup on 2 000 controls measures only the near misses, and lists the visible ones in order', async () => {
+  const mcp = await connect();
+  try {
+    await go(mcp, 'v3/near-miss.html?v3=near');
+    await engineOp('v3=near', 'resolve', { target: { role: 'button', name: 'Item 1' }, purpose: 'click' });
+    await inEngineWorld('v3=near', SPY);
+    const miss = await engineOp('v3=near', 'resolve', { target: { role: 'button', name: 'Submit ord' }, purpose: 'click' });
+    const measured = await inEngineWorld('v3=near', '() => { const m = globalThis.__v3Measured; globalThis.__v3Measured = null; return m; }');
+    assert.equal(miss.ok, false);
+    assert.equal(miss.code, 'TARGET_NOT_FOUND', JSON.stringify(miss));
+    assert.deepEqual((miss.candidates ?? []).map((c) => c.name), ['Submit order', 'Submit order B', 'Submit order D'],
+      'visible near misses, in DOM order');
+    const items = measured.filter((name) => /^Item \d+$/.test(name));
+    assert.equal(items.length, 0, `no "Item" button measured (${items.length} of ${measured.length} measurements)`);
+  } finally {
+    await mcp.stop();
+  }
+});
+}
+
+// ─── Wrong clicks under the matching and fail-fast rules (A8, A9, R1-15, 0.9.3) ───
+
+{
+async function connect() {
+  const mcp = startMcp({ home: stack.home, port: stack.bridgePort });
+  await until(() => mcp.stderr().includes('session_registered'), { what: 'MCP session' });
+  return mcp;
+}
+
+async function go(mcp, path) {
+  const r = await mcp.call('browser_navigate', { url: `${base}/${path}` });
+  assert.equal(r.ok, true, r.summary);
+  return r;
+}
+
+const clicksOn = (marker) => stack.pageEval(marker, 'window.__clicks');
+
+e2e('A8: a container name clipped at 60 characters resolves by prefix, and a shared prefix is still ambiguous', async () => {
+  const mcp = await connect();
+  try {
+    await go(mcp, 'perf1/clipped.html?t1=clip');
+    const seen = await mcp.call('page_inspect', {});
+    assert.equal(seen.ok, true);
+    const text = JSON.stringify(seen);
+    const us = text.match(/"(Quarterly infrastructure maintenance window for the America[^"]*…)"/)?.[1];
+    const eu = text.match(/"(Quarterly infrastructure maintenance window for the Europ[^"]*…)"/)?.[1];
+    assert.ok(us, 'page_inspect shows the American section clipped with "…"');
+    assert.ok(eu, 'page_inspect shows the European sections clipped with "…"');
+    const ok = await mcp.call('element_click', { target: { role: 'button', name: 'Edit', within: us } });
+    assert.equal(ok.ok, true, ok.summary);
+    assert.equal(await stack.pageEval('t1=clip', `document.getElementById('log').textContent`), 'edit-us');
+    // Two sections share the clipped European prefix: exactly one match is still required.
+    const amb = await mcp.call('element_click', { target: { role: 'button', name: 'Edit', within: eu }, timeoutMs: 1500 });
+    assert.equal(amb.ok, false, 'a clipped prefix shared by two containers is not guessed');
+    assert.equal(amb.error.code, 'TARGET_AMBIGUOUS', amb.summary);
+    assert.equal(await stack.pageEval('t1=clip', `document.getElementById('log').textContent`), 'edit-us', 'nothing else was clicked');
+  } finally {
+    await mcp.stop();
+  }
+});
+
+e2e('wrong clicks: a near-miss name fails fast and never clicks the near miss (A9)', async () => {
+  const mcp = await connect();
+  try {
+    await go(mcp, 'perf1/wrong.html?t1=nearmiss');
+    const started = Date.now();
+    const r = await mcp.call('element_click', { target: { role: 'button', name: 'Sav' } });
+    const ms = Date.now() - started;
+    assert.equal(r.ok, false, r.summary);
+    assert.equal(r.error.code, 'TARGET_NOT_FOUND', r.summary);
+    assert.ok(ms < 4000, `failed after ${ms} ms (fail fast on a quiet page)`);
+    const typo = await mcp.call('element_click', { target: { role: 'button', name: 'Svae draft' } });
+    assert.equal(typo.ok, false, typo.summary);
+    assert.deepEqual(await clicksOn('t1=nearmiss'), [], 'neither Save nor Save draft was clicked');
+  } finally {
+    await mcp.stop();
+  }
+});
+
+e2e('wrong clicks: a clipped name shared by two controls is ambiguous; a unique clipped name clicks only its own', async () => {
+  const mcp = await connect();
+  try {
+    await go(mcp, 'perf1/wrong.html?t1=clipname');
+    const amb = await mcp.call('element_click', { target: { role: 'button', name: 'Open the quarterly report for the …' } });
+    assert.equal(amb.ok, false, amb.summary);
+    assert.equal(amb.error.code, 'TARGET_AMBIGUOUS', amb.summary);
+    assert.deepEqual(await clicksOn('t1=clipname'), [], 'nothing clicked on ambiguity');
+    const one = await mcp.call('element_click', { target: { role: 'button', name: 'Open the quarterly report for the North…' } });
+    assert.equal(one.ok, true, one.summary);
+    assert.deepEqual(await clicksOn('t1=clipname'), ['north']);
+    // A short clipped prefix is not a wildcard (A8: prefix match needs >= 12 characters before the ellipsis).
+    const short = await mcp.call('element_click', { target: { role: 'button', name: 'Sa…' }, timeoutMs: 1500 });
+    assert.equal(short.ok, false, short.summary);
+    assert.deepEqual(await clicksOn('t1=clipname'), ['north'], 'the short prefix clicked nothing');
+  } finally {
+    await mcp.stop();
+  }
+});
+
+e2e('wrong clicks: a ref whose element was replaced in place never clicks the replacement', async () => {
+  const mcp = await connect();
+  try {
+    await go(mcp, 'perf1/wrong.html?t1=swap');
+    const snap = await mcp.call('page_inspect', { includeText: false });
+    const archiveRef = snap.snapshot.elements.find((e) => e.name === 'Archive')?.ref;
+    assert.ok(archiveRef, 'Archive has a ref');
+    assert.equal((await mcp.call('element_click', { target: { role: 'button', name: 'Swap in place' } })).ok, true);
+    const stale = await mcp.call('element_click', { target: { ref: archiveRef }, timeoutMs: 1500 });
+    assert.equal(stale.ok, false, `the old ref clicked something: ${stale.summary}`);
+    assert.deepEqual(await clicksOn('t1=swap'), ['do-swap'], 'Delete forever was never clicked');
+  } finally {
+    await mcp.stop();
+  }
+});
+
+e2e('V2 R1-15: a button whose value is changed by script is found by its new name right after a cached lookup', async () => {
+  const mcp = await connect();
+  try {
+    await go(mcp, 'v2/value-name.html?v2=value');
+    const first = await mcp.call('element_click', { target: { role: 'button', name: 'Start timer' } });
+    assert.equal(first.ok, true, first.summary);
+    await stack.pageEval('v2=value', "document.getElementById('toggle').value = 'Stop timer'");
+    const second = await mcp.call('element_click', { target: { role: 'button', name: 'Stop timer' }, timeoutMs: 2000 });
+    assert.equal(second.ok, true, second.summary);
+    const stale = await mcp.call('element_click', { target: { role: 'button', name: 'Start timer' }, timeoutMs: 1000 });
+    assert.equal(stale.ok, false, 'the old name no longer matches');
+    assert.deepEqual(await stack.pageEval('v2=value', 'window.__clicks'), ['Start timer', 'Stop timer']);
+  } finally {
+    await mcp.stop();
+  }
+});
+}
