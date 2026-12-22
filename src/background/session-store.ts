@@ -63,7 +63,6 @@ export function forgetSavedSession(sessionId: string): void {
  * closes. Nothing here holds a value from a page: the pause carries the agent's own words and an address.
  */
 const CONTROL_KEY = 'bz_control';
-const MAX_SAVED_CONTROL = 20;
 interface StoredControl { controlMode: ControlMode; pause: PauseState | null; pendingUserAction: string | null }
 let controlWrites: Promise<void> = Promise.resolve();
 
@@ -88,7 +87,7 @@ function changeControl(sessionId: string, entry: StoredControl | null): void {
     const data = { ...((stored[CONTROL_KEY] ?? {}) as Record<string, StoredControl>) };
     delete data[sessionId];
     if (entry) data[sessionId] = entry;
-    for (const id of Object.keys(data).slice(0, Math.max(0, Object.keys(data).length - MAX_SAVED_CONTROL))) delete data[id];
+    // Ended sessions are removed by forgetControl. Age cannot tell whether a Stop is still live.
     await chrome.storage.session.set({ [CONTROL_KEY]: data });
   }).catch(() => {});
 }

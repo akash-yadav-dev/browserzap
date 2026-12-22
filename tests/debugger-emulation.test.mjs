@@ -91,6 +91,22 @@ const flush = () => new Promise((r) => setImmediate(r));
 
 // ─── BUG-H3 / SEC-H10: the debugger attach in debugger.ts ──────────────────────
 
+test('SEC-H10: a worker restart retains Stop and handoff across more than 20 live sessions', async () => {
+  const store = await import('../src/background/session-store.ts');
+  for (let i = 0; i < 22; i++) {
+    const session = { id: 'control-' + i, controlMode: i === 1 ? 'collaborative' : 'user', pause: i === 1 ? { id: 'handoff' } : null };
+    store.sessions.set(session.id, session);
+    store.saveControl(session);
+  }
+  await store.loadControl('control-21');
+  const fresh = await import('../src/background/session-store.ts?restart=control');
+  assert.equal((await fresh.loadControl('control-0'))?.controlMode, 'user');
+  assert.equal((await fresh.loadControl('control-1'))?.pause.id, 'handoff');
+  for (const id of store.sessions.keys()) store.forgetControl(id);
+  store.sessions.clear();
+  assert.equal(await store.loadControl('control-0'), null);
+});
+
 const dbg = await import('../src/actions/debugger.ts');
 const input = await import('../src/actions/input.ts');
 const sessions = [dbg];

@@ -584,7 +584,7 @@ async function handleBridgeMessage(message: AgentMessage): Promise<void> {
     clearTimeout(orphanTimers.get(message.session));
     orphanTimers.delete(message.session);
     // Also when this worker no longer knows the session (it was restarted while the agent ended): the saved control
-    // entry would otherwise stay and count toward MAX_SAVED_CONTROL until the browser closes.
+    // entry would otherwise remain until the browser closes.
     forgetControl(message.session);
     if (session) {
       void cleanupSession(message.session, session);
