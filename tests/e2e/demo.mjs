@@ -120,8 +120,8 @@ try {
   await mcp.call('field_fill', { target: { label: 'Full name' }, value: 'Robin Demo' });
   await mcp.call('field_fill', { target: { label: 'Email address' }, value: 'robin@example.invalid' });
   await mcp.call('select_option', { target: { label: 'Plan' }, option: { label: 'Team' } });
-  await step('Form filled and verified', 'Name, email, plan and terms are set; each fill is verified in the page and the values never come back to the agent.',
-    'field_fill', { target: { label: 'I accept the fixture terms' }, value: 'true' }, 'form.html');
+  await step('Form filled and verified', 'Name, email, plan and nickname are set; each fill is verified in the page and the values never come back to the agent.',
+    'field_fill', { target: { text: 'Nickname' }, value: 'robin' }, 'form.html');
 
   await step('Password field: refused, and the page asks you', 'Sensitive fields are never typed by the agent. The page itself now says "Your turn", rings the field, focuses it, and offers Done — as does the side panel.',
     'field_fill', { target: { label: 'Password' }, value: 'not-a-real-password' }, 'form.html');

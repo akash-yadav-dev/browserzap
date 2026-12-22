@@ -153,7 +153,7 @@ try {
 
   await check('form fill is verified; the password field is refused on the page', async () => {
     await call('browser_navigate', { url: noteUrl('form.html', 'Type your password in the highlighted field, then press Done on the card. Do not submit the form — the agent continues after Done.') });
-    for (const [target, value] of [[{ label: 'Full name' }, 'Real Person'], [{ label: 'I accept the fixture terms' }, 'true']]) {
+    for (const [target, value] of [[{ label: 'Full name' }, 'Real Person'], [{ label: 'Email address' }, 'real@example.invalid']]) {
       const r = await call('field_fill', { target, value });
       expect(r.ok && r.evidence.verified, r.summary);
     }

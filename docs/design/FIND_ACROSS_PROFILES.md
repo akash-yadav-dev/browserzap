@@ -10,13 +10,13 @@ browser_profile_probe { url: "https://dash.cloudflare.com/", find: "xyz", select
 
 ## How it works
 
-1. The MCP server checks the call (bridge-server/mcp-server.js `probeTool`). It must pass `checkFind`, the allowed
+1. The MCP server checks the call (bridge-server/mcp-profile-tools.js `probeTool`). It must pass `checkFind`, the allowed
    origins, `probeUrlRisk`, the background-run check and the per-session rate limit.
 2. Hint path. If this site was found in a profile before, and `fresh` is not set, that profile is read alone first.
    An exact match there settles it, and the result lists "every other profile: not searched (remembered)".
-3. Otherwise the bridge (bridge-server/server.js `probeProfiles`) asks every connected profile **at once**, up to
+3. Otherwise the bridge (bridge-server/profile-router.js `probeProfiles`) asks every connected profile **at once**, up to
    `MAX_PROBE_PROFILES` = 6. Each profile is its own Chrome process, so the worst case is about 10 s.
-4. Each extension (src/background/service-worker.ts `profileProbe`):
+4. Each extension (src/background/profile-probe.ts `profileProbe`):
    - refuses if the person opted this profile out;
    - opens a background tab outside every group;
    - polls until the page can be read. A heavy app is read once half the time has passed;

@@ -17,7 +17,7 @@
 'use strict';
 
 const fs = require('fs');
-const path = require('path');
+const { writeFileAtomic } = require('./fs-util');
 
 const FIND_MIN = 3;
 const FIND_MAX = 100;
@@ -117,15 +117,13 @@ function createHintStore({ file, now = Date.now, ttlMs = HINT_TTL_MS } = {}) {
   };
   const write = (data) => {
     try {
-      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-      const tmp = `${file}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
-      fs.renameSync(tmp, file);
+      writeFileAtomic(file, JSON.stringify(data, null, 2), { dir: 0o700 });
     } catch { /* a hint that cannot be saved only costs a full search next time */ }
   };
   return {
     get(origin) {
-      const entry = Object.hasOwn(read(), origin) ? read()[origin] : null;
+      const data = read();
+      const entry = Object.hasOwn(data, origin) ? data[origin] : null;
       if (!entry || typeof entry.profileId !== 'string' || !Number.isFinite(entry.at)) return null;
       return now() - entry.at > ttlMs ? null : entry;
     },

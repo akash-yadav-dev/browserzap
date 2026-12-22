@@ -28,10 +28,8 @@ import type { ActionContext, Params } from './context';
 import { pageState } from './context';
 import { completed, failed } from './results';
 import { withTimeout } from './polling';
-// input.ts imports this module for the detach hooks at the bottom, so the two
-// refer to each other. Only functions cross the cycle and neither module calls
-// one while it is loading, which is what keeps that safe.
-import { ensureDebuggerAttached, holdDebugger, releaseDebugger } from './input';
+import { clip } from './text';
+import { cdp, ensureDebuggerAttached, holdDebugger, onSessionCleanup, releaseDebugger } from './debugger';
 
 export interface ViewportDevice {
   name: string;
@@ -50,6 +48,8 @@ export interface ViewportRecord {
   label: string;
   device: ViewportDevice | null;
   zoom: number | null;
+  /** A failed viewport reset is independent of condition-only resets. Zoom survives detach. */
+  resetPending?: 'zoom' | 'debugger';
   /** The debugger is held open while an emulation is on, so it cannot idle away underneath it. */
   held: boolean;
 }
@@ -100,17 +100,13 @@ function commandOnce<T = unknown>(tabId: number, method: string, params: Record<
 }
 
 /**
- * One debugger command. If Chrome dropped the session on its own ("Debugger is
- * not attached", E-12), attach again once and resend — the same recovery
- * input.ts does for its own commands, so a condition applied after an idle
- * detach is not reported as unsupported.
+ * One debugger command. If Chrome dropped the session on its own ("Debugger is not attached", E-12), attach again once
+ * and resend. It is debugger.ts's own `cdp`, so there is one recovery: it forgets the stale attachment first
+ * (ensureDebuggerAttached alone returns at once for a tab it still lists as attached, so the resend failed the same way
+ * and a condition applied after Chrome dropped the session was reported as unsupported; BUG-H3).
  */
 function command<T = unknown>(tabId: number, method: string, params: Record<string, unknown> = {}): Promise<T> {
-  return commandOnce<T>(tabId, method, params).catch(async (err: unknown) => {
-    if (!(err instanceof Error) || !/Debugger is not attached/i.test(err.message)) throw err;
-    await ensureDebuggerAttached(tabId);
-    return commandOnce<T>(tabId, method, params);
-  });
+  return cdp<T>(tabId, method, params);
 }
 
 async function setZoom(tabId: number, zoom: number): Promise<void> {
@@ -167,14 +163,24 @@ export async function applyEmulation(tabId: number, device: ViewportDevice): Pro
  */
 export async function applyZoom(tabId: number, zoom: number): Promise<ViewportRecord> {
   await setTouched(tabId, true);
-  if (records.get(tabId)?.device) {
+  const previous = records.get(tabId);
+  if (previous?.device) {
     await command(tabId, 'Emulation.clearDeviceMetricsOverride').catch(() => {});
     await command(tabId, 'Emulation.setTouchEmulationEnabled', { enabled: false }).catch(() => {});
     await command(tabId, 'Emulation.setUserAgentOverride', { userAgent: '' }).catch(() => {});
   }
   await setZoom(tabId, zoom);
+  // A zoom needs no debugger (chrome.tabs), so the hold a device took is given back here, once. But a condition set
+  // beside that device shares the hold (page_emulate does not take a second one while a record holds it): it keeps it,
+  // or the conditions would lose their session at the next idle detach (BUG-H3). Both cases used to be one
+  // `releaseDebugger` in doViewport that ignored the conditions, and the zoom record kept claiming a hold it had given up.
+  if (previous?.held) {
+    const state = conditions.get(tabId);
+    if (state) state.held = true;
+    else releaseDebugger(tabId);
+  }
   const percent = Math.round(zoom * 100);
-  records.set(tabId, { tabId, label: `${percent} % zoom`, device: null, zoom, held: heldFor(tabId) });
+  records.set(tabId, { tabId, label: `${percent} % zoom`, device: null, zoom, held: conditions.get(tabId)?.held === true });
   return records.get(tabId)!;
 }
 
@@ -187,24 +193,43 @@ export async function applyZoom(tabId: number, zoom: number): Promise<ViewportRe
  * restart. Lifecycle clean-up calls it without `force`, so a person's own zoom
  * on a tab BrowserZap never touched is left alone.
  */
-export async function resetViewport(tabId: number, force = false): Promise<{ wasActive: boolean; held: boolean }> {
+export async function resetViewport(tabId: number, force = false): Promise<{ wasActive: boolean; held: boolean; complete: boolean }> {
   const record = records.get(tabId);
   const condition = conditions.get(tabId);
   // No record, but BrowserZap did change this tab before the worker restarted: clear it all the same.
   const changedBefore = !record && !condition && (await touchedTabs()).has(tabId);
-  if (!record && !condition && !force && !changedBefore) return { wasActive: false, held: false };
-  await setTouched(tabId, false);
+  if (!record && !condition && !force && !changedBefore) return { wasActive: false, held: false, complete: true };
   const held = record?.held === true || condition?.held === true;
   records.delete(tabId);
-  // The conditions first: they are the ones Chrome still has to be told about.
-  await clearConditions(tabId);
+  // The conditions first: they are the ones Chrome still has to be told about. Their commands are sent before the
+  // device's (a command is sent when its call is made, and Chrome runs them in that order), but nothing waits for
+  // an answer before the next is sent: the clears are independent, each has its own time limit, and a reset used to
+  // take the sum of nine answers (a session end waits for it, R2-07). Now it takes the slowest one.
   // Never attaches (attemptClear): a reset at the end of a session must leave the
   // tab let go of, not take it back.
-  await attemptClear(tabId, 'Emulation.clearDeviceMetricsOverride');
-  await attemptClear(tabId, 'Emulation.setTouchEmulationEnabled', { enabled: false });
-  await attemptClear(tabId, 'Emulation.setUserAgentOverride', { userAgent: '' });
-  await setZoom(tabId, 1).catch(() => {});
-  return { wasActive: Boolean(record ?? condition), held };
+  const wanted = condition ? conditionFields(condition) : 0;
+  const [cleared, metrics, touch, userAgent, zoomCleared] = await Promise.all([
+    clearConditions(tabId),
+    attemptClear(tabId, 'Emulation.clearDeviceMetricsOverride'),
+    attemptClear(tabId, 'Emulation.setTouchEmulationEnabled', { enabled: false }),
+    attemptClear(tabId, 'Emulation.setUserAgentOverride', { userAgent: '' }),
+    setZoom(tabId, 1).then(() => true, () => false),
+  ]);
+  const failures = [metrics, touch, userAgent].filter((reason) => reason !== null);
+  // The "BrowserZap changed this tab" mark goes last, and only when Chrome took every clear: a clear that failed or
+  // timed out leaves the mark, so a later reset (after a worker restart too) still knows there is something to undo
+  // (SEC-H10). A tab that is already detached answers "not attached", which counts as cleared.
+  const complete = zoomCleared && failures.length === 0 && cleared.length === wanted;
+  if (complete) await setTouched(tabId, false);
+  else {
+    // The caller releases the old hold even on failure. Leave a retry affordance
+    // without reapplying the old zoom on the next navigation.
+    if (condition && conditions.get(tabId) === condition) condition.held = false;
+    if (!records.has(tabId) && (record || condition || changedBefore)) {
+      records.set(tabId, { tabId, label: 'Reset incomplete', device: null, zoom: null, held: false, resetPending: zoomCleared ? 'debugger' : 'zoom' });
+    }
+  }
+  return { wasActive: Boolean(record ?? condition), held, complete };
 }
 
 /**
@@ -245,7 +270,7 @@ export function emulationDetached(tabId: number): void {
   conditions.delete(tabId);
   const record = records.get(tabId);
   if (!record) return;
-  if (record.zoom !== null) {
+  if (record.zoom !== null || record.resetPending === 'zoom') {
     records.set(tabId, { ...record, held: false });
     return;
   }
@@ -258,6 +283,10 @@ export function emulationForgotten(tabId: number): void {
   conditions.delete(tabId);
   void setTouched(tabId, false);
 }
+
+// debugger.ts cannot import this module (this one imports it), so what it must do when a session ends is registered
+// here, when the module loads: every importer of this module, the service worker's bundle among them, has it.
+onSessionCleanup({ detached: emulationDetached, forgotten: emulationForgotten });
 
 // ─── Condition emulation (page_emulate, 0.9.1) ───────────────────────────────
 
@@ -318,10 +347,8 @@ function conditionFor(tabId: number): ConditionState {
   return state;
 }
 
-function clip(text: string, max = 160): string {
-  const clean = text.replace(/\s+/g, ' ').trim();
-  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
-}
+/** Chrome's reason for a refused command, kept short. */
+const REASON_MAX = 160;
 
 /** Send one best-effort command: null when Chrome took it, else why it did not. */
 async function attempt(tabId: number, method: string, params: Record<string, unknown> = {}): Promise<string | null> {
@@ -329,7 +356,7 @@ async function attempt(tabId: number, method: string, params: Record<string, unk
     await command(tabId, method, params);
     return null;
   } catch (err) {
-    return clip(err instanceof Error ? err.message : String(err));
+    return clip(err instanceof Error ? err.message : String(err), REASON_MAX);
   }
 }
 
@@ -357,7 +384,7 @@ async function attemptClear(tabId: number, method: string, params: Record<string
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     if (/Debugger is not attached/i.test(message)) return null;
-    return clip(message);
+    return clip(message, REASON_MAX);
   }
 }
 
@@ -487,11 +514,16 @@ function publishConditions(tabId: number): void {
   const label = state ? conditionLabel(state) : '';
   if (existing) {
     if (state?.held) existing.held = true;
-    if (!existing.device && existing.zoom === null && label) existing.label = label;
+    if (!existing.resetPending && !existing.device && existing.zoom === null && label) existing.label = label;
     return;
   }
   if (!label) return;
   records.set(tabId, { tabId, label, device: null, zoom: null, held: state?.held === true });
+}
+
+/** How many separate overrides a condition record holds (what clearConditions has to clear). */
+function conditionFields(state: ConditionState): number {
+  return [state.network, state.cpuRate, state.media, state.geolocation, state.timezone, state.locale].filter((v) => v !== null).length;
 }
 
 /**
@@ -502,26 +534,23 @@ function publishConditions(tabId: number): void {
 async function clearConditions(tabId: number): Promise<string[]> {
   const state = conditions.get(tabId);
   if (!state) return [];
-  conditions.delete(tabId);
-  const cleared: string[] = [];
+  // Every clear is sent at once, in this order, and answered on its own (attemptClear never throws): one that
+  // Chrome refuses or leaves unanswered for CLEAR_TIMEOUT_MS does not hold up the rest.
+  const clears: Array<[Exclude<keyof ConditionState, 'tabId' | 'held'>, Promise<string | null>]> = [];
   if (state.network) {
     const clear = NETWORK_CLEAR[state.network.route];
-    if (await attemptClear(tabId, clear.method, clear.params) === null) cleared.push('network');
+    clears.push(['network', attemptClear(tabId, clear.method, clear.params)]);
   }
-  if (state.cpuRate !== null) {
-    if (await attemptClear(tabId, 'Emulation.setCPUThrottlingRate', { rate: 1 }) === null) cleared.push('cpuRate');
-  }
-  if (state.media) {
-    if (await attemptClear(tabId, 'Emulation.setEmulatedMedia', { media: '', features: [] }) === null) cleared.push('media');
-  }
-  if (state.geolocation) {
-    if (await attemptClear(tabId, 'Emulation.clearGeolocationOverride') === null) cleared.push('geolocation');
-  }
-  if (state.timezone !== null) {
-    if (await attemptClear(tabId, 'Emulation.setTimezoneOverride', { timezoneId: '' }) === null) cleared.push('timezone');
-  }
-  if (state.locale !== null) {
-    if (await attemptClear(tabId, 'Emulation.setLocaleOverride', { locale: '' }) === null) cleared.push('locale');
+  if (state.cpuRate !== null) clears.push(['cpuRate', attemptClear(tabId, 'Emulation.setCPUThrottlingRate', { rate: 1 })]);
+  if (state.media) clears.push(['media', attemptClear(tabId, 'Emulation.setEmulatedMedia', { media: '', features: [] })]);
+  if (state.geolocation) clears.push(['geolocation', attemptClear(tabId, 'Emulation.clearGeolocationOverride')]);
+  if (state.timezone !== null) clears.push(['timezone', attemptClear(tabId, 'Emulation.setTimezoneOverride', { timezoneId: '' })]);
+  if (state.locale !== null) clears.push(['locale', attemptClear(tabId, 'Emulation.setLocaleOverride', { locale: '' })]);
+  const answers = await Promise.all(clears.map(([, answer]) => answer));
+  const cleared = clears.filter((_, i) => answers[i] === null).map(([field]) => field);
+  if (conditions.get(tabId) === state) {
+    for (const field of cleared) state[field] = null;
+    if (!conditionFields(state)) conditions.delete(tabId);
   }
   return cleared;
 }
@@ -547,29 +576,35 @@ export async function doEmulate(id: string, ctx: ActionContext, params: Params):
   if (params.reset === true) {
     const before = conditions.get(tabId) ?? null;
     const cleared = await clearConditions(tabId);
-    // Chrome refused every clear command: the overrides are still on, so the record
-    // goes back — the panel stays true, a later reset tries again, and the hold that
-    // keeps Chrome from dropping them is not given away (which would leave the
-    // emulation on with nothing holding the session).
-    const stillOn = Boolean(before) && cleared.length === 0;
-    if (stillOn && before) conditions.set(tabId, before);
+    // A partially cleared tab still needs its hold and an accurate label.
+    const stillOn = conditions.has(tabId);
+    if (stillOn) publishConditions(tabId);
     const record = records.get(tabId);
     // The label and the hold belong to this module only when no device or zoom
     // names the view; a device emulation keeps the hold it took.
     let released = false;
-    if (!stillOn && record && !record.device && record.zoom === null) {
+    if (!stillOn && record && !record.resetPending && !record.device && record.zoom === null) {
       records.delete(tabId);
       if (record.held) {
         releaseDebugger(tabId);
         released = true;
       }
     }
-    if (!stillOn && before?.held && !released && !records.has(tabId)) releaseDebugger(tabId);
+    if (!stillOn && before?.held && !released) {
+      const rest = records.get(tabId);
+      if (!rest) {
+        releaseDebugger(tabId);
+      } else if (!rest.device) {
+        // A zoom needs no debugger: the hold the conditions kept alive goes now, not at the end of the session.
+        rest.held = false;
+        releaseDebugger(tabId);
+      }
+    }
     const conditionsInCall = ['offline', 'latencyMs', 'downloadKbps', 'uploadKbps', 'cpuRate', 'mediaType',
       'colorScheme', 'reducedMotion', 'forcedColors', 'contrast', 'geolocation', 'timezone', 'locale']
       .filter((field) => params[field] !== undefined);
     const summary = [
-      cleared.length
+      stillOn ? 'Chrome could not clear all emulated conditions. Retry the reset.' : cleared.length
         ? `Every emulated condition is cleared for this tab: ${cleared.join(', ')}.`
         : before
           ? 'The emulated conditions could not be cleared; Chrome refused every clear command.'
@@ -611,18 +646,16 @@ export async function doEmulate(id: string, ctx: ActionContext, params: Params):
     const latencyMs = params.latencyMs === undefined ? 0 : numberIn(params.latencyMs, 0, 30_000);
     const downloadKbps = params.downloadKbps === undefined ? null : numberIn(params.downloadKbps, 1, 100_000);
     const uploadKbps = params.uploadKbps === undefined ? null : numberIn(params.uploadKbps, 1, 100_000);
-    const bad = (params.latencyMs !== undefined && latencyMs === null)
-      || (params.downloadKbps !== undefined && downloadKbps === null)
-      || (params.uploadKbps !== undefined && uploadKbps === null);
-    if (bad) {
-      for (const [field, range] of [
-        ['latencyMs', 'latencyMs must be a number from 0 to 30000 ms.'],
-        ['downloadKbps', 'downloadKbps must be a number from 1 to 100000.'],
-        ['uploadKbps', 'uploadKbps must be a number from 1 to 100000.'],
-      ] as const) {
-        if (params[field] !== undefined) notApplied.push({ field, reason: range });
-      }
-    } else {
+    // Only the field that is out of range is named (SEC-M11): the others in the call were fine, and saying every one
+    // of them was invalid sent the agent to fix values that were right.
+    const invalid: Array<[string, string]> = [];
+    if (params.latencyMs !== undefined && latencyMs === null) invalid.push(['latencyMs', 'latencyMs must be a number from 0 to 30000 ms.']);
+    if (params.downloadKbps !== undefined && downloadKbps === null) invalid.push(['downloadKbps', 'downloadKbps must be a number from 1 to 100000.']);
+    if (params.uploadKbps !== undefined && uploadKbps === null) invalid.push(['uploadKbps', 'uploadKbps must be a number from 1 to 100000.']);
+    for (const [field, reason] of invalid) notApplied.push({ field, reason });
+    // The network condition is applied whole or not at all: a half of it ("offline" without the slow download the
+    // agent also asked for) would be a different test than the one it described.
+    if (invalid.length === 0) {
       // `offline` alone is a full cut-off: offline with nothing else is exactly
       // "no connection", not "slow connection".
       const want: NetworkEmulation = { offline: params.offline === true, latencyMs: latencyMs ?? 0, downloadKbps, uploadKbps };

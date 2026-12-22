@@ -168,6 +168,75 @@ e2e('Comment mode: a script cannot add a comment, and Escape finishes', async ()
   await until(async () => (await comments()).activeTabId === null, { what: 'Comment mode off after Escape' });
 });
 
+/** One page-engine operation in the comment.html tab. */
+const engineOp = (op, args = {}) => stack.panelEval(`(async () => {
+  const [tab] = await chrome.tabs.query({ url: '*://*/comment.html*' });
+  const [frame] = await chrome.scripting.executeScript({
+    target: { tabId: tab.id, frameIds: [0] },
+    func: (op, args) => globalThis.__browserzapEngine.run(op, args),
+    args: [${JSON.stringify(op)}, ${JSON.stringify(args)}],
+  });
+  return frame.result;
+})()`);
+
+const SECRET_NUMBER = '4111 1111 1111 1111';
+
+e2e('SEC-H8: a typed card number is not in the excerpt of its panel, and masks cover password fields in a shadow root and every kind of editable region', async () => {
+  // Normally the fixture tab is open from the first test; opened here when this test runs alone.
+  const existing = await stack.panelEval(`chrome.tabs.query({ url: '*://*/comment.html*' }).then((t) => t.length)`);
+  let ownTab = null;
+  if (!existing) {
+    ownTab = await stack.panelEval(`chrome.tabs.create({ url: ${JSON.stringify(`${base}/comment.html`)}, active: true }).then((t) => t.id)`);
+    await until(() => page(`document.readyState === 'complete' && !!document.getElementById('buy')`), { what: 'comment fixture' });
+  }
+  await page(`(() => {
+    const pay = document.createElement('div');
+    pay.id = 'pay-panel';
+    pay.style.cssText = 'position:relative;width:320px;height:220px;border:1px solid #888;margin:12px 0;';
+    pay.innerHTML = '<h3 style="margin:4px">Pay with card</h3>' +
+      '<div id="pay-card" role="textbox" aria-label="Card number" contenteditable="plaintext-only" ' +
+      'style="position:absolute;left:8px;bottom:8px;width:240px;height:24px;border:1px solid #444;">${SECRET_NUMBER}</div>';
+    document.body.append(pay);
+    const holder = document.createElement('div');
+    holder.id = 'shadow-holder';
+    document.body.append(holder);
+    const root = holder.attachShadow({ mode: 'open' });
+    root.innerHTML = '<input type="password" id="shadow-pw" aria-label="Shadow password" value="shadow-secret-1" style="width:200px;height:24px">';
+    return true;
+  })()`);
+  const tabId = await stack.panelEval(`chrome.tabs.query({ url: '*://*/comment.html*' }).then((t) => t[0].id)`);
+  await stack.panelEval(`chrome.tabs.update(${tabId}, { active: true })`);
+  assert.equal((await bg('comment_start', { tabId })).ok, true);
+  try {
+    // The click lands on the panel itself (the card box is tucked into its corner).
+    const picked = await comment('#pay-panel', 'Check this panel');
+    const text = String(picked.info?.text ?? '');
+    assert.match(text, /Pay with card/, text);
+    assert.ok(!JSON.stringify(picked).includes('4111'), `the card number reached the excerpt: ${JSON.stringify(picked.info)}`);
+
+    // The capture covers each visible sensitive text box: the original password field, the one in a shadow root and the editable card box.
+    await engineOp('commentCaptureStart', { cid: picked.cid });
+    const masks = await stack.overlays('comment.html', ({ tree }) => {
+      let count = 0;
+      const walk = (node, inside) => {
+        const here = inside || Object.hasOwn(node.attrs, 'data-browserzap-comment');
+        if (here && node.nodeType === 1 && node.nodeName === 'DIV' && /rgb\(58, 58, 58\)|#3a3a3a/i.test(node.attrs.style ?? '')) count += 1;
+        for (const child of node.children) walk(child, here);
+      };
+      walk(tree, false);
+      return count;
+    });
+    await engineOp('commentCaptureEnd');
+    assert.ok(masks >= 3, `masks drawn: ${masks} (the page password, the shadow-root password, the plaintext-only card box)`);
+  } finally {
+    await bg('comment_send').catch(() => {});
+    await bg('comment_stop', { tabId }).catch(() => {});
+    await page(`document.getElementById('pay-panel')?.remove(); document.getElementById('shadow-holder')?.remove(); true`).catch(() => {});
+    await until(async () => (await comments()).activeTabId === null, { what: 'Comment mode off', timeout: 10000 }).catch(() => {});
+    if (ownTab !== null) await stack.panelEval(`chrome.tabs.remove(${ownTab})`).catch(() => {});
+  }
+});
+
 e2e('closing the side panel ends Comment mode on its tab, and a reload does not bring it back', async () => {
   const tabId = await stack.panelEval(`chrome.tabs.query({ url: '*://*/comment.html*' }).then((t) => t[0].id)`);
   await stack.panelEval(`chrome.tabs.update(${tabId}, { active: true })`);

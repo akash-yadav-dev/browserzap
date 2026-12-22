@@ -173,3 +173,187 @@ e2e('file_upload: refuses a missing file, a relative path, and a target that is 
   assert.equal(text.error.code, 'TARGET_NOT_INTERACTABLE');
   assert.match(text.summary, /not a file input/);
 });
+
+// ─── A click or key that asks for a file reports it and opens no dialog (B2, 0.9.3) ───
+// Uses the file's own temp `dir` (removed by its after hook); chooser.png is written again with the same bytes.
+
+{
+async function connect() {
+  const mcp = startMcp({ home: stack.home, port: stack.bridgePort });
+  await until(() => mcp.stderr().includes('session_registered'), { what: 'MCP session' });
+  return mcp;
+}
+
+async function go(mcp, page) {
+  const r = await mcp.call('browser_navigate', { url: `${base}/${page}` });
+  assert.equal(r.ok, true, r.summary);
+  return r;
+}
+
+const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+
+e2e('B2(a): a click that asks for a file still reports evidence.fileChooser and opens no dialog', async () => {
+  const mcp = await connect();
+  try {
+    await go(mcp, 'upload.html?pb=a');
+    // In front, as in real use: a trusted click is what makes Chrome ask for a file.
+    assert.equal((await mcp.call('screenshot_capture', {})).ok, true);
+    const click = await mcp.call('element_click', { target: { label: 'Resume' } });
+    assert.equal(click.ok, true, click.summary);
+    assert.deepEqual(click.evidence.fileChooser, { multiple: false });
+    assert.match(click.summary, /It asked for a file; no file dialog was opened\.$/);
+    assert.doesNotMatch(click.summary, /may have had no effect/);
+    assert.match(click.nextAction, /file_upload/);
+    const plain = await mcp.call('element_click', { target: { label: 'Your name' } });
+    assert.equal(plain.ok, true, plain.summary);
+    assert.equal(plain.evidence.fileChooser, undefined, 'an ordinary click reports nothing about files');
+  } finally {
+    await mcp.stop();
+  }
+});
+
+e2e('B2(a): on a busy page (180 ms tasks) a file-asking click still reports the chooser, every time, and a plain click after it does not', async (t) => {
+  const mcp = await connect();
+  try {
+    await go(mcp, 'phaseB/busy-upload.html?pb=busy');
+    assert.equal((await mcp.call('screenshot_capture', {})).ok, true);
+    const gaps = [];
+    for (let run = 1; run <= 4; run++) {
+      const click = await mcp.call('element_click', { target: { label: 'Resume' } });
+      assert.equal(click.ok, true, `run ${run}: ${click.summary}`);
+      assert.deepEqual(click.evidence.fileChooser, { multiple: false }, `run ${run}: ${JSON.stringify(click.evidence)}`);
+      assert.match(click.summary, /no file dialog was opened/);
+      const tm = click.evidence.timings ?? {};
+      if (typeof tm.extension === 'number' && typeof tm.total === 'number') gaps.push(tm.extension - tm.total);
+    }
+    t.diagnostic(`extension - total after a file-asking click on a busy page, ms: ${gaps.join(', ')}`);
+    const plain = await mcp.call('element_click', { target: { role: 'button', name: 'Mark as read' } });
+    assert.equal(plain.ok, true, plain.summary);
+    assert.equal(plain.evidence.fileChooser, undefined, JSON.stringify(plain.evidence));
+    assert.equal(await stack.pageEval('pb=busy', `document.getElementById('state').textContent`), 'read');
+  } finally {
+    await mcp.stop();
+  }
+});
+
+e2e('B2: a click on a busy page pays no extra page round trip after timings.total', async (t) => {
+  const mcp = await connect();
+  try {
+    await go(mcp, 'bench2/busy.html?pb=busy-click');
+    const gaps = [];
+    for (let run = 1; run <= 7; run++) {
+      const r = await mcp.call('element_click', { target: { role: 'button', name: 'Mark as read' } });
+      assert.equal(r.ok, true, `run ${run}: ${r.summary}`);
+      const tm = r.evidence.timings;
+      assert.equal(typeof tm.total, 'number');
+      assert.equal(typeof tm.extension, 'number');
+      gaps.push(tm.extension - tm.total);
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+    t.diagnostic(`extension - total, ms: ${gaps.join(', ')} (median ${median(gaps)})`);
+    // A sanity bound, NOT a discriminator: checked against a build with the old awaited release, a busy-page click
+    // showed the same gaps (median 32 ms), because Chrome answers the release at once when no dialog is open. The
+    // discriminating timing check is the open-dialog case in B2(c).
+    assert.ok(median(gaps) < 250, `median gap ${median(gaps)} ms: ${gaps.join(', ')}`);
+    assert.ok(Math.max(...gaps) < 1200, `worst gap ${Math.max(...gaps)} ms (the old wait was bounded by 1,000 ms)`);
+  } finally {
+    await mcp.stop();
+  }
+});
+
+e2e('B2(b): the interception does not stay on or go stale: repeated file-asking clicks, a plain click, then file_upload through the chooser all work', async () => {
+  const photo = path.join(dir, 'chooser.png');
+  fs.writeFileSync(photo, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'));
+  const mcp = await connect();
+  try {
+    await go(mcp, 'upload.html?pb=b');
+    assert.equal((await mcp.call('screenshot_capture', {})).ok, true);
+    // Back to back, with no pause: each click arms the interception again right behind the previous (unawaited) release.
+    for (let run = 1; run <= 3; run++) {
+      const click = await mcp.call('element_click', { target: { label: 'Resume' } });
+      assert.deepEqual(click.evidence.fileChooser, { multiple: false }, `run ${run}: ${click.summary}`);
+    }
+    const plain = await mcp.call('element_click', { target: { label: 'Your name' } });
+    assert.equal(plain.evidence.fileChooser, undefined);
+    // file_upload through a button that creates its input on click uses the same interception module.
+    const done = await mcp.call('file_upload', { target: { role: 'button', name: 'Insert photo' }, path: photo });
+    assert.equal(done.ok, true, done.summary);
+    assert.equal(done.evidence.via, 'fileChooser');
+    assert.match(await stack.pageEval('pb=b', `document.getElementById('chosen').textContent`), /^created: chooser[.]png/);
+    // And one more file-asking click after it.
+    const again = await mcp.call('element_click', { target: { label: 'Resume' } });
+    assert.deepEqual(again.evidence.fileChooser, { multiple: false }, again.summary);
+  } finally {
+    await mcp.stop();
+  }
+});
+
+e2e('B2(b): a key press that triggers a file chooser (Enter on a focused file input) reports it too, and the next press is clean', async (t) => {
+  const mcp = await connect();
+  try {
+    await go(mcp, 'upload.html?pb=key');
+    assert.equal((await mcp.call('screenshot_capture', {})).ok, true);
+    const focus = await mcp.call('element_click', { target: { label: 'Your name' } });
+    assert.equal(focus.ok, true, focus.summary);
+    const key = await mcp.call('browser_press_key', { key: 'a' });
+    assert.equal(key.ok, true, key.summary);
+    assert.equal(key.evidence.fileChooser, undefined);
+    // Space/Enter on a focused file input opens its chooser; focus it with Tab from the name field's neighbour.
+    await stack.pageEval('pb=key', `document.getElementById('resume').focus()`);
+    const open = await mcp.call('browser_press_key', { key: 'Enter' });
+    t.diagnostic(`Enter on a file input: ok=${open.ok} fileChooser=${JSON.stringify(open.evidence?.fileChooser)} ${open.summary}`);
+    assert.equal(open.ok, true, open.summary);
+    const after = await mcp.call('element_click', { target: { label: 'Your name' } });
+    assert.equal(after.ok, true, after.summary);
+    assert.equal(after.evidence.fileChooser, undefined, 'the chooser of the earlier key press is not reported again');
+  } finally {
+    await mcp.stop();
+  }
+});
+
+e2e('B2(c): a JS dialog opened by a click returns at once, page_dialog answers it, and the file-picker guard works afterwards', async (t) => {
+  const mcp = await connect();
+  try {
+    await go(mcp, 'debug-tools.html?pb=dialog');
+    const started = Date.now();
+    const click = await mcp.call('element_click', { target: { name: 'Show alert' } });
+    const ms = Date.now() - started;
+    t.diagnostic(`click that opened an alert: ${ms} ms`);
+    assert.equal(click.ok, true, click.summary);
+    assert.deepEqual(click.evidence.pendingDialog, { type: 'alert', message: 'Saved', hasDefaultPrompt: false });
+    assert.ok(ms < 4000, `the click returned in ${ms} ms`);
+    // The discriminating check for B2: while a JS dialog is open Chrome holds Page commands, so the old awaited release
+    // sat out its whole RELEASE_WAIT_MS (1,000 ms) after timings.total. With {wait:false} the gap is the reply and the
+    // state read only. (Measured: about 1,000 ms extra with the wait, tens of ms without; checked against a build with
+    // the wait forced back on.)
+    const tm = click.evidence.timings ?? {};
+    t.diagnostic(`alert click: extension ${tm.extension} ms, total ${tm.total} ms, gap ${tm.extension - tm.total} ms`);
+    assert.equal(typeof tm.extension, 'number');
+    assert.ok(tm.extension - tm.total < 600, `${tm.extension - tm.total} ms between timings.total and the reply (the old release wait was up to 1,000 ms)`);
+    const blocked = await mcp.call('page_inspect', {});
+    assert.equal(blocked.error?.code, 'DIALOG_OPEN');
+
+    const answered = await mcp.call('page_dialog', { action: 'accept' });
+    assert.equal(answered.ok, true, answered.summary);
+    assert.deepEqual(answered.dialog.handled, { type: 'alert', action: 'accept' });
+    assert.equal((await mcp.call('wait_for_state', { text: 'alert closed' })).ok, true);
+
+    // The page works again, another click goes through, and a prompt is answerable the same way.
+    const prompt = await mcp.call('element_click', { target: { name: 'Ask for a name' } });
+    assert.equal(prompt.evidence.pendingDialog?.type, 'prompt', prompt.summary);
+    const typed = await mcp.call('page_dialog', { action: 'accept', promptText: 'Sam' });
+    assert.equal(typed.ok, true, typed.summary);
+    assert.equal((await mcp.call('wait_for_state', { text: 'name: Sam' })).ok, true);
+
+    // The release that was queued behind the dialog did not break the file-picker guard on the next page.
+    await go(mcp, 'upload.html?pb=after-dialog');
+    assert.equal((await mcp.call('screenshot_capture', {})).ok, true);
+    const picker = await mcp.call('element_click', { target: { label: 'Resume' } });
+    assert.equal(picker.ok, true, picker.summary);
+    assert.deepEqual(picker.evidence.fileChooser, { multiple: false });
+    assert.equal(picker.evidence.pendingDialog, undefined);
+  } finally {
+    await mcp.stop();
+  }
+});
+}

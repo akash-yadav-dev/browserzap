@@ -494,6 +494,8 @@ export interface ExtensionState {
   authorizationError?: string | null;
   /** Whether a pairing token has been configured at all. */
   paired: boolean;
+  /** The port the bridge connection uses (9334 unless the person changed it), so the panel names the real one. */
+  bridgePort?: number;
   /** Whether Chrome could start the native messaging host. null until first tried; false means setup is needed. */
   nativeHost?: boolean | null;
   /** The helper's last error: "bridge_foreign" when another install's bridge holds the port. */
@@ -508,7 +510,7 @@ export interface ExtensionState {
   profile?: { label: string; connected: number } | null;
   /** Every connected profile/build as the bridge last reported them; the panel warns on two builds (B-05). */
   connectedProfiles?: ProfileSummary[];
-  /** Tabs the person shared with their agent from the side panel (service-worker.ts, sharedTabs). */
+  /** Tabs the person shared with their agent from the side panel (src/background/tab-ownership.ts, sharedTabs). */
   sharedTabs?: number[];
   /** Comment mode: the tab it is on, and the batch waiting to be sent (docs/COMMENT_MODE.md). */
   comments?: CommentState;

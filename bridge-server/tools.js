@@ -103,6 +103,7 @@ const PACING = {
 const RETRY_STEP = {
   type: 'object',
   description: 'A cleanup step (e.g. press Escape) run before repeating a group of steps. Same shape as a step.',
+  additionalProperties: false,
   required: ['tool'],
   properties: {
     tool: { type: 'string', maxLength: 32 },
@@ -127,7 +128,6 @@ const RETRY = {
   },
 };
 
-/** For click / fill / select: the target is polled for until it exists and is usable (default 5000 ms). */
 /** A point inside an element: CSS px from its top-left corner (element_click offset, element_drag). */
 const OFFSET = {
   type: 'object', additionalProperties: false, required: ['x', 'y'],
@@ -146,7 +146,7 @@ const FORM_FILL_MAX_FIELDS = 25;
 /**
  * task_resume: how long one call may wait for the person. The extension waits at most RESUME_CHUNK_MS per action
  * (its own RESUME_MAX_WAIT_MS, unchanged so an older store build keeps working), so the MCP server asks again until
- * this budget is spent, sending progress meanwhile (mcp-server.js resumeTool). Same default as feedback_wait.
+ * this budget is spent, sending progress meanwhile (mcp-composite-calls.js resumeTool). Same default as feedback_wait.
  */
 const TASK_RESUME_MAX_WAIT_MS = 60_000;
 const RESUME_CHUNK_MS = 20_000;
@@ -307,7 +307,8 @@ const MCP_TOOLS = [
       'Replace one text field\'s content (or set a checkbox/radio with "true"/"false") and verify it. Typed ' +
       'through Chrome\'s trusted input at the caret, so rich editors accept it; a multi-block editor is appended ' +
       'to, never cleared. Sensitive fields (password, one-time code, card, ID) are refused with ' +
-      'USER_ACTION_REQUIRED — ask the user. Never logged.',
+      'USER_ACTION_REQUIRED — ask the user. Never logged. A checkbox whose click would ask (e.g. "Delete my ' +
+      'account") asks the same way: repeat with approvalId.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -316,6 +317,7 @@ const MCP_TOOLS = [
         target: TARGET,
         value: { type: 'string', maxLength: 10000 },
         timeoutMs: ACTION_TIMEOUT,
+        approvalId: { type: 'string', maxLength: 64 },
       },
     },
   },
@@ -754,10 +756,8 @@ const MCP_TOOLS = [
   {
     name: 'file_upload',
     description:
-      'Attach one local file to a file input on the session tab. path is absolute on this computer. The person ' +
-      'approves that exact file for that exact input every time: the first call returns ' +
-      'USER_CONFIRMATION_REQUIRED with an approvalId, then repeat with it. BROWSERZAP_UPLOAD_DIR limits the ' +
-      'folder when set.',
+      'Attach one local file to a file input (or upload button). path is absolute; secret files are refused and ' +
+      'BROWSERZAP_UPLOAD_DIR limits the folder. If Settings → Permissions requires approval, repeat with approvalId.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -1228,11 +1228,9 @@ const ANNOTATIONS = {
 for (const tool of MCP_TOOLS) {
   const [title, hints] = ANNOTATIONS[tool.name];
   tool.title = title;
-  // `tool.title` is the MCP-spec field; `annotations.title` repeated it byte for byte (1,452 B in a payload sent on
-  // every request). The MCP "ToolAnnotations" object does define an optional `title`, so it is only written when it
-  // ever differs from `tool.title` — today it never does.
+  // `tool.title` is the MCP-spec field; `annotations.title` would repeat it byte for byte (1,452 B in a payload sent
+  // on every request), so the annotations carry only the hints.
   tool.annotations = { ...hints };
-  if (hints.title !== undefined && hints.title !== title) tool.annotations.title = hints.title;
   // C3 (0.9.1): one short clause, added here rather than to 54 descriptions, so even a tool read in isolation next
   // to Playwright's tools of the same name says which browser it acts in.
   tool.description = `${OWN_BROWSER_CLAUSE} ${tool.description}`;
@@ -1302,6 +1300,8 @@ const PAGE_TOOLS = new Set([
   'wait_for_state', 'screenshot_capture', 'browser_press_key', 'browser_scroll', 'element_drag', 'text_select',
   'style_apply', 'style_list', 'style_remove',
   'page_viewport', 'page_emulate', 'page_measure', 'page_check',
+  // A new tab starts on a URL the session may only open inside the allowed origins (0.9.3: the extension checks it).
+  'browser_new_tab',
   // The debugging reads of 0.9.1 all read (or emulate on) the session tab, so the same allowlist applies.
   'page_request', 'page_stream', 'page_har', 'page_dialog', 'page_styles', 'page_storage',
 ]);
@@ -1371,7 +1371,7 @@ function check(schema, value, at, root = schema) {
       return `${at} needs at least one of: ${Object.keys(schema.properties || {}).join(', ')}`;
     }
     for (const key of schema.required || []) {
-      if (!(key in value)) return `${at}.${key} is required`;
+      if (!Object.hasOwn(value, key)) return `${at}.${key} is required`;
     }
     for (const key of keys) {
       // Own properties only: `__proto__` or `constructor` must not resolve
@@ -1447,7 +1447,7 @@ function crossFieldProblem(toolName, args) {
  * and every one of the 55 tools belongs to exactly one family. Naming them is what a profile can then be expressed in.
  *
  * Names are never changed by a profile. A saved workflow stores each step's tool BY NAME on disk
- * (github workflows.js `step.tool`), so a rename would silently invalidate every workflow users already saved, and all
+ * (`step.tool`, checked in workflow-schema.js), so a rename would silently invalidate every workflow users already saved, and all
  * 55 names together cost only ~0.9 kB — prefixing them would ADD bytes for no saving.
  */
 const TOOL_FAMILIES = Object.freeze({
@@ -1596,20 +1596,7 @@ function validateArguments(tool, args) {
   return crossFieldProblem(tool.name, args ?? {});
 }
 
-/**
- * Tools held back for internal testing. They are offered only when BROWSERZAP_EXPERIMENTAL lists their feature,
- * e.g. BROWSERZAP_EXPERIMENTAL=chat. A hidden tool is also refused if called (mcp-server.js looks tools up here).
- * Empty since 0.8.0: chat_reply and feedback_wait ship (docs/DECISIONS.md D-0.8-2).
- */
-const EXPERIMENTAL_TOOLS = Object.freeze({});
-const enabledExperiments = new Set(String(process.env.BROWSERZAP_EXPERIMENTAL ?? '').split(',').map((s) => s.trim()).filter(Boolean));
-for (let i = MCP_TOOLS.length - 1; i >= 0; i--) {
-  const feature = EXPERIMENTAL_TOOLS[MCP_TOOLS[i].name];
-  if (feature && !enabledExperiments.has(feature)) MCP_TOOLS.splice(i, 1);
-}
-
 module.exports = {
-  EXPERIMENTAL_TOOLS,
   FORM_FILL_MAX_FIELDS,
   TASK_RESUME_MAX_WAIT_MS,
   RESUME_CHUNK_MS,

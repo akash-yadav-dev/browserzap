@@ -5,9 +5,9 @@
  *   brand/logo.svg        black on light, white on dark (follows the viewer's colour scheme)
  *   brand/logo-black.svg  black window, white globe and pointer
  *   brand/logo-white.svg  white window, black globe and pointer
- *   site/src/partials/mark.html  the same mark inline, coloured by the site's theme tokens
+ *   web/components/mark.tsx  the same mark inline, coloured by the site's theme tokens
  *   icons/icon{16,32,48,128}.png  Chrome toolbar and Web Store icons (black mark)
- *   site/public/apple-touch-icon.png  iOS home-screen icon
+ *   web/public/apple-touch-icon.png  iOS home-screen icon
  *
  *   npm run build:brand
  *

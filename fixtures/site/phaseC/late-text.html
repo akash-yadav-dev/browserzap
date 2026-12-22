@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Late text fixture</title>
+</head>
+<body>
+  <main>
+    <h1>Late text fixture</h1>
+    <p>The text a wait_for_state is waiting for is not on this page until window.reveal() runs.</p>
+    <div id="slot"></div>
+  </main>
+  <script>
+    // Reveal on demand, never on a timer: a test decides exactly when the awaited text appears.
+    window.reveal = function () {
+      document.getElementById('slot').innerHTML = '<p id="late">Late arrival ready</p>';
+      return true;
+    };
+  </script>
+</body>
+</html>

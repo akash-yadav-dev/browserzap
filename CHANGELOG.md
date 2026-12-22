@@ -1,5 +1,157 @@
 # Changelog
 
+## Unreleased (0.9.3)
+
+- **Stop and handoffs survive a worker restart even with more than 20 active sessions.** Starting another session no longer evicts the oldest saved control state.
+- **Reset reports incomplete emulation cleanup.** If Chrome refuses a change, you can retry the remaining conditions. A failed zoom reset stays visible after debugger detach.
+- **Background batches send their completion notice before disconnecting** when the client closes its input during a run.
+- **On Windows, both uninstall commands honor `--no-registry`.** This includes the legacy `--uninstall` flag.
+
+- **The agent's tabs all close when its task ends.** If one of them had just been closed (by you, or by the site), Chrome stopped
+  at that tab and the agent's remaining tabs stayed open. Each tab is now closed on its own.
+- **`page_har` measures its size in bytes.** A capture with much Chinese, Japanese, Arabic or similar text could pass the size
+  limit and then be refused by `save: true`. The oldest requests are now left out so that it can be saved.
+- **Less work in the extension's background page.** Starting Chrome with many tabs read all saved conversations once per tab
+  (about 0.7 s for 150 tabs); it now reads them once. Style fixes are read and checked once, not on every page load of every
+  tab (a store of 8 sites with 6 fixes each took 32 ms per read, twice per navigation), and a fix saved from Settings or by the
+  agent still applies at once. Ending a task clears every emulated condition together instead of one after the other, so a
+  Chrome that does not answer holds the end for one time limit, not one per condition. The side panel's updates no longer
+  write the comment screenshots and the log out again when only the activity line changed (4 ms down to 0.04 ms with four
+  screenshots), and the panel skips a second redraw when its tab group has not changed.
+  Small records the extension kept for good (a queue per tab, tab-group labels, cleared verification pages) are now dropped or capped.
+- **The approval card no longer slows a busy page.** Placing the card measured every control on the page once per candidate spot (over a
+  second on a page with thousands of controls, and again on every scroll). It now measures them once per placement and places at most once
+  per frame; where the card goes is unchanged. A screencast that failed to start in a hidden canvas editor can also no longer be stopped
+  early by the failed attempt's old timer. Snapshots read a page's text for the error-page check only when a 5xx makes it count.
+- **A web page can no longer open the bridge's socket, or pair with it on a fresh install.** The bridge accepts a connection
+  only for a loopback `Host` and with no `Origin` (every Node client) or a browser-extension `Origin`. A page you merely
+  visit, or a rebinding host name, is refused before it can ask for the pairing token. The extension, the MCP server,
+  `browserzap doctor` and the native host connect as before, and a profile that already paired re-pairs as before. Sockets
+  that have not said hello are limited to 16 and to 64 KB per frame.
+- **Windows helper programs run from the system folder.** `tasklist`, `taskkill`, `netstat` and `cmd.exe` (used when
+  `restart-bridge` or `doctor` need them) are started by their full System32 path, as `reg` already was, so a file of that name
+  in the folder the server was started in is never run. `doctor` refuses to start an MCP client command whose arguments hold
+  a `%` or a quote that `cmd.exe` cannot pass safely, and says so.
+- **`file_upload` refuses more secrets.** Browser profiles on macOS and Linux (Chrome, Chromium, Edge, Brave, Firefox),
+  Keychains, Windows Credentials, Protect and Vault, `~/.config/gh`, `.pgpass` and `.bzkey` files join the list; BrowserZap's
+  own folder is recognised through a symlink or a trailing slash. A file named `..notes.txt` inside the upload folder is no
+  longer taken for one outside it.
+- **A Chrome profile can only answer for its own sessions.** With two profiles connected, one profile's extension can no
+  longer send a result or an event to a session that works in the other, or end that session's call.
+- **A saved comment batch cannot point outside its folder, and its page URLs carry no credentials.** File names read back
+  from `batch.json` must be ones BrowserZap wrote, and a `user:password@`, a token, key, session or password in a stored
+  page URL (query or fragment) is replaced by `[redacted]`. Ordinary queries stay.
+- **Saved files are written safely.** Comment batches and profile names are written to a temporary file and renamed, so a
+  crash cannot leave half a file; profile names for ids such as `__proto__` or `constructor` are ordinary names.
+- **Workflow results keep placeholders.** The summary, error and next action of a stopped run show `{{name}}` where the page
+  repeated a parameter value, so the "last run" the side panel keeps holds no value. A parameter that fills a sensitive field
+  (a password, a code) can no longer have a default stored in the file, and the log shows a template URL without
+  `user:password@`. Step arguments nested more than 8 levels are refused.
+- **`browserzap uninstall --purge` needs proof.** A folder is deleted only when it holds `bridge-secret` or
+  `paired.json`; `logs/`, `runs/` or `workflows/` alone no longer count. `browserzap restart-bridge` stops a process only
+  after confirming it is a BrowserZap bridge (an old or differently-keyed one still is), and leaves any other program on the
+  port alone.
+- **The agent's own clicks can no longer press the approval card, the hand-off "Done" or "Stop".** The card's buttons
+  asked the page to take pointer events themselves, so the step-aside that protects Stop did not cover them. They now
+  follow their card, and every trusted press the agent makes (a click, a drag, a text selection, a caret click, a file
+  chooser) first asks the page to move all three out of the way and is refused when the page does not confirm. A card
+  redrawn during that moment stays pass-through, and two clicks in a row no longer end the step-aside early.
+- **After a screenshot the approval card and the hand-off prompt come back with their pinned `display`.** They used to
+  lose `display: block !important`, so a page rule such as `div { display: none }` could hide them afterwards.
+- **`field_fill` on a checkbox asks like a click on it.** A box named "Delete my account", or a consent such as "I accept
+  the terms", needs Approve once before it is set (repeat the call with `approvalId`; `form_fill` says so too). A box that is
+  already as asked changes nothing and asks nothing, and a box the page replaced while the call waited is not set.
+  A recorded workflow stops at such a step and continues with `startAt` and `approvalId`.
+- **Space, Shift+Space and Enter on a custom button ask when a click on it would.** `browser_press_key` with Space on a
+  focused "Delete account" button, a "Delete my account" checkbox or a `role="button"` element asks first, and
+  `text` containing a space is refused while such a control has the focus. Spaces in text fields, text areas and
+  editors are untouched, and so is a scrollable region, a `role="application"` board or any focus stop that is not a button (a custom control counts only with a pressable role, a click handler or a pointer cursor). After an approval the focus is read again, and a key approved for one control is never pressed
+  on another (STALE_SNAPSHOT). A drag re-measures its drop target after an approval too.
+- **A card or panel row older than five minutes decides nothing.** "Always allow on this site" can no longer be saved from
+  a stale approval.
+- **Style fixes: the overlay guard cannot be slipped past.** A `;`, `{`, `}` or `/*` inside a quoted string, a CSS escape
+  such as `[\64 ata-browserzap-control]`, an `@scope` prelude and a nested rule are all caught now, and `@import` is refused
+  (write the rules out in the fix). CSS that only mentions the name in a string or a comment is still accepted. A tab's
+  fixes are held to the same 64 KB in total as a site's, and the early-apply path checks the joined text it hands Chrome. The check reads CSS the way Chrome tokenizes it (escapes inside `url(`, a backslash before a line break in a string) and is linear in the size of the CSS; the overlay hosts also pin `clip` and `offset-path`.
+- **"Re-run failed" in the side panel resumes at the failed step.** It restarted each failed set at step 1 and re-did the
+  steps that had worked; it now probes the failed step's target and continues there, as the agent's `rerunFailed` does.
+- **Stopping the bridge no longer waits 30 s.** Closing it started a 30 s grace timer for every agent socket it closed,
+  which kept the process alive after the last one. A bridge that is running still gives a dropped agent its grace period.
+- **Settings: Save no longer overwrites a change made while it is writing.** Clicking Reset (or editing a field) while a
+  Save is still in progress keeps your change as an unsaved change, instead of replacing it with the values that were
+  being saved.
+- **A click or key press never waits past its time budget.** The watch that looks for the page's reaction used to make
+  one last check up to 250 ms after the budget ran out; it now ends on the budget. On the default 1.5 s budget this
+  changes almost nothing (about 30 ms) when the page reacts; a click that opens a file picker, where the page shows no reaction and the whole budget is watched, returned in 1.53 s instead of 1.71 s (median of 24 runs each); on a canvas editor (budget 300 ms plus three round trips) a reaction that lands
+  more than 300 ms after the click is no longer seen by that call, so read the page again if you need it.
+- **One agent can no longer stop another agent's call from failing fast.** A cancel naming another session's call is
+  ignored; before, it could leave that call waiting for its own deadline after the browser extension disconnected.
+- **A click no longer waits for the page to confirm it stopped intercepting the file picker.** The extension used to
+  wait for that confirmation after the click's result was ready. On a page whose main thread is busy that wait was
+  measured at about 0.2 s of a 0.9 s click (call time seen by the agent: 0.89 s to 0.70 s median, headless Chrome,
+  three runs of ten); when the click opens a JavaScript dialog it was up to 1 s. On an idle page there is nothing to see.
+  The `timings.total` in a result does not include this wait, so it does not show the change.
+- **The first click or key press after the MCP server starts no longer stalls for about 0.65 s on Windows.** The
+  Downloads folder is looked up in the background when the server starts (also under `browserzap run`) instead of on
+  the first action.
+- **Enter in a web app waits for the requests it starts.** press_key holds, like a click does, while the requests a
+  submitting key (Enter, Ctrl+Enter) started are still loading, so a search submitted with Enter returns with its
+  results instead of an empty list. The hold is bounded by the same 1.2 s as a click's and needs the page to change
+  and then be quiet for 150 ms; ordinary keys (typing, Tab, Escape) do not hold.
+- **A call that is cancelled says so.** If closing the session's tabs, the person taking over or the session ending stops a
+  call that was still running, it reports CANCELLED instead of sometimes NO_ACTIVE_TAB or another error from the tab going away.
+- **`browser_close_tab { all: true }` reports the same fields wherever it ends.** With an extension too old to finish the
+  task, `finished`, `closed`, `kept` and the tab ids are now at the top level of the result, as the current build
+  returns them (the copy in `evidence` stays).
+- **The "this tab is yours" note can no longer be left on a tab.** Showing and hiding it are ordered per tab, so a hide
+  sent while the page's script was still being injected no longer runs before the show.
+- **One session can no longer cancel, stop or take the call id of another session's call.** Session ids may contain "-", so
+  session `a` matched session `a-b`'s calls by prefix. The bridge now forwards a cancel only for the sender's own call and
+  refuses a new call whose id another session's call already holds; the extension aborts calls by the session that sent
+  them when a task is finished, the person takes over or a session ends. All of it needed a custom session id and the
+  pairing token, so the risk was low.
+- **A cancelled call that was still waiting for the extension is no longer run later.** Before, a call sent while Chrome was
+  not connected and then cancelled was still delivered once the extension connected. The extension also refuses a call
+  id that a running call already uses, so a duplicate id can no longer make a running call impossible to cancel.
+- **Windows: `reg` is run by its full system path** (the Downloads folder lookup that now starts with the MCP server, the Chrome
+  lookup and setup), so a `reg.exe` sitting in a project folder is never run in its place.
+- **Taking control survives a restart of the extension's service worker.** Chrome stops an idle worker and starts a new one; it
+  forgot who had control, so the agent could carry on after you pressed Stop or Take over, and a hand-off in progress
+  vanished. Who has control, an open hand-off and the tabs where you pressed Cancel on Chrome's debugging bar are now kept for
+  the browser session, and the first action waits for them. A new session starts with none of it.
+- **An agent cannot hand itself back control.** While you have taken over, `task_pause` is refused (`USER_ACTION_REQUIRED`)
+  instead of opening a prompt whose Done button gives control back. An agent's own hand-off (a refused password fill, then
+  `task_pause`) works as before.
+- **`browser_new_tab`, `page_emulate` and `browser_profile_probe` keep to the allowed origins.** A new tab outside
+  `BROWSERZAP_ALLOWED_ORIGINS` is refused, `page_emulate` refuses a page outside them (`reset: true` still works), and a probe
+  that is redirected off them reads nothing there and answers from the address alone. This needs the matching MCP server (the
+  one in this release); an older MCP server sends no list, as before.
+- **Credentials stay out of more of what the debugging tools show.** Five-part encrypted tokens (JWE), `Link` and `Refresh`
+  headers, `name="value"` pairs with a credential name, `url(...)` in a CSS value (`page_styles`), and a token in the path of a
+  request to another site are redacted; so are credentials in the address of the "the tab changed" note. Counts and limits such
+  as `max_tokens` or `"tokens": 123` stay readable.
+- **Comment mode and recording keep more secrets out.** A card number typed into an editable region is not in the text sent
+  with a comment on its panel, the screenshot masks password fields inside a shadow root and `contenteditable="plaintext-only"`
+  boxes too, and the recorder no longer keeps a copy of a sensitive field's value.
+- **The Stop pill cannot be kept unclickable.** An agent that keeps pressing next to it made it pass-through for as long as it
+  liked; it is now pressable for a moment after 2.5 s of unbroken presses. The approval card and Done are unchanged.
+- **The approval ring follows its element when you use reduced motion**, and a page behind an open dialog no longer lists
+  its headings.
+- **Smaller fixes:** the side panel keeps its keepalive connection (it was lost after the first 20 s), Settings no longer
+  counts as an open side panel, a run's status pill and the Cancel run button are drawn in readable colours, the panel names
+  the port you set instead of 9334, an attach started during a detach is not started twice, a condition set after Chrome
+  dropped the debugger is re-attached instead of reported unsupported, a zoom after a device keeps what the conditions need,
+  and the Settings page is checked for remote loads like the side panel is.
+- **`browser_downloads` with `waitForMs` no longer slows down on a big Downloads folder.** The wait looked at every file
+  in the folder four times a second (about 280 ms per look with 3000 files, longer than the interval itself); it now reads
+  only new, growing and renamed files while the folder itself is not changing (a file created, renamed or deleted makes it look at everything once). The result is the same.
+- **BrowserZap's helpers start faster.** The native messaging host (started each time Chrome asks for the token), `doctor`,
+  `setup` and the MCP server no longer load the whole WebSocket bridge just to read the port number: the native host loads
+  in about half the time, the others 10 to 25 milliseconds sooner. The host also opens its log folder once per run
+  instead of once per log line.
+- **A finished side-panel or background batch where every set succeeded no longer keeps its parameter values in memory.**
+  They are only held while a "Re-run failed" could still need them.
+
 ## 0.9.2 — faster, surer clicks and one-call forms (2026-12-14)
 
 Measured in real Chrome against the 0.9.1 store build: an alert opened after a click is handled in 0.27 s (before:

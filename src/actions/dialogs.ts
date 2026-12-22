@@ -23,15 +23,17 @@
 
 import { onCdpEvent } from './cdp-events';
 import type { ActionResult } from '../types/protocol';
-import { cdp, ensureDebuggerAttached, holdDebugger, onTabReleased, releaseDebugger, setupBound, trustedClickPoint } from './input';
+import { cdp, ensureDebuggerAttached, holdDebugger, onTabReleased, releaseDebugger, setupBound } from './debugger';
+import { trustedClickPoint } from './input';
 import { originAllowed, originOf, pageState, type ActionContext, type Params } from './context';
 import { dialogAcceptRisk } from './dialog-risk';
 import { DESTRUCTIVE_RE, FINANCIAL_RE, SIDE_EFFECT_RE } from '../engine/vocabulary';
 import { poll, withTimeout } from './polling';
+import { completed, failed } from './results';
+import { clip } from './text';
 
 /** How long releasing the file-chooser interception may wait for Chrome (see releaseDialogs). */
 const RELEASE_WAIT_MS = 1000;
-import { completed, failed } from './results';
 
 interface Chooser {
   multiple: boolean;
@@ -85,7 +87,7 @@ export async function guardDialogs(tabId: number): Promise<void> {
 }
 
 /** After the action: stop intercepting, and say whether a file chooser was asked for. */
-export async function releaseDialogs(tabId: number): Promise<{ multiple: boolean } | null> {
+export async function releaseDialogs(tabId: number, options: { wait?: boolean } = {}): Promise<{ multiple: boolean } | null> {
   if (!choosers.has(tabId)) return null;
   const opened = choosers.get(tabId) ?? null;
   choosers.delete(tabId);
@@ -94,6 +96,9 @@ export async function releaseDialogs(tabId: number): Promise<{ multiple: boolean
   // stays queued in Chrome, so interception still ends as soon as the dialog closes.
   const off = cdp(tabId, 'Page.setInterceptFileChooserDialog', { enabled: false });
   off.catch(() => {});
+  // An action's own result does not wait for it (B2): on a busy page the renderer answers only between long tasks, and
+  // Chrome runs the commands of one session in order, so the next call's commands still follow this one.
+  if (options.wait === false) return opened ? { multiple: opened.multiple } : null;
   await withTimeout(off, RELEASE_WAIT_MS, () => new Error('held by an open dialog')).catch(() => {});
   return opened ? { multiple: opened.multiple } : null;
 }
@@ -228,11 +233,6 @@ function dialogKind(value: unknown): DialogKind {
   return value === 'alert' || value === 'prompt' || value === 'beforeunload' ? value : 'confirm';
 }
 
-function clipMessage(text: string): string {
-  const clean = text.replace(/\s+/g, ' ').trim();
-  return clean.length > MESSAGE_MAX ? `${clean.slice(0, MESSAGE_MAX - 1)}…` : clean;
-}
-
 onCdpEvent(['Page.javascriptDialogOpening', 'Page.javascriptDialogClosed'], (source, method, params) => {
   const tabId = source.tabId;
   if (tabId === undefined) return;
@@ -241,7 +241,7 @@ onCdpEvent(['Page.javascriptDialogOpening', 'Page.javascriptDialogClosed'], (sou
     const raw = String(p?.message ?? '');
     openDialogs.set(tabId, {
       type: dialogKind(p?.type),
-      message: clipMessage(raw),
+      message: clip(raw, MESSAGE_MAX),
       riskText: raw.replace(/\s+/g, ' ').slice(0, RISK_TEXT_MAX),
       hasDefaultPrompt: typeof p?.defaultPrompt === 'string' && p.defaultPrompt !== '',
     });
@@ -270,10 +270,7 @@ chrome.debugger.onDetach.addListener((source) => {
   if (source.tabId === undefined) return;
   // Chrome dropped its Page session with the debugger: the record, the domain claim
   // and any interception are no longer true, and the hold is given back.
-  openDialogs.delete(source.tabId);
-  choosers.delete(source.tabId);
-  pageOn.delete(source.tabId);
-  releaseDialogHold(source.tabId);
+  forgetDialogs(source.tabId);
 });
 
 /**
@@ -376,6 +373,9 @@ export async function doDialogs(id: string, ctx: ActionContext, params: Params):
       summary,
       risk,
     }, approvalId);
+    if (ctx.signal?.aborted) {
+      return failed(id, 'CANCELLED', 'The call was cancelled while it waited for approval; the dialog was not answered.', {}, state);
+    }
     if (decision.status === 'blocked') {
       return failed(id, 'POLICY_BLOCKED', `${summary} is blocked by the user's settings (BrowserZap Settings → Permissions).`, {
         nextAction: 'Do not retry. Dismiss the dialog with page_dialog action "dismiss" and tell the user it is blocked in their permissions.',

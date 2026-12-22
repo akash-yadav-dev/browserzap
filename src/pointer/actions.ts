@@ -15,7 +15,8 @@ import { LIMITS } from '../types/limits';
 import type { ActionContext, ApprovalRequest } from '../actions/context';
 import { pageState } from '../actions/context';
 import { engine } from '../actions/engine-client';
-import { cdp, ensureDebuggerAttached, sendInput } from '../actions/input';
+import { cdp, ensureDebuggerAttached } from '../actions/debugger';
+import { sendInput, yieldAt } from '../actions/input';
 import { ActionFailure, completed, fromEngine } from '../actions/results';
 import { observeAfter, type Observation } from '../actions/verify';
 import { expandPath, interpolate, lateDragWaitMs, MAX_PATH_POINTS, type Point } from './rules';
@@ -67,6 +68,17 @@ export async function doDrag(id: string, ctx: ActionContext, params: Params, kit
   const path = Array.isArray(params.path) ? (params.path as unknown[]) : null;
   let to: ResolvedTarget | null = null;
   let waypoints: Point[] = [];
+  /** Both ends of a drag onto an element, measured now (the page engine resolves each ref by role and name again). */
+  let pair: (() => Promise<{ start: Point; end: Point }>) | null = null;
+  const measurePair = (target: ResolvedTarget) => async () => {
+    const measured = await engine<{ ok: true; start: Point; end: Point } | { ok: false; code: string; message: string }>(ctx.tabId, 'pointerPair', {
+      fromRef: from.ref, toRef: target.ref,
+      ...(params.fromOffset ? { fromOffset: pointOf(params.fromOffset, 'fromOffset') } : {}),
+      ...(params.toOffset ? { toOffset: pointOf(params.toOffset, 'toOffset') } : {}),
+    });
+    if (!measured.ok) throw fromEngine(measured as never);
+    return measured;
+  };
   if (path) {
     if (path.length < 2 || path.length > MAX_PATH_POINTS) {
       throw new ActionFailure('INVALID_ARGUMENT', `path needs 2 to ${MAX_PATH_POINTS} points (offsets inside the "from" element).`);
@@ -79,14 +91,10 @@ export async function doDrag(id: string, ctx: ActionContext, params: Params, kit
     if (params.to) {
       to = await kit.resolve(ctx, params.to as Target, wait);
       // Resolving the drop target may have scrolled the page: measure both ends again, together (E-22).
-      const pair = await engine<{ ok: true; start: Point; end: Point } | { ok: false; code: string; message: string }>(ctx.tabId, 'pointerPair', {
-        fromRef: from.ref, toRef: to.ref,
-        ...(params.fromOffset ? { fromOffset: pointOf(params.fromOffset, 'fromOffset') } : {}),
-        ...(params.toOffset ? { toOffset: pointOf(params.toOffset, 'toOffset') } : {}),
-      });
-      if (!pair.ok) throw fromEngine(pair as never);
-      waypoints = [pair.start, pair.end];
-      end = pair.end;
+      pair = measurePair(to);
+      const measured = await pair();
+      waypoints = [measured.start, measured.end];
+      end = measured.end;
     } else if (params.by) {
       const by = params.by as { dx?: number; dy?: number };
       if (!Number.isFinite(by.dx ?? 0) || !Number.isFinite(by.dy ?? 0)) throw new ActionFailure('INVALID_ARGUMENT', 'by needs numeric dx and dy.');
@@ -110,6 +118,12 @@ export async function doDrag(id: string, ctx: ActionContext, params: Params, kit
       summary: `Drag ${kit.describe(from)} onto ${kit.describe(to)}`,
       risk: to.risk,
     }, params.approvalId as string | undefined, to.ref);
+    // The approval may have been held for a while: both ends are measured again, and a page that renamed, replaced
+    // or removed either element in the meantime is STALE_SNAPSHOT, so the drop never goes where the person did not look.
+    if (pair) {
+      const measured = await pair();
+      waypoints = [measured.start, measured.end];
+    }
   }
 
   try {
@@ -181,6 +195,9 @@ async function dispatchDrag(tabId: number, start: Point, moves: Point[], onMove?
   let dragging = false;
   const last = moves[moves.length - 1] ?? start;
   try {
+    // Stop, the approval card and Done step aside where the button goes down. A release over one of them after a press
+    // elsewhere is no click on it (a click needs both on the same element), so only the press needs it.
+    await yieldAt(tabId, [start]);
     await sendInput(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: start.x, y: start.y });
     await sendInput(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: start.x, y: start.y, button: 'left', buttons: 1, clickCount: 1 });
     // Each move waits for Chrome's acknowledgement (bounded): a fast page moves at full speed, a slow one paces it.

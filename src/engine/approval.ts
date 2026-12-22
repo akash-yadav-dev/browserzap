@@ -21,16 +21,17 @@
  * worker chose to show.
  */
 
+import { clean, clip } from './dom';
 import { state } from './state';
-import { APPROVE_HOST_ATTR, type Host, accent, element, ensureHost, reducedMotion, setStyle } from './overlay';
+import { APPROVE_HOST_ATTR, type Host, accent, element, ensureHost, pointerYield, reducedMotion, restoreHost, setStyle, suppressHost, swallow } from './overlay';
 
 const CARD_MAX_WIDTH = 300;
 const CARD_GAP = 8;
 const SUMMARY_MAX = 200;
 /** A card never outlives the question (the approval itself expires in 5 min). */
 const CARD_MAX_MS = 5 * 60_000;
-/** How long the card stays out of the way of one agent click. */
-const YIELD_MS = 1200;
+/** The card's step-aside, shared by every repaint (see `pointerYield`). */
+const yielder = pointerYield();
 
 interface Parts {
   card: HTMLElement;
@@ -54,17 +55,9 @@ let host: Host | null = null;
 let parts: Parts | null = null;
 let pending: Pending | null = null;
 let follow: (() => void) | null = null;
+/** The animation frame a scroll or resize has asked a placement for; one placement per frame however many events fire. */
+let followFrame = 0;
 let hideTimer: ReturnType<typeof setTimeout> | null = null;
-
-function clip(text: string, max: number): string {
-  const clean = text.replace(/\s+/g, ' ').trim();
-  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
-}
-
-function swallow(event: Event): void {
-  event.preventDefault();
-  event.stopPropagation();
-}
 
 function riskWords(risk: string): string {
   const clean = risk.replace(/_/g, ' ').trim();
@@ -96,7 +89,8 @@ function button(colours: { strong: string; ink: string }, text: string, primary:
     font: `${link ? 600 : 700} ${link ? 11.5 : 12}px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif`,
     'text-decoration': link ? 'underline' : 'none',
     cursor: 'pointer',
-    'pointer-events': 'auto',
+    // No `pointer-events` here: a button that opts in itself stays clickable while the card has stepped aside. It
+    // inherits the card's value, so the card yielding makes it dead too.
   });
   el.addEventListener('pointerdown', swallow);
   el.addEventListener('mousedown', swallow);
@@ -173,6 +167,7 @@ function createParts(root: ShadowRoot): Parts {
     );
   }
   root.append(card);
+  yielder.apply(card);
   return { card, summary, risk, approve, deny, always };
 }
 
@@ -185,6 +180,8 @@ function targetFor(ref: string | undefined): Element | null {
 
 function hideFollow(): void {
   if (!follow) return;
+  if (followFrame) cancelAnimationFrame(followFrame);
+  followFrame = 0;
   removeEventListener('scroll', follow, true);
   removeEventListener('resize', follow);
   follow = null;
@@ -199,25 +196,34 @@ const CONTROL_SELECTOR = [
 ].join(',');
 
 interface Spot { left: number; top: number }
+interface Box { left: number; top: number; right: number; bottom: number }
 
-/** How much of `spot` sits over a control other than the marked element. 0 means it covers none. */
-function coveredArea(spot: Spot, width: number, height: number, target: Element | null): number {
-  let area = 0;
-  // The marked element itself must stay visible: the person needs to see what they approve.
-  if (target) {
-    const t = target.getBoundingClientRect();
-    const overlapX = Math.min(spot.left + width, t.right) - Math.max(spot.left, t.left);
-    const overlapY = Math.min(spot.top + height, t.bottom) - Math.max(spot.top, t.top);
-    if (overlapX > 0 && overlapY > 0) area += overlapX * overlapY;
-  }
+/**
+ * What the card must not cover, measured once per placement: the marked element itself (the person needs to see what
+ * they approve) first, then every other visible control on the page. A placement tries many spots, and walking the
+ * page's controls again for each one cost over a second on a page with thousands of them (perf 3b-1).
+ */
+function obstaclesFor(target: Element): Box[] {
+  const boxes: Box[] = [];
+  const t = target.getBoundingClientRect();
+  boxes.push({ left: t.left, top: t.top, right: t.right, bottom: t.bottom });
   for (const el of document.querySelectorAll(CONTROL_SELECTOR)) {
-    if (el === target || target?.contains(el) || el.contains(target ?? el)) continue;
+    if (el === target || target.contains(el) || el.contains(target)) continue;
     // Skip what cannot be covered before asking for its style: a big page has
     // many controls and the card is placed on every scroll.
     const r = el.getBoundingClientRect();
     if (r.width === 0 || r.height === 0 || r.right <= 0 || r.bottom <= 0 || r.left >= innerWidth || r.top >= innerHeight) continue;
     const style = getComputedStyle(el);
     if (style.display === 'none' || style.visibility === 'hidden') continue;
+    boxes.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+  }
+  return boxes;
+}
+
+/** How much of `spot` sits over the obstacles. 0 means it covers none. */
+function coveredArea(spot: Spot, width: number, height: number, obstacles: Box[]): number {
+  let area = 0;
+  for (const r of obstacles) {
     const overlapX = Math.min(spot.left + width, r.right) - Math.max(spot.left, r.left);
     const overlapY = Math.min(spot.top + height, r.bottom) - Math.max(spot.top, r.top);
     if (overlapX > 0 && overlapY > 0) area += overlapX * overlapY;
@@ -226,7 +232,8 @@ function coveredArea(spot: Spot, width: number, height: number, target: Element 
 }
 
 /** A spot is usable when the whole card is on screen and it covers no other control. */
-function findSpot(target: Element, rect: DOMRect, width: number, height: number): Spot {
+export function findSpot(target: Element, rect: DOMRect, width: number, height: number): Spot {
+  const obstacles = obstaclesFor(target);
   const gap = CARD_GAP;
   const clampLeft = (left: number) => Math.min(Math.max(8, Math.round(left)), Math.max(8, innerWidth - width - 8));
   const clampTop = (top: number) => Math.min(Math.max(8, Math.round(top)), Math.max(8, innerHeight - height - 8));
@@ -250,7 +257,7 @@ function findSpot(target: Element, rect: DOMRect, width: number, height: number)
   const onScreen = spots.filter(fitsBeside)
     .concat(spots.filter((spot) => !fitsBeside(spot)).map((spot) => ({ left: clampLeft(spot.left), top: spot.top })))
     .map((spot) => ({ left: clampLeft(spot.left), top: clampTop(spot.top) }));
-  const clear = onScreen.find((spot) => coveredArea(spot, width, height, target) === 0);
+  const clear = onScreen.find((spot) => coveredArea(spot, width, height, obstacles) === 0);
   if (clear) return clear;
   // Still covering something: slide along the same rows (beside, below, above)
   // until the card clears every control — e.g. past the right edge of wide
@@ -260,14 +267,14 @@ function findSpot(target: Element, rect: DOMRect, width: number, height: number)
   for (const top of rows) {
     for (let left = 8; left <= innerWidth - width - 8; left += step) {
       const spot = { left, top };
-      if (coveredArea(spot, width, height, target) === 0) return spot;
+      if (coveredArea(spot, width, height, obstacles) === 0) return spot;
     }
   }
   // A page can be tight enough that no ideal spot exists. Take the one that
   // covers the least, so a field is still mostly readable and the buttons stay usable.
   if (onScreen.length > 0) {
     return onScreen.reduce((best, spot) =>
-      coveredArea(spot, width, height, target) < coveredArea(best, width, height, target) ? spot : best);
+      coveredArea(spot, width, height, obstacles) < coveredArea(best, width, height, obstacles) ? spot : best);
   }
   // Card taller/wider than the viewport: keep the old fallback, on screen.
   return { left: clampLeft(rect.left), top: clampTop(below + height <= innerHeight - 8 ? below : above) };
@@ -319,25 +326,37 @@ function paint(): Record<string, unknown> {
   }
   if (!parts) parts = createParts(fresh.root);
   const p = parts;
-  p.summary.textContent = clip(current.summary, SUMMARY_MAX);
+  p.summary.textContent = clip(clean(current.summary), SUMMARY_MAX);
   p.risk.textContent = riskWords(current.risk);
   p.always.style.display = current.canRemember ? 'inline-block' : 'none';
   // Measured after the text is in, so the card knows its own size.
   place();
+  yielder.apply(p.card);
   hideFollow();
-  follow = () => {
-    const target = targetFor(current.ref);
-    if (current.ref && !target) {
-      hide();
-      return;
-    }
-    place();
+  const onMoved = () => {
+    // Several scrolling boxes can fire in one frame: place once, in that frame (a scroll or resize event runs
+    // right before the frame's animation callbacks, so the card is where it should be when the frame is drawn).
+    if (followFrame) return;
+    followFrame = requestAnimationFrame(() => {
+      followFrame = 0;
+      if (follow !== onMoved) return;
+      const target = targetFor(current.ref);
+      if (current.ref && !target) {
+        hide();
+        return;
+      }
+      place();
+      // Moved: the card is tested again against the presses still landing.
+      yielder.apply(p.card);
+    });
   };
+  follow = onMoved;
   addEventListener('scroll', follow, { capture: true, passive: true });
   addEventListener('resize', follow, { passive: true });
   clearTimer();
   hideTimer = setTimeout(hide, CARD_MAX_MS);
-  p.card.style.removeProperty('pointer-events');
+  // The card takes pointer events again unless an agent click is just landing (a repaint inside that window stays dead).
+  yielder.apply(p.card);
   return { ok: true };
 }
 
@@ -347,18 +366,9 @@ function paint(): Record<string, unknown> {
  * cannot approve its own action" true is the card stepping aside for a moment —
  * the page underneath then gets the click, as if the card were not there.
  */
-export function approveStepAside(point: { x: number; y: number }): void {
+export function approveStepAside(): void {
   if (!host?.el.isConnected || !parts) return;
-  const card = parts.card;
-  const rect = card.getBoundingClientRect();
-  const near = 4;
-  const inside = point.x >= rect.left - near && point.x <= rect.right + near &&
-    point.y >= rect.top - near && point.y <= rect.bottom + near;
-  if (!inside) return;
-  card.style.setProperty('pointer-events', 'none');
-  setTimeout(() => {
-    if (parts?.card === card) card.style.setProperty('pointer-events', 'auto');
-  }, YIELD_MS);
+  yielder.aside(parts.card);
 }
 
 /**
@@ -368,6 +378,8 @@ export function approveStepAside(point: { x: number; y: number }): void {
 export function approval(args: Record<string, unknown>): unknown {
   const phase = String(args.phase ?? 'show');
   if (phase === 'hide') {
+    // With an id, only that request's card goes.
+    if (args.approvalId !== undefined && pending?.approvalId !== String(args.approvalId)) return { ok: true };
     hide();
     return { ok: true };
   }
@@ -376,11 +388,12 @@ export function approval(args: Record<string, unknown>): unknown {
     parts = null;
   }
   if (phase === 'suppress') {
-    if (host) host.el.style.setProperty('display', 'none');
+    suppressHost(host);
     return { ok: true };
   }
   if (phase === 'restore') {
-    if (host) host.el.style.removeProperty('display');
+    restoreHost(host);
+    if (parts) yielder.apply(parts.card);
     return { ok: true };
   }
   pending = {

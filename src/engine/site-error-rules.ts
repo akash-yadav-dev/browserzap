@@ -21,8 +21,11 @@ export interface SiteErrorHeading {
 export interface SiteErrorFacts {
   /** Visible headings of the page, in document order. */
   headings: SiteErrorHeading[];
-  /** Visible text of the main content, clipped. */
-  text: string;
+  /**
+   * Visible text of the main content, clipped. A function when reading it is costly: it is called only when a body
+   * phrase can matter (`network5xx`), never for the headings.
+   */
+  text: string | (() => string);
   /** The page's most recent XHR/fetch answered 5xx (from the service worker's network tracker). */
   network5xx?: boolean;
 }
@@ -65,8 +68,11 @@ function statusIn(text: string): number | null {
   return ERROR_STATUSES.includes(status) ? status : null;
 }
 
+/** The phrases as one expression, compiled once (it ran for every heading and the body on every snapshot). */
+const ANY_PHRASE = new RegExp(ERROR_PHRASES.map((re) => re.source).join('|'));
+
 function phraseIn(text: string): string | null {
-  const found = text.toLowerCase().match(new RegExp(ERROR_PHRASES.map((re) => re.source).join('|')));
+  const found = text.toLowerCase().match(ANY_PHRASE);
   return found ? found[0].slice(0, MAX_SIGNAL_CHARS) : null;
 }
 
@@ -90,7 +96,8 @@ export function detectSiteError(facts: SiteErrorFacts): SiteErrorSignal | null {
     const phrase = phraseIn(heading.text);
     if (phrase) return { status: null, text: phrase };
   }
-  const phrase = phraseIn(facts.text);
-  if (phrase && facts.network5xx) return { status: null, text: phrase };
-  return null;
+  // The body only counts with a 5xx from the page's own request: without one, its text is never read.
+  if (!facts.network5xx) return null;
+  const phrase = phraseIn(typeof facts.text === 'function' ? facts.text() : facts.text);
+  return phrase ? { status: null, text: phrase } : null;
 }

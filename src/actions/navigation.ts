@@ -5,13 +5,14 @@
  */
 
 import type { ActionResult } from '../types/protocol';
+import type { ErrorCode } from '../types/engine';
 import { LIMITS } from '../types/limits';
 import { type ActionContext, type Params, boundedTimeout, mark, originAllowed, originOf, pageState } from './context';
 import { ActionFailure, completed, failed } from './results';
 import { type Clock, realClock, withTimeout } from './polling';
 import { engine } from './engine-client';
 import { onCdpEvent } from './cdp-events';
-import { cdp, ensureDebuggerAttached, setupBound } from './input';
+import { cdp, ensureDebuggerAttached, setupBound } from './debugger';
 import { enablePage } from './dialogs';
 import { describeSiteError, siteErrorOn } from './site';
 
@@ -68,6 +69,25 @@ export function validateNavigationUrl(raw: unknown): URL {
     throw new ActionFailure('POLICY_BLOCKED', 'URLs with embedded credentials are not allowed.');
   }
   return url;
+}
+
+/**
+ * What stops a new tab from opening at `raw` (browser_new_tab), or null: the same rules as browser_navigate — http(s)
+ * only, no embedded credentials — and an address inside the session's allowed origins when it has any (SEC-H5).
+ */
+export function newTabRefusal(raw: unknown, allowedOrigins: unknown): { code: ErrorCode; message: string } | null {
+  let url: URL;
+  try {
+    url = validateNavigationUrl(raw);
+  } catch (err) {
+    if (err instanceof ActionFailure) return { code: err.code, message: err.message };
+    throw err;
+  }
+  const allowed = Array.isArray(allowedOrigins) ? allowedOrigins.filter((o): o is string => typeof o === 'string') : [];
+  if (allowed.length > 0 && !allowed.includes(url.origin)) {
+    return { code: 'POLICY_BLOCKED', message: `${url.origin} is outside the allowed origins for this session.` };
+  }
+  return null;
 }
 
 /**
@@ -346,6 +366,8 @@ async function navigateWatched(id: string, ctx: ActionContext, params: Params, m
   // tab the session was already working in (0.9.1).
   const tabId = ctx.tabId;
   if (!state) {
+    // A cancelled call says so, whatever closed its tab (C2).
+    if (ctx.signal?.aborted) return failed(id, 'CANCELLED', 'The call was cancelled before it finished.');
     return failed(id, 'NO_ACTIVE_TAB', 'The tab was closed while it was navigating.', {
       evidence: move.kind === 'url'
         ? { requestedUrl: move.url.href, tabId }

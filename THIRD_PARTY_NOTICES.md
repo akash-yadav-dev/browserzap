@@ -83,7 +83,7 @@ No copyleft, source-available-restricted or non-commercial licences are present 
 
 ### Build-time only (not redistributed)
 
-`webpack`, `webpack-cli`, `ts-loader`, `typescript`, `css-loader`, `style-loader`,
+`webpack`, `webpack-cli`, `ts-loader`, `typescript`,
 `copy-webpack-plugin`, `@types/chrome` and their transitive dependencies — including all
 packages listed above as Apache-2.0, BSD and CC-BY-4.0.
 
@@ -98,7 +98,7 @@ since 0.7.0, `preact` in the side panel's `sidepanel.js` (MIT; listed above).
 |---|---|---|
 | `icons/icon16.png`, `icon32.png`, `icon48.png`, `icon128.png` | BrowserZap's own mark, rendered from `brand/logo-black.svg` by `npm run build:brand` | BrowserZap (proprietary). The upstream artwork they replace was removed on 2026-10-23. |
 | `brand/logo.svg` (website logo and favicon, side-panel header) | BrowserZap's own mark; the globe and pointer are the [Lucide](https://lucide.dev) icons `globe` and `mouse-pointer-2` | Lucide: ISC licence, Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT); all other copyright (c) for Lucide are held by Lucide Contributors 2022. Permission to use, copy, modify and distribute with or without fee is granted, provided the copyright notice and permission notice appear in all copies. |
-| Inter and Newsreader fonts (website; Inter also in the side panel) | `@fontsource-variable/inter`, `@fontsource-variable/newsreader` | SIL Open Font License 1.1 |
+| Inter and Newsreader fonts (website; Inter also in the side panel) | `@fontsource-variable/inter`; Newsreader is committed in `web/public/fonts/`, copied from `@fontsource-variable/newsreader` | SIL Open Font License 1.1 |
 
 Resolved 2026-10-23: BrowserZap ships its own icon set; no upstream branding remains.
 

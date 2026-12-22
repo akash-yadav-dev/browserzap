@@ -23,7 +23,7 @@
  */
 
 const { getOrCreateSecret, configDir } = require('./secret');
-const { DEFAULT_PORT, PROTOCOL_VERSION, fileLogger } = require('./server');
+const { DEFAULT_PORT, PROTOCOL_VERSION, fileLogger } = require('./constants');
 const { ensureBridge } = require('./ensure-bridge');
 const { helloProbe } = require('./probe');
 const { HOST_NAME, allowedOrigins, allowedExtensionIds } = require('./extension-id');
@@ -82,9 +82,21 @@ function configuredPort() {
   return Number.isInteger(port) && port > 0 && port < 65536 ? port : DEFAULT_PORT;
 }
 
+/**
+ * `fileLogger()` creates the log folder and prunes old files, so it is built once per config folder and not for every
+ * line (a request writes several). It is rebuilt when the folder changes (tests point BROWSERZAP_HOME elsewhere).
+ */
+let logger = null;
+let loggerDir = null;
+
 function logLine(event, fields = {}) {
   try {
-    fileLogger()(JSON.stringify({ ts: new Date().toISOString(), host: HOST_NAME, event, ...fields }));
+    const dir = configDir();
+    if (!logger || loggerDir !== dir) {
+      logger = fileLogger();
+      loggerDir = dir;
+    }
+    logger(JSON.stringify({ ts: new Date().toISOString(), host: HOST_NAME, event, ...fields }));
   } catch {
     // Logging must never break the helper.
   }

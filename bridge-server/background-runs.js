@@ -106,6 +106,31 @@ async function probeResume({ wf, plan, params = {}, execute, allowedOrigins = nu
   );
 }
 
+/** The sets of a batch that did not complete: those with no ok run, including the ones that never ran. */
+function unfinishedIndexes(total, runs) {
+  const finished = new Map(runs.map((r) => [r.index, r]));
+  const indexes = [];
+  for (let i = 0; i < total; i++) if (finished.get(i)?.ok !== true) indexes.push(i);
+  return indexes;
+}
+
+/**
+ * What "Re-run failed" needs from a finished batch, or null when every set completed: then nothing of the parameter
+ * values is needed again, so the caller keeps none of them (they were only ever held for a re-run).
+ */
+function keepForRerun({ wf, paramSets, labels, runs }) {
+  const unfinished = unfinishedIndexes(paramSets.length, runs);
+  if (unfinished.length === 0) return null;
+  return {
+    workflow: wf.name,
+    paramSets,
+    labels,
+    unfinished,
+    // Where each set may resume when the person presses "Re-run failed" (0.6.0): the plan a probe proves before it is used (A6-09).
+    resumeByIndex: Object.fromEntries(runs.filter((r) => !r.ok).map((r) => [r.index, resumePlan(wf, r)])),
+  };
+}
+
 /**
  * @param {object} deps
  * @param {(job: object) => Promise<object>} deps.execute   runs the batch for a job; resolves with the bulk result
@@ -166,6 +191,12 @@ function createRunRegistry({ execute, onFinish = () => {}, now = Date.now }) {
         const runs = result.evidence?.runs ?? [];
         job.done = runs.filter((r) => r.ok).length;
         job.failed = runs.length - job.done;
+        // Every set completed: no re-run will need the values, so do not keep them for the rest of the session.
+        if (unfinishedIndexes(job.total, runs).length === 0) {
+          job.paramSets = [];
+          job.labels = [];
+          job.resume = [];
+        }
         try { onFinish(job); } catch { /* a notification never fails a run */ }
         return job;
       });
@@ -213,8 +244,7 @@ function createRunRegistry({ execute, onFinish = () => {}, now = Date.now }) {
     }
     const runs = job.result?.evidence?.runs ?? [];
     const finished = new Map(runs.map((r) => [r.index, r]));
-    const indexes = [];
-    for (let i = 0; i < job.total; i++) if (finished.get(i)?.ok !== true) indexes.push(i);
+    const indexes = unfinishedIndexes(job.total, runs);
     return {
       job,
       indexes,
@@ -288,4 +318,4 @@ function compactBatch(result) {
   };
 }
 
-module.exports = { createRunRegistry, compactBatch, resumeAtFor, resumePlan, navigationAnchor, probeResume, RunError };
+module.exports = { createRunRegistry, compactBatch, unfinishedIndexes, keepForRerun, resumeAtFor, resumePlan, navigationAnchor, probeResume, RunError };

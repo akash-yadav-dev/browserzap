@@ -3,6 +3,7 @@
  */
 
 import type { Risk, Target } from '../types/engine';
+import { effectiveName, effectiveRole, isClickableElement } from './clickable';
 import { containerLabel, nearestContainer } from './context';
 import { clip, elementsIn, pageHidden, topModalDialog } from './dom';
 import { detectChallenge, fingerprint, refFor, riskOf } from './entries';
@@ -30,7 +31,63 @@ export function focusedTarget(active: Element | null): { point?: { x: number; y:
   return { point: { x, y }, ref: refFor(active, roleOf(active), name, nearestContainer(active)) };
 }
 
-/** What pressing a key would do — Enter inside a form is a submission. */
+/** Roles whose pages act on Enter or Space (their own key handlers), as they would on a click. */
+const PRESSED_ROLES = new Set([
+  'button', 'switch', 'checkbox', 'radio', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab', 'link', 'option', 'treeitem',
+]);
+
+/** Enter presses these natively (the browser clicks them). A checkbox or radio is not here: Enter in a form submits it. */
+function nativeEnter(el: Element): boolean {
+  return el instanceof HTMLButtonElement || (el instanceof HTMLAnchorElement && Boolean(el.href)) || el.tagName === 'SUMMARY' ||
+    (el instanceof HTMLInputElement && ['submit', 'image', 'button'].includes(el.type));
+}
+
+/** Space presses these natively: it clicks buttons and summaries and toggles checkboxes and radios. */
+function nativeSpace(el: Element): boolean {
+  return el instanceof HTMLButtonElement || el.tagName === 'SUMMARY' ||
+    (el instanceof HTMLInputElement && ['submit', 'image', 'button', 'reset', 'checkbox', 'radio'].includes(el.type));
+}
+
+/**
+ * The control that Enter or Space would press — the same thing a click on it would do, so judged by the same name and
+ * the same risk. Three kinds: a native button, link, summary, checkbox or radio; a custom control with a pressable ARIA
+ * role (a div with role="button" or "switch" and its own key handler), named by its accessible name; and a clickable
+ * region the page made focusable *and* gave a click handler or a pointer cursor, named by its text as a click names it.
+ * A focus stop with none of these counts only when it reads like a control (`labelLike`): a scrollable region, a game
+ * board or a role="application" container takes Space to scroll or play, whatever words its text holds. A text field, an editor and a <select> are never
+ * one either: typing keeps its speed and asks nothing. Modifiers do not matter (Shift+Space presses a button just as
+ * Space does).
+ */
+function pressedControl(active: Element, key: string): { role: string; name: string } | null {
+  if (key !== 'Enter' && key !== 'Space') return null;
+  if (isEditable(active)) return null;
+  const native = key === 'Enter' ? nativeEnter(active) : nativeSpace(active);
+  const custom = active.hasAttribute('role') && PRESSED_ROLES.has(roleOf(active));
+  if (native || custom) {
+    const role = roleOf(active);
+    return { role, name: accessibleName(active).name };
+  }
+  if (!isClickableElement(active)) return null;
+  const role = effectiveRole(active);
+  const { name } = effectiveName(active, role);
+  const handled = active.hasAttribute('onclick') || getComputedStyle(active).cursor === 'pointer';
+  return handled || labelLike(active, name) ? { role, name } : null;
+}
+
+/** Longest text that still reads as a control's label ("Delete my account") and not as content. */
+const LABEL_MAX_CHARS = 60;
+
+/**
+ * A focusable element whose handler the page attached elsewhere (a delegated key listener), so nothing on the element
+ * says it is a control. It is judged as one when it has no role of its own, does not scroll, and holds only a short label.
+ */
+function labelLike(el: Element, name: string): boolean {
+  if (el.hasAttribute('role') || name.length > LABEL_MAX_CHARS) return false;
+  const style = getComputedStyle(el);
+  return !/auto|scroll/.test(`${style.overflowX} ${style.overflowY}`);
+}
+
+/** What pressing a key would do — Enter inside a form is a submission, Enter or Space on a control presses it. */
 export function keyContext(args: Record<string, unknown>) {
   const active = deepActiveElement();
   const key = String(args.key ?? '');
@@ -41,19 +98,21 @@ export function keyContext(args: Record<string, unknown>) {
   const field = sensitive && active && target.ref ? { ref: target.ref, role: roleOf(active), name: clip(activeName, MAX_NAME) } : null;
   const focused = Boolean(active && active !== document.body && active !== document.documentElement);
   const base = { ok: true, docId: state.docId, url: location.href, hidden: pageHidden(), focused, ...target, ...(sensitive ? { sensitive, field } : {}) };
-  if (key !== 'Enter' || !active) return { ...base, risk: 'reversible' as Risk };
-  // Enter on a focused button or link activates that control itself.
-  if (active instanceof HTMLButtonElement || (active instanceof HTMLAnchorElement && active.href) ||
-      (active instanceof HTMLInputElement && ['submit', 'image', 'button'].includes(active.type))) {
-    const { name } = accessibleName(active);
-    const role = roleOf(active);
+  if (!active) return { ...base, risk: 'reversible' as Risk };
+  // Enter or Space on a focused control presses that control itself, exactly as a click on it would.
+  const pressed = pressedControl(active, key);
+  if (pressed) {
     return {
       ...base,
-      risk: riskOf(active, role, name),
-      submits: { role, name: clip(name, MAX_NAME), fingerprint: fingerprint(role, name) },
+      risk: riskOf(active, pressed.role, pressed.name),
+      submits: {
+        role: pressed.role, name: clip(pressed.name, MAX_NAME), fingerprint: fingerprint(pressed.role, pressed.name),
+        action: key === 'Enter' && nativeEnter(active) ? 'submits' : 'presses',
+      },
       challenge: detectChallenge(),
     };
   }
+  if (key !== 'Enter') return { ...base, risk: 'reversible' as Risk };
   const form = implicitSubmitForm(active);
   if (!form) return { ...base, risk: 'reversible' as Risk };
   const submitter = defaultButton(form);

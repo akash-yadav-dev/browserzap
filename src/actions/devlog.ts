@@ -37,6 +37,7 @@
 import { onCdpEvent } from './cdp-events';
 import { isInjectedOrStreaming, isStreamType, requestPathMatches } from './request-filter';
 import { type RedactCount, redactHeaderValue, redactText, redactUrl } from './secret-redact';
+import { clip } from './text';
 
 const MAX_CONSOLE = 300;
 const MAX_REQUESTS = 400;
@@ -242,11 +243,6 @@ function logFor(tabId: number): TabLog {
   return log;
 }
 
-function clip(text: string, max = TEXT_MAX): string {
-  const clean = text.replace(/\s+/g, ' ').trim();
-  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
-}
-
 /** Cut a payload to its bound without touching its whitespace: a frame's text is evidence as it is. */
 function truncate(text: string, max = STREAM_TEXT_MAX): string {
   return text.length > max ? text.slice(0, max) : text;
@@ -260,7 +256,8 @@ export function requestUrl(raw: string, documentUrl?: string): string {
     let same = false;
     try { same = Boolean(documentUrl) && new URL(documentUrl!).origin === u.origin; } catch { same = false; }
     // A same-origin query keeps its names, and loses the values of credential parameters (?token=, ?code=, ?key=).
-    return clip(same ? redactUrl(`${u.origin}${u.pathname}${u.search}`) : `${u.origin}${u.pathname}`, URL_MAX);
+    // Off the page's origin only the path stays, and a token can sit in a path too (/verify/eyJ…): the same scan as above.
+    return clip(redactUrl(same ? `${u.origin}${u.pathname}${u.search}` : `${u.origin}${u.pathname}`), URL_MAX);
   } catch {
     return '(unparsable url)';
   }
@@ -355,7 +352,7 @@ export function consoleText(args: RemoteObject[] = []): string {
     if (a.unserializableValue) return a.unserializableValue;
     if (a.value !== undefined && a.type !== 'object') return String(a.value);
     return a.description ?? a.type ?? '';
-  }).join(' ').slice(0, STREAM_SCAN_MAX)));
+  }).join(' ').slice(0, STREAM_SCAN_MAX)), TEXT_MAX);
 }
 
 const LEVEL: Record<string, ConsoleEntry['level']> = {
@@ -678,7 +675,7 @@ onCdpEvent(['Network.', 'Runtime.consoleAPICalled', 'Runtime.exceptionThrown', '
     pushConsole(logFor(tabId), {
       level: 'error',
       source: 'exception',
-      text: clip(redactText(String(d.exception?.description ?? d.text ?? 'Uncaught exception').slice(0, STREAM_SCAN_MAX))),
+      text: clip(redactText(String(d.exception?.description ?? d.text ?? 'Uncaught exception').slice(0, STREAM_SCAN_MAX)), TEXT_MAX),
       ...(d.url ? { url: requestUrl(d.url, d.url), line: Number(d.lineNumber) + 1 } : {}),
       at: Date.now(),
     });
@@ -688,7 +685,7 @@ onCdpEvent(['Network.', 'Runtime.consoleAPICalled', 'Runtime.exceptionThrown', '
       level: LEVEL[String(e.level)] ?? 'info',
       source: 'browser',
       // Chrome's own CORS and failed-load messages quote the full URL, query and all.
-      text: clip(redactText(String(e.text ?? '').slice(0, STREAM_SCAN_MAX))),
+      text: clip(redactText(String(e.text ?? '').slice(0, STREAM_SCAN_MAX)), TEXT_MAX),
       ...(e.url ? { url: requestUrl(e.url, e.url), line: typeof e.lineNumber === 'number' ? e.lineNumber + 1 : undefined } : {}),
       at: typeof e.timestamp === 'number' ? Math.round(e.timestamp) : Date.now(),
     });
@@ -709,7 +706,7 @@ const consoleWanted = new Set<number>();
 export async function startDevlog(tabId: number, send: (method: string) => Promise<unknown>): Promise<void> {
   logFor(tabId);
   if (consoleWanted.has(tabId)) await enableConsole(tabId, send).catch(() => false);
-  // Network is enabled once, by the attachment path (input.ts, ensureNetworkDomain),
+  // Network is enabled once, by the attachment path (debugger.ts, ensureNetworkDomain),
   // with a bounded response buffer: headers, timings, sizes, WebSocket frames and
   // EventSource messages all arrive as events, and the buffer is what lets
   // page_request read a response body back with Network.getResponseBody (it reports

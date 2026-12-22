@@ -18,8 +18,8 @@ const APPROVAL_TTL_MS = 5 * 60_000;
  * agent's call this long for their answer, so the common "person is watching" case needs one call instead of a
  * refusal and a repeat. Nothing else changes: only `decideApproval` (a trusted click on the card or the panel's
  * button, re-checked by the service worker) can approve, the agent's call is blocked for the whole hold, and a hold
- * that ends unanswered returns USER_CONFIRMATION_REQUIRED exactly as before. Well inside the repeat hold
- * (LIMITS.APPROVAL_HOLD_MS) that every acting call's bridge deadline already allows for (bridge-server/limits.js).
+ * that ends unanswered returns USER_CONFIRMATION_REQUIRED exactly as before. Well inside the production repeat hold
+ * (LIMITS.APPROVAL_HOLD_MS, 20 s) that every acting call's bridge deadline already allows for (bridge-server/limits.js).
  */
 export const FIRST_APPROVAL_HOLD_MS = 8_000;
 
@@ -147,6 +147,11 @@ export function createApprovals({ addLog, broadcastState }: {
         return { status: 'blocked' };
       }
 
+      // Cancelled while the permissions were read: the run's approvals are already dropped, so a record made now would
+      // leave a card nobody can use. Before the supersede below, so a dead call never takes a live request's card away.
+      // The caller throws CANCELLED (requireApproval, page_dialog).
+      if (signal.aborted) return { status: 'pending', approvalId: crypto.randomUUID() };
+
       // A new request supersedes this session's older pending ones: the agent has
       // moved on, and a stale prompt left in the panel could be approved by
       // mistake in place of the one the user is reading about.
@@ -204,6 +209,15 @@ export function createApprovals({ addLog, broadcastState }: {
   function decideApproval(sessionId: string, approvalId: string, approve: boolean, remember = false): void {
     const record = approvals.get(approvalId);
     if (!record || record.sessionId !== sessionId || record.status !== 'pending') return;
+    // An approval lives five minutes. A card or panel row that stayed on screen longer is stale: pressing it decides
+    // nothing, and "Always allow on this site" is never written from it.
+    if (record.expiresAt <= Date.now()) {
+      approvals.delete(approvalId);
+      record.waiters.splice(0).forEach((wake) => wake());
+      chrome.notifications.clear(`approval-${approvalId}`).catch(() => {});
+      broadcastState(true);
+      return;
+    }
     record.status = approve ? 'approved' : 'denied';
     if (!approve) {
       addLog({ source: 'user', session: sessionId, action: 'Denied', details: record.summary, status: 'error' });
@@ -232,13 +246,5 @@ export function createApprovals({ addLog, broadcastState }: {
     if (dropped) broadcastState(true);
   }
 
-  /** Every approval still waiting for a person, in any session — the toolbar badge (K-8). */
-  function pendingCount(): number {
-    const now = Date.now();
-    let count = 0;
-    for (const a of approvals.values()) if (a.status === 'pending' && a.expiresAt >= now) count += 1;
-    return count;
-  }
-
-  return { approvals, approvalsFor, makeApprover, decideApproval, dropPendingApprovals, pendingCount };
+  return { approvals, approvalsFor, makeApprover, decideApproval, dropPendingApprovals };
 }

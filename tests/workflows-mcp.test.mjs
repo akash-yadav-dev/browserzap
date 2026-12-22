@@ -192,9 +192,10 @@ test('a running workflow can be cancelled: no response, and the session keeps wo
   const seen = [];
   const id = s.send('tools/call', { name: 'workflow_run', arguments: { name: 'waits' } });
   s.pending.set(id, (m) => seen.push(m));
-  await new Promise((r) => setTimeout(r, 300));
+  // Cancel once the run's step is in flight (the extension was asked), and wait for the cancel to reach it.
+  for (let i = 0; i < 200 && !s.received.some((m) => m.type === 'action'); i++) await new Promise((r) => setTimeout(r, 10));
   s.send('notifications/cancelled', { requestId: id }, undefined);
-  await new Promise((r) => setTimeout(r, 300));
+  for (let i = 0; i < 200 && !s.received.some((m) => m.type === 'cancel'); i++) await new Promise((r) => setTimeout(r, 10));
   assert.ok(s.received.some((m) => m.type === 'cancel'), 'the step in flight was cancelled in the extension');
   const next = (await s.call('workflow_list')).envelope;
   assert.equal(next.ok, true);

@@ -33,6 +33,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { writeFileAtomic } = require('./fs-util');
 
 /** chrome-extension://gienkaoaimdjmcjdejjanmbkpfakmkno/ */
 const EXTENSION_ID = 'gienkaoaimdjmcjdejjanmbkpfakmkno';
@@ -84,10 +85,7 @@ function setDevExtensionAllowed(dir, allowed) {
     try { fs.rmSync(file, { force: true }); } catch { /* already gone */ }
     return false;
   }
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, '{"allowDevExtension":true}\n', { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, '{"allowDevExtension":true}\n', { dir: 0o700 });
   return true;
 }
 

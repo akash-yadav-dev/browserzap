@@ -18,12 +18,22 @@ export function clip(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
-/** Text of a subtree, including image alt text, skipping script/style. */
-export function textOf(node: Node, skipControls = false): string {
+/**
+ * Text of a subtree, including image alt text, skipping script/style.
+ *
+ * `stopAfter` bounds the walk for a caller that only reads the first characters: it stops once the text holds more
+ * than that many characters other than whitespace, so the result is longer than `stopAfter` (when the subtree has
+ * that much) and its first `stopAfter` characters are the ones the full text starts with. See `textStart`.
+ */
+export function textOf(node: Node, skipControls = false, stopAfter = Infinity): string {
   const parts: string[] = [];
+  let seen = 0;
   const walk = (n: Node) => {
+    if (seen > stopAfter) return;
     if (n.nodeType === Node.TEXT_NODE) {
-      parts.push(n.textContent ?? '');
+      const text = n.textContent ?? '';
+      parts.push(text);
+      if (stopAfter !== Infinity) seen += text.replace(/\s+/g, '').length;
       return;
     }
     if (n.nodeType !== Node.ELEMENT_NODE) return;
@@ -44,6 +54,11 @@ export function textOf(node: Node, skipControls = false): string {
   };
   walk(node);
   return clean(parts.join(''));
+}
+
+/** `textOf(node)` cleaned and cut to its first `max` characters, without walking the rest of a large subtree. */
+export function textStart(node: Node, max: number): string {
+  return textOf(node, false, max).slice(0, max);
 }
 
 function separateBox(el: Element): boolean {

@@ -21,6 +21,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const { configDir } = require('./secret');
+const { writeFileAtomic } = require('./fs-util');
 
 const DEFAULT_KEEP_DAYS = 7;
 const MAX_BATCHES = 50;
@@ -30,6 +31,8 @@ const MAX_IMAGE_CHARS = 6 * 1024 * 1024;
 const ID_RE = /^fb-\d{14}-[0-9a-f]{6}$/;
 const IMAGE_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' };
 const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+/** The only file names saveBatch writes into a batch folder: c<n>.png and c<n>-a<k>.<ext>. */
+const STORED_FILE_RE = /^c\d{1,3}(?:-a\d{1,2})?\.(?:png|jpg|webp|gif)$/;
 
 class FeedbackError extends Error {
   constructor(message) {
@@ -105,7 +108,7 @@ function pageOf(p, { optional = false } = {}) {
     throw new FeedbackError('Every comment needs the http(s) page it was made on.');
   }
   return {
-    url,
+    url: redactPageUrl(url),
     title: str(page.title, 200),
     viewport: page.viewport && typeof page.viewport === 'object' ? { width: num(page.viewport.width), height: num(page.viewport.height) } : null,
   };
@@ -124,8 +127,44 @@ function newId(now = new Date()) {
   return `fb-${stamp}-${crypto.randomBytes(3).toString('hex')}`;
 }
 
+/** Written beside the file and renamed over it, so a crash or a reader never sees half a file (SEC-M12). */
 function writePrivate(file, content) {
-  fs.writeFileSync(file, content, { mode: 0o600 });
+  writeFileAtomic(file, content);
+}
+
+/** Query or fragment names that carry a credential (OAuth and API tokens, sessions, signatures, passwords). */
+const CREDENTIAL_PARAM_RE = /(^|[-_.])(access[-_]?token|id[-_]?token|refresh[-_]?token|token|secret|client[-_]?secret|password|passwd|pwd|pass|api[-_]?key|apikey|key|auth|authorization|bearer|jwt|session|sessionid|sid|sig|signature|credential|credentials|otp)($|[-_.])/i;
+const JWT_RE = /^eyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]*$/;
+
+/** The value of a query or fragment parameter, or the whole parameter when it is not credential-looking. */
+function redactParams(text) {
+  return text.split('&').map((pair) => {
+    const eq = pair.indexOf('=');
+    if (eq < 0) return pair;
+    const name = pair.slice(0, eq);
+    let value = pair.slice(eq + 1);
+    try { value = decodeURIComponent(value); } catch { /* keep it as sent */ }
+    // `code` is a credential only in the long single-use form OAuth sends; a short one is a promo or a country code.
+    const secret = (CREDENTIAL_PARAM_RE.test(name.replace(/([a-z])([A-Z])/g, '$1_$2')) && !/token[-_]?type/i.test(name)) || JWT_RE.test(value) || (/^code$/i.test(name) && value.length >= 20);
+    return secret ? `${name}=%5Bredacted%5D` : pair;
+  }).join('&');
+}
+
+/**
+ * A page URL as it is stored: no `user:password@`, and no credential in the query or the fragment (a comment batch stays
+ * on disk for days). Ordinary queries stay, because the agent opens the page again with them.
+ */
+function redactPageUrl(url) {
+  let parsed;
+  try { parsed = new URL(url); } catch { return url.split(/[?#]/)[0]; }
+  parsed.username = '';
+  parsed.password = '';
+  const query = parsed.search.slice(1);
+  parsed.search = query ? redactParams(query) : '';
+  const fragment = parsed.hash.slice(1);
+  // A fragment such as #access_token=... is a parameter list; a plain anchor (#pricing) is kept.
+  parsed.hash = fragment.includes('=') ? redactParams(fragment) : fragment;
+  return parsed.href;
 }
 
 /** Check and store one batch. Returns { id, dir, count }. Throws FeedbackError on bad input. */
@@ -187,7 +226,10 @@ function saveBatch(batch, { now = new Date() } = {}) {
 function readBatch(id) {
   if (!ID_RE.test(id)) return null;
   try {
-    return JSON.parse(fs.readFileSync(path.join(feedbackDir(), id, 'batch.json'), 'utf8'));
+    const batch = JSON.parse(fs.readFileSync(path.join(feedbackDir(), id, 'batch.json'), 'utf8'));
+    // A hand-edited file may hold anything where the comments should be.
+    if (batch && typeof batch === 'object') batch.comments = Array.isArray(batch.comments) ? batch.comments.filter((c) => c && typeof c === 'object') : [];
+    return batch;
   } catch {
     return null;
   }
@@ -215,8 +257,8 @@ function list({ includeDelivered = false, session = null, oldest = false } = {})
     .map((b) => ({
       id: b.id,
       createdAt: b.createdAt,
-      count: b.comments.length,
-      pages: [...new Set(b.comments.map((c) => c.page?.url).filter(Boolean))].slice(0, 5),
+      count: Array.isArray(b.comments) ? b.comments.length : 0,
+      pages: [...new Set((Array.isArray(b.comments) ? b.comments : []).map((c) => c.page?.url).filter(Boolean))].slice(0, 5),
       delivered: b.delivered,
       session: b.session ?? null,
     }));
@@ -227,14 +269,18 @@ function get(id, { session = null, oldest = false } = {}) {
   const chosen = id ?? list({ session, oldest })[0]?.id;
   const batch = chosen ? readBatch(chosen) : null;
   if (!batch || !forSession(batch, session)) return null;
-  const dir = path.join(feedbackDir(), batch.id);
+  // The folder is the one that was asked for, never what batch.json says its id is, and a file name from batch.json is
+  // only taken when it is one this module writes: a name such as "..\\..\\x" would otherwise be read and sent inline (SEC-M5).
+  const dir = path.join(feedbackDir(), chosen);
+  const inside = (name) => (typeof name === 'string' && STORED_FILE_RE.test(name) ? path.join(dir, name) : null);
   return {
     ...batch,
+    id: chosen,
     dir,
-    comments: batch.comments.map((c) => ({
+    comments: (Array.isArray(batch.comments) ? batch.comments : []).map((c) => ({
       ...c,
-      screenshot: c.screenshot ? path.join(dir, c.screenshot) : null,
-      attachments: c.attachments.map((a) => path.join(dir, a)),
+      screenshot: inside(c.screenshot),
+      attachments: (Array.isArray(c.attachments) ? c.attachments : []).map(inside).filter(Boolean),
     })),
   };
 }
@@ -290,4 +336,21 @@ function prune({ now = Date.now(), days = keepDays() } = {}) {
   return removed;
 }
 
-module.exports = { saveBatch, list, get, markDelivered, pendingCount, releaseOrphans, prune, feedbackDir, FeedbackError, MAX_COMMENTS };
+/**
+ * A pause of at most `ms` that ends early when `wake()` is called (feedback_wait's poll interval). Waking clears the
+ * timer, so an early wake leaves no timer behind that holds the process for the rest of the interval.
+ */
+function wakeableDelay(ms) {
+  let timer;
+  let wake;
+  const promise = new Promise((resolve) => {
+    timer = setTimeout(resolve, ms);
+    wake = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+  });
+  return { promise, wake };
+}
+
+module.exports = { saveBatch, list, get, markDelivered, pendingCount, releaseOrphans, prune, feedbackDir, wakeableDelay, FeedbackError, MAX_COMMENTS };

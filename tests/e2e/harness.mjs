@@ -78,8 +78,8 @@ export function isAlive(pid) {
 
 /**
  * Which build the lanes run (T2): the normal build keeps production timers;
- * `extension-e2e/` is the same code compiled with the three long timers at
- * 2–3 s (`npm run build:e2e`). The runner sets this from `--e2e-limits` /
+ * `extension-e2e/` is the same code compiled with four long timers at
+ * 2–5 s (`npm run build:e2e`). The runner sets this from `--e2e-limits` /
  * `--real-timers`; nothing in a shipped build can switch it at runtime.
  */
 export const E2E_LIMITS = process.env.BROWSERZAP_E2E_LIMITS === '1';
@@ -90,6 +90,7 @@ export const E2E_LIMIT_OVERRIDES = Object.freeze({
   DEBUGGER_IDLE_MS: 2_500,
   TAB_TRIM_IDLE_MS: 3_000,
   SESSION_GRACE_MS: 2_000,
+  APPROVAL_HOLD_MS: 5_000,
 });
 
 const { LIMITS: PRODUCTION_LIMITS } = require('../../bridge-server/limits.js');
@@ -764,6 +765,22 @@ async function launch(cleanup) {
     }
   }
 
+  /** Real (isTrusted) mouse events in order: [{ type: 'mouseMoved' | 'mousePressed' | 'mouseReleased', x, y }]. */
+  async function mouseEvents(fragment, events) {
+    const { targetInfos } = await cdp.send('Target.getTargets');
+    const target = targetInfos.find((t) => t.type === 'page' && t.url.includes(fragment));
+    if (!target) throw new Error(`no page matching ${fragment}`);
+    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
+    try {
+      for (const event of events) {
+        const pressed = event.type !== 'mouseMoved';
+        await cdp.send('Input.dispatchMouseEvent', { button: pressed ? 'left' : 'none', clickCount: pressed ? 1 : 0, ...event }, sessionId);
+      }
+    } finally {
+      await cdp.send('Target.detachFromTarget', { sessionId }).catch(() => {});
+    }
+  }
+
   /** A real (isTrusted) click at a viewport point, through Chrome's input pipeline. */
   async function clickAt(fragment, x, y) {
     const { targetInfos } = await cdp.send('Target.getTargets');
@@ -877,14 +894,14 @@ async function launch(cleanup) {
     killTree(browser);
     killTree(fixtures.child);
     await bridge.close().catch(() => {});
-    await sleep(500);
 
     // Orphan scan (T7): a process this stack started must be gone; a temp folder
     // Windows still holds open is reported but cannot fail an otherwise good run.
+    // (This used to sleep 500 ms first; the poll below waits for the thing the sleep stood for, the processes being gone.)
     const leftovers = [];
     for (const [label, pid] of [['chromium', browser.pid], ['fixtures', fixtures.child.pid]]) {
       if (isAlive(pid)) {
-        await until(() => !isAlive(pid), { timeout: 5000, interval: 100, what: `${label} to exit` })
+        await until(() => !isAlive(pid), { timeout: 5000, interval: 25, what: `${label} to exit` })
           .catch(async () => {
             // One more attempt, then report the pid so it can be closed rather than leaking silently.
             killTree({ pid });
@@ -922,6 +939,7 @@ async function launch(cleanup) {
     userInput,
     overlays,
     clickAt,
+    mouseEvents,
     restartBridge,
     stopBridge,
     stop,

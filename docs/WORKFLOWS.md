@@ -1,6 +1,6 @@
 # Workflows — record once, replay safely
 
-**Since:** 0.3.0 · **Code:** `bridge-server/workflows.js` (store, recorder, runner), `bridge-server/mcp-server.js`
+**Since:** 0.3.0 · **Code:** `bridge-server/workflows.js` (the interface) over `workflow-schema.js`, `workflow-store.js`, `workflow-runner.js`, `workflow-history.js` and `workflow-recorder.js`, `bridge-server/mcp-server.js`
 (tools) · **Decision record:** [ADR-005](ADR/ADR-005-workflow-persistence.md) · **Tests:** `tests/workflows.test.mjs`,
 `tests/workflows-mcp.test.mjs`, `tests/e2e/workflows.e2e.mjs`
 

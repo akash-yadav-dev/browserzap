@@ -349,3 +349,40 @@ e2e('a reconnect never replays an input action (keep last: it restarts the bridg
   assert.equal(again.ok, true, again.summary);
   assert.equal(await page('input-events.html', `document.getElementById('search').value`), 'twice');
 });
+
+// ─── Right, double and modifier clicks (A10, 0.9.3) ───────────────────────────────
+
+{
+async function connect() {
+  const mcp = startMcp({ home: stack.home, port: stack.bridgePort });
+  await until(() => mcp.stderr().includes('session_registered'), { what: 'MCP session' });
+  return mcp;
+}
+
+async function go(mcp, path) {
+  const r = await mcp.call('browser_navigate', { url: `${base}/${path}` });
+  assert.equal(r.ok, true, r.summary);
+  return r;
+}
+
+e2e('A10: right, double and modifier clicks arrive as trusted events with the asked-for button and keys', async () => {
+  const mcp = await connect();
+  try {
+    await go(mcp, 'perf1/variants.html?t1=variants');
+    const right = await mcp.call('element_click', { target: { name: 'Probe button' }, button: 'right' });
+    assert.equal(right.ok, true, right.summary);
+    assert.equal(right.evidence.button, 'right');
+    const dbl = await mcp.call('element_click', { target: { name: 'Probe button' }, clickCount: 2 });
+    assert.equal(dbl.ok, true, dbl.summary);
+    const shift = await mcp.call('element_click', { target: { name: 'Probe button' }, modifiers: ['Shift'] });
+    assert.equal(shift.ok, true, shift.summary);
+    const events = await stack.pageEval('t1=variants', 'window.__events');
+    assert.ok(events.some((e) => e.type === 'contextmenu' && e.button === 2 && e.trusted), JSON.stringify(events));
+    assert.ok(events.some((e) => e.type === 'dblclick' && e.detail === 2 && e.trusted));
+    assert.ok(events.some((e) => e.type === 'click' && e.shift && e.trusted));
+    assert.ok(!events.some((e) => e.type === 'click' && e.button === 2), 'a right click is not also a left click');
+  } finally {
+    await mcp.stop();
+  }
+});
+}

@@ -61,7 +61,8 @@ test('the first browser call opens Chrome, waits for the extension and then runs
     arguments: {},
     _meta: { progressToken: 'autolaunch-progress' },
   });
-  await delay(200); // Chrome "starts"; its extension connects a moment later
+  // Chrome "starts" (the launcher recorded it); its extension connects a moment later.
+  await until(() => s.launches().length > 0, { what: 'the call to start Chrome' });
   await s.connectExtension();
   const response = await pending;
 

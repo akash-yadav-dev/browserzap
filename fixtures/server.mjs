@@ -290,6 +290,22 @@ function createFixtureServer(port) {
       return;
     }
 
+    // A real HTTP redirect (302) to another fixture origin: /__redirect?to=http://127.0.0.1:<port>/<path>. Unlike
+    // redirect.html it has no page of its own, so a reader never sees a document before the redirect lands.
+    if (pathname === '/__redirect') {
+      const to = requestUrl.searchParams.get('to') ?? '';
+      let target = null;
+      try { const u = new URL(to); if (u.protocol === 'http:' && u.hostname === HOST) target = u.href; } catch { /* refused below */ }
+      if (!target) {
+        sendText(res, 400, '400 Bad Request: ?to= must be an http://127.0.0.1 address', port);
+        return;
+      }
+      res.writeHead(302, { ...baseHeaders(), Location: target, 'Content-Length': '0' });
+      res.end();
+      log(port, `${method} ${pathname} 302 ${target}`);
+      return;
+    }
+
     if (pathname === '/__count') {
       if (method === 'GET' || method === 'HEAD') {
         sendJson(res, 200, { count: submitCount }, port);

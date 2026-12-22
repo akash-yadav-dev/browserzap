@@ -10,9 +10,9 @@ spread over four places, and three shared files act as switchboards that every f
 
 | Shared file | Lines (2026-11-02) | What every feature adds there |
 |---|---|---|
-| `src/background/service-worker.ts` | 1,722 | a `case` in the panel message switch, an `if (message.action === …)` branch, state in `getState()` |
+| `src/background/service-worker.ts` | 1,722 (1,313 after phase 6f: the profile probe, hand-off, session store, tab bookkeeping and the message switch now live in their own files under `src/background/`; the `case` list is `runtime-messages.ts`) | a `case` in the panel message switch, an `if (message.action === …)` branch, state in `getState()` |
 | `bridge-server/mcp-server.js` | 1,425 | a branch in `callToolWith`, a local tool handler, summary text |
-| `src/actions/browser-actions.ts` | 1,075 | a handler in `HANDLERS` and its helpers |
+| `src/actions/browser-actions.ts` | 1,075 (256 after phase 6e: the handlers now live in `src/actions/{interact,forms,keyboard,…}.ts`) | a handler in `HANDLERS` and its helpers |
 | `bridge-server/tools.js` | 844 | the schema, the annotation, the tool → action entry |
 
 Comment mode, for example, lives in `src/engine/comment.ts`, `src/background/comment-mode.ts`, the panel's
@@ -81,7 +81,7 @@ holding a switch. Adding a feature = a new folder + one line in `src/features/in
 3. **The safety rules stay in the core**, not in features: approvals, sensitive-field refusal, origin allowlists,
    the never-repeat-a-consequential-step rule, loopback + authentication. A feature cannot bypass them because it
    never sees the raw action path, only the core's guarded entry points.
-4. **Each feature has a switch** (the 0.7 `features.ts` / `BROWSERZAP_EXPERIMENTAL` pattern, generalised): a feature
+4. **Each feature has a switch** (the 0.7 `features.ts` pattern, generalised): a feature
    can be built and tested internally while it is off in a public build.
 5. **Each feature has its own tests and its own E2E file**, so the test lanes can run "only what changed".
 
@@ -97,7 +97,7 @@ wire protocol unchanged, and passes `npm run verify` and the E2E lane for what i
 | M3 | Move **chat** (0.8 work goes straight into a feature folder) | new work never lands in a switchboard |
 | M4 | **devtools**, **files** | small, few cross-links |
 | M5 | **approvals**, **handoff** | safety-critical: their rules stay in core, only UI and wiring move |
-| M6 | **workflows** (bridge side is the largest: `workflows.js` 1,446 lines) | split runner / recorder / store |
+| M6 | **workflows** (bridge side is the largest: `workflows.js` 1,446 lines) | split runner / recorder / store — done on the bridge side: `workflow-{schema,store,runner,history,recorder}.js` |
 | M7 | **tabs**, **targeting**; the switchboards shrink to the core | last, because everything depends on them |
 | M8 | INV-9 lint: no cross-feature imports; a test that every feature has a README and tests | locks the shape in |
 
