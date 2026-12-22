@@ -20,6 +20,8 @@ browser, no copied cookies and no new login: the agent works in your real tab, a
 - **Debug with your agent.** It reads the page's console errors and failed network requests itself.
 - **Record once, replay many.** Save a task as a workflow and run it again with new values, step by step and checked.
 
+[Documentation index](https://github.com/akash-yadav-dev/browserzap/blob/main/docs/README.md) · [Report an issue](https://github.com/akash-yadav-dev/browserzap/issues/new/choose)
+
 ## Requirements
 
 - Windows 10 or 11, macOS or Linux (tested on all three)

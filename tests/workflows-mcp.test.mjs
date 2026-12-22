@@ -1,6 +1,6 @@
 /**
  * Workflows  through the real MCP server
- * (docs/WORKFLOWS.md, docs/PRO.md). A scripted extension stands in for Chrome;
+ * (docs/WORKFLOWS.md). A scripted extension stands in for Chrome;
  * tests/e2e/workflows.e2e.mjs repeats the important paths in real Chromium.
  */
 

@@ -7,6 +7,8 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 
 ## Start here
 
+- `docs/README.md` — guides by task, contribution workflow and historical records.
+
 - `docs/AUDIT.md` — **audit tracker**: every 2026-10-22 finding (AU-01…AU-31) and whether it is fixed, open or awaiting a decision.
 - `docs/ROADMAP_1.0.md` — **locked road to 1.0.0** (2026-10-29): 0.5.1 bugs/store id → 0.5.2 console + network → 0.5.3 Edge/WSL → 0.5.4 files → 0.5.5 Comment mode → 0.6.0 resolver engine → … → 1.0.0. Read before planning work.
 - `docs/archive/NEXT_RELEASE_SCOPE.md` — **0.4.0 scope**: per-step pacing, step-group retry, `SITE_ERROR` (P0-1…P0-3 shipped), never-stuck batches with reports, background runs, cursor UI (from the first real-site test).
@@ -28,7 +30,7 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 - `docs/WORKFLOWS.md` — record/replay: what is stored, how a run stays safe, file format.
 - `docs/TESTING.md` — the test layers, the stress and workflow suites, the headed check headless
   cannot replace, and latest results.
-- `docs/ADR/` — decisions; ADR-005 (workflow persistence) and ADR-006 (free/Pro boundary) are new.
+- `docs/ADR/` — decisions; ADR-005 covers workflow persistence. ADR-006 is retired.
 - `artifacts/browserzap-demo-report.html` — self-contained visual report (headed walkthrough, GIF,
   benchmark charts). `artifacts/README.md` describes `benchmark.json` and `demo/demo.json`.
 - `docs/archive/IMPLEMENTATION_PLAN.html` — the plan; §0 is a status snapshot.
@@ -116,7 +118,7 @@ node bridge-server/index.js --uninstall [--purge]
 | `bridge-server/mcp-clients.js`, `mcp-client-check.js` | The MCP clients setup knows (file, TOML/JSON reading, plan, apply, other-browser detection); and the live check of a configured client for `doctor` (handshake, `cmdArg` cmd.exe quoting, system `cmd`/`taskkill` by full path) |
 | `bridge-server/doctor.js`, `wsl.js` | `browserzap doctor` (text and `--json`); WSL detection, kept dependency-free because `index.js` asks `insideWsl` on every start |
 | `bridge-server/extension-install.js`, `profiles-command.js` | `--extension` (the unpacked copy) and `uninstall`/`--uninstall` with its path guards (`unsafeTarget`); `browserzap profiles`. `index.js` is argument dispatch and start-up and loads these only for their command |
-| `bridge-server/fs-util.js` | `writeFileAtomic`: the one write-beside-and-rename for the bridge's own files (private 0600 from the temporary file on, keep-mode and directory mode as options); `entitlements.js` and `pro/` keep their own |
+| `bridge-server/fs-util.js` | `writeFileAtomic`: the one write-beside-and-rename for the bridge's own files (private 0600 from the temporary file on, keep-mode and directory mode as options) |
 | `bridge-server/ensure-bridge.js` | "Ensure a bridge listens" shared by the MCP server and the native host (bounded polls) |
 | `bridge-server/mcp-server.js` | The MCP server's composition root: builds the pieces below, wires them together, runs a tool call (`callTool`, `executeTool`: the one path for live calls and workflow steps) and starts. |
 | `bridge-server/mcp-bridge-link.js`, `mcp-auto-launch.js` | The WebSocket to the bridge (hello with the pairing secret, session, `bridgeRequest`, reconnect, goodbye; the only module that touches the socket, tells the rest through hooks); and starting Chrome when no extension is connected (profile-count cache, bounded wait) |
@@ -125,7 +127,7 @@ node bridge-server/index.js --uninstall [--purge]
 | `bridge-server/mcp-workflow-tools.js`, `mcp-composite-calls.js`, `mcp-transport.js` | The `workflow_*` tools, the recording and background runs (every step through `executeTool`); `form_fill` and `task_resume` built from ordinary calls; JSON-RPC over stdio (framing, `initialize`, progress, cancellation) |
 | `bridge-server/tools.js` | Tool schemas, validator, `LOCAL_TOOLS` (answered by the MCP server) |
 | `src/engine/comment.ts`, `src/background/comment-mode.ts`, `bridge-server/feedback.js` | Comment mode: picker and pins in the page, component read + element screenshot, batches stored for `feedback_get` (docs/COMMENT_MODE.md) |
-| `bridge-server/workflows.js` | The one interface to workflows (mcp-server, panel, workflow-service, tests and `pro/` get this module): re-exports the five modules below, no code of its own |
+| `bridge-server/workflows.js` | The one interface to workflows (mcp-server, panel, workflow-service, tests and the workflow archive get this module): re-exports the five modules below, no code of its own |
 | `bridge-server/workflow-{schema,store,runner,history,recorder}.js` | `schema`: what a workflow may contain (name check, size and nesting limits, refs and approval ids refused, `SENSITIVE_SOURCE`, `STEP_TOOLS`) and parameters; `store`: the files under `workflows/` and their one atomic write; `runner`: `run()`, every step through the passed `execute`, never repeating a consequential step; `history`: per-step durations and blockers; `recorder`: recording from live calls. None requires `workflows.js` |
 | `bridge-server/resolvers.js` | The resolver registry: what a failed step is blocked on, what clears it, and whether it may be retried in place (D-37) |
 | `bridge-server/panel.js` | Side-panel workflow runner: built-in `panel` session (ADR-008) |

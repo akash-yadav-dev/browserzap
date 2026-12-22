@@ -336,13 +336,16 @@ e2e('the side panel renders the library (screenshot for review)', async () => {
   fs.writeFileSync(path.join(out, 'library.png'), await stack.screenshot('sidepanel', { width: 420, height: 900 }));
 });
 
-e2e('Settings open on their own page: general, permissions, plan, help, advanced (screenshots for review, desktop and phone)', async () => {
+e2e('Settings open on their own page with issue and private reporting links', async () => {
   await panel(`document.getElementById('settings-btn').click()`);
   const settings = (expr) => stack.pageEval('settings.html', expr);
   await until(() => settings(`!!document.getElementById('section-permissions')`).catch(() => false), { what: 'the settings page' });
   const text = await settings(`document.getElementById('settings-page').innerText`);
-  for (const heading of ['General', 'Permissions', 'Plan', 'Help', 'Advanced']) assert.ok(text.includes(heading), `${heading} section: ${text}`);
-  assert.match(text, /Every feature is free/);
+  for (const heading of ['General', 'Permissions', 'Help', 'Advanced']) assert.ok(text.includes(heading), `${heading} section: ${text}`);
+  assert.equal(await settings(`!!document.getElementById('section-plan')`), false);
+  const links = await settings(`Array.from(document.querySelectorAll('#section-help a'), a => a.href)`);
+  assert.ok(links.includes('https://github.com/akash-yadav-dev/browserzap/issues/new/choose'));
+  assert.ok(links.includes('https://github.com/akash-yadav-dev/browserzap/security/advisories/new'));
   assert.match(text, /Agents see this profile as/);
   assert.match(text, /Attach files[\s\S]*Submit and send[\s\S]*Delete[\s\S]*Payments/);
   assert.match(text, /Passwords, one-time codes and card numbers/);

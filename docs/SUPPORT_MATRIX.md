@@ -155,9 +155,7 @@ DOM tools were removed.
 | Feature | Status | Notes |
 |---|---|---|
 | Saved workflows: record, save, list, get, run, delete | **Tested** | `tests/e2e/workflows.e2e.mjs` in Chromium; `tests/workflows*.test.mjs` |
-| Pro: history/restore, bulk runs, run reports, unlimited workflows | **Tested** | Through the MCP server with a test licence key; bulk + reports also in Chromium |
-| Licence activation / status / removal (CLI) | **Tested** | By hand and in `tests/entitlements.test.mjs` |
-| Automatic licence refresh | **Not built** | ADR-006 *Later* |
+| Workflow history, restore, batches and run reports | **Included** | [Workflow guide](WORKFLOWS.md) |
 | Workflow management in the side panel | **Built** | Library, values form, run, approve in place, record by demonstration (ADR-008) |
 
 ---

@@ -186,7 +186,7 @@ the extension still speaks protocol 4. Setup writes under your own profile and H
 
 ```cmd
 npx browserzap uninstall          :: host registration + installed extension copy; your data stays
-npx browserzap uninstall --purge  :: and the config folder (secret, workflows, reports, screenshots, licence)
+npx browserzap uninstall --purge  :: and the config folder (secret, workflows, reports, screenshots)
 ```
 
 This also removes the native messaging host manifest, its launcher and the
@@ -210,7 +210,7 @@ The manual steps below are the same thing by hand.
    and delete `%LOCALAPPDATA%\BrowserZap\native-host\` (the manifest and launcher). On macOS/Linux
    delete the manifest from Chrome's `NativeMessagingHosts/` directory.
 5. **Optional:** delete `workflows\`, `runs\` and `license` in the same folder as the bridge secret. This removes
-   saved workflows, Pro run reports and the licence. Keep them if you only want to re-pair.
+   saved workflows, run reports. Keep them if you only want to re-pair.
 
 Then set up and pair from scratch: `npx browserzap setup`, reload the extension (§2).
 
@@ -241,7 +241,6 @@ to do is in [`TOOL_CONTRACT.md` §3](TOOL_CONTRACT.md#3-error-taxonomy). The one
 | `UNSUPPORTED_PAGE` | Blank tab, `chrome://`, Web Store or an error page |
 | `NO_ACTIVE_TAB` | The agent's tab closed or changed; see §9 |
 | `WORKFLOW_NOT_FOUND` | No saved workflow by that name; `workflow_list` shows what exists (§18) |
-| `FEATURE_REQUIRES_PRO` | A BrowserZap Pro feature on the free plan, or the licence has expired (§19) |
 
 ---
 
@@ -365,7 +364,7 @@ path token there and cover it in `tests/request-filter.test.mjs`.
 | Symptom | Cause | Fix |
 |---|---|---|
 | `workflow_record stop` says a step "used ref … which could not be turned into a role and name" | A ref from an old snapshot, for an element the agent never inspected | Record again; target by `role` + `name` or `label` |
-| A run stops with `TARGET_NOT_FOUND` / `TARGET_AMBIGUOUS` at step N | The site changed since recording | `page_inspect`, then record again (Pro keeps the old version) |
+| A run stops with `TARGET_NOT_FOUND` / `TARGET_AMBIGUOUS` at step N | The site changed since recording | `page_inspect`, then record again (history keeps the old version) |
 | A run stops with `USER_CONFIRMATION_REQUIRED` | A consequential click; approvals are never stored | Approve in the side panel; the agent continues with `startAt` + `approvalId` |
 | A run stops with `POLICY_BLOCKED` | A step (or a URL parameter) leaves the workflow's origins, or `BROWSERZAP_ALLOWED_ORIGINS` excludes them | Re-record on the right site, or add the origin with `workflow_save` `origins` |
 | `workflow_list` shows `broken` | The JSON file was edited by hand and fails a check | The `broken` text names the problem; fix the file or delete it |
@@ -375,23 +374,9 @@ Workflow files live in `%LOCALAPPDATA%\BrowserZap\workflows\`. See [WORKFLOWS.md
 
 ---
 
-## 19. Licence and BrowserZap Pro
+## 19. Recover a previous workflow version
 
-```cmd
-node bridge-server\index.js --license-status
-```
-
-| Status | Meaning | Fix |
-|---|---|---|
-| `none` | Free plan | — |
-| `valid` | Pro active until the date shown | — |
-| `grace` | Paid period ended; Pro stays on for 14 more days | Renew; activate the new token with `--license <token>` |
-| `expired` | Back on the free plan; nothing was deleted | Renew |
-| `invalid` | The licence file is damaged or the token is not genuine | Activate a fresh token, or `--license-remove` |
-
-`FEATURE_REQUIRES_PRO` with "the @browserzap/pro package is not installed" means the licence is fine but the Pro
-package is missing; install it next to BrowserZap (see [PRO.md](PRO.md) §5).
-
+Use `workflow_history` with the workflow name to list saved versions. Pass `restoreVersion` to make a saved version current. This creates a new version and preserves the previous ones. See [workflow storage](WORKFLOWS.md).
 ---
 
 ## 20. Upgrading, uninstalling and rolling back
@@ -403,13 +388,13 @@ package is missing; install it next to BrowserZap (see [PRO.md](PRO.md) §5).
 | The extension is older than the companion program | Chrome updates store extensions on its own; open `chrome://extensions` and press **Update**. `browser_status` shows the connected version and says when it lags |
 | An old file (`content.js`, a renamed bundle) is still in the extension folder after an update | **Developer path:** `--extension` syncs the folder: it copies the new files and removes files the new version does not have. Run it again, then reload the card |
 | Stop using BrowserZap but keep the data | Remove the extension in `chrome://extensions`, then `npx browserzap uninstall` — it removes the native messaging host registration and any developer copy under `<home>\BrowserZap\extension`, prints what it removed, and keeps the config folder |
-| Remove everything | `npx browserzap uninstall --purge` — also removes the config folder (secret, workflows, runs, screenshots, logs, licence). **Not reversible** |
+| Remove everything | `npx browserzap uninstall --purge` — also removes the config folder (secret, workflows, runs, screenshots, logs). **Not reversible** |
 | `--uninstall` refused | It only deletes BrowserZap's own folders and says why: *"not recognised as BrowserZap's folder"* means `BROWSERZAP_HOME` points at a folder with no `bridge-secret` or `paired.json`, so BrowserZap did not create it; *"contains the home directory"* means the path is an ancestor of your profile. **Nothing was deleted** — fix the path or delete by hand |
 | Chrome still lists the extension after `--uninstall` | A program cannot unload a loaded extension: `chrome://extensions` → BrowserZap → **Remove** |
 | A release broke something; go back one version | `npm i -g browserzap@<previous>` and `browserzap setup`; the extension follows the store, so the store half is the dashboard's rollback to the previous package plus Google's review ([RELEASE.md](RELEASE.md) §7). Your data is not touched |
 
 **What survives an upgrade:** the whole config folder — pairing token (so nothing needs re-pairing), `workflows\`,
-`runs\`, `screenshots\`, `logs\` and the licence. An install from before the rename keeps working: the old `Browsio`
+`runs\`, `screenshots\`, `logs\`. An install from before the rename keeps working: the old `Browsio`
 folder is renamed to `BrowserZap` once, and an existing `BrowserZap` folder always wins (the old one is left alone).
 
 **Rolling back does not re-pair you**, does not unload the extension, and does not delete data the newer version

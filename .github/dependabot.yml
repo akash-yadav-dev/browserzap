@@ -4,7 +4,6 @@ updates:
     directories:
       - "/"
       - "/web"
-      - "/video"
     schedule:
       interval: weekly
       day: monday
