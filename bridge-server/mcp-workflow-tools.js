@@ -297,6 +297,7 @@ function createWorkflowTools({
   }
 
   /** Runs started with background: true. Their parameter values stay in memory only. */
+  let pendingNotices = 0;
   const backgroundRuns = createRunRegistry({
     execute: (job) => runBatchOrOnce({
       wf: job.wf,
@@ -313,8 +314,13 @@ function createWorkflowTools({
     onFinish: (job) => {
       log('background_run_finished', { runId: job.runId, workflow: job.workflow, done: job.done, failed: job.failed, state: job.state });
       sessionLog.write({ kind: 'workflow_run', workflow: job.workflow, version: job.version, background: true, ...describeResult(job.result) });
-      notifyFinished(job.workflow, job.result);
-      if (stdinClosed() && !backgroundRuns.active()) shutdown();
+      // The action client waits for the session before sending. Keep it alive through
+      // the bounded notify call, including when stdin closes during that wait.
+      pendingNotices++;
+      notifyFinished(job.workflow, job.result).finally(() => {
+        pendingNotices--;
+        if (stdinClosed() && !backgroundRuns.active() && !pendingNotices) shutdown();
+      });
     },
   });
 
@@ -322,12 +328,12 @@ function createWorkflowTools({
    * "5 of 5 done" / "3 of 5 done, 2 need attention" as a Chrome notification
    * when a batch finishes: counts only, never values or labels.
    */
-  function notifyFinished(workflow, result) {
+  async function notifyFinished(workflow, result) {
     const ev = result?.evidence ?? {};
     if (!Number.isInteger(ev.paramSets)) return;
     const attention = ev.paramSets - (ev.completedRuns ?? 0);
     const message = `${ev.completedRuns ?? 0} of ${ev.paramSets} done${attention ? `, ${attention} need attention` : ''}.`;
-    startAction('notify', { title: `BrowserZap: "${workflow}" finished`, message }, STATUS_DEADLINE_MS).promise.catch(() => {});
+    await startAction('notify', { title: `BrowserZap: "${workflow}" finished`, message }, STATUS_DEADLINE_MS).promise.catch(() => {});
   }
 
   function statusOfRuns(traceId, args) {
@@ -389,7 +395,7 @@ function createWorkflowTools({
     }
   }
 
-  return { workflowTool, backgroundRuns, pro, planEvidence, observe, userHandoff };
+  return { workflowTool, backgroundRuns, hasPendingNotice: () => pendingNotices > 0, pro, planEvidence, observe, userHandoff };
 }
 
 module.exports = { createWorkflowTools };

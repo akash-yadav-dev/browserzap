@@ -608,7 +608,7 @@ function onStdinClosed() {
     log('waiting_for_background_run', { runId: running.runId });
     return;
   }
-  shutdown();
+  if (!workflowTools.hasPendingNotice()) shutdown();
 }
 
 // ─── Cleanup ─────────────────────────────────────────────────────────────────
