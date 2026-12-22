@@ -36,7 +36,7 @@ For trying work on the owner's own machine before it is public. **It must never 
 
 - [ ] Every claim on the website (`web/`), in `README.md`, in `llms.txt` / `llms-full.txt` / `pricing.md` and in
       `docs/store/NEXT.md` is shipped in this build **and** matches the current defaults. Nothing planned is described
-      as available; Pro is "planned" until it is on sale.
+      as available.
 - [ ] **Defaults & permissions audit:** verify `DEFAULT_PERMISSIONS` (`src/permissions/rules.ts`) and approval UX
       (on-page card + side panel + "Always allow on this site" + Settings → Permissions + 8 s same-call hold) match
       `/`, `/docs/how-it-works`, `/docs/files`, `/docs/tools`, `/security`, `/privacy`, `pricing.md`, `llms-full.txt`,

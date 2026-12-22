@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import { JsonLd } from '@/components/json-ld';
 import { faqSchema, softwareApplicationSchema } from '@/lib/schema';
-import { NotifyForm } from '@/components/notify-form';
 import { CopyCommand } from '@/components/copy-command';
 import { ProductDemo } from '@/components/product-demo';
 import { COMPETITORS, FAQS, releaseChip, SITE, storeLink, USE_CASES, WHATS_NEW_0_9_2, vsPath } from '@/lib/site';
@@ -24,7 +23,7 @@ export default function HomePage() {
           {/* One quiet line: the version and "free". The platforms only from sm up (they are in the FAQ and setup guide). */}
           <p className="chip mx-auto max-w-full whitespace-nowrap text-[12.5px] sm:text-[13px]">
             <span className="size-1.5 rounded-full bg-ok" aria-hidden="true"></span>
-            {releaseChip}<span aria-hidden="true">·</span><span className="font-medium text-ok">Free in early access</span>
+            {releaseChip}<span aria-hidden="true">·</span><span className="font-medium text-ok">Free and open source</span>
             <span className="hidden sm:inline"><span aria-hidden="true">· </span>Chrome on Windows, macOS &amp; Linux</span>
           </p>
           <h1 className="display mx-auto mt-5 max-w-4xl text-[40px] leading-[1.04] sm:text-[58px]">MCP browser automation in the Chrome <span className="rounded-md bg-mark px-1">you already use</span></h1>
@@ -118,7 +117,7 @@ export default function HomePage() {
             <div className="ring-card mt-6 p-4 text-[13px]"><p className="eyebrow">Recording · 4 steps</p><p className="mt-2">Open · Search · Fill {'{{email}}'} · Save</p></div>
           </div>
           <div className="bento">
-            <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Batches that don't stop <span className="badge-brand ml-1.5">Pro · planned</span></h3>
+            <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Batches that don't stop</h3>
             <p className="mt-1.5 text-muted">Fifty people or rows in one run. A failure is reported with its step and cause, and the rest carry on.</p>
             <div className="ring-card mt-6 p-4 font-mono text-[12px] leading-6">✓ #1 · ✓ #2 · ✓ #3 · ✓ #4<br /><span className="text-warn">✗ #5</span> step 3 "Email" · not_on_page</div>
           </div>
@@ -220,29 +219,20 @@ export default function HomePage() {
       {/* Pricing */}
       <section id="pricing" className="border-y border-line bg-surface">
         <div className="wrap py-24 sm:py-28">
-          <h2 className="display mx-auto max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Early access: everything is free</h2>
+          <h2 className="display mx-auto max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Free and open source</h2>
           <p className="lede mx-auto mt-5 max-w-2xl text-center">{SITE.earlyAccess}</p>
-          <div className="mx-auto mt-14 grid max-w-4xl gap-4 md:grid-cols-2">
+          <div className="mx-auto mt-14 max-w-xl">
             <div className="flex flex-col rounded-3xl border border-line p-8">
-              <p className="text-[15px] font-semibold">Early access <span className="badge-ok ml-1.5">Free now</span></p>
+              <p className="text-[15px] font-semibold"><a href="https://github.com/akash-yadav-dev/browserzap">BrowserZap on GitHub</a></p>
               <p className="mt-2 font-serif text-[44px] leading-none tracking-[-0.03em]">$0</p>
               <p className="mt-2 text-[14px] text-muted">Every feature, no account, no card</p>
-              <ul className="mt-6 space-y-2.5 text-[14px]"><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Every live browser tool for your agent</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Approvals, hand-offs and Stop, free forever</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Exact targeting, slow-site waits and in-place retries</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Unlimited recorded workflows during early access, replayed from the panel, agent or terminal</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Comment mode, console and network</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>File uploads (secret files blocked) and download tracking</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Several Chrome profiles</li></ul>
+              <ul className="mt-6 space-y-2.5 text-[14px]"><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Every live browser tool for your agent</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Approvals, hand-offs and Stop, free forever</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Exact targeting, slow-site waits and in-place retries</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Unlimited recorded workflows, replayed from the panel, agent or terminal</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Comment mode, console and network</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>File uploads (secret files blocked) and download tracking</li><li><span className="mr-1.5 font-semibold text-ok" aria-hidden="true">✓</span>Several Chrome profiles</li></ul>
               <div className="mt-auto space-y-3 pt-8">
                 <a href={storeLink('pricing')} className="btn-primary w-full" data-ml-goal="store_click" data-ml-goal-place="pricing" rel="noopener">Add to Chrome, free</a>
                 <p className="text-[12px] text-muted">Then run one command in a terminal. About five minutes, no account and no card. <a href="/docs">Setup guide</a></p>
               </div>
             </div>
-            <div className="card-accent flex flex-col p-8">
-              <p className="text-[15px] font-semibold">Pro <span className="badge-brand ml-1.5">Planned</span></p>
-              <p className="mt-2 font-serif text-[36px] leading-none tracking-[-0.03em]">For automation at scale</p>
-              <p className="mt-2 text-[14px] text-muted">Not on sale. Shaped by what early users vote for</p>
-              <ul className="mt-6 space-y-2.5 text-[14px]"><li><span className="mr-1.5 text-brand" aria-hidden="true">◆</span>Many rows, unattended, with a report of what needs you</li><li><span className="mr-1.5 text-brand" aria-hidden="true">◆</span>Background and scheduled runs</li><li><span className="mr-1.5 text-brand" aria-hidden="true">◆</span>Run history and reports</li><li><span className="mr-1.5 text-brand" aria-hidden="true">◆</span>Workflow export, site lists and more</li></ul>
-              <p className="mt-4 text-[14px]"><a href="/ideas" className="font-medium text-brand">Vote on the roadmap →</a></p>
-              <div className="mt-auto pt-6"><NotifyForm source="pricing" compact /></div>
-            </div>
           </div>
-          <p className="mx-auto mt-6 max-w-xl text-center text-[13px] text-muted">Pro is not on sale and nothing you use today is taken away without notice here first. Safety controls are never paid features. BrowserZap is proprietary software, free during early access.</p>
         </div>
       </section>
 

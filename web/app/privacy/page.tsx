@@ -16,7 +16,7 @@ export default function PrivacyPolicyPage() {
         <h1>Privacy policy</h1>
         <p className="text-muted">
           Effective 14 December 2026 · applies to the BrowserZap Chrome extension, the BrowserZap
-          bridge and MCP server, BrowserZap Pro, and browserzap.com.
+          bridge and MCP server, and browserzap.com.
         </p>
 
         <h2>The short version</h2>
@@ -167,7 +167,7 @@ export default function PrivacyPolicyPage() {
               <td>Typed values, URL query strings, page text</td>
             </tr>
             <tr>
-              <td>Run and batch reports (Pro)</td>
+              <td>Run and batch reports</td>
               <td>
                 Each run's steps, outcomes and timings; for a failed step its error and likely cause
               </td>
@@ -185,11 +185,6 @@ export default function PrivacyPolicyPage() {
                 file on development builds, element screenshots and images you added
               </td>
               <td>Form values; password, card and code fields are covered in screenshots</td>
-            </tr>
-            <tr>
-              <td>Pro licence</td>
-              <td>Plan, licence id and expiry, checked offline</td>
-              <td>Your name, email or payment details</td>
             </tr>
           </tbody>
         </table>
@@ -232,13 +227,6 @@ export default function PrivacyPolicyPage() {
           </li>
         </ul>
 
-        <h2>BrowserZap Pro</h2>
-        <p>
-          A Pro licence is a signed token checked on your computer. Activating or checking it sends
-          nothing anywhere. If you buy Pro, the payment provider (named at checkout) processes your
-          payment under its own privacy policy; we receive the order details we need to issue and
-          support your licence.
-        </p>
 
         <h2 id="this-website">This website</h2>
         <p>
@@ -246,7 +234,7 @@ export default function PrivacyPolicyPage() {
           <code>minilytics.akashdev.pro</code>. It sets two first-party cookies: <code>ml_vid</code>{' '}
           (a visitor id) and <code>ml_sid</code> (a session id). It records the page path, the
           referrer, approximate location and device type, and which call-to-action you click, so we
-          can count visits and see which pages lead to early-access requests and Pro purchases. That
+          can count visits and see which pages lead to downloads. That
           data stays in our Minilytics instance; it is not shared with advertising networks or used
           for cross-site tracking, and the script never records what you type. Blocking it changes
           nothing about how the site works. The site is served through Cloudflare, which processes
@@ -258,8 +246,7 @@ export default function PrivacyPolicyPage() {
         <p>
           If you join the early-access list, we store your email address, the roadmap features you voted
           for, an optional note, the page you signed up from and the date, in a Cloudflare D1 database
-          only we can read. We use it to send you one email when Pro launches, with your founder
-          discount, and for nothing else; we never sell or share it. Roadmap votes and suggestions are
+          only we can read. We no longer invite signups. Roadmap votes and suggestions are
           anonymous: to allow one vote per person and to stop abuse we keep a salted one-way hash of
           your IP address, never the address itself. Write to{' '}
           <a href="mailto:hello@browserzap.com?subject=Delete%20my%20early-access%20data">hello@browserzap.com</a>{' '}

@@ -1,5 +1,7 @@
 # Next Chrome Web Store submission — draft
 
+> For the next submission, include the [source repository](https://github.com/akash-yadav-dev/browserzap) and AGPL-3.0-only licence. Settings → Help links to issues and private security reports. Workflow history, batches and reports are included without activation.
+
 **For:** 0.9.3 (draft). 0.9.2 was approved and published on 2026-12-12; its listing as submitted
 is [0.9.2/LISTING.md](0.9.2/LISTING.md). This file starts fresh for the next release and is filled in as features land
 (docs/store/README.md, rule 4): every pull request that changes what a user sees adds its row here, in the same PR.

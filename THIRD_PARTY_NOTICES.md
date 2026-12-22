@@ -1,6 +1,6 @@
 # Third-Party Notices — BrowserZap
 
-BrowserZap is proprietary software (see `LICENSE`). Parts of it are derived from, or include, the third-party
+BrowserZap is licensed under AGPL-3.0-only (see `LICENSE`). Parts of it are derived from, or include, the third-party
 works below, which remain under their own licences. This file must be shipped with every distribution of BrowserZap
 (extension bundle, bridge server, and local packages).
 

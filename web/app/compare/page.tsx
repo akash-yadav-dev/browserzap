@@ -38,7 +38,7 @@ const FAQS: Faq[] = [
   },
   {
     q: 'Why is BrowserZap not open source?',
-    a: 'BrowserZap is proprietary software free during early access, with a Pro plan planned for heavy automation. The comparison pages say what that means honestly, and every competitor claim links to its own documentation.',
+    a: 'BrowserZap is free and open source under AGPL-3.0-only. The comparison pages link to each project’s documentation.',
   },
 ];
 

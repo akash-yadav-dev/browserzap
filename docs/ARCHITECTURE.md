@@ -15,7 +15,7 @@ Two execution paths, deliberately unequal:
 | Path | Used for | Model calls | Cost |
 |---|---|---|---|
 | **Deterministic fast path** (default, free) | Clear, unambiguous actions: navigate, click a uniquely-named control, fill a labelled field, select an option, wait for a state | none | zero |
-| **AI planner** (optional, Pro) | Genuine ambiguity, unfamiliar flows, or safe recovery after a recoverable failure | one bounded call | metered |
+| **AI planner** (optional) | Genuine ambiguity, unfamiliar flows, or safe recovery after a recoverable failure | one bounded call | metered |
 
 The AI planner is a **fallback**, not a substrate. It cannot execute anything directly: it returns a
 schema-validated *proposal*, and the local policy engine authorises it before a single DOM event fires.
@@ -147,8 +147,7 @@ Tiers 0–4 are model-free and cover the overwhelming majority of real actions.
 | Deterministic core | Target resolution, postcondition checks, error taxonomy, retries | The assumption that a dispatched event equals a completed task |
 | AI adapter | Proposals for ambiguity/recovery, minimal redacted context | Direct browser control, policy override, arbitrary code |
 | Workflow store (`bridge-server/workflow-store.js` and `workflow-schema.js`, 0.3.0) | Versioned, origin-scoped steps as local JSON; replay through the live tool path (ADR-005) | Stored credentials, refs, approvals; blind replay; a replay path that skips extension policy |
-| Entitlements (`bridge-server/entitlements.js`, 0.3.0) | Offline licence verification, plan, features, free limits; the single `proGate` in the MCP server (ADR-006) | Any network call; any safety decision; code in the extension (INV-7) |
-| `@browserzap/pro` (`pro/`, proprietary) | History, bulk runs, run reports, licence issuer | Page content in reports; inclusion in the MIT package (INV-8) |
+| Workflow archive (`bridge-server/workflow-archive.js`) | Local versions, batch runs and run reports | Remote storage |
 | Licence service (later, optional) | Issuing tokens after payment; later, refresh | Page content, screenshots, cookies, credentials, workflows |
 
 ---

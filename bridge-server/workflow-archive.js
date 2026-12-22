@@ -1,12 +1,4 @@
 /**
- * @browserzap/pro — paid workflow features (docs/PRO.md).
- *
- * Proprietary. Not part of the MIT-licensed core and not shipped in the core
- * npm package (see package.json "files" at the repository root). Move this
- * folder to a private repository before the core repository is made public.
- *
- * The core MCP server loads this package only when it is installed, and calls
- * into it only when the licence grants the feature (bridge-server/entitlements.js).
  * Every feature works on local files; nothing here makes a network request.
  *
  *   workflow.history  every saved version under workflows/.history/<name>/v<N>.json
@@ -20,6 +12,7 @@
 'use strict';
 
 const fs = require('fs');
+const { writeFileAtomic } = require('./fs-util');
 const path = require('path');
 const crypto = require('crypto');
 
@@ -27,15 +20,13 @@ const MAX_REPORTS = 500;
 /** A whole batch, unattended (each run has its own 10-minute active-time limit). */
 const BULK_DEADLINE_MS = 60 * 60_000;
 
-function createPro({ configDir, workflows }) {
+function createArchive({ configDir, workflows }) {
   const historyRoot = () => path.join(workflows.workflowsDir(), '.history');
   const reportsDir = () => path.join(configDir(), 'runs');
 
   function writeAtomic(file, data) {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-    fs.writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
-    fs.renameSync(tmp, file);
+    const body = JSON.stringify(data, null, 2) + '\n';
+    writeFileAtomic(file, body, { dir: 0o700, unique: true });
   }
 
   function historyDir(name) {
@@ -342,11 +333,13 @@ function createPro({ configDir, workflows }) {
   function prune() {
     let files = [];
     try {
-      files = fs.readdirSync(reportsDir()).filter((f) => f.endsWith('.json')).sort();
+      files = fs.readdirSync(reportsDir()).filter((f) => f.endsWith('.json'));
+      if (files.length <= MAX_REPORTS) return;
+      files.sort();
     } catch {
       return;
     }
-    for (const file of files.slice(0, Math.max(0, files.length - MAX_REPORTS))) {
+    for (const file of files.slice(0, files.length - MAX_REPORTS)) {
       try { fs.unlinkSync(path.join(reportsDir(), file)); } catch { /* ignore */ }
     }
   }
@@ -383,4 +376,4 @@ function createPro({ configDir, workflows }) {
   return { recordVersion, versions, readVersion, restore, runBulk, recordRun, reports, report, reportPath: (id) => path.join(reportsDir(), `${id}.json`) };
 }
 
-module.exports = { name: '@browserzap/pro', version: '0.1.0', createPro };
+module.exports = { createArchive };

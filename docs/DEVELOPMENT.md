@@ -15,7 +15,7 @@ no `extension/`: `npm run build` writes it for your checkout, the E2E harness an
 | Path | Behaviour | Cost |
 |---|---|---|
 | **Deterministic fast path** (default) | Clear actions — navigate, click a uniquely-named control, fill a labelled field — with no model call | free |
-| **Saved workflows** (0.3.0) | Record a task once, replay it with new values; every step re-checked, confined to its site, stops at the first unverified step | free (Pro: history, bulk runs, reports) |
+| **Saved workflows** (0.3.0) | Record a task once, replay it with new values; every step re-checked, confined to its site, stops at the first unverified step | included |
 | **AI planner** (optional, not built — Phase 4) | Only for genuine ambiguity, unfamiliar flows, or safe recovery. It proposes; local policy authorises | metered |
 
 Every action is resolved to **exactly one** element by role and accessible name. If two elements
@@ -201,7 +201,7 @@ consequential steps in place), and can **record a task while you do it once**. S
 [`docs/WORKFLOWS.md`](WORKFLOWS.md) §1a. Every call and step is in a value-free **session log**: `npm run logs`.
 
 **Workflows:** `workflow_record` · `workflow_save` · `workflow_list` · `workflow_get` · `workflow_run` ·
-`workflow_delete`, plus the Pro tools `workflow_history` and `workflow_reports`. Guide:
+`workflow_delete`, plus `workflow_history` and `workflow_reports`. Guide:
 [`docs/WORKFLOWS.md`](WORKFLOWS.md).
 
 ---
@@ -244,18 +244,6 @@ sensitive-field or `REBIND_REQUIRED` warning — those are behaviour, not prose.
 
 ---
 
-## Free and Pro
-
-| Free plan | Pro (licence + `@browserzap/pro`) |
-|---|---|
-| Every browser tool and every safety control | Everything in Free |
-| Record, save, run and delete up to 10 workflows | Unlimited workflows, version history and restore, bulk runs over up to 50 parameter sets, local run reports |
-
-Safety is never paywalled, and a lapsed licence deletes nothing. Licences are signed tokens checked offline:
-`node bridge-server/index.js --license <token>` · `--license-status` · `--license-remove`. Details, issuing,
-keys and payments: [`docs/PRO.md`](PRO.md). Decision record: [ADR-006](ADR/ADR-006-free-pro-boundary.md).
-
----
 
 ## Scripts
 
@@ -264,7 +252,7 @@ keys and payments: [`docs/PRO.md`](PRO.md). Decision record: [ADR-006](ADR/ADR-0
 | `npm run build` | webpack → sync `extension/` in place (Chrome never sees it missing) |
 | `npm run verify` | lint + typecheck + tests (run this before every commit) |
 | `npm run release:check` | version + protocol agreement, verify, build, package check — the release gate (`docs/RELEASE.md`) |
-| `npm test` | 321 tests: bridge auth/bounds, secret, MCP stdio, tool contract, limits, action client, Chrome auto-launch (discovery, decisions, MCP-level), licences, workflows (retries, run history, pacing, step-group recovery, optional steps, failure screenshots), background runs and CSV parameter sets, the free/Pro gate, session log, screenshots, stale-bridge replacement, native messaging framing and setup, install/upgrade/uninstall, release-package contents, the clickable-region and site-error rules and the injected/streaming request filter |
+| `npm test` | bridge auth/bounds, secret, MCP stdio, tool contract, limits, action client, Chrome auto-launch (discovery, decisions, MCP-level), workflows (retries, run history, pacing, step-group recovery, optional steps, failure screenshots), background runs and CSV parameter sets, session log, screenshots, stale-bridge replacement, native messaging framing and setup, install/upgrade/uninstall, release-package contents, the clickable-region and site-error rules and the injected/streaming request filter |
 | `npm run test:e2e` | 158 tests in seventeen files in real Chromium: 45 plan scenarios, 15 side-panel (library, teach, Run for many, layout/axe/keyboard/service-worker), 14 resolver wait kinds and replay rules, 13 stress, 11 session tabs, 9 duplicate-content, 9 slow-server, 7 clickable-target, 6 slow-site, 5 reliability, 5 workflow, 4 misc (console/network, file dialog, real-Chrome checker), 4 unattended, 4 upload, 3 Comment mode, 3 debugger detach and 1 many-tabs. Needs `npm run build:e2e`; the fast and real-timer lanes are in `docs/TESTING.md` |
 | `npm run compare:duplicates` | look-alike targeting vs Playwright MCP + Chrome DevTools MCP; writes `artifacts/duplicates-<label>.json` |
 | `npm run test:clients` | Claude Code / Codex CLI drive BrowserZap over MCP (spends a few model calls) |
@@ -279,7 +267,7 @@ keys and payments: [`docs/PRO.md`](PRO.md). Decision record: [ADR-006](ADR/ADR-0
 | `npm run logs` | the session log: what each session did, call by call (`-- 200`, `-- --json`, `-- --session <id>`) |
 | `npm run check:chrome` | guided 9-point check in **your own Chrome** (reload the extension first) |
 | `npm run bench:fingerprints` | which automation signals a page sees per tool (`BENCH_HEADED=1` for visible windows) |
-| `npm run health` | 8-point check incl. "extension attached", a loopback-exposure guard and the plan/licence |
+| `npm run health` | Local check incl. "extension attached", a loopback-exposure guard |
 | `npm run audit` | `npm audit --audit-level=high` |
 | `npm run license:scan` | fails on copyleft / restricted / unlicensed dependencies |
 | `npm run bridge` | start the standalone bridge |
@@ -290,8 +278,6 @@ keys and payments: [`docs/PRO.md`](PRO.md). Decision record: [ADR-006](ADR/ADR-0
 | `npm run bridge:restart` | replace a bridge left running from before an update (fixes "version mismatch") |
 | `node bridge-server/index.js --extension` | **developer:** copy the built extension under your profile and print the path for *Load unpacked*; on an npm install it exits 1 with the store link |
 | `node bridge-server/index.js --uninstall` | remove that copy (`--purge` also removes the config folder) |
-| `node bridge-server/index.js --license-status` | plan, licence status and expiry (`--license <token>` activates, `--license-remove` removes) |
-| `node pro/scripts/issue-license.mjs --id <id> --days 31` | seller side: issue a Pro licence (needs the private signing key; see docs/PRO.md §4) |
 
 ### Tracing where a call spends its time
 
@@ -313,7 +299,7 @@ parameters, page content or tokens. `tests/e2e/trace-hops.mjs` runs a set of sce
 | INV-5 | the pairing secret cannot reach a log statement |
 | INV-6 | the manifest permission set cannot drift silently |
 | INV-7 | the extension makes no network request of its own and contains no licence logic |
-| INV-8 | the `pro/` package is never included in the core package |
+| INV-8 | Package files include the licence and upstream notices |
 
 ---
 
@@ -327,7 +313,6 @@ BrowserZap/
 │   ├── actions/       action layer: policy, verification, evidence
 │   ├── bridge/        authenticated loopback WebSocket + native messaging bootstrap
 │   └── background/    sessions, approvals, pause/resume and hand-off, tab locks
-├── pro/               @browserzap/pro (proprietary): workflow history, bulk runs, reports, licence issuer
 ├── scripts/           cross-platform build, health, lint, licence scan
 ├── tests/             unit/integration tests; tests/e2e real-browser suite
 ├── fixtures/          local fixture site for testing
@@ -346,7 +331,6 @@ BrowserZap/
 | [`docs/STATUS.md`](STATUS.md) | **Current status**: what is done, what is pending, decisions needed (living document) |
 | [`docs/archive/PHASE_2_7_REPORT.md`](archive/PHASE_2_7_REPORT.md) | Phases 2–7: contract, engine, policy, browser verification (historical) |
 | [`docs/WORKFLOWS.md`](WORKFLOWS.md) | Record and replay workflows: tools, safety rules, file format |
-| [`docs/PRO.md`](PRO.md) | Free vs Pro, licences, issuing, signing keys, payments, packaging |
 | [`docs/TARGETING_COMPARISON.md`](TARGETING_COMPARISON.md) | Duplicate-heavy pages: BrowserZap vs Playwright MCP vs Chrome DevTools MCP, method and results |
 | [`docs/MCP_COMPATIBILITY.md`](MCP_COMPATIBILITY.md) | Using BrowserZap from any MCP client: versions, annotations, config for 9 clients |
 | [`docs/AUTO_LAUNCH.md`](AUTO_LAUNCH.md) | Your first browser call opens Chrome: behaviour, waits, errors, profile choice, opt-out |
@@ -367,16 +351,13 @@ BrowserZap/
 | [`docs/TROUBLESHOOTING.md`](TROUBLESHOOTING.md) | Symptom → cause → fix |
 | [`docs/SUPPORT_MATRIX.md`](SUPPORT_MATRIX.md) | What is tested, expected, and unsupported |
 | [`docs/BASELINE_BENCHMARK.md`](BASELINE_BENCHMARK.md) | Benchmark protocol (upstream baseline not yet run — see report §8) |
-| [`docs/ADR/`](ADR/) | Fork strategy, transports, target matching, AI provider, workflow persistence, free/Pro boundary, waiting, automatic pairing, native messaging host |
+| [`docs/ADR/`](ADR/) | Fork strategy, transports, target matching, AI provider, workflow persistence, waiting, automatic pairing, native messaging host |
 | [`PRIVACY.md`](../PRIVACY.md) | Privacy policy |
 | [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) | Upstream MIT notice + dependency attribution |
 
 ## Licence
 
-BrowserZap is **proprietary** (see [`LICENSE`](../LICENSE)): free to use on the Free plan, BrowserZap Pro with a
-licence. It is not open source. It is derived from Open Browser Control (MIT), whose notice is kept in
-[`LICENSE-UPSTREAM`](../LICENSE-UPSTREAM) and [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) as the MIT licence
-requires. Decision: [ADR-006](ADR/ADR-006-free-pro-boundary.md) (revision 2026-10-23).
+BrowserZap uses [AGPL-3.0-only](../LICENSE). Keep the [MIT upstream notice](../LICENSE-UPSTREAM) and [third-party notices](../THIRD_PARTY_NOTICES.md).
 
 ## Relationship to upstream
 

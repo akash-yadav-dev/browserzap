@@ -51,7 +51,7 @@ const ACTION_DID_NOT_RUN_CODES = new Set(['TARGET_NOT_FOUND', 'TARGET_NOT_INTERA
 
 /**
  * Failures a resolver may act on: the page has not got there yet. Anything else
- * — a bad argument, a Pro gate, a missing workflow, a cancelled run — is
+ * — a bad argument, a missing workflow, a cancelled run — is
  * deterministic, and waiting for the page cannot change it (ADR-007: only
  * failures that can clear up are waited on). A successful call that changed
  * nothing has no code at all and is classified by its evidence.

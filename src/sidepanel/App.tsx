@@ -213,7 +213,7 @@ export function App() {
 
   return (
     <div id="app-shell" class="flex h-screen flex-col">
-      <Header connection={connection} plan={library.plan} />
+      <Header connection={connection} />
       <ConnectionNotice connection={connection} detail={detail} />
       {profileLine && (
         <p id="profile-line" class="shrink-0 border-b border-line px-3 py-1 text-[11px] text-fg-2">{profileLine}</p>

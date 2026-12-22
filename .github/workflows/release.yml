@@ -41,6 +41,8 @@ jobs:
   release:
     name: Check and package (latest main)
     runs-on: windows-latest
+    env:
+      REQUESTED_VERSION: ${{ inputs.version }}
     timeout-minutes: 30
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -51,14 +53,15 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = "refs/heads/main" || { echo "::error::Run Release from main (this run is on $GITHUB_REF)."; exit 1; }
-          test "${{ inputs.store_published }}" = "true" || { echo "::error::Tick 'store_published' only when the Chrome Web Store shows ${{ inputs.version }} Published."; exit 1; }
+          test "${{ inputs.store_published }}" = "true" || { echo "::error::Tick 'store_published' only when the Chrome Web Store shows $REQUESTED_VERSION Published."; exit 1; }
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          persist-credentials: false
           ref: main
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
@@ -69,7 +72,7 @@ jobs:
         run: |
           set -euo pipefail
           version=$(node -p "require('./package.json').version")
-          test "$version" = "${{ inputs.version }}" || { echo "::error::main is at $version, not ${{ inputs.version }}."; exit 1; }
+          test "$version" = "$REQUESTED_VERSION" || { echo "::error::main is at $version, not $REQUESTED_VERSION."; exit 1; }
           if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
             echo "::error::Tag v$version already exists."; exit 1
           fi
@@ -142,7 +145,7 @@ jobs:
             echo "Next: the tag job, then the npm job after the \`npm-release\` approval."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-package-${{ steps.version.outputs.sha }}
           path: |
@@ -160,11 +163,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.release.outputs.sha }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: release-package-${{ needs.release.outputs.sha }}
 
@@ -200,11 +203,11 @@ jobs:
       contents: read
       id-token: write   # npm Trusted Publishing
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.release.outputs.sha }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org

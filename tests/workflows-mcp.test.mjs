@@ -1,6 +1,6 @@
 /**
- * Workflows and the free/Pro boundary through the real MCP server
- * (docs/WORKFLOWS.md, docs/PRO.md). A scripted extension stands in for Chrome;
+ * Workflows  through the real MCP server
+ * (docs/WORKFLOWS.md). A scripted extension stands in for Chrome;
  * tests/e2e/workflows.e2e.mjs repeats the important paths in real Chromium.
  */
 
@@ -19,15 +19,6 @@ const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-workflows-mcp-
 test.after(() => fs.rmSync(sandbox, { recursive: true, force: true }));
 
 const ORIGIN = 'http://127.0.0.1:8788';
-const PRELOAD = path.join(import.meta.dirname, 'helpers', 'trust-test-key.cjs');
-const keys = crypto.generateKeyPairSync('ed25519');
-
-function licenseFor(home, features) {
-  const now = Math.floor(Date.now() / 1000);
-  const payload = { v: 1, kid: 'test', lid: 'lic_test', plan: 'pro', iat: now, exp: now + 86400, ...(features ? { features } : {}) };
-  const body = `browserzap-lic-1.${Buffer.from(JSON.stringify(payload)).toString('base64url')}`;
-  fs.writeFileSync(path.join(home, 'license'), `${body}.${crypto.sign(null, Buffer.from(body), keys.privateKey).toString('base64url')}\n`);
-}
 
 /** A small scripted site: a form whose submit needs approval. */
 function fakeSite(msg, reply) {
@@ -68,15 +59,12 @@ function fakeSite(msg, reply) {
   }
 }
 
-async function stack({ licensed = false, features } = {}) {
+async function stack() {
   const home = fs.mkdtempSync(path.join(sandbox, 'home-'));
-  if (licensed) licenseFor(home, features);
   return startStdioStack({
     sandbox,
     home,
     onAction: fakeSite,
-    nodeArgs: ['-r', PRELOAD],
-    env: { BROWSERZAP_TEST_LICENSE_PUBLIC_KEY: keys.publicKey.export({ type: 'spki', format: 'pem' }) },
   });
 }
 
@@ -139,7 +127,6 @@ test('workflow_list, workflow_get and workflow_delete', async (t) => {
   await recordRegister(s);
   const listed = (await s.call('workflow_list')).envelope;
   assert.deepEqual(listed.workflows.map((w) => w.name), ['register']);
-  assert.deepEqual(listed.plan, { plan: 'free', limits: {} });
   const got = (await s.call('workflow_get', { name: 'register' })).envelope;
   assert.equal(got.workflow.steps[2].args.expect.urlContains, '/submit-result.html');
   assert.equal((await s.call('workflow_delete', { name: 'register' })).envelope.ok, true);
@@ -147,38 +134,13 @@ test('workflow_list, workflow_get and workflow_delete', async (t) => {
   assert.equal((await s.call('workflow_run', { name: '../../etc' })).envelope.error.code, 'INVALID_ARGUMENT');
 });
 
-test('free plan: Pro features answer FEATURE_REQUIRES_PRO and touch nothing', async (t) => {
-  const s = await stack();
-  t.after(() => s.stop());
-  await recordRegister(s);
-  const before = actions(s).length;
-  for (const [tool, args] of [
-    ['workflow_history', { name: 'register' }],
-    ['workflow_reports', {}],
-    ['workflow_run', { name: 'register', version: 1, params: { full_name: 'x' } }],
-    ['workflow_run', { name: 'register', paramSets: [{ full_name: 'x' }] }],
-  ]) {
-    const env = (await s.call(tool, args)).envelope;
-    assert.equal(env.ok, false, tool);
-    assert.equal(env.state, 'needs_user');
-    assert.equal(env.error.code, 'FEATURE_REQUIRES_PRO', `${tool} ${JSON.stringify(args)}`);
-    assert.equal(env.evidence.plan, 'free');
-    assert.match(env.nextAction, /free features keep working/);
-  }
-  assert.equal(actions(s).length, before, 'no browser action ran');
-  const status = (await s.call('browser_status')).envelope;
-  assert.equal(status.evidence.plan.plan, 'free');
-  assert.equal(status.evidence.plan.proPackage, true);
-});
-
-test('early access: the free plan saves more than 10 workflows, and saving a new version still works', async (t) => {
+test('BrowserZap saves more than 10 workflows, and saving a new version still works', async (t) => {
   const s = await stack();
   t.after(() => s.stop());
   const def = (name) => ({ name, steps: [{ tool: 'browser_navigate', args: { url: `${ORIGIN}/${name}.html` } }] });
   for (let i = 1; i <= 12; i++) assert.equal((await s.call('workflow_save', def(`w${i}`))).envelope.ok, true, `workflow ${i}`);
   assert.equal((await s.call('workflow_save', { ...def('w1'), overwrite: true })).envelope.ok, true);
   const status = (await s.call('browser_status')).envelope;
-  assert.deepEqual(status.evidence.plan.limits, {}, 'no limit is reported');
 });
 
 test('a running workflow can be cancelled: no response, and the session keeps working', async (t) => {
@@ -222,10 +184,9 @@ test('invalid workflow definitions and parameters are refused before anything ru
 
 // ─── Pro ─────────────────────────────────────────────────────────────────────
 
-test('Pro: every saved version is kept, can be run and can be restored', async (t) => {
-  const s = await stack({ licensed: true });
+test('every saved version is kept, can be run and can be restored', async (t) => {
+  const s = await stack();
   t.after(() => s.stop());
-  assert.equal((await s.call('browser_status')).envelope.evidence.plan.plan, 'pro');
   await recordRegister(s);
   await s.call('workflow_save', {
     name: 'register', overwrite: true, steps: [{ tool: 'browser_navigate', args: { url: `${ORIGIN}/v2.html` } }],
@@ -243,10 +204,14 @@ test('Pro: every saved version is kept, can be run and can be restored', async (
   assert.equal(restored.workflow.steps, 3);
   assert.equal((await s.call('workflow_delete', { name: 'register' })).envelope.summary.includes('restored'), true);
   assert.equal((await s.call('workflow_history', { name: 'register' })).envelope.versions.length, 3, 'history survives deletion');
+  const recovered = (await s.call('workflow_history', { name: 'register', restoreVersion: 2 })).envelope;
+  assert.equal(recovered.workflow.version, 4);
+  const retained = (await s.call('workflow_history', { name: 'register' })).envelope;
+  assert.deepEqual(retained.versions.map((v) => [v.version, v.steps]), [[1, 3], [2, 1], [3, 3], [4, 1]]);
 });
 
-test('Pro: bulk runs go set by set; unattended, a set that needs the user is reported and the next one runs (AU-19)', async (t) => {
-  const s = await stack({ licensed: true });
+test('bulk runs go set by set; unattended, a set that needs the user is reported and the next one runs (AU-19)', async (t) => {
+  const s = await stack();
   t.after(() => s.stop());
   await s.call('workflow_save', {
     name: 'names',
@@ -277,8 +242,8 @@ test('Pro: bulk runs go set by set; unattended, a set that needs the user is rep
   assert.equal(stops.evidence.notRun, 1);
 });
 
-test('Pro: a batch report says which set failed, at which step, on what and why — never the values (AU-19)', async (t) => {
-  const s = await stack({ licensed: true });
+test('a batch report says which set failed, at which step, on what and why — never the values (AU-19)', async (t) => {
+  const s = await stack();
   t.after(() => s.stop());
   await s.call('workflow_save', {
     name: 'people',
@@ -310,8 +275,8 @@ test('Pro: a batch report says which set failed, at which step, on what and why 
   assert.match(cli.stdout, /error: TARGET_NOT_FOUND \(likely not_on_page\)/);
 });
 
-test('Pro: run reports are kept locally: where each run stopped and why, never parameter values (AU-19)', async (t) => {
-  const s = await stack({ licensed: true });
+test('run reports are kept locally: where each run stopped and why, never parameter values (AU-19)', async (t) => {
+  const s = await stack();
   t.after(() => s.stop());
   await recordRegister(s);
   await s.call('workflow_run', { name: 'register', params: { full_name: 'Report Secret' } });
@@ -329,13 +294,6 @@ test('Pro: run reports are kept locally: where each run stopped and why, never p
   assert.equal(stopped.target, '"Submit Registration"');
   assert.match(stopped.error.message, /Approve the click/);
   assert.equal(latest.steps.some((st) => st.error), false, 'successful steps carry no message');
-});
-
-test('Pro: a licence for some features grants only those', async (t) => {
-  const s = await stack({ licensed: true, features: ['workflow.reports'] });
-  t.after(() => s.stop());
-  assert.equal((await s.call('workflow_reports', {})).envelope.ok, true);
-  assert.equal((await s.call('workflow_history', { name: 'x' })).envelope.error.code, 'FEATURE_REQUIRES_PRO');
 });
 
 test('a workflow run reports progress per step when the client asks for it (AU-04)', async (t) => {

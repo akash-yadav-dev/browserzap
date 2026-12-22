@@ -1072,7 +1072,7 @@ const MCP_TOOLS = [
     description:
       'Replay a saved workflow on the session tab. Every step goes through the normal checks (approvals, ' +
       'sensitive fields, ambiguity, origin) and the run stops at the first unverified step, saying which and ' +
-      'how to continue. Pro: version, paramSets, background (check with workflow_status), rerunFailed.',
+      'how to continue. Options include version, paramSets, background (check with workflow_status), rerunFailed.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -1082,19 +1082,19 @@ const MCP_TOOLS = [
         params: { type: 'object', description: 'Values for the workflow\'s {{parameters}} (strings).' },
         startAt: { type: 'integer', minimum: 0, maximum: 99, description: 'Zero-based step to start from (to continue a stopped run).' },
         approvalId: { type: 'string', maxLength: 64, description: 'Approval for the step at startAt.' },
-        version: { type: 'integer', minimum: 1, maximum: 100000, description: 'BrowserZap Pro: run this saved version.' },
-        paramSets: { type: 'array', maxItems: 50, items: { type: 'object' }, description: 'BrowserZap Pro: run once per parameter set, in order. Unattended: a set that fails or needs the user is reported and the next set runs (see onError).' },
+        version: { type: 'integer', minimum: 1, maximum: 100000, description: 'run this saved version.' },
+        paramSets: { type: 'array', maxItems: 50, items: { type: 'object' }, description: 'run once per parameter set, in order. Unattended: a set that fails or needs the user is reported and the next set runs (see onError).' },
         onError: { type: 'string', enum: ['continue', 'stop'], description: 'With paramSets: "continue" (default) runs every set and reports the ones that need attention; "stop" stops at the first.' },
         labels: { type: 'array', maxItems: 50, items: { type: 'string', maxLength: 80 }, description: 'With paramSets: a short name per set for the report ("row 5", "Alex"). Stored in the report, so do not use private data.' },
-        background: { type: 'boolean', description: 'BrowserZap Pro: start the run and return { runId } at once; it keeps going while this MCP session is open. Poll it with workflow_status — rarely: it is unattended.' },
-        rerunFailed: { type: 'string', maxLength: 64, description: 'BrowserZap Pro: a runId from this session. Runs again, from the start and in the background, only the parameter sets that did not complete.' },
+        background: { type: 'boolean', description: 'start the run and return { runId } at once; it keeps going while this MCP session is open. Poll it with workflow_status — rarely: it is unattended.' },
+        rerunFailed: { type: 'string', maxLength: 64, description: 'a runId from this session. Runs again, from the start and in the background, only the parameter sets that did not complete.' },
       },
     },
   },
   {
     name: 'workflow_status',
     description:
-      'BrowserZap Pro: one line on a background workflow run ("3/5 done, running set 4, step 6/9"); when it has finished, ' +
+      'one line on a background workflow run ("3/5 done, running set 4, step 6/9"); when it has finished, ' +
       'the compact result and the report id. `cancel: true` stops it. Without runId: the runs of this session.',
     inputSchema: {
       type: 'object',
@@ -1107,7 +1107,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'workflow_delete',
-    description: 'Delete a saved workflow. With BrowserZap Pro its version history is kept and can be restored.',
+    description: 'Delete a saved workflow. Its version history is kept and can be restored.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -1118,7 +1118,7 @@ const MCP_TOOLS = [
   {
     name: 'workflow_history',
     description:
-      'BrowserZap Pro: list every saved version of a workflow, or restore one (restoreVersion) as the newest version.',
+      'list every saved version of a workflow, or restore one (restoreVersion) as the newest version.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -1132,7 +1132,7 @@ const MCP_TOOLS = [
   {
     name: 'workflow_reports',
     description:
-      'BrowserZap Pro: recent workflow run reports (steps, timings, where a run stopped). Reports never contain parameter values or page content.',
+      'recent workflow run reports (steps, timings, where a run stopped). Reports never contain parameter values or page content.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,

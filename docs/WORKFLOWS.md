@@ -43,7 +43,7 @@ workflow*.
 - Passwords and other sensitive fields are never recorded. They become "you type this during the run".
 - Navigations are followed: a click that opened another page verifies it arrived there.
 
-**Run for many (Pro):** under *Start*, open *Run for many*, paste a CSV whose first row names the parameters (or, for
+**Run for many:** under *Start*, open *Run for many*, paste a CSV whose first row names the parameters (or, for
 a one-parameter workflow, one value per line) and press *Run all*. Rows run one after the other; a row that fails is
 listed with its step, cause and the path of a screenshot of the page, and the next row runs. **Re-run failed** runs
 just those rows again once you have fixed the cause, resuming at the step that failed when the page is still where
@@ -54,23 +54,22 @@ Design: ADR-008.
 
 ## 2. Tools
 
-| Tool | Plan | What it does |
-|---|---|---|
-| `workflow_record` | Free | `start` (name, description, overwrite) · `status` · `stop` (keepValues) · `discard` |
-| `workflow_save` | Free | Save from explicit `steps` (for agents that build or edit a workflow) |
-| `workflow_list` | Free | Saved workflows plus the plan's limits |
-| `workflow_get` | Free | One workflow's steps, parameters and origins |
-| `workflow_run` | Free | Replay once with `params`; continue a stopped run with `startAt` (+ `approvalId`) |
-| `workflow_delete` | Free | Delete (with Pro, its history stays and can be restored) |
-| `workflow_run` + `version` | **Pro** | Run an older saved version |
-| `workflow_run` + `paramSets` | **Pro** | Run once per parameter set (≤ 50), unattended (`onError: "continue"`, the default) |
-| `workflow_run` + `background: true` | **Pro** | Return a `runId` at once; the run goes on while the agent does other things (§5b) |
-| `workflow_run` + `rerunFailed` | **Pro** | Run again, in the background, only the sets of an earlier background run that did not complete |
-| `workflow_status` | **Pro** | One line on a background run; its compact result when finished; `cancel: true` stops it |
-| `workflow_history` | **Pro** | List all versions; `restoreVersion` makes an old one the newest |
-| `workflow_reports` | **Pro** | Local reports of past runs (no values, no page text) |
+| Tool | What it does |
+|---|---|
+| `workflow_record` | `start` (name, description, overwrite) · `status` · `stop` (keepValues) · `discard` |
+| `workflow_save` | Save from explicit `steps` (for agents that build or edit a workflow) |
+| `workflow_list` | Saved workflows |
+| `workflow_get` | One workflow's steps, parameters and origins |
+| `workflow_run` | Replay once with `params`; continue a stopped run with `startAt` (+ `approvalId`) |
+| `workflow_delete` | Delete (its history stays and can be restored) |
+| `workflow_run` + `version` | Run an older saved version |
+| `workflow_run` + `paramSets` | Run once per parameter set (≤ 50), unattended (`onError: "continue"`, the default) |
+| `workflow_run` + `background: true` | Return a `runId` at once; the run goes on while the agent does other things (§5b) |
+| `workflow_run` + `rerunFailed` | Run again, in the background, only the sets of an earlier background run that did not complete |
+| `workflow_status` | One line on a background run; its compact result when finished; `cancel: true` stops it |
+| `workflow_history` | List all versions; `restoreVersion` makes an old one the newest |
+| `workflow_reports` | Local reports of past runs (no values, no page text) |
 
-The free plan keeps up to **10** workflows. See [PRO.md](PRO.md).
 
 ## 3. What gets recorded, and what never does
 
@@ -123,7 +122,7 @@ a literal value next to a target named like a password, one-time code, card numb
 Real sites draw before they are ready. The first real bulk run (an account switcher on a React admin app)
 replayed faster than the app's API: the click on "Select an Account" landed 1–2 s before the app could
 answer, the app rendered its **own** 500 page, and the click truthfully reported "the page changed" because
-it had. Three things fix that, and none of them is a Pro feature.
+it had. Three things fix that.
 
 **Settle (free, automatic, every acting step).** Before a click, fill, select, key press or scroll acts,
 BrowserZap waits — as a bounded poll — until nothing of the page's own is still coming from the network
@@ -221,7 +220,7 @@ attempts per step, at most 45 s of resolving, all inside the run's own deadline.
 
 A blocker is only considered for a failure that can clear up (`TIMEOUT`, `TARGET_NOT_FOUND`, `TARGET_NOT_INTERACTABLE`,
 `STALE_SNAPSHOT`, `NAVIGATION_FAILED`, `BRIDGE_DISCONNECTED`, `POSTCONDITION_NOT_MET`, `SITE_ERROR`) or for a click that
-reported no change; a bad argument, a Pro gate or a missing workflow is never waited on.
+reported no change; a bad argument or a missing workflow is never waited on.
 
 **Never repeated.** A step that needed the user's approval, whose risk is not `reversible`, or a fill into a sensitive
 field is never retried. A click or key press is retried only when the action provably did not run (`TARGET_NOT_FOUND`,
@@ -276,7 +275,7 @@ a moment (`BRIDGE_DISCONNECTED`), as for a timeout. A click or key press is not:
 |---|---|
 | `USER_CONFIRMATION_REQUIRED` (consequential click) | Ask the user to approve in the side panel, then `workflow_run` with the same `params`, `startAt: <stoppedAt>`, `approvalId` from `evidence.steps[-1].approvalId` |
 | `USER_ACTION_REQUIRED` (sensitive field, CAPTCHA, MFA) | The refused step starts a **hand-off** (the page shows **Your turn** with **Done**; the agent is locked out). Call `task_resume` until the person is done, check with `page_inspect`, then `startAt: <stoppedAt + 1>`. If there is no hand-off (a CAPTCHA/MFA gate), `task_pause` first |
-| `TARGET_NOT_FOUND` / `TARGET_AMBIGUOUS` / `STALE_SNAPSHOT` | The site changed. Inspect it and record the workflow again (with Pro, the old version stays in history) |
+| `TARGET_NOT_FOUND` / `TARGET_AMBIGUOUS` / `STALE_SNAPSHOT` | The site changed. Inspect it and record the workflow again (the old version stays in history) |
 | `POSTCONDITION_NOT_MET` | **Do not rerun from the start**; a submit may be in progress. Check the page first |
 | `TIMEOUT` (run limit) | `startAt` from `nextAction` |
 
@@ -305,9 +304,9 @@ run whose steps were much slower than usual adds `slowSteps`; one that recovered
 `recoveries: [{ at, from, attempt, cause }]`, and a stop carries `retrySkipped: { from, reason }` at the top level of
 the result when a range was refused because it contains a consequential step.
 
-Bulk runs (Pro) return `evidence.runs[]`, `completedRuns` and `nextParamSetIndex`.
+Bulk runs return `evidence.runs[]`, `completedRuns` and `nextParamSetIndex`.
 
-## 5a. Unattended batches and run reports (Pro)
+## 5a. Unattended batches and run reports
 
 `workflow_run` with `paramSets` runs the same workflow for many people or rows, one after another, **without
 stopping** when one of them goes wrong (`onError: "continue"`, the default). A set that fails, or that needs a person
@@ -362,7 +361,7 @@ step it started from as `startAt`; the batch summary says "2 from the step that 
 cannot finish unattended; it is reported with its `approvalId` and the batch moves on. A batch may run for up to
 60 minutes (each run 10 minutes of active time); progress is reported per set and step when the client asks for it.
 
-## 5b. Background runs: start, walk away, read one line (Pro)
+## 5b. Background runs: start, walk away, read one line
 
 A batch of 20 accounts takes minutes. With `background: true` the agent does not wait for it:
 
@@ -407,7 +406,7 @@ node bridge-server/index.js run switch-account --params accounts.json --stop-on-
 ```
 
 The CSV's first row names the parameters (quotes, a BOM, CRLF and blank lines are fine); JSON is an array of
-`{ "param": "value" }` objects; at most 50 rows per run (Pro for more than one). The command starts the MCP server and
+`{ "param": "value" }` objects; at most 50 rows per run. The command starts the MCP server and
 calls `workflow_run`, so it is exactly an agent's run: same bridge, same checks. Progress goes to stderr; the summary
 (counts, failed steps, screenshot paths, the report id — never values) to stdout. Exit code 0 when every row
 completed, 1 when any did not, 2 for bad input.
@@ -416,8 +415,8 @@ completed, 1 when any did not, 2 for bad input.
 
 ```
 <config dir>\workflows\<name>.json            current version (atomic write, 0600)
-<config dir>\workflows\.history\<name>\vN.json every version            (Pro)
-<config dir>\runs\<timestamp>-<id>.json       one report per run, last 500 kept (Pro)
+<config dir>\workflows\.history\<name>\vN.json every version
+<config dir>\runs\<timestamp>-<id>.json       one report per run, last 500 kept
 <config dir>\runs\<timestamp>-batch-<id>.json one report per batch (paramSets)
 <config dir>\workflow-history\<name>.json     step durations of the last 20 successful runs, a profile (numbers, blocker
                                              ids and the last 10 runs' blocker ids) — never values, targets or text
@@ -465,7 +464,7 @@ substitution is single-pass (a value that looks like `{{x}}` is not expanded aga
 - Steps that need a human (sensitive fields, CAPTCHA) are not skipped — the run stops there by design. A run started
   from the **side panel** stops in the panel ("Do step 2 yourself") and `Continue` carries on; a run started by an
   **agent** also starts the page hand-off (docs/RESPONSIBILITY.md §3a), so the person is asked in the tab itself.
-- Workflows do not branch or loop. Bulk runs (Pro) cover the common "same task, many rows" case; optional steps
+- Workflows do not branch or loop. Bulk runs cover the common "same task, many rows" case; optional steps
   (§4.8) cover "dismiss it if it is there".
 - "Re-run failed" resumes each failed set at the step that failed only after a probe that its target is on the page
   now; a page that moved starts at the navigation anchor, and a workflow with none fails the set instead of clicking

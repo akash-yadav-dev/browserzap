@@ -4,7 +4,7 @@
  * BrowserZap — browser_status.
  *
  * The one tool that reports on the connection itself: the bridge (connected, unauthorized, version mismatch,
- * unreachable), the extension and its version, auto-launch, the plan, the session log, the screenshot folder, the
+ * unreachable), the extension and its version, auto-launch, the recording, the session log, the screenshot folder, the
  * connected Chrome profiles and the tool profile this server serves. It was the status part of mcp-server.js and
  * moved here unchanged; it only reads what the connection, auto-launch, the profile tools and the workflow tools
  * expose, and writes nothing of its own.
@@ -62,7 +62,7 @@ function extensionVersionNotice(version) {
  * @param {object} options
  * @param {object} options.link the bridge connection (mcp-bridge-link.js): state, requests, session wait
  * @param {{ launched: boolean, launchedAt: string|null }} options.autoLaunch
- * @param {() => object} options.planEvidence the plan and the recording (mcp-workflow-tools.js)
+ * @param {() => object} options.recording the recording (mcp-workflow-tools.js)
  * @param {{ file: () => string }} options.sessionLog
  * @param {() => Promise<void>} options.bindRememberedProfile
  * @param {() => string|null} options.getProfileNotice
@@ -73,7 +73,7 @@ function extensionVersionNotice(version) {
  * @param {string} options.serverVersion
  */
 function createStatusTool({
-  link, autoLaunch, planEvidence, sessionLog, bindRememberedProfile, getProfileNotice, startAction,
+  link, autoLaunch, recording, sessionLog, bindRememberedProfile, getProfileNotice, startAction,
   allowedOrigins: ALLOWED_ORIGINS, toolProfile: TOOL_PROFILE, session: SESSION_ID, serverVersion: SERVER_VERSION,
 }) {
   const { bridgeRequest, ensureSession, describeBridgeProblem } = link;
@@ -104,7 +104,7 @@ function createStatusTool({
         launched: autoLaunch.launched,
         ...(autoLaunch.launched ? { launchedAt: autoLaunch.launchedAt } : {}),
       },
-      plan: planEvidence(),
+      recording: recording(),
       sessionLog: process.env.BROWSERZAP_LOG === 'off' ? null : sessionLog.file(),
       screenshots: { folder: screenshots.screenshotDir(), keepDays: screenshots.keepDays() },
       profiles: null,

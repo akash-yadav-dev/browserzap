@@ -1,7 +1,7 @@
 /**
  * BrowserZap — `browserzap run <workflow> [--params <file.csv|file.json>]`
  * (docs/WORKFLOWS.md §4.9): run a saved workflow from a terminal, with no
- * agent. One row of the file is one run (BrowserZap Pro for more than one).
+ * agent. One row of the file is one run.
  *
  * It starts this package's MCP server as a child and calls workflow_run over
  * stdio, so a terminal run is exactly an agent's run: the same bridge, the same
@@ -113,7 +113,6 @@ async function runCommand(argv, { env = process.env, out = process.stdout, err =
         return 2;
       }
       if (sets.paramSets.length === 1) {
-        // One row is an ordinary run, so the free plan can use a parameter file too.
         args.params = sets.paramSets[0];
       } else {
         args.paramSets = sets.paramSets;

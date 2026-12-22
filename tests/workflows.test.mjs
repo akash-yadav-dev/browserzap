@@ -1151,7 +1151,7 @@ test('a replay that stops before the step that first failed names that step in t
 
   const configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-replay-report-'));
   try {
-    const pro = require('../pro/index.js').createPro({ configDir, workflows: wfs });
+    const pro = require('../bridge-server/workflow-archive.js').createArchive({ configDir, workflows: wfs });
     const batch = await pro.runBulk({ wf, paramSets: [{}], runOnce: async () => result });
     const [set] = batch.evidence.runs;
     assert.equal(set.failedStep.number, 4, 'the step that first failed');

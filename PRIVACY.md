@@ -17,8 +17,6 @@ Singh Mankoo, MIT licensed, pinned at commit `4e6c262` (tag `v0.2.0`).
 
 - BrowserZap runs on **your** machine. There is no BrowserZap cloud service, no BrowserZap account and no
   BrowserZap server listening on the internet.
-- **BrowserZap Pro** is unlocked by a signed licence token that is checked **offline** on your machine.
-  Activating, checking or using a licence sends nothing anywhere (§3a).
 - The extension and the bridge handle data **locally** so that an agent can act on the tab you
   already have open.
 - There is **no telemetry, no analytics and no external egress from the extension.**
@@ -110,10 +108,9 @@ elsewhere, or `$BROWSERZAP_HOME`), written with mode `0600`:
 |---|---|---|
 | `bridge-secret` | The pairing token | — |
 | `workflows\<name>.json` | A workflow **you or your agent chose to save**: tool names, element names/labels, URLs, option labels, and `{{parameter}}` placeholders for typed text | Typed values (unless you asked to keep them as defaults with `keepValues`), passwords and other sensitive-field values, cookies, page content, screenshots, approval ids |
-| `workflows\.history\<name>\vN.json` | Earlier versions of a workflow (Pro) | Same as above |
-| `license` | Your BrowserZap Pro licence token: plan, licence id, expiry | Your name, email or payment details |
+| `workflows\.history\<name>\vN.json` | Earlier versions of a workflow | Same as above |
 | `screenshots\screenshot-<time>-<id>.jpg` | A screenshot the agent asked for | Kept 7 days by default, at most 200 (`BROWSERZAP_SCREENSHOT_DAYS`) |
-| `runs\…json` (Pro) | One report per run and per batch: each step's tool, its target as the workflow names it, outcome and timing; for a failed step its message and likely cause; batch labels you chose | Parameter values, typed values |
+| `runs\…json` | One report per run and per batch: each step's tool, its target as the workflow names it, outcome and timing; for a failed step its message and likely cause; batch labels you chose | Parameter values, typed values |
 | `workflow-history\<name>.json` | How long each step of a workflow took in its last 20 successful runs: numbers only | Values, targets, page content |
 | `logs\bridge-YYYY-MM-DD.log` | The log of a bridge started in the background by an MCP client: connections, sessions, error codes. Kept 14 days | The pairing token, tool arguments, page content |
 | `logs\YYYY-MM-DD.jsonl` | The session log: each tool call and workflow step, its target as named, outcome, timing, page as origin + path. Kept 14 days. `BROWSERZAP_LOG=off` disables it; `verbose` adds result summaries (which quote page text) | Typed values, parameter values, URL query strings, approval ids, page text (unless verbose), screenshots |
@@ -247,9 +244,7 @@ remove the local data:
    under `%LOCALAPPDATA%`. Deleting the file invalidates existing pairings; you would re-pair on next
    use by generating a fresh token.
 
-4. **Delete workflows, run reports and the licence** (0.3.0): remove the `workflows\`, `runs\` folders and
-   the `license` file in the same directory, or the whole `BrowserZap` folder. `node bridge-server/index.js
-   --license-remove` removes just the licence.
+4. **Delete all workflows, versions and reports** by removing the `workflows` and `runs` folders in the same directory. Deleting a single workflow leaves its history available for restore.
 
 No cookies, credentials or page content are stored in any of these locations by BrowserZap.
 
@@ -266,8 +261,7 @@ privacy email address must be added here before a Chrome Web Store submission.
 
 This policy is a pre-release draft. It must be re-checked against the shipped `src/manifest.json`, the
 bridge security model and the logging rules before any release, and again whenever a feature makes a
-network request. Planned changes that will require an update first: automatic licence refresh and any
-hosted Pro feature (docs/ADR/ADR-006-free-pro-boundary.md → *Later*).
+network request.
 
 | Date | Change |
 |---|---|

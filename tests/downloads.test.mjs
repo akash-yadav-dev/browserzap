@@ -207,6 +207,21 @@ test('a file with no birth time is read on every poll, never skipped (perf 3a)',
   }
 });
 
+test('macOS detects a partial download before any watcher notification', () => {
+  const dir = freshDir();
+  let watched = false;
+  const watcher = downloads.createArrivalWatcher(dir, {
+    platform: 'darwin',
+    watch: () => { watched = true; },
+  });
+  assert.equal(watcher, null);
+  assert.equal(watched, false);
+  fs.writeFileSync(path.join(dir, 'old.pdf'), 'existing');
+  const before = downloads.names(dir);
+  fs.writeFileSync(path.join(dir, 'invoice.pdf.crdownload'), 'partial');
+  assert.deepEqual(downloads.arrived(before, dir).map(d => [d.fileName, d.state]), [['invoice.pdf', 'in_progress']]);
+});
+
 test('through the MCP server: a click that downloads says so, and browser_downloads lists and waits', async () => {
   const dir = freshDir();
   const home = fs.mkdtempSync(path.join(sandbox, 'home-'));

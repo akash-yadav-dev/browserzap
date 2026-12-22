@@ -2,7 +2,7 @@
 
 **Status:** Proposed (design only; builds on 0.3.0 workflows) · **Date:** 2026-10-22 · **Owner decision needed:** §8
 **Related:** [WORKFLOWS.md](../WORKFLOWS.md) · [ADR-005](../ADR/ADR-005-workflow-persistence.md) ·
-[ADR-007](../ADR/ADR-007-waiting-and-timeouts.md) · [RESPONSIBILITY.md](../RESPONSIBILITY.md) · [PRO.md](../PRO.md)
+[ADR-007](../ADR/ADR-007-waiting-and-timeouts.md) · [RESPONSIBILITY.md](../RESPONSIBILITY.md) · [WORKFLOWS.md](../WORKFLOWS.md)
 
 ---
 

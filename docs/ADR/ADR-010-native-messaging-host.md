@@ -128,7 +128,7 @@ honestly rather than claiming it is gone everywhere.
   connection in which the door is open.
 - **A stable id is a long-lived commitment.** The private key is now part of the product's
   identity. It stays outside the repository, is never printed, and must be backed up by the
-  maintainer (the same handling as the licence-signing key in `docs/PRO.md`).
+  maintainer.
 - **The `nativeMessaging` permission is added** to the manifest; INV-6 in `scripts/lint.mjs`
   is updated deliberately, and the rationale is in `docs/SECURITY.md`.
 - **No new network surface.** The bridge is still the only listener; the helper makes no

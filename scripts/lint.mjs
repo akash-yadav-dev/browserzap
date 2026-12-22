@@ -180,21 +180,10 @@ if (JSON.stringify(actual) !== JSON.stringify([...expectedPermissions].sort())) 
 }
 
 // INV-7: the extension makes no network request of its own. Its one socket is
-// the loopback bridge; licensing and everything Pro live in the Node process
-// (docs/ADR/ADR-006-free-pro-boundary.md), so page content can never share a
-// code path with an outbound call.
-//
-// Amended 2026-10-23 (ADR-009): the side panel may DISPLAY plan state and hand a
-// licence token to the local bridge over the existing panel_request channel.
-// It verifies nothing, stores nothing and reaches no network — the token goes
-// straight to the bridge, which is the only component that reads it.
-// 0.8.5: the same plan box moved to the settings page (src/settings/), with the
-// same limits; network calls stay banned there like everywhere else.
-const LICENCE_UI_DIRS = ['src/sidepanel/', 'src/settings/'];
+// the loopback bridge.
 for (const file of [...listFiles(path.join(root, 'src'), '.ts'), ...listFiles(path.join(root, 'src'), '.tsx')]) {
   const content = stripComments(read(file));
   const isBridgeClient = rel(file) === 'src/bridge/websocket-bridge.ts';
-  const isLicenceUi = LICENCE_UI_DIRS.some((dir) => rel(file).startsWith(dir));
   for (const [pattern, what] of [
     [/\bfetch\s*\(/, 'fetch()'],
     [/\bXMLHttpRequest\b/, 'XMLHttpRequest'],
@@ -204,17 +193,16 @@ for (const file of [...listFiles(path.join(root, 'src'), '.ts'), ...listFiles(pa
     [/\blicen[cs]e\b/i, 'licence logic'],
   ]) {
     if (isBridgeClient && what === 'a WebSocket') continue;
-    if (isLicenceUi && what === 'licence logic') continue;
     if (pattern.test(content)) {
       problems.push(`INV-7 ${rel(file)}: uses ${what}. The extension must not reach the network or handle licensing (ADR-006, ADR-009).`);
     }
   }
 }
 
-// INV-8: the Pro package never ships inside the core package.
+// INV-8: ship the licence and upstream notices.
 const pkg = JSON.parse(read(path.join(root, 'package.json')));
-if ((pkg.files || []).some((f) => /^\.?\/?pro(\/|$)/.test(f))) {
-  problems.push('INV-8 package.json: "files" includes pro/. @browserzap/pro is proprietary and is published separately (docs/PRO.md).');
+for (const name of ['LICENSE', 'LICENSE-UPSTREAM', 'THIRD_PARTY_NOTICES.md']) {
+  if (!pkg.files?.includes(name)) problems.push('INV-8 missing package notice: ' + name);
 }
 
 const wildcardHosts = manifest.host_permissions?.includes('<all_urls>');

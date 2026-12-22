@@ -53,9 +53,9 @@ pin this document down.
 | `workflow_record` | `start` / `status` / `stop` / `discard` recording of this session's successful page calls | Typed values become `{{parameters}}` and are kept only in memory unless `keepValues`; refs become role + name; approvals are never stored |
 | `workflow_save` | Save a workflow from explicit steps | Seven page tools only; no refs, no `approvalId`; no literal value for a sensitive-looking field; args validated against each tool's schema; a step may carry `waitBeforeMs` (0–30 000) and `retry { from, attempts, backoffMs, before }`, and `pace.waitBeforeMs` is the workflow default (docs/WORKFLOWS.md §4.7 — a pace the person set, never added automatically); `onFail: "skip"` marks an optional click, key, scroll or wait (§4.8) — never a fill, select or navigation |
 | `workflow_list` / `workflow_get` / `workflow_delete` | Manage saved workflows | Local files only (docs/WORKFLOWS.md §6) |
-| `workflow_run` | Replay a workflow (`params`, `startAt`, `approvalId`; Pro: `version`, `paramSets`, `background: true` → `runId` at once, `rerunFailed: runId`) | Every step runs through the live tool path; confined to the workflow's origins; stops at the first unverified step with `stoppedAt`; a step that finally fails leaves a local screenshot path; while a background run drives the tab, acting tools answer `TAB_BUSY`. `rerunFailed` resumes at the failed step only after a bounded `wait_for_state { actionable }` probe of its target (a failed step with no target, such as a bare key press, is not resumed in place), else at the nearest `browser_navigate`, else `RESUME_UNVERIFIED` with nothing run |
-| `workflow_status` | **Pro:** one line on a background run (`"3/5 finished … running set 4, step 6/9"`); when finished, a compact result (counts, per set that did not complete: step, tool, target, code, cause, screenshot) and the report path; `cancel: true` stops it | Never returns parameter values; ≤ 700 bytes per set (docs/WORKFLOWS.md §5b) |
-| `workflow_history` / `workflow_reports` | **Pro:** versions and restore; local run reports (`id` returns one report) | `FEATURE_REQUIRES_PRO` without a licence; reports hold no values or page text |
+| `workflow_run` | Replay a workflow (`params`, `startAt`, `approvalId`, `version`, `paramSets`, `background: true` → `runId` at once, `rerunFailed: runId`) | Every step runs through the live tool path; confined to the workflow's origins; stops at the first unverified step with `stoppedAt`; a step that finally fails leaves a local screenshot path; while a background run drives the tab, acting tools answer `TAB_BUSY`. `rerunFailed` resumes at the failed step only after a bounded `wait_for_state { actionable }` probe of its target (a failed step with no target, such as a bare key press, is not resumed in place), else at the nearest `browser_navigate`, else `RESUME_UNVERIFIED` with nothing run |
+| `workflow_status` | one line on a background run (`"3/5 finished … running set 4, step 6/9"`); when finished, a compact result (counts, per set that did not complete: step, tool, target, code, cause, screenshot) and the report path; `cancel: true` stops it | Never returns parameter values; ≤ 700 bytes per set (docs/WORKFLOWS.md §5b) |
+| `workflow_history` / `workflow_reports` | versions and restore; local run reports (`id` returns one report) | Reports hold no values or page text |
 
 Browser tools are executed by the extension. `browser_status`, `browser_set_session_name`, `browser_downloads`, `feedback_*` and the `workflow_*` tools are
 answered by the MCP server (`LOCAL_TOOLS` in `tools.js`); workflow steps are then sent as ordinary browser tool calls.
@@ -192,8 +192,7 @@ it is open (a login redirect, or the person submitting the form themselves) the 
 changed and offers **Done** again. Only a **trusted** click on Done counts, only from the session's own tab; the button
 is out of the tab order so no agent key press can reach it. The toolbar badge shows while a hand-off waits.
 
-`browser_status` evidence includes `plan: { plan, licenseStatus, features, limits, expiresAt, notice, proPackage, recording }`
-(no licence id). See docs/PRO.md. It also includes
+`browser_status` evidence includes `recording` (workflow name or null) and
 `autoLaunch: { enabled, launched, launchedAt? }` — whether BrowserZap may open Chrome itself, and whether it
 did so in this session (docs/AUTO_LAUNCH.md).
 
@@ -228,7 +227,6 @@ did so in this session (docs/AUTO_LAUNCH.md).
 | `CHROME_NOT_FOUND` | needs_user | No profile is connected and Google Chrome is not installed where BrowserZap can find it. Nothing was done | Ask the user to install Google Chrome (or open it themselves) with the extension loaded |
 | `WORKFLOW_NOT_FOUND` | failed | No saved workflow (or version) by that name | `workflow_list` / `workflow_history` |
 | `RESUME_UNVERIFIED` | failed | `rerunFailed`: the page is not where the failed step expects it (the probe did not find its target) and the workflow has no earlier `browser_navigate` to start from. **Nothing was run** — no click was sent | Open the page the workflow starts on, or save it with a `browser_navigate` first, then run it from the start |
-| `FEATURE_REQUIRES_PRO` | needs_user | A Pro feature on the free plan, an expired licence, a licence without that feature, or `@browserzap/pro` not installed. `evidence`: `feature`, `plan`, `licenseStatus`. Nothing was done | Tell the user; free features keep working |
 | `INTERNAL` | failed | Bug | Report it |
 
 ## 4. Targets
@@ -484,7 +482,7 @@ Results:
   and the same `evidence.siteError`.
 - `page_inspect` reports `snapshot.siteError` (null on an ordinary page) and says so in its summary.
 - A workflow step that meets `SITE_ERROR` is recovered by repeating a group of steps
-  (docs/WORKFLOWS.md §4.7); none of this is a Pro feature.
+  (docs/WORKFLOWS.md §4.7).
 
 ## 4e. Input fidelity (0.8.5, F-1…F-6)
 

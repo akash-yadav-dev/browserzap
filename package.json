@@ -4,10 +4,10 @@
   "description": "Let your AI agent (Claude Code, Codex, Cursor or any MCP client) work in your own Chrome, with your logins, your approval and a Stop button.",
   "homepage": "https://browserzap.com",
   "bugs": {
-    "url": "https://browserzap.com/docs",
+    "url": "https://github.com/akash-yadav-dev/browserzap/issues",
     "email": "hello@browserzap.com"
   },
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "AGPL-3.0-only",
   "keywords": [
     "mcp",
     "mcp-server",

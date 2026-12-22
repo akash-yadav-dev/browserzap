@@ -345,7 +345,7 @@ export interface PanelRun {
   canContinueFrom: number | null;
   startedAt: string;
   finishedAt?: string;
-  /** Pro "Run for many": progress, and per set that did not complete where and why (never values). */
+  /** "Run for many": progress, and per set that did not complete where and why (never values). */
   batch?: {
     total: number;
     index: number;

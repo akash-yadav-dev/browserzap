@@ -7,7 +7,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ExtensionState } from '../types/protocol';
 import { panelRequest, panelTab, sendToBackground } from './api';
-import type { DeviceInfo, PlanInfo } from './Header';
 
 interface WorkflowSummary { name: string; description?: string; version?: number; steps?: number; params?: string[]; origins?: string[]; broken?: string }
 interface WorkflowDetail { name: string; params: Record<string, { description?: string; default?: string }> }
@@ -20,8 +19,6 @@ const words = (code: string | null | undefined, fallback = 'failed') => (code ??
 export function useLibrary(state: ExtensionState | null) {
   const [items, setItems] = useState<WorkflowSummary[]>([]);
   const [lastRuns, setLastRuns] = useState<Record<string, LastRun>>({});
-  const [plan, setPlan] = useState<PlanInfo | null>(null);
-  const [device, setDevice] = useState<DeviceInfo | null>(null);
   const [error, setError] = useState('');
 
   const refresh = async () => {
@@ -33,8 +30,6 @@ export function useLibrary(state: ExtensionState | null) {
     }
     setItems((reply.data?.workflows as WorkflowSummary[]) ?? []);
     setLastRuns((reply.data?.lastRuns as Record<string, LastRun>) ?? {});
-    setPlan((reply.data?.plan as PlanInfo | undefined) ?? null);
-    setDevice((reply.data?.device as DeviceInfo | undefined) ?? null);
     setError('');
   };
 
@@ -44,7 +39,7 @@ export function useLibrary(state: ExtensionState | null) {
   const finished = run && !['running', 'awaiting_approval'].includes(run.status) ? `${run.runId}:${run.status}` : '';
   useEffect(() => { if (finished) void refresh(); }, [finished]);
 
-  return { items, lastRuns, plan, device, error, refresh };
+  return { items, lastRuns, error, refresh };
 }
 
 export async function startRecording(): Promise<string> {
@@ -156,9 +151,8 @@ function ParamForm({ detail, onStart, onStartMany, onClose }: {
         <button class="btn btn-ghost wf-close" onClick={onClose}>Close</button>
       </div>
       {names.length > 0 && (
-        // Pro: one run per row, unattended. The bridge parses the list and refuses it on the free plan.
         <details class="wf-many">
-          <summary class="meta cursor-pointer">Run for many (Pro)</summary>
+          <summary class="meta cursor-pointer">Run for many</summary>
           <div class="mt-1.5 flex flex-col gap-1.5">
             <label class="meta flex flex-col gap-0.5">One row per run. First row: {names.join(',')}{names.length === 1 ? ' (or just one value per line)' : ''}
               <textarea class="wf-many-text h-24 font-mono" spellcheck={false} placeholder={names.join(',')} /></label>

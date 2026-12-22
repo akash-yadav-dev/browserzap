@@ -326,8 +326,7 @@ with a 5xx, and no false positive for a "500" in a price, a table cell or a sect
 
 Records a real form (including a ref-based fill and an approved submit), replays it with new values through a real
 side-panel approval, and checks that a changed page, an ambiguous match, an off-origin parameter and a sensitive
-field each stop the run with the page untouched. A Pro case bulk-fills three values and reads the run reports, then
-removes the licence and checks that the gate closes at once.
+field each stop the run with the page untouched. A batch test fills three values and checks run reports without a key.
 
 ## Control feedback — cursor, indicator, Stop (`scenarios.e2e.mjs`)
 

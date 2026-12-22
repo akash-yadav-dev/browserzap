@@ -76,7 +76,7 @@ export default function Workflows() {
         </li>
         <li>
           When a run stops, it says which step failed and how to continue (<code>startAt</code>), which is free.
-          <strong> Re-run failed</strong> over a batch (Pro) resumes each set at the failed step when the page has
+          <strong> Re-run failed</strong> over a batch resumes each set at the failed step when the page has
           not moved since the last verified step, otherwise at the nearest earlier page load.
         </li>
         <li>
@@ -84,7 +84,7 @@ export default function Workflows() {
         </li>
       </ul>
 
-      <h2>Many rows, unattended (Pro)</h2>
+      <h2>Many rows, unattended</h2>
       <p>
         One workflow over many rows: paste a CSV or list in the side panel (<strong>Run for many</strong>), or pass{' '}
         <code>paramSets</code>. A failed row is reported with its step and cause and the next one runs; at the end
@@ -95,8 +95,8 @@ export default function Workflows() {
       <h2>Where workflows live</h2>
       <p>
         In BrowserZap&apos;s folder on your computer, as plain files. They never contain element references, approval
-        ids or sensitive values. Saving workflows has no limit during early access. Bulk runs, background runs and run reports are planned Pro features, not on sale yet; see{' '}
-        <a href="/#pricing">pricing</a>.
+        ids or sensitive values. Each save keeps a local version. Deleting a workflow leaves its history available for restore.
+
       </p>
     </DocsPage>
   );

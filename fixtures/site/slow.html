@@ -52,12 +52,17 @@ once, and still fails clearly for something that never comes.</p>
   window.__events = [];
   function note(event) { window.__events.push(event); }
 
-  setTimeout(function () {
+  function renderProfile() {
     document.getElementById('profile-slot').innerHTML =
       '<form onsubmit="return false"><label>Display name <input type="text" id="display-name"></label> ' +
       '<button type="button" id="save-profile">Save profile</button></form>';
     document.getElementById('save-profile').addEventListener('click', function () { note('save-profile'); });
-  }, 1400);
+  }
+  window.loadProfile = function () {
+    document.getElementById('profile-slot').textContent = 'Loading profile…';
+    setTimeout(renderProfile, 1400);
+  };
+  if (!location.search.includes('manualProfile')) window.loadProfile();
 
   var cont = document.getElementById('continue');
   cont.addEventListener('click', function () { note('continue'); });

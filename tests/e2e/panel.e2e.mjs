@@ -274,7 +274,7 @@ e2e('recording refuses pages BrowserZap cannot act on, and the panel says why', 
   assert.match(reply.error, /web page/);
 });
 
-e2e('Run for many (Pro): a pasted list runs unattended, the failed row shows its step and screenshot, and Re-run failed finishes it', async () => {
+e2e('Run for many: a pasted list runs unattended, the failed row shows its step and screenshot, and Re-run failed finishes it', async () => {
   await save({
     name: 'panel-pick',
     steps: [
@@ -295,17 +295,6 @@ e2e('Run for many (Pro): a pasted list runs unattended, the failed row shows its
     await panel(`document.querySelector('.wf-start-many').click()`);
   };
 
-  // Free plan: refused in the panel, nothing runs.
-  await openMany();
-  await until(() => panel(`/BrowserZap Pro/.test(document.getElementById('wf-message').textContent)`), { what: 'Pro message' });
-
-  // Pro (a throwaway key the bridge in this process trusts).
-  const keys = crypto.generateKeyPairSync('ed25519');
-  require('../../bridge-server/entitlements.js').trustKeyForTests('test', keys.publicKey.export({ type: 'spki', format: 'pem' }));
-  const now = Math.floor(Date.now() / 1000);
-  const body = `browserzap-lic-1.${Buffer.from(JSON.stringify({ v: 1, kid: 'test', lid: 'lic_panel', plan: 'pro', iat: now, exp: now + 3600 })).toString('base64url')}`;
-  fs.writeFileSync(path.join(stack.home, 'license'), `${body}.${crypto.sign(null, Buffer.from(body), keys.privateKey).toString('base64url')}
-`);
   try {
     await openMany();
     const run = await until(async () => {
@@ -335,7 +324,6 @@ e2e('Run for many (Pro): a pasted list runs unattended, the failed row shows its
     assert.equal(again.status, 'completed', again.summary);
     assert.equal(await page('batch-accounts.html', `document.getElementById('selection-log').textContent`), 'Selected: AC-LATE');
   } finally {
-    fs.rmSync(path.join(stack.home, 'license'), { force: true });
     await page('batch-accounts.html', `localStorage.removeItem('batchLate')`).catch(() => {});
   }
 });
@@ -348,13 +336,16 @@ e2e('the side panel renders the library (screenshot for review)', async () => {
   fs.writeFileSync(path.join(out, 'library.png'), await stack.screenshot('sidepanel', { width: 420, height: 900 }));
 });
 
-e2e('Settings open on their own page: general, permissions, plan, help, advanced (screenshots for review, desktop and phone)', async () => {
+e2e('Settings open on their own page with issue and private reporting links', async () => {
   await panel(`document.getElementById('settings-btn').click()`);
   const settings = (expr) => stack.pageEval('settings.html', expr);
   await until(() => settings(`!!document.getElementById('section-permissions')`).catch(() => false), { what: 'the settings page' });
   const text = await settings(`document.getElementById('settings-page').innerText`);
-  for (const heading of ['General', 'Permissions', 'Plan', 'Help', 'Advanced']) assert.ok(text.includes(heading), `${heading} section: ${text}`);
-  assert.match(text, /Every feature is free/);
+  for (const heading of ['General', 'Permissions', 'Help', 'Advanced']) assert.ok(text.includes(heading), `${heading} section: ${text}`);
+  assert.equal(await settings(`!!document.getElementById('section-plan')`), false);
+  const links = await settings(`Array.from(document.querySelectorAll('#section-help a'), a => a.href)`);
+  assert.ok(links.includes('https://github.com/akash-yadav-dev/browserzap/issues/new/choose'));
+  assert.ok(links.includes('https://github.com/akash-yadav-dev/browserzap/security/advisories/new'));
   assert.match(text, /Agents see this profile as/);
   assert.match(text, /Attach files[\s\S]*Submit and send[\s\S]*Delete[\s\S]*Payments/);
   assert.match(text, /Passwords, one-time codes and card numbers/);

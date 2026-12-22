@@ -21,9 +21,9 @@ export const SITE = {
   npm: 'browserzap',
   npmUrl: 'https://www.npmjs.com/package/browserzap',
   storeUrl: 'https://chromewebstore.google.com/detail/bbnmhaonicbmljhbahimpgfafbjoijpe',
-  /** The early-access promise, word for word, wherever pricing is mentioned. */
+  /** Shared pricing summary. */
   earlyAccess:
-    'BrowserZap is in early access, and every feature is free. Later, some advanced workflow features may move to a paid Pro plan; safety controls (approvals, hand-offs, Stop) stay free forever, any change is announced here first, and the early-access list gets a founder discount.',
+    'BrowserZap is free and open source. Batch runs, workflow history and local reports are included. Your AI provider may charge separately.',
   contact: 'hello@browserzap.com',
   securityContact: 'security@browserzap.com',
   social: { x: 'https://x.com/akashyadav_dev', handle: '@akashyadav_dev' },
@@ -32,7 +32,7 @@ export const SITE = {
   node: 'Node.js 22 or newer',
   tools: 55,
   tests: 247,
-  license: 'Proprietary, free to start',
+  license: 'AGPL-3.0-only',
 } as const;
 
 /** What the banner, hero chip and llms.txt say about availability. */
@@ -60,7 +60,7 @@ export const DOCS: DocLink[] = [
   { href: '/docs/how-it-works', label: 'How it works', description: 'The extension, the local bridge and the MCP server; sessions, tabs, approvals, hand-offs, Stop, slow sites.' },
   { href: '/docs/tools', label: 'Tools', description: 'Every MCP tool, target matching, the result envelope and all error codes.' },
   { href: '/docs/comment-mode', label: 'Comment mode', description: 'Point at elements on any page, write notes, and send them to a coding agent with components, source files and screenshots.' },
-  { href: '/docs/workflows', label: 'Workflows', description: 'Record once, replay from the side panel, the agent or the terminal; retries, expectations and resume; many rows on Pro.' },
+  { href: '/docs/workflows', label: 'Workflows', description: 'Record once, replay from the side panel, the agent or the terminal; retries, expectations and resume; batch runs.' },
   { href: '/docs/debugging', label: 'Console & network', description: 'page_console, page_network and the 0.9.1 debug reads: one request’s headers and response body, live streams, a HAR, matched CSS, storage metadata and page dialogs — credentials redacted.' },
   { href: '/docs/files', label: 'Uploads & downloads', description: 'file_upload (secret files always refused, optional per-file approval); browser_downloads for files a click started.' },
   { href: '/docs/profiles', label: 'Chrome profiles', description: 'Several profiles at once, browser_profile_probe, browser_profile_info, PROFILE_REQUIRED, BROWSERZAP_PROFILE.' },
@@ -115,7 +115,7 @@ export const FAQS: Faq[] = [
   },
   {
     q: 'Is BrowserZap free?',
-    a: 'Yes. BrowserZap is in early access and every feature it has today is free: the Chrome extension, the companion program on npm, approvals, hand-offs, Stop, exact targeting, workflows, Comment mode, console/network and file tools. Later, some advanced workflow features may become part of a paid Pro plan. Safety controls stay free forever, any change is announced on this site first, and people on the early-access list get a founder discount.',
+    a: 'Yes. BrowserZap is free and open source under AGPL-3.0-only. Your AI provider may charge separately.',
   },
   {
     q: 'Is it in the Chrome Web Store?',
@@ -139,7 +139,7 @@ export const FAQS: Faq[] = [
   },
   {
     q: 'What changed in 0.8?',
-    a: 'You can chat with your agent in the side panel of any tab it works in: it can listen and answer there at once, each message goes to the agent working in that tab, and the conversation stays with the tab (closed tabs bring it back when reopened; a new tab starts fresh). The panel no longer sticks on Connecting, the bridge comes back by itself after the extension updates, profile names stay put, and saved workflows are unlimited during early access.',
+    a: 'You can chat with your agent in the side panel of a tab it works in.',
   },
 ];
 
@@ -352,11 +352,11 @@ export const BROWSERZAP_VALUES = [
   'Yes',
   'Yes',
   'Refused with candidates',
-  'Yes (free in early access)',
-  'Pro',
+  'Yes (free)',
+  'Included',
   'No, by design',
   'Yes',
-  'Free in early access; Pro planned',
+  'Free and open source',
 ] as const;
 
 /** Where BrowserZap is honestly not the right tool, repeated on every comparison page. */
@@ -364,7 +364,7 @@ export const ZAP_LIMITS = [
   'Runs on Windows, macOS and Linux with Chrome; Edge and WSL work too.',
   'Chrome only, no Firefox or WebKit: it is not a cross-browser test runner.',
   'No cloud browser or remote scale: it runs on your computer.',
-  'Pro (many rows, reports) is planned and not on sale yet.',
+  'Each workflow batch supports up to 50 rows.',
 ] as const;
 
 export interface Competitor {
@@ -487,7 +487,7 @@ export const COMPETITORS: Competitor[] = [
     browserzapWins: [
       'Works in your existing Chrome profile and logins, with you watching and able to stop it.',
       'Approvals for consequential actions and a hand-off for passwords and one-time codes.',
-      'Record and replay a task with new values; many rows and run reports are planned Pro features.',
+      'Record and replay a task with new values; many rows and run reports are included.',
       'No arbitrary JavaScript tool: the agent gets task-level browser tools only.',
     ],
     competitorWins: [
@@ -559,7 +559,7 @@ export const COMPETITORS: Competitor[] = [
     browserzapWins: [
       'Risk-based approval before submits, sends, payments and deletions; Browser MCP pairs once and then lets the agent act.',
       'A hand-off for passwords, cards and one-time codes, with the person finishing the step on the page.',
-      'Record once and replay with new values; many rows and runs with a report are planned Pro features.',
+      'Record once and replay with new values; many rows and runs with a report are included.',
       'Task-level tools instead of an eval command, so arbitrary code is not part of the contract.',
     ],
     competitorWins: [
@@ -571,7 +571,7 @@ export const COMPETITORS: Competitor[] = [
     chooseThem:
       'Choose Browser MCP for a quick, minimal local setup where you watch the agent and do not need saved workflows or per-action approvals.',
     chooseZap:
-      'Choose BrowserZap when you need approvals before consequential actions, a password hand-off, and repeatable workflows; run reports are a planned Pro feature.',
+      'Choose BrowserZap when you need approvals before consequential actions, a password hand-off, and repeatable workflows; run reports are included.',
     values: [
       'Yes',
       'No (one Allow per pairing)',
@@ -774,9 +774,9 @@ export const COMPETITORS: Competitor[] = [
     bestFor: 'Claude subscribers who want Claude itself to browse, research and act in their tabs.',
     browserzapWins: [
       'Works with any MCP agent, not only Claude: Claude Code, Codex, Cursor or a mix.',
-      'Free during early access; no Claude subscription is required for the browser layer.',
+      'Free; no Claude subscription is required for the browser layer.',
       'Deterministic exact targeting and ambiguity refusal, rather than a model choosing the next click.',
-      'Record and replay workflows with parameters and resume, plus several Chrome profiles; run reports and history are planned Pro features.',
+      'Record and replay workflows with parameters and resume, plus several Chrome profiles; run reports and history are included.',
     ],
     competitorWins: [
       'Native Claude in the side panel, with Cowork, skills, plugins and connectors.',
@@ -842,9 +842,9 @@ export const COMPETITORS: Competitor[] = [
     bestFor: 'Google AI subscribers who want Gemini itself to research, fill forms and run errands in Chrome.',
     browserzapWins: [
       'Works with any MCP agent, not only Gemini; your coding agent can drive the same browser.',
-      'Free during early access; no Google AI subscription is required for the browser layer.',
+      'Free; no Google AI subscription is required for the browser layer.',
       'Exact semantic targeting and ambiguity refusal instead of a model deciding the click.',
-      'Replayable workflows with parameters, approvals and a password hand-off, local only; reports are a planned Pro feature.',
+      'Replayable workflows with parameters, approvals and a password hand-off, local only; reports are included.',
     ],
     competitorWins: [
       'Built into Chrome, with no extension to install.',

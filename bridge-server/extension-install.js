@@ -219,7 +219,7 @@ function uninstallExtension(purge, { register = true } = {}) {
   }
 
   const config = configDir();
-  const configWhat = 'config, pairing token, workflows, run reports, screenshots and licence';
+  const configWhat = 'config, pairing token, workflows, run reports, screenshots and legacy data';
   if (purge && fs.existsSync(config)) {
     const reason = unsafeTarget(config);
     // Only a file BrowserZap alone writes counts as proof: `logs/` or `runs/` also exist in many unrelated folders.
