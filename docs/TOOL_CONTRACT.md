@@ -574,10 +574,11 @@ A fix is never required for any safety control: removing every style fix leaves 
 | `{ sweep: [...devices] }` | One call: apply each device, wait (bounded) for the page to report that size, screenshot it, then reset. At most 6 devices and one 6 MiB image budget; the result carries each image as an MCP `image` block plus its local path in `screenshots`, and says so if it had to stop early |
 
 The built-in list is Chrome DevTools' published metrics for those devices; the MCP server resolves it
-(`bridge-server/viewport.js`) and the extension receives explicit numbers, never a name to look up. Nothing is stored:
-one viewport state per tab, in memory. It is cleared when the debugger is detached (Chrome clears the overrides with it,
-and the panel stops saying "Viewing as…"), on `reset`, on **Stop / Take over**, when the panel hands the tab back, and
-when the session ends. While an emulation is on, the debugger is held open so it cannot idle away underneath it; on a
+(`bridge-server/viewport.js`) and the extension receives explicit numbers, never a name to look up. Viewport details live in memory. A tab ID marker in session storage lets cleanup retry after a worker restart.
+A debugger detach clears device overrides, but a tab zoom can survive it. Reset, **Stop / Take over**, panel handback
+and session end request cleanup. If Chrome refuses a viewport reset, the tool reports an error and the panel offers
+Reset again for pending changes. A condition-only reset reports the fields cleared and keeps `emulation.active`
+true while any condition remains. While an emulation is on, the debugger is held open so it cannot idle away underneath it; on a
 zoom-only call, or on reset, the hold is released. The layout follows the emulated width at once; a page rendered on the
 server from the user agent follows it on the next navigation (the agent can call `browser_navigate` again).
 

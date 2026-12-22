@@ -340,12 +340,15 @@ export function handleRuntimeMessage(
       const tabId = Number(message.tabId);
       if (!Number.isInteger(tabId)) break;
       resetViewport(tabId, true)
-        .then(({ held }) => { if (held) releaseDebugger(tabId); })
-        .catch(() => {})
-        .finally(() => {
-          addLog({ source: 'user', action: 'Viewport reset', status: 'success' });
+        .then(({ held, complete }) => {
+          if (held) releaseDebugger(tabId);
+          return complete;
+        })
+        .catch(() => false)
+        .then((ok) => {
+          addLog({ source: 'user', action: ok ? 'Viewport reset' : 'Viewport reset incomplete', status: ok ? 'success' : 'error' });
           broadcastState();
-          sendResponse({ ok: true });
+          sendResponse({ ok });
         });
       return true;
     }

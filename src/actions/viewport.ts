@@ -89,6 +89,7 @@ async function doSweep(id: string, ctx: ActionContext, devices: ViewportDevice[]
   const screenshots: Array<{ device: string; data: string; format: 'jpeg' }> = [];
   let bytes = 0;
   let truncated: string | null = null;
+  let resetComplete = false;
   try {
     await prepareForCapture(ctx);
     for (const device of devices) {
@@ -122,10 +123,11 @@ async function doSweep(id: string, ctx: ActionContext, devices: ViewportDevice[]
   } finally {
     // One hold exists either way: the one this call took, or the one an earlier
     // device emulation already had. The reset ends the emulation, so it goes.
-    await resetViewport(ctx.tabId, true);
+    resetComplete = (await resetViewport(ctx.tabId, true)).complete;
     releaseDebugger(ctx.tabId);
     await restoreAfterCapture(ctx);
   }
+  if (!resetComplete) throw new ActionFailure('INTERNAL', 'Chrome did not fully reset the tab after the sweep. Retry page_viewport with reset: true.');
   const names = results.map((r) => `${r.device} (${r.width} × ${r.height})`).join(', ');
   return completed(id,
     `Captured ${screenshots.length} screenshot(s), one per device: ${names}.${truncated ? ` ${truncated}` : ''} The tab is back to its real window.`,
@@ -149,9 +151,9 @@ export async function doViewport(id: string, ctx: ActionContext, params: Params)
   if (devices) return doSweep(id, ctx, devices);
 
   if (params.reset === true || (!device && zoom === null)) {
-    const before = viewportFor(ctx.tabId);
-    const { wasActive } = await resetViewport(ctx.tabId, true);
-    if (before?.held) releaseDebugger(ctx.tabId);
+    const { wasActive, held, complete } = await resetViewport(ctx.tabId, true);
+    if (held) releaseDebugger(ctx.tabId);
+    if (!complete) throw new ActionFailure('INTERNAL', 'Chrome did not fully reset the tab. Retry page_viewport with reset: true.');
     return completed(id,
       wasActive ? 'Back to the real window: device emulation and zoom are cleared for this tab.' : 'This tab was already showing its real window; zoom is 100 %.',
       { payload: { viewport: { active: false, mode: 'reset' } } },
