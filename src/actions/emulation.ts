@@ -48,6 +48,8 @@ export interface ViewportRecord {
   label: string;
   device: ViewportDevice | null;
   zoom: number | null;
+  /** A failed viewport reset is independent of condition-only resets. Zoom survives detach. */
+  resetPending?: 'zoom' | 'debugger';
   /** The debugger is held open while an emulation is on, so it cannot idle away underneath it. */
   held: boolean;
 }
@@ -191,12 +193,12 @@ export async function applyZoom(tabId: number, zoom: number): Promise<ViewportRe
  * restart. Lifecycle clean-up calls it without `force`, so a person's own zoom
  * on a tab BrowserZap never touched is left alone.
  */
-export async function resetViewport(tabId: number, force = false): Promise<{ wasActive: boolean; held: boolean }> {
+export async function resetViewport(tabId: number, force = false): Promise<{ wasActive: boolean; held: boolean; complete: boolean }> {
   const record = records.get(tabId);
   const condition = conditions.get(tabId);
   // No record, but BrowserZap did change this tab before the worker restarted: clear it all the same.
   const changedBefore = !record && !condition && (await touchedTabs()).has(tabId);
-  if (!record && !condition && !force && !changedBefore) return { wasActive: false, held: false };
+  if (!record && !condition && !force && !changedBefore) return { wasActive: false, held: false, complete: true };
   const held = record?.held === true || condition?.held === true;
   records.delete(tabId);
   // The conditions first: they are the ones Chrome still has to be told about. Their commands are sent before the
@@ -206,19 +208,28 @@ export async function resetViewport(tabId: number, force = false): Promise<{ was
   // Never attaches (attemptClear): a reset at the end of a session must leave the
   // tab let go of, not take it back.
   const wanted = condition ? conditionFields(condition) : 0;
-  const [cleared, metrics, touch, userAgent] = await Promise.all([
+  const [cleared, metrics, touch, userAgent, zoomCleared] = await Promise.all([
     clearConditions(tabId),
     attemptClear(tabId, 'Emulation.clearDeviceMetricsOverride'),
     attemptClear(tabId, 'Emulation.setTouchEmulationEnabled', { enabled: false }),
     attemptClear(tabId, 'Emulation.setUserAgentOverride', { userAgent: '' }),
-    setZoom(tabId, 1).catch(() => {}),
+    setZoom(tabId, 1).then(() => true, () => false),
   ]);
   const failures = [metrics, touch, userAgent].filter((reason) => reason !== null);
   // The "BrowserZap changed this tab" mark goes last, and only when Chrome took every clear: a clear that failed or
   // timed out leaves the mark, so a later reset (after a worker restart too) still knows there is something to undo
   // (SEC-H10). A tab that is already detached answers "not attached", which counts as cleared.
-  if (failures.length === 0 && cleared.length === wanted) await setTouched(tabId, false);
-  return { wasActive: Boolean(record ?? condition), held };
+  const complete = zoomCleared && failures.length === 0 && cleared.length === wanted;
+  if (complete) await setTouched(tabId, false);
+  else {
+    // The caller releases the old hold even on failure. Leave a retry affordance
+    // without reapplying the old zoom on the next navigation.
+    if (condition && conditions.get(tabId) === condition) condition.held = false;
+    if (!records.has(tabId) && (record || condition || changedBefore)) {
+      records.set(tabId, { tabId, label: 'Reset incomplete', device: null, zoom: null, held: false, resetPending: zoomCleared ? 'debugger' : 'zoom' });
+    }
+  }
+  return { wasActive: Boolean(record ?? condition), held, complete };
 }
 
 /**
@@ -259,7 +270,7 @@ export function emulationDetached(tabId: number): void {
   conditions.delete(tabId);
   const record = records.get(tabId);
   if (!record) return;
-  if (record.zoom !== null) {
+  if (record.zoom !== null || record.resetPending === 'zoom') {
     records.set(tabId, { ...record, held: false });
     return;
   }
@@ -503,7 +514,7 @@ function publishConditions(tabId: number): void {
   const label = state ? conditionLabel(state) : '';
   if (existing) {
     if (state?.held) existing.held = true;
-    if (!existing.device && existing.zoom === null && label) existing.label = label;
+    if (!existing.resetPending && !existing.device && existing.zoom === null && label) existing.label = label;
     return;
   }
   if (!label) return;
@@ -523,10 +534,9 @@ function conditionFields(state: ConditionState): number {
 async function clearConditions(tabId: number): Promise<string[]> {
   const state = conditions.get(tabId);
   if (!state) return [];
-  conditions.delete(tabId);
   // Every clear is sent at once, in this order, and answered on its own (attemptClear never throws): one that
   // Chrome refuses or leaves unanswered for CLEAR_TIMEOUT_MS does not hold up the rest.
-  const clears: Array<[string, Promise<string | null>]> = [];
+  const clears: Array<[Exclude<keyof ConditionState, 'tabId' | 'held'>, Promise<string | null>]> = [];
   if (state.network) {
     const clear = NETWORK_CLEAR[state.network.route];
     clears.push(['network', attemptClear(tabId, clear.method, clear.params)]);
@@ -537,7 +547,12 @@ async function clearConditions(tabId: number): Promise<string[]> {
   if (state.timezone !== null) clears.push(['timezone', attemptClear(tabId, 'Emulation.setTimezoneOverride', { timezoneId: '' })]);
   if (state.locale !== null) clears.push(['locale', attemptClear(tabId, 'Emulation.setLocaleOverride', { locale: '' })]);
   const answers = await Promise.all(clears.map(([, answer]) => answer));
-  return clears.filter((_, i) => answers[i] === null).map(([field]) => field);
+  const cleared = clears.filter((_, i) => answers[i] === null).map(([field]) => field);
+  if (conditions.get(tabId) === state) {
+    for (const field of cleared) state[field] = null;
+    if (!conditionFields(state)) conditions.delete(tabId);
+  }
+  return cleared;
 }
 
 interface NotApplied {
@@ -561,17 +576,14 @@ export async function doEmulate(id: string, ctx: ActionContext, params: Params):
   if (params.reset === true) {
     const before = conditions.get(tabId) ?? null;
     const cleared = await clearConditions(tabId);
-    // Chrome refused every clear command: the overrides are still on, so the record
-    // goes back — the panel stays true, a later reset tries again, and the hold that
-    // keeps Chrome from dropping them is not given away (which would leave the
-    // emulation on with nothing holding the session).
-    const stillOn = Boolean(before) && cleared.length === 0;
-    if (stillOn && before) conditions.set(tabId, before);
+    // A partially cleared tab still needs its hold and an accurate label.
+    const stillOn = conditions.has(tabId);
+    if (stillOn) publishConditions(tabId);
     const record = records.get(tabId);
     // The label and the hold belong to this module only when no device or zoom
     // names the view; a device emulation keeps the hold it took.
     let released = false;
-    if (!stillOn && record && !record.device && record.zoom === null) {
+    if (!stillOn && record && !record.resetPending && !record.device && record.zoom === null) {
       records.delete(tabId);
       if (record.held) {
         releaseDebugger(tabId);
@@ -592,7 +604,7 @@ export async function doEmulate(id: string, ctx: ActionContext, params: Params):
       'colorScheme', 'reducedMotion', 'forcedColors', 'contrast', 'geolocation', 'timezone', 'locale']
       .filter((field) => params[field] !== undefined);
     const summary = [
-      cleared.length
+      stillOn ? 'Chrome could not clear all emulated conditions. Retry the reset.' : cleared.length
         ? `Every emulated condition is cleared for this tab: ${cleared.join(', ')}.`
         : before
           ? 'The emulated conditions could not be cleared; Chrome refused every clear command.'

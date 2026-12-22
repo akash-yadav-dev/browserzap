@@ -318,6 +318,36 @@ function holdCommands(tabId) {
 
 const ALL_CONDITIONS = { offline: true, cpuRate: 4, mediaType: 'print', geolocation: { latitude: 1, longitude: 2 }, timezone: 'Europe/Paris', locale: 'fr-FR' };
 
+test('viewport reset retries a refused timezone and a failed zoom before dropping the mark', async () => {
+  const tabId = tab++;
+  await emulation.doEmulate('retry', emuCtx(tabId), { timezone: 'Europe/Paris', cpuRate: 4 });
+  sendHandler = (t, method) => t === tabId && method === 'Emulation.setTimezoneOverride' ? new Error('refused') : {};
+  const zoom = chromeStub.tabs.setZoom;
+  try {
+    const first = await emulation.resetViewport(tabId, true);
+    sendHandler = () => ({});
+    chromeStub.tabs.setZoom = async () => { throw new Error('zoom refused'); };
+    const offset = sendLog.length;
+    const second = await emulation.resetViewport(tabId, true);
+    const retried = sendLog.slice(offset).map(([, method]) => method);
+    assert.ok(retried.includes('Emulation.setTimezoneOverride'));
+    assert.ok(!retried.includes('Emulation.setCPUThrottlingRate'));
+    assert.equal(first.complete, false);
+    assert.equal(second.complete, false);
+    await emulation.doEmulate('conditions-only', emuCtx(tabId), { reset: true });
+    assert.ok(emulation.viewportList().some((view) => view.tabId === tabId));
+    emulation.emulationDetached(tabId);
+    assert.ok(emulation.viewportList().some((view) => view.tabId === tabId));
+    assert.ok(sessionStore.bz_emulated_tabs.includes(tabId));
+  } finally {
+    chromeStub.tabs.setZoom = zoom;
+    sendHandler = () => ({});
+    dbg.releaseDebugger(tabId);
+  }
+  assert.equal((await emulation.resetViewport(tabId, true)).complete, true);
+  assert.ok(!sessionStore.bz_emulated_tabs.includes(tabId));
+});
+
 test('perf 3b-2: a reset sends every clear without waiting for the one before it, conditions first, and keeps the result per field', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const tabId = tab++;
@@ -372,6 +402,10 @@ test('perf 3b-2: page_emulate reset still names the fields Chrome cleared, in or
   try {
     const out = await emulation.doEmulate('p4', emuCtx(tabId), { reset: true });
     assert.deepEqual(out.data.evidence.cleared, ['network', 'cpuRate', 'media', 'geolocation', 'locale']);
+    assert.equal(out.data.emulation.active, true);
+    sendHandler = () => ({});
+    const next = await emulation.doEmulate('retry', emuCtx(tabId), { reset: true });
+    assert.deepEqual(next.data.evidence.cleared, ['timezone']);
   } finally {
     sendHandler = () => ({});
   }
