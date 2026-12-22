@@ -271,7 +271,7 @@ if (args.includes('--license') || args.includes('--license-status') || args.incl
 }
 
 if (args.includes('--uninstall')) {
-  require('./extension-install').uninstallExtension(args.includes('--purge'));
+  require('./extension-install').uninstallExtension(args.includes('--purge'), { register: !args.includes('--no-registry') });
 } else if (args.includes('--purge')) {
   process.stderr.write('Usage: node bridge-server/index.js --uninstall --purge\n');
   process.exit(2);
