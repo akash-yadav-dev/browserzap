@@ -146,6 +146,16 @@ function save(definition, { overwrite = false } = {}) {
     }
   }
   wf.version = (previous?.version ?? 0) + 1;
+  // Deletion leaves history intact. Recreating or restoring must never replace an old version.
+  const history = path.join(workflowsDir(), '.history', wf.name);
+  if (fs.existsSync(path.join(history, `v${wf.version}.json`))) {
+    for (const entry of fs.readdirSync(history)) {
+      const match = /^v(\d+)\.json$/.exec(entry);
+      if (match && Number.isSafeInteger(Number(match[1]) + 1)) {
+        wf.version = Math.max(wf.version, Number(match[1]) + 1);
+      }
+    }
+  }
   wf.createdAt = previous?.createdAt ?? now;
   wf.updatedAt = now;
   writeAtomic(fileFor(wf.name), wf);

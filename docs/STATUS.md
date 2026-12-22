@@ -1,3 +1,9 @@
+## Unreleased changes
+
+BrowserZap is moving to AGPL-3.0-only. The bridge includes workflow history, batch runs and reports. The plan, licence checks and device identifier are removed. Outside changes require owner review. See [Contributing](../CONTRIBUTING.md).
+
+## Previous release snapshot
+
 # BrowserZap — status
 
 **22 December 2026 · 0.9.3 in review.** The audit and module splits are complete on `feature/perf-wave2`.

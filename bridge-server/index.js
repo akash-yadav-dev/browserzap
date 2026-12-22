@@ -196,7 +196,7 @@ if (args.includes('--runs')) {
     for (const r of reports) process.stdout.write(`${JSON.stringify(r)}\n`);
     process.exit(0);
   }
-  if (reports.length === 0) process.stdout.write('No run reports yet. They are written for BrowserZap Pro runs and every batch (paramSets) run.\n');
+  if (reports.length === 0) process.stdout.write('No run reports yet. They are written for workflow runs and batches.\n');
   const mins = (ms) => (ms >= 60_000 ? `${Math.round(ms / 60_000)} min` : `${Math.round((ms ?? 0) / 1000)} s`);
   for (const r of reports) {
     const when = String(r.startedAt ?? '').replace('T', ' ').slice(0, 16);
@@ -238,38 +238,6 @@ if (args.includes('--screenshots')) {
   process.exit(0);
 }
 
-// ─── Licence (docs/PRO.md) ───────────────────────────────────────────────────
-
-if (args.includes('--license') || args.includes('--license-status') || args.includes('--license-remove')) {
-  const entitlements = require('./entitlements');
-  if (args.includes('--license-remove')) {
-    const removed = entitlements.removeLicense();
-    process.stdout.write(removed ? 'Licence removed. BrowserZap is on the free plan.\n' : 'No licence was installed.\n');
-    process.exit(0);
-  }
-  if (args.includes('--license')) {
-    const token = args[args.indexOf('--license') + 1];
-    if (!token || token.startsWith('--')) {
-      process.stderr.write('Usage: node bridge-server/index.js --license <licence token>\n');
-      process.exit(2);
-    }
-    const result = entitlements.activateLicense(token);
-    if (result.status === 'invalid') {
-      process.stderr.write(`That licence was not accepted: ${result.reason}. Nothing was changed.\n`);
-      process.exit(1);
-    }
-  }
-  const plan = entitlements.currentPlan();
-  process.stdout.write(`Plan:     ${plan.plan}\n`);
-  process.stdout.write(`Licence:  ${plan.licenseStatus}${plan.reason ? ` (${plan.reason})` : ''}\n`);
-  if (plan.expiresAt) process.stdout.write(`Paid to:  ${plan.expiresAt}  (grace until ${plan.graceEndsAt})\n`);
-  process.stdout.write(`Features: ${plan.features.length ? plan.features.join(', ') : 'free core'}\n`);
-  if (plan.limits.workflows !== undefined) process.stdout.write(`Limits:   ${plan.limits.workflows} saved workflows\n`);
-  if (plan.notice) process.stdout.write(`${plan.notice}\n`);
-  process.stderr.write(`[browserzap] licence file: ${entitlements.licensePath()}\n`);
-  process.exit(0);
-}
-
 if (args.includes('--uninstall')) {
   require('./extension-install').uninstallExtension(args.includes('--purge'), { register: !args.includes('--no-registry') });
 } else if (args.includes('--purge')) {
@@ -307,20 +275,16 @@ Usage:
   browserzap uninstall [--purge]        Remove the host registration, installed extension copy
                                         and agent guide
   browserzap run <workflow> [--params <file.csv|file.json>] [--stop-on-error]
-                                        Run a saved workflow with no agent; one run per row (Pro for
-                                        more than one). Exit code 0 when every run completed
+                                        Run a saved workflow with no agent; one run per row.
   browserzap                            Start the MCP server (default)
   browserzap --bridge                   Start the standalone WebSocket bridge
   browserzap --extension                Developer: copy the built extension to the install folder (source checkout only)
   browserzap --uninstall                Remove the installed extension copy (keeps your data)
   browserzap --uninstall --purge
                                         Also remove the config folder (pairing token,
-                                        workflows, run reports, screenshots, licence)
+                                        workflows, run reports, screenshots)
   browserzap --print-token              Print the pairing token (fallback if native messaging is unavailable)
   browserzap --port 9000                Use a custom bridge port
-  browserzap --license <tok>            Activate a BrowserZap Pro licence
-  browserzap --license-status           Show the plan and licence
-  browserzap --license-remove           Go back to the free plan
   browserzap --logs [N]                 Show the last N session-log entries (--json, --session id;
                                         --timings: p50/p90 per tool and phase over the last 7 days)
   browserzap --screenshots              Show where screenshots are kept (--prune removes old ones now)

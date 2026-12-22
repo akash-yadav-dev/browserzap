@@ -26,16 +26,8 @@ const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-background-tes
 test.after(() => fs.rmSync(sandbox, { recursive: true, force: true }));
 
 const ORIGIN = 'http://127.0.0.1:8788';
-const PRELOAD = path.join(import.meta.dirname, 'helpers', 'trust-test-key.cjs');
-const keys = crypto.generateKeyPairSync('ed25519');
 const tinyJpeg = Buffer.from('ffd8ffd9', 'hex').toString('base64');
 
-function license(home) {
-  const now = Math.floor(Date.now() / 1000);
-  const payload = { v: 1, kid: 'test', lid: 'lic_test', plan: 'pro', iat: now, exp: now + 86400 };
-  const body = `browserzap-lic-1.${Buffer.from(JSON.stringify(payload)).toString('base64url')}`;
-  fs.writeFileSync(path.join(home, 'license'), `${body}.${crypto.sign(null, Buffer.from(body), keys.privateKey).toString('base64url')}\n`);
-}
 
 /**
  * An account switcher: search, click the row, done. "MISSING" has no row.
@@ -76,15 +68,12 @@ function fakeSwitcher(gate = {}) {
   };
 }
 
-async function stack({ licensed = true, gate } = {}) {
+async function stack({ gate } = {}) {
   const home = fs.mkdtempSync(path.join(sandbox, 'home-'));
-  if (licensed) license(home);
   const s = await startStdioStack({
     sandbox,
     home,
     onAction: fakeSwitcher(gate),
-    nodeArgs: ['-r', PRELOAD],
-    env: { BROWSERZAP_TEST_LICENSE_PUBLIC_KEY: keys.publicKey.export({ type: 'spki', format: 'pem' }) },
   });
   const saved = (await s.call('workflow_save', {
     name: 'switch-account',
@@ -415,20 +404,10 @@ test('the person pressing Stop on the page stops a background run', async (t) =>
   assert.equal(end.result.completed, 0);
 });
 
-test('free plan: background, rerunFailed and workflow_status answer FEATURE_REQUIRES_PRO', async (t) => {
-  const s = await stack({ licensed: false });
-  t.after(() => s.stop());
-  for (const [tool, args] of [
-    ['workflow_run', { name: 'switch-account', params: { account: 'A' }, background: true }],
-    ['workflow_run', { name: 'switch-account', rerunFailed: 'run_00000000' }],
-    ['workflow_status', {}],
-  ]) {
-    assert.equal((await s.call(tool, args)).envelope.error.code, 'FEATURE_REQUIRES_PRO', `${tool} ${JSON.stringify(args)}`);
-  }
-  // A bad set is refused before anything runs.
-  const licensed = await stack();
-  t.after(() => licensed.stop());
-  const bad = (await licensed.call('workflow_run', { name: 'switch-account', paramSets: [{ account: 'A' }, { acct: 'B' }], background: true })).envelope;
+test('invalid batch parameters fail before execution', async (t) => {
+  const client = await stack();
+  t.after(() => client.stop());
+  const bad = (await client.call('workflow_run', { name: 'switch-account', paramSets: [{ account: 'A' }, { acct: 'B' }], background: true })).envelope;
   assert.equal(bad.error.code, 'INVALID_ARGUMENT');
   assert.match(bad.summary, /Parameter set 2/);
 });
@@ -438,14 +417,12 @@ test('browserzap run --params: a CSV from a terminal, through the same MCP path'
   t.after(() => s.stop());
   const csv = path.join(s.home, 'accounts.csv');
   fs.writeFileSync(csv, '﻿account\r\nAA-1\r\nMISSING\r\nAA-3\r\n');
-  const child = spawn(process.execPath, ['-r', PRELOAD, path.join(root, 'bridge-server', 'index.js'), 'run', 'switch-account', '--params', csv], {
+  const child = spawn(process.execPath, [path.join(root, 'bridge-server', 'index.js'), 'run', 'switch-account', '--params', csv], {
     env: {
       ...process.env,
       BROWSERZAP_HOME: s.home,
       BROWSERZAP_AUTO_LAUNCH: '0',
       BROWSERZAP_BRIDGE_PORT: String(s.port),
-      BROWSERZAP_TEST_LICENSE_PUBLIC_KEY: keys.publicKey.export({ type: 'spki', format: 'pem' }),
-      NODE_OPTIONS: `-r ${PRELOAD}`,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -464,8 +441,8 @@ test('browserzap run --params: a CSV from a terminal, through the same MCP path'
   assert.equal(await new Promise((resolve) => bad.on('exit', resolve)), 2);
 });
 
-test('browserzap run --params with one row is an ordinary run, so the free plan can use it', async (t) => {
-  const s = await stack({ licensed: false });
+test('browserzap run --params with one row is an ordinary run, without a batch wrapper', async (t) => {
+  const s = await stack();
   t.after(() => s.stop());
   const csv = path.join(s.home, 'one.csv');
   fs.writeFileSync(csv, 'account\nAA-1\n');
@@ -479,7 +456,6 @@ test('browserzap run --params with one row is an ordinary run, so the free plan 
   child.stderr.on('data', (c) => { err += c; });
   const code = await new Promise((resolve) => child.on('exit', resolve));
   assert.equal(code, 0, `${out}\n${err}`);
-  assert.equal(out.includes('FEATURE_REQUIRES_PRO'), false);
 });
 
 // ─── perf 3a: parameter values are kept only while a re-run could still need them ───
@@ -528,11 +504,9 @@ test('keepForRerun: nothing is kept when every set completed, the unfinished set
 
 test('BUG-H1: the side panel\'s "Re-run failed" resumes at the failed step, after probing it', async (t) => {
   const home = fs.mkdtempSync(path.join(sandbox, 'panel-home-'));
-  license(home);
   const was = process.env.BROWSERZAP_HOME;
   process.env.BROWSERZAP_HOME = home;
   t.after(() => { if (was === undefined) delete process.env.BROWSERZAP_HOME; else process.env.BROWSERZAP_HOME = was; });
-  require('../bridge-server/entitlements.js').trustKeyForTests('test', keys.publicKey.export({ type: 'spki', format: 'pem' }));
   const { createPanelRunner } = require('../bridge-server/panel.js');
   wfs.save({
     name: 'switch-account',

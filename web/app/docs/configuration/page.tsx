@@ -28,7 +28,7 @@ const COMMANDS: Array<[string, string, boolean?]> = [
   ['browserzap doctor', 'Check the helper registration, the extension id, the launcher, the bridge and your MCP clients; add --json for an agent.'],
   ['browserzap profiles', 'Connected and known Chrome profiles, their versions and builds, the bridge port and the same fixes (--json for an agent; --forget clears remembered site-to-profile hints and last-used profile per folder).'],
   ['browserzap restart-bridge', 'Replace a bridge that will not pair (another install’s secret, an old version).', true],
-  ['browserzap run <workflow> --params rows.csv', 'Run a saved workflow with no agent, one run per row (more than one row is Pro).'],
+  ['browserzap run <workflow> --params rows.csv', 'Run a saved workflow with no agent, one run per row.'],
   ['browserzap --logs | --runs', 'The value-free session log (--timings prints p50/p90 per tool and phase over 7 days), or saved workflow run reports; each takes --json and a count.'],
   ['browserzap --screenshots', 'Show screenshot folder, file count, size and retention (--prune removes old screenshots now).'],
   ['browserzap --extension', 'Developer path: sync the built extension/ into the folder Chrome loads. A store install has no bundled extension.'],
@@ -81,7 +81,7 @@ export default function Configuration() {
       <h2>Where your data lives</h2>
       <p>
         <code>%LOCALAPPDATA%\BrowserZap</code> on Windows, <code>~/.config/BrowserZap</code> on macOS and Linux: the pairing secret, workflows, run reports,
-        screenshots, Comment mode batches, the session log and your licence. Readable only by your user account.
+        screenshots, Comment mode batches, the session log. Readable only by your user account.
         See <a href="/privacy">privacy</a> for what each one holds and never holds.
       </p>
     </DocsPage>

@@ -128,7 +128,7 @@ More: <https://browserzap.com/docs/troubleshooting>.
 | `browserzap doctor` | Checks the helper registration, the launcher, Chrome policy, the extension id, the connection, and each MCP client's entry (add `--json` for an agent) |
 | `browserzap profiles` | Lists the connected Chrome profiles and the ones that connected before but are not connected now, with the one fix for each (add `--json` for an agent) |
 | `browserzap restart-bridge` | Replaces a bridge that will not pair (another install's secret or an old version) |
-| `browserzap run <workflow> --params rows.csv` | Runs a saved workflow without an agent (one row on the free plan) |
+| `browserzap run <workflow> --params rows.csv` | Runs a saved workflow without an agent (up to 50 rows per batch) |
 | `browserzap uninstall` | Removes the helper registration (and a developer's unpacked copy); keeps your data |
 | `browserzap uninstall --purge` | Also removes your BrowserZap data folder (cannot be undone) |
 
@@ -145,12 +145,13 @@ Chrome updates the extension from the Chrome Web Store by itself. Your workflows
 If the extension is older than the companion program, the agent's status result says so: Chrome retries on its own, or
 open `chrome://extensions` and press **Update**.
 
-## Free and Pro
+## Workflows and local storage
 
-Every live browser tool, Comment mode, console and network reading, and every safety control are free, and saved
-workflows are unlimited during early access. BrowserZap Pro — automation at scale: workflows over many rows, background runs,
-history and run reports — is coming, as a monthly, yearly or lifetime licence. Any change to plans is announced on
-<https://browserzap.com> first. Safety controls are never paid features.
+Batch runs, background runs, version history and reports are included. Each save keeps a local copy of the workflow, including literal arguments. Use parameters for private inputs. Deleting a workflow leaves its versions available for restore.
+
+## Contributing
+
+[Report a bug or request a feature](https://github.com/akash-yadav-dev/browserzap/issues/new/choose). See [CONTRIBUTING.md](https://github.com/akash-yadav-dev/browserzap/blob/main/CONTRIBUTING.md) for review and testing. [Report security issues privately](https://github.com/akash-yadav-dev/browserzap/security/advisories/new).
 
 ## Privacy
 
@@ -173,5 +174,5 @@ page goes to the AI client you connected, under that client's terms. Full policy
 
 ## Licence
 
-BrowserZap is proprietary software, free to use on the free plan. See `LICENSE`. It includes code from
+BrowserZap is open source under GNU AGPL version 3 only. See [the licence](https://github.com/akash-yadav-dev/browserzap/blob/main/LICENSE). It includes code from
 Open Browser Control (MIT); see `LICENSE-UPSTREAM` and `THIRD_PARTY_NOTICES.md`.

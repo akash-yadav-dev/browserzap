@@ -24,7 +24,6 @@ let stack;
 let mcp;
 let base;
 let skipReason = null;
-const keys = crypto.generateKeyPairSync('ed25519');
 
 test.before(async () => {
   stack = await startStack();
@@ -33,20 +32,14 @@ test.before(async () => {
     return;
   }
   base = stack.fixtures.base;
-  const now = Math.floor(Date.now() / 1000);
-  const body = `browserzap-lic-1.${Buffer.from(JSON.stringify({ v: 1, kid: 'test', lid: 'lic_unattended', plan: 'pro', iat: now, exp: now + 3600 })).toString('base64url')}`;
-  fs.writeFileSync(path.join(stack.home, 'license'), `${body}.${crypto.sign(null, Buffer.from(body), keys.privateKey).toString('base64url')}\n`);
   mcp = startMcp({
     home: stack.home,
     port: stack.bridgePort,
-    nodeArgs: ['-r', path.join(ROOT, 'tests', 'helpers', 'trust-test-key.cjs')],
-    env: { BROWSERZAP_TEST_LICENSE_PUBLIC_KEY: keys.publicKey.export({ type: 'spki', format: 'pem' }) },
   });
   await until(() => mcp.stderr().includes('session_registered'), { what: 'MCP session' });
 });
 
 test.after(async () => {
-  if (stack && !stack.skip) fs.rmSync(path.join(stack.home, 'license'), { force: true });
   if (mcp) await mcp.stop();
   if (stack && !stack.skip) await stack.stop();
 });

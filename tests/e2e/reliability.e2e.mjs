@@ -23,7 +23,6 @@ let stack;
 let mcp;
 let base;
 let skipReason = null;
-const keys = crypto.generateKeyPairSync('ed25519');
 
 test.before(async () => {
   stack = await startStack();
@@ -35,8 +34,6 @@ test.before(async () => {
   mcp = startMcp({
     home: stack.home,
     port: stack.bridgePort,
-    nodeArgs: ['-r', path.join(ROOT, 'tests', 'helpers', 'trust-test-key.cjs')],
-    env: { BROWSERZAP_TEST_LICENSE_PUBLIC_KEY: keys.publicKey.export({ type: 'spki', format: 'pem' }) },
   });
   await until(() => mcp.stderr().includes('session_registered'), { what: 'MCP session' });
 });
@@ -66,17 +63,6 @@ async function approveInPanel(approvalId) {
   await stack.panelEval(`document.querySelector('${selector}').click()`);
 }
 
-/** Run a bulk case with a Pro licence for this install. */
-async function withLicence(fn) {
-  const now = Math.floor(Date.now() / 1000);
-  const body = `browserzap-lic-1.${Buffer.from(JSON.stringify({ v: 1, kid: 'test', lid: 'lic_reliability', plan: 'pro', iat: now, exp: now + 3600 })).toString('base64url')}`;
-  fs.writeFileSync(path.join(stack.home, 'license'), `${body}.${crypto.sign(null, Buffer.from(body), keys.privateKey).toString('base64url')}\n`);
-  try {
-    await fn();
-  } finally {
-    fs.rmSync(path.join(stack.home, 'license'), { force: true });
-  }
-}
 
 const ACCOUNTS = ['AA-10003', 'AA-10050', 'AA-10053', 'AK-10060', 'AP-10172'];
 
@@ -135,7 +121,6 @@ e2e('the account-switching workflow completes 5/5 for five accounts, recovering 
   const saved = (await call('workflow_get', { name: 'switch-account' })).workflow;
   assert.equal(saved.steps.length, 9);
 
-  await withLicence(async () => {
     const bulk = await call('workflow_run', {
       name: 'switch-account',
       paramSets: ACCOUNTS.map((account) => ({ account })),
@@ -148,7 +133,6 @@ e2e('the account-switching workflow completes 5/5 for five accounts, recovering 
     assert.ok(recovered.length >= 1, `a set that hit the window recorded its recovery: ${JSON.stringify(bulk.evidence.runs)}`);
     assert.equal(recovered[0].recoveries[0].cause, 'site_error');
     assert.equal(recovered[0].recoveries[0].from, 0, 'the replay went back to the navigation');
-  });
 
   assert.equal(await page('slow-api.html', `document.getElementById('current').textContent`), 'Current account: AP-10172');
   assert.match(await page('slow-api.html', `location.hash`), /AP-10172$/);

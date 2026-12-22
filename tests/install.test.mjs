@@ -11,7 +11,7 @@
  *   - `packageRoot` is a source-checkout shape: bridge-server/, package.json and
  *     a built extension/ — the developer path (Load unpacked).
  *   - `npmRoot` is the npm tarball shape since 0.7.0: bridge-server/,
- *     package.json and the trust preload, with no extension/ and no src/.
+ *     package.json, with no extension/ and no src/.
  *     There the extension comes from the Chrome Web Store (WP1/WP2, D3).
  */
 
@@ -31,8 +31,6 @@ const { createBridgeServer } = require('../bridge-server/server.js');
 const packageRoot = fs.mkdtempSync(path.join(repo, '.install-test-'));
 const cli = path.join(packageRoot, 'bridge-server', 'index.js');
 const bundledExtension = path.join(packageRoot, 'extension');
-/** Preload for this root's own bridge modules, so the test key is trusted by the process that verifies it. */
-const trustTestKey = path.join(packageRoot, 'trust-test-key.cjs');
 
 /** The same package without the extension: what `npm i -g browserzap` installs. */
 const npmRoot = fs.mkdtempSync(path.join(repo, '.install-test-npm-'));
@@ -41,12 +39,6 @@ const npmCli = path.join(npmRoot, 'bridge-server', 'index.js');
 fs.cpSync(path.join(repo, 'bridge-server'), path.join(packageRoot, 'bridge-server'), { recursive: true });
 // bridge-server reads its version from ../package.json, exactly as in the packed package.
 fs.copyFileSync(path.join(repo, 'package.json'), path.join(packageRoot, 'package.json'));
-fs.writeFileSync(
-  trustTestKey,
-  "'use strict';\n" +
-    'const pem = process.env.BROWSERZAP_TEST_LICENSE_PUBLIC_KEY;\n' +
-    "if (pem) require('./bridge-server/entitlements.js').trustKeyForTests('test', pem);\n",
-);
 
 // A real build when there is one; otherwise a stand-in with the same shape.
 const realBuild = path.join(repo, 'extension', 'manifest.json');
@@ -66,7 +58,6 @@ const bundledManifest = JSON.parse(fs.readFileSync(path.join(bundledExtension, '
 // ─── The npm-shaped root (no extension/, no src/) ────────────────────────────
 fs.cpSync(path.join(repo, 'bridge-server'), path.join(npmRoot, 'bridge-server'), { recursive: true });
 fs.copyFileSync(path.join(repo, 'package.json'), path.join(npmRoot, 'package.json'));
-fs.copyFileSync(trustTestKey, path.join(npmRoot, 'trust-test-key.cjs'));
 
 test.after(() => {
   fs.rmSync(packageRoot, { recursive: true, force: true });
@@ -103,8 +94,8 @@ function makeSandbox() {
   };
 }
 
-function runCli(box, argv, { preload = false, env = {}, cli: cliPath = cli } = {}) {
-  const args = preload ? ['-r', trustTestKey, cliPath, ...argv] : [cliPath, ...argv];
+function runCli(box, argv, { env = {}, cli: cliPath = cli } = {}) {
+  const args = [cliPath, ...argv];
   const result = spawnSync(process.execPath, args, {
     cwd: repo,
     env: { ...box.env, ...env },
@@ -161,18 +152,6 @@ function writeFile(file, content) {
   fs.writeFileSync(file, content);
 }
 
-/** A licence signed with a throwaway key the test-only preload trusts (kid "test"). */
-function signedLicence() {
-  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
-  const now = Math.floor(Date.now() / 1000);
-  const body = `browserzap-lic-1.${Buffer.from(
-    JSON.stringify({ v: 1, kid: 'test', lid: 'lic_install', plan: 'pro', iat: now - 60, exp: now + 30 * 86_400 }),
-  ).toString('base64url')}`;
-  return {
-    token: `${body}.${crypto.sign(null, Buffer.from(body), privateKey).toString('base64url')}`,
-    publicKey: publicKey.export({ type: 'spki', format: 'pem' }),
-  };
-}
 
 function pairingToken(box) {
   return fs.readFileSync(path.join(box.config, 'bridge-secret'), 'utf8').trim();
@@ -319,14 +298,13 @@ test('doctor passes on an npm install: the extension checks name the store build
 
 // ─── Upgrade from an older version ───────────────────────────────────────────
 
-test('an upgrade from a pre-rename "Browsio" install keeps pairing, workflows, reports, screenshots and licence', () => {
+test('an upgrade from a pre-rename "Browsio" install keeps pairing, workflows, reports, screenshots and legacy data', () => {
   const box = makeSandbox();
   try {
     const token = 'a'.repeat(64);
-    const licence = signedLicence();
     const before = {
       'bridge-secret': `${token}\n`,
-      license: `${licence.token}\n`,
+      license: 'legacy-file',
       'workflows/report.json': '{"name":"report","version":3}',
       'runs/2026-10-01T09-00-00-batch.json': '{"kind":"batch","ok":true}',
       'logs/2026-10-01.jsonl': '{"kind":"call","ok":true}\n',
@@ -335,13 +313,8 @@ test('an upgrade from a pre-rename "Browsio" install keeps pairing, workflows, r
     for (const [rel, content] of Object.entries(before)) writeFile(path.join(box.legacy, rel), content);
     assert.equal(fs.existsSync(box.config), false, 'the rename has not happened yet');
 
-    const result = runCli(box, ['--license-status'], {
-      preload: true,
-      env: { BROWSERZAP_TEST_LICENSE_PUBLIC_KEY: licence.publicKey },
-    });
+    const result = runCli(box, ['--runs']);
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /Plan:\s+pro/, 'the licence moved with the folder and still unlocks Pro');
-    assert.match(result.stdout, /Licence:\s+valid/);
 
     assert.equal(fs.existsSync(box.legacy), false, 'the pre-rename folder is gone');
     const after = readTree(box.config);
@@ -403,7 +376,7 @@ test('--uninstall --purge also removes the config folder, and nothing else', () 
     assert.equal(result.status, 0, result.stderr);
     assert.equal(fs.existsSync(box.config), false, 'the config folder is gone');
     assert.equal(fs.existsSync(box.extension), false);
-    assert.match(result.stdout, /config, pairing token, workflows, run reports, screenshots and licence/);
+    assert.match(result.stdout, /config, pairing token, workflows, run reports, screenshots and legacy data/);
     assert.equal(fs.readFileSync(decoy, 'utf8'), '{"other":true}', 'a neighbouring application folder is untouched');
   } finally {
     cleanup(box);

@@ -141,7 +141,6 @@ test('every caller keeps its own mode and folder rules: a private file never bec
   // What differs between the callers is exactly what sharing the helper could flatten without any other test noticing.
   const calls = {
     'agent-guide.js': ['writeFileAtomic(file, content, { mode: 0o644, keepMode: true, dir: true });'],
-    'device.js': ['writeFileAtomic(devicePath(), JSON.stringify(record, null, 2), { dir: true });'],
     'extension-id.js': ["writeFileAtomic(file, '{\"allowDevExtension\":true}\\n', { dir: 0o700 });"],
     'feedback.js': ['writeFileAtomic(file, content);'],
     'pairing.js': ['writeFileAtomic(pairedPath(), JSON.stringify(state, null, 2), { dir: true });'],
@@ -159,6 +158,7 @@ test('every caller keeps its own mode and folder rules: a private file never bec
     'setup-write.js': [
       'atomicWrite(file, content, mode === undefined ? { keepMode: true, dir: 0o700 } : { mode, dir: 0o700 });',
     ],
+    'workflow-archive.js': ['writeFileAtomic(file, body, { dir: 0o700, unique: true });'],
     'workflow-store.js': ['writeFileAtomic(file, body, { unique: true });'],
   };
   const folder = path.join(import.meta.dirname, '..', 'bridge-server');

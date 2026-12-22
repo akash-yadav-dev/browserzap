@@ -71,6 +71,7 @@ module.exports = (env, argv) => {
       ...(e2e ? [new E2EMarkerPlugin()] : []),
       new CopyPlugin({
         patterns: [
+          ...['LICENSE', 'LICENSE-UPSTREAM', 'THIRD_PARTY_NOTICES.md'].map((name) => ({ from: name, to: name.startsWith('LICENSE') ? name + '.txt' : name })),
           { from: 'src/manifest.json', to: 'manifest.json' },
           { from: 'src/sidepanel/sidepanel.html', to: 'sidepanel.html' },
           { from: 'src/settings/settings.html', to: 'settings.html' },

@@ -165,8 +165,8 @@ export default async function ComparisonPage({ params }: Props) {
 
         <h2>Pricing</h2>
         <p>
-          <strong>BrowserZap:</strong> the core is free on npm ({SITE.npmUrl}). Pro — many rows in one run, reports,
-          history — is planned and not on sale yet; safety controls are never paid features.
+          <strong>BrowserZap:</strong> Free and open source under AGPL-3.0-only, including batch runs, reports and history.
+
         </p>
         <p>
           <strong>{entry.name}:</strong> {entry.price} ({entry.license}). Prices and terms can change; the source

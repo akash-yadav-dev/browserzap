@@ -2,14 +2,13 @@
 
 BrowserZap is a local-first Chrome extension plus a loopback bridge that lets an MCP agent drive a tab
 in the user's own browser (same profile, same logins). Since 0.3.0 it also saves and replays
-workflows, and has a free/Pro split. This file is the entry point for coding agents; the
+workflows under AGPL-3.0-only. This file is the entry point for coding agents; the
 user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 
 ## Start here
 
 - `docs/AUDIT.md` — **audit tracker**: every 2026-10-22 finding (AU-01…AU-31) and whether it is fixed, open or awaiting a decision.
 - `docs/ROADMAP_1.0.md` — **locked road to 1.0.0** (2026-10-29): 0.5.1 bugs/store id → 0.5.2 console + network → 0.5.3 Edge/WSL → 0.5.4 files → 0.5.5 Comment mode → 0.6.0 resolver engine → … → 1.0.0. Read before planning work.
-- `docs/PRO_ROADMAP.md` — **draft Product & Pro roadmap (2026-11-06), awaiting the owner's review.** Not a plan of record; do not build from it until it is reviewed.
 - `docs/archive/NEXT_RELEASE_SCOPE.md` — **0.4.0 scope**: per-step pacing, step-group retry, `SITE_ERROR` (P0-1…P0-3 shipped), never-stuck batches with reports, background runs, cursor UI (from the first real-site test).
 - `README.md` is the user guide and the npm package page; `docs/DEVELOPMENT.md` is the developer guide (build, scripts, layout); `CHANGELOG.md` holds the release notes.
 - `docs/STATUS.md` — **current status**: phases, defect log (D-20…D-34), the audit summary, latest
@@ -27,7 +26,6 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
   one, `PROFILE_REQUIRED`, and since 0.9.1 aliases, the read-only probe and what "not connected" means.
 - `docs/TARGETING_COMPARISON.md` — duplicate-heavy pages vs Playwright MCP and Chrome DevTools MCP.
 - `docs/WORKFLOWS.md` — record/replay: what is stored, how a run stays safe, file format.
-- `docs/PRO.md` — free vs Pro, licence tokens, issuing, signing keys, packaging, payments.
 - `docs/TESTING.md` — the test layers, the stress and workflow suites, the headed check headless
   cannot replace, and latest results.
 - `docs/ADR/` — decisions; ADR-005 (workflow persistence) and ADR-006 (free/Pro boundary) are new.
@@ -76,9 +74,8 @@ npm run logs                            :: session log (docs/SESSION_LOG.md)
 npm run demo                            :: headed 14-step walkthrough -> artifacts/demo/
 npm run benchmark                       :: vs Playwright MCP + Chrome DevTools MCP
 node scripts/demo-report.mjs            :: -> artifacts/browserzap-demo-report.html
-node bridge-server/index.js --license-status
 node bridge-server/index.js setup           :: register the native messaging host (npx browserzap setup)
-node bridge-server/index.js run <wf> --params <file.csv>  :: run a saved workflow per row, no agent (Pro for >1 row)
+node bridge-server/index.js run <wf> --params <file.csv>  :: run a saved workflow per row, no agent
 node bridge-server/index.js doctor          :: host manifest, registry, extension id, bridge, MCP clients (--json)
 node bridge-server/index.js profiles        :: connected and known Chrome profiles, versions, builds, bridge port (--json)
 node bridge-server/index.js --extension     :: plant the built extension under the user's profile
@@ -121,7 +118,7 @@ node bridge-server/index.js --uninstall [--purge]
 | `bridge-server/extension-install.js`, `profiles-command.js` | `--extension` (the unpacked copy) and `uninstall`/`--uninstall` with its path guards (`unsafeTarget`); `browserzap profiles`. `index.js` is argument dispatch and start-up and loads these only for their command |
 | `bridge-server/fs-util.js` | `writeFileAtomic`: the one write-beside-and-rename for the bridge's own files (private 0600 from the temporary file on, keep-mode and directory mode as options); `entitlements.js` and `pro/` keep their own |
 | `bridge-server/ensure-bridge.js` | "Ensure a bridge listens" shared by the MCP server and the native host (bounded polls) |
-| `bridge-server/mcp-server.js` | The MCP server's composition root: builds the pieces below, wires them together, runs a tool call (`callTool`, `executeTool`: the one path for live calls and workflow steps) and starts. `proGate` is built by `workflow-service.js` and reached only through `mcp-workflow-tools.js` |
+| `bridge-server/mcp-server.js` | The MCP server's composition root: builds the pieces below, wires them together, runs a tool call (`callTool`, `executeTool`: the one path for live calls and workflow steps) and starts. |
 | `bridge-server/mcp-bridge-link.js`, `mcp-auto-launch.js` | The WebSocket to the bridge (hello with the pairing secret, session, `bridgeRequest`, reconnect, goodbye; the only module that touches the socket, tells the rest through hooks); and starting Chrome when no extension is connected (profile-count cache, bounded wait) |
 | `bridge-server/mcp-profile-tools.js`, `mcp-status.js` | `browser_list/select_profile`, `_profile_info`, `_profile_probe` and the profile remembered per client and folder; `browser_status` |
 | `bridge-server/mcp-file-tools.js`, `mcp-feedback.js` | Downloads, saved HARs and `file_upload` checks; `feedback_list`/`_get`/`_wait` and the unread count |
@@ -140,10 +137,9 @@ node bridge-server/index.js --uninstall [--purge]
 | `src/background/workflow-panel.ts` | Panel relay and teach-by-demonstration orchestration |
 | `src/styles/rules.ts`, `src/background/styles.ts`, `src/settings/StyleFixes.tsx` | Style fixes (D-0.9-1): CSS only, 64 KB per site, the overlay selector guard; `insertCSS` per tab and again on every page load; Settings → Style fixes |
 | `src/permissions/rules.ts`, `src/background/permissions.ts`, `src/settings/` | Permissions (D-0.8-12): preparation goes ahead, commits ask; Allow / Ask / Block per category and "Always allow on this site"; the Settings page (`settings.html`, options page) the side panel's gear opens |
-| `bridge-server/entitlements.js` | Licence verification (Ed25519, offline), plans, features, free limits |
-| `pro/` | `@browserzap/pro` (**proprietary**): history, bulk runs, reports, licence issuer |
+| `bridge-server/workflow-archive.js` | Version history, batch runs and local reports |
 | `tests/e2e/` | Real-Chromium harness; `scenarios`, `stress`, `workflows` suites; benchmark and demo |
-| `tests/helpers/` | Shared stdio stack; test-only licence-key preload |
+| `tests/helpers/` | Shared stdio stack |
 
 ## Styling
 
@@ -268,8 +264,7 @@ JavaScript and test hooks: keep them.
 - Never add arbitrary code execution (`execute_js`) or log form values, credentials or page text.
 - Workflow steps must go through `executeTool`; never add a replay-only path that skips extension
   policy. Never store refs, approval ids or sensitive values in a workflow.
-- Never gate a safety control behind Pro. Licensing and any network call stay out of `src/` (INV-7);
-  `pro/` stays out of the core package (INV-8).
+- Keep outbound network calls out of `src/` (INV-7) and include licence notices in packages (INV-8).
 - Native messaging (`host-install.js`, driven by `setup.js`, ADR-010) is registered per user under HKCU. Tests must inject the
   registry runner and a sandbox config dir, or use `--no-registry`; never run `setup` against the
   real registry or edit the owner's real Claude Code / Codex / Cursor configs. Both uninstall spellings accept `--no-registry`. In sandbox tests also set

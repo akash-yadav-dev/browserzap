@@ -62,10 +62,10 @@ commands or counts change.
   reviewable steps.
 - Delete the branch after merging.
 
-## 4. Secrets and private code
+## 4. Secrets and contributions
 
-- Never commit the licence signing key (`%USERPROFILE%\.browserzap-licensing\`), pairing tokens, licence tokens or `.env`
-  files.
-- `pro/` is proprietary. It must move to a private repository before the core repository is made public
-  (docs/PRO.md §5).
+Outside changes require review by @akash-yadav-dev. See [Contributing](../CONTRIBUTING.md).
+
+- Keep tokens, signing keys, private data and environment files out of Git.
+
 - `artifacts/` is generated and git-ignored; regenerate it with the commands in AGENTS.md.

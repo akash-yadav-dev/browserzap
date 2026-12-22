@@ -30,7 +30,6 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = parseInt(process.env.BROWSERZAP_BRIDGE_PORT || process.env.BRIDGE_PORT || '9334', 10);
 const LOOPBACK = '127.0.0.1';
 const { PROTOCOL_VERSION } = createRequire(import.meta.url)('../bridge-server/server.js');
-const { currentPlan } = createRequire(import.meta.url)('../bridge-server/entitlements.js');
 const { configDir } = createRequire(import.meta.url)('../bridge-server/secret.js');
 const { isListening, helloProbe } = createRequire(import.meta.url)('../bridge-server/probe.js');
 
@@ -212,21 +211,6 @@ async function main() {
     );
     if (!ok) criticalFailure = true;
   }
-
-  // 8. Plan and licence (informational unless a licence file is unusable)
-  const plan = currentPlan();
-  const proInstalled = fs.existsSync(path.join(root, 'pro', 'index.js')) || fs.existsSync(path.join(root, 'node_modules', '@browserzap', 'pro'));
-  const planDetail = [
-    `${plan.plan} plan (licence: ${plan.licenseStatus}${plan.reason ? `, ${plan.reason}` : ''})`,
-    plan.expiresAt ? `paid to ${plan.expiresAt.slice(0, 10)}` : null,
-    plan.plan !== 'free' && !proInstalled ? 'but @browserzap/pro is not installed' : null,
-  ].filter(Boolean).join(', ');
-  record(
-    'Plan and licence',
-    plan.licenseStatus !== 'invalid',
-    planDetail,
-    'The licence file is unusable. Activate a new one: node bridge-server/index.js --license <token>, or remove it: --license-remove',
-  );
 
   // Report
   let width = 0;

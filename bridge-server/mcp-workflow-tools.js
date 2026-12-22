@@ -1,20 +1,17 @@
 'use strict';
 
 /**
- * BrowserZap — the workflow tools of one MCP session (docs/WORKFLOWS.md, docs/PRO.md).
+ * BrowserZap — the workflow tools of one MCP session (docs/WORKFLOWS.md).
  *
  * workflow_record, _save, _list, _get, _delete, _history, _reports, _run and _status: the recording in progress, the
  * runs started with `background: true`, and a workflow run itself. It was the workflow part of mcp-server.js and
  * moved here unchanged. Every step of a run goes through `executeTool` (mcp-server.js), the one path a live call
- * takes, so a replayed step gets exactly the checks a live call gets; this module never talks to the extension
- * itself. The free-plan limit and the one Pro gate (`proGate`) are workflow-service.js, shared with the side-panel
- * runner.
+ * takes, so a replayed step gets exactly the checks a live call gets; this module never talks to the extension directly.
  *
- * State, one set per `createWorkflowTools` call: the active recording (in memory only), the Pro package, and the
+ * State, one set per `createWorkflowTools` call: the active recording (in memory only), and the
  * background-run registry (parameter values stay in memory).
  */
 
-const { currentPlan, hasFeature } = require('./entitlements');
 const { errorEnvelope, okEnvelope } = require('./executor');
 const { STATUS_DEADLINE_MS } = require('./limits');
 const { createWorkflowService, checkStep, stepLogEntry } = require('./workflow-service');
@@ -43,9 +40,9 @@ function createWorkflowTools({
   /** The active recording for this MCP session, if any. In memory only. */
   let recorder = null;
 
-  /** Free-plan limit, Pro gate, history and reports: shared with the side-panel runner. */
+  /** History and reports: shared with the side-panel runner. */
   const service = createWorkflowService({ log });
-  const { pro, proGate, saveWorkflow } = service;
+  const { archive, saveWorkflow } = service;
 
   function fromWorkflowError(traceId, err) {
     if (err instanceof WorkflowError) return errorEnvelope(traceId, err.code, err.message, err.nextAction);
@@ -58,17 +55,14 @@ function createWorkflowTools({
       switch (toolName) {
         case 'workflow_record': return recordTool(traceId, args);
         case 'workflow_save': {
-          const { gate, wf } = saveWorkflow(traceId, args, args.overwrite === true);
-          if (gate) return gate;
+          const { wf } = saveWorkflow(traceId, args, args.overwrite === true);
           return okEnvelope(traceId, `Saved "${wf.name}" v${wf.version}: ${wf.steps.length} step(s) on ${wf.origins.join(', ')}.`,
             { workflow: workflows.summaryOf(wf) });
         }
         case 'workflow_list': {
-          const plan = currentPlan();
           const saved = workflows.list();
           return okEnvelope(traceId, `${saved.length} saved workflow(s).`, {
             workflows: saved,
-            plan: { plan: plan.plan, limits: plan.limits },
           });
         }
         case 'workflow_get': {
@@ -77,31 +71,26 @@ function createWorkflowTools({
         }
         case 'workflow_delete': {
           workflows.remove(args.name);
-          const kept = pro && hasFeature('workflow.history');
-          return okEnvelope(traceId, `Deleted "${args.name}".${kept ? ' Its versions stay in the history and can be restored.' : ''}`);
+          return okEnvelope(traceId, `Deleted "${args.name}". Its versions stay in the history and can be restored.`);
         }
         case 'workflow_history': {
-          const gate = proGate(traceId, 'workflow.history');
-          if (gate) return gate;
           if (args.restoreVersion !== undefined) {
-            const wf = pro.restore(args.name, args.restoreVersion);
+            const wf = archive.restore(args.name, args.restoreVersion);
             return okEnvelope(traceId, `Restored version ${args.restoreVersion} of "${args.name}" as v${wf.version}.`, { workflow: workflows.summaryOf(wf) });
           }
-          const versions = pro.versions(args.name);
+          const versions = archive.versions(args.name);
           if (versions.length === 0 && !workflows.exists(args.name)) {
             return errorEnvelope(traceId, 'WORKFLOW_NOT_FOUND', `No workflow or history named "${args.name}".`);
           }
           return okEnvelope(traceId, `${versions.length} saved version(s) of "${args.name}".`, { versions });
         }
         case 'workflow_reports': {
-          const gate = proGate(traceId, 'workflow.reports');
-          if (gate) return gate;
           if (args.id !== undefined) {
-            const report = pro.report(args.id);
+            const report = archive.report(args.id);
             if (!report) return errorEnvelope(traceId, 'INVALID_ARGUMENT', `No report "${args.id}".`, 'Call workflow_reports without id to list them.');
-            return okEnvelope(traceId, report.summary ?? `Report ${args.id}.`, { report, path: pro.reportPath(args.id) });
+            return okEnvelope(traceId, report.summary ?? `Report ${args.id}.`, { report, path: archive.reportPath(args.id) });
           }
-          const reports = pro.reports({ name: args.name, limit: args.limit ?? 20 });
+          const reports = archive.reports({ name: args.name, limit: args.limit ?? 20 });
           return okEnvelope(traceId, `${reports.length} run report(s).`, { reports });
         }
         case 'workflow_run': return await runTool(requestId, traceId, args, progress);
@@ -142,8 +131,7 @@ function createWorkflowTools({
       case 'stop': {
         if (!recorder) return errorEnvelope(traceId, 'INVALID_ARGUMENT', 'Nothing is being recorded.', 'Start with workflow_record action "start".');
         const definition = recorder.definition({ keepValues: args.keepValues === true });
-        const { gate, wf } = saveWorkflow(traceId, definition, recorder.overwrite);
-        if (gate) return gate;
+        const { wf } = saveWorkflow(traceId, definition, recorder.overwrite);
         recorder = null;
         const params = Object.keys(wf.params);
         return okEnvelope(traceId,
@@ -157,13 +145,7 @@ function createWorkflowTools({
   }
 
   async function runTool(requestId, traceId, args, progress) {
-    if (args.version !== undefined) {
-      const gate = proGate(traceId, 'workflow.history');
-      if (gate) return gate;
-    }
     if (args.paramSets !== undefined || args.background === true || args.rerunFailed !== undefined) {
-      const gate = proGate(traceId, 'workflow.bulk');
-      if (gate) return gate;
       if (args.paramSets !== undefined && args.params !== undefined) {
         return errorEnvelope(traceId, 'INVALID_ARGUMENT', 'Give either params or paramSets, not both.');
       }
@@ -174,7 +156,7 @@ function createWorkflowTools({
         `Call workflow_status with runId "${running.runId}" (cancel: true stops it).`);
     }
     if (args.rerunFailed !== undefined) return rerunFailedTool(traceId, args);
-    const wf = args.version !== undefined ? pro.readVersion(args.name, args.version) : workflows.load(args.name);
+    const wf = args.version !== undefined ? archive.readVersion(args.name, args.version) : workflows.load(args.name);
 
     if (args.background === true) {
       if (args.startAt !== undefined || args.approvalId !== undefined) {
@@ -228,7 +210,7 @@ function createWorkflowTools({
   }
 
   /**
-   * One workflow run, or one per parameter set (Pro). Shared by foreground and
+   * One workflow run, or one per parameter set. Shared by foreground and
    * background runs: every step goes through executeTool, and a step that
    * finally fails leaves a screenshot of the page behind (local, the same
    * redaction as screenshot_capture).
@@ -271,7 +253,7 @@ function createWorkflowTools({
     };
     if (paramSets === undefined) return runOnce(params, true, startAt);
     let first = true;
-    return pro.runBulk({
+    return archive.runBulk({
       wf,
       paramSets,
       labels,
@@ -337,8 +319,6 @@ function createWorkflowTools({
   }
 
   function statusOfRuns(traceId, args) {
-    const gate = proGate(traceId, 'workflow.bulk');
-    if (gate) return gate;
     if (args.runId === undefined) {
       const runs = backgroundRuns.list();
       return okEnvelope(traceId, runs.length ? runs.map((job) => backgroundRuns.line(job)).join(' ') : 'No background runs in this session.',
@@ -350,7 +330,7 @@ function createWorkflowTools({
     if (job.result) {
       const compact = compactBatch(job.result);
       payload.result = compact;
-      if (compact.report) payload.reportPath = pro.reportPath(compact.report);
+      if (compact.report) payload.reportPath = archive.reportPath(compact.report);
     }
     const unfinished = job.total - job.done;
     const next = job.state === 'running'
@@ -375,12 +355,6 @@ function createWorkflowTools({
       { runId: job.runId }, { paramSets: paramSets.length, rerunOf: previous.runId });
   }
 
-  /** Plan details for browser_status. No licence id: status output may be pasted into bug reports. */
-  function planEvidence() {
-    const { plan, licenseStatus, features, limits, expiresAt, notice } = currentPlan();
-    return { plan, licenseStatus, features, limits, expiresAt, notice, proPackage: Boolean(pro), recording: recorder ? recorder.name : null };
-  }
-
   /** The recording, if any, hears every call the agent makes (and every step of a composite call). */
   function observe(toolName, args, env) {
     if (recorder) recorder.observe(toolName, args, env);
@@ -395,7 +369,7 @@ function createWorkflowTools({
     }
   }
 
-  return { workflowTool, backgroundRuns, hasPendingNotice: () => pendingNotices > 0, pro, planEvidence, observe, userHandoff };
+  return { workflowTool, backgroundRuns, hasPendingNotice: () => pendingNotices > 0, recording: () => recorder?.name ?? null, observe, userHandoff };
 }
 
 module.exports = { createWorkflowTools };

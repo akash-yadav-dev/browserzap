@@ -5,8 +5,6 @@ import type { ExtensionState } from '../types/protocol';
 import { copyText } from './api';
 import { IconSettings } from './icons';
 
-export interface PlanInfo { plan: 'free' | 'pro'; status: string; licenseId: string | null; expiresAt: string | null; notice: string | null; reason: string | null }
-export interface DeviceInfo { short: string; createdAt: string | null }
 
 /** The built-in workflow runner (bridge-server/panel.js) is not an agent. */
 export const PANEL_SESSION = 'panel';
@@ -111,8 +109,7 @@ export function connectionOf(state: ExtensionState | null, port: number, agents:
   };
 }
 
-export function Header({ connection, plan }: { connection: Connection; plan: PlanInfo | null }) {
-  const isPro = plan?.plan === 'pro';
+export function Header({ connection }: { connection: Connection }) {
   return (
     <header id="header" class="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-bg-1 px-3 py-2">
       <div class="flex min-w-0 items-center gap-2">
@@ -126,7 +123,6 @@ export function Header({ connection, plan }: { connection: Connection; plan: Pla
         </div>
       </div>
       <div class="flex shrink-0 items-center gap-1">
-        {isPro && <span id="plan-badge" class="pill pill-ok">pro</span>}
         {/* Settings live on their own page (settings.html, the options page): room for permissions and every field. */}
         <button id="settings-btn" class="icon-btn" type="button" title="Settings" aria-label="Open settings"
           onClick={() => { void chrome.runtime.openOptionsPage(); }}>

@@ -39,7 +39,6 @@ const { DEFAULT_PORT, sanitizeSessionName } = require('./constants');
 const { CALL_DEADLINE_MS, MAX_STREAM_MESSAGES, MAX_STORAGE_ITEMS } = require('./limits');
 const { MCP_TOOLS, LOCAL_TOOLS, validateArguments, configuredProfile, toolsForProfile, publishedTools } = require('./tools');
 const { planViewport } = require('./viewport');
-const { currentPlan } = require('./entitlements');
 const { errorEnvelope, executeStep, createActionClient } = require('./executor');
 const { createSessionLog, describeArgs, describeResult } = require('./session-log');
 const screenshots = require('./screenshots');
@@ -181,7 +180,7 @@ const workflowTools = createWorkflowTools({
   stdinClosed: () => stdinClosed,
   shutdown,
 });
-const { workflowTool, backgroundRuns, pro, observe: observeRecording } = workflowTools;
+const { workflowTool, backgroundRuns, observe: observeRecording } = workflowTools;
 
 const profileTools = createProfileTools({
   bridgeRequest,
@@ -195,7 +194,7 @@ const { profileTool } = profileTools;
 const { statusTool, connectedExtensionVersion } = createStatusTool({
   link,
   autoLaunch: autoLaunchTools.autoLaunch,
-  planEvidence: workflowTools.planEvidence,
+  recording: workflowTools.recording,
   sessionLog,
   bindRememberedProfile: () => profileTools.bindRememberedProfile(),
   getProfileNotice: () => profileTools.notice(),
@@ -630,4 +629,4 @@ log('server_started', {
 // A bridge that cannot be started is not fatal: the stdio server keeps serving, and every browser call answers
 // BRIDGE_DISCONNECTED with what to run (E5). Never leave the failure as an unhandled rejection.
 ensureBridge().catch((err) => log('bridge_start_failed', { message: err.message }));
-log('ready', { tools: MCP_TOOLS.length, allowedOrigins: ALLOWED_ORIGINS ? ALLOWED_ORIGINS.length : 0, plan: currentPlan().plan, proPackage: Boolean(pro) });
+log('ready', { tools: MCP_TOOLS.length, allowedOrigins: ALLOWED_ORIGINS ? ALLOWED_ORIGINS.length : 0 });

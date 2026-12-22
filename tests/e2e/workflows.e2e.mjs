@@ -21,7 +21,6 @@ let mcp;
 let base;
 let altBase;
 let skipReason = null;
-const keys = crypto.generateKeyPairSync('ed25519');
 
 test.before(async () => {
   stack = await startStack();
@@ -39,13 +38,10 @@ test.after(async () => {
   if (stack && !stack.skip) await stack.stop();
 });
 
-/** An MCP client that trusts a throwaway licence key (only used once a licence file exists). */
 async function client() {
   const c = startMcp({
     home: stack.home,
     port: stack.bridgePort,
-    nodeArgs: ['-r', path.join(ROOT, 'tests', 'helpers', 'trust-test-key.cjs')],
-    env: { BROWSERZAP_TEST_LICENSE_PUBLIC_KEY: keys.publicKey.export({ type: 'spki', format: 'pem' }) },
   });
   await until(() => c.stderr().includes('session_registered'), { what: 'MCP session' });
   return c;
@@ -200,12 +196,7 @@ e2e('a sensitive field in a workflow hands over to the user and stays empty', as
   assert.equal((await call('task_resume', { waitMs: 5000 })).ok, true);
 });
 
-e2e('Pro in the browser: bulk-fill three people, every run verified, reports written', async () => {
-  // Activate a licence for this install and restart the client so it reads it.
-  const now = Math.floor(Date.now() / 1000);
-  const body = `browserzap-lic-1.${Buffer.from(JSON.stringify({ v: 1, kid: 'test', lid: 'lic_e2e', plan: 'pro', iat: now, exp: now + 3600 })).toString('base64url')}`;
-  fs.writeFileSync(path.join(stack.home, 'license'), `${body}.${crypto.sign(null, Buffer.from(body), keys.privateKey).toString('base64url')}\n`);
-  try {
+e2e('bulk-fill three people, every run verified, reports written', async () => {
     await call('workflow_save', {
       name: 'nickname',
       steps: [
@@ -223,9 +214,4 @@ e2e('Pro in the browser: bulk-fill three people, every run verified, reports wri
     assert.ok(runs.every((r) => r.ok && r.completedSteps === 2));
     const batch = reports.reports.find((r) => r.kind === 'batch');
     assert.ok(batch && batch.ok && batch.completedRuns === 3, 'plus one batch report (AU-19)');
-  } finally {
-    fs.rmSync(path.join(stack.home, 'license'), { force: true });
-  }
-  const free = await call('workflow_reports', {});
-  assert.equal(free.error.code, 'FEATURE_REQUIRES_PRO', 'removing the licence returns to free at once');
 });

@@ -8,8 +8,7 @@
  * name and its other names, style fixes, the bridge port and a new pairing
  * token all wait for one Save (src/settings/draft.ts). The Save bar is always
  * on screen: Save and Discard are off until something changes. Actions that are
- * not settings keep their own button: Reconnect, Copy CSS, and the licence box's
- * Activate.
+ * separate from settings include Reconnect and Copy CSS.
  *
  * Field ids (#port-input, #token-input, #profile-input, #profile-aliases-input,
  * #history-days, …) are kept from the old side-panel sheet. A pasted token is
@@ -18,8 +17,8 @@
 
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { panelRequest, sendToBackground, useExtensionState } from '../sidepanel/api';
-import { type DeviceInfo, type PlanInfo, PANEL_SESSION, connectionOf } from '../sidepanel/Header';
+import { sendToBackground, useExtensionState } from '../sidepanel/api';
+import { PANEL_SESSION, connectionOf } from '../sidepanel/Header';
 import { PERMISSIONS_KEY, type Permissions, normalizePermissions } from '../permissions/rules';
 import {
   BRIDGE_PORT_KEY,
@@ -48,7 +47,6 @@ const SECTIONS = [
   { id: 'general', label: 'General' },
   { id: 'permissions', label: 'Permissions' },
   { id: 'styles', label: 'Style fixes' },
-  { id: 'plan', label: 'Plan' },
   { id: 'help', label: 'Help' },
   { id: 'advanced', label: 'Advanced' },
 ] as const;
@@ -128,42 +126,6 @@ function General({ connected, label, profileLabel, historyDays, profileDraft, al
   );
 }
 
-function Plan({ plan, device, onChanged }: { plan: PlanInfo | null; device: DeviceInfo | null; onChanged: () => void }) {
-  const licence = useRef<HTMLInputElement>(null);
-  const [error, setError] = useState('');
-  const isPro = plan?.plan === 'pro';
-  return (
-    <>
-      <p class="m-0 flex items-center gap-2 text-[13px]">
-        <span class="pill pill-ok">{isPro ? 'Pro' : 'Early access'}</span>
-        <span>{isPro ? `Licence active${plan?.expiresAt ? ` until ${new Date(plan.expiresAt).toLocaleDateString()}` : ''}.` : 'Every feature is free.'}</span>
-      </p>
-      {!isPro && <p class="hint">Safety controls stay free forever. A paid plan may add advanced workflow features later, announced first on browserzap.com.</p>}
-      <a class="text-[13px] font-medium text-accent" href={`${SITE}/ideas`} target="_blank" rel="noopener noreferrer">Vote on what comes next →</a>
-      <details>
-        <summary class="cursor-pointer text-[12px] text-fg-2">Have a licence key?</summary>
-        <div class="mt-2 flex max-w-md flex-col gap-1.5">
-          <p id="licence-status" class="hint">{[isPro ? (plan?.licenseId ?? '') : '', plan?.notice, plan?.reason, error].filter(Boolean).join(' ') || 'Paste a licence to activate it on this computer.'}</p>
-          <div class="flex gap-1.5">
-            <input ref={licence} type="password" id="licence-input" placeholder="browserzap-lic-1…" autocomplete="off" spellcheck={false} />
-            <button id="licence-save-btn" class="btn" type="button" onClick={async () => {
-              const value = licence.current?.value.trim() ?? '';
-              if (!value) return;
-              const reply = await panelRequest('licence_activate', { token: value });
-              // Never mirror the token back into the DOM once it has been handed over.
-              if (licence.current) licence.current.value = '';
-              setError(reply.ok ? '' : reply.error?.message ?? 'That licence was not accepted.');
-              onChanged();
-            }}>Activate</button>
-          </div>
-          {isPro && <button id="licence-remove-btn" class="btn btn-ghost w-full" type="button" onClick={async () => { await panelRequest('licence_remove'); onChanged(); }}>Remove licence</button>}
-          <p class="hint">Device <code id="device-id">{device?.short ?? '…'}</code></p>
-        </div>
-      </details>
-    </>
-  );
-}
-
 function Advanced({ port, onPort, token, onToken, onReconnect }: {
   port: number; onPort: (port: number) => void;
   token: string; onToken: (token: string) => void;
@@ -202,22 +164,8 @@ function Advanced({ port, onPort, token, onToken, onReconnect }: {
   );
 }
 
-function usePlan(): { plan: PlanInfo | null; device: DeviceInfo | null; refresh: () => void } {
-  const [plan, setPlan] = useState<PlanInfo | null>(null);
-  const [device, setDevice] = useState<DeviceInfo | null>(null);
-  const refresh = () => {
-    panelRequest('list').then((reply) => {
-      setPlan((reply.data?.plan as PlanInfo | undefined) ?? null);
-      setDevice((reply.data?.device as DeviceInfo | undefined) ?? null);
-    }).catch(() => {});
-  };
-  useEffect(refresh, []);
-  return { plan, device, refresh };
-}
-
 export function SettingsApp() {
   const state = useExtensionState();
-  const { plan, device, refresh } = usePlan();
   const agents = (state?.sessions ?? []).filter((s) => s.id !== PANEL_SESSION).length;
   const connection = connectionOf(state, state?.bridgePort ?? 9334, agents);
   const [active, setActive] = useState<string>(SECTIONS[0].id);
@@ -440,13 +388,13 @@ export function SettingsApp() {
           <Card id="styles" title="Style fixes">
             <StyleFixesSection store={model.draft.styles} saved={model.saved.styles} onChange={updateStyles} />
           </Card>
-          <Card id="plan" title="Plan">
-            <Plan plan={plan} device={device} onChanged={refresh} />
-          </Card>
           <Card id="help" title="Help">
             <ul class="m-0 flex list-none flex-col gap-1.5 p-0 text-[13px]">
               <li><a class="text-accent" href={`${SITE}/docs`} target="_blank" rel="noopener noreferrer">Setup guide</a></li>
               <li><a class="text-accent" href={`${SITE}/docs/troubleshooting`} target="_blank" rel="noopener noreferrer">Troubleshooting</a></li>
+              <li><a class="text-accent" href="https://github.com/akash-yadav-dev/browserzap/issues/new/choose" target="_blank" rel="noopener noreferrer">Report a bug or suggest a feature</a></li>
+              <li><a class="text-accent" href="https://github.com/akash-yadav-dev/browserzap/security/advisories/new" target="_blank" rel="noopener noreferrer">Report a security issue privately</a></li>
+              <li><a class="text-accent" href="https://github.com/akash-yadav-dev/browserzap" target="_blank" rel="noopener noreferrer">Source code (AGPLv3)</a></li>
               <li><a class="text-accent" href="mailto:hello@browserzap.com?subject=BrowserZap%20feedback">Send feedback</a></li>
             </ul>
           </Card>

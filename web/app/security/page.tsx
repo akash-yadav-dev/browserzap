@@ -108,7 +108,7 @@ export default function SecurityPage() {
           give us 90 days to fix it before publishing. We acknowledge reports within 3 working days.
         </p>
         <p>
-          In scope: the extension, the bridge and MCP server, BrowserZap Pro and this website. Out of
+          In scope: the extension, the bridge and MCP server and this website. Out of
           scope: your AI client and its model, and issues that need an attacker already running code
           as your user.
         </p>

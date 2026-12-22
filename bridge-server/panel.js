@@ -17,7 +17,7 @@
  * are never written to disk or sent back. Progress events carry step tools,
  * codes and summaries, never values.
  *
- * Pro: "Run for many" takes a pasted CSV or list and runs one set after the
+ * "Run for many" takes a pasted CSV or list and runs one set after the
  * other, unattended (a failed set is reported and the next one runs); the
  * sets that did not complete can be run again while the bridge is up (their
  * values stay in memory only). A step that finally fails leaves a local
@@ -31,8 +31,6 @@ const path = require('path');
 
 const { configDir } = require('./secret');
 const { writeFileAtomic } = require('./fs-util');
-const { currentPlan, activateLicense, removeLicense } = require('./entitlements');
-const { getDevice, shortId } = require('./device');
 const workflows = require('./workflows');
 const { executeStep, createActionClient } = require('./executor');
 const { CALL_DEADLINE_MS } = require('./limits');
@@ -202,7 +200,7 @@ function createPanelRunner({ deliver, toExtension, isSessionLive = () => true, o
     };
 
     if (batch) {
-      const result = await service.pro.runBulk({
+      const result = await service.archive.runBulk({
         wf,
         paramSets: batch.paramSets,
         labels: batch.labels,
@@ -314,71 +312,25 @@ function createPanelRunner({ deliver, toExtension, isSessionLive = () => true, o
     return null;
   }
 
-  /** Pro gate for batches, answered as a panel error. */
-  function batchGate() {
-    const gate = service.proGate(`${PANEL_SESSION}-batch`, 'workflow.bulk');
-    return gate ? { ok: false, error: gate.error, data: { summary: gate.summary } } : null;
-  }
-
   /** Handle one side-panel request. Never throws. */
   async function handle(op, args = {}, { profile = null } = {}) {
     try {
       switch (op) {
         case 'list': {
-          const plan = currentPlan();
-          const device = getDevice();
           const run = current && current.profile === profile ? publicRun(current) : null;
           return {
             ok: true,
             data: {
               workflows: workflows.list(),
-              plan: {
-                plan: plan.plan,
-                status: plan.licenseStatus,
-                limits: plan.limits,
-                features: plan.features,
-                licenseId: plan.licenseId ?? null,
-                expiresAt: plan.expiresAt ?? null,
-                notice: plan.notice ?? null,
-                reason: plan.reason ?? null,
-              },
-              device: { short: shortId(device.id), createdAt: device.createdAt ?? null },
               lastRuns: readLastRuns(),
               run,
             },
           };
         }
-        case 'licence_activate': {
-          // The token is never logged, echoed, or written when it is invalid.
-          const token = typeof args.token === 'string' ? args.token.trim() : '';
-          if (!token) return { ok: false, error: { code: 'INVALID_ARGUMENT', message: 'Paste a licence token first.' } };
-          const result = activateLicense(token);
-          if (result.status === 'invalid') {
-            return { ok: false, error: { code: 'INVALID_LICENCE', message: result.reason || 'That licence was not accepted.' } };
-          }
-          // A token bound to another install must not stay on this one.
-          const plan = currentPlan();
-          if (plan.plan === 'free' && plan.reason === 'this licence is bound to a different device') {
-            removeLicense();
-            return {
-              ok: false,
-              error: {
-                code: 'WRONG_DEVICE',
-                message: `That licence belongs to another install (device ${shortId(getDevice().id)}). Ask for one bound to this device.`,
-              },
-            };
-          }
-          log('licence_activated', { plan: plan.plan, status: plan.licenseStatus });
-          return { ok: true, data: { plan } };
-        }
-        case 'licence_remove':
-          removeLicense();
-          log('licence_removed', {});
-          return { ok: true, data: { plan: currentPlan() } };
         case 'get':
           return { ok: true, data: { workflow: workflows.load(String(args.name)) } };
         case 'run_batch': {
-          const blocked = busy(profile) ?? batchGate();
+          const blocked = busy(profile);
           if (blocked) return blocked;
           const wf = workflows.load(String(args.name));
           const { paramSets, labels } = parseParamSets(args.text, wf);
@@ -393,7 +345,7 @@ function createPanelRunner({ deliver, toExtension, isSessionLive = () => true, o
           return { ok: true, data: { runId: current.runId, sets: paramSets.length } };
         }
         case 'rerun_failed': {
-          const blocked = busy(profile) ?? batchGate();
+          const blocked = busy(profile);
           if (blocked) return blocked;
           if (!lastBatch || lastBatch.unfinished.length === 0) {
             return { ok: false, error: { code: 'INVALID_ARGUMENT', message: 'There are no failed sets to run again (they are kept until the bridge restarts).' } };
@@ -424,8 +376,7 @@ function createPanelRunner({ deliver, toExtension, isSessionLive = () => true, o
           if (current && current.profile === profile) current.controller.abort();
           return { ok: true, data: {} };
         case 'save': {
-          const { gate, wf } = service.saveWorkflow(`${PANEL_SESSION}-save`, args.definition ?? {}, args.overwrite === true);
-          if (gate) return { ok: false, error: gate.error, data: { summary: gate.summary } };
+          const { wf } = service.saveWorkflow(`${PANEL_SESSION}-save`, args.definition ?? {}, args.overwrite === true);
           return { ok: true, data: { workflow: workflows.summaryOf(wf) } };
         }
         case 'delete':
