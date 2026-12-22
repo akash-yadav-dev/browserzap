@@ -10,5 +10,5 @@ Baseline at the checkpoint commit: 679/679 unit tests, 122 s. All of these were 
 6. PERF-01 (bridge-server/server.js close()). close() clears grace timers before closing sockets; each socket close then starts a new ref'd 30 s timer. Set a closing flag, do not start grace after it, clear state. Measure `npm test` before/after. A live bridge must still honour the grace period.
 7. BUG-H1 (bridge-server/panel.js). runBulk is called without `resume: batch.resume`, so "Re-run failed" restarts at step 0 although resumeStart is wired. Add it and a regression test that shows the resumed set starts at the failed step and still probes first.
 
-E2E to run at least: scenarios, pointer, panel, misc, and any file covering approvals, style fixes, workflows. 
+E2E to run at least: scenarios, pointer, panel, misc, and any file covering approvals, style fixes, workflows.
 Final reply (concise): per item what you changed (file:line), the regression test name and how you proved it fails without the fix, claims you rejected and why, commands with counts and npm test time, open concerns.

@@ -2,6 +2,11 @@
 
 ## Unreleased (0.9.3)
 
+- **Stop and handoffs survive a worker restart even with more than 20 active sessions.** Starting another session no longer evicts the oldest saved control state.
+- **Reset reports incomplete emulation cleanup.** If Chrome refuses a change, you can retry the remaining conditions. A failed zoom reset stays visible after debugger detach.
+- **Background batches send their completion notice before disconnecting** when the client closes its input during a run.
+- **On Windows, both uninstall commands honor `--no-registry`.** This includes the legacy `--uninstall` flag.
+
 - **The agent's tabs all close when its task ends.** If one of them had just been closed (by you, or by the site), Chrome stopped
   at that tab and the agent's remaining tabs stayed open. Each tab is now closed on its own.
 - **`page_har` measures its size in bytes.** A capture with much Chinese, Japanese, Arabic or similar text could pass the size

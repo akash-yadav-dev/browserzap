@@ -1,5 +1,10 @@
 # BrowserZap — status
 
+**22 December 2026 · 0.9.3 in review.** The audit and module splits are complete on `feature/perf-wave2`.
+Follow-up fixes cover control persistence beyond 20 sessions, incomplete emulation resets, completion notices
+on stdin close and Windows uninstall isolation. See [review handoff](../progresupdate.md) for checks and pending release steps.
+The published version remains 0.9.2.
+
 **0.8.6 (2026-11-06, npm only):** the companion drops `"os": ["win32"]` so it installs on macOS and Linux; Windows, Linux (2026-11-06) and macOS (2026-11-07) are tested on real machines. The store extension stays 0.8.5. The site says Windows, macOS and Linux everywhere and has setup by AI prompt (PR #85, #88).
 
 **Repository housekeeping (2026-11-26):** one working folder, `D:\projects\browserzap` (renamed from `D:\projects\Browsio`), and one branch, `main`, locally and on GitHub. Every other branch had merged and was deleted; the `Browsio-0.9` worktrees and the `browserzap-wt`, `browserzap-builds`, `browserzap-backups` and `bz-wt` folders were removed. A bundle of every branch and tag from before the cleanup is in `artifacts/backups/` (ignored), next to the 2026-11-02 one. The submitted 0.9.1 store zip (`browserzap-extension-0.9.1.zip`) and its `.sha256` are in the repo root (ignored), with the earlier store zips.
