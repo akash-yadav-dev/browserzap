@@ -177,4 +177,4 @@ page goes to the AI client you connected, under that client's terms. Full policy
 ## Licence
 
 BrowserZap is open source under GNU AGPL version 3 only. See [the licence](https://github.com/akash-yadav-dev/browserzap/blob/main/LICENSE). It includes code from
-Open Browser Control (MIT); see `LICENSE-UPSTREAM` and `THIRD_PARTY_NOTICES.md`.
+Open Browser Control, whose MIT notice is kept in `THIRD_PARTY_NOTICES.md`.

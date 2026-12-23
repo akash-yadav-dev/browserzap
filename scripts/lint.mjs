@@ -199,10 +199,27 @@ for (const file of [...listFiles(path.join(root, 'src'), '.ts'), ...listFiles(pa
   }
 }
 
-// INV-8: ship the licence and upstream notices.
+// INV-8: one project licence (AGPL-3.0-only), shipped with the upstream MIT notice.
+// That notice must stay (it is the MIT licence's one condition), but only inside
+// THIRD_PARTY_NOTICES.md: GitHub shows any second licence file as a second licence.
 const pkg = JSON.parse(read(path.join(root, 'package.json')));
-for (const name of ['LICENSE', 'LICENSE-UPSTREAM', 'THIRD_PARTY_NOTICES.md']) {
+if (pkg.license !== 'AGPL-3.0-only') problems.push(`INV-8 package.json: license is "${pkg.license}", not "AGPL-3.0-only"`);
+for (const name of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) {
   if (!pkg.files?.includes(name)) problems.push('INV-8 missing package notice: ' + name);
+}
+for (const name of fs.readdirSync(root)) {
+  if (/^(un)?licen[cs]e|^copying/i.test(name) && name !== 'LICENSE') {
+    problems.push(`INV-8 ${name}: a second licence file. Put third-party notices in THIRD_PARTY_NOTICES.md`);
+  }
+}
+const thirdPartyNotices = read(path.join(root, 'THIRD_PARTY_NOTICES.md')).replace(/\s+/g, ' ');
+for (const text of [
+  'Copyright (c) 2026 smankoo',
+  'Permission is hereby granted, free of charge, to any person obtaining a copy',
+  'The above copyright notice and this permission notice shall be included in all copies',
+  'THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND',
+]) {
+  if (!thirdPartyNotices.includes(text)) problems.push(`INV-8 THIRD_PARTY_NOTICES.md: the upstream MIT notice lost "${text}"`);
 }
 
 const wildcardHosts = manifest.host_permissions?.includes('<all_urls>');

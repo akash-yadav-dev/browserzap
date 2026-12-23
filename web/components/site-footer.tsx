@@ -127,7 +127,7 @@ export function SiteFooter() {
       </div>
 
       <div className="wrap flex flex-col gap-2 border-t border-line py-6 text-[13px] text-muted sm:flex-row sm:items-center sm:justify-between">
-        <p>© 2026 BrowserZap. All rights reserved.</p>
+        <p>© 2026 BrowserZap. Open source under {SITE.license}.</p>
         <p>
           <a className="text-muted" href={`mailto:${SITE.securityContact}`}>{SITE.securityContact}</a>
         </p>
