@@ -24,7 +24,7 @@ The next release is the **public launch**, free, as 0.7.0. Full brief:
   `hello`, PRs #64–#66, website copy. Out: everything below that is not started.
 - There are no users yet, so no migration path (no upgrade notes, no deprecation campaign).
 - **After launch, re-planned from public feedback** (numbers assigned when each starts): launch fixes (0.7.x) →
-  "replay you can take with you" (old 0.6.1 scope) → "reach" (old 0.7.0 scope) → "Pro you can buy" (old 0.8.0) →
+  "replay you can take with you" (old 0.6.1 scope) → "reach" (old 0.7.0 scope) →
   release candidates → 1.0.0. The headings under **Releases** below keep their old numbers for history only.
 
 ## Progress
@@ -48,7 +48,7 @@ launch** (owner decision 2026-11-02, above); the headings under **Releases** kee
 | 0.6.0 resolver engine (D-37) | **Released** 2026-10-30 — six branches, 302 unit / 143 E2E cases plus the headed demo; audited the same day (docs/archive/AUDIT_0.6.0.md), and the owner's decisions on the four open findings were implemented (`2c0d3cd`, `f01febc`). docs/archive/NEXT_RELEASE_SCOPE_0.6.md |
 | 0.6.1 the K-fixes (#64–#66 included) | **Released** 2026-10-30 — K-1, K-7…K-10 fixed; side-panel tabs, existing upload detected, Comment screenshot context merged and released with 0.7.0 |
 | **0.7.0 public launch** (the store ships the extension, npm the bridge only) | **The next release** (owner decision 2026-11-02) — scope in §0.7.0 above |
-| 0.6.1 / 0.7.0 / 0.8.0 as originally scoped (replay you can take with you, reach, Pro sales) | **After launch**, renumbered when each starts (D2) |
+| 0.6.1 / 0.7.0 / 0.8.0 as originally scoped (replay you can take with you, reach) | **After launch**, renumbered when each starts (D2). Pro sales are cancelled (D-0.9-5) |
 
 **Reviewed in real Chrome (2026-11-01):** K-1 and K-7…K-10 are fixed in 0.6.1; K-2 is addressed on `fix/manual-upload-selection`; K-3 passed (download completed without a Save as dialog); K-4 passed; K-5 is addressed on `fix/comment-screenshot-context`; K-6 is addressed on `feature/sidepanel-focus`. See docs/STATUS.md §2b.
 
@@ -138,14 +138,9 @@ agent in one go.
 - Cross-origin iframes (out-of-process frame targets) [15 issue titles].
 - Read-only structured extraction (tables, lists to JSON) — the safe answer to `evaluate` [25 👍].
 
-### 0.8.0 — Pro you can buy (owner decision 2026-10-29) *(after launch; renumbered when started)*
-- **Free = basic:** an agent connects and uses the live browser tools, Comment mode, console/network, and every safety
-  control (approvals, hand-off, Stop — never gated).
-- **Pro = advanced automation:** recording, saved workflows and replays, automatic form filling through BrowserZap
-  (many-row runs), background runs, history, reports, export, scheduled runs.
-- **Pro is sold monthly, yearly and lifetime**, through a merchant of record that issues licence keys; offline
-  verification stays. Pilot with 5–20 users first. Parked until this release: nothing new is gated before it. (This
-  replaces the one-time-only proposal in `artifacts/browserzap-1.0-plan.html` §4.)
+### 0.8.0 — Pro you can buy *(cancelled 2026-12-23)*
+The owner retired Pro: everything is free under AGPL-3.0-only (D-0.9-5). Batch runs, background runs, history and reports
+already ship. Workflow export and scheduled runs stay ideas, and would be free too.
 
 ### 0.9.x — release candidates
 
@@ -155,7 +150,7 @@ Backlog logged during 0.8.5 (settings Save/Discard, unsaved-changes warning, dar
 
 ### 1.0.0 — go-to release
 Criteria: Web Store public and auto-updating (done at 0.7.0); Windows + macOS supported; all of 0.5.1–0.8.0 shipped;
-E2E and headed demo green; no open P0/P1 defect; one-time Pro purchasable; docs complete.
+E2E and headed demo green; no open P0/P1 defect; docs complete.
 
 ## Not in 1.0.0
 Arbitrary JavaScript execution (against the safety model), headless mode, Firefox, a hosted/cloud browser, telemetry.

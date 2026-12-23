@@ -184,7 +184,7 @@ test('only workflow step tools are classified', () => {
 
 test('a deterministic failure is never waited for, however busy the page is', () => {
   // Evidence is not enough: the code has to be one that can clear up (ADR-007).
-  for (const code of ['INVALID_ARGUMENT', 'FEATURE_REQUIRES_PRO', 'WORKFLOW_NOT_FOUND', 'PROFILE_REQUIRED', 'CANCELLED', 'INTERNAL']) {
+  for (const code of ['INVALID_ARGUMENT', 'WORKFLOW_NOT_FOUND', 'PROFILE_REQUIRED', 'CANCELLED', 'INTERNAL']) {
     assert.equal(classify(failure(code, { pendingRequests: 3, busyIndicator: 'Loading…', slowestRequest: { url: 'x', type: 'Fetch', ageMs: 2000 } }),
       step('element_click', { target })), null, code);
   }

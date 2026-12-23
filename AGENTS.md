@@ -16,7 +16,7 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 - `docs/STATUS.md` — **current status**: phases, defect log (D-20…D-34), the audit summary, latest
   results, pending work in priority order, decisions needed. Update it when any of those change.
 - `docs/TOOL_CONTRACT.md` — 55 tools, result envelope, 28-code error taxonomy, target matching.
-- `docs/DECISIONS.md` — **decisions that are easy to undo by accident** (D-0.8-1…12, D-0.9-1…4): no workflow cap in early access, addressed chat messages, choices vs risky words, stored profile names, 0.8 public, the site follows the store, trusted input at the caret (D-0.8-10), the three tab rules (D-0.8-11) , the style-fix guardrails (D-0.9-1) and the settle filter (D-0.9-2). Read before touching those areas.
+- `docs/DECISIONS.md` — **decisions that are easy to undo by accident** (D-0.8-1…12, D-0.9-1…5): everything free with no Pro tier and no workflow cap (D-0.9-5), addressed chat messages, choices vs risky words, stored profile names, 0.8 public, the site follows the store, trusted input at the caret (D-0.8-10), the three tab rules (D-0.8-11) , the style-fix guardrails (D-0.9-1) and the settle filter (D-0.9-2). Read before touching those areas.
 - `docs/AUTO_LAUNCH.md` — the first browser call opens the user's Chrome when none is connected; opt-out,
   limits, errors (`EXTENSION_NOT_CONNECTED`, `CHROME_NOT_FOUND`).
 - `docs/RELEASE_CHECKLIST.md` — **public vs internal releases** and the checklist every public release passes.
@@ -267,11 +267,13 @@ JavaScript and test hooks: keep them.
 - Workflow steps must go through `executeTool`; never add a replay-only path that skips extension
   policy. Never store refs, approval ids or sensitive values in a workflow.
 - Keep outbound network calls out of `src/` (INV-7) and include licence notices in packages (INV-8).
+- The project has one licence, AGPL-3.0-only, in one root `LICENSE`. The upstream MIT notice lives in `THIRD_PARTY_NOTICES.md`:
+  never delete it, and never add a second licence file (INV-8).
 - Native messaging (`host-install.js`, driven by `setup.js`, ADR-010) is registered per user under HKCU. Tests must inject the
   registry runner and a sandbox config dir, or use `--no-registry`; never run `setup` against the
   real registry or edit the owner's real Claude Code / Codex / Cursor configs. Both uninstall spellings accept `--no-registry`. In sandbox tests also set
   `BROWSERZAP_REG_BIN` to a harmless program (for example `node.exe`) first. The extension's private
   key is at `%USERPROFILE%\.browserzap-extension\key.pem` — never print, copy or commit it.
-- The licence-signing private key lives in `%USERPROFILE%\.browserzap-licensing\` and must never be read
-  into output, copied into the repository or logged.
+- The signing key of the retired Pro plan may still be in `%USERPROFILE%\.browserzap-licensing\`: never read it into
+  output, copy it into the repository or log it.
 - `npm run lint` enforces eight security invariants; `npm run verify` must pass before a change is done.
