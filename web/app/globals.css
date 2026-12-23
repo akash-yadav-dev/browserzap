@@ -127,14 +127,14 @@
 @utility chip { @apply inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[13px]; box-shadow: var(--bz-ring); background: var(--bz-surface); }
 
 /* Colour only where it carries meaning, always as a tint (soft fill + hairline + strong text), never a gradient:
-   accent (brand) = Pro, links to act on, your own vote; positive (ok) = free / available now;
+   accent (brand) = links to act on, your own vote; positive (ok) = free / available now;
    warning = planned or waiting for review; negative (bad) = errors. Buttons keep one primary and one ghost style. */
 @utility badge { @apply inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 align-middle text-[11.5px] font-medium leading-5 tracking-normal normal-case; }
 @utility badge-ok { @apply badge border-ok-line bg-ok-soft text-ok; }
 @utility badge-brand { @apply badge border-brand-line bg-brand-soft text-brand; }
 @utility badge-warn { @apply badge border-warn-line bg-warn-soft text-warn; }
 @utility badge-bad { @apply badge border-bad-line bg-bad-soft text-bad; }
-/* A card tinted with the accent: Pro and the early-access list. */
+/* A card tinted with the accent: the early-access list. */
 @utility card-accent { @apply rounded-3xl border border-brand-line bg-brand-soft; }
 /* Inline messages under a form. */
 @utility note-ok { @apply rounded-xl border border-ok-line bg-ok-soft px-4 py-3 text-[14px] text-fg; }

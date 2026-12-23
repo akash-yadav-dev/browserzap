@@ -31,7 +31,6 @@ const REQUIRED = [
   'README.md',
   'CHANGELOG.md',
   'LICENSE',
-  'LICENSE-UPSTREAM',
   'THIRD_PARTY_NOTICES.md',
   'bridge-server/index.js',
   'bridge-server/secret.js',
@@ -71,7 +70,7 @@ function makeReleaseRoot() {
 
   fs.copyFileSync(path.join(repo, 'package.json'), path.join(root, 'package.json'));
   fs.cpSync(path.join(repo, 'bridge-server'), path.join(root, 'bridge-server'), { recursive: true });
-  for (const file of ['README.md', 'CHANGELOG.md', 'LICENSE', 'LICENSE-UPSTREAM', 'THIRD_PARTY_NOTICES.md']) {
+  for (const file of ['README.md', 'CHANGELOG.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md']) {
     const from = path.join(repo, file);
     if (fs.existsSync(from)) fs.copyFileSync(from, path.join(root, file));
   }
@@ -231,7 +230,7 @@ test('package.json lists the bridge only, not the extension', () => {
 });
 
 test('the repository itself has every file the package promises', () => {
-  for (const file of ['README.md', 'CHANGELOG.md', 'LICENSE', 'LICENSE-UPSTREAM', 'THIRD_PARTY_NOTICES.md', 'bridge-server/index.js']) {
+  for (const file of ['README.md', 'CHANGELOG.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'bridge-server/index.js']) {
     assert.ok(fs.existsSync(path.join(repo, file)), `${file} is listed in "files" and must exist in the repository`);
   }
   assert.equal(pkg.files.includes('pro/'), false, 'the pro/ package is never part of the core package');

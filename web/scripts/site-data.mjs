@@ -8,7 +8,7 @@
 //   npm run data -- approve 12   show suggestion 12 on /ideas
 //   npm run data -- reject 12    hide it for good
 //   npm run data -- schema       create the tables (safe to repeat)
-//   npm run data -- seed         add the planned Pro features (safe to repeat)
+//   npm run data -- seed         add the planned features (safe to repeat)
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';

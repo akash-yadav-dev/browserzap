@@ -34,7 +34,6 @@
     "README.md",
     "CHANGELOG.md",
     "LICENSE",
-    "LICENSE-UPSTREAM",
     "THIRD_PARTY_NOTICES.md"
   ],
   "engines": {

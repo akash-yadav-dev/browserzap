@@ -23,10 +23,10 @@ The agent is called back only when a site does not match.
 |---|---|
 | Capture what the agent did | ✅ `workflow_record` turns successful calls into semantic, replayable steps |
 | Replay without a model | ✅ `workflow_run`: deterministic, every step verified, stops at the first mismatch |
-| Different values per run | ✅ `{{parameters}}`; Pro `paramSets` runs one workflow over up to 50 sets |
+| Different values per run | ✅ `{{parameters}}`; `paramSets` runs one workflow over up to 50 sets |
 | Slow sites | ✅ Bounded polling; recorded steps learn the site's speed (ADR-007) |
 | Safety on replay | ✅ Approvals asked again for every consequential step; sensitive fields refused; ambiguity refused |
-| History and reports | ✅ Pro: versions, restore, local run reports |
+| History and reports | ✅ Versions, restore, local run reports |
 | **Run the same steps on a *different site*** | ❌ **Not possible yet.** A workflow is confined to the origins it was recorded on, by design |
 
 The last row is the gap. Origin confinement is what stops a parameter or a prompt-injected agent from steering a
@@ -84,7 +84,7 @@ For each site, in order:
 3. **Report** per site: done / skipped (why) / stopped at step N (why). A stop does not abort the fleet unless the user
    chose `stopOnFirstFailure`.
 
-Result shape: the bulk-run envelope with `evidence.sites[]` (`id`, `origin`, `outcome`, `stoppedAt`, `code`), plus a Pro
+Result shape: the bulk-run envelope with `evidence.sites[]` (`id`, `origin`, `outcome`, `stoppedAt`, `code`), plus a
 run report per site.
 
 ### 3.4 Self-healing, with the model only where needed
@@ -96,7 +96,7 @@ just stopping:
 - `page_inspect` **scoped to that step's container** (`within`), typically 1–5 KB instead of a whole page.
 
 The agent proposes a corrected step. BrowserZap validates it like any saved step, and the **user approves the change**
-before it is saved as a new workflow version (Pro history keeps the old one). The model is used once per broken site,
+before it is saved as a new workflow version (history keeps the old one). The model is used once per broken site,
 not once per step per site.
 
 ### 3.5 Scheduling (later)
@@ -152,13 +152,13 @@ correctness.
 
 ## 7. Phasing
 
-| Phase | Scope | Tier |
-|---|---|---|
-| R1 | Site lists (file + side-panel editor), portable workflows, `{{site}}` | Pro |
-| R2 | Fleet runs with preflight landmarks, per-site reports, plan summary | Pro |
-| R3 | Self-healing repair packets, user-approved fixes as new versions | Pro |
-| R4 | Token-budget work (§6) | Free core |
-| R5 | Scheduling | Pro |
+| Phase | Scope |
+|---|---|
+| R1 | Site lists (file + side-panel editor), portable workflows, `{{site}}` |
+| R2 | Fleet runs with preflight landmarks, per-site reports, plan summary |
+| R3 | Self-healing repair packets, user-approved fixes as new versions |
+| R4 | Token-budget work (§6) |
+| R5 | Scheduling |
 
 Each phase gets its own feature branch and PR (see DEVELOPMENT_WORKFLOW.md).
 

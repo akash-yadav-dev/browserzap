@@ -109,7 +109,7 @@ It prints the version and protocol on success:
 [release-check] PASS — 0.7.0 (protocol 4) is ready to tag: git tag -a v0.7.0 -m "BrowserZap 0.7.0"
 ```
 
-The package contains **only** `bridge-server/`, `README.md`, `CHANGELOG.md`, `LICENSE`, `LICENSE-UPSTREAM` and
+The package contains **only** `bridge-server/`, `README.md`, `CHANGELOG.md`, `LICENSE` and
 `THIRD_PARTY_NOTICES.md` (plus `package.json`). It never contains `extension/`, `pro/`, `tests/`, `docs/`, `src/`,
 `scripts/`, `reports/`, `.commandcode/`, workflows, run reports, screenshots, logs, `.env` files, `*.pem` keys or
 lockfiles. That allow-list is `package.json` → `files`, and the test fails if it widens.

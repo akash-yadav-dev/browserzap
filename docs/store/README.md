@@ -27,8 +27,8 @@ docs/store/
    disagree, the dashboard wins and the file is corrected the same day with a note.
 4. **`NEXT.md` is updated in the same pull request as the feature it describes.** A feature that changes what a user
    sees (panel, permissions, setup, limits) is not done until `NEXT.md` says so, or says why the listing does not change.
-5. **Nothing planned goes in.** The description promises only what the submitted package does and is tested. Pro
-   features are named only as "planned", never as available, until they are on sale.
+5. **Nothing planned goes in.** The description promises only what the submitted package does and is tested. There is
+   no paid tier (D-0.9-5), so never mention Pro.
 6. The package in a record is the CI artifact from `store-package.yml` for the release commit, with its sha256. A local
    build must give the same hash (the panel CSS build is reproducible since 0.7.0).
 7. **No lists of other products' names.** Describe the kind of site ("email, chat and comment boxes"), never a run of

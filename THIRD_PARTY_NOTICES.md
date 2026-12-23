@@ -52,43 +52,38 @@ Review and update this list whenever upstream code is merged or rebased:
 | `bridge-server/mcp-server.js` | verbatim | modified (tool surface, envelope, `execute_js` removed) |
 | `bridge-server/index.js`, `agent-adapter.js`, `example-agent.js` | verbatim | pending |
 | `src/**` (extension: manifest, actions, background, bridge, content, sidepanel) | verbatim | modified (permissions, policy layer) |
-| `icons/*` | upstream artwork | **replace or drop before any public release** (name/trade-dress) |
+| `icons/*` | upstream artwork | replaced by BrowserZap's own icons on 2026-10-23 (see Assets) |
 | `README.md`, `PRIVACY.md` | upstream text | rewritten for BrowserZap |
 
 ---
 
 ## Runtime and build dependencies
 
-BrowserZap's dependency tree was audited on 2026-10-16 — see
-`docs/DEPENDENCY_AND_LICENSE_AUDIT.md`. Summary of the 159 installed packages:
+`npm run license:scan` lists the licences of the installed tree and fails on a denied one; the policy is in
+`docs/DEPENDENCY_AND_LICENSE_AUDIT.md` §5. On 2026-12-23 (Windows) it found 125 packages: MIT 99, BSD-3-Clause 7,
+MPL-2.0 5, Apache-2.0 5, ISC 5, and one each of OFL-1.1, 0BSD, CC-BY-4.0 and BSD-2-Clause.
 
-| Licence | Count | Packages requiring action |
+No GPL, source-available or non-commercial licence is present. The MPL-2.0 packages (`lightningcss`,
+`@resvg/resvg-js`, `axe-core`) are build and test tools and are not redistributed.
+
+### Shipped to users
+
+The extension carries the full licence text of everything bundled into it in `licenses/`. The build copies those files
+from the installed packages (`BUNDLED_PACKAGES` in `webpack.config.js`).
+
+| Component | Licence | Where it ships |
 |---|---|---|
-| MIT | 130 | include notice |
-| ISC | 11 | include notice |
-| BSD-3-Clause | 7 | include notice, no endorsement |
-| BSD-2-Clause | 6 | include notice |
-| Apache-2.0 | 4 | include `LICENSE` + `NOTICE`, state modified files |
-| CC-BY-4.0 | 1 | attribution required (`caniuse-lite`, build-time only) |
-
-No copyleft, source-available-restricted or non-commercial licences are present in the tree.
-
-### Shipped runtime dependency
-
-| Package | Licence | Purpose |
-|---|---|---|
-| `ws` | MIT | WebSocket transport for the local bridge |
-| `preact` | MIT | Side-panel UI, bundled into the extension's `sidepanel.js` (Copyright (c) 2015-present Jason Miller) |
-| `lucide-preact` | ISC | Side-panel icons, bundled into `sidepanel.js`; the page cursor draws Lucide's `mouse-pointer-2` path (Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT); all other copyright (c) for Lucide are held by Lucide Contributors 2022) |
+| `ws` | MIT | WebSocket transport of the local bridge; npm installs it beside BrowserZap with its own `LICENSE` |
+| `preact` | MIT | Side-panel and settings UI, bundled into the extension (Copyright (c) 2015-present Jason Miller) |
+| `lucide-preact` | ISC, some icons MIT | Side-panel icons, bundled into `sidepanel.js`; the page cursor draws Lucide's `mouse-pointer-2` path (Copyright (c) 2026 Lucide Icons and Contributors; icons from Feather: Copyright (c) 2013-present Cole Bemis) |
+| Tailwind CSS | MIT | Base styles in the generated `sidepanel.css` (Copyright (c) Tailwind Labs, Inc.) |
+| webpack runtime | MIT | Module loader code webpack can add to the bundles (Copyright JS Foundation and other contributors) |
+| Inter font | OFL-1.1 | `fonts/` in the extension (Copyright 2016 The Inter Project Authors) |
 
 ### Build-time only (not redistributed)
 
-`webpack`, `webpack-cli`, `ts-loader`, `typescript`,
-`copy-webpack-plugin`, `@types/chrome` and their transitive dependencies — including all
-packages listed above as Apache-2.0, BSD and CC-BY-4.0.
-
-The extension bundle emitted by webpack contains first-party source, the webpack runtime and,
-since 0.7.0, `preact` in the side panel's `sidepanel.js` (MIT; listed above).
+`webpack-cli`, `ts-loader`, `typescript`, `copy-webpack-plugin`, `@types/chrome` and their transitive dependencies,
+including all packages counted above as Apache-2.0, BSD, MPL-2.0 and CC-BY-4.0.
 
 ---
 
@@ -96,9 +91,9 @@ since 0.7.0, `preact` in the side panel's `sidepanel.js` (MIT; listed above).
 
 | Asset | Origin | Licence / status |
 |---|---|---|
-| `icons/icon16.png`, `icon32.png`, `icon48.png`, `icon128.png` | BrowserZap's own mark, rendered from `brand/logo-black.svg` by `npm run build:brand` | BrowserZap (proprietary). The upstream artwork they replace was removed on 2026-10-23. |
+| `icons/icon16.png`, `icon32.png`, `icon48.png`, `icon128.png` | BrowserZap's own mark, rendered from `brand/logo-black.svg` by `npm run build:brand` | BrowserZap, AGPL-3.0-only. The upstream artwork they replace was removed on 2026-10-23. |
 | `brand/logo.svg` (website logo and favicon, side-panel header) | BrowserZap's own mark; the globe and pointer are the [Lucide](https://lucide.dev) icons `globe` and `mouse-pointer-2` | Lucide: ISC licence, Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT); all other copyright (c) for Lucide are held by Lucide Contributors 2022. Permission to use, copy, modify and distribute with or without fee is granted, provided the copyright notice and permission notice appear in all copies. |
-| Inter and Newsreader fonts (website; Inter also in the side panel) | `@fontsource-variable/inter`; Newsreader is committed in `web/public/fonts/`, copied from `@fontsource-variable/newsreader` | SIL Open Font License 1.1 |
+| Inter and Newsreader fonts (website; Inter also in the side panel) | `@fontsource-variable/inter`; Newsreader is committed in `web/public/fonts/`, copied from `@fontsource-variable/newsreader` | SIL Open Font License 1.1; full text in `web/public/fonts/OFL.txt` and in the extension's `licenses/` |
 
 Resolved 2026-10-23: BrowserZap ships its own icon set; no upstream branding remains.
 
@@ -114,7 +109,7 @@ record is auditable:
 | Browser MCP (`BrowserMCP/mcp`) | Apache-2.0 | reference only; upstream README states it **cannot be built standalone** (monorepo-internal utils/types), so it is not forkable in practice |
 | `eyalzh/browser-control-mcp` | MIT | Firefox-focused; reference only |
 | `kierandrewett/browser-control-mcp` | **none** | all rights reserved — must never be copied or vendored |
-| Stagehand | MIT | optional Pro adapter, gated on the same-session spike (ADR-004) |
+| Stagehand | MIT | reference only (ADR-004) |
 | Playwright MCP | Apache-2.0 | test tooling candidate |
 | Chrome DevTools MCP | Apache-2.0 | reference; ships telemetry by default, which contradicts our privacy stance |
 | browser-use | MIT | Python runtime; reference only |

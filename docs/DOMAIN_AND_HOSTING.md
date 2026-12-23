@@ -45,7 +45,7 @@ backed by the D1 database `browserzap-site` (binding `DB`, `web/wrangler.toml`; 
 
 | Endpoint | What it does |
 |---|---|
-| `POST /api/notify` | Joins the Pro early-access list: email, voted feature ids, optional note, source page |
+| `POST /api/notify` | Joins the early-access list: email, voted feature ids, optional note, source page |
 | `GET /api/ideas` | Public roadmap: `planned` and `approved` ideas with vote counts |
 | `POST /api/ideas` | Suggests an idea; stored `pending`, never shown until approved |
 | `POST /api/vote` | One vote per idea per visitor |

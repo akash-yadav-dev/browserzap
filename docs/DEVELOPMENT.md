@@ -299,7 +299,7 @@ parameters, page content or tokens. `tests/e2e/trace-hops.mjs` runs a set of sce
 | INV-5 | the pairing secret cannot reach a log statement |
 | INV-6 | the manifest permission set cannot drift silently |
 | INV-7 | the extension makes no network request of its own and contains no licence logic |
-| INV-8 | Package files include the licence and upstream notices |
+| INV-8 | One project licence (AGPL-3.0-only, one root `LICENSE`); the package ships it and `THIRD_PARTY_NOTICES.md` with the upstream MIT notice |
 
 ---
 
@@ -307,7 +307,7 @@ parameters, page content or tokens. `tests/e2e/trace-hops.mjs` runs a set of sce
 
 ```
 BrowserZap/
-├── bridge-server/     bridge, MCP server, native messaging host, setup/doctor, tool schemas, workflows, entitlements (only runtime dep: ws)
+├── bridge-server/     bridge, MCP server, native messaging host, setup/doctor, tool schemas, workflows (only runtime dep: ws)
 ├── src/               Chrome MV3 extension (TypeScript)
 │   ├── engine/        page engine: snapshot, matching, refs, risk, and the person-facing overlays (cursor, indicator, hand-off) — isolated world
 │   ├── actions/       action layer: policy, verification, evidence
@@ -357,14 +357,14 @@ BrowserZap/
 
 ## Licence
 
-BrowserZap uses [AGPL-3.0-only](../LICENSE). Keep the [MIT upstream notice](../LICENSE-UPSTREAM) and [third-party notices](../THIRD_PARTY_NOTICES.md).
+BrowserZap has one licence: [AGPL-3.0-only](../LICENSE). Notices for third-party code, including the upstream MIT notice that must stay, go in
+[`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md). Never add a second licence file at the root: GitHub shows it as a second licence (lint INV-8).
 
 ## Relationship to upstream
 
 BrowserZap is a derivative of [Open Browser Control](https://github.com/smankoo/open-browser-control) by
 Sumeet Singh Mankoo, pinned at commit `4e6c262` (tag `v0.2.0`), MIT licensed. The upstream copyright
-notice is preserved in [`LICENSE-UPSTREAM`](../LICENSE-UPSTREAM) and
-[`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md), and must ship with every distribution.
+notice is preserved in [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) and must ship with every distribution.
 
 BrowserZap is an independent project and is not an official upstream release.
 
