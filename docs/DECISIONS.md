@@ -196,7 +196,7 @@ site allowances are listed and can be removed. Typing, ordinary clicks and readi
 **Guardrails, deliberately few (owner: start simple, learn from new users):**
 1. Block always wins, over a site allowance too.
 2. Payments can never be allowed: only Ask or Block. Passwords, one-time codes and card numbers are never typed
-   (hand-off), whatever the settings.
+   (hand-off), whatever the settings. *(Bypass mode types passwords and codes since D-0.10-5; card and bank fields never.)*
 3. Only the person writes these settings: the settings page, the side panel, or a trusted click on the page's approval
    card (the same rule as Approve once). No MCP tool, bridge message or page script reaches them.
 4. Every action allowed or blocked by a setting is logged in the panel ("Allowed by your settings") and the agent is
@@ -332,27 +332,31 @@ feature ships free under AGPL-3.0-only: batch and background runs, history, repo
 - Older ADRs, release notes, submitted store listings, reports and `docs/archive/` still mention Pro. They are records of
   their time and are not edited.
 
-## D-0.10-1 · Human-only Bypass Mode is browser-session scoped and keeps Block, payments, passwords, Stop and risk intact (2026-12-26, owner)
+## D-0.10-1 · Human-only Bypass Mode is browser-session scoped and keeps Block, payments, Stop and risk intact (2026-12-26, owner)
 
-By owner request, Settings → Permissions includes an explicit **Bypass mode (allow prompts)** toggle (`src/permissions/bypass.ts`,
-`src/background/bypass.ts`) for unattended agent runs. It refines D-0.8-12 without breaking any public BrowserZap promise:
+By owner request, Settings → Permissions includes an explicit **bypass mode** switch (the card **Mode**, `src/permissions/bypass.ts`,
+`src/background/bypass.ts`) for unattended agent runs. It refines D-0.8-12:
 
 1. **Browser-session only (`chrome.storage.session`).** Bypass Mode automatically resets to OFF when Chrome closes, and
    also supports optional auto-reset timers (30 minutes, 2 hours).
-2. **Human-only toggle.** Only `settings.html` and `sidepanel.html` (`isOwnExtensionPage(sender)`) can write
-   `set_bypass_mode`. No MCP tool, bridge message or page script can enable or extend it.
+2. **Human-only switch.** Only `settings.html` and `sidepanel.html` (`isOwnExtensionPage(sender)`) can write
+   `set_bypass_mode`. No MCP tool, bridge message or page script can turn it on or extend it. Since D-0.10-3 an agent may
+   *ask* for bypass mode before its task begins; the yes is still the person's own click.
 3. **Hard guarantees never bypassed.**
    - **Block always wins** (`resolvePermissionDecision` checks `permissionFor` before Bypass Mode): any category set to
      `Block` stays blocked even while Bypass Mode is ON.
    - **Payments always ask (or stay blocked).** Bypass Mode has no payment bypass option.
-   - **Passwords, one-time codes and card numbers are never typed by an agent.** Bypass Mode has no sensitive-field
-     bypass option, so secrets cannot be typed or accidentally stored in a workflow file.
+   - **Card and bank fields are never typed by an agent.** Passwords and one-time codes were on this line until D-0.10-5.
    - **Stop, risk and non-approval guards stay intact.** The Stop pill (`D-0.9-4`), Chrome Cancel, tab isolation,
-     `BROWSERZAP_ALLOWED_ORIGINS`, CAPTCHA/MFA hand-off, and `upload-guard.js` local-secret blocks remain active.
+     `BROWSERZAP_ALLOWED_ORIGINS`, the CAPTCHA hand-off, and `upload-guard.js` local-secret blocks remain active.
      `evidence.risk` is always set on consequential actions (including `browser_press_key` text/Enter submits), so
      workflow replay (`resolvers.js`, `workflow-runner.js`) still never auto-retries consequential commits.
-4. **Unmistakable visibility.** Active Bypass Mode shows an amber indicator pill on controlled pages (`BrowserZap · Bypass ON`),
-   an amber `ALL` toolbar badge, a persistent side-panel warning bar with one-click **Turn off**, and `evidence.allowedByBypass: true`.
+4. **Unmistakable visibility.** Bypass mode shows an amber indicator pill on controlled pages (`BrowserZap · bypass mode`), an
+   amber `ALL` toolbar badge, a **Bypass mode** pill and a bar with one-click **Back to default mode** in the side panel, and
+   `evidence.allowedByBypass: true`.
+5. **Typing still asks where a press would surprise.** Bypass mode lets typed lines and a last Enter submit, but every press is
+   judged for the control it would really land on (`src/engine/under-point.ts`), a typed line break never carries on in another
+   control, and a space typed at a button is refused in both modes: it would press the button.
 
 ## D-0.10-2 · Bounded cancellable poll for spreadsheet cell-editor activation (2026-12-26)
 
@@ -365,3 +369,75 @@ Alongside ADR-007 ("no blind fixed sleeps"): `typeTrusted` (`src/actions/input.t
 in `doTypeText` (`src/actions/keyboard.ts`, 60 ms budget) use a bounded, cancellable `poll(..., { sleepFirst: true, signal })`
 that observes the page's mutation counter: same-origin Google Sheets exits early as soon as the cell editor mutates the
 DOM, cross-origin Excel Online settles within the 50–60 ms cap, and cancellation aborts immediately.
+
+## D-0.10-3 · An agent may choose its mode before its task begins, and never after (2026-12-26, owner)
+
+The person can tell their agent "do this in bypass mode". The agent passes that on with `browser_set_mode`
+(`src/background/session-mode.ts`), and these rules hold it:
+
+- **Default mode is granted at once**, also while the person's own bypass switch is on: it asks more, never less.
+- **Bypass mode is the person's to give.** A small window of the extension (`mode.html`) asks "Start in bypass mode?". Only a
+  trusted click there says yes. It is an extension page outside every tab a session may act on, its buttons wait 0.7 s so a
+  click meant for something else decides nothing, and no button has the focus. Closing it is a no; nobody answering is no answer.
+- **The first call that opens, reads or acts on a page fixes the mode**, in both directions. Text on a page can therefore never
+  talk an agent into another mode. A question still open is withdrawn at that moment.
+- **A no holds for that agent's whole connection**: it cannot ask again, so it cannot wear the person down.
+- **The mode ends with the task** (`browser_close_tab` on the main tab or `all: true`) and with the session. It lives in
+  `chrome.storage.session`, so a worker restart keeps it. A session that comes back holding tabs counts as begun.
+- **The person's own switch decides for every agent**, also for one that started in a mode of its own (`followSettings`).
+- What bypass mode never does (D-0.10-1, point 3) is the same whichever way it was turned on.
+
+## D-0.10-4 · One look with browserzap.com, light and dark (2026-12-26, owner)
+
+The side panel, Settings, the bypass question and everything drawn on a page use the website's own colours
+(`src/theme/tokens.ts`; `tests/theme.test.mjs` fails when the three copies drift apart).
+
+- **On a page the page decides.** A card is light on a light page and dark on a dark one, judged by the background really behind
+  it (`src/engine/look.ts`, `src/theme/brightness.ts`: every colour notation Chrome writes, not only `rgb()`).
+- **BrowserZap's own pages follow the browser**, until the person picks Light or Dark in the side panel's header or in Settings →
+  General. That choice then wins everywhere, also on pages, and repaints what is already up.
+- **The toolbar icon follows the browser only**: it stands on Chrome's own toolbar.
+- The colours sit on the parts themselves, inside their closed shadow roots, so a page cannot restyle a card.
+- The cursor stays white and orange (owner, 2026-11-05).
+
+## D-0.10-5 · Bypass mode types passwords and codes; only payments stay the person's (2026-12-26, owner)
+
+Owner: a local test login stopped every unattended run, so "enable all the settings in bypass, only the payment things should be
+blocked". This replaces the promise that an agent never types a password. The new one, in the words every text uses: *in default
+mode passwords and one-time codes are yours to type; in bypass mode the agent can type one you gave it; card and bank details are
+always yours.*
+
+- **One rule decides**: `bypassTypesInto(kind)` (`src/types/sensitive.ts`) on the word `sensitivity()` reports. A password box that
+  is really a card field ("CVC", "Card PIN") is reported by its payment word, so it stays the person's. "Security code" is
+  ambiguous and counts as a card's.
+- `field_fill`, `form_fill` and `browser_press_key` follow it. A page that asks for a one-time code no longer stops a bypass task
+  (`challengeStops`); a CAPTCHA always does.
+- **Typed lines still stop** when the focus moves to a sensitive field in the middle of a text, in both modes: that text was meant
+  for the field before.
+- **Never kept.** The result of such a fill carries `evidence.sensitive`, and the recorder then never stores the value, not even
+  with `keepValues`. The word list alone would miss a field labelled "Passwort".
+- **A payment is found by words and by the form.** `FINANCIAL_RE` knows the main words of about a dozen languages, and the submit
+  button of a form with a card field or a card provider's frame is a payment whatever it says (`takesCard`). Words can never be
+  complete: README, the security page and the bypass question say so.
+- **Later** (owner's idea, not built): a list of trusted sites, such as localhost, where bypass mode is on by itself.
+
+## D-0.10-6 · A call that needs the person waits for them (2026-12-26, owner)
+
+Owner: "it didn't wait for me … even though I clicked it within 5 seconds". An acting call that needed an OK, a field handed to the
+person and `task_pause` all came back at once and told the agent to ask and call again. An agent that ended its turn there never
+saw the answer, so the person pressed a button and nothing happened.
+
+- **The call itself waits** (`bridge-server/person-wait.js`), up to 58 s in total, under the 60 s after which many MCP clients
+  give up. `BROWSERZAP_PERSON_WAIT_MS` changes it (0 = answer at once, at most 5 minutes). It covers **Approve once**, **Always
+  allow on this site**, **Deny**, **Done**, `task_pause`, the bypass question, dialogs, uploads, `form_fill` and a single
+  `workflow_run`. Batches and background runs do not wait: they skip and report, so one question never holds the rest.
+- **Nothing about who may approve changes.** The MCP server only repeats the agent's own call through `executeTool`, in the holds
+  the extension already bounds (20 s). It therefore works with an older extension too.
+- **No answer yet is not an answer.** The result then says to make the same call again now, and not to end the turn.
+- **The same question is one question.** A repeat without its `approvalId` joins the open card, or picks up an OK given in between
+  (`sameQuestion`, `src/background/approvals.ts`). The question is the whole sentence with its row or section, or the same
+  element, so an OK for "Delete" in one row never counts for another. One OK is one press, as before.
+- **An OK nobody picks up is said out loud**: after 4 s the panel and a notification say the agent had stopped waiting and to tell
+  it to continue. The OK counts for five minutes.
+- `form_fill` goes on after a field the person typed only when that field is really filled; the step is marked `byPerson` and is
+  never recorded.

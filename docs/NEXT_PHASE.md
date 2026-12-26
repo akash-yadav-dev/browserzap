@@ -1,0 +1,75 @@
+# Next phase: everything the launch film promises, then one release
+
+Decided by the owner on 26 December 2026. The launch film is made first. It is **not posted** until every line in it is
+true in the product. The product changes and the film go out together.
+
+**Where it stands:** the film is finished and approved, sections 1 and 2 are built, and the release blockers are fixed. What
+is left is listed under [Still to do](#still-to-do).
+
+## Order
+
+1. Finish the film.
+2. Build the items below and fix the open release blockers.
+3. One reviewer checks every promise in the film against the product.
+4. Release everything together: Chrome Web Store, npm, website, README, film.
+   The film goes into the README as a player: upload the small file to GitHub on release day, then add the block from
+   `README-section.md` in the film's export folder. The owner has watched the voice version and approved it.
+
+## 1. Session mode: default or bypass (built, D-0.10-3)
+
+- The person can ask their agent to start a session in **default mode** or **bypass mode**.
+- The mode is chosen when the session starts and stays fixed until it ends. An agent can never change it halfway.
+- The yes always comes from the person, in BrowserZap's own window, because a web page could talk an agent into asking. The
+  person's own switch in Settings and the side panel stays (D-0.10-1).
+- Block still wins, and payments still ask, in both modes.
+- Use the same two names everywhere: Settings, side panel, README, website, film.
+
+## 2. Light and dark, with the website's look (built, D-0.10-4)
+
+- Use the design tokens of browserzap.com (`web/app/globals.css`): colours, borders, corner radius, fonts and shadows.
+  One set of tokens for the page, the side panel and Settings: `src/theme/tokens.ts`.
+- **On the page** (the approval card, the "Your turn" prompt, the Stop pill, notes): two versions, light and dark. The card
+  picks the one that fits the page behind it: a dark site gets the dark card.
+- **Side panel and Settings**: follow the browser's theme by default, with a switch for Light, Dark and Automatic.
+- Icons and the logo change with the theme.
+- The approval card stays small and appears only when the person has to decide something.
+- The side panel shows the current mode (default or bypass).
+
+## After this release: trusted sites
+
+Owner's idea: a list of sites, such as `localhost` or a staging address, where bypass mode is on by itself, so a test with a local
+login never stops. Only the person can add a site. Payments still ask there. Not built; see D-0.10-5.
+
+## 3. Smaller things found on the way
+
+- Fixed: the agent did not wait for **Approve once**, **Always allow** or **Done** (D-0.10-6). Bypass mode signs in (D-0.10-5).
+
+- Fixed: the switch in Settings read as if questions still appear. It says "Turn on bypass mode" now.
+- A Google Sheets tip with a "Got it" button is taken for a cookie banner, so closing it asks for approval. Harmless; after this
+  release.
+- Excel Online has never been tested with a working account. Until it is, public text says "spreadsheets".
+
+## Promises in the film
+
+| The film says | True today | What is missing |
+|---|---|---|
+| It automates your browser, you just ask | Yes | |
+| Adds the right shoe to your cart, fills in forms | Yes | |
+| Repeats a job up to fifty times | Yes, up to 50 rows a run | |
+| Your own Chrome, already logged in | Yes | |
+| Reads your website and fills in every detail | To prove with one real run | The run against LaunchBuda |
+| It stops and asks before Submit | Yes | |
+| Default mode asks before it submits, deletes, or pays | Yes | |
+| Bypass mode doesn't stop to ask, except for payments | In 0.9.3, not released | The release |
+| You can ask your agent for the mode you need | In 0.9.3, not released | The release |
+| Works with Claude, Codex, Gemini, Cursor, and more | Yes: Claude Code and Codex by test, Gemini CLI and Cursor by the owner | |
+| Free and open source | Yes, AGPL-3.0 | |
+
+## Still to do
+
+- [ ] The full browser suite on the finished code, then once more with production timers.
+- [ ] The headed walkthrough (`npm run demo`) and one real run in the owner's Chrome.
+- [ ] The approval card in the film redrawn to look like the product's card, and the film rendered again.
+- [ ] New store screenshots in the new look.
+- [x] One reviewer checks every promise in the table above (ready after fixes; fixes in).
+- [ ] The release checklists (security and SEO), then the release.

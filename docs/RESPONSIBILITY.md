@@ -31,7 +31,8 @@ engineering that makes that position honest: every irreversible step needs a hum
 | Clicks and Enter-submits that look like **submit, send, publish, pay, buy, delete, remove, cancel, revoke…** need the user to press **Approve once** in the side panel | Extension policy (`requireApproval`) | **No.** The approval lives in the extension; the MCP server and the agent cannot grant it |
 | An approval is **single-use, bound to that element and origin, and expires after 5 minutes**; a newer request supersedes it | Extension | No |
 | **Workflows never store approvals.** Every replay, and every set in a bulk run, asks again for each consequential step | `workflow-schema.js`, `workflow-runner.js`, extension | No |
-| **Sensitive fields** (passwords, one-time codes, card numbers, IDs) are never typed | Extension | No |
+| **Card and bank fields** are never typed | Extension | No |
+| **Passwords, one-time codes and IDs** are handed to the person | Extension | Only in bypass mode, which only the person can turn on |
 | A refused sensitive fill **starts a hand-off**: the agent is locked out exactly as by `task_pause`, the tab comes to the front, the field is focused and ringed, and a **Your turn** card with a **Done** button is drawn on the page (plus the side panel and a Chrome notification) | Extension (`field_fill` → `beginHandoff`, `src/engine/handoff.ts`) | **No.** The instruction and the wording are the extension's; the agent only gets `needs_user`, a `pauseId` and what to do next |
 | The page **Done** button hands control back on the same code path as the side panel's button, and is taken only from a **trusted click** by the person, from the tab of the session whose hand-off is open | `src/engine/handoff.ts` + service worker | **No.** It is out of the tab order, so an agent's own Tab + Enter cannot press it; a script's `click()` is ignored |
 | A hand-off **survives navigation**: if the person submits a login form, the prompt is drawn again on the new document while the hand-off is still open | Service worker (`chrome.tabs.onUpdated`) | No |
@@ -67,7 +68,8 @@ hand-off:
 Use this wording in the README and the extension listing:
 
 > BrowserZap lets the AI agent you choose operate your own browser. You stay in charge: BrowserZap asks you before anything
-> that submits, sends, pays or deletes, and never types passwords. When only you can do a step, the page itself tells you
+> that submits, sends, pays or deletes, and leaves passwords to you. In bypass mode, which only you can turn on, it asks only
+> about payments. When only you can do a step, the page itself tells you
 > so — the field is highlighted and a **Your turn** prompt with a **Done** button appears in the tab. The agent and its AI
 > provider decide what to do; you decide whether consequential steps happen; BrowserZap does exactly the step that was
 > approved, or stops and tells you why. Review what you approve. BrowserZap is provided as is, without warranty.

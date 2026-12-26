@@ -22,6 +22,6 @@ Read [the contribution guide](../CONTRIBUTING.md) before opening a pull request.
 
 ## Maintaining a release
 
-Check [current status](STATUS.md), [release instructions](RELEASE.md), [the checklist](RELEASE_CHECKLIST.md) and [the next store listing](store/NEXT.md). Published changes are recorded in the [changelog](../CHANGELOG.md).
+Check [current status](STATUS.md), [the next phase](NEXT_PHASE.md), [release instructions](RELEASE.md), [the checklist](RELEASE_CHECKLIST.md) and [the next store listing](store/NEXT.md). Published changes are recorded in the [changelog](../CHANGELOG.md).
 
 [Archived plans](archive/), [audit notes](audit-phases/), [release records](releases/) and [past store submissions](store/) describe earlier builds. Their feature lists and installation steps may be outdated.

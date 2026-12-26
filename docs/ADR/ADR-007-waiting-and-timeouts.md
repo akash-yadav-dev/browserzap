@@ -129,6 +129,9 @@ The settled request table is honest for the network; an explicit `waitBeforeMs` 
 
 The rest of the ADR is unchanged: every wait is still a bounded poll, and a failing call is never re-run blindly.
 
+**0.9.3 (D-0.10-6):** waiting for a person is a wait too. A call that needs an approval or a hand-off holds until they answer, at
+most 58 s from its start, by repeating itself through the same path. It is repeated only while nothing has been done.
+
 ## Revision: evidence-based wait kinds (0.6.0, D-37)
 
 The resolver engine needs to wait for *what a step is blocked on*, not just for a target. `wait_for_state` gains four

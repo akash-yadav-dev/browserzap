@@ -21,8 +21,9 @@ no `extension/`: `npm run build` writes it for your checkout, the E2E harness an
 Every action is resolved to **exactly one** element by role and accessible name. If two elements
 match, nothing happens and the agent gets both candidates. After acting, BrowserZap reports what
 actually changed — never "success" on a click alone. Submits, payments, deletions and posts wait for
-you to press **Approve once** in the side panel; passwords and other sensitive fields are never
-typed by the agent; CAPTCHA and MFA pages stop the agent until you hand control back.
+you to press **Approve once** in the side panel; passwords and other sensitive fields are yours to
+type, and CAPTCHA and MFA pages stop the agent until you hand control back. Bypass mode skips all of this
+except for payments, card and bank fields, CAPTCHAs and anything set to Block (D-0.10-1, D-0.10-5).
 
 When a step is yours, the page says so. The tab comes to the front, the field you need is focused and
 ringed, and a **Your turn** prompt with a **Done** button appears — with the same words in the side
@@ -108,7 +109,8 @@ claude mcp add browserzap --scope user -- node "<repo>\bridge-server\index.js"
 
 The MCP server starts the bridge if it is not running and authenticates with the on-disk secret, so
 the client config never contains a token. Optional: set `BROWSERZAP_ALLOWED_ORIGINS` in the server's
-`env` to restrict the agent to listed sites.
+`env` to restrict the agent to listed sites, and `BROWSERZAP_PERSON_WAIT_MS` to change how long one call waits for your answer
+(58000 by default, 0 = not at all, at most 300000).
 
 **Chrome closed? Your first browser call opens it.** BrowserZap starts your own Chrome — default profile,
 no automation flags, no temporary profile — waits up to 20 s for the extension, then runs the call. Local
@@ -192,7 +194,7 @@ how to roll back to a previous release: [`docs/RELEASE.md`](RELEASE.md).
 `browser_status` · `page_inspect` · `browser_navigate` · `element_click` · `field_fill` ·
 `select_option` · `wait_for_state` · `screenshot_capture` · `browser_press_key` · `browser_scroll` ·
 `task_pause` / `task_resume` · `browser_new_tab` / `browser_list_tabs` / `browser_switch_tab` ·
-`browser_set_session_name` · `page_viewport` · `page_measure` · `page_check`. Every result uses one envelope (`ok`,
+`browser_set_session_name` · `browser_set_mode` · `page_viewport` · `page_measure` · `page_check`. Every result uses one envelope (`ok`,
 `state`, `summary`, `evidence`, `nextAction`, `error.code`). Full reference:
 [`docs/TOOL_CONTRACT.md`](TOOL_CONTRACT.md).
 
@@ -210,8 +212,8 @@ consequential steps in place), and can **record a task while you do it once**. S
 
 The router in [`TOOL_CONTRACT.md`](TOOL_CONTRACT.md#6-wire-protocol-bridge--extension) is pointed at from
 `initialize.instructions`, so every agent reads it. That means **the tool list is a user-facing cost, not an internal
-detail**: it is re-sent on *every* request, and 55 tools already make it the largest fixed item in a session's context
-(~53.6 kB ≈ 13.4k tokens). A new tool therefore ships with four things, and CI enforces all four:
+detail**: it is re-sent on *every* request, and 56 tools already make it the largest fixed item in a session's context
+(~54.2 kB ≈ 13.6k tokens). A new tool therefore ships with four things, and CI enforces all four:
 
 1. **A family.** Add it to `TOOL_FAMILIES` in `bridge-server/tools.js`. `tests/tools-profiles.test.mjs` **fails** on a
    tool with no family, because it would silently vanish from every lean profile.
