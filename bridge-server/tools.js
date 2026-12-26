@@ -306,8 +306,8 @@ const MCP_TOOLS = [
     description:
       'Replace one text field\'s content (or set a checkbox/radio with "true"/"false") and verify it. Typed ' +
       'through Chrome\'s trusted input at the caret, so rich editors accept it; a multi-block editor is appended ' +
-      'to, never cleared. Sensitive fields (password, one-time code, card, ID) are refused with ' +
-      'USER_ACTION_REQUIRED — ask the user. Never logged. A checkbox whose click would ask (e.g. "Delete my ' +
+      'to, never cleared. Passwords, codes and IDs are typed only in bypass mode, card and bank fields never: ' +
+      'USER_ACTION_REQUIRED means ask the user. Never logged. A checkbox whose click would ask (e.g. "Delete my ' +
       'account") asks the same way: repeat with approvalId.',
     inputSchema: {
       type: 'object',
@@ -413,7 +413,7 @@ const MCP_TOOLS = [
   {
     name: 'browser_press_key',
     description:
-      'Press one key: a named key (Enter, Tab, Escape, Backspace, arrows, Home, End, PageUp, PageDown, Space), ' +
+      'Press one key: a named key (Enter, Tab, Escape, Backspace, arrows, Home, End, PageUp, PageDown, Space, F1 to F12), ' +
       'one printable character, or either with modifiers (ctrl+b, ctrl+alt+1). Enter in a form submits it and ' +
       'follows element_click\'s approval rules. Pass `text` to type a whole text at the caret. Text is never ' +
       'logged.',
@@ -493,8 +493,8 @@ const MCP_TOOLS = [
   {
     name: 'task_pause',
     description:
-      'Hand the tab to the user (sign-in, CAPTCHA, MFA, anything only a human should do). Returns at once with ' +
-      'state needs_user; then call task_resume to wait for the user to hand control back.',
+      'Hand the tab to the user (sign-in, CAPTCHA, MFA, anything only a human should do) and wait for them. Still ' +
+      'needs_user? Call task_resume at once to go on waiting.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -582,6 +582,19 @@ const MCP_TOOLS = [
       additionalProperties: false,
       required: ['name'],
       properties: { name: { type: 'string', minLength: 1, maxLength: 80 } },
+    },
+  },
+  {
+    name: 'browser_set_mode',
+    description:
+      'Start this task in "default" mode (the person approves a submit, send, delete or payment) or "bypass" mode ' +
+      '(only payments ask; passwords are typed). Only when the person asks for one, before the first page call; it cannot change later. ' +
+      'Bypass: the person confirms in Chrome; on USER_CONFIRMATION_REQUIRED tell them, then repeat the call.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['mode'],
+      properties: { mode: { type: 'string', enum: ['default', 'bypass'] } },
     },
   },
 
@@ -1158,7 +1171,7 @@ const LOCAL_READ = { readOnlyHint: true, openWorldHint: false };
  * The reminder every tool description starts with (0.9.1, C3): Playwright MCP offers the same `browser_*`
  * names, so an agent that sees only one tool must still know which browser it acts in.
  *
- * Kept to five words on purpose. This string is prepended to all 55 descriptions, so its length is paid 55 times
+ * Kept to five words on purpose. This string is prepended to all 56 descriptions, so its length is paid 56 times
  * in a payload that is re-sent on EVERY request: the full sentence cost 5,778 B (~1.4k tokens) of an 80 kB list.
  * The complete statement — "the person's own signed-in Chrome, not a separate automation browser" — is said once in
  * `initialize.instructions` and in `serverInfo.description`, where the agent already reads it
@@ -1193,6 +1206,7 @@ const ANNOTATIONS = {
   browser_switch_tab: ['Switch tab', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }],
   browser_close_tab: ['Close tab', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }],
   browser_set_session_name: ['Name session', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }],
+  browser_set_mode: ['Choose mode', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }],
   browser_list_profiles: ['List Chrome profiles', LOCAL_READ],
   browser_select_profile: ['Choose Chrome profile', { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }],
   browser_profile_info: ['What one Chrome profile has open', LOCAL_READ],
@@ -1280,6 +1294,7 @@ const TOOL_TO_ACTION = {
   browser_list_tabs: 'list_tabs',
   browser_switch_tab: 'switch_tab',
   browser_close_tab: 'close_tab',
+  browser_set_mode: 'set_mode',
   style_apply: 'style_apply',
   style_list: 'style_list',
   style_remove: 'style_remove',
@@ -1444,11 +1459,11 @@ function crossFieldProblem(toolName, args) {
  * Tool families, for the lean profiles (docs/reports/browserzap-tool-token-optimization.html).
  *
  * These are not new groupings invented for the profiles: PAGE_TOOLS and LOCAL_TOOLS already draw most of these lines,
- * and every one of the 55 tools belongs to exactly one family. Naming them is what a profile can then be expressed in.
+ * and every one of the 56 tools belongs to exactly one family. Naming them is what a profile can then be expressed in.
  *
  * Names are never changed by a profile. A saved workflow stores each step's tool BY NAME on disk
  * (`step.tool`, checked in workflow-schema.js), so a rename would silently invalidate every workflow users already saved, and all
- * 55 names together cost only ~0.9 kB — prefixing them would ADD bytes for no saving.
+ * 56 names together cost only ~0.9 kB — prefixing them would ADD bytes for no saving.
  */
 const TOOL_FAMILIES = Object.freeze({
   /** Opening a page and acting on it: the part every session needs. */
@@ -1460,7 +1475,7 @@ const TOOL_FAMILIES = Object.freeze({
   /** Living style fixes on one site. */
   styles: ['style_apply', 'style_list', 'style_remove'],
   /** Tab and session management. */
-  tabs: ['browser_new_tab', 'browser_list_tabs', 'browser_switch_tab', 'browser_close_tab', 'browser_set_session_name'],
+  tabs: ['browser_new_tab', 'browser_list_tabs', 'browser_switch_tab', 'browser_close_tab', 'browser_set_session_name', 'browser_set_mode'],
   /** Choosing WHICH Chrome profile (account) to act in. */
   profiles: ['browser_list_profiles', 'browser_select_profile', 'browser_profile_info', 'browser_profile_probe'],
   /** Files. */

@@ -205,33 +205,44 @@ export function reducedMotion(): boolean {
   }
 }
 
-/** Mean sRGB brightness of a computed colour, or null when it is transparent. */
-function brightness(el: Element | null): number | null {
-  if (!el) return null;
-  let colour = '';
-  try {
-    colour = getComputedStyle(el).backgroundColor;
-  } catch {
-    return null;
-  }
-  const parts = /^rgba?\(([^)]+)\)$/.exec(colour);
-  if (!parts) return null;
-  const values = parts[1].split(',').map((v) => Number(v.trim()));
-  const [r, g, b] = values;
-  const alpha = values.length > 3 ? values[3] : 1;
-  if (![r, g, b, alpha].every(Number.isFinite) || alpha < 0.5) return null;
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+/** The website's type, with the fonts every computer has: a page part cannot load a font of its own. */
+export const FONT = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
+
+/** A button on one of our cards. `primary` is the one solid button, `ghost` the outlined one, `link` a text link. */
+export function cardButton(text: string, kind: 'primary' | 'ghost' | 'link'): HTMLButtonElement {
+  const el = document.createElement('button');
+  el.type = 'button';
+  // Never in the tab order: a trusted Tab + Enter from the agent must not press it.
+  el.tabIndex = -1;
+  el.textContent = text;
+  setStyle(el, {
+    appearance: 'none',
+    'box-sizing': 'border-box',
+    margin: '0',
+    padding: kind === 'link' ? '0' : '6px 12px',
+    border: kind === 'ghost' ? '1px solid var(--bz-line)' : '1px solid transparent',
+    'border-radius': kind === 'link' ? '4px' : '8px',
+    background: kind === 'primary' ? 'var(--bz-primary)' : 'transparent',
+    color: kind === 'primary' ? 'var(--bz-primaryFg)' : kind === 'link' ? 'var(--bz-brand)' : 'var(--bz-fg)',
+    font: `500 ${kind === 'link' ? 12 : 12.5}px/1.5 ${FONT}`,
+    cursor: 'pointer',
+    // No `pointer-events` here: a button that opts in itself stays clickable while its card has stepped aside. It
+    // inherits the card's value, so the card yielding makes it dead too.
+  });
+  return el;
 }
 
-/**
- * The brand accent, lightened on a dark page so it stays visible. Read from the
- * page's own background colour only — never from its text or form values.
- */
-export function accent(): { strong: string; soft: string; ink: string } {
-  const page = brightness(document.body) ?? brightness(document.documentElement) ?? 255;
-  return page < 110
-    ? { strong: '#ff922b', soft: 'rgba(255, 146, 43, 0.30)', ink: '#1a0d04' }
-    : { strong: '#d9480f', soft: 'rgba(217, 72, 15, 0.18)', ink: '#ffffff' };
+/** The small round label on top of a card: what this card is about, in the colour of its meaning. */
+export function cardBadge(text: string, tone: 'warn' | 'brand'): HTMLElement {
+  return element({
+    'align-self': 'flex-start',
+    padding: '1px 9px',
+    border: `1px solid var(--bz-${tone}Line)`,
+    'border-radius': '999px',
+    background: `var(--bz-${tone}Soft)`,
+    color: `var(--bz-${tone})`,
+    font: `500 11.5px/1.6 ${FONT}`,
+  }, text);
 }
 
 export function element(props: Record<string, string>, text?: string): HTMLElement {

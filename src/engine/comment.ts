@@ -21,7 +21,8 @@ import { clean, elementsIn, parentOf } from './dom';
 import { accessibleName, isFormField, roleOf } from './names';
 import { resetMemos } from './state';
 import { sensitivity } from './visibility';
-import { COMMENT_HOST_ATTR, type Host, accent, element, ensureHost, isOverlayNode, setStyle } from './overlay';
+import { behind, dress } from './look';
+import { COMMENT_HOST_ATTR, FONT, type Host, cardButton, element, ensureHost, isOverlayNode, setStyle } from './overlay';
 
 /** Set on the picked element while the service worker reads its component (main world). Removed right after. */
 export const COMMENT_TARGET_ATTR = 'data-browserzap-comment-target';
@@ -205,7 +206,6 @@ function closeCard(): void {
 function openCard(el: Element): void {
   if (!mode) return;
   closeCard();
-  const colours = accent();
   const r = el.getBoundingClientRect();
   const width = 300;
   const left = Math.min(Math.max(r.left, 8), innerWidth - width - 8);
@@ -213,9 +213,9 @@ function openCard(el: Element): void {
   const top = below ? r.bottom + 8 : Math.max(r.top - 170, 8);
   const card = element({
     position: 'fixed', left: `${left}px`, top: `${top}px`, width: `${width}px`, 'box-sizing': 'border-box',
-    background: '#1b1b1b', color: '#f5f5f5', 'border-radius': '10px', padding: '10px', 'pointer-events': 'auto',
-    'box-shadow': '0 8px 28px rgba(0,0,0,.35)', font: '13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif',
-    border: `1px solid ${colours.strong}`,
+    background: 'var(--bz-surface)', color: 'var(--bz-fg)', 'border-radius': '12px', padding: '12px', 'pointer-events': 'auto',
+    'box-shadow': 'var(--bz-shadow)', font: `400 13px/1.45 ${FONT}`, 'text-align': 'left',
+    border: '1px solid var(--bz-brandLine)',
   });
   const title = element({ 'font-weight': '600', 'margin-bottom': '6px', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' },
     `Comment on ${shortLabel(el)}`);
@@ -224,23 +224,16 @@ function openCard(el: Element): void {
   area.maxLength = TEXT_MAX;
   area.rows = 3;
   setStyle(area, {
-    width: '100%', 'box-sizing': 'border-box', resize: 'vertical', 'border-radius': '6px', border: '1px solid #444',
-    background: '#262626', color: '#f5f5f5', padding: '6px', font: 'inherit',
+    width: '100%', 'box-sizing': 'border-box', resize: 'vertical', 'border-radius': '8px', border: '1px solid var(--bz-line)',
+    background: 'var(--bz-soft)', color: 'var(--bz-fg)', padding: '7px 8px', font: 'inherit',
   });
   const row = element({ display: 'flex', gap: '6px', 'justify-content': 'flex-end', 'margin-top': '8px', 'align-items': 'center' });
-  const hint = element({ 'margin-right': 'auto', color: '#a3a3a3', 'font-size': '11px' }, 'Ctrl+Enter to save · Esc to cancel');
-  const button = (text: string, primary: boolean) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.textContent = text;
-    setStyle(b, {
-      border: primary ? 'none' : '1px solid #555', background: primary ? colours.strong : 'transparent', color: primary ? colours.ink : '#eee',
-      'border-radius': '6px', padding: '4px 12px', cursor: 'pointer', font: 'inherit', 'font-weight': '600',
-    });
-    return b;
-  };
-  const cancel = button('Cancel', false);
-  const save = button('Save', true);
+  const hint = element({ 'margin-right': 'auto', color: 'var(--bz-muted)', 'font-size': '11px' }, 'Ctrl+Enter to save · Esc to cancel');
+  const cancel = cardButton('Cancel', 'ghost');
+  const save = cardButton('Save', 'primary');
+  // The person writes here, so Tab reaches both; nothing the agent wants is decided by them.
+  cancel.tabIndex = 0;
+  save.tabIndex = 0;
   const submit = () => {
     const text = area.value.trim();
     if (!text || !mode?.picked) return;
@@ -263,6 +256,7 @@ function openCard(el: Element): void {
   row.append(hint, cancel, save);
   card.append(title, area, row);
   mode.host.root.appendChild(card);
+  dress(card, () => el);
   mode.card = card;
   area.focus();
 }
@@ -277,11 +271,10 @@ function pageInfo(): Record<string, unknown> {
 }
 
 function badge(n: number): HTMLElement {
-  const colours = accent();
   return element({
     position: 'fixed', left: '0', top: '0', width: '20px', height: '20px', 'border-radius': '50%', display: 'flex',
-    'align-items': 'center', 'justify-content': 'center', background: colours.strong, color: colours.ink,
-    font: '700 11px/1 system-ui, sans-serif', 'box-shadow': '0 1px 4px rgba(0,0,0,.4)',
+    'align-items': 'center', 'justify-content': 'center', background: 'var(--bz-brand)', color: 'var(--bz-primaryFg)',
+    font: `700 11px/1 ${FONT}`, 'box-shadow': '0 0 0 2px var(--bz-surface), 0 1px 4px 2px #00000040',
   }, String(n));
 }
 
@@ -290,22 +283,23 @@ export function commentStart(args: Record<string, unknown>): { ok: true; on: tru
   if (mode) return { ok: true, on: true };
   const host = ensureHost(null, COMMENT_HOST_ATTR);
   if (!host) return { ok: true, on: true };
-  const colours = accent();
   const highlight = element({
     position: 'fixed', left: '0', top: '0', display: 'none', 'box-sizing': 'border-box',
-    border: `2px solid ${colours.strong}`, background: colours.soft, 'border-radius': '3px',
+    border: '2px solid var(--bz-brand)', background: 'color-mix(in srgb, var(--bz-brand) 16%, transparent)', 'border-radius': '4px',
   });
   const label = element({
-    position: 'absolute', left: '0', bottom: '100%', 'margin-bottom': '2px', background: colours.strong, color: colours.ink,
-    font: '600 11px/1.3 system-ui, sans-serif', padding: '1px 6px', 'border-radius': '3px', 'white-space': 'nowrap',
+    position: 'absolute', left: '0', bottom: '100%', 'margin-bottom': '2px', background: 'var(--bz-brand)', color: 'var(--bz-primaryFg)',
+    font: `600 11px/1.3 ${FONT}`, padding: '1px 6px', 'border-radius': '4px', 'white-space': 'nowrap',
   });
   highlight.appendChild(label);
   const banner = element({
-    position: 'fixed', top: '8px', left: '50%', transform: 'translateX(-50%)', background: '#1b1b1b', color: '#f5f5f5',
-    font: '600 12px/1.3 system-ui, sans-serif', padding: '6px 12px', 'border-radius': '999px', 'box-shadow': '0 2px 10px rgba(0,0,0,.3)',
-    border: `1px solid ${colours.strong}`,
+    position: 'fixed', top: '8px', left: '50%', transform: 'translateX(-50%)', background: 'var(--bz-surface)', color: 'var(--bz-fg)',
+    font: `500 12px/1.3 ${FONT}`, padding: '6px 14px', 'border-radius': '999px', 'box-shadow': 'var(--bz-shadow)',
+    border: '1px solid var(--bz-brandLine)',
   }, 'Comment mode — click an element to comment · Esc to finish');
   host.root.append(highlight, banner);
+  dress(highlight, () => null);
+  dress(banner, () => behind(innerWidth / 2, 20));
 
   const hovering = (event: Event): Element | null => {
     const node = event.composedPath()[0];
@@ -386,6 +380,7 @@ export function commentPin(args: Record<string, unknown>): { ok: boolean } {
   mode.pins.get(cid)?.badge.remove();
   const b = badge(n);
   mode.host.root.appendChild(b);
+  dress(b, () => parentOf(el));
   mode.pins.set(cid, { n, el, badge: b });
   mode.next = Math.max(mode.next, n + 1);
   placeAll();

@@ -36,14 +36,15 @@ let badged = new Set<number>();
 
 /**
  * Draw the badge on each controlled tab. `tabs` maps a tab id to the number of
- * decisions (approvals, hand-offs) waiting for the person in that tab's session.
+ * decisions (approvals, hand-offs) waiting for the person in that tab's session;
+ * `bypass` names the tabs whose agent works in bypass mode.
  */
-export function drawTabBadges(tabs: Map<number, number>, bypass = false): void {
+export function drawTabBadges(tabs: Map<number, number>, bypass: ReadonlySet<number>): void {
   for (const tabId of badged) {
     if (!tabs.has(tabId)) chrome.action.setBadgeText({ tabId, text: '' }).catch(() => {});
   }
-  const idle = bypass ? BADGE_BYPASS : BADGE_ON;
   for (const [tabId, waiting] of tabs) {
+    const idle = bypass.has(tabId) ? BADGE_BYPASS : BADGE_ON;
     const text = waiting === 0 ? idle.text : waiting > 9 ? '9+' : String(waiting);
     chrome.action.setBadgeText({ tabId, text }).catch(() => {});
     chrome.action.setBadgeBackgroundColor({ tabId, color: waiting === 0 ? idle.color : BADGE_WAITING }).catch(() => {});

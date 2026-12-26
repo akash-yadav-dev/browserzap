@@ -46,6 +46,16 @@ test('active bypass allows submit, delete and upload, never payments, and expire
   assert.equal(bypassAllowsCategory(timed, 'payment', 5000), false);
 });
 
+test('an end time that cannot be read means off, and a clock set back ends a timer', () => {
+  for (const expiresAt of ['5000', NaN, 0, -1, Infinity, {}, true]) {
+    assert.deepEqual(normalizeBypass({ enabled: true, enabledAt: 1000, expiresAt }), DEFAULT_BYPASS, String(expiresAt));
+  }
+  assert.equal(normalizeBypass({ enabled: true, enabledAt: 1000 }).enabled, true, 'no end time: until Chrome closes');
+  const timed = normalizeBypass({ enabled: true, enabledAt: 1_000_000, expiresAt: 2_000_000 });
+  assert.equal(isBypassActive(timed, 970_000), true, 'a small correction of the clock');
+  assert.equal(isBypassActive(timed, 900_000), false, 'set back by more than a minute');
+});
+
 test('Block always wins over Bypass Mode and payments always ask or block', () => {
   const bypassOn = normalizeBypass({ enabled: true, enabledAt: 1000, expiresAt: null });
   const blockedAll = {

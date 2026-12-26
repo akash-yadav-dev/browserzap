@@ -53,6 +53,8 @@ function loose(prefix) {
 /** Every engine call, in order: [op, args]. */
 let engineCalls = [];
 let engineHandler = () => ({ ok: true });
+/** What `pressTarget` says when a test's handler does not: no control lies under either point. */
+const NOTHING_UNDER = { ok: true, start: null, end: null, same: false };
 /** Every CDP command, in order: [method, params]. `cdpHandler` returning undefined answers `{}` at once. */
 let cdpCalls = [];
 /** Yields and presses in the order they were sent, across both lists above. */
@@ -68,7 +70,8 @@ Object.assign(chromeStub, {
     executeScript: async ({ args }) => {
       engineCalls.push([args?.[0], args?.[1] ?? {}]);
       if (args?.[0] === 'cursor' && args[1]?.phase === 'yield') sent.push('yield asked');
-      return [{ result: await engineHandler(args?.[0], args?.[1] ?? {}) }];
+      const result = await engineHandler(args?.[0], args?.[1] ?? {});
+      return [{ result: args?.[0] === 'pressTarget' && result?.ok && !('same' in result) ? NOTHING_UNDER : result }];
     },
   },
   storage: {
@@ -99,6 +102,7 @@ globalThis.window ??= { addEventListener: () => {}, removeEventListener: () => {
 const { clickResolved, trustedClickPoint, STABLE_BUDGET_MS } = await import('../src/actions/input.ts');
 const { doDrag } = await import('../src/pointer/actions.ts');
 const { doSelectText } = await import('../src/selection/actions.ts');
+const { doPressKey } = await import('../src/actions/keyboard.ts');
 const { concludeReads, siteErrorOn, SITE_ERROR_TIMEOUT_MS } = await import('../src/actions/site.ts');
 const { createApprovals } = await import('../src/background/approvals.ts');
 const { createWorkflowPanel } = await import('../src/background/workflow-panel.ts');
@@ -538,6 +542,156 @@ test('SEC-C1: a drag or a text selection the page did not confirm is never press
   engineHandler = () => ({ ok: true });
 });
 
+// ─── What lies under the pointer is judged, not only the named target (F3) ───────────────────────────────────────────
+
+const control = (over = {}) => ({ ref: 'r9', role: 'button', name: 'Delete account', risk: 'destructive', draggable: false, ...over });
+
+test('a drag that starts and ends on a risky control is a click on it: it asks, and says so in its result', async () => {
+  reset();
+  const asked = [];
+  engineHandler = (op) => {
+    if (op === 'observe') return { docId: 'd', url: 'http://site.test/', mutations: 0 };
+    if (op === 'pressTarget') return { ok: true, start: control(), end: control(), same: true };
+    return { ok: true };
+  };
+  const kit = { ...pressKit(), approve: async (_ctx, request) => { asked.push(request); } };
+  const result = await doDrag('d1', context(), { from: { name: 'Probe' }, by: { dx: 0, dy: 0 } }, kit);
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].risk, 'destructive');
+  assert.match(asked[0].summary, /Click button "Delete account"/);
+  assert.equal(result.data.evidence.risk, 'destructive');
+  // Refused: nothing is pressed.
+  reset();
+  await assert.rejects(doDrag('d2', context(), { from: { name: 'Probe' }, by: { dx: 0, dy: 0 } }, { ...kit, approve: async () => { throw new Error('denied'); } }), /denied/);
+  assert.equal(presses().length, 0);
+});
+
+test('a drag whose end changed while the person was deciding is not made', async () => {
+  reset();
+  let looks = 0;
+  engineHandler = (op) => {
+    if (op === 'pressTarget') { looks += 1; return { ok: true, start: null, end: control({ name: looks === 1 ? 'Move to trash' : 'Delete everything' }), same: false }; }
+    return { ok: true, docId: 'd', url: 'http://site.test/', mutations: 0 };
+  };
+  await assert.rejects(doDrag('d3', context(), { from: { name: 'Probe' }, by: { dx: 40, dy: 0 } }, pressKit()), /changed while waiting/);
+  assert.equal(presses().length, 0);
+});
+
+test('selecting the words on a risky control never presses it', async () => {
+  reset();
+  engineHandler = (op) => {
+    if (op === 'selectTextPrepare') return { ok: true, mode: 'range', start: { x: 130, y: 70 }, end: { x: 190, y: 70 } };
+    if (op === 'pressTarget') return { ok: true, start: control({ name: 'Pay now', risk: 'financial' }), end: control({ name: 'Pay now', risk: 'financial' }), same: true };
+    if (op === 'selectTextCheck') return { ok: true, selected: true, fixed: true, selectedChars: 7 };
+    return { ok: true };
+  };
+  const result = await doSelectText('s1', context(), { target: { name: 'Probe' }, text: 'Pay now' }, pressKit());
+  assert.equal(presses().length, 0, 'no mouse press');
+  assert.equal(result.data.evidence.method, 'set');
+});
+
+// ─── Typing several lines: each one is judged where it lands (F1) ────────────────────────────────────────────────────
+
+/** Types `text`; `contexts(key, enters)` answers each look at the focused field. Returns the result and what was typed. */
+async function typeLines(text, contexts, over = {}) {
+  reset();
+  const { get } = chromeStub.tabs;
+  chromeStub.tabs.get = async (id) => ({ id, url: 'http://site.test/', title: '', active: true, status: 'complete' });
+  let out = '';
+  let enters = 0;
+  cdpHandler = (method, p) => {
+    if (method !== 'Input.dispatchKeyEvent' && method !== 'Input.insertText') return undefined;
+    if (method === 'Input.insertText') out += p.text;
+    else if (p.type === 'keyDown' && p.key === 'Enter') { out += '\n'; enters += 1; } else if (p.type === 'keyDown' && p.text) out += p.text;
+    return undefined;
+  };
+  engineHandler = (op, args) => {
+    if (op === 'keyContext') return { ok: true, docId: 'd', url: 'http://site.test/', focused: true, risk: 'reversible', ...contexts(args.key, enters) };
+    if (op === 'observe') return { ok: true, docId: 'd', url: 'http://site.test/', mutations: 0 };
+    return { ok: true };
+  };
+  const asked = [];
+  const ctx = { ...context(), approve: async (request) => { asked.push(request); return { status: 'approved', by: 'bypass' }; }, ...over };
+  try {
+    return { result: await doPressKey('k1', ctx, { text }), out: () => out, asked };
+  } catch (error) {
+    return { error, out: () => out, asked };
+  } finally {
+    engineHandler = () => ({ ok: true });
+    chromeStub.tabs.get = get;
+  }
+}
+const submits = { role: 'button', name: 'Send', fingerprint: 'button|send', action: 'submits' };
+
+test('typing stops when an Enter moves the focus to a password field, and the rest is not typed', async () => {
+  const { result, out } = await typeLines('ana\nhunter2', (_key, enters) => (enters ? { sensitive: 'password field' } : {}), { bypass: { active: true } });
+  assert.equal(result.success, false);
+  assert.equal(result.code, 'POSTCONDITION_NOT_MET', 'never a code a workflow retries');
+  assert.equal(out(), 'ana\n');
+  assert.equal(result.data.evidence.typedChars, 4);
+  assert.equal(result.data.evidence.lineBreaks, 1);
+  assert.ok(!JSON.stringify(result).includes('hunter2'));
+});
+
+test('typing stops before an Enter that would now submit, press something else, or act in a new page', async () => {
+  const submitting = await typeLines('one\ntwo\nthree', (key, enters) => (key === 'Enter' && enters === 1 ? { submits, risk: 'external_side_effect' } : {}), { bypass: { active: true } });
+  assert.equal(submitting.result.code, 'POSTCONDITION_NOT_MET');
+  assert.equal(submitting.out(), 'one\ntwo');
+  const moved = await typeLines('one\ntwo', (_key, enters) => (enters ? { docId: 'other' } : {}));
+  assert.equal(moved.out(), 'one\n');
+  assert.match(moved.result.data.summary, /page moved on/);
+  const lost = await typeLines('one\ntwo', (_key, enters) => (enters ? { focused: false } : {}));
+  assert.equal(lost.out(), 'one\n');
+});
+
+test('a line break that submits is only allowed as the last character, in bypass mode', async () => {
+  const at = () => ({ submits, risk: 'external_side_effect' });
+  const last = await typeLines('shoes\n', at, { bypass: { active: true } });
+  assert.equal(last.result.success, true, last.result?.data.summary);
+  assert.equal(last.out(), 'shoes\n');
+  assert.equal(last.result.data.evidence.risk, 'external_side_effect');
+  assert.equal(last.asked.length, 1, 'Block still gets its say');
+  for (const [text, over] of [['shoes\nnow', { bypass: { active: true } }], ['shoes\n\n', { bypass: { active: true } }], ['shoes\n', {}]]) {
+    const refused = await typeLines(text, at, over);
+    assert.equal(refused.error?.code, 'INVALID_ARGUMENT', JSON.stringify(text));
+    assert.equal(refused.out(), '', 'nothing was typed');
+    assert.equal(refused.asked.length, 0);
+  }
+});
+
+test('words typed at a risky button are refused, in bypass mode too: every space would press it', async () => {
+  const { error, out, asked } = await typeLines('delete all of it', (key) => (key === 'Space' ? { submits: { ...submits, name: 'Delete account', action: 'presses' }, risk: 'destructive' } : {}), { bypass: { active: true } });
+  assert.equal(error?.code, 'INVALID_ARGUMENT');
+  assert.equal(out(), '');
+  assert.equal(asked.length, 0);
+});
+
+test('typing several lines in a normal editor goes through', async () => {
+  const { result, out } = await typeLines('Dear Ana,\n\nThank you.', () => ({}));
+  assert.equal(result.success, true, result.data.summary);
+  assert.equal(out(), 'Dear Ana,\n\nThank you.');
+  assert.equal(result.data.evidence.lineBreaks, 2);
+  const cancelled = new AbortController();
+  cancelled.abort();
+  const stopped = await typeLines('one\ntwo', () => ({}), { signal: cancelled.signal });
+  assert.equal(stopped.out(), '', 'a cancelled call types nothing');
+});
+
+test('Block on deleting also stops a control that is judged as a payment', async () => {
+  const read = chromeStub.storage.local.get;
+  chromeStub.storage.local.get = async () => ({ bz_permissions: { categories: { delete: 'block' } } });
+  for (const fn of listeners.get('storage.onChanged') ?? []) fn({ bz_permissions: { newValue: { categories: { delete: 'block' } } } }, 'local');
+  try {
+    const approve = approvalsWithSpy().makeApprover({ id: 'agent-9', name: 'Agent' }, new AbortController().signal);
+    const ask = (name) => approve({ fingerprint: `button|${name}`, origin: 'http://shop.test', summary: `Click button "${name}"`, risk: 'financial' });
+    assert.equal((await ask('remove payment method')).status, 'blocked');
+    assert.equal((await ask('pay now')).status, 'pending', 'a plain payment still asks');
+  } finally {
+    chromeStub.storage.local.get = read;
+    for (const fn of listeners.get('storage.onChanged') ?? []) fn({ bz_permissions: { newValue: undefined } }, 'local');
+  }
+});
+
 test('a cancelled call never takes away the approval of a live one', async () => {
   const a = approvalsWithSpy();
   const live = await a.makeApprover({ id: 'panel', name: 'Panel' }, new AbortController().signal)(request);
@@ -929,6 +1083,50 @@ test('approval hold: closing the side panel during the hold ends it', async () =
   const out = await a.makeApprover(session(), new AbortController().signal, { watched: () => open })(request);
   assert.equal(out.status, 'pending');
   assert.ok(Date.now() - started < 1500, `held ${Date.now() - started} ms after the panel closed at 300 ms`);
+});
+
+// D-0.10-6: an agent that ended its turn, or forgot the id, must neither lose an answer nor make the person give it twice.
+test('approval: a repeat without the id joins the open question, and picks up an answer given in between, once', async () => {
+  const a = approvalsUnderTest();
+  const approver = a.makeApprover(session(), new AbortController().signal);
+  const first = await approver(request);
+  const joined = approver(request);
+  await flush();
+  assert.equal(a.approvalsFor('s1').length, 1, 'one question, not two');
+  a.decideApproval('s1', first.approvalId, true);
+  assert.equal((await joined).status, 'approved');
+
+  const second = await approver(request);
+  assert.equal(second.status, 'pending', 'the OK was for one press');
+  a.decideApproval('s1', second.approvalId, true);
+  assert.equal((await approver(request)).status, 'approved', 'answered while nobody waited');
+});
+
+test('approval: an OK for a button in one row is not an OK for the same button in another row', async () => {
+  const a = approvalsUnderTest();
+  const approver = a.makeApprover(session(), new AbortController().signal);
+  const row = (n) => ({ ...request, fingerprint: 'button|delete', summary: `Click button "Delete" in "Row ${n}"`, element: `doc|e${n}` });
+  const first = await approver(row(1));
+  a.decideApproval('s1', first.approvalId, true);
+  const other = await approver(row(2));
+  assert.equal(other.status, 'pending');
+  assert.notEqual(other.approvalId, first.approvalId);
+});
+
+test('approval: an OK nobody picks up is said out loud; one that is used is not', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const a = approvalsUnderTest();
+  const approver = a.makeApprover(session(), new AbortController().signal);
+  const stopped = () => a.log.filter((entry) => /had stopped waiting/.test(entry.action)).length;
+  const used = await approver(request);
+  a.decideApproval('s1', used.approvalId, true);
+  await approver(request, used.approvalId);
+  t.mock.timers.tick(5_000);
+  assert.equal(stopped(), 0);
+  const left = await approver(request);
+  a.decideApproval('s1', left.approvalId, true);
+  t.mock.timers.tick(5_000);
+  assert.equal(stopped(), 1);
 });
 }
 

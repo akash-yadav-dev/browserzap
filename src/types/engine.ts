@@ -38,6 +38,13 @@ export type Risk = 'read_only' | 'reversible' | 'external_side_effect' | 'destru
 
 export const CONFIRMATION_RISKS: ReadonlySet<Risk> = new Set(['external_side_effect', 'destructive', 'financial']);
 
+const RISK_RANK: Record<Risk, number> = { read_only: 0, reversible: 0, external_side_effect: 1, destructive: 2, financial: 3 };
+
+/** True when `a` commits the person to more than `b`: a payment over a delete, a delete over a send, those over the rest. */
+export function outranks(a: Risk, b: Risk): boolean {
+  return RISK_RANK[a] > RISK_RANK[b];
+}
+
 export interface Target {
   ref?: string;
   role?: string;
@@ -123,6 +130,17 @@ export interface EngineFailure {
   mutations?: number;
 }
 
+/** The control a press at one point of the page acts on (`src/engine/under-point.ts`). */
+export interface PressedControl {
+  ref: string;
+  role: string;
+  name: string;
+  context?: string;
+  risk: Risk;
+  /** The page marks it as something to drag, so a press on it that moves away is a drag, not a click. */
+  draggable: boolean;
+}
+
 export interface ResolvedTarget {
   ok: true;
   ref: string;
@@ -131,6 +149,8 @@ export interface ResolvedTarget {
   context?: string;
   docId: string;
   risk: Risk;
+  /** A press at `point` lands on this control inside the target, and it commits the person to more than the target does. */
+  presses?: PressedControl;
   sensitive: string | null;
   state: Record<string, unknown>;
   challenge: ChallengeInfo | null;

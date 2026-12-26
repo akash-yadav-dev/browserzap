@@ -182,6 +182,10 @@ function callDeadlineMs(tool, args = {}) {
     case 'wait_for_state':
       waits = asked ?? LIMITS.DEFAULT_EXPECT_TIMEOUT_MS;
       break;
+    case 'browser_set_mode':
+      // Bypass mode waits for the person's yes, as long as an approval does.
+      waits = LIMITS.APPROVAL_HOLD_MS;
+      break;
     case 'task_resume':
       waits = Number.isFinite(args?.waitMs) ? args.waitMs : 20_000;
       break;

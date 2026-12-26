@@ -16,6 +16,7 @@ import { getInstanceId } from '../utils/instance-id';
 import { addLog } from './action-log';
 import type { createApprovals } from './approvals';
 import { setBypassMode } from './bypass';
+import { answerQuestion, followSettings, readQuestion } from './session-mode';
 import { broadcastState, broadcastTracker } from './broadcast';
 import type { createCommentMode } from './comment-mode';
 import { handBack, takeControl } from './handoff';
@@ -342,9 +343,10 @@ export function handleRuntimeMessage(
         enabled: message.enabled === true,
         durationMs: typeof message.durationMs === 'number' ? message.durationMs : null,
       }).then((bypass) => {
+        followSettings();
         addLog({
           source: 'user',
-          action: bypass.enabled ? 'Bypass Mode turned ON' : 'Bypass Mode turned OFF',
+          action: bypass.enabled ? 'Bypass mode turned on' : 'Back to default mode',
           status: 'success',
         });
         broadcastState(true);
@@ -352,6 +354,15 @@ export function handleRuntimeMessage(
       }).catch(() => sendResponse({ ok: false }));
       return true;
     }
+
+    // The small window that asks "Start in bypass mode?" (session-mode.ts): what it shows, and the person's answer.
+    case 'mode_question':
+      sendResponse(readQuestion(message.id));
+      break;
+
+    case 'mode_answer':
+      sendResponse({ ok: answerQuestion(message.id, message.bypass === true) });
+      break;
 
     // The side panel's "Viewing as … · Reset": back to the real window, without
     // waiting for the agent's next call or the end of the session.

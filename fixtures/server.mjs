@@ -59,6 +59,7 @@ const MIME = new Map([
   ['.mjs', 'text/javascript; charset=utf-8'],
   ['.json', 'application/json; charset=utf-8'],
   ['.svg', 'image/svg+xml'],
+  ['.webp', 'image/webp'],
   ['.txt', 'text/plain; charset=utf-8'],
   ['.ico', 'image/x-icon'],
 ]);

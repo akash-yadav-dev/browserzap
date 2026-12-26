@@ -230,6 +230,9 @@ export function startMcp({ home, port, env = {}, nodeArgs = [] }) {
       ...process.env,
       // Tests use a throwaway Chromium; never let a call open the user's real Chrome (docs/AUTO_LAUNCH.md).
       BROWSERZAP_AUTO_LAUNCH: '0',
+      // A test answers for the person itself, after it has looked at what was asked: calls come back at once. The wait
+      // people get has its own file (person-wait.e2e.mjs).
+      BROWSERZAP_PERSON_WAIT_MS: '0',
       BROWSERZAP_HOME: home,
       BROWSERZAP_BRIDGE_PORT: String(port),
       ...env,
@@ -407,6 +410,8 @@ async function launch(cleanup) {
     '--disable-background-networking',
     '--disable-component-update',
     '--window-size=1280,900',
+    // A made-up domain for a picture (scripts/store-screenshots.mjs); unset in every test run.
+    ...(process.env.BROWSERZAP_E2E_HOST_RULES ? [`--host-resolver-rules=${process.env.BROWSERZAP_E2E_HOST_RULES}`] : []),
     ...headless,
     'about:blank',
   ], {

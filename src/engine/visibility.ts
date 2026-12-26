@@ -4,6 +4,7 @@
 
 import { clean, clip } from './dom';
 import { isFormField, labelsOf } from './names';
+import { PAYMENT_FIELD_SOURCE } from '../types/sensitive';
 import { MAX_NAME, SENSITIVE_RE } from './vocabulary';
 
 // ─── Visibility and state ────────────────────────────────────────────────────
@@ -45,6 +46,11 @@ export function isDisabled(el: Element): boolean {
 /** Hosted cross-origin payment/card/auth iframe providers where typing must still require the person (SEC H-2). */
 const SENSITIVE_IFRAME_HOST = /(^|\.)(js\.stripe\.com|checkout\.stripe\.com|hooks\.stripe\.com|braintreegateway\.com|paypal\.com|adyen\.com|squareup\.com|checkout\.com|recurly\.com|chargebee\.com|auth0\.com)$/i;
 
+/** The hosts above that only ever serve card forms (not PayPal's or Auth0's sign-in). */
+const CARD_FRAME_HOST = /(^|\.)(js\.stripe\.com|checkout\.stripe\.com|braintreegateway\.com|adyen\.com|squareup\.com|checkout\.com|recurly\.com|chargebee\.com)$/i;
+
+const PAYMENT_FIELD_RE = new RegExp(PAYMENT_FIELD_SOURCE, 'i');
+
 export function sensitivity(el: Element, name: string): string | null {
   if (el instanceof HTMLIFrameElement) {
     const src = el.getAttribute('src') ?? '';
@@ -57,11 +63,7 @@ export function sensitivity(el: Element, name: string): string | null {
   }
   if (!isFormField(el) && !(el as HTMLElement).isContentEditable) return null;
   const type = (el.getAttribute('type') ?? '').toLowerCase();
-  if (type === 'password') return 'password field';
   const autocomplete = (el.getAttribute('autocomplete') ?? '').toLowerCase();
-  if (/\b(cc-[a-z-]+|current-password|new-password|one-time-code)\b/.test(autocomplete)) {
-    return `autocomplete=${autocomplete}`;
-  }
   const haystack = [
     name,
     el.getAttribute('name'),
@@ -69,8 +71,28 @@ export function sensitivity(el: Element, name: string): string | null {
     el.getAttribute('aria-label'),
     el.getAttribute('placeholder'),
   ].join(' ');
+  if (/\b(cc-[a-z-]+|current-password|new-password|one-time-code)\b/.test(autocomplete)) {
+    return `autocomplete=${autocomplete}`;
+  }
   const match = haystack.match(SENSITIVE_RE);
-  return match ? `looks like "${match[0].toLowerCase()}"` : null;
+  if (type !== 'password' && !match) return null;
+  // A card's security code or a "card PIN" is often a password box: it is named by its payment word, so it stays the
+  // person's to type in every mode (bypassTypesInto).
+  const payment = haystack.match(PAYMENT_FIELD_RE);
+  if (payment) return `looks like "${payment[0].toLowerCase()}"`;
+  return type === 'password' ? 'password field' : `looks like "${match![0].toLowerCase()}"`;
+}
+
+/** A form that takes card details: sending it is a payment, whatever its button says and in whatever language. */
+export function takesCard(form: HTMLFormElement): boolean {
+  if (form.querySelector('[autocomplete^="cc-"],[autocomplete*=" cc-"]')) return true;
+  return Array.from(form.querySelectorAll('iframe[src]')).some((frame) => {
+    try {
+      return CARD_FRAME_HOST.test(new URL(frame.getAttribute('src')!, location.href).hostname);
+    } catch {
+      return false;
+    }
+  });
 }
 
 export function controlState(el: Element): Record<string, unknown> {

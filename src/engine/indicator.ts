@@ -13,7 +13,9 @@
  * the side panel's own control switch does.
  */
 
-import { type Host, APPROVAL_HOST_ATTR, CONTROL_HOST_ATTR, accent, element, ensureHost, pointerYield, reducedMotion, setStyle } from './overlay';
+import { parentOf } from './dom';
+import { behind, dress } from './look';
+import { APPROVAL_HOST_ATTR, CONTROL_HOST_ATTR, FONT, type Host, cardButton, element, ensureHost, pointerYield, reducedMotion, setStyle, swallow } from './overlay';
 import { state } from './state';
 
 /** Kept up while an action is running; the next action refreshes it. */
@@ -60,14 +62,12 @@ function clearHideTimer(): void {
 }
 
 function createParts(root: ShadowRoot): Parts {
-  const colours = accent();
-
   const border = element({
     position: 'absolute',
     inset: '0',
     'box-sizing': 'border-box',
-    border: `2px solid ${colours.strong}`,
-    'box-shadow': `inset 0 0 26px ${colours.soft}`,
+    border: '2px solid var(--bz-brand)',
+    'box-shadow': 'inset 0 0 26px color-mix(in srgb, var(--bz-brand) 22%, transparent)',
     opacity: '0.9',
     'pointer-events': 'none',
   });
@@ -86,12 +86,13 @@ function createParts(root: ShadowRoot): Parts {
     display: 'flex',
     'align-items': 'center',
     gap: '9px',
-    padding: '5px 6px 5px 12px',
+    padding: '4px 5px 4px 12px',
+    border: '1px solid var(--bz-line)',
     'border-radius': '999px',
-    background: 'rgba(17, 17, 17, 0.9)',
-    color: '#ffffff',
-    'box-shadow': '0 4px 18px rgba(0, 0, 0, 0.3)',
-    font: '600 11.5px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
+    background: 'var(--bz-surface)',
+    color: 'var(--bz-fg)',
+    'box-shadow': 'var(--bz-shadow)',
+    font: `500 12px/1.5 ${FONT}`,
     'white-space': 'nowrap',
     'pointer-events': 'auto',
   });
@@ -100,38 +101,15 @@ function createParts(root: ShadowRoot): Parts {
     width: '6px',
     height: '6px',
     'border-radius': '50%',
-    background: colours.strong,
+    background: 'var(--bz-brand)',
     'flex-shrink': '0',
   });
-  const who = element({
-    'letter-spacing': '0.01em',
-    opacity: '0.94',
-  }, 'BrowserZap · agent working');
+  const who = element({}, 'BrowserZap · agent working');
 
-  const stop = document.createElement('button');
-  stop.type = 'button';
-  // Never in the tab order: a trusted Tab press must not be able to land on
-  // Stop and let the next Enter cancel the session.
-  stop.tabIndex = -1;
-  stop.textContent = 'Stop';
-  setStyle(stop, {
-    appearance: 'none',
-    margin: '0',
-    padding: '3px 11px',
-    border: '0',
-    'border-radius': '999px',
-    background: colours.strong,
-    color: colours.ink,
-    font: '700 11px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
-    cursor: 'pointer',
-  });
-
+  const stop = cardButton('Stop', 'primary');
+  setStyle(stop, { padding: '2px 12px', 'border-radius': '999px' });
   // The pill sits above the page: never let its events reach the page's own
   // listeners, and act only on input the person really produced.
-  const swallow = (event: Event): void => {
-    event.preventDefault();
-    event.stopPropagation();
-  };
   stop.addEventListener('pointerdown', swallow);
   stop.addEventListener('mousedown', swallow);
   stop.addEventListener('click', (event) => {
@@ -176,6 +154,13 @@ export function stepAside(): void {
   yielder.aside(parts.pill);
 }
 
+/** Where the Stop pill is, so the approval card does not cover it; null while it is not shown. */
+export function pillBox(): DOMRect | null {
+  if (!host?.el.isConnected || !parts) return null;
+  const box = parts.pill.getBoundingClientRect();
+  return box.width > 0 ? box : null;
+}
+
 function ensureOverlay(): Parts | null {
   if (host?.el.isConnected && parts) return parts;
   const fresh = ensureHost(host, CONTROL_HOST_ATTR);
@@ -185,6 +170,8 @@ function ensureOverlay(): Parts | null {
     return null;
   }
   parts = createParts(fresh.root);
+  dress(parts.border, () => null);
+  dress(parts.pill, () => behind(innerWidth / 2, innerHeight - 36));
   if (!reducedMotion()) {
     parts.border.animate(
       [{ opacity: 0.45 }, { opacity: 1 }],
@@ -194,16 +181,17 @@ function ensureOverlay(): Parts | null {
   return parts;
 }
 
+/** Bypass mode is amber everywhere (the pill, the frame, the toolbar badge), so nobody mistakes it for default mode. */
 function applyBypassLook(p: Parts, bypass: boolean): void {
   if (p.bypass === bypass) return;
   p.bypass = bypass;
-  const colours = bypass ? { strong: '#d97706', soft: 'rgba(217, 119, 6, 0.28)' } : accent();
+  const tone = bypass ? 'warn' : 'brand';
   setStyle(p.border, {
-    border: `2px solid ${colours.strong}`,
-    'box-shadow': `inset 0 0 26px ${colours.soft}`,
+    border: `2px solid var(--bz-${tone})`,
+    'box-shadow': `inset 0 0 26px color-mix(in srgb, var(--bz-${tone}) 26%, transparent)`,
   });
-  setStyle(p.dot, { background: colours.strong });
-  p.who.textContent = bypass ? 'BrowserZap · Bypass ON' : 'BrowserZap · agent working';
+  setStyle(p.dot, { background: `var(--bz-${tone})` });
+  p.who.textContent = bypass ? 'BrowserZap · bypass mode' : 'BrowserZap · agent working';
 }
 
 function show(lingerMs: number, bypass = false): void {
@@ -254,7 +242,6 @@ function showRing(ref: string): void {
   hideRing();
   const fresh = ensureHost(null, APPROVAL_HOST_ATTR);
   if (!fresh) return;
-  const colours = accent();
   const frame = element({
     position: 'absolute',
     left: '0',
@@ -266,13 +253,14 @@ function showRing(ref: string): void {
     position: 'absolute',
     inset: '0',
     'box-sizing': 'border-box',
-    border: `2px solid ${colours.strong}`,
+    border: '2px solid var(--bz-warn)',
     'border-radius': '8px',
-    'box-shadow': `0 0 0 3px ${colours.soft}`,
+    'box-shadow': '0 0 0 3px color-mix(in srgb, var(--bz-warn) 24%, transparent)',
     opacity: '0.9',
   });
   frame.append(box);
   fresh.root.append(frame);
+  dress(frame, () => parentOf(el));
 
   const follow = () => {
     if (!el.isConnected) {

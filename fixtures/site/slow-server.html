@@ -25,6 +25,7 @@ Every action is appended to <code>window.__events</code>.</p>
 
 <button type="button" id="ready">Ready button</button>
 <p id="ticker" hidden></p>
+<button type="button" onclick="this.nextElementSibling.textContent = Number(this.nextElementSibling.textContent) + 1">Add one</button> <output>0</output>
 
 <script>
   window.__events = [];

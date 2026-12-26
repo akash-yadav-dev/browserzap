@@ -19,6 +19,10 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { sendToBackground, useExtensionState } from '../sidepanel/api';
 import { PANEL_SESSION, connectionOf } from '../sidepanel/Header';
+import { IconMoon, IconSun, IconSystem } from '../sidepanel/icons';
+import { Mark } from '../sidepanel/mark';
+import { chooseTheme, useTheme } from '../theme/page';
+import type { ThemeChoice } from '../theme/tokens';
 import { PERMISSIONS_KEY, type Permissions, normalizePermissions } from '../permissions/rules';
 import {
   BRIDGE_PORT_KEY,
@@ -53,7 +57,7 @@ const SECTIONS = [
 
 function Card({ id, title, children }: { id: string; title: string; children: ComponentChildren }) {
   return (
-    <section id={`section-${id}`} aria-labelledby={`heading-${id}`} class="settings-card scroll-mt-20 flex flex-col gap-4 rounded-2xl border border-line bg-bg-1 p-4 shadow-[0_1px_2px_#00000008] sm:p-5">
+    <section id={`section-${id}`} aria-labelledby={`heading-${id}`} class="settings-card scroll-mt-20 flex flex-col gap-4 rounded-2xl border border-line bg-bg-1 p-4  sm:p-5">
       <h2 id={`heading-${id}`} class="m-0 text-[15px] font-semibold tracking-[-0.01em]">{title}</h2>
       {children}
     </section>
@@ -80,6 +84,32 @@ function ChangedMark({ changed }: { changed: boolean }) {
   );
 }
 
+const LOOKS: Array<{ value: ThemeChoice; label: string; icon: ComponentChildren }> = [
+  { value: 'auto', label: 'Automatic', icon: <IconSystem size={14} /> },
+  { value: 'light', label: 'Light', icon: <IconSun size={14} /> },
+  { value: 'dark', label: 'Dark', icon: <IconMoon size={14} /> },
+];
+
+/** The look applies at once, like the mode: it changes nothing an agent may do, so it does not wait for Save. */
+function Appearance() {
+  const { choice } = useTheme();
+  return (
+    <div class="flex flex-col gap-1.5">
+      <span id="theme-label" class="meta font-medium">Appearance</span>
+      <div id="theme-choice" class="inline-flex self-start rounded-lg border border-line bg-bg-0 p-0.5" role="radiogroup" aria-labelledby="theme-label">
+        {LOOKS.map((look) => (
+          <button key={look.value} type="button" role="radio" aria-checked={choice === look.value ? 'true' : 'false'} data-theme-choice={look.value}
+            class={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-[12px] font-medium transition-colors ${choice === look.value ? 'bg-bg-1 text-fg-0 shadow-(--bz-ring)' : 'text-fg-2 hover:text-fg-0'}`}
+            onClick={() => chooseTheme(look.value)}>
+            {look.icon}{look.label}
+          </button>
+        ))}
+      </div>
+      <p class="hint leading-relaxed">Automatic: the side panel and this page follow your browser, and a card on a web page follows that page, light on light and dark on dark.</p>
+    </div>
+  );
+}
+
 function General({ connected, label, profileLabel, historyDays, profileDraft, aliasesDraft, onProfileChange, onAliasesChange, onHistoryChange }: {
   connected: boolean;
   label: string;
@@ -101,6 +131,7 @@ function General({ connected, label, profileLabel, historyDays, profileDraft, al
         <span>{connected ? 'Connected to your agent bridge' : label}</span>
         <span class="text-fg-2">· BrowserZap {chrome.runtime.getManifest().version}</span>
       </p>
+      <Appearance />
       <Field label="Profile name" htmlFor="profile-input" hint={profileLabel
         ? `Agents see this profile as “${profileLabel}”. A name tells them which account is which when BrowserZap runs in several Chrome profiles.`
         : 'A name tells your agent which account is which when BrowserZap runs in several Chrome profiles.'}>
@@ -341,7 +372,7 @@ export function SettingsApp() {
       <header class="sticky top-0 z-10 border-b border-line bg-bg-1/95 backdrop-blur">
         <div class="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
           <div class="flex min-w-0 items-center gap-2">
-            <img src="logo.svg" width={24} height={24} alt="" class="size-6 shrink-0" />
+            <Mark class="size-6 shrink-0" />
             <h1 class="m-0 text-[16px] font-semibold">BrowserZap settings</h1>
           </div>
           <span id="status-badge" class={`flex items-center gap-1.5 truncate text-[12px] ${connection.ok ? 'text-ok' : 'text-fg-2'}`}>
@@ -352,7 +383,7 @@ export function SettingsApp() {
         <nav aria-label="Settings sections" class="mx-auto flex max-w-5xl gap-1 overflow-x-auto px-4 pb-2 md:hidden">
           {SECTIONS.map((s) => (
             <a key={s.id} href={`#section-${s.id}`} onClick={() => pick(s.id)} aria-current={active === s.id ? 'true' : 'false'}
-              class={`shrink-0 rounded-full px-3 py-1 text-[12px] font-medium transition-colors ${active === s.id ? 'bg-accent/15 text-accent' : 'text-fg-2 hover:bg-bg-2 hover:text-fg-1'}`}>
+              class={`shrink-0 rounded-full px-3 py-1 text-[12px] font-medium transition-colors ${active === s.id ? 'bg-accent-soft text-accent' : 'text-fg-2 hover:bg-bg-2 hover:text-fg-1'}`}>
               {s.label}
               <ChangedMark changed={changed.has(s.id)} />
             </a>
@@ -366,7 +397,7 @@ export function SettingsApp() {
             {SECTIONS.map((s) => (
               <li key={s.id}>
                 <a href={`#section-${s.id}`} onClick={() => pick(s.id)} aria-current={active === s.id ? 'true' : 'false'}
-                  class={`block rounded-lg px-3 py-1.5 text-[13px] font-medium transition-colors ${active === s.id ? 'bg-accent/15 text-accent' : 'text-fg-1 hover:bg-bg-2'}`}>
+                  class={`block rounded-lg px-3 py-1.5 text-[13px] font-medium transition-colors ${active === s.id ? 'bg-accent-soft text-accent' : 'text-fg-1 hover:bg-bg-2'}`}>
                   {s.label}
                   <ChangedMark changed={changed.has(s.id)} />
                 </a>
@@ -382,7 +413,8 @@ export function SettingsApp() {
               onProfileChange={updateProfile} onAliasesChange={updateAliases} onHistoryChange={updateHistory} />
           </Card>
           <Card id="permissions" title="Permissions">
-            <PermissionsSection permissions={model.draft.permissions} onChange={updatePermissions} />
+            <PermissionsSection permissions={model.draft.permissions} onChange={updatePermissions}
+              agentInBypass={state?.sessions.some((s) => s.mode === 'bypass') ?? false} />
             <ProfileSearchSection />
           </Card>
           <Card id="styles" title="Style fixes">

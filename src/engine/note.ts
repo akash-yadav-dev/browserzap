@@ -12,7 +12,8 @@
  * change tracker can see it. Dismiss only acts on a trusted click.
  */
 
-import { NOTE_HOST_ATTR, type Host, accent, element, ensureHost, reducedMotion, setStyle, swallow } from './overlay';
+import { behind, dress } from './look';
+import { FONT, NOTE_HOST_ATTR, type Host, element, ensureHost, reducedMotion, setStyle, swallow } from './overlay';
 import { INDICATOR_IDLE_MS } from './indicator';
 
 const CARD_MAX_WIDTH = 380;
@@ -42,8 +43,6 @@ function clearTimer(): void {
 }
 
 function createParts(root: ShadowRoot): Parts {
-  const colours = accent();
-
   const card = element({
     position: 'absolute',
     left: '50%',
@@ -55,12 +54,12 @@ function createParts(root: ShadowRoot): Parts {
     'align-items': 'center',
     gap: '10px',
     padding: '9px 10px 9px 14px',
-    'border-radius': '11px',
-    background: 'rgba(17, 17, 17, 0.94)',
-    color: '#ffffff',
-    border: `1px solid ${colours.soft}`,
-    'box-shadow': '0 10px 30px rgba(0, 0, 0, 0.36)',
-    font: '500 12.5px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
+    'border-radius': '12px',
+    background: 'var(--bz-surface)',
+    color: 'var(--bz-fg)',
+    border: '1px solid var(--bz-line)',
+    'box-shadow': 'var(--bz-shadow)',
+    font: `500 12.5px/1.45 ${FONT}`,
     'pointer-events': 'auto',
   });
 
@@ -81,8 +80,8 @@ function createParts(root: ShadowRoot): Parts {
     border: '0',
     'border-radius': '999px',
     background: 'transparent',
-    color: '#ffffff',
-    font: '700 16px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
+    color: 'var(--bz-muted)',
+    font: `500 16px/1.4 ${FONT}`,
     cursor: 'pointer',
     'pointer-events': 'auto',
   });
@@ -119,6 +118,7 @@ function paint(): Record<string, unknown> {
   if (!parts) parts = createParts(fresh.root);
   const text = message.length > MESSAGE_MAX ? `${message.slice(0, MESSAGE_MAX - 1)}…` : message;
   parts.message.textContent = text;
+  dress(parts.card, () => behind(innerWidth / 2, innerHeight - 50));
   clearTimer();
   hideTimer = setTimeout(hide, LINGER_MS);
   return { ok: true };

@@ -58,7 +58,7 @@ test('the shrink changed no tool name and no required field', () => {
     'browser_status', 'page_inspect', 'browser_navigate', 'element_click', 'element_hover', 'text_select',
     'element_drag', 'field_fill', 'form_fill', 'select_option', 'wait_for_state', 'screenshot_capture', 'browser_press_key',
     'browser_scroll', 'style_apply', 'style_list', 'style_remove', 'task_pause', 'task_resume', 'browser_new_tab',
-    'browser_list_tabs', 'browser_switch_tab', 'browser_close_tab', 'chat_reply', 'browser_set_session_name',
+    'browser_list_tabs', 'browser_switch_tab', 'browser_close_tab', 'chat_reply', 'browser_set_session_name', 'browser_set_mode',
     'browser_list_profiles', 'browser_select_profile', 'browser_profile_info', 'browser_profile_probe',
     'workflow_record', 'workflow_save', 'browser_downloads', 'file_upload', 'feedback_list', 'feedback_get',
     'feedback_wait', 'page_console', 'page_network', 'page_viewport', 'page_measure', 'page_check', 'page_request',
@@ -223,8 +223,10 @@ const { publishedTools } = require('../bridge-server/tools.js');
  *   53_700  fix round 3: every target inline again instead of a type-less `$ref` (HOSTS-REF.md: several hosts break
  *           on it). Measured 53,594 B at 8320dab. The owner rule (PLAN.md, N-1): 53,000 B is a guide, not a hard
  *           limit; going over is acceptable when the bytes earn their place, and host compatibility does.
+ *   54_300  0.9.3: one new tool, browser_set_mode (636 B), so a person can say which mode a task starts in (D-0.10-3).
+ *           Measured 54,230 B.
  */
-const PUBLISHED_BUDGET_BYTES = 53_700;
+const PUBLISHED_BUDGET_BYTES = 54_300;
 
 test('the published tool list stays inside its own budget', () => {
   const bytes = Buffer.byteLength(JSON.stringify(publishedTools(MCP_TOOLS)), 'utf8');

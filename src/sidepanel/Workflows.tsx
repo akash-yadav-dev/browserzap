@@ -185,7 +185,7 @@ function Recording({ recording, say, onSaved }: { recording: ExtensionState['rec
   if (!recording.stopped) {
     return (
       <div id="wf-recording">
-        <div class="card border-danger/40 bg-danger/10">
+        <div class="card tint-bad">
           <div class="flex items-center justify-between gap-2">
             <span class="font-semibold"><span class="mr-1.5 inline-block size-2 animate-pulse rounded-full bg-danger motion-reduce:animate-none" />Recording</span>
             <span class="meta">{recording.steps.length} steps</span>
@@ -202,7 +202,7 @@ function Recording({ recording, say, onSaved }: { recording: ExtensionState['rec
   }
   return (
     <div id="wf-recording">
-      <div class="card border-accent/40 bg-accent/10">
+      <div class="card tint-brand">
         <div class="flex items-center justify-between gap-2"><span class="font-semibold">Review and save</span><span class="meta">{recording.steps.length} steps</span></div>
         {steps}
         <div class="wf-form flex flex-col gap-1.5">
@@ -234,7 +234,7 @@ function RunCard({ run, onDismiss, say, params }: {
   const pill = run.status === 'completed' ? 'ok' : active || run.status === 'needs_user' ? 'warn' : 'bad';
   const batch = run.batch;
   return (
-    <div class="card border-accent/40 bg-accent/10">
+    <div class="card tint-brand">
       <div class="flex items-center justify-between gap-2"><span class="break-words font-semibold">{run.workflow}</span><span class={`pill pill-${pill}`}>{run.status.replace(/_/g, ' ')}</span></div>
       {!(batch && !active) && <span class="meta">Step {Math.min(run.stepIndex + 1, run.totalSteps)} of {run.totalSteps}</span>}
       {batch && (
@@ -243,7 +243,7 @@ function RunCard({ run, onDismiss, say, params }: {
           {batch.attention.length > 0 && (
             <ul class="m-0 flex list-none flex-col gap-1 p-0 text-[12px]">
               {batch.attention.map((a, i) => (
-                <li key={i} class="rounded-md border border-danger/30 bg-danger/5 px-2 py-1">
+                <li key={i} class="rounded-md tint-bad px-2 py-1">
                   <span class="font-semibold">{a.label}</span>: {a.step ? `step ${a.step} (${a.tool ?? ''}${a.target ? ` ${a.target}` : ''})` : 'did not start'} — {words(a.code)}{a.cause ? `, ${a.cause.replace(/_/g, ' ')}` : ''}
                   {a.screenshot && <span class="meta block break-all" title="Saved on this computer">Screenshot: {a.screenshot}</span>}
                 </li>

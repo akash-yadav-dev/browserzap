@@ -946,6 +946,11 @@ test('SEC-H3: secretLooking names browser profiles on every system, credential s
     ['/home/a/.ssh/config', /credentials folder/],
     ['/home/a/.pgpass', /credentials file/],
     ['/home/a/work/.bzkey', /credentials file/],
+    ['C:\\Users\\a\\.claude.json', /credentials file/],
+    ['/home/a/.claude.json.backup', /credentials file/],
+    ['C:\\Users\\a\\AppData\\Roaming\\Claude\\claude_desktop_config.json', /credentials file/],
+    ['/home/a/.codeium/windsurf/mcp_config.json', /credentials folder/],
+    ['/home/a/.browserzap-extension/notes.txt', /credentials folder/],
     [path.join(config, 'bridge-secret'), /BrowserZap's own data/],
     [`${config}${path.sep}${path.sep}bridge-secret`, /BrowserZap's own data/],
   ];

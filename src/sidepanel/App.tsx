@@ -12,7 +12,7 @@ import { Chat, type SentMessage } from './Chat';
 import { Composer, Sessions } from './Dock';
 import { ConnectionNotice, Header, PANEL_SESSION, connectionOf } from './Header';
 import { Workflows, startRecording, useLibrary } from './Workflows';
-import { isBypassActive } from '../permissions/bypass';
+import { DEFAULT_BYPASS, bypassFor, isBypassActive } from '../permissions/bypass';
 import { STYLES_KEY, normalizeStyles, siteStyles as fixesForSite } from '../styles/rules';
 
 type Workspace = 'activity' | 'workflows';
@@ -213,20 +213,24 @@ export function App() {
     if (!state?.recording) setRecordError(await startRecording());
   };
 
-  const bypassOn = Boolean(state?.bypass && isBypassActive(state.bypass));
+  // The mode of this tab's agent: the one its task started in, or the person's own switch.
+  const switchedOn = state?.bypass ?? DEFAULT_BYPASS;
+  const bypassOn = here.length > 0
+    ? here.some((s) => isBypassActive(bypassFor(s.mode, switchedOn)))
+    : isBypassActive(switchedOn);
 
   return (
     <div id="app-shell" class="flex h-screen flex-col">
-      <Header connection={connection} />
+      <Header connection={connection} bypass={bypassOn} />
       <ConnectionNotice connection={connection} detail={detail} />
       {bypassOn && (
-        <div id="bypass-notice" class="notice flex shrink-0 items-center justify-between gap-2 border-warn/40 bg-warn/10">
+        <div id="bypass-notice" class="notice flex shrink-0 items-center justify-between gap-2">
           <span class="text-[12px]">
-            <strong>Bypass mode ON</strong>
+            <strong>Bypass mode is on</strong>
             <span class="text-fg-2"> · actions run without asking</span>
           </span>
           <button id="bypass-off-btn" class="btn shrink-0" type="button"
-            onClick={() => void sendToBackground('set_bypass_mode', { enabled: false })}>Turn off</button>
+            onClick={() => void sendToBackground('set_bypass_mode', { enabled: false })}>Back to default mode</button>
         </div>
       )}
       {profileLine && (

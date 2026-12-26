@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fernhill Running: trail shoes</title>
+  <!-- A fictional shop, for the Chrome Web Store pictures (scripts/store-screenshots.mjs). Photos: Unsplash License,
+       the same three as the home page demo (web/public/demo/CREDITS.md). ?view=signin shows the sign-in step. -->
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; color: #1c1917; background: #f4ede3; }
+    header { display: flex; align-items: center; justify-content: space-between; padding: 12px 24px; background: #17352b; color: #f7efe2; }
+    header b { font-size: 17px; letter-spacing: -.01em; }
+    header nav { display: flex; gap: 20px; font-size: 13.5px; opacity: .85; }
+    main { padding: 18px 24px; }
+    h1 { margin: 0 0 14px; font-size: 26px; letter-spacing: -.025em; }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+    article { background: #fffaf2; border-radius: 16px; overflow: hidden; }
+    article img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+    article div { padding: 10px 14px 14px; }
+    h2 { margin: 0; font-size: 15.5px; }
+    article p { margin: 0 0 10px; color: #6f675c; font-size: 14px; }
+    button { font: inherit; font-weight: 650; border-radius: 10px; border: 0; padding: 9px 16px; cursor: pointer; background: #e4d9c7; color: #1c1917; }
+    article button { width: 100%; }
+    button.go { background: #d9481c; color: #fff; }
+    .cart, form { margin-top: 14px; display: flex; align-items: center; gap: 14px; background: #fffaf2; border-radius: 16px; padding: 12px 14px 12px 16px; }
+    .cart span { flex: 1; }
+    form { display: grid; grid-template-columns: 1fr 1fr auto; align-items: end; }
+    label { display: grid; gap: 4px; font-size: 13px; color: #6f675c; }
+    input { font: inherit; color: #1c1917; padding: 8px 12px; border: 1px solid #d8cbb6; border-radius: 10px; background: #fff; }
+  </style>
+</head>
+<body>
+  <header><b>Fernhill Running</b><nav><span>Trail</span><span>Road</span><span>Track</span><span>Cart</span></nav></header>
+  <main>
+    <h1>Trail shoes</h1>
+    <div class="grid">
+      <article><img src="shop/shoe-1.webp" alt="Grey knit running shoe"><div><h2>Trail Runner 1</h2><p>$79.00</p><button type="button" class="add">Add to cart</button></div></article>
+      <article><img src="shop/shoe-2.webp" alt="Colourful trail running shoes"><div><h2>Trail Runner 2</h2><p>$89.00</p><button type="button" class="add">Add to cart</button></div></article>
+      <article><img src="shop/shoe-3.webp" alt="Black running shoe"><div><h2>Trail Runner 3</h2><p>$99.00</p><button type="button" class="add">Add to cart</button></div></article>
+    </div>
+    <section class="cart" aria-label="Cart"><span id="cart">Your cart is empty</span><button type="button" class="go">Place order</button></section>
+    <form hidden aria-label="Sign in"><label>Email<input id="email" type="email"></label><label>Password<input id="password" type="password"></label><button type="button" class="go">Sign in</button></form>
+  </main>
+  <script>
+    for (const add of document.querySelectorAll('.add')) {
+      add.onclick = () => { const card = add.closest('article'); document.getElementById('cart').innerHTML = `<b>${card.querySelector('h2').textContent}</b> in your cart, ${card.querySelector('p').textContent}`; };
+    }
+    if (new URLSearchParams(location.search).get('view') === 'signin') { document.querySelector('.cart').hidden = true; document.querySelector('.cart').style.display = 'none'; document.querySelector('form').hidden = false; } else { document.querySelector('form').style.display = 'none'; }
+  </script>
+</body>
+</html>

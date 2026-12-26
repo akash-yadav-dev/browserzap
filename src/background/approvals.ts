@@ -8,8 +8,9 @@
 import type { ApprovalDecision, ApprovalRequest } from '../actions/browser-actions';
 import type { ActionLogEntry, AgentSession, PendingApproval } from '../types/protocol';
 import { LIMITS } from '../types/limits';
-import { canAllowOnSite, categoryOf, describeCategory, type PermissionCategory } from '../permissions/rules';
-import { resolvePermissionDecision } from '../permissions/bypass';
+import { DESTRUCTIVE_RE } from '../engine/vocabulary';
+import { blockedAsDelete, canAllowOnSite, categoryOf, describeCategory, type PermissionCategory } from '../permissions/rules';
+import { bypassFor, resolvePermissionDecision } from '../permissions/bypass';
 import { currentBypass } from './bypass';
 import { allowOnSite, currentPermissions } from './permissions';
 
@@ -36,6 +37,7 @@ export interface ApproverOptions {
 interface ApprovalRecord extends PendingApproval {
   sessionId: string;
   fingerprint: string;
+  element?: string;
   category: PermissionCategory;
   waiters: Array<() => void>;
 }
@@ -52,6 +54,20 @@ export function waitFor(list: Array<() => void>, ms: number, signal: AbortSignal
     list.push(done);
   });
 }
+
+/** The control with this name on this site, whichever one of its kind. */
+const sameName = (record: ApprovalRecord, request: ApprovalRequest) =>
+  record.fingerprint === request.fingerprint && record.origin === request.origin;
+
+/**
+ * The very question the person saw: the same sentence (it names the row or section), or the same element when words
+ * around it changed meanwhile. An OK for "Delete" in one row is never an OK for "Delete" in another.
+ */
+const sameQuestion = (record: ApprovalRecord, request: ApprovalRequest) =>
+  sameName(record, request) && (record.summary === request.summary || (record.element !== undefined && record.element === request.element));
+
+/** An approval nobody has used this long after the person gave it: the agent has stopped waiting. */
+const UNUSED_AFTER_MS = 4_000;
 
 /** How often the first-approval hold checks that the side panel is still open. */
 const PANEL_RECHECK_MS = 250;
@@ -114,13 +130,19 @@ export function createApprovals({ addLog, broadcastState }: {
 
   function makeApprover(session: AgentSession, signal: AbortSignal, options: ApproverOptions = {}) {
     return async (request: ApprovalRequest, approvalId?: string): Promise<ApprovalDecision> => {
-      const existing = approvalId ? approvals.get(approvalId) : undefined;
-      if (existing && existing.sessionId === session.id && existing.expiresAt > Date.now()) {
-        // An approval is bound to the exact element and site the user saw.
-        if (existing.fingerprint !== request.fingerprint || existing.origin !== request.origin) {
-          approvals.delete(existing.id);
-          return { status: 'denied', approvalId: existing.id };
-        }
+      const live = (record: ApprovalRecord | undefined) => Boolean(record && record.sessionId === session.id && record.expiresAt > Date.now());
+      const named = approvalId ? approvals.get(approvalId) : undefined;
+      // An approval is bound to the exact element and site the user saw.
+      if (named && live(named) && !sameName(named, request)) {
+        approvals.delete(named.id);
+        return { status: 'denied', approvalId: named.id };
+      }
+      // Without the id, or with one that ran out, the same question is still the same question: an agent that forgot the
+      // id must neither lose an answer the person already gave nor make them give it twice.
+      const existing = named && live(named) && sameQuestion(named, request)
+        ? named
+        : [...approvals.values()].find((record) => live(record) && sameQuestion(record, request));
+      if (existing) {
         if (existing.status === 'pending') {
           await waitFor(existing.waiters, LIMITS.APPROVAL_HOLD_MS, signal);
         }
@@ -141,16 +163,17 @@ export function createApprovals({ addLog, broadcastState }: {
       // never auto-retries consequential steps.
       const category = categoryOf(request.risk, request.category);
       const [permissions, bypass] = await Promise.all([currentPermissions(), currentBypass()]);
-      const verdict = resolvePermissionDecision(permissions, bypass, category, request.origin);
-      if (verdict.choice === 'block') {
-        addLog({ source: 'system', session: session.id, action: 'Blocked by your settings', details: `${request.summary} (${describeCategory(category)})`, status: 'error' });
+      const verdict = resolvePermissionDecision(permissions, bypassFor(session.mode, bypass), category, request.origin);
+      const alsoDelete = blockedAsDelete(permissions, category, request.fingerprint, DESTRUCTIVE_RE);
+      if (verdict.choice === 'block' || alsoDelete) {
+        addLog({ source: 'system', session: session.id, action: 'Blocked by your settings', details: `${request.summary} (${describeCategory(alsoDelete ? 'delete' : category)})`, status: 'error' });
         return { status: 'blocked' };
       }
       if (verdict.choice === 'allow') {
         addLog({
           source: 'system',
           session: session.id,
-          action: verdict.by === 'bypass' ? 'Allowed by Bypass Mode' : 'Allowed by your settings',
+          action: verdict.by === 'bypass' ? 'Allowed by bypass mode' : 'Allowed by your settings',
           details: `${request.summary} (${describeCategory(category)})`,
           status: 'success',
         });
@@ -181,6 +204,7 @@ export function createApprovals({ addLog, broadcastState }: {
         origin: request.origin,
         summary: request.summary,
         risk: request.risk,
+        element: request.element,
         category,
         status: 'pending',
         expiresAt: Date.now() + APPROVAL_TTL_MS,
@@ -238,6 +262,14 @@ export function createApprovals({ addLog, broadcastState }: {
     record.waiters.splice(0).forEach((wake) => wake());
     chrome.notifications.clear(`approval-${approvalId}`).catch(() => {});
     broadcastState(true);
+    // Nobody picked the answer up: the agent ended its turn. Say so, or the person waits for a step that never comes.
+    if (approve) {
+      setTimeout(() => {
+        if (approvals.get(approvalId)?.status !== 'approved') return;
+        addLog({ source: 'system', session: sessionId, action: 'Approved, but your agent had stopped waiting', details: 'Tell it to continue. Your OK counts for five minutes.', status: 'pending' });
+        notify(`approval-${approvalId}`, 'Approved. Tell your agent to continue', 'It had stopped waiting for your answer. Your OK counts for five minutes.');
+      }, UNUSED_AFTER_MS);
+    }
   }
 
   /**

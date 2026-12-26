@@ -348,7 +348,7 @@ e2e('Settings open on their own page with issue and private reporting links', as
   assert.ok(links.includes('https://github.com/akash-yadav-dev/browserzap/security/advisories/new'));
   assert.match(text, /Agents see this profile as/);
   assert.match(text, /Attach files[\s\S]*Submit and send[\s\S]*Delete[\s\S]*Payments/);
-  assert.match(text, /Passwords, one-time codes and card numbers/);
+  assert.match(text, /Card and bank details: an agent never types them, in any mode/);
   const out = path.join(ROOT, 'artifacts', 'panel');
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, 'settings.png'), await stack.screenshot('settings.html', { width: 1280, height: 1400 }));

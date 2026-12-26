@@ -3,7 +3,7 @@
  */
 
 import type { ActionResult } from '../types/protocol';
-import { CONFIRMATION_RISKS, type EngineFailure, type Expectation, type ResolvedTarget, type Target } from '../types/engine';
+import { CONFIRMATION_RISKS, type EngineFailure, type Expectation, outranks, type PressedControl, type ResolvedTarget, type Target } from '../types/engine';
 import { LIMITS } from '../types/limits';
 import { type ActionContext, boundedTimeout, normName, pageState, type Params, timed } from './context';
 import { ActionFailure, completed, failed, fromEngine } from './results';
@@ -47,6 +47,20 @@ function pathTemplate(url: string): string {
   }
 }
 
+/**
+ * What a click on `resolved` presses: the target itself, or a control inside it that lies where the click goes and
+ * commits the person to more (a "Delete" button in the middle of a card, a "Pay" button under an `offset`). With an
+ * offset the click point is measured here too, so every look at the target ends with the point that is judged.
+ */
+async function pressedBy(ctx: ActionContext, resolved: ResolvedTarget, offset: { x: number; y: number } | null): Promise<PressedControl | ResolvedTarget> {
+  if (!offset) return resolved.presses ?? resolved;
+  resolved.point = (await offsetPoints(ctx, resolved.ref, [offset])).points[0];
+  const under = await engine<{ ok: true; start: PressedControl | null }>(ctx.tabId, 'pressTarget', { start: resolved.point });
+  return under.start && outranks(under.start.risk, resolved.risk) ? under.start : resolved;
+}
+
+const pressPrint = (control: { role: string; name: string }) => `${control.role}|${normName(control.name)}`;
+
 export async function doClick(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
   // Button, double click and modifiers (A10): checked before anything touches the page.
   const variant = clickVariantOf(params);
@@ -73,13 +87,18 @@ export async function doClick(id: string, ctx: ActionContext, params: Params): P
   }
   gateChallenge(ctx, resolved);
 
-  if (CONFIRMATION_RISKS.has(resolved.risk)) {
+  // A point inside the element (a canvas, a map, a slider track): offset in CSS px from its top-left (E-15).
+  const rawOffset = params.offset as { x: number; y: number } | undefined;
+  const offset = rawOffset ? { x: Number(rawOffset.x), y: Number(rawOffset.y) } : null;
+  let pressed = await pressedBy(ctx, resolved, offset);
+  if (CONFIRMATION_RISKS.has(pressed.risk)) {
     await requireApproval(ctx, {
-      fingerprint: `${resolved.role}|${normName(resolved.name)}`,
+      fingerprint: pressPrint(pressed),
       origin: page.origin,
-      summary: `Click ${describeResolved(resolved)}`,
-      risk: resolved.risk,
-    }, params.approvalId as string | undefined, resolved.ref);
+      summary: `Click ${describeResolved(pressed)}`,
+      risk: pressed.risk,
+      element: `${resolved.docId}|${pressed.ref}`,
+    }, params.approvalId as string | undefined, pressed.ref);
     // Approval may have taken a while; re-resolve so the click lands on the
     // element that was approved, at its current position.
     const again = await engine<ResolvedTarget | EngineFailure>(ctx.tabId, 'resolve', {
@@ -87,11 +106,13 @@ export async function doClick(id: string, ctx: ActionContext, params: Params): P
     });
     if (!again.ok) throw fromEngine(again);
     resolved = again;
-  }
-  // A point inside the element (a canvas, a map, a slider track): offset in CSS px from its top-left (E-15).
-  if (params.offset) {
-    const offset = params.offset as { x: number; y: number };
-    resolved.point = (await offsetPoints(ctx, resolved.ref, [{ x: Number(offset.x), y: Number(offset.y) }])).points[0];
+    const now = await pressedBy(ctx, resolved, offset);
+    if (pressPrint(now) !== pressPrint(pressed)) {
+      throw new ActionFailure('STALE_SNAPSHOT', `The page changed while waiting for approval: ${describeResolved(pressed)} is no longer where the click would land, so nothing was clicked.`, {
+        nextAction: 'Run page_inspect and click the control again.',
+      });
+    }
+    pressed = now;
   }
 
   // Requests that go out are the page reacting: count them from before the click.
@@ -114,17 +135,22 @@ export async function doClick(id: string, ctx: ActionContext, params: Params): P
     } catch (err) {
       const left = targetWait(params) - (Date.now() - startedAt);
       if (!(err instanceof NotClicked) || attempt >= 2 || left <= 0) throw err;
-      const consequential = CONFIRMATION_RISKS.has(resolved.risk);
+      const consequential = CONFIRMATION_RISKS.has(pressed.risk);
       const again = await resolveTarget(ctx, consequential ? { ref: resolved.ref } : target, 'click', left);
       if (consequential && again.resolved.ref !== resolved.ref) throw err;
       resolved = again.resolved;
       waitedMs += again.waitedMs;
+      // What the click would press now needs the same answer as before: anything else that needs one is not clicked.
+      const now = await pressedBy(ctx, resolved, offset);
+      if (CONFIRMATION_RISKS.has(now.risk) && !(consequential && pressPrint(now) === pressPrint(pressed))) throw err;
+      pressed = now;
     }
   }
 
   const evidence = await observeAfter(ctx, {
     docId: resolved.docId,
     mutations: resolved.mutations,
+    at: clickStartedAt,
     url: resolved.url,
     ref: resolved.ref,
     state: resolved.state,
@@ -140,7 +166,8 @@ export async function doClick(id: string, ctx: ActionContext, params: Params): P
   if (waitedMs >= TARGET_POLL_START_MS) evidence.waitedForTargetMs = waitedMs;
   if (settledMs > 0) evidence.waitedForSettleMs = settledMs;
   Object.assign(evidence, waitEvidence(waitedMs, busyMs, slowestSeen));
-  evidence.risk = resolved.risk;
+  evidence.risk = pressed.risk;
+  if (pressed.ref !== resolved.ref) evidence.pressed = { ref: pressed.ref, role: pressed.role, name: pressed.name };
   evidence.clickVia = clickVia;
   if (variant.button !== 'left' || variant.clickCount !== 1 || variant.modifiers) {
     evidence.button = variant.button;
@@ -191,7 +218,7 @@ export async function doClick(id: string, ctx: ActionContext, params: Params): P
   const unseen = pressUnseen === true || (guardPending === true && guard !== 'hit' && evidence.navigated !== true);
   if (unseen) {
     if (!clickEffectSeen(ctx, evidence, report, netBefore)) {
-      const consequential = CONFIRMATION_RISKS.has(resolved.risk);
+      const consequential = CONFIRMATION_RISKS.has(pressed.risk);
       return failed(id, 'POSTCONDITION_NOT_MET',
         `Pressed ${what}, but the press was not seen reaching it and the page showed no effect, so the click is not confirmed.`, {
           evidence: { ...evidence, clickDispatched: true, pressUnseen: true },
@@ -204,7 +231,7 @@ export async function doClick(id: string, ctx: ActionContext, params: Params): P
   }
 
   if (expect && evidence.expectationMet === false) {
-    const consequential = CONFIRMATION_RISKS.has(resolved.risk);
+    const consequential = CONFIRMATION_RISKS.has(pressed.risk);
     return failed(id, 'POSTCONDITION_NOT_MET', `Clicked ${what}, but the expected result did not appear in time.`, {
       evidence: { ...evidence, clickDispatched: true },
       nextAction: consequential
@@ -285,7 +312,7 @@ export async function doHover(id: string, ctx: ActionContext, params: Params): P
 
   const evidence = await observeAfter(
     ctx,
-    { docId: before.docId, mutations: before.mutations, url: before.url },
+    { docId: before.docId, mutations: before.mutations, at: before.at, url: before.url },
     undefined,
     Math.min(900, LIMITS.DEFAULT_SETTLE_MS),
   );

@@ -22,14 +22,15 @@
  */
 
 import type { Target } from '../types/engine';
-import { clean, clip } from './dom';
+import { clean, clip, parentOf } from './dom';
 import { match } from './match';
 import { state } from './state';
-import { HANDOFF_HOST_ATTR, type Host, accent, element, ensureHost, pointerYield, reducedMotion, restoreHost, setStyle, suppressHost, swallow } from './overlay';
+import { behind, dress } from './look';
+import { FONT, HANDOFF_HOST_ATTR, type Host, cardBadge, cardButton, element, ensureHost, pointerYield, reducedMotion, restoreHost, setStyle, suppressHost, swallow } from './overlay';
 import { deepActiveElement, editableOf } from './interact';
 
 const PULSE_MS = 1100;
-const CARD_MAX_WIDTH = 440;
+const CARD_MAX_WIDTH = 380;
 /** Long messages are the agent's own words; the side panel shows them in full. */
 const MESSAGE_MAX = 420;
 /** How long Done stays out of the way of one agent click. */
@@ -69,8 +70,6 @@ function noteTyping(event: Event): void {
 }
 
 function createParts(root: ShadowRoot): Parts {
-  const colours = accent();
-
   const card = element({
     position: 'absolute',
     left: '50%',
@@ -81,47 +80,27 @@ function createParts(root: ShadowRoot): Parts {
     display: 'flex',
     'flex-direction': 'column',
     'align-items': 'flex-start',
-    gap: '7px',
-    padding: '12px 15px 13px',
-    'border-radius': '12px',
-    background: 'rgba(17, 17, 17, 0.96)',
-    color: '#ffffff',
-    border: `1px solid ${colours.strong}`,
-    'box-shadow': '0 12px 36px rgba(0, 0, 0, 0.42)',
-    font: '500 13px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
+    gap: '8px',
+    padding: '12px 14px 14px',
+    'border-radius': '14px',
+    background: 'var(--bz-surface)',
+    color: 'var(--bz-fg)',
+    border: '1px solid var(--bz-brandLine)',
+    'box-shadow': 'var(--bz-shadow)',
+    font: `400 13px/1.5 ${FONT}`,
+    'text-align': 'left',
     'pointer-events': 'none',
   });
 
-  // White bold on the near-black card: the accent carries the border and the
-  // button, so the text stays readable on any page behind it.
-  const heading = element({
-    font: '700 12px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
-    'letter-spacing': '0.06em',
-    'text-transform': 'uppercase',
-  }, 'Your turn');
+  const heading = cardBadge('Your turn', 'brand');
 
   const message = element({
     'overflow-wrap': 'anywhere',
     'white-space': 'pre-wrap',
   });
 
-  const done = document.createElement('button');
-  done.type = 'button';
-  // Never in the tab order: a trusted Tab press must not land on Done and let
-  // the next Enter hand control back to the agent.
-  done.tabIndex = -1;
-  done.textContent = 'Done';
-  setStyle(done, {
-    appearance: 'none',
-    margin: '2px 0 0',
-    padding: '6px 20px',
-    border: '0',
-    'border-radius': '999px',
-    background: colours.strong,
-    color: colours.ink,
-    font: '700 12.5px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
-    cursor: 'pointer',
-  });
+  const done = cardButton('Done', 'primary');
+  setStyle(done, { 'min-width': '88px' });
   // Done is the one part of the card that takes pointer events (the card itself is transparent, so the page under it
   // stays usable). The yielder owns the property, so an agent's click can never press it (`handoffStepAside`).
   yielder.apply(done);
@@ -158,9 +137,9 @@ function createParts(root: ShadowRoot): Parts {
     position: 'absolute',
     inset: '0',
     'box-sizing': 'border-box',
-    border: `2px solid ${colours.strong}`,
+    border: '2px solid var(--bz-brand)',
     'border-radius': '8px',
-    'box-shadow': `0 0 0 3px ${colours.soft}`,
+    'box-shadow': '0 0 0 3px color-mix(in srgb, var(--bz-brand) 24%, transparent)',
     opacity: '0.9',
   });
   frame.append(box);
@@ -251,6 +230,8 @@ function paint(): Record<string, unknown> {
   document.addEventListener('input', noteTyping, true);
   if (!current.field) current.field = fieldFor(current.target);
   const field = current.field;
+  dress(parts.card, () => behind(innerWidth / 2, innerHeight - 60));
+  dress(parts.frame, () => (current.field ? parentOf(current.field) : null));
   // Focus first: focusing scrolls the field into view, and the ring then marks
   // where it actually is.
   const focused = focusField(field);

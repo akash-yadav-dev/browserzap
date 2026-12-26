@@ -68,6 +68,7 @@ export async function startStdioStack({ sandbox, onAction, env = {}, nodeArgs = 
     env: {
       ...process.env,
       BROWSERZAP_AUTO_LAUNCH: '0',
+      BROWSERZAP_PERSON_WAIT_MS: '0',
       BROWSERZAP_HOME: home,
       BROWSERZAP_BRIDGE_PORT: String(port),
       ...env,

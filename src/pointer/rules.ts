@@ -7,6 +7,8 @@
  * element's top-left corner, so an agent can aim inside a canvas whose size page_inspect reports.
  */
 
+import { CONFIRMATION_RISKS, outranks, type Risk } from '../types/engine';
+
 export interface Point { x: number; y: number }
 
 /** Most points one drag may pass through (a stroke on a whiteboard). */
@@ -52,6 +54,49 @@ export function adaptiveWatchMs(rttMs: number, baseMs: number, maxMs: number): n
 export function lateDragWaitMs(averageAckMs: number, capMs = 300): number {
   const ack = Number.isFinite(averageAckMs) && averageAckMs > 0 ? averageAckMs : 0;
   return ack < 20 ? 0 : Math.round(Math.min(capMs, 2 * ack));
+}
+
+/** A control at one end of a drag: a target the agent named, or what lies under the pointer. */
+export interface DragControl { ref: string; role: string; name: string; context?: string; risk: Risk; draggable?: boolean }
+
+/** What lies under the first and the last point of a drag, and whether it is one and the same control. */
+export interface DragEnds { start: DragControl | null; end: DragControl | null; same: boolean }
+
+export interface DragAsk { fingerprint: string; summary: string; risk: Risk; ref: string }
+
+/**
+ * Dropping onto something that deletes, pays or sends ("Trash", "Archive") is that action. Only a control that is
+ * itself an action counts: a button or link, or a short-labelled zone ("Delete item", "Move to trash"). A content card
+ * whose text happens to hold a risky word ("Beta invite list · Jordan") is a place in a list, not a command (found
+ * making the 0.9 store screenshots).
+ */
+function actsOnDrop(control: DragControl): boolean {
+  return ['button', 'link', 'menuitem'].includes(control.role) || control.name.trim().split(/\s+/).length <= 4;
+}
+
+/**
+ * What a drag would do beyond moving something, each of which needs the person's approval:
+ * - it starts and ends on one control: that is a click on it, whatever path the pointer took;
+ * - it is dropped on an action (above), named by the agent or found under the last point;
+ * - it presses a payment button that is not a thing to drag: some act on the press alone.
+ */
+export function dragAsks(
+  drag: { from: DragControl; to: DragControl | null } & DragEnds, describe: (control: DragControl) => string,
+): DragAsk[] {
+  const risky = (control: DragControl | null): control is DragControl => control !== null && CONFIRMATION_RISKS.has(control.risk);
+  const ask = (kind: string, control: DragControl, summary: string): DragAsk => ({
+    fingerprint: `${kind}|${control.role}|${control.name.replace(/\s+/g, ' ').trim().toLowerCase()}`, summary, risk: control.risk, ref: control.ref,
+  });
+  if (drag.same) return risky(drag.start) ? [ask('drag-click', drag.start, `Click ${describe(drag.start)} (the drag starts and ends on it)`)] : [];
+  const asks: DragAsk[] = [];
+  if (risky(drag.start) && drag.start.risk === 'financial' && drag.start.role === 'button' && !drag.start.draggable) {
+    asks.push(ask('drag-press', drag.start, `Press ${describe(drag.start)} to start a drag`));
+  }
+  const named = risky(drag.to) && actsOnDrop(drag.to) ? drag.to : null;
+  const under = risky(drag.end) && !drag.end.draggable && actsOnDrop(drag.end) ? drag.end : null;
+  const drop = named && under ? (outranks(under.risk, named.risk) ? under : named) : named ?? under;
+  if (drop) asks.push(ask('drag', drop, `Drag ${describe(drag.from)} onto ${describe(drop)}`));
+  return asks;
 }
 
 /** Why an offset cannot be used inside a box of `width` × `height`, or null when it can. */

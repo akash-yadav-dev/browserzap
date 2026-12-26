@@ -32,6 +32,12 @@ test('a full-screen app shell that holds most of the controls is the page, not a
   assert.equal(isBlockingLayer(layer({ controlsInside: 0, controlsOnPage: 10, embeddedApp: true })), false, 'a full-screen embedded app iframe/canvas is not a popup');
 });
 
+test('the empty sheet a menu library lays over the page while a dropdown is open is not a popup', () => {
+  assert.equal(isBlockingLayer(layer({ controlsInside: 0, bare: true })), false);
+  assert.equal(isBlockingLayer(layer({ controlsInside: 0, bare: false })), true, 'a "Loading…" screen covers the page');
+  assert.equal(isBlockingLayer(layer({ controlsInside: 1, bare: true })), true, 'a layer with a control in it is a popup');
+});
+
 const control = (over = {}) => ({ label: '×', hint: '', classAndId: '', clickable: true, visible: true, width: 26, height: 26, ...over });
 
 test('close controls: a symbol, a close word in several languages, an aria-label, or a close class', () => {

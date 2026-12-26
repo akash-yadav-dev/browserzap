@@ -11,10 +11,12 @@ the SVGs by hand.
 
 | File | Looks | Use |
 |---|---|---|
-| `logo.svg` | black on light, white on dark (follows the viewer's colour scheme) | favicon, extension side panel, anywhere as an `<img>` |
+| `logo.svg` | black on light, white on dark (follows the viewer's colour scheme) | favicon, anywhere as an `<img>` |
 | `logo-black.svg` | black window, white glyphs | print, light backgrounds, store listings |
 | `logo-white.svg` | white window, black glyphs | dark backgrounds |
 | `web/components/mark.tsx` | coloured by the site's theme tokens (follows its light/dark toggle) | website header and footer |
+| `src/sidepanel/mark.tsx` | coloured by the extension's theme tokens (follows its Automatic / Light / Dark setting) | side panel and Settings header |
+| `icons/icon16-dark.png`, `icons/icon32-dark.png` | the white mark | Chrome's toolbar button while the browser is dark |
 
 | Token | Value | Use |
 |---|---|---|

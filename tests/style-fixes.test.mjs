@@ -231,6 +231,21 @@ test('external http(s) url(), image-set() and @keyframes are refused (SEC H-1)',
   assert.equal(validateCss('.a::after { content: "url(https://example.com)"; }').ok, true, 'plain string content is not a url()');
 });
 
+test('only data:, fragments and paths on the same site are allowed as addresses, however they are written', () => {
+  const css = (value) => `.a { background: ${value} }`;
+  for (const value of [
+    'url(ftp://evil.example/x)', 'url(ws://evil.example/x)', 'url(blob:https://evil.example/1)', 'url(javascript:1)',
+    'url("\\\\\\\\evil.example/x")', 'url("/\\\\evil.example/x")', 'url("ht\\9 tps://evil.example/x")', 'url("\\1 https://evil.example/x")',
+    'url("https:evil.example/x")', 'src("https://evil.example/x")', 'src(/* a */ "https://evil.example/x")', 'src(var(--x))',
+    'image-set(var(--x) 1x)', 'image-set(attr(data-x) 1x)', 'image-set(env(--x) 1x)', 'image-set(if(else: "a") 1x)', 'image-set(--pick() 1x)',
+    'url(/*) , url(https://evil.example/x) /**/',
+  ]) assert.equal(validateCss(css(value)).ok, false, value);
+  for (const value of [
+    'url(img/a.png)', 'url("/img/a.png")', 'url(#grad)', 'url("data:image/png;base64,AAAA")', 'image-set("a.png" 1x, url("/b.png") 2x)',
+    'var(--bg)', 'linear-gradient(red, var(--x))', 'url(a.png), var(--x)', 'url(/*x*/a.png)', 'url("img/12:30.png")',
+  ]) assert.equal(validateCss(css(value)).ok, true, value);
+});
+
 test('previously saved style fixes with external url() or @keyframes stay visible but disabled on upgrade', () => {
   const migrated = normalizeStyles({
     version: 1,

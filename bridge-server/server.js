@@ -85,6 +85,8 @@ const VALID_AGENT_ACTIONS = new Set([
   'request_detail', 'streams', 'har', 'dialogs', 'emulate', 'styles', 'storage',
   // Perf wave 1: browser_close_tab { all: true } releases this session's tabs and starts a fresh task. Additive.
   'finish_task',
+  // Session mode (D-0.10-3): choose default or bypass mode before the task begins. Additive.
+  'set_mode',
 ]);
 
 const VALID_MESSAGE_TYPES = new Set([

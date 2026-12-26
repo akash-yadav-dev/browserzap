@@ -6,6 +6,8 @@
 
 import { useRef, useState } from 'preact/hooks';
 import type { AgentSession, CommentItem, CommentState, ControlMode } from '../types/protocol';
+import { CATEGORY_INFO } from '../permissions/rules';
+import { approvalText } from '../types/approval-text';
 import { panelTab, sendToBackground } from './api';
 import { CHAT_ENABLED } from './features';
 import { IconClose, IconPin, IconRecord, IconSend } from './icons';
@@ -94,12 +96,14 @@ function SessionCard({ session, activity }: { session: AgentSession; activity?: 
           ? <button class="mode-btn btn" data-session={session.id} data-mode="collaborative" title="Let the agent continue" onClick={() => setMode('collaborative')}>Hand back</button>
           : <button class="mode-btn btn" data-session={session.id} data-mode="user" title="Pause the agent and use the tab yourself" onClick={() => setMode('user')}>Take over</button>}
       </div>
-      {(session.approvals ?? []).map((a) => (
-        <div key={a.id} class="user-action-alert approval-alert chat-alert border border-accent/40 bg-accent/10">
-          <h3 class="m-0 text-[12px] font-semibold">Approve this step?</h3>
-          <p class="m-0">{a.summary}</p>
-          <p class="meta m-0">{a.risk.replace(/_/g, ' ')} · {a.origin}</p>
-          <div class="flex gap-1.5">
+      {(session.approvals ?? []).map((a) => {
+        const { title, place } = approvalText(a.summary);
+        return (
+        <div key={a.id} class="user-action-alert approval-alert chat-alert border border-warn-line bg-bg-1">
+          <h3 class="pill pill-warn m-0 self-start">Needs your approval</h3>
+          <p class="m-0 text-[13px] font-medium break-words">{title}</p>
+          <p class="meta m-0 break-words">{[a.category ? CATEGORY_INFO[a.category].label : a.risk.replace(/_/g, ' '), hostOf(a.origin), place].filter(Boolean).join(' · ')}</p>
+          <div class="mt-1 flex gap-2">
             <button class="btn btn-primary approval-btn flex-1" data-session={session.id} data-approval={a.id} data-decision="approve"
               onClick={() => sendToBackground('decide_approval', { sessionId: session.id, approvalId: a.id, approve: true })}>Approve once</button>
             <button class="btn approval-btn flex-1" data-session={session.id} data-approval={a.id} data-decision="deny"
@@ -112,9 +116,10 @@ function SessionCard({ session, activity }: { session: AgentSession; activity?: 
             </button>
           )}
         </div>
-      ))}
+        );
+      })}
       {session.pendingUserAction && (
-        <div class="user-action-alert chat-alert border border-warn/40 bg-warn/10">
+        <div class="user-action-alert chat-alert tint-brand">
           <h3 class="m-0 text-[12px] font-semibold">Your turn</h3>
           <p class="m-0">{session.pendingUserAction}</p>
           <textarea ref={note} data-session={session.id} placeholder="Tell the agent what you did (optional)" rows={2} />

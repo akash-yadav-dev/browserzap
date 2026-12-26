@@ -16,6 +16,9 @@ export const FAST = new Set([
   'comment-mode.e2e.mjs',
   'upload.e2e.mjs',
   'pointer.e2e.mjs',
+  'press-safety.e2e.mjs',
+  'person-wait.e2e.mjs',
+  'look-and-mode.e2e.mjs',
   'selection.e2e.mjs',
 ]);
 
@@ -65,6 +68,9 @@ export const COST_S = {
   'selection.e2e.mjs': 23,
   'comment-mode.e2e.mjs': 22,
   'call-ids.e2e.mjs': 22,
+  'press-safety.e2e.mjs': 21,
+  'person-wait.e2e.mjs': 48,
+  'look-and-mode.e2e.mjs': 30,
   'pointer.e2e.mjs': 20,
   'chat-history.e2e.mjs': 15,
   'responsive.e2e.mjs': 13,

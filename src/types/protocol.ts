@@ -10,7 +10,8 @@
  * actions to the correct tab group and return results to the correct agent.
  */
 
-import type { BypassState } from '../permissions/bypass';
+import type { BypassState, SessionMode } from '../permissions/bypass';
+import type { PermissionCategory } from '../permissions/rules';
 
 // ─── Agent → Extension Actions ───────────────────────────────────────────────
 // All actions carry a `session` field added by the bridge. Parameters are
@@ -32,6 +33,8 @@ export const AGENT_ACTIONS = [
   // perf wave 1 (A18): finish the task — release the session's tabs, keep the session. Additive: an older bridge or
   // MCP server never sends it.
   'finish_task',
+  // Session mode (D-0.10-3): choose default or bypass mode before the task begins. Additive.
+  'set_mode',
 ] as const;
 
 export type AgentActionName = typeof AGENT_ACTIONS[number];
@@ -413,7 +416,7 @@ export interface PendingApproval {
   status: 'pending' | 'approved' | 'denied';
   expiresAt: number;
   /** Permission category (src/permissions/rules.ts). */
-  category?: string;
+  category?: PermissionCategory;
   /** Whether "Always allow on this site" may be offered (never for payments). */
   canRemember?: boolean;
 }
@@ -476,6 +479,12 @@ export interface AgentSession {
   listening?: boolean;
   /** The tab the person last wrote to this agent from: its replies (chat_reply) are shown there. */
   chatTabId?: number | null;
+  /** The mode this task started in (browser_set_mode); absent: it follows the person's switch. */
+  mode?: SessionMode;
+  /** The task has begun: its agent can no longer change the mode. */
+  modeLocked?: boolean;
+  /** The person kept default mode when this agent asked: it is not asked again. */
+  modeRefused?: boolean;
 }
 
 /** Overall extension state broadcast to the side panel */
@@ -518,7 +527,7 @@ export interface ExtensionState {
   comments?: CommentState;
   /** Tabs showing an emulated device or a zoom (0.9): the panel shows "Viewing as … · Reset". */
   viewports?: Array<{ tabId: number; label: string }>;
-  /** Human-only Bypass Mode state (chrome.storage.session, auto-resets on browser close). */
+  /** The person's own bypass switch (chrome.storage.session, off again when Chrome closes). A session may have its own `mode`. */
   bypass?: BypassState;
 }
 

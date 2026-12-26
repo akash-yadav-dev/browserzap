@@ -28,7 +28,8 @@ function slug(text, fallback) {
 /**
  * Records the successful page-changing calls of one MCP session. Values typed
  * into fields stay in memory only, and only become literal workflow values if
- * the caller asks for that when stopping (`keepValues`).
+ * the caller asks for that when stopping (`keepValues`). A value that went into a
+ * password or code field (bypass mode, D-0.10-5) never does, whatever is asked.
  */
 class Recorder {
   constructor({ name, description = '', overwrite = false }) {
@@ -40,6 +41,8 @@ class Recorder {
     this.origins = new Set();
     this.params = {};
     this.values = {};
+    /** Parameters whose value went into a sensitive field: the extension says so in the result (`evidence.sensitive`). */
+    this.secrets = new Set();
     this.problems = [];
     this.refs = new Map();
     this.startedAt = new Date().toISOString();
@@ -128,7 +131,8 @@ class Recorder {
       let key = slug('typed text', `text_${this.steps.length + 1}`);
       for (let n = 2; Object.hasOwn(this.params, key); n++) key = `typed_text_${n}`;
       this.params[key] = { description: 'Text typed at the caret' };
-      this.values[key] = args.text;
+      if (env.evidence?.sensitive) this.secrets.add(key);
+      else this.values[key] = args.text;
       stepArgs.text = `{{${key}}}`;
     }
     if (tool === 'field_fill' && typeof env.evidence?.length === 'number') {
@@ -139,7 +143,8 @@ class Recorder {
       let key = slug(label, `value_${this.steps.length + 1}`);
       for (let n = 2; Object.hasOwn(this.params, key); n++) key = `${slug(label, 'value')}_${n}`;
       this.params[key] = { description: label ? `Value for "${label.slice(0, 150)}"` : '' };
-      this.values[key] = String(args.value);
+      if (env.evidence?.sensitive) this.secrets.add(key);
+      else this.values[key] = String(args.value);
       stepArgs.value = `{{${key}}}`;
     }
     // A slow site while recording is a slow site on replay: give the step room
@@ -202,7 +207,7 @@ class Recorder {
     }
     const params = {};
     for (const [key, spec] of Object.entries(this.params)) {
-      params[key] = keepValues ? { ...spec, default: this.values[key] } : spec;
+      params[key] = keepValues && !this.secrets.has(key) ? { ...spec, default: this.values[key] } : spec;
     }
     return { name: this.name, description: this.description, origins: [...this.origins], params, steps: this.steps };
   }

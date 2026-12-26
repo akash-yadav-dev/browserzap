@@ -3,7 +3,7 @@
  */
 
 import type { ActionResult } from '../types/protocol';
-import type { Target } from '../types/engine';
+import { CONFIRMATION_RISKS, type EngineFailure, type ResolvedTarget, type Target } from '../types/engine';
 import { type ActionContext, normName, pageState, type Params } from './context';
 import { ActionFailure, completed, fromEngine } from './results';
 import { engine } from './engine-client';
@@ -18,6 +18,24 @@ function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/**
+ * Opening a file chooser means pressing the button, and the approval above is only for the file. A button that submits,
+ * sends, deletes or pays is never pressed for that: it is not a file button, whatever the agent takes it for.
+ */
+async function refuseCommitButton(ctx: ActionContext, target: ResolvedTarget): Promise<ResolvedTarget> {
+  const now = await engine<ResolvedTarget | EngineFailure>(ctx.tabId, 'resolve', { target: { ref: target.ref }, purpose: 'click', scroll: true });
+  if (!now.ok) throw fromEngine(now);
+  const pressed = now.presses ?? now;
+  if (CONFIRMATION_RISKS.has(pressed.risk)) {
+    throw new ActionFailure('TARGET_NOT_INTERACTABLE',
+      `${describeResolved(now)} is not a file input, and pressing it could do more than open a file chooser (it reads as an action that needs approval), so nothing was pressed.`, {
+        evidence: { risk: pressed.risk },
+        nextAction: 'Target the page\'s own "Choose file" input (page_inspect lists it), or ask the user to attach the file.',
+      });
+  }
+  return now;
 }
 
 /**
@@ -68,6 +86,8 @@ export async function doUpload(id: string, ctx: ActionContext, params: Params): 
     }, await pageState(ctx.tabId));
   }
 
+  if (viaChooser) await refuseCommitButton(ctx, resolved);
+
   await requireApproval(ctx, {
     fingerprint: `upload|${fileName}|${sizeBytes}|${resolved.role}|${normName(resolved.name)}`,
     origin: page.origin,
@@ -83,11 +103,11 @@ export async function doUpload(id: string, ctx: ActionContext, params: Params): 
       nextAction: 'Run page_inspect on the current page before uploading.',
     });
   }
-  const rechecked = await engine<{ ok: boolean; point?: { x: number; y: number } }>(ctx.tabId, 'resolve', {
-    target: { ref: resolved.ref }, purpose: viaChooser ? 'click' : 'probe', scroll: viaChooser,
-  });
-  if (!rechecked.ok) throw fromEngine(rechecked as never);
-  const clickPoint = rechecked.point ?? resolved.point;
+  const clickPoint = viaChooser ? (await refuseCommitButton(ctx, resolved)).point ?? resolved.point : undefined;
+  if (!viaChooser) {
+    const rechecked = await engine<{ ok: boolean }>(ctx.tabId, 'resolve', { target: { ref: resolved.ref }, purpose: 'probe', scroll: false });
+    if (!rechecked.ok) throw fromEngine(rechecked as never);
+  }
 
   if (viaChooser && clickPoint) {
     drawCursor(ctx, { phase: 'click', point: clickPoint, label: cursorLabel('click', resolved.name, resolved.sensitive) });
@@ -117,6 +137,15 @@ export async function doUpload(id: string, ctx: ActionContext, params: Params): 
   }
   const after = await engine<{ ok: boolean; files?: number; names?: string[] }>(ctx.tabId, 'fileInput', { ref: resolved.ref, phase: 'check' });
   const attached = Boolean(after.ok && after.names?.includes(fileName));
+  const handedOver = attached ? null
+    : await engine<{ ok: boolean; names?: string[] }>(ctx.tabId, 'fileInput', { phase: 'received', mark }).catch(() => null);
+  if (handedOver?.names?.includes(fileName)) {
+    return completed(id, `Gave "${fileName}" (${formatBytes(sizeBytes)}) to the page through ${describeResolved(resolved)}. The page took it and emptied its file input, as many upload widgets do.`, {
+      evidence: { verified: true, fileName, sizeBytes, takenByPage: true, filesOnInput: after.ok ? after.files ?? 0 : 0 },
+      nextAction: 'Check with page_inspect that the page shows the file (or an error about it). Do not attach it again before that.',
+      payload: { ref: resolved.ref, element: { role: resolved.role, name: resolved.name } },
+    }, await pageState(ctx.tabId));
+  }
   if (!attached) {
     throw new ActionFailure('POSTCONDITION_NOT_MET', `Chrome did not report "${fileName}" on ${describeResolved(resolved)} after attaching it.`, {
       nextAction: 'Check the page with page_inspect; the site may have replaced its file input.',

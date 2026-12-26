@@ -11,6 +11,8 @@ import { type Entry, collectInteractive, detectChallenge, pruneRefs, refFor, ris
 import { fail, isDialogElement, match, notInteractable, quoted, resolveRef, withinMatches } from './match';
 import { accessibleName, labelsOf } from './names';
 import { isOverlayNode } from './overlay';
+import { isFileInput } from './upload';
+import { riskierUnder } from './under-point';
 import { armHitGuard, disarmHitGuard } from './hit-guard';
 import { yieldOverlays } from './yield';
 import { type ModalLayer, closeControlOf, consentControlsOf, modalLayers } from './popup';
@@ -325,9 +327,16 @@ export function resolve(args: Record<string, unknown>): ResolvedTarget | EngineF
   if (args.scroll && visibleProxy) {
     visibleProxy.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
     const hit = hitPoint(el, visibleProxy, `${role} ${quoted(name)}`, { target: base });
-    if ('code' in hit) return hit;
-    result.point = hit.point;
-    result.pageRect = hit.pageRect;
+    if ('code' in hit) {
+      // A file input is filled without a press, and sites hide theirs in a 1 px box under their own "Upload" button
+      // (`sr-only`): something covering it does not matter. It just has no point.
+      if (purpose !== 'probe' || !isFileInput(el)) return hit;
+    } else {
+      result.point = hit.point;
+      result.pageRect = hit.pageRect;
+      const presses = purpose === 'click' ? riskierUnder(el, result.risk, hit.point) : null;
+      if (presses) result.presses = presses;
+    }
     result.mutations = state.mutations;
   }
   return result;

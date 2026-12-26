@@ -37,6 +37,12 @@ test('the ways dialogs say delete: past tenses, clear, reset, wipe, cannot be un
   assert.equal(dialogAcceptRisk('confirm', `${'Please read carefully. '.repeat(30)}Delete everything?`), 'destructive', 'a long preamble');
 });
 
+test('a payment stays a payment, whatever else the dialog says', () => {
+  assert.equal(dialogAcceptRisk('confirm', 'Pay $500? This cannot be undone.'), 'financial');
+  assert.equal(dialogAcceptRisk('confirm', 'Remove this payment method?'), 'financial');
+  assert.equal(dialogAcceptRisk('confirm', 'Delete the draft? This cannot be undone.'), 'destructive');
+});
+
 test('words every dialog has do not count, and other dialogs commit to nothing', () => {
   assert.equal(dialogAcceptRisk('confirm', 'Please confirm to continue.'), null);
   assert.equal(dialogAcceptRisk('confirm', 'Press OK to accept the new layout.'), null);

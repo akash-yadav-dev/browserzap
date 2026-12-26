@@ -142,9 +142,12 @@ interface HandoffRequest {
 /** The wording for a hand-off, from the engine's kind of field (never its content). */
 function sensitiveNoun(token: string): string {
   const kind = token.toLowerCase();
+  // Card words first: a "card PIN" is a card detail, not a password.
+  if (/card|\bcc-|\bcvv\b|\bcvc\b|\bcsc\b/.test(kind)) return 'card details';
+  if (/\biban\b|routing number|account number/.test(kind)) return 'bank details';
   if (/password|passcode|\bpwd\b|\bpin\b/.test(kind)) return 'password';
-  if (/one[-\s]?time|\botp\b|2fa|\bmfa\b|verification code|security code/.test(kind)) return 'one-time code';
-  if (/card|\bcvv\b|\bcvc\b|\bcsc\b/.test(kind)) return 'card number';
+  if (/security code/.test(kind)) return 'security code';
+  if (/one[-\s]?time|\botp\b|2fa|\bmfa\b|verification code/.test(kind)) return 'one-time code';
   return '';
 }
 
@@ -208,7 +211,7 @@ export async function handlePause(message: AgentAction, session: AgentSession): 
   reply(session.id, completed(message.id, 'Paused. The user has been asked to take over — on the page, in the side panel and in a notification.', {
     state: 'needs_user',
     payload: { pauseId },
-    nextAction: 'Call task_resume (it waits up to 20 s per call) until the user presses Done, then continue.',
+    nextAction: 'Call task_resume now: it waits for the user. Repeat it until they press Done; do not end your turn to ask.',
   }));
 }
 
@@ -235,7 +238,7 @@ export async function handleResume(message: AgentAction, session: AgentSession, 
     reply(session.id, completed(message.id, 'Still waiting for the user.', {
       state: 'needs_user',
       payload: { pauseId: pause.id },
-      nextAction: 'Call task_resume again.',
+      nextAction: 'Call task_resume again now; do not end your turn to ask.',
     }));
     return;
   }
@@ -284,8 +287,9 @@ export async function handleResume(message: AgentAction, session: AgentSession, 
 export async function handOffSensitive(session: AgentSession, tabId: number, result: ActionResult): Promise<void> {
   const data = result.data;
   const field = data?.target as { ref?: string; role?: string; name?: string } | undefined;
-  // No field (a verification-page refusal) or a hand-off already open: leave it.
-  if (!data || !field?.name || session.pause) return;
+  // No field (a verification-page refusal) or a hand-off still open: leave it. One the person finished is over, also when
+  // the agent never called task_resume; it must not keep the next field from asking.
+  if (!data || !field?.name || (session.pause && !session.pause.done)) return;
   // The built-in side-panel workflow runner is not an agent: its run already
   // stops at that step and tells the person in the panel ("Do step 2 yourself"),
   // and its Continue has to stay usable (docs/WORKFLOWS.md, ADR-008).
@@ -295,6 +299,6 @@ export async function handOffSensitive(session: AgentSession, tabId: number, res
   Object.assign(data, {
     state: 'needs_user',
     pauseId,
-    nextAction: 'The user has been asked to type it. Call task_resume (waits up to 20 s per call) until they press Done, then continue.',
+    nextAction: 'The user has been asked to type it. Call task_resume now: it waits for them. Repeat it until they press Done; do not end your turn to ask.',
   });
 }

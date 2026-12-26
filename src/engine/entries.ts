@@ -11,7 +11,7 @@ import { clean, clip, elementsIn, norm, textOf, textStart } from './dom';
 import { accessibleName, isFormField, isInteractive, roleOf } from './names';
 import { isOverlayNode } from './overlay';
 import { state } from './state';
-import { clickProxy, isVisible } from './visibility';
+import { clickProxy, isVisible, takesCard } from './visibility';
 import { DESTRUCTIVE_RE, FINANCIAL_RE, HUMAN_RE, MAX_CONTEXT, MAX_NAME, MFA_RE, SIDE_EFFECT_RE, TEXT_ROLES } from './vocabulary';
 
 // ─── References ──────────────────────────────────────────────────────────────
@@ -163,13 +163,15 @@ export function riskOf(el: Element, role: string, name: string): Risk {
   if (consent && insideConsentBanner(el)) return consent === 'accept' ? 'external_side_effect' : 'reversible';
   // The "×" on a chip in a form being filled ("Remove Tool"): editing the form, not deleting anything (E-8).
   if (DESTRUCTIVE_RE.test(name) && chipRemove(el, name)) return 'reversible';
-  if (DESTRUCTIVE_RE.test(name)) return 'destructive';
+  // Money first: a payment always asks, so words that also read as a delete never make it anything less.
   if (FINANCIAL_RE.test(name)) return 'financial';
-  if (SIDE_EFFECT_RE.test(name)) return 'external_side_effect';
-
   const isSubmit =
     (el instanceof HTMLButtonElement && el.type === 'submit' && el.form !== null) ||
     (el instanceof HTMLInputElement && (el.type === 'submit' || el.type === 'image') && el.form !== null);
+  if (isSubmit && takesCard((el as HTMLButtonElement | HTMLInputElement).form!)) return 'financial';
+  if (DESTRUCTIVE_RE.test(name)) return 'destructive';
+  if (SIDE_EFFECT_RE.test(name)) return 'external_side_effect';
+
   if (isSubmit) {
     const form = (el as HTMLButtonElement | HTMLInputElement).form!;
     return form.method.toLowerCase() === 'post' ? 'external_side_effect' : 'reversible';

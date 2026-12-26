@@ -146,3 +146,14 @@ e2e('a live ticker does not hide that a click did nothing, and the click is not 
   assert.equal(r.evidence.noObservableChange, true, 'the ticker is not the click\'s effect');
   assert.ok(Date.now() - started < 4000, `took ${Date.now() - started} ms`);
 });
+
+e2e('a counter pressed again and again is a change every time, quickly or after a pause', async () => {
+  assert.equal((await call('browser_navigate', { url: `${base}/slow-server.html` })).ok, true);
+  for (const [n, pauseMs] of [[1, 0], [2, 0], [3, 0], [4, 2500], [5, 0]]) {
+    await new Promise((resolve) => setTimeout(resolve, pauseMs));
+    const r = await call('element_click', { target: { name: 'Add one' } });
+    assert.equal(r.ok, true, r.summary);
+    assert.equal(r.evidence.noObservableChange, undefined, `press ${n}: ${r.summary}`);
+  }
+  assert.equal(await stack.pageEval('slow-server.html', `document.querySelector('output').textContent`), '5');
+});

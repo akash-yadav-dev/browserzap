@@ -30,7 +30,7 @@ function Choices({ category, value, onPick }: { category: PermissionCategory; va
         <button key={choice} type="button" role="radio" aria-checked={value === choice ? 'true' : 'false'}
           data-category={category} data-choice={choice}
           class={`rounded-md px-3 py-1 text-[12px] font-medium transition-colors ${value === choice
-            ? choice === 'block' ? 'bg-danger/15 text-danger' : choice === 'allow' ? 'bg-ok/15 text-ok' : 'bg-accent/15 text-accent'
+            ? choice === 'block' ? 'bg-danger-soft text-danger' : choice === 'allow' ? 'bg-ok-soft text-ok' : 'bg-accent-soft text-accent'
             : 'text-fg-2 hover:bg-bg-2 hover:text-fg-1'}`}
           onClick={() => onPick(choice)}>
           {CHOICE_LABEL[choice]}
@@ -46,7 +46,7 @@ const BYPASS_DURATIONS: Array<{ value: string; label: string; ms: number | null 
   { value: '2h', label: '2 hours', ms: 2 * 60 * 60_000 },
 ];
 
-function BypassModeBox() {
+function BypassModeBox({ agentInBypass }: { agentInBypass: boolean }) {
   const [bypass, setBypass] = useState<BypassState>(DEFAULT_BYPASS);
   const [duration, setDuration] = useState<string>('session');
   const [busy, setBusy] = useState(false);
@@ -80,15 +80,17 @@ function BypassModeBox() {
   const chosenMs = BYPASS_DURATIONS.find((d) => d.value === duration)?.ms ?? null;
 
   return (
-    <div id="bypass-mode-card" class={`flex flex-col gap-3 rounded-xl border p-3.5 ${active ? 'border-warn/40 bg-warn/10' : 'border-line bg-bg-0'}`}>
+    <div id="bypass-mode-card" class={`flex flex-col gap-3 rounded-xl border p-3.5 ${active ? 'border-warn-line bg-warn-soft' : 'border-line bg-bg-0'}`}>
       <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div class="min-w-0">
           <p class="m-0 flex items-center gap-2 text-[13px] font-semibold">
-            Bypass mode (allow prompts)
-            <span class={`pill ${active ? 'pill-warn' : 'pill-ok'}`}>{active ? 'ON' : 'OFF'}</span>
+            Mode
+            <span id="mode-pill" class={`pill ${active ? 'pill-warn' : 'pill-ok'}`}>{active ? 'Bypass mode' : 'Default mode'}</span>
           </p>
           <p class="hint m-0">
-            Lets agents run submit, delete, upload and confirm dialogs without asking. Automatically resets when Chrome closes. Block rules, payments, sensitive fields and the Stop button always stay protected, and no agent can enable this setting.
+            {active
+              ? 'Agents submit, delete, upload and type passwords without asking you. Payments still ask, card details are yours to type, and what you set to Block stays blocked.'
+              : 'Agents ask you before they submit, delete or pay, and passwords are yours to type. Bypass mode skips all of that, except for payments, until Chrome closes or your timer ends. An agent can ask to start a task in bypass mode; only you can say yes.'}
           </p>
         </div>
         <button id="bypass-toggle-btn" type="button" disabled={busy}
@@ -96,11 +98,17 @@ function BypassModeBox() {
           onClick={() => void apply(active
             ? { enabled: false }
             : { enabled: true, durationMs: chosenMs })}>
-          {active ? 'Turn off' : 'Enable bypass'}
+          {active ? 'Back to default mode' : 'Turn on bypass mode'}
         </button>
       </div>
+      {agentInBypass && !active && (
+        <div id="agent-bypass-note" class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warn-line bg-warn-soft px-3 py-2 text-[12px]">
+          <span>An agent is working in bypass mode on its current task. You said yes when it started.</span>
+          <button id="agent-bypass-off-btn" type="button" class="btn shrink-0" disabled={busy} onClick={() => void apply({ enabled: false })}>Back to default mode</button>
+        </div>
+      )}
       <div class="flex flex-wrap items-center gap-3 text-[12px]">
-        <label for="bypass-duration" class="text-fg-2">Auto-reset:</label>
+        <label for="bypass-duration" class="text-fg-2">Bypass mode lasts:</label>
         <select id="bypass-duration" class="w-auto" value={duration} disabled={active || busy}
           onChange={(e) => setDuration((e.target as HTMLSelectElement).value)}>
           {BYPASS_DURATIONS.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
@@ -113,10 +121,10 @@ function BypassModeBox() {
   );
 }
 
-export function PermissionsSection({ permissions, onChange }: { permissions: Permissions; onChange: (next: Permissions) => void }) {
+export function PermissionsSection({ permissions, onChange, agentInBypass }: { permissions: Permissions; onChange: (next: Permissions) => void; agentInBypass: boolean }) {
   return (
     <div class="flex flex-col gap-5">
-      <BypassModeBox />
+      <BypassModeBox agentInBypass={agentInBypass} />
       <p class="m-0 text-[13px] leading-relaxed text-fg-1">
         Typing, clicking and attaching files go ahead. A final action (submit, send, delete, pay) asks you first:
         <strong> Approve once</strong>, <strong>Deny</strong>, or <strong>Always allow on this site</strong>.
@@ -167,7 +175,7 @@ export function PermissionsSection({ permissions, onChange }: { permissions: Per
 
       <div class="rounded-xl border border-line bg-bg-0 p-3">
         <p class="m-0 text-[13px] font-semibold">Always yours</p>
-        <p class="hint m-0">Passwords, one-time codes and card numbers: the agent never types them. The page asks you, you type, and press Done. No setting changes this.</p>
+        <p class="hint m-0">Card and bank details: an agent never types them, in any mode. Passwords and one-time codes are yours too, except in bypass mode, where the agent can type the ones you gave it. When it is your turn, the page asks you: type, then press Done.</p>
       </div>
 
       <button id="perm-reset" type="button" class="btn btn-ghost self-start" onClick={() => onChange(DEFAULT_PERMISSIONS)}>Reset to defaults</button>

@@ -23,8 +23,9 @@ const { describeArgs, describeResult } = require('./session-log');
  * @param {() => string} options.downloadFolder
  * @param {{ before: () => object }} options.downloadWatch
  * @param {(env: object, before: object) => void} options.noteDownloads
+ * @param {Function} options.waitForPerson a step that needs the person waits for them (person-wait.js)
  */
-function createCompositeCalls({ executeTool, nextTraceId, sessionLog, observeRecording, downloadFolder, downloadWatch, noteDownloads }) {
+function createCompositeCalls({ executeTool, waitForPerson, nextTraceId, sessionLog, observeRecording, downloadFolder, downloadWatch, noteDownloads }) {
   /**
    * A cancel of the whole call reaches the step in flight. `onStart` goes to executeTool; a step that starts after a
    * cancel is cancelled at once.
@@ -48,17 +49,21 @@ function createCompositeCalls({ executeTool, nextTraceId, sessionLog, observeRec
    * step, executeTool (policy, sensitive refusal, approvals, verification), a session-log line of its own (marked
    * `via`), and the recorder, which turns a typed value into a parameter and never stores it.
    */
-  async function compositeStep(via, tool, stepArgs, onStart, serverArgs = {}) {
+  async function compositeStep(via, tool, stepArgs, onStart, serverArgs = {}, whole = null) {
     const started = Date.now();
     const problem = validateArguments(MCP_TOOLS.find((t) => t.name === tool), stepArgs);
     // serverArgs are what callToolWith adds after validation (the download folder): never logged or recorded.
-    const env = problem
-      ? errorEnvelope(nextTraceId(), 'INVALID_ARGUMENT', problem)
-      : (await executeTool(tool, { ...stepArgs, ...serverArgs }, { onStart })).env;
+    const callArgs = { ...stepArgs, ...serverArgs };
+    const { env, byPerson } = problem
+      ? { env: errorEnvelope(nextTraceId(), 'INVALID_ARGUMENT', problem), byPerson: false }
+      : await waitForPerson(await executeTool(tool, callArgs, { onStart }), {
+        tool, args: callArgs, execOptions: { onStart }, cancelled: () => whole?.call.cancelled === true, progress: whole?.progress, startedAt: whole?.startedAt,
+      });
     const ms = Date.now() - started;
     sessionLog.write({ kind: 'tool', tool, via, traceId: env.traceId, args: describeArgs(stepArgs), ...describeResult(env), ms });
-    observeRecording(tool, stepArgs, env);
-    return { env, ms };
+    // What the person typed is not what these arguments say: such a step is never recorded.
+    if (!byPerson) observeRecording(tool, stepArgs, env);
+    return { env, ms, byPerson };
   }
 
   /** field_fill refused the control because it is a native <select> (src/engine/interact.ts fillPrepare). */
@@ -83,6 +88,7 @@ function createCompositeCalls({ executeTool, nextTraceId, sessionLog, observeRec
     const fields = args.fields;
     const total = fields.length;
     const { onStart } = followCancel(call);
+    const whole = { call, progress, startedAt: Date.now() };
     const results = [];
     let last = null;
     for (let i = 0; i < total; i++) {
@@ -90,22 +96,28 @@ function createCompositeCalls({ executeTool, nextTraceId, sessionLog, observeRec
       progress.send(`form_fill: field ${i + 1} of ${total}`);
       const { target, value } = fields[i];
       let tool = 'field_fill';
-      let step = await compositeStep('form_fill', tool, { target, value }, onStart);
+      let step = await compositeStep('form_fill', tool, { target, value }, onStart, {}, whole);
       // A native <select>: the fill changed nothing (it only resolved the control), so choosing the option is safe.
       if (isSelectRefusal(step.env) && value.length <= MAX_OPTION_CHARS && !call.cancelled) {
         tool = 'select_option';
-        step = await compositeStep('form_fill', tool, { target, option: { label: value } }, onStart);
+        step = await compositeStep('form_fill', tool, { target, option: { label: value } }, onStart, {}, whole);
         if (isOptionMiss(step.env) && !call.cancelled) {
-          step = await compositeStep('form_fill', tool, { target, option: { value } }, onStart);
+          step = await compositeStep('form_fill', tool, { target, option: { value } }, onStart, {}, whole);
         }
       }
-      const { env, ms } = step;
+      const { env, ms, byPerson } = step;
+      // The person typed this one (a password, card details). Go on only when the field really holds something now.
+      if (byPerson && env.ok && env.evidence?.fieldFilled !== true) {
+        env.ok = false;
+        env.state = 'failed';
+        env.error = { code: 'POSTCONDITION_NOT_MET', message: env.summary };
+      }
       results.push({
         field: i + 1, tool, ok: env.ok, state: env.state, ...(env.error?.code ? { code: env.error.code } : {}),
-        ...(env.evidence?.verified === false ? { verified: false } : {}), summary: env.summary, ms,
+        ...(env.evidence?.verified === false ? { verified: false } : {}), ...(byPerson ? { byPerson: true } : {}), summary: env.summary, ms,
       });
       if (!env.ok) return formFillFailure(traceId, env, results, i, total);
-      last = { tool, env };
+      last = { tool, env, byPerson };
     }
 
     const unverified = results.filter((r) => r.verified === false).map((r) => r.field);
@@ -118,17 +130,17 @@ function createCompositeCalls({ executeTool, nextTraceId, sessionLog, observeRec
       const ev = last.env.evidence ?? {};
       // Enter submits a form from a focused text field. A checkbox, a <select>, a date control (set without focus) or a
       // rich editor (Enter is a new line there) would not submit, so it is not pressed: say so instead.
-      const plainText = last.tool === 'field_fill' && Number.isFinite(ev.length) && ev.fieldKind !== 'special'
+      const plainText = !last.byPerson && last.tool === 'field_fill' && Number.isFinite(ev.length) && ev.fieldKind !== 'special'
         && ev.blockCount === undefined && ev.mode !== 'append';
       if (!plainText) {
         evidence.submitted = false;
-        summary = `${summary} Not submitted: the last field is not a plain text field, so Enter would not submit the form.`;
+        summary = `${summary} Not submitted: ${last.byPerson ? 'the person typed the last field' : 'the last field is not a plain text field, so Enter would not submit the form'}.`;
         nextAction = 'Click the form\'s submit button with element_click.';
       } else {
         if (call.cancelled) return errorEnvelope(traceId, 'CANCELLED', 'Cancelled by the client.');
         progress.send('form_fill: submitting with Enter');
         const before = downloadWatch.before();
-        const { env } = await compositeStep('form_fill', 'browser_press_key', { key: 'Enter' }, onStart, { downloadDir: downloadFolder() });
+        const { env } = await compositeStep('form_fill', 'browser_press_key', { key: 'Enter' }, onStart, { downloadDir: downloadFolder() }, whole);
         if (env.ok) noteDownloads(env, before);
         if (!env.ok) {
           const approval = env.error?.code === 'USER_CONFIRMATION_REQUIRED' && typeof env.approvalId === 'string';
@@ -138,7 +150,7 @@ function createCompositeCalls({ executeTool, nextTraceId, sessionLog, observeRec
             summary: `All ${total} field(s) are filled and verified. Submitting: ${env.summary}`,
             evidence: { ...(env.evidence ?? {}), fields: results, filled: total, notAttempted: [], submitted: false },
             nextAction: approval
-              ? `Tell the user to press Approve once on the page card (or in the BrowserZap side panel), then call browser_press_key { key: "Enter", approvalId: "${env.approvalId}" }. Do not repeat form_fill: the fields are filled.`
+              ? `Not answered yet. Call browser_press_key { key: "Enter", approvalId: "${env.approvalId}" } now: it waits for the person, who sees the question in Chrome. Do not end your turn to ask, and do not repeat form_fill: the fields are filled.`
               : `${env.nextAction ? `${env.nextAction} ` : ''}The fields stay filled; do not repeat form_fill.`,
           };
         }
@@ -168,8 +180,8 @@ function createCompositeCalls({ executeTool, nextTraceId, sessionLog, observeRec
         traceId,
         summary: `${before}Field ${field}: ${env.summary}${after}`,
         evidence: { ...(env.evidence ?? {}), fields: results, filled: index, failedField: field, notAttempted },
-        nextAction: `Tell the user to press Approve once on the page card (or in the BrowserZap side panel), then call field_fill ` +
-          `with field ${field}'s target and value and approvalId "${env.approvalId}".${remaining}`,
+        nextAction: `Not answered yet. Call field_fill with field ${field}'s target and value and approvalId "${env.approvalId}" now: it waits for ` +
+          `the person, who sees the question in Chrome. Do not end your turn to ask.${remaining}`,
       };
     }
     const rest = sensitive

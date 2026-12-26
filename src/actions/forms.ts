@@ -100,8 +100,9 @@ export async function doFill(id: string, ctx: ActionContext, params: Params): Pr
   // The prepare changes nothing except focus and selection (or reports a
   // toggle / special input); the text is typed by this layer through Chrome.
   // A failed prepare writes nothing, so polling for a late field is safe.
+  const secrets = ctx.bypass?.active === true;
   const waited = await untilTargetReady<FillPrep | EngineFailure>(
-    ctx, 'fillPrepare', { target: params.target }, Math.max(0, targetWait(params) - settledMs), { failFast: mayFailFast(params) },
+    ctx, 'fillPrepare', { target: params.target, secrets }, Math.max(0, targetWait(params) - settledMs), { failFast: mayFailFast(params) },
   );
   let prep = waited.result;
   const waitedForTargetMs = waited.waitedMs >= TARGET_POLL_START_MS ? waited.waitedMs : undefined;
@@ -110,7 +111,7 @@ export async function doFill(id: string, ctx: ActionContext, params: Params): Pr
   if (!prep.ok && prep.code === 'STALE_SNAPSHOT' && prep.staleFingerprint) {
     const [role, ...rest] = prep.staleFingerprint.split('|');
     const retry = await engine<FillPrep | EngineFailure>(ctx.tabId, 'fillPrepare', {
-      target: { role, name: rest.join('|'), within: prep.staleContext || undefined },
+      target: { role, name: rest.join('|'), within: prep.staleContext || undefined }, secrets,
     });
     // As resolveTarget: a stale ref is refreshed on its own only when the control is not consequential. A checkbox
     // named "Delete my account" that was replaced is a new control the person has not approved.
@@ -145,6 +146,7 @@ export async function doFill(id: string, ctx: ActionContext, params: Params): Pr
         origin: page.origin,
         summary: `${want ? 'Check' : 'Uncheck'} ${describeResolved(control)}`,
         risk: control.risk,
+        element: `${control.docId}|${control.ref}`,
       }, params.approvalId as string | undefined, control.ref);
       // The approval may have taken a while: the approved control is looked up again by its ref, as element_click does.
       // A page that changed it in the meantime is a different control (STALE_SNAPSHOT), and one that now is as asked
@@ -198,7 +200,7 @@ export async function doFill(id: string, ctx: ActionContext, params: Params): Pr
     const verify = await engine<FillApplied | EngineFailure>(ctx.tabId, 'fillApply', { ref: prep.ref, value });
     if (!verify.ok) throw fromEngine(verify);
     const evidence = {
-      verified: verify.verified, method: verify.method, length: verify.length, fieldKind: 'special',
+      verified: verify.verified, method: verify.method, length: verify.length, fieldKind: 'special', sensitive: prep.sensitive || undefined,
       reResolvedStaleRef: reResolved || undefined, waitedForTargetMs, waitedForSettleMs: settledMs || undefined, ...slow,
     };
     if (!verify.verified) {
@@ -276,6 +278,8 @@ export async function doFill(id: string, ctx: ActionContext, params: Params): Pr
     method: 'trustedTyping',
     input: 'trusted',
     typing,
+    // A password or a code typed in bypass mode: a recording must never keep it (bridge-server/workflow-recorder.js).
+    sensitive: prep.sensitive || undefined,
     fieldKind: prep.fieldKind,
     mode: prep.mode,
     length: readback.length,

@@ -3,6 +3,7 @@
  */
 
 import type { Candidate } from '../types/engine';
+import { bypassTypesInto } from '../types/sensitive';
 import { clean, clip, composedContains, norm, pageHidden, textOf } from './dom';
 import type { Entry } from './entries';
 import { fail, notInteractable, quoted, resolveRef } from './match';
@@ -160,11 +161,12 @@ export function fillPrepare(args: Record<string, unknown>) {
   const resolved = resolve({ target: args.target, purpose: 'fill', scroll: true });
   if (!resolved.ok) return resolved;
   const el = resolveRef(resolved.ref) as Entry;
-  if (resolved.sensitive) {
+  // Bypass mode types a password or a one-time code (`secrets`); a card or bank field stays the person's in every mode.
+  if (resolved.sensitive && !(args.secrets === true && bypassTypesInto(resolved.sensitive))) {
     // `sensitive` rides along so the service worker can ask the person in the
     // right words ("your password", "your one-time code"): a kind, never a value.
     return fail('USER_ACTION_REQUIRED',
-      `"${resolved.name}" is a sensitive field (${resolved.sensitive}). BrowserZap never types into it; ask the user to fill it.`,
+      `"${resolved.name}" is a sensitive field (${resolved.sensitive}), so it is for the user to fill. ${args.secrets === true ? 'Card and bank fields are never typed by an agent.' : 'BrowserZap types into it only in bypass mode.'}`,
       { target: { ref: resolved.ref, role: resolved.role, name: resolved.name }, sensitive: resolved.sensitive });
   }
   if (el.el instanceof HTMLInputElement && (el.el.type === 'checkbox' || el.el.type === 'radio')) {

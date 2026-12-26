@@ -26,6 +26,11 @@ export interface LayerFacts {
   controlsOnPage: number;
   /** The layer wraps a full-size embedded app iframe or canvas (e.g. Excel Online WacFrame), not a popup. */
   embeddedApp?: boolean;
+  /**
+   * An empty sheet: no text, picture, frame or control in it. Menu libraries (Base UI, so many shadcn sites) lay one
+   * over the page while a dropdown is open; the dropdown itself is drawn above it, and it is what the person uses.
+   */
+  bare?: boolean;
 }
 
 /** A layer must cover this much of the viewport in both directions to be "over the page". */
@@ -43,6 +48,7 @@ export function isBlockingLayer(f: LayerFacts): boolean {
   if (f.widthShare < COVER_SHARE || f.heightShare < COVER_SHARE) return false;
   if (f.pointsTotal === 0 || f.pointsHit / f.pointsTotal < HIT_SHARE) return false;
   if (f.controlsOnPage > 0 && f.controlsInside / f.controlsOnPage > MAX_CONTROL_SHARE) return false;
+  if (f.bare && f.controlsInside === 0) return false;
   return true;
 }
 

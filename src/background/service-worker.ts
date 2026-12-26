@@ -55,6 +55,7 @@ import { forgetDialogs } from '../actions/dialogs';
 import { isAgentTabUrl, createAgentTab } from './agent-tab-urls';
 import { actionLog, addLog, clearActivity, currentActivity, describeActivity, redactParams, setActivity } from './action-log';
 import { isBypassActive } from '../permissions/bypass';
+import { TOOLBAR_KEY, toolbarIcon } from '../theme/tokens';
 import { BYPASS_EXPIRY_ALARM, cachedBypass, currentBypass, handleBypassAlarm, onBypassChanged } from './bypass';
 import { connectBroadcast, broadcastState } from './broadcast';
 import { connectCalls, inflight, finishing, reply, send, tabNotes, waitForFinish, withTabLock } from './calls';
@@ -62,6 +63,7 @@ import { clearedChallenges, handlePause, handleResume, handOffSensitive, pauseWa
 import { clearAgentOverlays, finishedNote, hideApproval, hideNote, indicator, cursor, docIdNow, drawPrompt } from './overlays';
 import { handleProfileAction } from './profile-probe';
 import { handleRuntimeMessage, type RuntimeMessageKit } from './runtime-messages';
+import { forgetMode, handleSetMode, inBypass, loadMode, lockMode, onQuestionWindowClosed, resetMode } from './session-mode';
 import { PANEL_SESSION_ID, SESSIONS_KEY, forgetSavedSession, forgetControl, loadControl, persistSessions, saveControl, sessions, type StoredSession } from './session-store';
 import {
   adoptTab, autoJoinOnPanelOpen, getSessionTab, groupLabel, helperReminder, promoteMainTab, remindedTabs,
@@ -280,6 +282,7 @@ async function finishAndReset(session: AgentSession, options: { keepMain: boolea
   session.workspaceGroups = [];
   session.approvals = [];
   session.pendingUserAction = null;
+  resetMode(session);
   persistSessions();
   addLog({ source: 'ai', session: session.id, action: 'finish_task', status: 'success' });
   broadcastState();
@@ -347,6 +350,7 @@ async function createSession(sessionId: string, name: string): Promise<void> {
   // The same session after a service-worker restart: the person's Stop and an open hand-off are still theirs. Read
   // before the session exists, so the first action after the restart is judged by them (SEC-H10).
   const control = await loadControl(sessionId);
+  const mode = await loadMode(sessionId, ownedTabIds.size > 0);
   if (sessions.has(sessionId)) return;
 
   // Tabs are created on demand by getSessionTab, new_tab or navigate.
@@ -363,6 +367,7 @@ async function createSession(sessionId: string, name: string): Promise<void> {
     mainTabId,
     tabLastUsed: {},
     workspaceGroups,
+    ...mode,
   };
 
   sessions.set(sessionId, session);
@@ -388,6 +393,7 @@ async function createSession(sessionId: string, name: string): Promise<void> {
 async function cleanupSession(sessionId: string, session: AgentSession): Promise<void> {
   forgetSavedSession(sessionId);
   forgetControl(sessionId);
+  forgetMode(sessionId);
   await releaseSessionTabs(sessionId, session);
   for (const entry of inflight.values()) {
     if (entry.session === sessionId) entry.controller.abort();
@@ -551,12 +557,20 @@ function updateBadge(): void {
   // side panel is open, the number of decisions waiting on the tabs of a
   // session that needs the person.
   const tabs = new Map<number, number>();
+  const bypass = new Set<number>();
   for (const session of sessions.values()) {
     const waiting = approvalsFor(session.id).length + (session.pause && !session.pause.done ? 1 : 0);
-    for (const tabId of session.ownedTabIds) tabs.set(tabId, (tabs.get(tabId) ?? 0) + waiting);
+    for (const tabId of session.ownedTabIds) {
+      tabs.set(tabId, (tabs.get(tabId) ?? 0) + waiting);
+      if (inBypass(session)) bypass.add(tabId);
+    }
   }
-  for (const tabId of panelTabs) if (!tabs.has(tabId)) tabs.set(tabId, 0);
-  drawTabBadges(tabs, isBypassActive(cachedBypass()));
+  for (const tabId of panelTabs) {
+    if (tabs.has(tabId)) continue;
+    tabs.set(tabId, 0);
+    if (isBypassActive(cachedBypass())) bypass.add(tabId);
+  }
+  drawTabBadges(tabs, bypass);
   // The global badge is not used: a number with no tab would not say where to look.
   chrome.action.setBadgeText({ text: '' }).catch(() => {});
 }
@@ -590,6 +604,7 @@ async function handleBridgeMessage(message: AgentMessage): Promise<void> {
     // Also when this worker no longer knows the session (it was restarted while the agent ended): the saved control
     // entry would otherwise remain until the browser closes.
     forgetControl(message.session);
+    forgetMode(message.session);
     if (session) {
       void cleanupSession(message.session, session);
       sessions.delete(message.session);
@@ -681,6 +696,9 @@ async function handleBridgeMessage(message: AgentMessage): Promise<void> {
   }
 }
 
+/** Calls that neither open nor read a page: an agent may still choose its mode after them. */
+const STARTS_NOTHING: ReadonlySet<string> = new Set(['list_tabs', 'close_tab', 'finish_task']);
+
 async function routeAction(message: AgentAction, session: AgentSession, signal: AbortSignal): Promise<void> {
   const sessionId = session.id;
   const params = message.params ?? {};
@@ -700,6 +718,8 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
         extension: { connected: true, version: chrome.runtime.getManifest().version },
         session: {
           controlMode: session.controlMode,
+          mode: inBypass(session) ? 'bypass' : 'default',
+          modeFixed: Boolean(session.modeLocked),
           paused: Boolean(session.pause),
           pendingApprovals: approvalsFor(sessionId).length,
         },
@@ -754,6 +774,14 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
     await handlePause(message, session);
     return;
   }
+
+  if (message.action === 'set_mode') {
+    reply(sessionId, await handleSetMode(message, session, signal));
+    return;
+  }
+
+  // The task begins with the first call that opens, reads or acts on a page: its mode is fixed from here (D-0.10-3).
+  if (!STARTS_NOTHING.has(message.action)) lockMode(session);
 
   if (message.action === 'new_tab') {
     const requestedUrl = typeof params.url === 'string' ? params.url : 'about:blank';
@@ -947,16 +975,16 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
   // B's first-call approval hold (perf wave 1, B7) applies only while the person has this tab's side panel open.
   const approver = makeApprover(session, signal, { watched: () => panelTabs.has(tabId) });
   await currentBypass();
-  const bypassActive = isBypassActive(cachedBypass());
+  const bypassActive = inBypass(session);
   let allowedBySettings = false;
   let allowedByBypass = false;
   const ctx: ActionContext = {
     tabId,
     signal,
     allowedOrigins: allowed,
-    // Read live from cachedBypass() so a timed bypass expiring mid-wait never carries over.
+    // Read live, so a timer that runs out (or the person's switch) in the middle of a wait never carries over.
     bypass: {
-      get active() { return isBypassActive(cachedBypass()); },
+      get active() { return inBypass(session); },
     },
     approve: async (request, approvalId) => {
       const decision = await approver(request, approvalId);
@@ -1010,7 +1038,7 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
   const changes = diffTabState(previousSnapshot, preSnapshot);
   if (changes) attachTabChanges(result, changes);
   if (allowedByBypass && result.data) {
-    result.data.summary = `${String(result.data.summary ?? '')} Allowed by Bypass Mode (Settings → Permissions); nobody was asked.`.trim();
+    result.data.summary = `${String(result.data.summary ?? '')} Allowed by bypass mode; nobody was asked.`.trim();
     result.data.evidence = { ...((result.data.evidence as Record<string, unknown> | undefined) ?? {}), allowedByBypass: true };
   } else if (allowedBySettings && result.data) {
     result.data.summary = `${String(result.data.summary ?? '')} Allowed by the user's settings (Settings → Permissions); nobody was asked.`.trim();
@@ -1269,6 +1297,9 @@ async function endPersonModes(tabId: number): Promise<boolean> {
 
 chrome.tabGroups?.onRemoved.addListener((group) => { workspaceTitles.delete(group.id); });
 
+// The person closed the small "Start in bypass mode?" window: that is a no.
+chrome.windows.onRemoved.addListener((windowId) => onQuestionWindowClosed(windowId));
+
 async function releaseTabToPerson(tabId: number): Promise<void> {
   let released = sharedTabs.delete(tabId);
   if (released) persistShared();
@@ -1326,6 +1357,12 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === BYPASS_EXPIRY_ALARM) void handleBypassAlarm();
 });
 void pruneTranscripts();
+
+// The toolbar button's icon goes back to the black mark with every start of Chrome. The panel and Settings noted whether
+// the browser is dark (src/theme/page.ts).
+void chrome.storage.local.get(TOOLBAR_KEY)
+  .then((stored) => (stored[TOOLBAR_KEY] === true ? chrome.action.setIcon({ path: toolbarIcon(true) }) : undefined))
+  .catch(() => {});
 
 Promise.all([
   chrome.storage.local.get(['bridgePort', 'bridgeToken', 'bz_profile_label', PROFILE_ALIASES_KEY]),

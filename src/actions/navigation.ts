@@ -15,6 +15,7 @@ import { onCdpEvent } from './cdp-events';
 import { cdp, ensureDebuggerAttached, setupBound } from './debugger';
 import { enablePage } from './dialogs';
 import { describeSiteError, siteErrorOn } from './site';
+import { challengeStops } from './policy';
 
 /** A page counts as fully loaded once it has stayed "complete" this long (catches script redirects). */
 const SETTLE_WINDOW_MS = 60;
@@ -430,9 +431,9 @@ async function navigateWatched(id: string, ctx: ActionContext, params: Params, m
       { evidence }, state);
   }
   // A verification page (CAPTCHA, Cloudflare's check) is the person's to pass, whatever HTTP status it came with.
-  if (info?.challenge && !ctx.challengeCleared(info.docId)) {
+  if (info?.challenge && challengeStops(ctx, info.challenge, info.docId)) {
     return completed(id,
-      `Navigated to ${finalOrigin}, which shows a verification page (${info.challenge.evidence}). BrowserZap does not automate CAPTCHA or MFA steps.`, {
+      `Navigated to ${finalOrigin}, which shows a verification page (${info.challenge.evidence}). ${info.challenge.kind === 'mfa' ? 'The code is for the user to enter; an agent types it only in bypass mode.' : 'BrowserZap does not solve CAPTCHAs.'}`, {
         evidence: { ...evidence, challenge: info.challenge },
         nextAction: 'Call task_pause with a message asking the user to complete verification, then task_resume.',
       }, state);

@@ -16,12 +16,15 @@
 @source "./**/*.tsx";
 @source "./**/*.ts";
 @source "../settings/**/*.tsx";
+@source "../mode/**/*.tsx";
 
 /*
- * Colour tokens: the same system as browserzap.com (site/src/site.css,
- * brand/README.md). One neutral ramp for surfaces, text and lines; the brand
- * blue only for focus, links and small live accents; primary buttons are the
- * ink colour. Light by default, dark when the system asks for it.
+ * Colour tokens: the website's own values (web/app/globals.css; src/theme/tokens.ts has them for the parts drawn on a
+ * page, and tests/theme.test.mjs fails when the three drift apart). One neutral ramp for surfaces, text and lines; the
+ * brand blue only for focus, links and small live accents; primary buttons are the ink colour. A meaning (done, waiting,
+ * wrong) is always a tint: a soft fill, a hairline border and strong text.
+ *
+ * The look follows the browser until the person picks Light or Dark: src/theme/page.ts puts `light` or `dark` on <html>.
  */
 @font-face {
   font-family: "Inter Variable";
@@ -39,24 +42,20 @@
   --bz-fg-0: #0a0a0a;
   --bz-fg-1: #404040;
   --bz-fg-2: #6b6b6b;
-  --bz-accent: #3f5fe8;
+  --bz-line: #e5e5e5;
   --bz-ink: #171717;
   --bz-ink-fg: #fafafa;
-  --bz-ok: #15803d;
-  --bz-warn: #b45309;
-  --bz-danger: #dc2626;
-  /* Text on the tinted status pills: darker, so 10px bold text keeps a 4.5:1 contrast (axe, panel.e2e.mjs). */
-  --bz-ok-ink: #14532d;
-  --bz-warn-ink: #7c2d12;
-  --bz-danger-ink: #991b1b;
-  --bz-muted-ink: #666666;
-  --bz-line: #e5e5e5;
+  --bz-accent: #3f5fe8; --bz-accent-soft: #eef1fe; --bz-accent-line: #cdd6fb;
+  --bz-ok: #15803d; --bz-ok-soft: #edf8f1; --bz-ok-line: #c3e6cf;
+  --bz-warn: #b45309; --bz-warn-soft: #fdf5e8; --bz-warn-line: #f1d9ad;
+  --bz-danger: #b42318; --bz-danger-soft: #fdf1f0; --bz-danger-line: #f5c7c2;
   --bz-ring: 0 0 0 1px #0000000f, 0 1px 2px -1px #0000000f, 0 2px 4px 0 #0000000a;
   color-scheme: light;
 }
 
+/* Dark: the browser's setting, unless the person picked Light; or their own choice. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not(.light) {
     --bz-bg-0: #0d0d0d;
     --bz-bg-1: #171717;
     --bz-bg-2: #1f1f1f;
@@ -64,20 +63,35 @@
     --bz-fg-0: #fafafa;
     --bz-fg-1: #d4d4d4;
     --bz-fg-2: #a1a1a1;
-    --bz-accent: #8ea2ff;
+    --bz-line: #ffffff1a;
     --bz-ink: #ededed;
     --bz-ink-fg: #171717;
-    --bz-ok: #4ade80;
-    --bz-warn: #fbbf24;
-    --bz-danger: #f87171;
-    --bz-ok-ink: #4ade80;
-    --bz-warn-ink: #fbbf24;
-    --bz-danger-ink: #f87171;
-    --bz-muted-ink: #a1a1a1;
-    --bz-line: #ffffff1a;
+    --bz-accent: #8ea2ff; --bz-accent-soft: #1b2142; --bz-accent-line: #2e3a78;
+    --bz-ok: #4ade80; --bz-ok-soft: #0f2418; --bz-ok-line: #1f4a30;
+    --bz-warn: #fbbf24; --bz-warn-soft: #261c0a; --bz-warn-line: #574015;
+    --bz-danger: #f87171; --bz-danger-soft: #2a1313; --bz-danger-line: #5a2424;
     --bz-ring: 0 0 0 1px #ffffff14;
     color-scheme: dark;
   }
+}
+
+:root.dark {
+  --bz-bg-0: #0d0d0d;
+  --bz-bg-1: #171717;
+  --bz-bg-2: #1f1f1f;
+  --bz-bg-3: #2a2a2a;
+  --bz-fg-0: #fafafa;
+  --bz-fg-1: #d4d4d4;
+  --bz-fg-2: #a1a1a1;
+  --bz-line: #ffffff1a;
+  --bz-ink: #ededed;
+  --bz-ink-fg: #171717;
+  --bz-accent: #8ea2ff; --bz-accent-soft: #1b2142; --bz-accent-line: #2e3a78;
+  --bz-ok: #4ade80; --bz-ok-soft: #0f2418; --bz-ok-line: #1f4a30;
+  --bz-warn: #fbbf24; --bz-warn-soft: #261c0a; --bz-warn-line: #574015;
+  --bz-danger: #f87171; --bz-danger-soft: #2a1313; --bz-danger-line: #5a2424;
+  --bz-ring: 0 0 0 1px #ffffff14;
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -89,9 +103,17 @@
   --color-fg-1: var(--bz-fg-1);
   --color-fg-2: var(--bz-fg-2);
   --color-accent: var(--bz-accent);
+  --color-accent-soft: var(--bz-accent-soft);
+  --color-accent-line: var(--bz-accent-line);
   --color-ok: var(--bz-ok);
+  --color-ok-soft: var(--bz-ok-soft);
+  --color-ok-line: var(--bz-ok-line);
   --color-warn: var(--bz-warn);
+  --color-warn-soft: var(--bz-warn-soft);
+  --color-warn-line: var(--bz-warn-line);
   --color-danger: var(--bz-danger);
+  --color-danger-soft: var(--bz-danger-soft);
+  --color-danger-line: var(--bz-danger-line);
   --color-line: var(--bz-line);
   --color-ink: var(--bz-ink);
   --color-ink-fg: var(--bz-ink-fg);
@@ -102,7 +124,7 @@
 @layer base {
   body { @apply m-0 bg-bg-0 font-sans text-[13px] leading-snug text-fg-0 antialiased; }
   :focus-visible { outline: 2px solid var(--bz-accent); outline-offset: 2px; }
-  code { @apply rounded bg-bg-3 px-1 font-mono text-[11px]; }
+  code { @apply rounded bg-bg-2 px-1 font-mono text-[11px] text-fg-1; }
   input[type="text"], input[type="password"], input[type="number"], textarea {
     @apply w-full rounded-md border border-line bg-bg-2 px-2 py-1 text-[12px] text-fg-0 outline-none focus:border-accent;
   }
@@ -126,20 +148,24 @@
   .btn { @apply cursor-pointer rounded-lg border border-line bg-bg-1 px-2.5 py-1 text-[12px] font-medium text-fg-0 transition-colors hover:bg-bg-2 disabled:opacity-50; }
   .btn-primary { @apply border-ink bg-ink text-ink-fg hover:bg-ink/85; }
   .btn-ghost { @apply bg-transparent hover:bg-bg-2; }
-  /* The ink variant, not the raw danger colour: red on its own 10% tint was 3.47:1 in the light theme (needs 4.5). */
-  .btn-danger { @apply border-danger/40 bg-danger/10 hover:bg-danger/20; color: var(--bz-danger-ink); }
-  .card { @apply flex flex-col gap-1.5 rounded-lg border border-line bg-bg-1 p-2.5; }
-  .pill { @apply rounded-full px-2 py-px text-[10px] font-bold uppercase tracking-wide; }
-  .pill-ok { @apply bg-ok/15; color: var(--bz-ok-ink); }
-  .pill-warn { @apply bg-warn/15; color: var(--bz-warn-ink); }
-  .pill-bad { @apply bg-danger/15; color: var(--bz-danger-ink); }
-  .pill-muted { @apply bg-bg-3; color: var(--bz-muted-ink); }
+  .btn-danger { @apply border-danger-line bg-danger-soft text-danger hover:border-danger; }
+  .card { @apply flex flex-col gap-1.5 rounded-xl border border-line bg-bg-1 p-3; }
+  /* The website's badges: a tint, a hairline and strong text. */
+  .pill { @apply inline-flex items-center rounded-full border px-2 text-[11px] leading-[18px] font-medium; }
+  .pill-ok { @apply border-ok-line bg-ok-soft text-ok; }
+  .pill-warn { @apply border-warn-line bg-warn-soft text-warn; }
+  .pill-bad { @apply border-danger-line bg-danger-soft text-danger; }
+  .pill-brand { @apply border-accent-line bg-accent-soft text-accent; }
+  .pill-muted { @apply border-line bg-bg-2 text-fg-2; }
+  .tint-warn { @apply border border-warn-line bg-warn-soft; }
+  .tint-brand { @apply border border-accent-line bg-accent-soft; }
+  .tint-bad { @apply border border-danger-line bg-danger-soft; }
   .meta { @apply text-[11px] text-fg-1; }
   .icon-btn { @apply inline-flex size-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-fg-2 transition-colors hover:bg-bg-2 hover:text-fg-0; }
   /* The one place the panel asks the person to do something about the connection. */
-  .notice { @apply mx-2 mt-2 rounded-xl border border-warn/40 bg-warn/10 p-2.5 text-[12px]; }
+  .notice { @apply mx-2 mt-2 rounded-xl border border-warn-line bg-warn-soft p-2.5 text-[12px]; }
   .notice-muted { @apply border-line bg-bg-1; }
-  .notice-bad { @apply border-danger/40 bg-danger/10; color: var(--bz-danger-ink); }
+  .notice-bad { @apply border-danger-line bg-danger-soft text-danger; }
   .workspace-nav { @apply flex gap-4 border-b border-line bg-bg-1 px-3; }
   .workspace-tab {
     @apply -mb-px cursor-pointer border-0 border-b-2 border-solid border-transparent bg-transparent px-0 py-2 text-[12px] font-medium text-fg-2 transition-colors hover:text-fg-0;
@@ -152,7 +178,7 @@
   .msg-group { @apply mt-2 flex flex-col gap-1; }
   .msg-author { @apply flex items-center gap-1.5 text-[11px] font-semibold text-fg-1; }
   .msg { @apply flex max-w-[92%] items-start gap-2 rounded-2xl rounded-tl-md bg-bg-1 px-3 py-1.5 text-[12px]; box-shadow: var(--bz-ring); }
-  .msg-agent { @apply max-w-[92%] self-start rounded-2xl rounded-tl-md border border-accent/30 bg-accent/10 px-3 py-1.5 text-[13px]; }
+  .msg-agent { @apply max-w-[92%] self-start rounded-2xl rounded-tl-md border border-accent-line bg-accent-soft px-3 py-1.5 text-[13px]; }
   .msg-system { @apply mx-auto my-1 max-w-[92%] text-center text-[11px] text-fg-2; }
   .msg-user { @apply ml-auto flex max-w-[85%] rounded-2xl rounded-tr-md bg-ink px-3 py-1.5 text-[12px] text-ink-fg; }
   .composer { @apply flex flex-col gap-2 rounded-2xl border border-line bg-bg-1 p-2; box-shadow: var(--bz-ring); }

@@ -392,7 +392,7 @@ export async function doDialogs(id: string, ctx: ActionContext, params: Params):
         `${summary} is a ${risk.replace(/_/g, ' ')} step and needs the user's approval in the BrowserZap side panel ` +
         '(the page is paused, so no card can be shown on it).', {
           payload: { approvalId: decision.approvalId, risk },
-          nextAction: 'Tell the user to press Approve once in the BrowserZap side panel (or answer the dialog themselves), then repeat this exact call with approvalId.',
+          nextAction: 'Repeat this exact call now with approvalId: it waits for the user, who sees the question in the BrowserZap side panel (or answers the dialog themselves). Do not end your turn to ask.',
         }, state);
     }
     // The approval may have waited: it covers this dialog only, never one the page opened after this one closed.

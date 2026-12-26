@@ -29,8 +29,9 @@ const DIALOG_DESTRUCTIVE =
 /** The risk of accepting this dialog, or null when accepting it commits to nothing. */
 export function dialogAcceptRisk(type: DialogType, message: string, words: RiskWords): Risk | null {
   if (type !== 'confirm' && type !== 'prompt') return null;
-  if (words.destructive.test(message) || DIALOG_DESTRUCTIVE.test(message)) return 'destructive';
+  // Money first: "Pay $500? This cannot be undone." is a payment, and a payment always asks.
   if (words.financial.test(message)) return 'financial';
+  if (words.destructive.test(message) || DIALOG_DESTRUCTIVE.test(message)) return 'destructive';
   if (words.sideEffect.test(message.replace(DIALOG_FILLER, ' '))) return 'external_side_effect';
   return null;
 }

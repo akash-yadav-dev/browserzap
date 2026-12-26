@@ -28,13 +28,14 @@ const { WorkflowError, Recorder } = workflows;
  * @param {{ write: (entry: object) => void }} options.sessionLog
  * @param {string[]|null} options.allowedOrigins BROWSERZAP_ALLOWED_ORIGINS
  * @param {Function} options.executeTool the one path for live calls and workflow steps (mcp-server.js)
+ * @param {Function} options.waitForPerson a step that needs the person waits for them (person-wait.js)
  * @param {Function} options.startAction sends an action to the extension (the action client)
  * @param {Map<unknown, { cancel: () => void }>} options.inflightByRequest JSON-RPC request id -> in-flight call
  * @param {() => boolean} options.stdinClosed whether the client closed stdin (the server exits once runs finish)
  * @param {() => void} options.shutdown
  */
 function createWorkflowTools({
-  session: SESSION_ID, log, sessionLog, allowedOrigins: ALLOWED_ORIGINS, executeTool, startAction, inflightByRequest,
+  session: SESSION_ID, log, sessionLog, allowedOrigins: ALLOWED_ORIGINS, executeTool, waitForPerson, startAction, inflightByRequest,
   stdinClosed, shutdown,
 }) {
   /** The active recording for this MCP session, if any. In memory only. */
@@ -196,6 +197,8 @@ function createWorkflowTools({
         approvalId: args.approvalId,
         signal: controller.signal,
         onCall: (c) => { current = c; },
+        // One run with someone there: a step that needs the person waits for them. A batch runs unattended and does not.
+        waitWith: args.paramSets === undefined ? { cancelled: () => controller.signal.aborted, progress } : null,
         onStep: ({ index, tool, retry }) => {
           currentStep = `, step ${index + 1} of ${wf.steps.length} (${tool}${retry ? `, retry ${retry}` : ''})`;
           progress.send(`Step ${index + 1} of ${wf.steps.length}: ${tool}${retry ? ` (retry ${retry})` : ''}`);
@@ -217,13 +220,20 @@ function createWorkflowTools({
    */
   async function runBatchOrOnce({
     wf, params, paramSets, labels, onError, startAt = 0, approvalId, signal, resume = [],
-    onCall = () => {}, onStep = () => {}, onSet = () => {}, onSetDone = () => {},
+    onCall = () => {}, onStep = () => {}, onSet = () => {}, onSetDone = () => {}, waitWith = null,
   }) {
     const execute = async (tool, stepArgs, { allowedOrigins }) => {
       const invalid = checkStep(SESSION_ID, tool, stepArgs);
       if (invalid) return invalid;
       const stepStarted = Date.now();
-      const { env } = await executeTool(tool, stepArgs, { allowedOrigins, onStart: onCall });
+      const execOptions = { allowedOrigins, onStart: onCall };
+      const first = await executeTool(tool, stepArgs, execOptions);
+      let { env } = first;
+      if (waitWith) {
+        const waited = await waitForPerson(first, { tool, args: stepArgs, execOptions, ...waitWith });
+        // A field the person typed counts as done only when it holds something now; otherwise the run stops here as before.
+        if (!waited.byPerson || (waited.env.ok && waited.env.evidence?.fieldFilled === true)) env = waited.env;
+      }
       onCall(null);
       log('workflow_step', { workflow: wf.name, tool, ok: env.ok, code: env.error?.code, ms: Date.now() - stepStarted });
       sessionLog.write(stepLogEntry(wf, tool, stepArgs, env, Date.now() - stepStarted));

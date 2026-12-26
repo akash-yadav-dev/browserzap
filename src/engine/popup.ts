@@ -144,6 +144,23 @@ function hasEmbeddedApp(layer: Element): boolean {
   return false;
 }
 
+/** Elements that show or run something, so a layer holding one is not an empty sheet. */
+const SHOWS_SOMETHING = 'img,svg,picture,video,canvas,iframe,object,embed';
+/** An empty sheet is one element or a few wrappers; anything bigger is content. */
+const MAX_BARE_ELEMENTS = 20;
+
+/** True when `layer` holds nothing a person can see or use: a menu library's backdrop, not a popup (`LayerFacts.bare`). */
+function isBare(layer: Element): boolean {
+  let seen = 0;
+  for (const el of within(layer)) {
+    seen += 1;
+    // A custom element may keep its content in a closed shadow root: it counts as content.
+    if (seen > MAX_BARE_ELEMENTS || el.shadowRoot || el.localName.includes('-') || el.matches(SHOWS_SOMETHING)) return false;
+    if (getComputedStyle(el).backgroundImage.includes('url(')) return false;
+  }
+  return !textStart(layer, 1).trim();
+}
+
 /**
  * Whether `layer` is a popup over the page: geometry first, then the count of controls it holds. `pointsHit` is how
  * many sample points it won.
@@ -162,7 +179,7 @@ function blockingVerdict(layer: Element, pointsHit: number): boolean {
   if (cached && now - cached.at < VERDICT_TTL_MS) return cached.blocking;
   const controls = pageControls();
   const inside = controls.filter((e) => composedContains(layer, e.el)).length;
-  const blocking = isBlockingLayer({ ...base, controlsInside: inside, controlsOnPage: controls.length });
+  const blocking = isBlockingLayer({ ...base, controlsInside: inside, controlsOnPage: controls.length, bare: inside === 0 && isBare(layer) });
   verdicts.set(layer, { at: now, blocking });
   return blocking;
 }
