@@ -553,45 +553,34 @@ e2e('the side panel has no serious accessibility violations (axe-core from a loc
 
   const axeSource = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
   await stack.layout('sidepanel', 420, `${axeSource}\n;'injected'`);
-  const result = await stack.layout('sidepanel', 420, `axe.run(document, {
-    runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] },
-  }).then((r) => ({
-    violations: r.violations
-      .filter((v) => v.impact === 'serious' || v.impact === 'critical')
-      .map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.map((n) => ({ target: n.target.join(' '), why: n.any.map((a) => a.message).join('; ').slice(0, 160) })) })),
-    contrastPassed: (r.passes.find((p) => p.id === 'color-contrast')?.nodes ?? []).map((n) => n.html),
-  }))`);
-  assert.deepEqual(result.violations, [], `serious violations: ${JSON.stringify(result.violations)}`);
-  assert.ok(result.contrastPassed.some((html) => /pill-muted/.test(html) && /never run/i.test(html)),
-    'axe checked the never-run pill and its contrast passed');
-
-  // The pill's own ratio, light from the rendered colours and dark from the
-  // prefers-color-scheme rule in the built stylesheet (WCAG AA, 4.5:1).
-  const ratios = await panel(`(() => {
-    const lum = (hex) => { const n = hex.replace('#', ''); const c = [0, 2, 4].map((i) => parseInt(n.slice(i, i + 2), 16) / 255)
-      .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
-    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
-    const rgbHex = (rgb) => '#' + rgb.match(/\\d+/g).slice(0, 3).map((v) => Number(v).toString(16).padStart(2, '0')).join('');
-    const pill = document.querySelector('.wf-open[data-name="never-run-pill"]').closest('.card').querySelector('.pill-muted');
-    const cs = getComputedStyle(pill);
-    const light = ratio(rgbHex(cs.color), rgbHex(cs.backgroundColor));
-    let dark = null;
-    for (const sheet of document.styleSheets) {
-      for (const rule of sheet.cssRules) {
-        if (rule.media && /prefers-color-scheme:\\s*dark/.test(rule.media.mediaText)) {
-          const root = [...rule.cssRules].find((r) => r.selectorText === ':root');
-          const ink = root?.style.getPropertyValue('--bz-muted-ink').trim();
-          const bg = root?.style.getPropertyValue('--bz-bg-3').trim();
-          const asHex = (value) => { const probe = document.createElement('span'); probe.style.color = value;
-            document.body.append(probe); const out = rgbHex(getComputedStyle(probe).color); probe.remove(); return out; };
-          if (ink && bg) dark = ratio(asHex(ink), asHex(bg));
-        }
-      }
-    }
-    return { light, dark, color: cs.color, background: cs.backgroundColor };
+  // Both looks as they are rendered: the class is the one src/theme/page.ts puts on <html>.
+  const wear = (look) => panel(`(() => {
+    const root = document.documentElement.classList;
+    root.remove('light', 'dark');
+    if (${JSON.stringify(look)}) root.add(${JSON.stringify(look)});
   })()`);
-  assert.ok(ratios.light >= 4.5, `light never-run pill contrast ${ratios.light.toFixed(2)}:1 (${ratios.color} on ${ratios.background})`);
-  assert.ok(ratios.dark !== null && ratios.dark >= 4.5, `dark never-run pill contrast ${ratios.dark}`);
+  const before = await panel(`['light', 'dark'].find((look) => document.documentElement.classList.contains(look)) ?? ''`);
+  try {
+    for (const look of ['light', 'dark']) {
+      await wear(look);
+      const result = await stack.layout('sidepanel', 420, `Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime < 5000).map((a) => a.finished.catch(() => {}))).then(() => axe.run(document, {
+        runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] },
+      })).then((r) => ({
+        violations: r.violations
+          .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+          .map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.map((n) => ({ target: n.target.join(' '), why: n.any.map((a) => a.message).join('; ').slice(0, 160) })) })),
+        contrastPassed: (r.passes.find((p) => p.id === 'color-contrast')?.nodes ?? []).map((n) => n.html),
+        background: getComputedStyle(document.body).backgroundColor,
+      }))`);
+      assert.deepEqual(result.violations, [], `${look}: serious violations: ${JSON.stringify(result.violations)}`);
+      assert.ok(result.contrastPassed.some((html) => /pill-muted/.test(html) && /never run/i.test(html)),
+        `${look}: axe checked the never-run pill and its contrast passed`);
+      const brightness = Number(result.background.match(/\d+/)[0]);
+      assert.ok(look === 'dark' ? brightness < 60 : brightness > 200, `${look}: the panel really wears it (${result.background})`);
+    }
+  } finally {
+    await wear(before);
+  }
 });
 
 e2e('the side panel has no serious accessibility violations while a run is active (Cancel run button and the waiting pill)', async () => {

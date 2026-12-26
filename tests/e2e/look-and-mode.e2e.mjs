@@ -111,6 +111,25 @@ e2e('the approval card is light on a light page and dark on a dark one, also whe
   }, { timeout: 3000, what: 'a card beside the Stop pill, not on it' }));
 });
 
+e2e('"Your turn" keeps clear of the field the person has to fill: at the top when that field is at the bottom', async () => {
+  assert.equal((await mcp.call('browser_navigate', { url: `${base}/look.html` })).ok, true);
+  await stack.pageEval('look.html', `document.body.insertAdjacentHTML('beforeend',
+    '<label id="low" style="position:fixed;bottom:40px;left:calc(50% - 120px)">Password <input id="pw" type="password"></label>')`);
+  assert.equal((await mcp.call('field_fill', { target: { label: 'Password' }, value: 'not-used' })).error?.code, 'USER_ACTION_REQUIRED');
+  const turn = () => drawn('data-browserzap-handoff', 'Your turn');
+  const field = () => stack.pageEval('look.html', `(() => { const { left, top, right, bottom } = document.getElementById('pw').getBoundingClientRect(); return { left, top, right, bottom }; })()`);
+  const apart = (a, b) => b.top >= a.bottom || b.bottom <= a.top || b.left >= a.right || b.right <= a.left;
+  const high = await until(turn, { what: 'the "Your turn" card' });
+  assert.ok(apart(high.box, await field()), `the card covers the field: ${JSON.stringify([high.box, await field()])}`);
+  assert.ok(high.box.top < 60, 'it moved to the top');
+  // The field is elsewhere now: the card goes back to its usual place.
+  await stack.pageEval('look.html', `document.getElementById('low').style.cssText = 'position:fixed;top:60px;left:40px'; dispatchEvent(new Event('resize'))`);
+  const usual = await until(async () => { const now = await turn(); return now && now.box.top > 200 ? now : null; }, { what: 'the card at the bottom again' });
+  assert.ok(apart(usual.box, await field()));
+  await stack.panelEval(`document.querySelector('.user-done-btn').click()`);
+  await until(async () => (await turn()) === null, { what: 'the hand-off to end' });
+});
+
 e2e('a choice of Light or Dark wins everywhere at once: the card already up, the side panel and Settings', async () => {
   const settings = await stack.panelEval(`chrome.tabs.create({ url: 'settings.html', active: false }).then((t) => t.id)`);
   try {

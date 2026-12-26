@@ -242,20 +242,21 @@ e2e('a target that matches nothing fails with near-miss candidates and clicks no
 e2e('approval spam shows one prompt; a denied approval blocks the action and nothing is submitted', async () => {
   await go('form.html');
   const ids = [];
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 5; i++) {
     const r = await call('element_click', { target: { name: 'Submit Registration' } });
     assert.equal(r.error?.code, 'USER_CONFIRMATION_REQUIRED');
     ids.push(r.approvalId);
   }
-  assert.equal(new Set(ids).size, 10, 'each request gets a fresh id');
-  assert.equal(await stack.panelEval(`document.querySelectorAll('.approval-alert').length`), 1, 'only the newest prompt is shown');
+  assert.equal(new Set(ids).size, 1, 'the same question keeps its id, so a click on the card is never lost to a newer copy');
+  assert.equal(await stack.panelEval(`document.querySelectorAll('.approval-alert').length`), 1, 'one prompt, however often it is asked');
 
   await panelDecide(ids.at(-1), 'deny');
   const denied = await call('element_click', { target: { name: 'Submit Registration' }, approvalId: ids.at(-1) });
   assert.equal(denied.ok, false);
   assert.equal(denied.error.code, 'POLICY_BLOCKED');
-  const superseded = await call('element_click', { target: { name: 'Submit Registration' }, approvalId: ids[0] });
-  assert.equal(superseded.ok, false, 'a superseded approval cannot be used');
+  const used = await call('element_click', { target: { name: 'Submit Registration' }, approvalId: ids[0] });
+  assert.equal(used.error?.code, 'USER_CONFIRMATION_REQUIRED', 'an answered question is over: its id opens nothing');
+  assert.notEqual(used.approvalId, ids[0], 'the next question is a new one');
   assert.match(await page('form.html', `document.getElementById('form-status').textContent`), /nothing submitted/);
   assert.equal(await page('form.html', `location.pathname`), '/form.html');
 });

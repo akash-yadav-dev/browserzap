@@ -38,7 +38,11 @@ npm run deploy:site                                   :: build + upload web/out
 Then in **Workers & Pages → browserzap → Custom domains**: add `browserzap.com` and `www.browserzap.com`. Cloudflare
 creates the DNS records and certificates by itself.
 
-### 2a. Early-access list and roadmap votes (2026-11-03)
+### 2a. Early-access list and roadmap votes (2026-11-03, retired with 0.9.3)
+
+> **Retired.** Pro is gone (D-0.9-5), so the forms and `web/functions/api/` were removed from the site; the next deploy
+> takes the endpoints below off browserzap.com. The D1 database keeps the earlier sign-ups, and `npm run site:data` still
+> reads them. The rest of this section describes how it worked.
 
 The site is the Next.js static export in `web/` plus a small API in `web/functions/api/` (Cloudflare Pages Functions)
 backed by the D1 database `browserzap-site` (binding `DB`, `web/wrangler.toml`; tables in `web/db/schema.sql`).

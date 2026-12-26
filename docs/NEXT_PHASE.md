@@ -50,6 +50,8 @@ Owner, 26 December 2026: the side panel looks generic. 0.9.3 gave it the website
   question for the person is one more row in the list.
 - **It repeats itself.** The agent's name, icon and time stand above every group. "Agent working", the profile and "connected" take
   two lines at the top, and the agent card says "working" again at the bottom.
+- **Store picture 1 shows it.** When the new design is in, take that picture again (`scripts/store-screenshots.mjs`) and replace it in the
+  store. The owner approved the other four as they are.
 - **It speaks like a log.** "Control: collaborative", "Waited for the page". A red dot marks a failed step without a reason, and by
   colour alone.
 - **The space is used badly.** With one step there is an empty page and no word about what to do. The bottom takes a quarter of the
@@ -89,6 +91,6 @@ and dark, for the owner to choose from; code after that.
 - [ ] The full browser suite on the finished code, then once more with production timers.
 - [ ] The headed walkthrough (`npm run demo`) and one real run in the owner's Chrome.
 - [ ] The approval card in the film redrawn to look like the product's card, and the film rendered again.
-- [ ] New store screenshots in the new look.
+- [x] New store screenshots in the new look (approved by the owner; picture 1 again after the side panel redesign).
 - [x] One reviewer checks every promise in the table above (ready after fixes; fixes in).
 - [ ] The release checklists (security and SEO), then the release.
