@@ -417,9 +417,9 @@ e2e('a consequential submit needs side-panel approval, then completes and is ver
   assert.ok(first.approvalId);
   assert.match(await page('form.html', `document.getElementById('form-status').textContent`), /nothing submitted/);
 
-  // Asking again supersedes the first prompt, so only one is ever shown.
+  // Asking again without the id is the same question, so only one is ever shown (D-0.10-6).
   const again = await call('element_click', { target: { name: 'Submit Registration' } });
-  assert.notEqual(again.approvalId, first.approvalId);
+  assert.equal(again.approvalId, first.approvalId);
   assert.equal(await stack.panelEval(`document.querySelectorAll('.approval-alert').length`), 1);
   await approveInPanel(again.approvalId);
   const done = await call('element_click', {
@@ -695,8 +695,9 @@ e2e('a scroll that moves the approval card onto a live press point leaves it dea
   const shown = await engineOp('form.html', 'approval', { phase: 'show', approvalId: 'scroll-card', summary: 'x', risk: 'r', ref });
   assert.equal(shown.ok, true);
   const atTop = await restingCardBox('form.html');
-  // Scroll further than the card is tall, so the spot it moves to does not overlap where it rests.
-  const step = Math.ceil(atTop.bottom - atTop.top) + 40;
+  // At the top the field is below the screen and the card rests at the bottom edge. Scroll until the field is well inside
+  // the screen, so the card moves up with it and its new spot does not overlap where it rested.
+  const step = 400 + Math.ceil(atTop.bottom - atTop.top);
 
   // Where the card sits after that scroll.
   await page('form.html', `window.scrollTo(0, ${step}); true`);

@@ -1100,6 +1100,13 @@ test('approval: a repeat without the id joins the open question, and picks up an
   assert.equal(second.status, 'pending', 'the OK was for one press');
   a.decideApproval('s1', second.approvalId, true);
   assert.equal((await approver(request)).status, 'approved', 'answered while nobody waited');
+
+  const third = await approver(request);
+  a.decideApproval('s1', third.approvalId, false);
+  assert.equal((await approver(request, third.approvalId)).status, 'denied', 'the call that asked gets the no');
+  const fourth = await approver(request);
+  a.decideApproval('s1', fourth.approvalId, false);
+  assert.equal((await approver(request)).status, 'pending', 'a new call asks again');
 });
 
 test('approval: an OK for a button in one row is not an OK for the same button in another row', async () => {

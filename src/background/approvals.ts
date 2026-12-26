@@ -138,10 +138,11 @@ export function createApprovals({ addLog, broadcastState }: {
         return { status: 'denied', approvalId: named.id };
       }
       // Without the id, or with one that ran out, the same question is still the same question: an agent that forgot the
-      // id must neither lose an answer the person already gave nor make them give it twice.
+      // id must neither lose an OK the person already gave nor make them give it twice. A no belongs to the call that
+      // asked: when the person tells their agent to go on after all, they are asked again.
       const existing = named && live(named) && sameQuestion(named, request)
         ? named
-        : [...approvals.values()].find((record) => live(record) && sameQuestion(record, request));
+        : [...approvals.values()].find((record) => live(record) && record.status !== 'denied' && sameQuestion(record, request));
       if (existing) {
         if (existing.status === 'pending') {
           await waitFor(existing.waiters, LIMITS.APPROVAL_HOLD_MS, signal);

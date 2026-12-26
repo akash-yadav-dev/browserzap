@@ -436,7 +436,8 @@ saw the answer, so the person pressed a button and nothing happened.
 - **No answer yet is not an answer.** The result then says to make the same call again now, and not to end the turn.
 - **The same question is one question.** A repeat without its `approvalId` joins the open card, or picks up an OK given in between
   (`sameQuestion`, `src/background/approvals.ts`). The question is the whole sentence with its row or section, or the same
-  element, so an OK for "Delete" in one row never counts for another. One OK is one press, as before.
+  element, so an OK for "Delete" in one row never counts for another. One OK is one press, as before. A no belongs to the call
+  that asked: when the person tells their agent to go on after all, they are asked again.
 - **An OK nobody picks up is said out loud**: after 4 s the panel and a notification say the agent had stopped waiting and to tell
   it to continue. The OK counts for five minutes.
 - `form_fill` goes on after a field the person typed only when that field is really filled; the step is marked `byPerson` and is
