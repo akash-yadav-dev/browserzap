@@ -186,8 +186,8 @@ function cleanCss(css: string): string {
  * attribute name (a prefix or substring operator tests the value), so the name is what is looked for; a string or a
  * comment that merely mentions it is not a selector. Linear: one pass over the tokens, remembering whether a `[` is open.
  */
-export function selectorTargetsOverlay(css: string): boolean {
-  const text = cleanCss(css).toLowerCase();
+export function selectorTargetsOverlay(css: string, clean = cleanCss(css)): boolean {
+  const text = clean.toLowerCase();
   const NAME = 'data-browserzap-';
   let open = false;
   for (let i = 0; i < text.length; i += 1) {
@@ -201,8 +201,8 @@ export function selectorTargetsOverlay(css: string): boolean {
 }
 
 /** `@import` pulls in CSS this check cannot read, and the early path (insertCSS) would load it. */
-function importsCss(css: string): boolean {
-  return /@import\b/i.test(cleanCss(css));
+function importsCss(clean: string): boolean {
+  return /@import\b/i.test(clean);
 }
 
 /** Decode a CSS string starting at quote index `i` (handling escapes and `\\\r?\n` line continuations). */
@@ -321,46 +321,50 @@ function hasExternalUrl(css: string): boolean {
 }
 
 /** `@keyframes` can animate `<html>` off-screen after the synchronous `rootLook()` check finishes. */
-function hasKeyframes(css: string): boolean {
-  return /@(?:-webkit-)?keyframes\b/i.test(cleanCss(css));
+function hasKeyframes(clean: string): boolean {
+  return /@(?:-webkit-)?keyframes\b/i.test(clean);
 }
 
 export type CssChecked = { ok: true; css: string } | { ok: false; message: string };
 
+/** Accepted CSS with its `cleanCss` text, so the checks after it do not scan up to 64 KB again. */
+type CssStructure = { ok: true; css: string; clean: string } | { ok: false; message: string };
+
 /** Extra restriction message for CSS rules disallowed in style fixes (external url() or @keyframes), or null. */
-function restrictedCssReason(css: string): string | null {
+function restrictedCssReason(css: string, clean = cleanCss(css)): string | null {
   if (hasExternalUrl(css)) return 'External http(s) url() values are not allowed in a style fix.';
-  if (hasKeyframes(css)) return '@keyframes is not allowed in a style fix.';
+  if (hasKeyframes(clean)) return '@keyframes is not allowed in a style fix.';
   return null;
 }
 
 /** Structural check: non-empty string, within 64 KB, no @import, never targeting our overlays. */
-function validateCssStructure(raw: unknown): CssChecked {
+function validateCssStructure(raw: unknown): CssStructure {
   if (typeof raw !== 'string') return { ok: false, message: 'css must be a string of CSS.' };
   const css = raw.trim();
   if (!css) return { ok: false, message: 'The CSS is empty.' };
   if (cssBytes(css) > MAX_CSS_BYTES) {
     return { ok: false, message: `The CSS is larger than ${MAX_CSS_BYTES / 1024} KB.` };
   }
-  if (importsCss(css)) {
+  const clean = cleanCss(css);
+  if (importsCss(clean)) {
     return { ok: false, message: '@import is not allowed in a style fix: write the rules out here.' };
   }
-  if (selectorTargetsOverlay(css)) {
+  if (selectorTargetsOverlay(css, clean)) {
     return {
       ok: false,
       message: "The CSS targets BrowserZap's own overlays (data-browserzap-*), which must stay visible. Use another selector.",
     };
   }
-  return { ok: true, css };
+  return { ok: true, css, clean };
 }
 
 /** What `style_apply` accepts: non-empty CSS, within the cap, never aimed at our overlays or external URLs. */
 export function validateCss(raw: unknown): CssChecked {
   const base = validateCssStructure(raw);
   if (!base.ok) return base;
-  const restricted = restrictedCssReason(base.css);
+  const restricted = restrictedCssReason(base.css, base.clean);
   if (restricted) return { ok: false, message: restricted };
-  return base;
+  return { ok: true, css: base.css };
 }
 
 function normalizeFix(raw: unknown): StyleFix | null {
@@ -369,7 +373,7 @@ function normalizeFix(raw: unknown): StyleFix | null {
   if (typeof entry.id !== 'string' || !ID_PATTERN.test(entry.id)) return null;
   const checked = validateCssStructure(entry.css);
   if (!checked.ok) return null;
-  const restricted = restrictedCssReason(checked.css);
+  const restricted = restrictedCssReason(checked.css, checked.clean);
   const createdAt = Number(entry.createdAt);
   return {
     id: entry.id,
