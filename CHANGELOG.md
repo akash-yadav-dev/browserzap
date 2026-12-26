@@ -2,6 +2,21 @@
 
 ## Unreleased (0.9.3)
 
+- **Bypass mode, off by default.** Settings → Permissions has a switch that lets agents act without asking you each time. Only you can
+  turn it on, and it ends when Chrome closes or after 30 minutes or 2 hours if you choose a timer. Anything you set to **Block** stays
+  blocked, payments still ask, and passwords, one-time codes and card numbers are still never typed by an agent. While it is on, the
+  page, the toolbar badge and the side panel say so, and the side panel can turn it off.
+- **Typing in Excel Online and Google Sheets.** BrowserZap recognises Excel Online as a canvas editor and waits briefly for the cell
+  editor to open after the first key, and between rows. Shifted keys now send the right base character.
+- **`browser_press_key` accepts F1 to F12**, for example `F2` to edit a cell.
+- **`select_option` works after a CAPTCHA is solved.** It used to leave the list unchanged.
+- **Typed text and Enter that submit a form report their risk**, so a workflow never repeats such a step.
+- **Style fixes refuse external addresses and `@keyframes`.** A saved fix that uses them stays in your list, switched off, with the reason.
+- **`file_upload` checks the page again after you approve**, and refuses more credential files (AI client folders, Cargo, Composer and
+  Maven credentials, `secrets.json` / `.yaml`, `.tfvars`) and Windows alternate data streams.
+- **More credentials are redacted in network results**, including GitHub, AWS, Stripe, Slack and Google keys, one-time codes and SAML
+  responses. A HAR over the size limit is left out of the result instead of being returned whole.
+- **Less repeated work on large pages.** Clickable regions, open dialogs and Chrome's preferences are cached for a short time.
 - **Stop and handoffs survive a worker restart even with more than 20 active sessions.** Starting another session no longer evicts the oldest saved control state.
 - **Reset reports incomplete emulation cleanup.** If Chrome refuses a change, you can retry the remaining conditions. A failed zoom reset stays visible after debugger detach.
 - **Background batches send their completion notice before disconnecting** when the client closes its input during a run.
