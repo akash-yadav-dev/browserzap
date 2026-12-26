@@ -250,8 +250,8 @@ export function reducedMotion(): boolean {
 /** The website's type, with the fonts every computer has: a page part cannot load a font of its own. */
 export const FONT = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
 
-/** A button on one of our cards. `primary` is the one solid button, `ghost` the outlined one, `link` a text link. */
-export function cardButton(text: string, kind: 'primary' | 'ghost' | 'link'): HTMLButtonElement {
+/** A button on one of our cards. `primary` is the one solid button, `ghost` the outlined one, `risky` a red, underlined link: it lifts a safety. */
+export function cardButton(text: string, kind: 'primary' | 'ghost' | 'risky'): HTMLButtonElement {
   const el = document.createElement('button');
   el.type = 'button';
   // Never in the tab order: a trusted Tab + Enter from the agent must not press it.
@@ -261,12 +261,14 @@ export function cardButton(text: string, kind: 'primary' | 'ghost' | 'link'): HT
     appearance: 'none',
     'box-sizing': 'border-box',
     margin: '0',
-    padding: kind === 'link' ? '0' : '6px 12px',
+    padding: kind === 'risky' ? '4px 8px' : '6px 12px',
     border: kind === 'ghost' ? '1px solid var(--bz-line)' : '1px solid transparent',
-    'border-radius': kind === 'link' ? '4px' : '8px',
+    'border-radius': '8px',
     background: kind === 'primary' ? 'var(--bz-primary)' : 'transparent',
-    color: kind === 'primary' ? 'var(--bz-primaryFg)' : kind === 'link' ? 'var(--bz-brand)' : 'var(--bz-fg)',
-    font: `500 ${kind === 'link' ? 12 : 12.5}px/1.5 ${FONT}`,
+    color: kind === 'primary' ? 'var(--bz-primaryFg)' : kind === 'risky' ? 'var(--bz-bad)' : 'var(--bz-fg)',
+    font: `500 ${kind === 'risky' ? 12 : 12.5}px/1.5 ${FONT}`,
+    'text-decoration': kind === 'risky' ? 'underline' : 'none',
+    'text-underline-offset': '3px',
     cursor: 'pointer',
     // No `pointer-events` here: a button that opts in itself stays clickable while its card has stepped aside. It
     // inherits the card's value, so the card yielding makes it dead too.

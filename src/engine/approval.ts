@@ -82,7 +82,7 @@ function decide(approvalId: string, approve: boolean, remember = false): void {
   }
 }
 
-function button(text: string, kind: 'primary' | 'ghost' | 'link'): HTMLButtonElement {
+function button(text: string, kind: 'primary' | 'ghost' | 'risky'): HTMLButtonElement {
   const el = cardButton(text, kind);
   el.addEventListener('pointerdown', swallow);
   el.addEventListener('mousedown', swallow);
@@ -123,8 +123,8 @@ function createParts(root: ShadowRoot): Parts {
   const approve = button('Approve once', 'primary');
   const deny = button('Deny', 'ghost');
   row.append(approve, deny);
-  const always = button('Always allow on this site', 'link');
-  setStyle(always, { 'margin-top': '10px', 'align-self': 'center' });
+  const always = button('Always allow on this site', 'risky');
+  setStyle(always, { 'margin-top': '5px', 'align-self': 'center' });
   card.append(heading, summary, meta, row, always);
 
   if (!reducedMotion()) {

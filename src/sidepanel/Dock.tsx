@@ -110,7 +110,7 @@ function SessionCard({ session, activity }: { session: AgentSession; activity?: 
               onClick={() => sendToBackground('decide_approval', { sessionId: session.id, approvalId: a.id, approve: false })}>Deny</button>
           </div>
           {a.canRemember && (
-            <button class="approval-always self-start text-[11px] font-medium text-accent underline" type="button" data-session={session.id} data-approval={a.id}
+            <button class="approval-always self-center px-2 py-1 text-[12px] font-medium text-danger underline underline-offset-[3px]" type="button" data-session={session.id} data-approval={a.id}
               onClick={() => sendToBackground('decide_approval', { sessionId: session.id, approvalId: a.id, approve: true, remember: true })}>
               Always allow on {hostOf(a.origin)}
             </button>

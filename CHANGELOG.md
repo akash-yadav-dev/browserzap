@@ -21,7 +21,7 @@
   button in the side panel's header or in Settings → General. The toolbar icon turns light for
   a dark toolbar once you have opened the side panel or Settings.
 - **A smaller approval card**, the same as on browserzap.com: what will be pressed, on which site and where, **Approve once** and
-  **Deny**.
+  **Deny**. **Always allow on this site** is a red, underlined link under them, because it is the one that stops the questions.
 - **Bypass mode signs in for you.** The agent can type a password or a one-time code you gave it, so a test with a local login runs
   without stopping. In default mode those fields are still yours. Card and bank fields are never typed by an agent, in any mode, and
   a password typed in bypass mode is never kept in a recorded workflow.
