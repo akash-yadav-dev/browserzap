@@ -69,7 +69,8 @@ export function StyleFixesSection({ store, saved, onChange }: { store: StyleStor
                       <span class="min-w-0 text-[13px] font-medium">{fix.label || 'Style fix'}</span>
                       <div class="flex items-center gap-1.5">
                         <button type="button" role="switch" aria-checked={fix.enabled ? 'true' : 'false'}
-                          class="btn btn-ghost" data-style-toggle={fix.id}
+                          class="btn btn-ghost" data-style-toggle={fix.id} disabled={Boolean(fix.disabledReason)}
+                          title={fix.disabledReason}
                           onClick={() => save(setStyleEnabled(store, fix.id, !fix.enabled))}>
                           {fix.enabled ? 'On' : 'Off'}
                         </button>
@@ -83,7 +84,7 @@ export function StyleFixesSection({ store, saved, onChange }: { store: StyleStor
                     </div>
                     <pre class="m-0 max-h-40 overflow-auto rounded-lg border border-line bg-bg-1 p-2 text-[12px]"><code>{fix.css}</code></pre>
                     <p class="hint m-0">
-                      {cssBytes(fix.css)} bytes{fix.enabled ? '' : ' · turned off, not applied'}
+                      {cssBytes(fix.css)} bytes{fix.disabledReason ? ` · ${fix.disabledReason}` : fix.enabled ? '' : ' · turned off, not applied'}
                     </p>
                   </article>
                 ))}

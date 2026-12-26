@@ -212,6 +212,7 @@ repetitive work (deleting dummy data on staging) need fewer prompts, while publi
 the person. Rules by button name and per-site categories were considered and left out until real users ask.
 
 **Do not:** let an agent change permissions, add a global "allow everything" switch, or let payments be allowed.
+*(Updated by D-0.10-1 below: an explicit, human-only, browser-session-scoped Bypass Mode is permitted under strict guardrails.)*
 
 ## D-0.8-13 · Merging is not releasing; publishing is a manual run, and CI minutes are spent once (2026-11-05, owner)
 
@@ -330,3 +331,37 @@ feature ships free under AGPL-3.0-only: batch and background runs, history, repo
   licence requires that. Lint INV-8 checks both.
 - Older ADRs, release notes, submitted store listings, reports and `docs/archive/` still mention Pro. They are records of
   their time and are not edited.
+
+## D-0.10-1 · Human-only Bypass Mode is browser-session scoped and keeps Block, payments, passwords, Stop and risk intact (2026-12-26, owner)
+
+By owner request, Settings → Permissions includes an explicit **Bypass mode (allow prompts)** toggle (`src/permissions/bypass.ts`,
+`src/background/bypass.ts`) for unattended agent runs. It refines D-0.8-12 without breaking any public BrowserZap promise:
+
+1. **Browser-session only (`chrome.storage.session`).** Bypass Mode automatically resets to OFF when Chrome closes, and
+   also supports optional auto-reset timers (30 minutes, 2 hours).
+2. **Human-only toggle.** Only `settings.html` and `sidepanel.html` (`isOwnExtensionPage(sender)`) can write
+   `set_bypass_mode`. No MCP tool, bridge message or page script can enable or extend it.
+3. **Hard guarantees never bypassed.**
+   - **Block always wins** (`resolvePermissionDecision` checks `permissionFor` before Bypass Mode): any category set to
+     `Block` stays blocked even while Bypass Mode is ON.
+   - **Payments always ask (or stay blocked).** Bypass Mode has no payment bypass option.
+   - **Passwords, one-time codes and card numbers are never typed by an agent.** Bypass Mode has no sensitive-field
+     bypass option, so secrets cannot be typed or accidentally stored in a workflow file.
+   - **Stop, risk and non-approval guards stay intact.** The Stop pill (`D-0.9-4`), Chrome Cancel, tab isolation,
+     `BROWSERZAP_ALLOWED_ORIGINS`, CAPTCHA/MFA hand-off, and `upload-guard.js` local-secret blocks remain active.
+     `evidence.risk` is always set on consequential actions (including `browser_press_key` text/Enter submits), so
+     workflow replay (`resolvers.js`, `workflow-runner.js`) still never auto-retries consequential commits.
+4. **Unmistakable visibility.** Active Bypass Mode shows an amber indicator pill on controlled pages (`BrowserZap · Bypass ON`),
+   an amber `ALL` toolbar badge, a persistent side-panel warning bar with one-click **Turn off**, and `evidence.allowedByBypass: true`.
+
+## D-0.10-2 · Bounded cancellable poll for spreadsheet cell-editor activation (2026-12-26)
+
+Web spreadsheets (Excel Online, Google Sheets) switch from Ready mode (cell selection) to Edit mode asynchronously
+after the first printable keydown, and commit/advance to the next row asynchronously after Enter. Because Excel Online
+renders its grid inside a cross-origin Office iframe (`*.officeapps.live.com`) whose DOM is inaccessible to the outer
+page engine, there is no observable DOM condition for Excel's inline editor readiness.
+
+Alongside ADR-007 ("no blind fixed sleeps"): `typeTrusted` (`src/actions/input.ts`, 50 ms budget) and multi-line typing
+in `doTypeText` (`src/actions/keyboard.ts`, 60 ms budget) use a bounded, cancellable `poll(..., { sleepFirst: true, signal })`
+that observes the page's mutation counter: same-origin Google Sheets exits early as soon as the cell editor mutates the
+DOM, cross-origin Excel Online settles within the 50–60 ms cap, and cancellation aborts immediately.

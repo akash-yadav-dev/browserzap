@@ -11,10 +11,10 @@ import type { AgentSession } from '../types/protocol';
 import { createOrderedQueue } from './note-queue';
 
 /** The person-facing "agent in control" indicator, drawn by the page engine. */
-export function indicator(tabId: number, phase: 'show' | 'idle' | 'hide' | 'ringHide'): void {
+export function indicator(tabId: number, phase: 'show' | 'idle' | 'hide' | 'ringHide', bypass = false): void {
   // Only drawing waits for an open dialog: a hide must still land when it closes, or the border outlives the agent.
   if (phase === 'show' && dialogIsOpen(tabId)) return;
-  runEngine(tabId, 'indicator', { phase }, BOOKKEEPING_TIMEOUT_MS).catch(() => {});
+  runEngine(tabId, 'indicator', bypass ? { phase, bypass: true } : { phase }, BOOKKEEPING_TIMEOUT_MS).catch(() => {});
 }
 
 /**

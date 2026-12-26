@@ -53,15 +53,48 @@ function describeBytes(bytes) {
 /**
  * page_har { save }: write the tab's HAR into the screenshots folder (same folder, same 0700/0600 permissions as a
  * screenshot) and keep only its path in the result, so a report or a diff tool can read it later. Bounded by
- * MAX_HAR_BYTES before anything is written: a log that big is refused rather than written half-way, and the JSON
- * stays in the result either way. The HAR holds URLs and headers of the person's own pages, so it never leaves this
- * computer.
+ * MAX_HAR_BYTES before anything is written: a log that big is refused and omitted rather than returned inline. The HAR
+ * holds URLs and headers of the person's own pages, so it never leaves this computer.
  *
  * The file name is generated here (`har-<time>-<random>.har`), never taken from an argument, and the joined path is
  * checked to be directly inside the folder, so a save can never write outside it.
  */
 /** The largest HAR returned in a result; anything bigger is only saved. */
 const MAX_INLINE_HAR_BYTES = 100_000;
+
+async function saveHarFileAsync(env) {
+  const json = harJsonOf(env);
+  if (json === null) {
+    env.nextAction = typeof env.nextAction === 'string' && env.nextAction
+      ? env.nextAction
+      : 'The result carried no HAR to save; check the page loaded, then call page_har again.';
+    return;
+  }
+  const bytes = Buffer.byteLength(json, 'utf8');
+  if (bytes > MAX_HAR_BYTES) {
+    // Do not dump an oversized (> 4 MiB) HAR inline over stdio (SEC L-5).
+    delete env.har;
+    if (env.data) delete env.data.har;
+    if (env.evidence) delete env.evidence.har;
+    env.nextAction = `The HAR is ${describeBytes(bytes)} (the limit is ${describeBytes(MAX_HAR_BYTES)}) and was omitted: reload the tab and capture a shorter session.`;
+    return;
+  }
+  const dir = screenshots.screenshotDir();
+  const file = path.join(dir, `har-${Date.now()}-${crypto.randomUUID().slice(0, 8)}.har`);
+  const inside = path.relative(path.resolve(dir), path.resolve(file));
+  if (!inside || inside.startsWith('..') || path.isAbsolute(inside)) {
+    env.nextAction = `The HAR was not written: its path was outside ${dir}. Read the entries in the result instead.`;
+    return;
+  }
+  try {
+    await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 });
+    await fs.promises.writeFile(file, json, { mode: 0o600 });
+    env.harPath = file;
+    if (typeof env.summary === 'string') env.summary = `${env.summary} Saved to ${file} (${describeBytes(bytes)}).`;
+  } catch (err) {
+    env.nextAction = `The HAR could not be written to ${dir}: ${err.message}. Read the entries in the result instead.`;
+  }
+}
 
 function saveHarFile(env) {
   const json = harJsonOf(env);
@@ -73,8 +106,11 @@ function saveHarFile(env) {
   }
   const bytes = Buffer.byteLength(json, 'utf8');
   if (bytes > MAX_HAR_BYTES) {
-    env.nextAction = `The HAR is ${describeBytes(bytes)} (the limit is ${describeBytes(MAX_HAR_BYTES)}): read the entries ` +
-      'in the result, or reload the tab and capture a shorter session.';
+    // Do not dump an oversized (> 4 MiB) HAR inline over stdio (SEC L-5).
+    delete env.har;
+    if (env.data) delete env.data.har;
+    if (env.evidence) delete env.evidence.har;
+    env.nextAction = `The HAR is ${describeBytes(bytes)} (the limit is ${describeBytes(MAX_HAR_BYTES)}) and was omitted: reload the tab and capture a shorter session.`;
     return;
   }
   const dir = screenshots.screenshotDir();
@@ -178,6 +214,10 @@ function checkUpload(traceId, args) {
   if (!path.isAbsolute(raw)) {
     return { error: errorEnvelope(traceId, 'INVALID_ARGUMENT', 'path must be an absolute path on this computer.') };
   }
+  // Reject NTFS Alternate Data Stream syntax (`file.txt:stream`) on Windows (SEC L-1).
+  if (process.platform === 'win32' && path.basename(raw).includes(':')) {
+    return { error: errorEnvelope(traceId, 'POLICY_BLOCKED', 'Alternate data stream paths are not allowed for file_upload.') };
+  }
   let real;
   let stat;
   try {
@@ -199,7 +239,7 @@ function checkUpload(traceId, args) {
   const dir = process.env.BROWSERZAP_UPLOAD_DIR;
   if (dir) {
     let allowed;
-    try { allowed = fs.realpathSync(dir); } catch { allowed = path.resolve(dir); }
+    try { allowed = fs.realpathSync.native(dir); } catch { allowed = path.resolve(dir); }
     if (!isInside(allowed, real)) {
       return { error: errorEnvelope(traceId, 'POLICY_BLOCKED', `Uploads are limited to ${allowed} (BROWSERZAP_UPLOAD_DIR).`) };
     }
@@ -207,4 +247,4 @@ function checkUpload(traceId, args) {
   return { args: { ...args, path: real, fileName: path.basename(real), sizeBytes: stat.size } };
 }
 
-module.exports = { createDownloadTools, harJsonOf, saveHarFile, MAX_INLINE_HAR_BYTES, checkUpload };
+module.exports = { createDownloadTools, harJsonOf, saveHarFile, saveHarFileAsync, MAX_INLINE_HAR_BYTES, checkUpload };

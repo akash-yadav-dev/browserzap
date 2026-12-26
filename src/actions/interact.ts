@@ -107,7 +107,9 @@ export async function doClick(id: string, ctx: ActionContext, params: Params): P
   let pressUnseen: boolean | undefined;
   for (let attempt = 0; ; attempt += 1) {
     try {
-      ({ via: clickVia, guardPending, guardId, pressUnseen } = await clickResolved(ctx, resolved, cursorLabel('click', resolved.name, resolved.sensitive), !params.offset, true, variant));
+      // Cross-origin iframe targets (e.g. Excel Online WacFrame) absorb pointer events inside the child frame, so
+      // frame 0's hit guard cannot observe the press. Ordinary buttons on the same page keep hitGuard protection.
+      ({ via: clickVia, guardPending, guardId, pressUnseen } = await clickResolved(ctx, resolved, cursorLabel('click', resolved.name, resolved.sensitive), !params.offset && !resolved.isIframe, true, variant));
       break;
     } catch (err) {
       const left = targetWait(params) - (Date.now() - startedAt);

@@ -18,8 +18,8 @@ export interface ApprovalRequest {
 }
 
 export type ApprovalDecision =
-  /** `setting`: allowed by the person's permissions, nobody was asked. */
-  | { status: 'approved'; by?: 'person' | 'setting' }
+  /** `setting`: allowed by the person's permissions; `bypass`: allowed by Bypass Mode. */
+  | { status: 'approved'; by?: 'person' | 'setting' | 'bypass' }
   | { status: 'pending'; approvalId: string }
   | { status: 'denied'; approvalId: string }
   /** The person's permissions block this kind of action. */
@@ -31,6 +31,8 @@ export interface ActionContext {
   allowedOrigins: string[] | null;
   approve(request: ApprovalRequest, approvalId?: string): Promise<ApprovalDecision>;
   challengeCleared(docId: string): boolean;
+  /** Live Bypass Mode state for this call (human-only session setting; never bypasses Block, payments or sensitive fields). */
+  bypass?: { active: boolean };
   /** Per-phase times of this call in ms (perf wave 1, A1), filled by the handler; reported as `evidence.timings`. */
   timings?: Partial<Record<TimingPhase, number>>;
 }

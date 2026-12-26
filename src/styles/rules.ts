@@ -25,6 +25,8 @@ export interface StyleFix {
   label: string;
   enabled: boolean;
   createdAt: number;
+  /** Set on previously saved fixes disabled by tightened security rules (external url() / @keyframes) so they are kept visible instead of dropped. */
+  disabledReason?: string;
 }
 
 /**
@@ -184,8 +186,8 @@ function cleanCss(css: string): string {
  * attribute name (a prefix or substring operator tests the value), so the name is what is looked for; a string or a
  * comment that merely mentions it is not a selector. Linear: one pass over the tokens, remembering whether a `[` is open.
  */
-export function selectorTargetsOverlay(css: string): boolean {
-  const text = cleanCss(css).toLowerCase();
+export function selectorTargetsOverlay(css: string, clean = cleanCss(css)): boolean {
+  const text = clean.toLowerCase();
   const NAME = 'data-browserzap-';
   let open = false;
   for (let i = 0; i < text.length; i += 1) {
@@ -199,45 +201,187 @@ export function selectorTargetsOverlay(css: string): boolean {
 }
 
 /** `@import` pulls in CSS this check cannot read, and the early path (insertCSS) would load it. */
-function importsCss(css: string): boolean {
-  return /@import\b/i.test(cleanCss(css));
+function importsCss(clean: string): boolean {
+  return /@import\b/i.test(clean);
+}
+
+/** Decode a CSS string starting at quote index `i` (handling escapes and `\\\r?\n` line continuations). */
+function readCssString(css: string, i: number): { value: string; next: number } {
+  const quote = css[i];
+  let j = i + 1;
+  let value = '';
+  while (j < css.length) {
+    const c = css[j];
+    if (c === quote) return { value, next: j + 1 };
+    if (NEWLINE.test(c)) return { value, next: j };
+    if (c === '\\') {
+      if (css[j + 1] === undefined) return { value, next: j + 1 };
+      if (NEWLINE.test(css[j + 1])) {
+        j += css[j + 1] === '\r' && css[j + 2] === '\n' ? 3 : 2;
+      } else {
+        const e = escapeAt(css, j);
+        value += e.char;
+        j = e.next;
+      }
+      continue;
+    }
+    value += c;
+    j += 1;
+  }
+  return { value, next: j };
+}
+
+/** Decode an unquoted CSS `url(...)` argument starting at `i` up to the closing `)`. */
+function readUnquotedUrl(css: string, i: number): { value: string; next: number } {
+  let j = i;
+  let value = '';
+  while (j < css.length && css[j] !== ')') {
+    if (isEscape(css, j)) {
+      const e = escapeAt(css, j);
+      value += e.char;
+      j = e.next;
+    } else {
+      value += css[j];
+      j += 1;
+    }
+  }
+  return { value, next: Math.min(j + 1, css.length) };
+}
+
+const EXTERNAL_URL_TARGET = /^\s*(?:https?:|\/\/)/i;
+
+/**
+ * True when CSS contains an external network URL in `url(...)`, `src(...)` or `image-set(...)` (including escapes,
+ * comments and `\\\n` string continuations), while ignoring plain strings like `content: "url(https://...)"`.
+ */
+function hasExternalUrl(css: string): boolean {
+  let i = 0;
+  let imageSetDepth = 0;
+  const skipWsAndComments = () => {
+    while (i < css.length) {
+      if (SPACE.test(css[i])) { i += 1; continue; }
+      if (css[i] === '/' && css[i + 1] === '*') {
+        const end = css.indexOf('*/', i + 2);
+        i = end < 0 ? css.length : end + 2;
+        continue;
+      }
+      break;
+    }
+  };
+  while (i < css.length) {
+    const c = css[i];
+    if (c === '/' && css[i + 1] === '*') {
+      const end = css.indexOf('*/', i + 2);
+      i = end < 0 ? css.length : end + 2;
+    } else if (c === '"' || c === "'") {
+      const str = readCssString(css, i);
+      i = str.next;
+      if (imageSetDepth > 0 && EXTERNAL_URL_TARGET.test(str.value)) return true;
+    } else if (c === '(') {
+      if (imageSetDepth > 0) imageSetDepth += 1;
+      i += 1;
+    } else if (c === ')') {
+      if (imageSetDepth > 0) imageSetDepth -= 1;
+      i += 1;
+    } else if (isNameChar(c) || isEscape(css, i)) {
+      const start = i;
+      let name = '';
+      while (i < css.length) {
+        if (isNameChar(css[i])) { name += css[i]; i += 1; }
+        else if (isEscape(css, i)) { const e = escapeAt(css, i); name += isNameChar(e.char) ? e.char : '\uFFFD'; i = e.next; }
+        else break;
+      }
+      const before = css[start - 1];
+      const lower = name.toLowerCase();
+      if (css[i] === '(' && before !== '#' && before !== '@') {
+        if (lower === 'url' || lower === 'src') {
+          i += 1;
+          skipWsAndComments();
+          if (css[i] === '"' || css[i] === "'") {
+            // Balance the matching `)` of `url("...")` when nested inside `image-set(...)`.
+            if (imageSetDepth > 0) imageSetDepth += 1;
+            const str = readCssString(css, i);
+            i = str.next;
+            if (EXTERNAL_URL_TARGET.test(str.value)) return true;
+          } else {
+            const raw = readUnquotedUrl(css, i);
+            i = raw.next;
+            if (EXTERNAL_URL_TARGET.test(raw.value)) return true;
+          }
+        } else if (lower === 'image-set' || lower === '-webkit-image-set') {
+          imageSetDepth += 1;
+          i += 1;
+        }
+      }
+    } else {
+      i += 1;
+    }
+  }
+  return false;
+}
+
+/** `@keyframes` can animate `<html>` off-screen after the synchronous `rootLook()` check finishes. */
+function hasKeyframes(clean: string): boolean {
+  return /@(?:-webkit-)?keyframes\b/i.test(clean);
 }
 
 export type CssChecked = { ok: true; css: string } | { ok: false; message: string };
 
-/** What `style_apply` accepts: non-empty CSS, within the cap, never aimed at our overlays. */
-export function validateCss(raw: unknown): CssChecked {
+/** Accepted CSS with its `cleanCss` text, so the checks after it do not scan up to 64 KB again. */
+type CssStructure = { ok: true; css: string; clean: string } | { ok: false; message: string };
+
+/** Extra restriction message for CSS rules disallowed in style fixes (external url() or @keyframes), or null. */
+function restrictedCssReason(css: string, clean = cleanCss(css)): string | null {
+  if (hasExternalUrl(css)) return 'External http(s) url() values are not allowed in a style fix.';
+  if (hasKeyframes(clean)) return '@keyframes is not allowed in a style fix.';
+  return null;
+}
+
+/** Structural check: non-empty string, within 64 KB, no @import, never targeting our overlays. */
+function validateCssStructure(raw: unknown): CssStructure {
   if (typeof raw !== 'string') return { ok: false, message: 'css must be a string of CSS.' };
   const css = raw.trim();
   if (!css) return { ok: false, message: 'The CSS is empty.' };
   if (cssBytes(css) > MAX_CSS_BYTES) {
     return { ok: false, message: `The CSS is larger than ${MAX_CSS_BYTES / 1024} KB.` };
   }
-  if (importsCss(css)) {
+  const clean = cleanCss(css);
+  if (importsCss(clean)) {
     return { ok: false, message: '@import is not allowed in a style fix: write the rules out here.' };
   }
-  if (selectorTargetsOverlay(css)) {
+  if (selectorTargetsOverlay(css, clean)) {
     return {
       ok: false,
       message: "The CSS targets BrowserZap's own overlays (data-browserzap-*), which must stay visible. Use another selector.",
     };
   }
-  return { ok: true, css };
+  return { ok: true, css, clean };
+}
+
+/** What `style_apply` accepts: non-empty CSS, within the cap, never aimed at our overlays or external URLs. */
+export function validateCss(raw: unknown): CssChecked {
+  const base = validateCssStructure(raw);
+  if (!base.ok) return base;
+  const restricted = restrictedCssReason(base.css, base.clean);
+  if (restricted) return { ok: false, message: restricted };
+  return { ok: true, css: base.css };
 }
 
 function normalizeFix(raw: unknown): StyleFix | null {
   if (!raw || typeof raw !== 'object') return null;
   const entry = raw as Record<string, unknown>;
   if (typeof entry.id !== 'string' || !ID_PATTERN.test(entry.id)) return null;
-  const checked = validateCss(entry.css);
+  const checked = validateCssStructure(entry.css);
   if (!checked.ok) return null;
+  const restricted = restrictedCssReason(checked.css, checked.clean);
   const createdAt = Number(entry.createdAt);
   return {
     id: entry.id,
     css: checked.css,
     label: normalizeLabel(entry.label),
-    enabled: entry.enabled !== false,
+    enabled: restricted ? false : entry.enabled !== false,
     createdAt: Number.isFinite(createdAt) ? createdAt : 0,
+    ...(restricted ? { disabledReason: `Disabled after security update: ${restricted}` } : {}),
   };
 }
 
@@ -341,6 +485,7 @@ export function findStyle(store: StyleStore, id: string): { origin: string; fix:
 export function setStyleEnabled(store: StyleStore, id: string, enabled: boolean): StyleStore {
   const found = findStyle(store, id);
   if (!found) return store;
+  if (enabled && restrictedCssReason(found.fix.css)) return store;
   return {
     version: 1,
     sites: {

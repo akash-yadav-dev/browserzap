@@ -106,9 +106,9 @@ export function snapshot(args: Record<string, unknown>) {
   // A canvas editor (Google Docs, Sheets, Slides, Figma): its page has no control of its own, so the agent gets one to
   // click to put the caret there (backlog E-11). Not inside a popup: the popup comes first.
   const editor = modal || within ? null : canvasEditor();
-  let canvas: { app: string; surface: { ref: string; name: string; width: number; height: number } | null } | null = null;
+  let canvas: { app: string; surface: { ref: string; name: string; width: number; height: number } | null; spreadsheet?: boolean } | null = null;
   if (editor) {
-    canvas = { app: editor.app, surface: null };
+    canvas = { app: editor.app, surface: null, ...(editor.spreadsheet ? { spreadsheet: true } : {}) };
     const surfaceEl = editor.surface;
     if (surfaceEl && !listed.has(surfaceEl)) {
       const known = [...visible, ...clickables].find((e) => e.el === surfaceEl);
@@ -231,11 +231,14 @@ export function snapshot(args: Record<string, unknown>) {
 }
 
 /** How to type in a canvas editor, whose text is not in the page. */
-function canvasNote(canvas: { app: string; surface: { ref: string; name: string; width: number; height: number } | null }): string {
+function canvasNote(canvas: { app: string; surface: { ref: string; name: string; width: number; height: number } | null; spreadsheet?: boolean }): string {
   const s = canvas.surface;
   const where = s ? `click ${s.ref} ("${s.name}") to put the caret there, then ` : '';
   const draw = s ? ` To draw or move things, use element_drag on ${s.ref} with a path of points (CSS px inside its ${s.width}×${s.height} box), and element_click with an offset to click a point.` : '';
-  return `${canvas.app === 'a canvas editor' ? 'This is a canvas editor' : `This is ${canvas.app}`}: its content is drawn on a canvas, so it is not in this snapshot. To write, ${where}type with browser_press_key text; format with shortcuts (ctrl+b bold, ctrl+i italic, ctrl+alt+1 heading 1 in Google Docs).${draw} Check the result with screenshot_capture.`;
+  const sheet = canvas.spreadsheet
+    ? ' In a spreadsheet, press F2 to edit the active cell, Enter or Tab to commit and move, and Escape to cancel.'
+    : '';
+  return `${canvas.app === 'a canvas editor' ? 'This is a canvas editor' : `This is ${canvas.app}`}: its content is drawn on a canvas, so it is not in this snapshot. To write, ${where}type with browser_press_key text; format with shortcuts (ctrl+b bold, ctrl+i italic, ctrl+alt+1 heading 1 in Google Docs).${sheet}${draw} Check the result with screenshot_capture.`;
 }
 
 /** What the snapshot says about an open modal or popup, and how to close it. */
@@ -312,6 +315,7 @@ export function resolve(args: Record<string, unknown>): ResolvedTarget | EngineF
     url: location.href,
     hidden: pageHidden(),
     mayNavigate: mayNavigate(el),
+    ...(el instanceof HTMLIFrameElement ? { isIframe: true } : {}),
   };
 
   // A probe (screenshot, file input) may target an element with no visible box,

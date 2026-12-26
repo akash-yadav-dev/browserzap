@@ -182,6 +182,7 @@ export function createWorkflowPanel(deps: Deps) {
   function onTabRemoved(tabId: number): void {
     if (recording && !recording.stopped && tabId === recording.tabId) {
       recording.stopped = true;
+      typed.clear();
       deps.log('Recording stopped: the tab was closed', undefined, 'error');
       deps.changed();
     }

@@ -59,11 +59,15 @@ function markOf(sheet: CSSStyleSheet): { id: string; hash: string } | null {
   }
 }
 
-/** How <html> is shown: anything that would hide, fade, clip, shrink or move it. */
+/** How <html> is shown: anything that would hide, fade, clip, contain or move it (D-0.9-1). */
 function rootLook(): string {
   const s = getComputedStyle(document.documentElement);
-  return [s.display, s.visibility, s.opacity, s.contentVisibility, s.transform, s.filter, s.clipPath,
-    s.maskImage, (s as CSSStyleDeclaration & { zoom?: string }).zoom ?? '', s.translate, s.scale, s.rotate].join('|');
+  return [
+    s.display, s.visibility, s.opacity, s.contentVisibility, s.transform, s.filter, s.clipPath, s.clip,
+    s.maskImage, (s as CSSStyleDeclaration & { zoom?: string }).zoom ?? '', s.translate, s.scale, s.rotate,
+    s.contain, s.perspective, (s as CSSStyleDeclaration & { backdropFilter?: string }).backdropFilter ?? '',
+    s.willChange,
+  ].join('|');
 }
 
 /** Top-level style rules, and those inside @media / @supports / @layer that apply now. */
@@ -126,23 +130,22 @@ function declaredProps(rule: CSSStyleRule): string[] {
 function effectsOf(sheet: CSSStyleSheet): { rules: RuleEffect[]; skipped: number } {
   const rules = styleRules(sheet.cssRules);
   const checked = rules.slice(0, MAX_RULES_CHECKED);
-  const read = () => checked.map((rule) => {
-    const { first, pseudo } = firstMatches(rule.selectorText);
-    if (!first) return null;
-    const computed = getComputedStyle(first, pseudo);
-    return declaredProps(rule).map((prop) => computed.getPropertyValue(prop));
+  // Compute each selector match and declared properties once instead of three times (perf audit P-8).
+  const matched = checked.map((rule) => ({ rule, hit: firstMatches(rule.selectorText), props: declaredProps(rule) }));
+  const read = () => matched.map(({ hit, props }) => {
+    if (!hit.first) return null;
+    const computed = getComputedStyle(hit.first, hit.pseudo);
+    return props.map((prop) => computed.getPropertyValue(prop));
   });
   sheet.disabled = true;
   const off = read();
   sheet.disabled = false;
   const on = read();
-  const effects = checked.map((rule, index) => {
-    const { count } = firstMatches(rule.selectorText);
-    const props = declaredProps(rule);
-    const unchanged = count && off[index] && on[index]
+  const effects = matched.map(({ rule, hit, props }, index) => {
+    const unchanged = hit.count && off[index] && on[index]
       ? props.filter((_, k) => off[index]![k] === on[index]![k])
       : [];
-    return { selector: rule.selectorText.slice(0, 200), matched: count, declared: props.length, unchanged };
+    return { selector: rule.selectorText.slice(0, 200), matched: hit.count, declared: props.length, unchanged };
   });
   return { rules: effects, skipped: rules.length - checked.length };
 }
@@ -164,9 +167,9 @@ export function styleSync(args: Record<string, unknown>): { ok: true; results: S
     else pageSheets.push(sheet);
   }
 
-  // Transitions off while fixes go in and are measured, so values read are final.
+  // Transitions and animations off while fixes go in and are measured, so values read are final.
   const still = new CSSStyleSheet();
-  still.replaceSync('*, *::before, *::after { transition: none !important; }');
+  still.replaceSync('*, *::before, *::after { transition: none !important; animation: none !important; }');
   const ours: CSSStyleSheet[] = [];
   const results: StyleOutcome[] = [];
   document.adoptedStyleSheets = [...pageSheets, still];

@@ -8,7 +8,9 @@
 import type { ApprovalDecision, ApprovalRequest } from '../actions/browser-actions';
 import type { ActionLogEntry, AgentSession, PendingApproval } from '../types/protocol';
 import { LIMITS } from '../types/limits';
-import { canAllowOnSite, categoryOf, describeCategory, permissionFor, type PermissionCategory } from '../permissions/rules';
+import { canAllowOnSite, categoryOf, describeCategory, type PermissionCategory } from '../permissions/rules';
+import { resolvePermissionDecision } from '../permissions/bypass';
+import { currentBypass } from './bypass';
 import { allowOnSite, currentPermissions } from './permissions';
 
 const APPROVAL_TTL_MS = 5 * 60_000;
@@ -134,17 +136,25 @@ export function createApprovals({ addLog, broadcastState }: {
         return { status: 'pending', approvalId: existing.id };
       }
 
-      // The person's permissions (Settings → Permissions) decide first: an
-      // allowed kind of action goes ahead without a prompt, a blocked one never runs.
+      // Block always wins (even over Bypass Mode and site allowances). Payments always ask (or stay blocked).
+      // Active Bypass Mode skips non-payment prompts while preserving `risk` in evidence so workflow replay still
+      // never auto-retries consequential steps.
       const category = categoryOf(request.risk, request.category);
-      const choice = permissionFor(await currentPermissions(), category, request.origin);
-      if (choice === 'allow') {
-        addLog({ source: 'system', session: session.id, action: 'Allowed by your settings', details: `${request.summary} (${describeCategory(category)})`, status: 'success' });
-        return { status: 'approved', by: 'setting' };
-      }
-      if (choice === 'block') {
+      const [permissions, bypass] = await Promise.all([currentPermissions(), currentBypass()]);
+      const verdict = resolvePermissionDecision(permissions, bypass, category, request.origin);
+      if (verdict.choice === 'block') {
         addLog({ source: 'system', session: session.id, action: 'Blocked by your settings', details: `${request.summary} (${describeCategory(category)})`, status: 'error' });
         return { status: 'blocked' };
+      }
+      if (verdict.choice === 'allow') {
+        addLog({
+          source: 'system',
+          session: session.id,
+          action: verdict.by === 'bypass' ? 'Allowed by Bypass Mode' : 'Allowed by your settings',
+          details: `${request.summary} (${describeCategory(category)})`,
+          status: 'success',
+        });
+        return { status: 'approved', by: verdict.by };
       }
 
       // Cancelled while the permissions were read: the run's approvals are already dropped, so a record made now would

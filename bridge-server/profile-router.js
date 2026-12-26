@@ -693,8 +693,13 @@ function createProfileRouter({ agentSessions, labelsFile, log, sendTo, safeSend,
     profileActionWaiters.clear();
   }
 
-  /** The profile record whose live socket is `ext`, or undefined (the same scan deliverTo always made). */
-  const profileOfSocket = (ext) => [...profiles.values()].find((p) => p.ws === ext);
+  /** The profile record whose live socket is `ext`, or undefined (O(1) via socketToProfile, perf audit P-18). */
+  const profileOfSocket = (ext) => {
+    const id = socketToProfile.get(ext);
+    if (!id) return undefined;
+    const p = profiles.get(id);
+    return p && p.ws === ext ? p : undefined;
+  };
   /** The id of the profile this socket belongs to, from the socket and never from a message; undefined for any other socket. */
   const profileIdOf = (ws) => socketToProfile.get(ws);
   const isProfileSocket = (ws) => socketToProfile.has(ws);

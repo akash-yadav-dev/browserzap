@@ -11,7 +11,7 @@ import { poll } from './polling';
 import { BOOKKEEPING_TIMEOUT_MS, Navigating, engine } from './engine-client';
 import { cdp, ensureDebuggerAttached, forgetClosedTab, isAttached, setupBound } from './debugger';
 import type { EngineFailure } from '../types/engine';
-import { MODIFIER_BITS, printableSpec } from '../input/key-spec';
+import { MODIFIER_BITS, printableSpec, unshiftedChar } from '../input/key-spec';
 
 /**
  * Send trusted input without waiting on its acknowledgement for long.
@@ -459,22 +459,23 @@ const TYPE_ACK_MAX_MS = 30_000;
  * Above the limit one Input.insertText carries the whole value. The value is
  * never logged or returned.
  */
-export async function typeTrusted(tabId: number, text: string): Promise<void> {
+/** Max bound after the first keystroke in a spreadsheet so Ready -> Edit activation finishes before chars 2..N (D-0.10-2). */
+const SPREADSHEET_FIRST_KEY_SETTLE_MS = 50;
+
+export async function typeTrusted(tabId: number, text: string, options: { paceFirst?: boolean; signal?: AbortSignal } = {}): Promise<void> {
   if (!text) return;
   const chars = Array.from(text);
-  if (chars.length > TYPE_PER_CHAR_MAX) {
+  if (chars.length > TYPE_PER_CHAR_MAX && !options.paceFirst) {
     await sendInput(tabId, 'Input.insertText', { text });
     return;
   }
-  const pending: Array<Promise<unknown>> = [];
-  for (const ch of chars) {
+  const sendChar = (ch: string): Array<Promise<unknown>> => {
     // A tab or a newline inside a value is text, not a navigation key: sending
     // Tab would move focus and lose the rest of the value, and Enter could
     // submit a form without its approval. Insert it as-is.
     const geometry = ch === '\t' || ch === '\n' || ch === '\r' ? null : printableSpec(ch);
     if (!geometry || geometry.keyCode === 0) {
-      pending.push(cdp(tabId, 'Input.insertText', { text: ch }));
-      continue;
+      return [cdp(tabId, 'Input.insertText', { text: ch })];
     }
     const keyEvent = {
       key: ch,
@@ -483,12 +484,37 @@ export async function typeTrusted(tabId: number, text: string): Promise<void> {
       nativeVirtualKeyCode: geometry.keyCode,
       modifiers: geometry.shift ? MODIFIER_BITS.shift : 0,
     };
-    pending.push(cdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', ...keyEvent, text: ch, unmodifiedText: ch }));
-    pending.push(cdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...keyEvent }));
+    const unmodifiedText = geometry.shift ? unshiftedChar(ch) : ch;
+    return [
+      cdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', ...keyEvent, text: ch, unmodifiedText }),
+      cdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...keyEvent }),
+    ];
+  };
+  let startIndex = 0;
+  // Spreadsheets (Excel Online, Google Sheets) switch from cell selection to an inline editor asynchronously on the
+  // first printable keydown. Bounded, cancellable poll exits early as soon as a DOM mutation lands (same-origin Sheets)
+  // or after SPREADSHEET_FIRST_KEY_SETTLE_MS for cross-origin iframes (Excel Online) (D-0.10-2).
+  if (options.paceFirst && chars.length > 1) {
+    const before = await engine<{ mutations?: number }>(tabId, 'observe', {}, BOOKKEEPING_TIMEOUT_MS).catch(() => null);
+    const first = Promise.all(sendChar(chars[0]));
+    first.catch(() => {});
+    await bounded(first, INPUT_ACK_MS);
+    await poll<true>({ budgetMs: SPREADSHEET_FIRST_KEY_SETTLE_MS, intervalMs: 25, sleepFirst: true, signal: options.signal }, async () => {
+      if (typeof before?.mutations !== 'number') return { done: false };
+      const now = await engine<{ mutations?: number }>(tabId, 'observe', {}, BOOKKEEPING_TIMEOUT_MS).catch(() => null);
+      return { done: typeof now?.mutations === 'number' && now.mutations !== before.mutations, value: true };
+    });
+    startIndex = 1;
+    if (chars.length - startIndex > TYPE_PER_CHAR_MAX) {
+      await sendInput(tabId, 'Input.insertText', { text: chars.slice(startIndex).join('') });
+      return;
+    }
   }
+  const pending: Array<Promise<unknown>> = [];
+  for (let i = startIndex; i < chars.length; i += 1) pending.push(...sendChar(chars[i]));
   // Commands are ordered on the debugger channel; the last acknowledgement
   // means the text is in. Bounded so a slow ack cannot hold the action.
   const all = Promise.all(pending);
   all.catch(() => {});
-  await bounded(all, Math.min(TYPE_ACK_MAX_MS, TYPE_ACK_MS + chars.length * TYPE_ACK_PER_CHAR_MS));
+  await bounded(all, Math.min(TYPE_ACK_MAX_MS, TYPE_ACK_MS + (chars.length - startIndex) * TYPE_ACK_PER_CHAR_MS));
 }

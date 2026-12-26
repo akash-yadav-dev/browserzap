@@ -10,6 +10,8 @@
  * actions to the correct tab group and return results to the correct agent.
  */
 
+import type { BypassState } from '../permissions/bypass';
+
 // ─── Agent → Extension Actions ───────────────────────────────────────────────
 // All actions carry a `session` field added by the bridge. Parameters are
 // validated against the tool schemas by the MCP server before they get here and
@@ -516,6 +518,8 @@ export interface ExtensionState {
   comments?: CommentState;
   /** Tabs showing an emulated device or a zoom (0.9): the panel shows "Viewing as … · Reset". */
   viewports?: Array<{ tabId: number; label: string }>;
+  /** Human-only Bypass Mode state (chrome.storage.session, auto-resets on browser close). */
+  bypass?: BypassState;
 }
 
 /** One comment the person made on an element in Comment mode. Never contains a form value. */

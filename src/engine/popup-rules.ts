@@ -24,6 +24,8 @@ export interface LayerFacts {
   /** Visible controls (semantic and clickable regions) inside the layer, and on the whole page. */
   controlsInside: number;
   controlsOnPage: number;
+  /** The layer wraps a full-size embedded app iframe or canvas (e.g. Excel Online WacFrame), not a popup. */
+  embeddedApp?: boolean;
 }
 
 /** A layer must cover this much of the viewport in both directions to be "over the page". */
@@ -37,7 +39,7 @@ export const HIT_SHARE = 0.6;
 export const MAX_CONTROL_SHARE = 0.5;
 
 export function isBlockingLayer(f: LayerFacts): boolean {
-  if (!f.pinned || !f.visible || f.overlay) return false;
+  if (!f.pinned || !f.visible || f.overlay || f.embeddedApp) return false;
   if (f.widthShare < COVER_SHARE || f.heightShare < COVER_SHARE) return false;
   if (f.pointsTotal === 0 || f.pointsHit / f.pointsTotal < HIT_SHARE) return false;
   if (f.controlsOnPage > 0 && f.controlsInside / f.controlsOnPage > MAX_CONTROL_SHARE) return false;

@@ -26,15 +26,15 @@ export const REDACTED = '[redacted]';
 
 /** Names that are credentials wherever they appear (normalised: lower case, letters and digits only). */
 const SECRET_NAMES = new Set([
-  'authorization', 'proxyauthorization', 'cookie', 'setcookie', 'auth',
+  'authorization', 'proxyauthorization', 'cookie', 'cookie2', 'setcookie', 'setcookie2', 'auth',
   'password', 'passwd', 'pwd', 'passphrase', 'secret', 'clientsecret',
-  'token', 'apikey', 'xapikey', 'xgoogapikey', 'csrf', 'xsrf',
+  'token', 'jwt', 'apikey', 'xapikey', 'xgoogapikey', 'csrf', 'xsrf',
   'sessionid', 'sessid', 'jsessionid', 'phpsessid', 'sid',
-  'otp', 'totp', 'mfacode', 'cvv', 'cvc', 'cardnumber', 'privatekey',
+  'otp', 'totp', 'mfacode', 'cvv', 'cvc', 'cardnumber', 'ssn', 'iban', 'privatekey',
   'signature', 'credential', 'credentials', 'xamzsecuritytoken', 'xamzsignature', 'xamzcredential',
   // Cloudflare, Azure API Management, and the *Key names APIs pick for a secret (0.9.1 review).
   'xauthkey', 'ocpapimsubscriptionkey', 'xsecretkey', 'secretkey', 'authkey', 'sessionkey', 'xcsrf',
-  'samlresponse', 'authcode', 'accesscode',
+  'samlresponse', 'assertion', 'authcode', 'accesscode', 'codeverifier',
 ]);
 
 /**
@@ -73,7 +73,9 @@ export function isSecretQueryName(name: string): boolean {
 const JWT = /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\b/g;
 /** A five-part JWE (compact serialisation): header . encrypted key . iv . ciphertext . tag. The key part is empty for direct encryption. */
 const JWE = /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\b/g;
-const SCHEME_CREDENTIAL = /\b(Bearer|Basic|Token|Digest)\s+[A-Za-z0-9._~+/=-]{8,}/gi;
+const SCHEME_CREDENTIAL = /\b(Bearer|Basic|Token|Digest)(?:\s+|%20)[A-Za-z0-9._~+/=-]{8,}/gi;
+/** Unlabeled high-confidence provider secret prefixes (GitHub, AWS, Stripe, Slack, Google API). */
+const PROVIDER_TOKEN = /(?<![A-Za-z0-9_-])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|sk_live_[0-9A-Za-z]{16,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35})\b/g;
 
 /** A counter the callers share, so a result can say how many values it hid. */
 export interface RedactCount { count: number }
@@ -83,13 +85,14 @@ function bump(counter: RedactCount | undefined, by = 1): void {
 }
 
 /** `name="value"` and `name='value'` (an HTML attribute, a header parameter, an object in text) with a credential name. */
-const QUOTED_PAIR = /(^|[\s,;(?&<{[])([A-Za-z0-9_.-]{1,80})(\s*=\s*)(["'])([^"'\r\n]{1,500})\4/g;
+const QUOTED_PAIR = /(^|[\s,;(?&<{[])([A-Za-z0-9_.-]{1,80})(\s*=\s*)(["'])([^"'\r\n]{1,4096})\4/g;
 
-/** JWTs and scheme credentials anywhere in free text. */
+/** JWTs, provider tokens and scheme credentials anywhere in free text. */
 function redactPatterns(text: string, counter?: RedactCount): string {
   // The five-part form first: its first three parts also look like a JWT.
   let out = text.replace(JWE, () => { bump(counter); return REDACTED; });
   out = out.replace(JWT, () => { bump(counter); return REDACTED; });
+  out = out.replace(PROVIDER_TOKEN, () => { bump(counter); return REDACTED; });
   out = out.replace(SCHEME_CREDENTIAL, (_m, scheme: string) => { bump(counter); return `${scheme} ${REDACTED}`; });
   out = out.replace(QUOTED_PAIR, (match, lead: string, name: string, eq: string, quote: string, value: string) => {
     if (!isSecretName(name) || value === REDACTED) return match;
@@ -197,8 +200,8 @@ const FORM_PAIR = /(^|[?#&\s;,"'])([A-Za-z0-9_.\-[\]]{1,80})=([^&\s;,"']+)/g;
 const ESCAPED_JSON_PAIR = /(\\"([^"\\]{1,80})\\"\s*:\s*)\\"((?:[^"\\]|\\[^"])*)\\"/g;
 /** JavaScript object literals: an unquoted or single-quoted key, a quoted string value. */
 const JS_PAIR = /([{,\s](?:'([^'\\]{1,80})'|([A-Za-z_$][\w$]{0,79}))\s*:\s*)('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")/g;
-/** An <input> or <meta> tag: its value / content goes when its name says credential (Rails, Django CSRF tokens). */
-const HTML_TAG = /<(?:input|meta)\b[^>]{0,2000}>/gi;
+/** An <input> or <meta> tag: its value / content goes when its name says credential (Rails, Django CSRF, SAMLResponse). */
+const HTML_TAG = /<(?:input|meta)\b[^>]{0,20000}>/gi;
 const HTML_NAME = /\b(?:name|id|property)\s*=\s*(["'])([^"']{1,80})\1/i;
 const HTML_VALUE = /(\b(?:value|content)\s*=\s*)(["'])([^"']*)\2/gi;
 

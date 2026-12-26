@@ -241,7 +241,7 @@ test('wakeableDelay: an early wake clears its timer, a quiet one ends on its own
 test('feedback_wait pauses through wakeableDelay, so every wake clears its timer (perf 3a)', () => {
   // feedback_wait lives in mcp-feedback.js; none of the MCP server's files may poll with a bare timer (6d).
   const read = (name) => fs.readFileSync(path.join(import.meta.dirname, '..', 'bridge-server', name), 'utf8');
-  assert.match(read('mcp-feedback.js'), /feedback\.wakeableDelay\(Math\.min\(FEEDBACK_POLL_MS, left\)\)/);
+  assert.match(read('mcp-feedback.js'), /feedback\.wakeableDelay\(Math\.min\((?:pollMs|FEEDBACK_POLL_MS), left\)\)/);
   for (const name of ['mcp-server.js', 'mcp-feedback.js', 'mcp-bridge-link.js', 'mcp-auto-launch.js', 'mcp-profile-tools.js', 'mcp-status.js',
     'mcp-file-tools.js', 'mcp-workflow-tools.js', 'mcp-composite-calls.js', 'mcp-transport.js']) {
     assert.doesNotMatch(read(name), /setTimeout\(resolve, Math\.min\(FEEDBACK_POLL_MS/, name);

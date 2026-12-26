@@ -5,7 +5,7 @@
  * centred lines. Never a form value: the action log carries labels only.
  */
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ActionLogEntry, AgentSession } from '../types/protocol';
 import { copyText } from './api';
 import { CHAT_ENABLED } from './features';
@@ -189,12 +189,14 @@ export function Chat({ log, sent, history, sessions, scroller, hidden, onClear }
   scroller: { current: HTMLElement | null }; hidden: boolean; onClear: () => void;
 }) {
   const [clearedAt, setClearedAt] = useState(0);
-  const names = new Map(sessions.map((s) => [s.id, s.name]));
-  const allLog = dedupe([...restoredLog(history), ...log], (e) => `${e.timestamp}|${e.action}|${e.details ?? ''}`);
-  // The person's message is recorded both by the panel and by the background; a minute plus the text is enough.
-  const allSent = dedupe([...restoredSent(history), ...sent], (m) => `${Math.floor(m.at / 60_000)}|${m.text}`);
-  const items = buildItems(allLog.filter((e) => e.timestamp > clearedAt).slice(-80), allSent.filter((m) => m.at > clearedAt), names);
-  const conversation = items.some((i) => i.kind !== 'system');
+  const { items, conversation } = useMemo(() => {
+    const names = new Map(sessions.map((s) => [s.id, s.name]));
+    const allLog = dedupe([...restoredLog(history), ...log], (e) => `${e.timestamp}|${e.action}|${e.details ?? ''}`);
+    // The person's message is recorded both by the panel and by the background; a minute plus the text is enough.
+    const allSent = dedupe([...restoredSent(history), ...sent], (m) => `${Math.floor(m.at / 60_000)}|${m.text}`);
+    const built = buildItems(allLog.filter((e) => e.timestamp > clearedAt).slice(-80), allSent.filter((m) => m.at > clearedAt), names);
+    return { items: built, conversation: built.some((i) => i.kind !== 'system') };
+  }, [log, sent, history, sessions, clearedAt]);
 
   // Follow new steps only when the person is already at the bottom.
   const pinned = useRef(true);

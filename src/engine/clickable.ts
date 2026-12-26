@@ -14,6 +14,7 @@ import { clean, clip, composedContains, elementsIn, norm, parentOf, textOf } fro
 import type { Entry } from './entries';
 import { accessibleName, isInteractive, roleOf } from './names';
 import { isOverlayNode } from './overlay';
+import { state } from './state';
 import { isDisabled, isVisible } from './visibility';
 
 /** The role a clickable region is listed and matched by. */
@@ -122,16 +123,44 @@ export function effectiveName(el: Element, role: string): { name: string; source
   return role === CLICKABLE_ROLE ? { name: clickableName(el), source: 'content' } : accessibleName(el);
 }
 
+/** Short-lived cache for clickable regions during rapid polls/snapshots; short TTL prevents stale CSS-only state (:hover/:target/:checked). */
+const CLICKABLE_CACHE_TTL_MS = 100;
+let clickableCache: { docId: string; mutations: number; vw: number; vh: number; sx: number; sy: number; at: number; items: Entry[] } | null = null;
+
+export function invalidateClickable(): void {
+  clickableCache = null;
+}
+
 /** Every visible-or-not clickable region on the page, outermost first, in document order. */
 export function collectClickable(): Entry[] {
+  const now = Date.now();
+  if (clickableCache && clickableCache.docId === state.docId && clickableCache.mutations === state.mutations
+    && clickableCache.vw === innerWidth && clickableCache.vh === innerHeight
+    && clickableCache.sx === scrollX && clickableCache.sy === scrollY
+    && now - clickableCache.at < CLICKABLE_CACHE_TTL_MS) {
+    return clickableCache.items.map((item) => ({ el: item.el, role: item.role, name: item.name, source: item.source, proxy: false }));
+  }
+  const mutations = state.mutations;
   const accepted = new Set<Element>();
   const entries: Entry[] = [];
+  let shadow = false;
   for (const el of elementsIn(document)) {
+    if (el.shadowRoot) shadow = true;
     const facts = factsFor(el, accepted);
     if (!isClickableRegion(facts)) continue;
     accepted.add(el);
     entries.push({ el, role: CLICKABLE_ROLE, name: facts.name(), source: 'content', proxy: false });
   }
+  clickableCache = shadow ? null : {
+    docId: state.docId,
+    mutations,
+    vw: innerWidth,
+    vh: innerHeight,
+    sx: scrollX,
+    sy: scrollY,
+    at: now,
+    items: entries.map((item) => ({ el: item.el, role: item.role, name: item.name, source: item.source, proxy: false })),
+  };
   return entries;
 }
 

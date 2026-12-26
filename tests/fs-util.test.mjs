@@ -50,9 +50,10 @@ test('the content is written to a temporary file beside the target, then renamed
   const renames = spy(t, 'renameSync');
   writeFileAtomic(file, 'data');
   assert.equal(writes.length, 1);
-  assert.equal(writes[0][0], `${file}.${process.pid}.tmp`);
+  assert.match(writes[0][0], new RegExp(`^${file.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}\\.${process.pid}\\.[0-9a-f]{12}\\.tmp$`));
+  assert.equal(writes[0][2].flag, 'wx');
   assert.equal(renames.length, 1);
-  assert.deepEqual(renames[0], [`${file}.${process.pid}.tmp`, file]);
+  assert.deepEqual(renames[0], [writes[0][0], file]);
 });
 
 test('a private file is private from the first byte: the temporary file is created with mode 0600 by default', (t) => {
@@ -116,7 +117,7 @@ test('unique adds the time to the temporary name, so two writes of one file in o
   const file = path.join(sandbox(), 'wf.json');
   const writes = spy(t, 'writeFileSync');
   writeFileAtomic(file, 'x', { unique: true });
-  assert.match(writes[0][0], new RegExp(`^${file.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}\\.${process.pid}\\.\\d+\\.tmp$`));
+  assert.match(writes[0][0], new RegExp(`^${file.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}\\.${process.pid}\\.[0-9a-f]{12}\\.tmp$`));
 });
 
 test('a write that fails leaves the old file as it was and throws', (t) => {

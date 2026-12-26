@@ -12,18 +12,27 @@ import { clean } from './dom';
 import { isVisible } from './visibility';
 
 export interface CanvasEditor {
-  /** "Google Docs", "Google Sheets", "Google Slides", "Figma", or "a canvas editor". */
+  /** "Google Docs", "Google Sheets", "Microsoft Excel", "Google Slides", "Figma", or "a canvas editor". */
   app: string;
   /** The area a person clicks to type in it (the document page, the grid, the canvas). */
   surface: Element | null;
   /** The name the agent sees for that surface. */
   surfaceName: string;
+  /** Spreadsheets need a real initial keydown (Ready -> Edit) and brief pacing between lines. */
+  spreadsheet?: boolean;
+  /** True when the app surface itself is a cross-origin iframe (e.g. Excel Online WacFrame). */
+  iframeSurface?: boolean;
 }
 
 /** Known apps by address and the element that holds their editing surface. */
-const KNOWN: Array<{ app: string; host: RegExp; path: RegExp; marker: string; surface: string; surfaceName: string }> = [
+const KNOWN: Array<{
+  app: string; host: RegExp; path: RegExp; marker: string; surface: string; surfaceName: string;
+  spreadsheet?: boolean; iframeSurface?: boolean;
+}> = [
   { app: 'Google Docs', host: /^docs\.google\.com$/, path: /^\/document\/(u\/\d+\/)?d\//, marker: '.kix-appview-editor', surface: '.kix-page-paginated, .kix-page, .kix-appview-editor', surfaceName: 'Document page' },
-  { app: 'Google Sheets', host: /^docs\.google\.com$/, path: /^\/spreadsheets\/(u\/\d+\/)?d\//, marker: '#waffle-grid-container, .grid-container', surface: '#waffle-grid-container, .grid-container', surfaceName: 'Sheet grid' },
+  { app: 'Google Sheets', host: /^docs\.google\.com$/, path: /^\/spreadsheets\/(u\/\d+\/)?d\//, marker: '#waffle-grid-container, .grid-container', surface: '#waffle-grid-container, .grid-container', surfaceName: 'Sheet grid', spreadsheet: true },
+  { app: 'Microsoft Excel', host: /(^|\.)officeapps\.live\.com$/i, path: /./, marker: '.ewa-grid, #WACViewPanel, #m_excelWebRenderer_ewaCtl_grid, canvas', surface: '.ewa-grid canvas, #WACViewPanel canvas, .ewa-grid, canvas', surfaceName: 'Excel grid', spreadsheet: true },
+  { app: 'Microsoft Excel', host: /(^|\.)(sharepoint\.com|onedrive\.live\.com|office\.com|live\.com|cloud\.microsoft|microsoft365\.com)$/i, path: /./, marker: 'iframe[id*="WacFrame"], iframe[name*="WacFrame"], iframe[src*="officeapps.live.com"], iframe[title*="Excel" i]', surface: 'iframe[id*="WacFrame"], iframe[name*="WacFrame"], iframe[src*="officeapps.live.com"], iframe[title*="Excel" i]', surfaceName: 'Excel workbook', spreadsheet: true, iframeSurface: true },
   { app: 'Google Slides', host: /^docs\.google\.com$/, path: /^\/presentation\/(u\/\d+\/)?d\//, marker: '#workspace-container, .punch-viewer-container, #canvas-container', surface: '#workspace-container, #canvas-container', surfaceName: 'Slide canvas' },
   // Excalidraw and the whiteboards built on it (self-hosted anywhere): the top "interactive" canvas takes the pointer.
   { app: 'Excalidraw', host: /./, path: /./, marker: '.excalidraw', surface: '.excalidraw canvas.interactive, .excalidraw__canvas.interactive, .excalidraw canvas', surfaceName: 'Whiteboard canvas' },
@@ -82,7 +91,13 @@ export function canvasEditor(): CanvasEditor | null {
   for (const known of KNOWN) {
     if (!known.host.test(location.hostname) || !known.path.test(location.pathname)) continue;
     if (!document.querySelector(known.marker)) continue;
-    return { app: known.app, surface: topmost(firstVisible(known.surface)), surfaceName: known.surfaceName };
+    return {
+      app: known.app,
+      surface: known.iframeSurface ? firstVisible(known.surface) : topmost(firstVisible(known.surface)),
+      surfaceName: known.surfaceName,
+      spreadsheet: known.spreadsheet,
+      iframeSurface: known.iframeSurface,
+    };
   }
   // Any other app: a canvas over a large part of the screen while keys go to a hidden input.
   const canvas = mainCanvas();
@@ -96,5 +111,8 @@ export function canvasEditor(): CanvasEditor | null {
 /** Engine operation: what the service worker needs before typing. */
 export function canvasInfo() {
   const editor = canvasEditor();
-  return { ok: true, canvas: editor ? { app: editor.app } : null };
+  return {
+    ok: true,
+    canvas: editor ? { app: editor.app, spreadsheet: editor.spreadsheet === true, iframe: editor.iframeSurface === true } : null,
+  };
 }

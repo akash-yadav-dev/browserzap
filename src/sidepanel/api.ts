@@ -92,7 +92,9 @@ const listeners = new Set<(s: ExtensionState) => void>();
 function start(): void {
   if (started) return;
   started = true;
-  chrome.runtime.onMessage.addListener((message) => {
+  chrome.runtime.onMessage.addListener((message, sender) => {
+    // Only accept state pushes from this extension's own background worker (never from content scripts in web tabs).
+    if (sender.id !== chrome.runtime.id || sender.tab) return;
     if (message.source === 'background' && message.type === 'state_update') {
       latest = message.data as ExtensionState;
       for (const listener of listeners) listener(latest);

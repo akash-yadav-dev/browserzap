@@ -36,6 +36,9 @@ const RING_MAX_MS = 120_000;
 interface Parts {
   border: HTMLElement;
   pill: HTMLElement;
+  dot: HTMLElement;
+  who: HTMLElement;
+  bypass: boolean;
 }
 
 interface Ring {
@@ -155,7 +158,7 @@ function createParts(root: ShadowRoot): Parts {
       { duration: 160, easing: 'ease-out' },
     );
   }
-  return { border, pill };
+  return { border, pill, dot, who, bypass: false };
 }
 
 /** The pill's step-aside, shared by every redraw (see `pointerYield`). */
@@ -191,8 +194,22 @@ function ensureOverlay(): Parts | null {
   return parts;
 }
 
-function show(lingerMs: number): void {
-  if (!ensureOverlay()) return;
+function applyBypassLook(p: Parts, bypass: boolean): void {
+  if (p.bypass === bypass) return;
+  p.bypass = bypass;
+  const colours = bypass ? { strong: '#d97706', soft: 'rgba(217, 119, 6, 0.28)' } : accent();
+  setStyle(p.border, {
+    border: `2px solid ${colours.strong}`,
+    'box-shadow': `inset 0 0 26px ${colours.soft}`,
+  });
+  setStyle(p.dot, { background: colours.strong });
+  p.who.textContent = bypass ? 'BrowserZap · Bypass ON' : 'BrowserZap · agent working';
+}
+
+function show(lingerMs: number, bypass = false): void {
+  const p = ensureOverlay();
+  if (!p) return;
+  applyBypassLook(p, bypass);
   clearHideTimer();
   hideTimer = setTimeout(() => hide(false), lingerMs);
 }
@@ -308,6 +325,6 @@ export function indicator(args: Record<string, unknown>): unknown {
     hideRing();
     return { ok: true };
   }
-  show(phase === 'idle' ? IDLE_MS : ACTIVE_MS);
+  show(phase === 'idle' ? IDLE_MS : ACTIVE_MS, args.bypass === true);
   return { ok: true };
 }

@@ -71,7 +71,8 @@ module.exports = (env, argv) => {
     },
     module: {
       rules: [
-        { test: /\.tsx?$/, use: 'ts-loader', exclude: /node_modules/ },
+        // Typechecking runs in `npm run typecheck` / `npm run verify`; transpileOnly speeds up webpack builds (perf audit P-14).
+        { test: /\.tsx?$/, use: { loader: 'ts-loader', options: { transpileOnly: true } }, exclude: /node_modules/ },
       ],
     },
     resolve: { extensions: ['.ts', '.tsx', '.js'] },

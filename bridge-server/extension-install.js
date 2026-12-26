@@ -197,7 +197,7 @@ function uninstallExtension(purge, { register = true } = {}) {
 
   // Remove the native messaging host first: it is the integration layer, and
   // leaving a registered host behind after uninstall would be a surprise.
-  const host = unregisterNativeHost({ configDir: configDir(), register });
+  const host = unregisterNativeHost({ dir: configDir(), register });
   if (host.removed) removed.push(`${hostManifestPath(configDir())}  (native messaging host)`);
 
   // The agent guide setup offered (agent-guide.js): our SKILL.md and our marked block only.

@@ -76,9 +76,22 @@ export async function doUpload(id: string, ctx: ActionContext, params: Params): 
     category: 'upload',
   }, typeof params.approvalId === 'string' ? params.approvalId : undefined, resolved.ref);
 
-  if (viaChooser && resolved.point) {
-    drawCursor(ctx, { phase: 'click', point: resolved.point, label: cursorLabel('click', resolved.name, resolved.sensitive) });
-    const attachedByChooser = await attachThroughChooser(ctx.tabId, resolved.point, [filePath]);
+  // Re-check origin and target after approval (SEC H-3): approval may have waited while the page shifted or navigated.
+  const pageAfter = await checkPage(ctx);
+  if (pageAfter.origin !== page.origin) {
+    throw new ActionFailure('STALE_SNAPSHOT', `The page moved to ${pageAfter.origin} while waiting for upload approval; nothing was attached.`, {
+      nextAction: 'Run page_inspect on the current page before uploading.',
+    });
+  }
+  const rechecked = await engine<{ ok: boolean; point?: { x: number; y: number } }>(ctx.tabId, 'resolve', {
+    target: { ref: resolved.ref }, purpose: viaChooser ? 'click' : 'probe', scroll: viaChooser,
+  });
+  if (!rechecked.ok) throw fromEngine(rechecked as never);
+  const clickPoint = rechecked.point ?? resolved.point;
+
+  if (viaChooser && clickPoint) {
+    drawCursor(ctx, { phase: 'click', point: clickPoint, label: cursorLabel('click', resolved.name, resolved.sensitive) });
+    const attachedByChooser = await attachThroughChooser(ctx.tabId, clickPoint, [filePath]);
     if (!attachedByChooser) {
       throw new ActionFailure('TARGET_NOT_INTERACTABLE',
         `${describeResolved(resolved)} is not a file input, and clicking it did not ask for a file.`,

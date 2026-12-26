@@ -14,7 +14,7 @@ import { clickResolved, cursorLabel, deleteSelectionTrusted, drawCursor, selectA
 import { ensureDebuggerAttached } from './debugger';
 import type { FillApplied, Observation } from './verify';
 import { networkState } from './network';
-import { settleBeforeAction } from './settle';
+import { settleUnlessCanvas } from './canvas';
 import { describeFormat, readFormat } from '../selection/actions';
 import { checkPage, gateChallenge, requireApproval } from './policy';
 import { describeResolved, elementOf, mayFailFast, targetWait, waitEvidence } from './targeting';
@@ -70,7 +70,7 @@ async function verifyTypedFill(ctx: ActionContext, prep: FillPrep, value: string
     blockExists: true, blockCount: prep.blockCount ?? 0,
   };
   let acceptedAt: number | null = null;
-  await poll<true>({ budgetMs, intervalMs: 40, signal: ctx.signal }, async () => {
+  await poll<true>({ budgetMs, intervalMs: 40, maxIntervalMs: 120, signal: ctx.signal }, async () => {
     latest = await engine<FillReadback>(ctx.tabId, 'fillVerify', {
       ref: prep.ref,
       value,
@@ -96,7 +96,7 @@ export async function doFill(id: string, ctx: ActionContext, params: Params): Pr
     throw new ActionFailure('INVALID_ARGUMENT', `value is longer than ${MAX_FILL_CHARS} characters.`);
   }
 
-  const settledMs = await settleBeforeAction(ctx);
+  const { settledMs } = await settleUnlessCanvas(ctx);
   // The prepare changes nothing except focus and selection (or reports a
   // toggle / special input); the text is typed by this layer through Chrome.
   // A failed prepare writes nothing, so polling for a late field is safe.
@@ -331,24 +331,47 @@ export async function doFill(id: string, ctx: ActionContext, params: Params): Pr
   }, await pageState(ctx.tabId));
 }
 
+type SelectResult = {
+  ok: true;
+  ref: string;
+  name: string;
+  docId?: string;
+  challenge?: ResolvedTarget['challenge'];
+  selected: { label: string; value: string };
+  changed: boolean;
+  verified: boolean;
+  sensitive?: string | null;
+  point?: { x: number; y: number };
+  pageRect?: { x: number; y: number; width: number; height: number };
+};
+
 export async function doSelect(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
   await checkPage(ctx);
-  const settledMs = await settleBeforeAction(ctx);
+  const { settledMs } = await settleUnlessCanvas(ctx);
   // Also covers options that arrive late (a list filled by a network request).
-  const { result, waitedMs, busyMs, slowestSeen } = await untilTargetReady<{
-    ok: true;
-    ref: string;
-    name: string;
-    selected: { label: string; value: string };
-    changed: boolean;
-    verified: boolean;
-    sensitive?: string | null;
-    point?: { x: number; y: number };
-    pageRect?: { x: number; y: number; width: number; height: number };
-  }>(
+  const { result: first, waitedMs: firstWaitMs, busyMs: firstBusyMs, slowestSeen: firstSlowest } = await untilTargetReady<SelectResult>(
     ctx, 'selectOption', { target: params.target, option: params.option }, Math.max(0, targetWait(params) - settledMs),
   );
-  if (!result.ok) throw fromEngine(result);
+  if (!first.ok) throw fromEngine(first);
+  let result: SelectResult = first;
+  let waitedMs = firstWaitMs;
+  let busyMs = firstBusyMs;
+  let slowestSeen = firstSlowest;
+  if (result.challenge && result.docId) {
+    gateChallenge(ctx, { challenge: result.challenge, docId: result.docId });
+    // The person already cleared this challenge: re-run selectOption with challengeCleared so the option is actually selected.
+    const cleared = await untilTargetReady<SelectResult>(
+      ctx, 'selectOption', { target: params.target, option: params.option, challengeCleared: true },
+      Math.max(0, targetWait(params) - settledMs - waitedMs),
+    );
+    if (!cleared.result.ok) throw fromEngine(cleared.result);
+    result = cleared.result;
+    waitedMs += cleared.waitedMs;
+    busyMs += cleared.busyMs;
+    if (cleared.slowestSeen && (!slowestSeen || cleared.slowestSeen.ageMs > slowestSeen.ageMs)) {
+      slowestSeen = cleared.slowestSeen;
+    }
+  }
   if (result.point) {
     drawCursor(ctx, {
       phase: 'type',

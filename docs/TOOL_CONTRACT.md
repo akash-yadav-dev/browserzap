@@ -1,6 +1,6 @@
 # BrowserZap tool contract
 
-**Protocol version 4** · **0.9.2** · plan §6 · implemented in `bridge-server/tools.js` (schemas + validation),
+**Protocol version 4** · **0.9.3** · plan §6 · implemented in `bridge-server/tools.js` (schemas + validation),
 `bridge-server/mcp-server.js` and `executor.js` (envelope), `src/actions/browser-actions.ts` (the dispatcher) with `src/actions/policy.ts` (policy) and `src/actions/verify.ts` (verification) and
 `src/engine/page-engine.ts` (matching). `tests/contract.test.mjs` and `tests/e2e/scenarios.e2e.mjs`
 pin this document down.
@@ -516,7 +516,7 @@ typing use the trusted path even when the tab is not in front; the person is not
 (D-14) remains only for a tab where Chrome refuses the debugger, and the result says `input: "dom"`.
 
 **Key grammar (`browser_press_key`).** One named key (`Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `ArrowUp`,
-`ArrowDown`, `ArrowLeft`, `ArrowRight`, `Home`, `End`, `PageUp`, `PageDown`, `Space`), exactly one printable character,
+`ArrowDown`, `ArrowLeft`, `ArrowRight`, `Home`, `End`, `PageUp`, `PageDown`, `Space`, `F1` to `F12`), exactly one printable character,
 or either with modifiers joined by `+` (`ctrl`, `alt`, `shift`, `meta`). Examples: `b`, `1`, `+`, `ctrl+b`, `ctrl+k`,
 `ctrl+a`, `ctrl+alt+1`, `ctrl+enter`, `meta+shift+t`. Anything else (`abc`, `ctrl`, `ctrl+foo`) is `INVALID_ARGUMENT`
 before the page is touched. A printable key is typed through the same trusted path as a fill; a chord is a non-text

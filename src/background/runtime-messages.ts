@@ -15,6 +15,7 @@ import type { ControlMode, ExtensionState } from '../types/protocol';
 import { getInstanceId } from '../utils/instance-id';
 import { addLog } from './action-log';
 import type { createApprovals } from './approvals';
+import { setBypassMode } from './bypass';
 import { broadcastState, broadcastTracker } from './broadcast';
 import type { createCommentMode } from './comment-mode';
 import { handBack, takeControl } from './handoff';
@@ -49,22 +50,24 @@ export function handleRuntimeMessage(
   sendResponse: (response?: unknown) => void,
 ): boolean {
   const { bridge, getState, approvals, decideApproval, workflowPanel, commentMode } = kit;
+  // The page engine runs in the top frame (frameId 0).
+  const fromTopFrame = sender.id === chrome.runtime.id && (sender.frameId === undefined || sender.frameId === 0);
   // The page engine reports the person's own actions while recording; only
   // from our own extension, and only the recorded tab is listened to.
-  if (sender.id === chrome.runtime.id && message?.source === 'engine-recorder') {
+  if (fromTopFrame && message?.source === 'engine-recorder') {
     workflowPanel?.onRecorderMessage(message, sender.tab?.id);
     return false;
   }
   // Comment mode: the person saved a comment card, or pressed Escape to finish.
   // The engine sends only after a trusted click or key.
-  if (sender.id === chrome.runtime.id && message?.source === 'engine-comment') {
+  if (fromTopFrame && message?.source === 'engine-comment') {
     void commentMode?.onEngine(message, sender.tab?.id);
     return false;
   }
   // The person pressed Stop on the page's own "agent in control" indicator.
   // The page engine forwards only a trusted click (a script's click has
   // isTrusted false), and only from the tab the session is acting on.
-  if (sender.id === chrome.runtime.id && message?.source === 'engine-control') {
+  if (fromTopFrame && message?.source === 'engine-control') {
     const tabId = sender.tab?.id;
     const session = tabId === undefined ? undefined : Array.from(sessions.values())
       .find((candidate) => candidate.activeTabId === tabId || candidate.ownedTabIds.has(tabId));
@@ -77,7 +80,7 @@ export function handleRuntimeMessage(
   // The person pressed Done on the page's hand-off prompt. Same rules as Stop:
   // a trusted click only, from the tab of the session whose hand-off is open.
   // It hands control back on exactly the side panel's path.
-  if (sender.id === chrome.runtime.id && message?.source === 'engine-handoff') {
+  if (fromTopFrame && message?.source === 'engine-handoff') {
     const tabId = sender.tab?.id;
     const session = tabId === undefined ? undefined : Array.from(sessions.values())
       .find((candidate) => candidate.activeTabId === tabId || candidate.ownedTabIds.has(tabId));
@@ -91,14 +94,13 @@ export function handleRuntimeMessage(
   // The person pressed Approve once or Deny on the page's approval card. Same
   // rules as Stop and Done: a trusted click only, and the decision is re-checked
   // here — the approval must still be pending for the session that owns this tab.
-  if (sender.id === chrome.runtime.id && message?.source === 'engine-approval') {
+  if (fromTopFrame && message?.source === 'engine-approval') {
     const tabId = sender.tab?.id;
-    const session = tabId === undefined ? undefined : Array.from(sessions.values())
-      .find((candidate) => candidate.activeTabId === tabId || candidate.ownedTabIds.has(tabId));
     const approvalId = String(message.approvalId ?? '');
     const record = approvals.get(approvalId);
-    if (message.type === 'decide' && session && tabId !== undefined && record &&
-      record.sessionId === session.id && record.status === 'pending') {
+    const session = record ? sessions.get(record.sessionId) : undefined;
+    const ownsTab = Boolean(session && tabId !== undefined && (session.activeTabId === tabId || session.ownedTabIds.has(tabId)));
+    if (message.type === 'decide' && session && tabId !== undefined && record && ownsTab && record.status === 'pending') {
       decideApproval(session.id, approvalId, message.approve === true, message.remember === true);
       indicator(tabId, 'ringHide');
       hideApproval(tabId);
@@ -334,11 +336,28 @@ export function handleRuntimeMessage(
       break;
     }
 
+    case 'set_bypass_mode': {
+      // Human-only toggle (Settings / Side Panel). Never reachable from the bridge, MCP tools or page scripts.
+      setBypassMode({
+        enabled: message.enabled === true,
+        durationMs: typeof message.durationMs === 'number' ? message.durationMs : null,
+      }).then((bypass) => {
+        addLog({
+          source: 'user',
+          action: bypass.enabled ? 'Bypass Mode turned ON' : 'Bypass Mode turned OFF',
+          status: 'success',
+        });
+        broadcastState(true);
+        sendResponse({ ok: true, bypass });
+      }).catch(() => sendResponse({ ok: false }));
+      return true;
+    }
+
     // The side panel's "Viewing as … · Reset": back to the real window, without
     // waiting for the agent's next call or the end of the session.
     case 'viewport_reset': {
       const tabId = Number(message.tabId);
-      if (!Number.isInteger(tabId)) break;
+      if (!Number.isInteger(tabId)) { sendResponse({ ok: false }); break; }
       resetViewport(tabId, true)
         .then(({ held, complete }) => {
           if (held) releaseDebugger(tabId);
@@ -357,7 +376,7 @@ export function handleRuntimeMessage(
       const sessionId = message.sessionId as string;
       const newMode = message.data as ControlMode;
       const session = typeof sessionId === 'string' ? sessions.get(sessionId) : undefined;
-      if (!session || !['ai', 'user', 'collaborative'].includes(newMode)) break;
+      if (!session || !['ai', 'user', 'collaborative'].includes(newMode)) { sendResponse({ ok: false }); break; }
 
       const oldMode = session.controlMode;
       session.controlMode = newMode;

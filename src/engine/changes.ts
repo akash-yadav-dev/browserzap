@@ -4,6 +4,7 @@
  */
 
 import { canvasEditor } from './canvas';
+import { invalidateClickable } from './clickable';
 import { detectChallenge, invalidateIndex } from './entries';
 import type { Target } from '../types/engine';
 import { isOverlayNode } from './overlay';
@@ -105,11 +106,15 @@ const watcher = new MutationObserver((records) => {
   }
 });
 let watching = false;
+const MODAL_CACHE_TTL_MS = 100;
+let lastModalCheck: { docId: string; mutations: number; vw: number; vh: number; sx: number; sy: number; at: number; modal: { role: string; name: string | null } | null } | null = null;
 
 /** Watch the page for changes (again). Every engine operation calls it, so an agent action always has it on. */
 export function watchChanges(): void {
   if (watching) return;
   invalidateIndex();
+  invalidateClickable();
+  lastModalCheck = null;
   watcher.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
   watching = true;
 }
@@ -189,12 +194,23 @@ export function observe(args: Record<string, unknown>) {
   }
   // Asked while an action is observed, so the recorder can say what that action
   // opened (a dialog) — until one is seen, because a dialog may appear only
-  // after the request the action started.
+  // after the request the action started. Skip full modal layer sampling when
+  // neither the DOM nor the viewport changed since the last poll (perf audit P-1).
   if (args.modal === true) {
-    const modal = openModal();
-    out.modal = modal
-      ? { role: modal.getAttribute('role') || 'dialog', name: clip(accessibleName(modal).name || '', 80) || null }
-      : null;
+    const now = Date.now();
+    if (lastModalCheck && lastModalCheck.docId === state.docId && lastModalCheck.mutations === state.mutations
+      && lastModalCheck.vw === innerWidth && lastModalCheck.vh === innerHeight
+      && lastModalCheck.sx === scrollX && lastModalCheck.sy === scrollY
+      && now - lastModalCheck.at < MODAL_CACHE_TTL_MS) {
+      out.modal = lastModalCheck.modal;
+    } else {
+      const modal = openModal();
+      const summary = modal
+        ? { role: modal.getAttribute('role') || 'dialog', name: clip(accessibleName(modal).name || '', 80) || null }
+        : null;
+      lastModalCheck = { docId: state.docId, mutations: state.mutations, vw: innerWidth, vh: innerHeight, sx: scrollX, sy: scrollY, at: now, modal: summary };
+      out.modal = summary;
+    }
   }
   // One call, not two: postcondition checks used to cost an observe plus a
   // probe round-trip on every poll (the dominant cost of wait_for_state).

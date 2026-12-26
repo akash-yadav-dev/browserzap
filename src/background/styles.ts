@@ -127,13 +127,19 @@ function originOf(url: string | undefined): string {
 }
 
 /** The enabled fixes this tab's page should have: its site's, then this tab's own for the same site. */
-async function wantedFor(tabId: number, url?: string): Promise<{ origin: string; fixes: Array<{ id: string; css: string }> }> {
+async function wantedFor(tabId: number, url?: string, onlyIfAny = false): Promise<{ origin: string; fixes: Array<{ id: string; css: string }> }> {
+  // Fast path (perf audit P-12): when `onlyIfAny` is true (page-load hooks), skip chrome.tabs.get if no fixes exist.
+  // When `onlyIfAny` is false (`style_remove` removing the last fix), we still need the origin so `styleSync([])` clears the page.
+  const [store, tabFixes] = await Promise.all([readStyles(), readTabStyles(tabId)]);
+  if (onlyIfAny && Object.keys(store.sites).length === 0 && tabFixes.length === 0) {
+    return { origin: url ? originOf(url) : '', fixes: [] };
+  }
   const target = url ?? (await chrome.tabs.get(tabId).catch(() => null))?.url;
   const origin = originOf(target);
   if (!origin) return { origin, fixes: [] };
-  const site = siteStyles(await readStyles(), origin).filter((fix) => fix.enabled);
+  const site = siteStyles(store, origin).filter((fix) => fix.enabled);
   // A tab fix is only for the site it was written on, even though its record lasts until the tab closes.
-  const tab = (await readTabStyles(tabId)).filter((fix) => fix.enabled && fix.origin === origin);
+  const tab = tabFixes.filter((fix) => fix.enabled && fix.origin === origin);
   return { origin, fixes: [...site, ...tab].map((fix) => ({ id: fix.id, css: fix.css })) };
 }
 
@@ -147,7 +153,7 @@ export async function syncStyles(
   tabId: number,
   { url, check = false, onlyIfAny = false }: { url?: string; check?: boolean; onlyIfAny?: boolean } = {},
 ): Promise<StyleOutcome[] | null> {
-  const { origin, fixes } = await wantedFor(tabId, url);
+  const { origin, fixes } = await wantedFor(tabId, url, onlyIfAny);
   if (!origin || (onlyIfAny && fixes.length === 0)) return null;
   try {
     const reply = await engine<{ ok: boolean; results: StyleOutcome[] }>(tabId, 'styleSync', { fixes, check }, 5000);
@@ -167,7 +173,7 @@ const early = new Map<number, string>();
 /** As soon as a page starts loading (the new document is committed): insert its fixes through Chrome. */
 export async function applyStylesEarly(tabId: number, url?: string): Promise<void> {
   await removeEarly(tabId);
-  const { origin, fixes } = await wantedFor(tabId, url);
+  const { origin, fixes } = await wantedFor(tabId, url, true);
   if (!origin || fixes.length === 0) return;
   // The same text the page engine adopts later; checked when it was saved (CSS only, the overlay guard).
   const css = fixes.map((fix) => fix.css).join('\n');
