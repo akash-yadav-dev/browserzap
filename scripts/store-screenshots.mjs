@@ -27,16 +27,18 @@ const PANEL = { width: 380, height: 640 };
  */
 const SLIDES = [
   { file: '1-agent-in-your-chrome', theme: 'blue', title: 'Your AI agent, in your own Chrome', sub: 'You ask. It works in your tab, with your logins, while you watch every step.', panel: true },
-  { file: '2-asks-before-it-pays', theme: 'ember', title: 'It asks before it pays', sub: 'Submitting, sending, deleting and paying wait for your OK. Your agent waits with you.', card: /Needs your approval/ },
+  { file: '2-it-asks-first', theme: 'ember', title: 'It asks first', sub: 'Sending, submitting, deleting and ordering wait for your OK. Your agent waits too.', card: /Needs your approval/, zoom: 1.6, top: true, url: 'fernhill.example/emails' },
   { file: '3-two-modes', theme: 'ink', title: 'Two modes. You choose.', sub: 'Default mode asks first. Bypass mode goes ahead, except for payments. Only you can allow it.', over: true },
-  { file: '4-your-turn', theme: 'forest', title: 'Your turn? It waits.', sub: 'In default mode you type the password. Press Done and your agent carries on.', card: /Your turn/ },
-  { file: '5-drag-and-drop', theme: 'violet', title: 'Drags, drops and types like you', sub: 'Move cards, reorder lists, fill in long forms, type rows into a sheet.', wide: true },
+  { file: '4-your-turn', theme: 'forest', title: 'Your turn? It waits.', sub: 'In default mode you type the password. Press Done and your agent carries on.', card: /Your turn/, zoom: 1.5, url: 'fernhill.example/sign-in' },
+  { file: '5-drag-and-drop', theme: 'violet', title: 'Drags, drops and types like you', sub: 'Move cards, reorder lists, fill in long forms, type rows into a sheet.', wide: true, url: 'fernhill.example/boards/spring' },
 ];
 
 fs.mkdirSync(FRAMES, { recursive: true });
 // The fictional shop gets its own name in this browser, so the approval card on the page can show it.
 const DOMAIN = 'fernhill.example';
 process.env.BROWSERZAP_E2E_HOST_RULES = `MAP ${DOMAIN} 127.0.0.1`;
+// The page area is the size of the pictures from the start: the cursor and the cards are placed for the size the page has.
+process.env.BROWSERZAP_E2E_WINDOW = `${PAGE.width + 18},${PAGE.height + 152}`;
 const stack = await startStack();
 if (stack.skip) {
   console.error(`[store-screenshots] ${stack.skip}`);
@@ -99,15 +101,18 @@ try {
 
   // 1: three look-alike buttons, the right one pressed; the panel shows each step in plain words.
   await must(mcp.call('browser_navigate', { url: `${base}/store-shop.html` }));
+  const area = await stack.pageEval('store-shop.html', '`${innerWidth}x${innerHeight}`');
+  if (area !== `${PAGE.width}x${PAGE.height}`) throw new Error(`the page area is ${area}`);
   await mcp.call('page_inspect', {});
   await must(mcp.call('element_click', { target: { name: 'Add to cart', within: 'Trail Runner 2' } }));
   await capture(SLIDES[0], 'store-shop.html');
 
-  // 2: a payment waits for the person.
-  const order = await mcp.call('element_click', { target: { name: 'Place order' } });
-  if (order.error?.code !== 'USER_CONFIRMATION_REQUIRED') throw new Error(`expected an approval, got ${JSON.stringify(order)}`);
+  // 2: an email to everybody waits for the person.
+  await must(mcp.call('browser_navigate', { url: `${base}/store-shop.html?view=newsletter` }));
+  const send = await mcp.call('element_click', { target: { name: 'Send now' } });
+  if (send.error?.code !== 'USER_CONFIRMATION_REQUIRED') throw new Error(`expected an approval, got ${JSON.stringify(send)}`);
   await until(() => panel(`!!document.querySelector('.approval-alert')`), { what: 'approval in the panel' });
-  await capture(SLIDES[1], 'store-shop.html');
+  await capture(SLIDES[1], 'view=newsletter');
   await panel(`document.querySelector('.approval-btn[data-decision="deny"]').click()`);
 
   // 4: a password is the person's to type.
@@ -122,7 +127,7 @@ try {
   await must(mcp.call('browser_navigate', { url: `${base}/store-board.html?shot=board` }));
   await mcp.call('browser_switch_tab', {});
   await mcp.call('page_inspect', {});
-  await must(mcp.call('element_drag', { from: { text: 'Trail Runner 2 photos' }, to: { text: 'Size guide' } }));
+  await must(mcp.call('element_drag', { from: { text: 'Trail Runner 1 photos' }, to: { text: 'Drop here' } }));
   await capture(SLIDES[4], 'shot=board');
   await mcp.stop();
 
@@ -134,14 +139,24 @@ try {
   const asked = second.call('browser_set_mode', { mode: 'bypass' });
   await until(() => stack.pageEval('mode.html', `document.getElementById('mode-bypass-btn')?.disabled === false`).catch(() => false), { what: 'the bypass question' });
   await capture(SLIDES[2], 'view=mode');
-  await save(`${SLIDES[2].file}-over`, 'mode.html', { width: 426, height: 362 });
+  // Headless Chromium ignores the small size BrowserZap asks for: measure the question at its real width.
+  const width = 424;
+  const height = await stack.pageEval('mode.html', `(() => {
+    const main = document.getElementById('mode-question');
+    main.style.cssText = 'width: ${width}px; min-height: 0';
+    const { offsetHeight } = main;
+    main.style.cssText = '';
+    return offsetHeight;
+  })()`);
+  console.log(`[store-screenshots] the bypass question is ${width}x${height}`);
+  await save(`${SLIDES[2].file}-over`, 'mode.html', { width, height });
   await stack.userInput('mode.html', [{ click: '#mode-default-btn' }]).catch(() => {}); // the window closes under the click
   await asked;
   await second.stop();
 
   // Lay out each slide and render it at exactly 1280×800.
   const font = pathToFileURL(path.join(ROOT, 'node_modules', '@fontsource-variable', 'inter', 'files', 'inter-latin-wght-normal.woff2')).href;
-  const logo = pathToFileURL(path.join(ROOT, 'brand', 'logo.svg')).href;
+  const logo = pathToFileURL(path.join(ROOT, 'brand', 'logo-white.svg')).href;
   for (const slide of SLIDES) {
     const file = path.join(FRAMES, `${slide.file}.html`);
     fs.writeFileSync(file, frameHtml(slide, font, logo));
@@ -167,13 +182,13 @@ function frameHtml(slide, font, logo) {
   const side = Boolean(slide.card || slide.over);
   // Side by side: the words on the left, the page running off the right and bottom edges. Otherwise: words on top.
   const box = side ? { left: 520, top: 72, width: 820, height: 800 } : { left: 60, top: 214, width: 1160, height: 640 };
-  const zoom = slide.card ? 1.85 : slide.over ? 1.5 : slide.wide ? box.width / PAGE.width : 1;
+  const zoom = slide.zoom ? slide.zoom : slide.over ? 1.25 : slide.wide ? box.width / PAGE.width : 1;
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const visible = { width: 1280 - box.left, height: 800 - box.top - 38 };
   const shift = slide.at
-    ? { x: clamp(visible.width / 2 - slide.at.x * zoom, visible.width - PAGE.width * zoom, 0), y: clamp(visible.height / 2 - slide.at.y * zoom, visible.height - PAGE.height * zoom, 0) }
-    : { x: slide.over ? -330 : 0, y: slide.over ? -60 : 0 };
-  const name = slide.wide ? 'fernhill.example/boards/spring' : 'fernhill.example/trail';
+    ? { x: clamp(visible.width / 2 - slide.at.x * zoom, visible.width - PAGE.width * zoom, 0), y: slide.top ? 0 : clamp(visible.height / 2 - slide.at.y * zoom, visible.height - PAGE.height * zoom, 0) }
+    : { x: slide.over ? -120 : 0, y: 0 };
+  const name = slide.url ?? 'fernhill.example/trail';
   return `<!doctype html><html><head><meta charset="utf-8"><style>
 @font-face { font-family: Inter; src: url("${font}") format("woff2-variations"); font-weight: 100 900; }
 * { box-sizing: border-box; margin: 0; }
@@ -181,8 +196,8 @@ html, body { width: 1280px; height: 800px; overflow: hidden; }
 body { position: relative; font-family: Inter, "Segoe UI", sans-serif; color: ${ink}; background: linear-gradient(150deg, ${from}, ${to}); }
 .words { position: absolute; ${side ? 'left: 60px; top: 0; width: 410px; height: 800px; display: flex; flex-direction: column; justify-content: center;' : 'left: 60px; right: 60px; top: 48px;'} }
 .brand { display: flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 650; ${side ? 'position: absolute; top: 60px;' : 'position: absolute; right: 0; top: 10px;'} }
-.brand img { width: 26px; height: 26px; filter: brightness(0) invert(1); }
-h1 { font-size: ${side ? 62 : 58}px; line-height: 1.03; font-weight: 720; letter-spacing: -.04em; text-wrap: balance; ${side ? '' : 'max-width: 900px;'} }
+.brand img { width: 30px; height: 30px; }
+h1 { font-size: ${side ? 62 : 58}px; line-height: 1.03; font-weight: 720; letter-spacing: -.04em; text-wrap: balance; ${side ? '' : 'max-width: 980px;'} }
 p { margin-top: ${side ? 22 : 14}px; font-size: 23px; line-height: 1.4; font-weight: 480; opacity: .92; text-wrap: pretty; }
 .window { position: absolute; left: ${box.left}px; top: ${box.top}px; width: ${box.width}px; height: ${box.height}px; border-radius: 18px 18px 0 0; overflow: hidden; background: #f4ede3; box-shadow: 0 40px 90px -20px #0009; }
 .bar { height: 38px; display: flex; align-items: center; gap: 14px; padding: 0 16px; background: #1d1f26; }
@@ -191,8 +206,8 @@ p { margin-top: ${side ? 22 : 14}px; font-size: 23px; line-height: 1.4; font-wei
 .content { position: relative; display: flex; height: calc(100% - 38px); overflow: hidden; }
 .page { position: absolute; left: ${shift.x}px; top: ${shift.y}px; width: ${PAGE.width * zoom}px; }
 .panel { position: absolute; left: ${box.width - 300}px; top: 0; width: 300px; }
-.shade { position: absolute; inset: 0; background: #05060a99; }
-.over { position: absolute; left: 60px; top: 76px; width: 640px; border-radius: 18px; box-shadow: 0 40px 90px #000c; }
+.shade { position: absolute; inset: 0; background: #05060a73; }
+.over { position: absolute; left: 110px; top: 50%; width: 540px; transform: translateY(-50%); border-radius: 18px; box-shadow: 0 40px 90px #000c; }
 </style></head><body>
 <div class="words"><div class="brand"><img src="${logo}" alt="">BrowserZap</div><h1>${esc(slide.title)}</h1><p>${esc(slide.sub)}</p></div>
 <div class="window">

@@ -409,7 +409,7 @@ async function launch(cleanup) {
     '--no-default-browser-check',
     '--disable-background-networking',
     '--disable-component-update',
-    '--window-size=1280,900',
+    `--window-size=${process.env.BROWSERZAP_E2E_WINDOW ?? '1280,900'}`,
     // A made-up domain for a picture (scripts/store-screenshots.mjs); unset in every test run.
     ...(process.env.BROWSERZAP_E2E_HOST_RULES ? [`--host-resolver-rules=${process.env.BROWSERZAP_E2E_HOST_RULES}`] : []),
     ...headless,

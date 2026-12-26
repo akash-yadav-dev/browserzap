@@ -21,6 +21,8 @@
     .card img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; pointer-events: none; }
     .card b { display: block; padding: 10px 12px 0; font-size: 14.5px; }
     .card span { padding: 0 12px; font-size: 13px; color: var(--muted); }
+    .slot { display: grid; place-items: center; height: 190px; margin-bottom: 10px; border: 2px dashed #a8977c; border-radius: 12px; font-size: 13px; color: #6f6250; }
+    .card.dropped { outline: 3px solid #6d3fd6; box-shadow: 0 18px 36px #0005; }
     .consent { position: fixed; inset: 0; background: #0f172a8c; display: flex; align-items: flex-end; justify-content: center; }
     .consent .box { width: 640px; margin-bottom: 28px; background: #fff; border-radius: 14px; padding: 20px 22px; box-shadow: 0 20px 50px #0003; }
     .consent h3 { margin: 0 0 6px; font-size: 17px; }
@@ -36,13 +38,14 @@
     <h1>Spring launch</h1>
     <div class="board">
       <section class="col" data-col="todo"><h2>To do</h2>
-        <div class="card" draggable="true"><img src="shop/shoe-1.webp" alt=""><b>Trail Runner 1 photos</b><span>Maya</span></div>
+        <div class="card" draggable="true"><img src="shop/shoe-2.webp" alt=""><b>Trail Runner 2 photos</b><span>Maya</span></div>
       </section>
       <section class="col" data-col="doing"><h2>In progress</h2>
-        <div class="card" draggable="true"><img src="shop/shoe-2.webp" alt=""><b>Trail Runner 2 photos</b><span>Jordan</span></div>
+        <div class="card" draggable="true"><img src="shop/shoe-1.webp" alt=""><b>Trail Runner 1 photos</b><span>Jordan</span></div>
         <div class="card" draggable="true"><b>Price list</b><span>Due Monday</span></div>
       </section>
       <section class="col" data-col="done"><h2>Done</h2>
+        <div class="slot">Drop here</div>
         <div class="card" draggable="true"><b>Size guide</b><span>Sam</span></div>
       </section>
     </div>
@@ -52,7 +55,13 @@
     document.addEventListener('dragstart', (e) => { dragged = e.target.closest('.card'); e.dataTransfer.setData('text/plain', 'card'); });
     for (const col of document.querySelectorAll('.col')) {
       col.addEventListener('dragover', (e) => e.preventDefault());
-      col.addEventListener('drop', (e) => { e.preventDefault(); if (dragged) col.appendChild(dragged); });
+      col.addEventListener('drop', (e) => {
+        e.preventDefault();
+        const slot = col.querySelector('.slot');
+        if (!dragged) return;
+        // The place it came from stays marked, so the picture shows where the card went.
+        if (slot) { dragged.replaceWith(Object.assign(document.createElement('div'), { className: 'slot' })); slot.replaceWith(dragged); dragged.classList.add('dropped'); } else col.appendChild(dragged);
+      });
     }
     if (new URLSearchParams(location.search).get('shot') === 'cookie') {
       document.body.insertAdjacentHTML('beforeend',

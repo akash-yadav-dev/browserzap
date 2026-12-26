@@ -33,6 +33,15 @@ function ModeQuestion() {
     return () => clearTimeout(timer);
   }, []);
 
+  // A long agent name or larger text needs more room than the window opens with: the buttons must never be below its edge.
+  useEffect(() => {
+    const missing = document.documentElement.scrollHeight - window.innerHeight;
+    if (missing <= 0) return;
+    void chrome.windows.getCurrent().then(({ id: windowId, height }) => {
+      if (windowId !== undefined && height !== undefined) return chrome.windows.update(windowId, { height: height + missing });
+    }).catch(() => {});
+  }, [name]);
+
   const answer = (bypass: boolean) => (event: MouseEvent) => {
     if (!event.isTrusted) return;
     void sendToBackground<{ ok?: boolean } | null>('mode_answer', { id, bypass }).then((reply) => {

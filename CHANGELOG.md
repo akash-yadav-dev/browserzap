@@ -10,6 +10,7 @@
   **Approve once**, **Always allow on this site**, **Deny** or **Done**, and then goes on by itself. Before, it asked and came back
   at once, so an agent that ended its turn there never saw your click. One call waits for up to 58 seconds and the agent is told to
   keep waiting after that; if it has stopped anyway, BrowserZap tells you, and your OK still counts for five minutes.
+- **"Your turn" never covers the field you have to fill.** On a small window the card moves to the top when that field is under it.
 - **An OK is for one button on one page, once.** The question is now remembered with its row or section, its page and its tab. An OK
   your agent has not used yet ends when you take over the tab, when you set that kind of action to Block, or when the page changes.
 - **Nothing is pressed for an agent that has gone.** When its connection drops, a call that was waiting for you is cancelled.

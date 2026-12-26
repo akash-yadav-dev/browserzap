@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Fernhill Running: trail shoes</title>
   <!-- A fictional shop, for the Chrome Web Store pictures (scripts/store-screenshots.mjs). Photos: Unsplash License,
-       the same three as the home page demo (web/public/demo/CREDITS.md). ?view=signin shows the sign-in step. -->
+       the same three as the home page demo (web/public/demo/CREDITS.md). ?view=signin shows the sign-in step,
+       ?view=newsletter an email about to go out. -->
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; font: 15px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; color: #1c1917; background: #f4ede3; }
@@ -28,6 +29,16 @@
     form { display: grid; grid-template-columns: 1fr 1fr auto; align-items: end; }
     label { display: grid; gap: 4px; font-size: 13px; color: #6f675c; }
     input { font: inherit; color: #1c1917; padding: 8px 12px; border: 1px solid #d8cbb6; border-radius: 10px; background: #fff; }
+    /* The two single-task views: one photo over the whole page, the task on top of it. */
+    body.photo { min-height: 100vh; background-size: cover; background-repeat: no-repeat; }
+    body.photo h1, body.photo .grid, body.photo .cart { display: none; }
+    body.signin { background-image: url(shop/shoe-1-large.webp); background-position: 50% 6%; }
+    body.signin form { width: 480px; margin: 128px auto 0; padding: 14px; box-shadow: 0 20px 50px #0007; }
+    body.signin button { white-space: nowrap; }
+    body.newsletter { background-image: url(shop/shoe-2-large.webp); background-size: 640px; background-position: 372px 10px; background-color: #f4b98a; background-blend-mode: multiply; }
+    .mail { display: none; align-items: center; gap: 16px; width: 430px; margin: 262px 0 0 auto; padding: 14px 14px 14px 20px; border-radius: 16px; background: #17352b; color: #f7efe2; box-shadow: 0 20px 50px #0005; }
+    .mail p { flex: 1; margin: 0; font-size: 14px; opacity: .85; } .mail b { display: block; font-size: 17px; }
+    body.newsletter .mail { display: flex; }
   </style>
 </head>
 <body>
@@ -40,13 +51,16 @@
       <article><img src="shop/shoe-3.webp" alt="Black running shoe"><div><h2>Trail Runner 3</h2><p>$99.00</p><button type="button" class="add">Add to cart</button></div></article>
     </div>
     <section class="cart" aria-label="Cart"><span id="cart">Your cart is empty</span><button type="button" class="go">Place order</button></section>
+    <section class="mail" aria-label="Spring launch email"><p><b>Spring launch email</b>To 1,240 subscribers</p><button type="button" class="go">Send now</button></section>
     <form hidden aria-label="Sign in"><label>Email<input id="email" type="email"></label><label>Password<input id="password" type="password"></label><button type="button" class="go">Sign in</button></form>
   </main>
   <script>
     for (const add of document.querySelectorAll('.add')) {
       add.onclick = () => { const card = add.closest('article'); document.getElementById('cart').innerHTML = `<b>${card.querySelector('h2').textContent}</b> in your cart, ${card.querySelector('p').textContent}`; };
     }
-    if (new URLSearchParams(location.search).get('view') === 'signin') { document.querySelector('.cart').hidden = true; document.querySelector('.cart').style.display = 'none'; document.querySelector('form').hidden = false; } else { document.querySelector('form').style.display = 'none'; }
+    const view = new URLSearchParams(location.search).get('view');
+    if (view === 'signin' || view === 'newsletter') document.body.classList.add('photo', view);
+    if (view === 'signin') document.querySelector('form').hidden = false; else document.querySelector('form').style.display = 'none';
   </script>
 </body>
 </html>

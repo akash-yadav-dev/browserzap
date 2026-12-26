@@ -203,7 +203,7 @@ async function ask(session: AgentSession): Promise<Question | null> {
   };
   questions.set(session.id, question);
   const opened = await chrome.windows.create({
-    url: `mode.html?id=${question.id}`, type: 'popup', width: 440, height: 400, focused: true,
+    url: `mode.html?id=${question.id}`, type: 'popup', width: 440, height: 480, focused: true,
   }).catch(() => null);
   if (opened?.id === undefined) {
     closeQuestion(session.id, null);

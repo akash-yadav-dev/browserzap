@@ -17,7 +17,7 @@ change carry a tag. Nothing planned goes in (rule 5).
 | REPLACE | Description, second paragraph | Replace the 0.9.2 paragraph with the text below |
 | NEW | Description, after the second paragraph | The two modes (D-0.10-1, D-0.10-3): add the paragraph below |
 | REPLACE | Description, YOU STAY IN CONTROL, the bullet "BrowserZap never types into password…" | Passwords can be typed in bypass mode (D-0.10-5) and the agent waits (D-0.10-6): use the bullet below |
-| CHANGED | Screenshots | The side panel, Settings and the approval card have a new look (D-0.10-4): take new images from the final build |
+| REPLACE | Screenshots, all five | New pictures with the new look (D-0.10-4): `npm run build && node scripts/store-screenshots.mjs` on the final build writes `artifacts/store/1-agent-in-your-chrome.png`, `2-it-asks-first.png`, `3-two-modes.png`, `4-your-turn.png` and `5-drag-and-drop.png`. Copy them to `docs/store/0.9.3/images/` when submitting. Picture 2 shows an email being sent, not a payment: an agent never completes a payment on its own |
 | — | Description | Say nothing about Excel Online: not checked on the live site yet. Google Sheets typing is checked and in the second paragraph |
 | REPLACE | Description, the "Free during early access … Pro (planned)" bullet | Pro is retired (D-0.9-5); use the bullet below |
 

@@ -4,7 +4,7 @@
  * A refused sensitive fill and task_pause both ask the person to do one step in
  * the page. Until now only the side panel said so; the page itself stayed
  * silent. This draws the ask where the person is looking: a card at the bottom
- * centre with the reason and a **Done** button, and — when the step names a
+ * centre (at the top when it would cover the field) with the reason and a **Done** button, and — when the step names a
  * field — a pulsing ring around that field plus focus, so they can type at once.
  *
  * It lives in a closed shadow root like the other overlays: the page sees an
@@ -31,6 +31,8 @@ import { deepActiveElement, editableOf } from './interact';
 
 const PULSE_MS = 1100;
 const CARD_MAX_WIDTH = 380;
+/** Space between the card and the edge of the page area. */
+const CARD_EDGE = 28;
 /** Long messages are the agent's own words; the side panel shows them in full. */
 const MESSAGE_MAX = 420;
 /** How long Done stays out of the way of one agent click. */
@@ -73,7 +75,7 @@ function createParts(root: ShadowRoot): Parts {
   const card = element({
     position: 'absolute',
     left: '50%',
-    bottom: '28px',
+    bottom: `${CARD_EDGE}px`,
     transform: 'translateX(-50%)',
     width: `min(${CARD_MAX_WIDTH}px, calc(100vw - 32px))`,
     'box-sizing': 'border-box',
@@ -174,9 +176,22 @@ function hideRing(): void {
   }
 }
 
+/** Never on top of the field the person has to fill: the card moves to the top when that field is under it. */
+function placeCard(field: Element | null): void {
+  if (!parts) return;
+  const { offsetWidth: width, offsetHeight: height } = parts.card;
+  const rect = field?.isConnected ? field.getBoundingClientRect() : null;
+  const top = innerHeight - CARD_EDGE - height;
+  const covers = rect !== null && rect.bottom > top - 8 && rect.top < innerHeight
+    && rect.right > (innerWidth - width) / 2 && rect.left < (innerWidth + width) / 2;
+  const roomAbove = rect !== null && rect.top - 8 > CARD_EDGE + height;
+  setStyle(parts.card, covers && roomAbove ? { top: `${CARD_EDGE}px`, bottom: 'auto' } : { top: 'auto', bottom: `${CARD_EDGE}px` });
+}
+
 function markField(field: Element | null): void {
   if (!parts) return;
   hideRing();
+  placeCard(field);
   if (!field || !field.isConnected) return;
   const p = parts;
   const paintRing = (): void => {
@@ -188,6 +203,7 @@ function markField(field: Element | null): void {
       transform: `translate3d(${Math.round(rect.left - 3)}px, ${Math.round(rect.top - 3)}px, 0)`,
       opacity: '1',
     });
+    placeCard(field);
   };
   paintRing();
   follow = paintRing;
@@ -230,12 +246,13 @@ function paint(): Record<string, unknown> {
   document.addEventListener('input', noteTyping, true);
   if (!current.field) current.field = fieldFor(current.target);
   const field = current.field;
-  dress(parts.card, () => behind(innerWidth / 2, innerHeight - 60));
-  dress(parts.frame, () => (current.field ? parentOf(current.field) : null));
   // Focus first: focusing scrolls the field into view, and the ring then marks
   // where it actually is.
   const focused = focusField(field);
   markField(field);
+  const { card } = parts;
+  dress(card, () => { const at = card.getBoundingClientRect(); return behind(innerWidth / 2, at.top + at.height / 2); });
+  dress(parts.frame, () => (current.field ? parentOf(current.field) : null));
   return { ok: true, ringed: Boolean(field), focused };
 }
 
