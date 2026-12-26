@@ -372,6 +372,7 @@ export async function doDialogs(id: string, ctx: ActionContext, params: Params):
       origin: originOf(state?.url ?? ''),
       summary,
       risk,
+      url: state?.url,
     }, approvalId);
     if (ctx.signal?.aborted) {
       return failed(id, 'CANCELLED', 'The call was cancelled while it waited for approval; the dialog was not answered.', {}, state);

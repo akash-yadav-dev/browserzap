@@ -63,8 +63,8 @@ function ModeQuestion() {
         </p>
       </div>
       <ul class="m-0 flex list-none flex-col gap-2 rounded-xl border border-line bg-bg-1 p-3 text-[12px] leading-relaxed">
-        <li>It submits, sends, deletes, uploads and types passwords on its own.</li>
-        <li>Payments still ask you, going by the words on the button or a card field in the form. Card and bank details are always yours to type.</li>
+        <li>It submits, sends, deletes, uploads and types passwords, codes and ID numbers on its own.</li>
+        <li>Payments still ask you, and card and bank details stay yours to type. Both are recognised by their words, so stay close at a checkout.</li>
         <li>What you set to Block stays blocked.</li>
         <li>It ends with this task. You can go back to default mode at any time in the side panel.</li>
       </ul>

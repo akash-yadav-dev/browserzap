@@ -40,6 +40,25 @@ is left is listed under [Still to do](#still-to-do).
 Owner's idea: a list of sites, such as `localhost` or a staging address, where bypass mode is on by itself, so a test with a local
 login never stops. Only the person can add a site. Payments still ask there. Not built; see D-0.10-5.
 
+## After this release: a new design for the side panel
+
+Owner, 26 December 2026: the side panel looks generic. 0.9.3 gave it the website's colours, not a design. What is wrong with it:
+
+- **Everything is a box.** Each step is an outlined pill of its own, so ten small steps look like ten buttons, and none of them can
+  be pressed. The agent card, the message box and the buttons wear the same white box, so nothing stands out.
+- **The one thing that matters is not visible.** What the agent does now looks the same as what it did five minutes ago, and a
+  question for the person is one more row in the list.
+- **It repeats itself.** The agent's name, icon and time stand above every group. "Agent working", the profile and "connected" take
+  two lines at the top, and the agent card says "working" again at the bottom.
+- **It speaks like a log.** "Control: collaborative", "Waited for the page". A red dot marks a failed step without a reason, and by
+  colour alone.
+- **The space is used badly.** With one step there is an empty page and no word about what to do. The bottom takes a quarter of the
+  height: agent card, message box, two buttons and a help text. "Clear conversation" floats in the middle of the list.
+
+Direction: one quiet list of steps without boxes, the current step large at the top, a card only for a question to the person, one
+line for the status, and plain words. The demo on the home page is the level to reach. First pictures of two or three designs, light
+and dark, for the owner to choose from; code after that.
+
 ## 3. Smaller things found on the way
 
 - Fixed: the agent did not wait for **Approve once**, **Always allow** or **Done** (D-0.10-6). Bypass mode signs in (D-0.10-5).

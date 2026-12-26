@@ -26,7 +26,7 @@ import { clean, clip, parentOf } from './dom';
 import { match } from './match';
 import { state } from './state';
 import { behind, dress } from './look';
-import { FONT, HANDOFF_HOST_ATTR, type Host, cardBadge, cardButton, element, ensureHost, pointerYield, reducedMotion, restoreHost, setStyle, suppressHost, swallow } from './overlay';
+import { FONT, HANDOFF_HOST_ATTR, type Host, cardBadge, cardButton, element, ensureHost, pointerYield, pressedByAgent, reducedMotion, restoreHost, setStyle, suppressHost, swallow } from './overlay';
 import { deepActiveElement, editableOf } from './interact';
 
 const PULSE_MS = 1100;
@@ -108,7 +108,7 @@ function createParts(root: ShadowRoot): Parts {
   done.addEventListener('mousedown', swallow);
   done.addEventListener('click', (event) => {
     swallow(event);
-    if (!event.isTrusted) return;
+    if (!event.isTrusted || pressedByAgent(event)) return;
     try {
       // The service worker confirms the hand-off is still open, for this tab,
       // before handing control back — exactly like the side panel's own button.

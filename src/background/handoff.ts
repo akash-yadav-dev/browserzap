@@ -28,6 +28,12 @@ import { getSessionTab } from './session-tabs';
 
 const RESUME_MAX_WAIT_MS = 20_000;
 
+/** Given once by service-worker.ts, which owns the approvals. */
+let dropApprovals: (sessionId: string) => void = () => {};
+export function connectHandoff(parts: { dropApprovals: (sessionId: string) => void }): void {
+  dropApprovals = parts.dropApprovals;
+}
+
 export const pauseWaiters = new Map<string, Array<() => void>>();
 /**
  * Documents where the user completed a verification handoff (docId → session). Dropped when the session ends; the cap
@@ -47,6 +53,8 @@ export function takeControl(session: AgentSession, reason: string): void {
   for (const entry of inflight.values()) {
     if (entry.session === session.id) entry.controller.abort();
   }
+  // Stop takes back every answer too: an OK nobody has used yet must not wait for the agent's return.
+  dropApprovals(session.id);
   // A hand-off the person stops out of is over: its card is taken off the page
   // below, so no Done button is left for them to press, and the agent must not
   // sit in a task_resume waiting for one. The pause is dropped rather than marked

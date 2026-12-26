@@ -254,6 +254,8 @@ export async function doPressKey(id: string, ctx: ActionContext, params: Params)
       origin: page.origin,
       summary: `Press ${describeKey(parsed)}, which ${context.submits.action ?? 'submits'} ${context.submits.role} "${context.submits.name}"`,
       risk: context.risk,
+      docId: context.docId,
+      url: page.url,
     }, params.approvalId as string | undefined, context.ref);
     // The approval may have been held for a while, and focus can move meanwhile (the page, or the person's own Tab).
     // The key goes only to the control that was approved: anything else is looked at again from the start.

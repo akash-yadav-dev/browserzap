@@ -1460,14 +1460,7 @@ e2e('Stop on the page: a script cannot press it, the person can, and the agent i
       what: 'the indicator to go when the user takes control',
     });
   } finally {
-    // Hand control back the way the side panel does.
-    await until(() => stack.panelEval(`!!document.querySelector('.mode-btn[data-mode="collaborative"]')`), {
-      what: 'the side panel control switch',
-    });
-    await stack.panelEval(`document.querySelector('.mode-btn[data-mode="collaborative"]').click()`);
-    await until(async () => (await call('page_inspect', {})).ok === true, {
-      timeout: 10000, what: 'the agent to get control back',
-    });
+    await handBackWithModeButton();
   }
 });
 
@@ -1676,6 +1669,9 @@ async function takeOverInPanel() {
   await stack.panelEval(`document.querySelector('.mode-btn[data-mode="user"]').click()`);
 }
 async function handBackWithModeButton() {
+  // The person never got control: the test failed before that, and its own error is the one to show.
+  if (await stack.panelEval(`!!document.querySelector('.mode-btn[data-mode="user"]')`)
+    && (await call('page_inspect', {})).error?.code !== 'USER_ACTION_REQUIRED') return;
   await until(() => stack.panelEval(`!!document.querySelector('.mode-btn[data-mode="collaborative"]')`), { what: 'the Hand back button' });
   await stack.panelEval(`document.querySelector('.mode-btn[data-mode="collaborative"]').click()`);
   await until(async () => (await call('page_inspect', {})).ok === true, { timeout: 10000, what: 'the agent to get control back' });

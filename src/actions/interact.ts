@@ -97,7 +97,8 @@ export async function doClick(id: string, ctx: ActionContext, params: Params): P
       origin: page.origin,
       summary: `Click ${describeResolved(pressed)}`,
       risk: pressed.risk,
-      element: `${resolved.docId}|${pressed.ref}`,
+      docId: resolved.docId,
+      url: resolved.url,
     }, params.approvalId as string | undefined, pressed.ref);
     // Approval may have taken a while; re-resolve so the click lands on the
     // element that was approved, at its current position.

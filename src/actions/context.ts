@@ -13,8 +13,10 @@ export interface ApprovalRequest {
   origin: string;
   summary: string;
   risk: Risk;
-  /** The very element, as document + ref: two "Delete" buttons share a name, and an answer is for one of them. */
-  element?: string;
+  /** The page and the control the person is asked about: two "Delete" buttons share a name, and an answer is for one. */
+  docId?: string;
+  url?: string;
+  ref?: string;
   /** Permission category (Settings → Permissions); derived from `risk` when absent. */
   category?: PermissionCategory;
 }

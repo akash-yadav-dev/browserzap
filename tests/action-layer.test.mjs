@@ -297,7 +297,7 @@ test('R2-02: a new approval and a decision broadcast urgently', async () => {
   assert.deepEqual(a.broadcasts, [true, true], 'decision: urgent');
 });
 
-test('R2-02: dropPendingApprovals removes only that session\'s pending records, wakes waiters, broadcasts urgently', async () => {
+test('R2-02: dropApprovals removes only that session\'s records, wakes waiters, broadcasts urgently', async () => {
   const a = approvalsWithSpy();
   const panelApproval = await a.makeApprover({ id: 'panel', name: 'Panel' }, new AbortController().signal)(request);
   const agentApproval = await a.makeApprover({ id: 'agent-1', name: 'Agent' }, new AbortController().signal)(request);
@@ -306,7 +306,7 @@ test('R2-02: dropPendingApprovals removes only that session\'s pending records, 
   const started = Date.now();
   const waiting = a.makeApprover({ id: 'panel', name: 'Panel' }, new AbortController().signal)(request, panelApproval.approvalId);
   await flush();
-  a.dropPendingApprovals('panel');
+  a.dropApprovals('panel');
   const woke = await waiting;
   assert.ok(Date.now() - started < 1000, 'the waiter woke at once');
   assert.notEqual(woke.status, 'approved');
@@ -345,14 +345,14 @@ test('a call cancelled while the permissions are read leaves no approval behind'
   const cancel = new AbortController();
   const asking = a.makeApprover({ id: 'panel', name: 'Panel' }, cancel.signal)(request);
   cancel.abort();
-  a.dropPendingApprovals('panel');
+  a.dropApprovals('panel');
   assert.notEqual((await asking).status, 'approved');
   assert.equal(a.approvals.size, 0, 'no card is left for a run that ended');
 });
 
 test('R2-02: a drop with nothing pending does not broadcast', () => {
   const a = approvalsWithSpy();
-  a.dropPendingApprovals('panel');
+  a.dropApprovals('panel');
   assert.deepEqual(a.broadcasts, []);
 });
 
@@ -1109,15 +1109,75 @@ test('approval: a repeat without the id joins the open question, and picks up an
   assert.equal((await approver(request)).status, 'pending', 'a new call asks again');
 });
 
-test('approval: an OK for a button in one row is not an OK for the same button in another row', async () => {
+// Security review of 0.9.3: an OK is for one question, on one page, in one tab, for one press.
+test('approval: an OK is good only for the same sentence, control, page and tab', async () => {
+  const asked = { ...request, fingerprint: 'button|delete', summary: 'Click button "Delete" in "Row 1"', docId: 'd1', url: 'http://shop.test/orders/1', ref: 'e1' };
+  const others = [
+    [{ ...asked, summary: 'Click button "Delete" in "Row 2"', ref: 'e2' }, {}, 'another row'],
+    [{ ...asked, summary: 'Click button "Delete" in "Row 2"' }, {}, 'the same element, given another row by a list that reuses it'],
+    [{ ...asked, ref: 'e2' }, {}, 'a look-alike with the same sentence, the first one still there'],
+    [{ ...asked, docId: 'd2' }, {}, 'the page was loaded again'],
+    [{ ...asked, url: 'http://shop.test/orders/2' }, {}, 'an app that changed its page without loading'],
+    [asked, { tabId: 8 }, 'another tab'],
+  ];
+  for (const [other, options, why, withId] of others.flatMap((row) => [[...row, false], [...row, true]])) {
+    const a = approvalsUnderTest();
+    const ask = (question, more = {}, id = undefined) => a.makeApprover(session(), new AbortController().signal, { tabId: 7, gone: async () => false, ...more })(question, id);
+    const first = await ask(asked);
+    a.decideApproval('s1', first.approvalId, true);
+    const answer = await ask(other, options, withId ? first.approvalId : undefined);
+    assert.equal(answer.status, 'pending', why);
+    assert.notEqual(answer.approvalId, first.approvalId, why);
+    assert.equal((await ask(asked)).status, 'approved', `${why}: the OK still counts for what was asked`);
+  }
+});
+
+test('approval: a page that redrew the button while the person read keeps their OK', async () => {
+  const a = approvalsUnderTest();
+  const gone = [];
+  const approver = a.makeApprover(session(), new AbortController().signal, { tabId: 7, gone: async (ref) => { gone.push(ref); return true; } });
+  const asked = { ...request, docId: 'd1', url: 'http://shop.test/', ref: 'e1' };
+  const first = await approver(asked);
+  a.decideApproval('s1', first.approvalId, true);
+  assert.equal((await approver({ ...asked, ref: 'e9' }, first.approvalId)).status, 'approved');
+  assert.deepEqual(gone, ['e1']);
+});
+
+test('approval: two calls that wait for one answer get one press, and a cancelled one leaves the OK for the next', async () => {
+  const a = approvalsUnderTest();
+  const first = await a.makeApprover(session(), new AbortController().signal)(request);
+  const stopped = new AbortController();
+  const cancelled = a.makeApprover(session(), stopped.signal)(request, first.approvalId);
+  const pair = [1, 2].map(() => a.makeApprover(session(), new AbortController().signal)(request, first.approvalId));
+  await flush();
+  stopped.abort();
+  a.decideApproval('s1', first.approvalId, true);
+  assert.equal((await cancelled).status, 'pending');
+  assert.deepEqual((await Promise.all(pair)).map((d) => d.status).sort(), ['approved', 'pending']);
+  assert.equal(a.approvalsFor('s1').length, 1, 'the second call asks for itself');
+});
+
+test('approval: Block set after the OK was given wins', async () => {
+  const change = (value) => { for (const fn of listeners.get('storage.onChanged') ?? []) fn({ bz_permissions: { newValue: value } }, 'local'); };
   const a = approvalsUnderTest();
   const approver = a.makeApprover(session(), new AbortController().signal);
-  const row = (n) => ({ ...request, fingerprint: 'button|delete', summary: `Click button "Delete" in "Row ${n}"`, element: `doc|e${n}` });
-  const first = await approver(row(1));
+  const first = await approver(request);
   a.decideApproval('s1', first.approvalId, true);
-  const other = await approver(row(2));
-  assert.equal(other.status, 'pending');
-  assert.notEqual(other.approvalId, first.approvalId);
+  change({ categories: Object.fromEntries(['submit', 'send', 'delete', 'upload', 'payment'].map((c) => [c, 'block'])) });
+  try {
+    assert.equal((await approver(request, first.approvalId)).status, 'blocked');
+  } finally {
+    change(undefined);
+  }
+});
+
+test('approval: when the person takes the tab, an OK nobody used is gone', async () => {
+  const a = approvalsUnderTest();
+  const approver = a.makeApprover(session(), new AbortController().signal);
+  const first = await approver(request);
+  a.decideApproval('s1', first.approvalId, true);
+  a.dropApprovals('s1');
+  assert.equal((await approver(request, first.approvalId)).status, 'pending', 'asked again');
 });
 
 test('approval: an OK nobody picks up is said out loud; one that is used is not', async (t) => {

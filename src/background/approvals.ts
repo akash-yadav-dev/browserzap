@@ -1,7 +1,8 @@
 /**
  * Approvals for consequential actions (submit, delete, pay…): one-time,
- * bound to the element's role + name and the origin the user saw, valid
- * 5 minutes, single use, superseded by the session's next request.
+ * bound to the question the person read (its sentence, the control, the page
+ * and the tab), valid 5 minutes, single use, superseded by the session's next
+ * request and dropped when the person takes the tab.
  * Moved out of service-worker.ts (docs/AUDIT.md AU-30); behaviour unchanged.
  */
 
@@ -32,12 +33,19 @@ export interface ApproverOptions {
    * Asked once, when a new approval is created. Absent: no hold, the behaviour before perf wave 1.
    */
   watched?: () => boolean;
+  /** The tab the call acts on: an OK given for one tab is never used in another. */
+  tabId?: number;
+  /** Whether the control behind this ref has left the page (a redraw put a new one in its place). */
+  gone?: (ref: string) => Promise<boolean>;
 }
 
 interface ApprovalRecord extends PendingApproval {
   sessionId: string;
   fingerprint: string;
-  element?: string;
+  tabId?: number;
+  docId?: string;
+  url?: string;
+  ref?: string;
   category: PermissionCategory;
   waiters: Array<() => void>;
 }
@@ -50,6 +58,8 @@ export function waitFor(list: Array<() => void>, ms: number, signal: AbortSignal
       resolve();
     };
     const timer = setTimeout(done, ms);
+    // A signal that was aborted before the wait began never fires again.
+    if (signal.aborted) return done();
     signal.addEventListener('abort', done, { once: true });
     list.push(done);
   });
@@ -59,12 +69,10 @@ export function waitFor(list: Array<() => void>, ms: number, signal: AbortSignal
 const sameName = (record: ApprovalRecord, request: ApprovalRequest) =>
   record.fingerprint === request.fingerprint && record.origin === request.origin;
 
-/**
- * The very question the person saw: the same sentence (it names the row or section), or the same element when words
- * around it changed meanwhile. An OK for "Delete" in one row is never an OK for "Delete" in another.
- */
-const sameQuestion = (record: ApprovalRecord, request: ApprovalRequest) =>
-  sameName(record, request) && (record.summary === request.summary || (record.element !== undefined && record.element === request.element));
+/** The same sentence (it names the row or section), asked about the same page in the same tab. */
+const sameWords = (record: ApprovalRecord, request: ApprovalRequest, tabId: number | undefined) =>
+  sameName(record, request) && record.summary === request.summary
+  && record.tabId === tabId && record.docId === request.docId && record.url === request.url;
 
 /** An approval nobody has used this long after the person gave it: the agent has stopped waiting. */
 const UNUSED_AFTER_MS = 4_000;
@@ -108,14 +116,19 @@ export function createApprovals({ addLog, broadcastState }: {
 }) {
   const approvals = new Map<string, ApprovalRecord>();
 
+  /** Take one question away: its card and notification go, and a call that waited for it wakes. */
+  function drop(record: ApprovalRecord): void {
+    approvals.delete(record.id);
+    record.waiters.splice(0).forEach((wake) => wake());
+    chrome.notifications.clear(`approval-${record.id}`).catch(() => {});
+  }
+
   function approvalsFor(sessionId: string): PendingApproval[] {
     const now = Date.now();
     const out: PendingApproval[] = [];
-    for (const [id, a] of approvals) {
+    for (const a of approvals.values()) {
       if (a.expiresAt < now) {
-        approvals.delete(id);
-        a.waiters.splice(0).forEach((wake) => wake());
-        chrome.notifications.clear(`approval-${id}`).catch(() => {});
+        drop(a);
         continue;
       }
       if (a.sessionId === sessionId && a.status === 'pending') {
@@ -131,6 +144,41 @@ export function createApprovals({ addLog, broadcastState }: {
   function makeApprover(session: AgentSession, signal: AbortSignal, options: ApproverOptions = {}) {
     return async (request: ApprovalRequest, approvalId?: string): Promise<ApprovalDecision> => {
       const live = (record: ApprovalRecord | undefined) => Boolean(record && record.sessionId === session.id && record.expiresAt > Date.now());
+      /**
+       * The very question the person saw. An OK for "Delete" in one row is never an OK for "Delete" in another: the
+       * sentence must be the same and so must the control. A page that redrew itself while the person read has a new
+       * control in the old one's place; that is still the same question, two look-alikes side by side are not.
+       */
+      const sameQuestion = async (record: ApprovalRecord) => sameWords(record, request, options.tabId)
+        && (record.ref === request.ref || (record.ref !== undefined && request.ref !== undefined && await options.gone?.(record.ref) === true));
+
+      // Block always wins (even over Bypass Mode, site allowances and an OK given before it was set). Payments always
+      // ask (or stay blocked). Active Bypass Mode skips non-payment prompts while preserving `risk` in evidence so
+      // workflow replay still never auto-retries consequential steps.
+      const category = categoryOf(request.risk, request.category);
+      const judge = async () => {
+        const [permissions, bypass] = await Promise.all([currentPermissions(), currentBypass()]);
+        const verdict = resolvePermissionDecision(permissions, bypassFor(session.mode, bypass), category, request.origin);
+        const alsoDelete = blockedAsDelete(permissions, category, request.fingerprint, DESTRUCTIVE_RE);
+        return { verdict, alsoDelete, blocked: verdict.choice === 'block' || alsoDelete };
+      };
+      const blocked = (alsoDelete: boolean): ApprovalDecision => {
+        addLog({ source: 'system', session: session.id, action: 'Blocked by your settings', details: `${request.summary} (${describeCategory(alsoDelete ? 'delete' : category)})`, status: 'error' });
+        return { status: 'blocked' };
+      };
+      /**
+       * Use the person's OK. Single use: only the call that takes the record out may act on it, so of two calls that
+       * waited for one answer the second gets null and asks for itself. A cancelled call leaves the OK where it is.
+       */
+      const use = async (record: ApprovalRecord): Promise<ApprovalDecision | null> => {
+        if (signal.aborted) return { status: 'pending', approvalId: record.id };
+        if (!approvals.delete(record.id)) return null;
+        const now = await judge();
+        if (now.blocked) return blocked(now.alsoDelete);
+        addLog({ source: 'user', session: session.id, action: 'Approved', details: record.summary, status: 'success' });
+        return { status: 'approved', by: 'person' };
+      };
+
       const named = approvalId ? approvals.get(approvalId) : undefined;
       // An approval is bound to the exact element and site the user saw.
       if (named && live(named) && !sameName(named, request)) {
@@ -140,36 +188,33 @@ export function createApprovals({ addLog, broadcastState }: {
       // Without the id, or with one that ran out, the same question is still the same question: an agent that forgot the
       // id must neither lose an OK the person already gave nor make them give it twice. A no belongs to the call that
       // asked: when the person tells their agent to go on after all, they are asked again.
-      const existing = named && live(named) && sameQuestion(named, request)
-        ? named
-        : [...approvals.values()].find((record) => live(record) && record.status !== 'denied' && sameQuestion(record, request));
+      let existing = named && live(named) && await sameQuestion(named) ? named : undefined;
+      for (const record of existing ? [] : [...approvals.values()]) {
+        if (live(record) && record.status !== 'denied' && await sameQuestion(record)) { existing = record; break; }
+      }
+
+      const { verdict, alsoDelete, blocked: isBlocked } = await judge();
+      if (isBlocked) return blocked(alsoDelete);
+
       if (existing) {
-        if (existing.status === 'pending') {
+        // Allowed since the question was put (bypass switched on, a setting changed): the open card has no use left.
+        if (existing.status === 'pending' && verdict.choice === 'allow') {
+          drop(existing);
+          broadcastState(true);
+        } else if (existing.status === 'pending') {
           await waitFor(existing.waiters, LIMITS.APPROVAL_HOLD_MS, signal);
+          if (existing.status === 'pending') return { status: 'pending', approvalId: existing.id };
         }
-        if (existing.status === 'approved') {
-          approvals.delete(existing.id); // single use
-          addLog({ source: 'user', session: session.id, action: 'Approved', details: existing.summary, status: 'success' });
-          return { status: 'approved', by: 'person' };
-        }
-        if (existing.status === 'denied') {
+        // Read again: the wait above changes it.
+        const answered = existing.status as ApprovalRecord['status'];
+        if (answered === 'denied') {
           approvals.delete(existing.id);
           return { status: 'denied', approvalId: existing.id };
         }
-        return { status: 'pending', approvalId: existing.id };
+        const used = answered === 'approved' ? await use(existing) : null;
+        if (used) return used;
       }
 
-      // Block always wins (even over Bypass Mode and site allowances). Payments always ask (or stay blocked).
-      // Active Bypass Mode skips non-payment prompts while preserving `risk` in evidence so workflow replay still
-      // never auto-retries consequential steps.
-      const category = categoryOf(request.risk, request.category);
-      const [permissions, bypass] = await Promise.all([currentPermissions(), currentBypass()]);
-      const verdict = resolvePermissionDecision(permissions, bypassFor(session.mode, bypass), category, request.origin);
-      const alsoDelete = blockedAsDelete(permissions, category, request.fingerprint, DESTRUCTIVE_RE);
-      if (verdict.choice === 'block' || alsoDelete) {
-        addLog({ source: 'system', session: session.id, action: 'Blocked by your settings', details: `${request.summary} (${describeCategory(alsoDelete ? 'delete' : category)})`, status: 'error' });
-        return { status: 'blocked' };
-      }
       if (verdict.choice === 'allow') {
         addLog({
           source: 'system',
@@ -189,12 +234,8 @@ export function createApprovals({ addLog, broadcastState }: {
       // A new request supersedes this session's older pending ones: the agent has
       // moved on, and a stale prompt left in the panel could be approved by
       // mistake in place of the one the user is reading about.
-      for (const [oldId, old] of approvals) {
-        if (old.sessionId === session.id && old.status === 'pending') {
-          approvals.delete(oldId);
-          old.waiters.splice(0).forEach((wake) => wake());
-          chrome.notifications.clear(`approval-${oldId}`).catch(() => {});
-        }
+      for (const old of approvals.values()) {
+        if (old.sessionId === session.id && old.status === 'pending') drop(old);
       }
 
       const id = crypto.randomUUID();
@@ -205,7 +246,10 @@ export function createApprovals({ addLog, broadcastState }: {
         origin: request.origin,
         summary: request.summary,
         risk: request.risk,
-        element: request.element,
+        tabId: options.tabId,
+        docId: request.docId,
+        url: request.url,
+        ref: request.ref,
         category,
         status: 'pending',
         expiresAt: Date.now() + APPROVAL_TTL_MS,
@@ -223,11 +267,7 @@ export function createApprovals({ addLog, broadcastState }: {
         // card is drawn only once this call answers `pending`.
         await holdWhileWatched(created.waiters, () => options.watched?.() === true, signal);
         const decided = approvals.get(id);
-        if (decided?.status === 'approved') {
-          approvals.delete(id); // single use
-          addLog({ source: 'user', session: session.id, action: 'Approved', details: decided.summary, status: 'success' });
-          return { status: 'approved', by: 'person' };
-        }
+        if (decided?.status === 'approved') return await use(decided) ?? { status: 'pending', approvalId: id };
         if (decided?.status === 'denied') {
           approvals.delete(id);
           return { status: 'denied', approvalId: id };
@@ -247,9 +287,7 @@ export function createApprovals({ addLog, broadcastState }: {
     // An approval lives five minutes. A card or panel row that stayed on screen longer is stale: pressing it decides
     // nothing, and "Always allow on this site" is never written from it.
     if (record.expiresAt <= Date.now()) {
-      approvals.delete(approvalId);
-      record.waiters.splice(0).forEach((wake) => wake());
-      chrome.notifications.clear(`approval-${approvalId}`).catch(() => {});
+      drop(record);
       broadcastState(true);
       return;
     }
@@ -274,20 +312,15 @@ export function createApprovals({ addLog, broadcastState }: {
   }
 
   /**
-   * Remove a session's pending approvals: the run that asked for them ended (a cancelled panel run), so no call can
-   * use them, and a card left in the panel could only be pressed to no effect (R2-02). Waiters wake and see no record.
+   * Remove everything a session was asked or allowed: the run that asked ended (a cancelled panel run, R2-02) or the
+   * person took the tab. A card left in the panel could only be pressed to no effect, and an OK nobody used yet must
+   * not survive the person's Stop. Waiters wake and see no record.
    */
-  function dropPendingApprovals(sessionId: string): void {
-    let dropped = false;
-    for (const [id, a] of approvals) {
-      if (a.sessionId !== sessionId || a.status !== 'pending') continue;
-      approvals.delete(id);
-      a.waiters.splice(0).forEach((wake) => wake());
-      chrome.notifications.clear(`approval-${id}`).catch(() => {});
-      dropped = true;
-    }
-    if (dropped) broadcastState(true);
+  function dropApprovals(sessionId: string): void {
+    const own = [...approvals.values()].filter((a) => a.sessionId === sessionId);
+    own.forEach(drop);
+    if (own.length) broadcastState(true);
   }
 
-  return { approvals, approvalsFor, makeApprover, decideApproval, dropPendingApprovals };
+  return { approvals, approvalsFor, makeApprover, decideApproval, dropApprovals };
 }

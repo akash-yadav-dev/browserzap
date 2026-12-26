@@ -69,7 +69,7 @@ export async function requireApproval(
   // stays up — the service worker clears it when the person decides, and the
   // engine clears it after two minutes on its own.
   if (ringRef) engine(ctx.tabId, 'indicator', { phase: 'ring', ref: ringRef }, 1500).catch(() => {});
-  const decision = await ctx.approve(request, approvalId);
+  const decision = await ctx.approve({ ...request, ref: ringRef }, approvalId);
   // Cancelled while it waited: nothing is pressed, even when the answer was yes, and no card or ring is left behind.
   if (ctx.signal?.aborted) {
     if (ringRef) engine(ctx.tabId, 'indicator', { phase: 'ringHide' }, 1500).catch(() => {});

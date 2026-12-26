@@ -83,6 +83,48 @@ export function noteYieldPoint(point: { x: number; y: number }, ms: number): voi
   const now = Date.now();
   livePoints = livePoints.filter((p) => p.until > now);
   livePoints.push({ x: point.x, y: point.y, until: now + ms });
+  expectPress(point);
+}
+
+/**
+ * Presses the agent has announced and this page has not seen yet. The step-aside above ends by a timer, and a page can hold
+ * every timer and event back for longer than that (a slow computer, or a script that blocks on purpose when the mouse
+ * moves): the agent's own press then arrives after the card is back. So a button that decides something also asks whose
+ * press it was (`pressedByAgent`). An event's `timeStamp` is when it was sent, not when the page got round to it.
+ */
+let expected: Array<{ x: number; y: number; at: number }> = [];
+/** The agent's press that arrived last; its click belongs to it. */
+let arrived: { x: number; y: number; at: number } | null = null;
+let watchingPresses = false;
+/** The press follows its announcement at once; this is room for a slow extension, not for a slow page. */
+const PRESS_FOLLOWS_MS = 5000;
+/** A press and its click are sent together. */
+const CLICK_FOLLOWS_MS = 1000;
+/** The press is sent to the announced point; allow for rounding. */
+const PRESS_SLACK_PX = 2;
+
+const atPoint = (event: MouseEvent, p: { x: number; y: number }): boolean =>
+  Math.abs(event.clientX - p.x) <= PRESS_SLACK_PX && Math.abs(event.clientY - p.y) <= PRESS_SLACK_PX;
+
+function expectPress(point: { x: number; y: number }): void {
+  expected = expected.filter((p) => performance.now() - p.at < 60_000 && !(p.x === point.x && p.y === point.y));
+  expected.push({ x: point.x, y: point.y, at: performance.now() });
+  if (watchingPresses) return;
+  watchingPresses = true;
+  addEventListener('pointerdown', (event) => {
+    if (!event.isTrusted) return;
+    const mine = expected.find((p) => event.timeStamp - p.at < PRESS_FOLLOWS_MS && atPoint(event, p));
+    // Seen once: the person's own press at the same spot a moment later is theirs.
+    if (mine) expected = expected.filter((p) => p !== mine);
+    arrived = mine ? { x: event.clientX, y: event.clientY, at: event.timeStamp } : null;
+  }, { capture: true, passive: true });
+}
+
+/** Whether this trusted press or click is the agent's own, landing on a part of ours: it decides nothing. */
+export function pressedByAgent(event: MouseEvent): boolean {
+  if (arrived && event.timeStamp - arrived.at < CLICK_FOLLOWS_MS && atPoint(event, arrived)) return true;
+  // The page kept the press from the listener above.
+  return expected.some((p) => event.timeStamp - p.at < PRESS_FOLLOWS_MS && atPoint(event, p));
 }
 
 /** The latest end of a live point that is on `rect`, or 0 when none is. */

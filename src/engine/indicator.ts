@@ -15,7 +15,7 @@
 
 import { parentOf } from './dom';
 import { behind, dress } from './look';
-import { APPROVAL_HOST_ATTR, CONTROL_HOST_ATTR, FONT, type Host, cardButton, element, ensureHost, pointerYield, reducedMotion, setStyle, swallow } from './overlay';
+import { APPROVAL_HOST_ATTR, CONTROL_HOST_ATTR, FONT, type Host, cardButton, element, ensureHost, pointerYield, pressedByAgent, reducedMotion, setStyle, swallow } from './overlay';
 import { state } from './state';
 
 /** Kept up while an action is running; the next action refreshes it. */
@@ -114,7 +114,7 @@ function createParts(root: ShadowRoot): Parts {
   stop.addEventListener('mousedown', swallow);
   stop.addEventListener('click', (event) => {
     swallow(event);
-    if (!event.isTrusted) return;
+    if (!event.isTrusted || pressedByAgent(event)) return;
     try {
       chrome.runtime.sendMessage({ source: 'engine-control', type: 'stop' }).catch(() => {});
     } catch {

@@ -27,13 +27,15 @@ No new extension permissions. Keep the other listing fields.
 
 **REPLACE** the second paragraph of the 0.9.2 description with this text.
 
-> New in 0.9.3. Your agent types rows into Google Sheets without losing a letter. BrowserZap keeps your Stop and handoff choices across extension worker restarts, handles approval prompts more reliably on busy pages, and tells you when Chrome could not fully reset a device preview. You can retry Reset from the side panel.
+> New in 0.9.3. Your agent types rows into Google Sheets and waits for each cell to open. BrowserZap keeps your Stop and handoff choices across extension worker restarts, handles approval prompts more reliably on busy pages, and tells you when Chrome could not fully reset a device preview. You can retry Reset from the side panel.
 
 **NEW** paragraph after it.
 
-> Two modes. In default mode your agent asks before it submits, sends, deletes or pays. In bypass mode it goes ahead without asking, except for payments. Only you can say yes to bypass mode, and your agent cannot change the mode once it has started. Actions you block stay blocked. In default mode you type passwords and one-time codes yourself; in bypass mode your agent can type the ones you gave it, such as a test login. Card and bank details are always yours to type.
+> Two modes. In default mode your agent asks before it submits, sends, deletes or pays. In bypass mode it goes ahead without asking, except for payments. Only you can say yes to bypass mode, and your agent cannot change the mode once it has started. Actions you block stay blocked. In default mode you type passwords and one-time codes yourself; in bypass mode your agent can type the ones you gave it, such as a test login. Fields for card and bank details are yours to type in both modes.
 >
-> A payment is recognised by the words on its button or by a card field in the form, so keep an eye on checkouts in bypass mode.
+> When a step needs you, your agent waits. Approve once, Always allow on this site or Done, and it carries on by itself.
+>
+> Payments, card fields and bank fields are recognised by their words or by a card field in the same form, so keep an eye on checkouts in bypass mode.
 >
 > The side panel, Settings and the approval card now come in light and dark, to match the page you are on and your browser.
 
@@ -43,7 +45,7 @@ No new extension permissions. Keep the other listing fields.
 
 **REPLACE** the bullet that starts "BrowserZap never types into password" with this one.
 
-> • In default mode BrowserZap never types into password, one-time-code or card fields. When the agent reaches one, the page says "Your turn". The agent waits while you type and press Done, then carries on. What you type is never seen or logged. In bypass mode it can type a password you gave it; card and bank details stay with you.
+> • In default mode BrowserZap never types into password, one-time-code or card fields. When the agent reaches one, the page says "Your turn". The agent waits while you type and press Done, then carries on. What you type is never seen or logged. In bypass mode it can type a password, code or ID number you gave it; fields for card and bank details stay with you.
 
 ## Privacy practices tab — rows that change
 

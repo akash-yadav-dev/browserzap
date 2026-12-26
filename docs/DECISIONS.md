@@ -435,9 +435,17 @@ saw the answer, so the person pressed a button and nothing happened.
   the extension already bounds (20 s). It therefore works with an older extension too.
 - **No answer yet is not an answer.** The result then says to make the same call again now, and not to end the turn.
 - **The same question is one question.** A repeat without its `approvalId` joins the open card, or picks up an OK given in between
-  (`sameQuestion`, `src/background/approvals.ts`). The question is the whole sentence with its row or section, or the same
-  element, so an OK for "Delete" in one row never counts for another. One OK is one press, as before. A no belongs to the call
-  that asked: when the person tells their agent to go on after all, they are asked again.
+  (`sameQuestion`, `src/background/approvals.ts`). The question is the whole sentence with its row or section, the control, the
+  document, its address and the tab, so an OK for "Delete" in one row never counts for another. A control the page has redrawn in
+  the meantime is still the same question; two look-alikes side by side are not. One OK is one press: of two calls that waited for
+  the same answer, the second asks for itself. A no belongs to the call that asked: when the person tells their agent to go on after
+  all, they are asked again.
+- **What ends an OK**: its one press, five minutes, another page, Block set in the meantime, and the person taking the tab (Stop,
+  Take over). A call that was cancelled leaves it for the next call. When the agent's connection drops, its waiting calls are
+  cancelled, so nothing is pressed for an agent that has gone.
+- **A click on our own buttons is asked whose it was** (`pressedByAgent`, `src/engine/overlay.ts`). The step-aside around an agent's
+  press is a matter of 1.2 seconds, and a press can leave late on a slow computer. The page remembers the point the agent named
+  until that press arrives; the press then decides nothing on Approve, Deny, Done or Stop. The person's next click there counts.
 - **An OK nobody picks up is said out loud**: after 4 s the panel and a notification say the agent had stopped waiting and to tell
   it to continue. The OK counts for five minutes.
 - `form_fill` goes on after a field the person typed only when that field is really filled; the step is marked `byPerson` and is

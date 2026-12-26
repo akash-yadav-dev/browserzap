@@ -56,6 +56,8 @@ const open = async (page) => {
 };
 /** Press a button of the side panel once it is there. */
 const press = (selector) => until(() => stack.panelEval(`(() => { const b = document.querySelector('${selector}'); b?.click(); return Boolean(b); })()`), { what: selector });
+/** The same for every agent the panel shows: two are connected in some tests. */
+const pressAll = (selector) => until(() => stack.panelEval(`(() => { const all = [...document.querySelectorAll('${selector}')]; all.forEach((b) => b.click()); return all.length > 0; })()`), { what: selector });
 const APPROVE = '.approval-btn[data-decision="approve"]';
 /** The call is still open: nothing came back while the person was reading. */
 async function stillOpen(call, ms = 1500) {
@@ -95,6 +97,40 @@ e2e('Always allow on this site: the waiting call goes ahead, and later ones do n
   assert.equal(later.ok, true, later.summary);
   assert.equal(later.evidence.allowedBySettings, true);
   assert.deepEqual(await stack.pageEval('look.html', 'window.__log'), ['deleted', 'deleted']);
+});
+
+e2e('an OK is for the button on this page: taking over ends it, and so does another page', async () => {
+  const quick = await agent('0');
+  try {
+    const ask = () => quick.call('element_click', { target: { name: 'Pay now' } });
+    const pending = async (why) => {
+      const asked = await ask();
+      assert.equal(asked.error?.code, 'USER_CONFIRMATION_REQUIRED', `${why}: ${asked.summary}`);
+      return asked;
+    };
+    const go = async (query) => assert.equal((await quick.call('browser_navigate', { url: `${base}/press-safety.html?${query}` })).ok, true);
+    const log = (query) => stack.pageEval(`press-safety.html?${query}`, 'window.__log');
+    await go('order=1');
+    await pending('first');
+    await press(APPROVE);
+    await go('order=2');
+    await pending('the OK was given for order 1');
+    assert.deepEqual(await log('order=2'), []);
+    await press(APPROVE);
+    await until(() => stack.panelEval(`!document.querySelector('${APPROVE}')`), { what: 'the answer to be taken' });
+    // The person takes the tab before the agent used the OK, and gives it back.
+    await pressAll('.mode-btn[data-mode="user"]');
+    await until(async () => (await quick.call('page_inspect')).error?.code === 'USER_ACTION_REQUIRED', { what: 'the tab with the person' });
+    await pressAll('.mode-btn[data-mode="collaborative"]');
+    await until(async () => (await quick.call('page_inspect')).ok, { what: 'control back with the agent' });
+    await pending('the OK ended when the person took over');
+    assert.deepEqual(await log('order=2'), []);
+    await press(APPROVE);
+    assert.equal((await ask()).ok, true, 'asked and answered here, it goes ahead');
+    assert.deepEqual((await log('order=2')).filter((what) => what === 'paid'), ['paid'], 'pressed once');
+  } finally {
+    await quick.stop();
+  }
 });
 
 e2e('Your turn: form_fill waits for the password the person types, then fills the rest', async () => {

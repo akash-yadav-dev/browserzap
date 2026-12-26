@@ -5,7 +5,7 @@
 import { clean, clip } from './dom';
 import { isFormField, labelsOf } from './names';
 import { PAYMENT_FIELD_SOURCE } from '../types/sensitive';
-import { MAX_NAME, SENSITIVE_RE } from './vocabulary';
+import { CARD_FORM_FIELD_RE, MAX_NAME, SENSITIVE_RE } from './vocabulary';
 
 // ─── Visibility and state ────────────────────────────────────────────────────
 
@@ -50,6 +50,8 @@ const SENSITIVE_IFRAME_HOST = /(^|\.)(js\.stripe\.com|checkout\.stripe\.com|hook
 const CARD_FRAME_HOST = /(^|\.)(js\.stripe\.com|checkout\.stripe\.com|braintreegateway\.com|adyen\.com|squareup\.com|checkout\.com|recurly\.com|chargebee\.com)$/i;
 
 const PAYMENT_FIELD_RE = new RegExp(PAYMENT_FIELD_SOURCE, 'i');
+/** A field that makes its form a card form: the card's number or its security code. */
+const CARD_FIELD_RE = /card[\s_-]?number|\bcv[cv]\b|card[\s_-]?cv[cv]|kartennummer|numéro de (la )?carte|número de (la )?tarjeta|numero (della )?carta|número do cartão|kaartnummer|numer karty|номер карты|kart numarası|卡号|卡號|カード番号|카드 ?번호|कार्ड नंबर/i;
 
 export function sensitivity(el: Element, name: string): string | null {
   if (el instanceof HTMLIFrameElement) {
@@ -75,7 +77,10 @@ export function sensitivity(el: Element, name: string): string | null {
     return `autocomplete=${autocomplete}`;
   }
   const match = haystack.match(SENSITIVE_RE);
-  if (type !== 'password' && !match) return null;
+  if (type !== 'password' && !match) {
+    const words = [name, el.getAttribute('aria-label'), el.getAttribute('placeholder')];
+    return words.some((w) => w && CARD_FORM_FIELD_RE.test(w)) && takesCard(cardScope(el)) ? 'card details' : null;
+  }
   // A card's security code or a "card PIN" is often a password box: it is named by its payment word, so it stays the
   // person's to type in every mode (bypassTypesInto).
   const payment = haystack.match(PAYMENT_FIELD_RE);
@@ -83,9 +88,19 @@ export function sensitivity(el: Element, name: string): string | null {
   return type === 'password' ? 'password field' : `looks like "${match![0].toLowerCase()}"`;
 }
 
+/** The form `el` belongs to; on a page that builds its checkout without one, the nearest box that stands for it. */
+export function cardScope(el: Element): Element | null {
+  return (el as HTMLInputElement).form ?? el.closest('form,[role=form],dialog,[role=dialog],fieldset,section');
+}
+
 /** A form that takes card details: sending it is a payment, whatever its button says and in whatever language. */
-export function takesCard(form: HTMLFormElement): boolean {
+export function takesCard(form: Element | null): boolean {
+  if (!form) return false;
   if (form.querySelector('[autocomplete^="cc-"],[autocomplete*=" cc-"]')) return true;
+  const named = Array.from(form.querySelectorAll('input')).some((field) => CARD_FIELD_RE.test([
+    field.name, field.id, field.placeholder, field.getAttribute('aria-label'), ...Array.from(field.labels ?? [], (label) => label.textContent),
+  ].join(' ')));
+  if (named) return true;
   return Array.from(form.querySelectorAll('iframe[src]')).some((frame) => {
     try {
       return CARD_FRAME_HOST.test(new URL(frame.getAttribute('src')!, location.href).hostname);

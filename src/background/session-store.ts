@@ -92,6 +92,11 @@ function changeControl(sessionId: string, entry: StoredControl | null): void {
   }).catch(() => {});
 }
 
+/** Every change of control is saved. An agent told "the user has control" can rely on it from then on, restart or not. */
+export function controlSaved(): Promise<void> {
+  return controlWrites;
+}
+
 /** The control state saved for a session id, or null. Waits for every earlier write, so it never reads a stale list. */
 export async function loadControl(sessionId: string): Promise<StoredControl | null> {
   await controlWrites;

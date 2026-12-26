@@ -26,7 +26,7 @@ import { clean, clip, parentOf } from './dom';
 import { state } from './state';
 import { pillBox } from './indicator';
 import { behind, dress } from './look';
-import { APPROVE_HOST_ATTR, FONT, type Host, cardBadge, cardButton, element, ensureHost, pointerYield, reducedMotion, restoreHost, setStyle, suppressHost, swallow } from './overlay';
+import { APPROVE_HOST_ATTR, FONT, type Host, cardBadge, cardButton, element, ensureHost, pointerYield, pressedByAgent, reducedMotion, restoreHost, setStyle, suppressHost, swallow } from './overlay';
 
 const CARD_MAX_WIDTH = 256;
 const CARD_GAP = 8;
@@ -88,7 +88,7 @@ function button(text: string, kind: 'primary' | 'ghost' | 'link'): HTMLButtonEle
   el.addEventListener('mousedown', swallow);
   el.addEventListener('click', (event) => {
     swallow(event);
-    if (!event.isTrusted) return;
+    if (!event.isTrusted || pressedByAgent(event)) return;
     const always = el === parts?.always;
     decide(pending?.approvalId ?? '', el === parts?.approve || always, always);
   });

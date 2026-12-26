@@ -11,8 +11,8 @@ import { clean, clip, elementsIn, norm, textOf, textStart } from './dom';
 import { accessibleName, isFormField, isInteractive, roleOf } from './names';
 import { isOverlayNode } from './overlay';
 import { state } from './state';
-import { clickProxy, isVisible, takesCard } from './visibility';
-import { DESTRUCTIVE_RE, FINANCIAL_RE, HUMAN_RE, MAX_CONTEXT, MAX_NAME, MFA_RE, SIDE_EFFECT_RE, TEXT_ROLES } from './vocabulary';
+import { cardScope, clickProxy, isVisible, takesCard } from './visibility';
+import { CARD_FORM_COMMIT_RE, DESTRUCTIVE_RE, FINANCIAL_RE, HUMAN_RE, MAX_CONTEXT, MAX_NAME, MFA_RE, SIDE_EFFECT_RE, TEXT_ROLES } from './vocabulary';
 
 // ─── References ──────────────────────────────────────────────────────────────
 
@@ -168,7 +168,9 @@ export function riskOf(el: Element, role: string, name: string): Risk {
   const isSubmit =
     (el instanceof HTMLButtonElement && el.type === 'submit' && el.form !== null) ||
     (el instanceof HTMLInputElement && (el.type === 'submit' || el.type === 'image') && el.form !== null);
-  if (isSubmit && takesCard((el as HTMLButtonElement | HTMLInputElement).form!)) return 'financial';
+  // A script-driven "Continue" beside the card fields sends the payment on as surely as the form's own submit button.
+  const commits = isSubmit || ((role === 'button' || role === 'link') && (CARD_FORM_COMMIT_RE.test(name) || SIDE_EFFECT_RE.test(name)));
+  if (commits && takesCard(cardScope(el))) return 'financial';
   if (DESTRUCTIVE_RE.test(name)) return 'destructive';
   if (SIDE_EFFECT_RE.test(name)) return 'external_side_effect';
 

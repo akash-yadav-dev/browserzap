@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Checkout without hints</title>
+<style>body { font: 15px system-ui; margin: 24px; display: grid; gap: 20px; max-width: 460px; } form, section { display: grid; gap: 8px; padding: 14px; border: 1px solid #ddd; border-radius: 10px; } label { display: grid; gap: 4px; }</style>
+</head>
+<body>
+<h1>Checkout without hints</h1>
+<!-- Card forms that say nothing to the browser: no autocomplete, and buttons that a script handles. -->
+<form id="card">
+  <label>Card number <input id="number"></label>
+  <label>Name on card <input id="holder"></label>
+  <label>Expiry <input id="expiry"></label>
+  <label>Sort code <input id="sort"></label>
+  <button type="button">Confirm</button>
+  <button type="button">€49 today</button>
+  <button type="button">Back</button>
+</form>
+<section id="boxes">
+  <h2>No form element at all</h2>
+  <label>Kartennummer <input id="nummer"></label>
+  <label>Gültig bis <input id="bis"></label>
+  <button type="button">Weiter</button>
+</section>
+<!-- The same words where nobody pays. -->
+<form id="food">
+  <label>Product <input id="product"></label>
+  <label>Expiry date <input id="best-before"></label>
+  <button type="button">Next</button>
+</form>
+<script>
+  window.__log = [];
+  for (const button of document.querySelectorAll('button')) button.addEventListener('click', () => window.__log.push(button.textContent));
+</script>
+</body>
+</html>

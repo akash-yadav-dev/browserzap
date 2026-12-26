@@ -19,22 +19,25 @@ test('bypass mode types passwords, codes and ids, and never a card or bank field
     assert.equal(bypassTypesInto(kind), true, kind);
   }
   for (const kind of ['autocomplete=cc-number', 'autocomplete=cc-csc', 'looks like "cvv"', 'looks like "card number"', 'looks like "card pin"', 'looks like "security code"',
-    'looks like "iban"', 'looks like "account number"', 'hosted payment or login frame', 'hosted frame looks like "card number"']) {
+    'looks like "iban"', 'looks like "sort code"', 'looks like "bsb"', 'looks like "ifsc"', 'looks like "name on card"', 'looks like "kartennummer"', 'card details', 'looks like "account number"', 'hosted payment or login frame', 'hosted frame looks like "card number"']) {
     assert.equal(bypassTypesInto(kind), false, kind);
   }
 });
 
 test('a payment is a payment in the main other languages too', () => {
   for (const name of ['Pay now', 'Buy with PayPal', 'Pre-order', 'Place your bid', 'Add funds', 'Withdraw', 'Jetzt bezahlen', 'Zahlungspflichtig bestellen', 'Payer 20 €', 'Valider ma commande', "S'abonner",
-    'Pagar ahora', 'Finalizar compra', 'Acquista ora', 'Finalizar pedido', 'Betalen', 'Kup teraz', 'Satın al', 'Оплатить', 'अभी भुगतान करें', 'खरीदें', '立即支付', '購入する', '결제하기']) {
+    'Pagar ahora', 'Finalizar compra', 'Acquista ora', 'Finalizar pedido', 'Betalen', 'Kup teraz', 'Order', 'Place an order', 'Place a bid', 'Start my subscription', 'Book now', 'Reserve now', 'Complete booking', 'Confirm order', 'Cash out', 'Issue refund',
+    'ชำระเงิน', 'สั่งซื้อ', 'ادفع الآن', 'Thanh toán', 'Mua ngay', 'Bayar sekarang', 'Beli', 'לתשלום', 'Köp nu', 'Zaplatit', 'Сплатити', 'Satın al', 'Оплатить', 'अभी भुगतान करें', 'खरीदें', '立即支付', '購入する', '결제하기']) {
     assert.match(name, FINANCIAL_RE);
   }
   // Whole words only, in every alphabet, and the ordinary words around them.
-  for (const name of ['Payload', 'Add to cart $89.00', 'Bekaufen', 'Zahlen und Fakten', 'Commander decks', 'Withdraw my application', 'Переоплатить', 'Continue', 'Weiter', 'Next']) {
+  for (const name of ['Payload', 'Add to cart $89.00', 'Bekaufen', 'Zahlen und Fakten', 'Commander decks', 'Withdraw my application', 'Переоплатить', 'Continue', 'Weiter', 'Next', 'Order history', 'Sort by order', 'Refund policy', 'Start free trial', 'Booking details']) {
     assert.doesNotMatch(name, FINANCIAL_RE);
   }
   assert.match('Konto löschen', DESTRUCTIVE_RE);
   assert.match('हटाएं', DESTRUCTIVE_RE);
+  assert.match('ลบ', DESTRUCTIVE_RE);
+  assert.match('Start free trial', SIDE_EFFECT_RE);
   assert.match('Nachricht senden', SIDE_EFFECT_RE);
   assert.doesNotMatch('Wissen', DESTRUCTIVE_RE);
 });

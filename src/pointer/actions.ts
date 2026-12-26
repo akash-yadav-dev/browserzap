@@ -25,7 +25,7 @@ type Params = Record<string, unknown>;
 
 /** What the drag borrows from the action dispatcher. */
 export interface PointerKit {
-  checkPage(ctx: ActionContext): Promise<{ origin: string }>;
+  checkPage(ctx: ActionContext): Promise<{ origin: string; url: string }>;
   settle(ctx: ActionContext): Promise<{ settledMs: number; canvas: string | null; watchMs: number }>;
   resolve(ctx: ActionContext, target: Target, waitMs: number): Promise<ResolvedTarget>;
   targetWait(params: Params): number;
@@ -121,7 +121,7 @@ export async function doDrag(id: string, ctx: ActionContext, params: Params, kit
   }
   const ask = asks[0];
   if (ask) {
-    await kit.approve(ctx, { fingerprint: ask.fingerprint, origin: page.origin, summary: ask.summary, risk: ask.risk }, params.approvalId as string | undefined, ask.ref);
+    await kit.approve(ctx, { fingerprint: ask.fingerprint, origin: page.origin, summary: ask.summary, risk: ask.risk, docId: from.docId, url: page.url }, params.approvalId as string | undefined, ask.ref);
     // The approval may have been held for a while: both ends are measured again, and a page that renamed, replaced
     // or removed either element in the meantime is STALE_SNAPSHOT, so the drop never goes where the person did not look.
     if (pair) {

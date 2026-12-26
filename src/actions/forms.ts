@@ -146,7 +146,8 @@ export async function doFill(id: string, ctx: ActionContext, params: Params): Pr
         origin: page.origin,
         summary: `${want ? 'Check' : 'Uncheck'} ${describeResolved(control)}`,
         risk: control.risk,
-        element: `${control.docId}|${control.ref}`,
+        docId: control.docId,
+        url: control.url,
       }, params.approvalId as string | undefined, control.ref);
       // The approval may have taken a while: the approved control is looked up again by its ref, as element_click does.
       // A page that changed it in the meantime is a different control (STALE_SNAPSHOT), and one that now is as asked

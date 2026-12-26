@@ -209,6 +209,9 @@ JavaScript and test hooks: keep them.
   cursor before a click) so the agent's own trusted click can never press it. The toolbar badge
   (`chrome.action.setBadgeText`, `updateBadge` in the service worker) shows while an approval or a
   hand-off waits and clears after. Removing any one of these lets an agent approve itself.
+- **Our own buttons also ask whose click it was.** Approve, Deny, Always allow, Done and Stop ignore a click `pressedByAgent`
+  recognises (`src/engine/overlay.ts`): a press the agent announced that arrives after the 1.2 s step-aside is still the agent's. A
+  new button that decides something for the person needs the same check beside `event.isTrusted`.
 - **A hand-off brings the tab to the front.** That is deliberate (the person is asked to type), and it
   means the old "this call used the background-tab path" assumptions can break: in the E2E suite, put
   the tab back with `stack.background(fragment)` before asserting `clickVia: "dom"` or `input: "dom"`.

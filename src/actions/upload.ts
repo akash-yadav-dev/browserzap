@@ -94,6 +94,8 @@ export async function doUpload(id: string, ctx: ActionContext, params: Params): 
     summary: `Attach file "${fileName}" (${formatBytes(sizeBytes)}) to ${describeResolved(resolved)}`,
     risk: 'external_side_effect',
     category: 'upload',
+    docId: resolved.docId,
+    url: resolved.url,
   }, typeof params.approvalId === 'string' ? params.approvalId : undefined, resolved.ref);
 
   // Re-check origin and target after approval (SEC H-3): approval may have waited while the page shifted or navigated.

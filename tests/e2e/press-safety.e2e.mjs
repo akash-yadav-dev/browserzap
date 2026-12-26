@@ -236,6 +236,61 @@ e2e('bypass mode: card fields stay the person\'s, a card form is a payment whate
   }));
 });
 
+e2e('bypass mode: card forms that give the browser no hints are still card forms, and the same words elsewhere are not', async () => {
+  await withBypass(async () => {
+    const opened = await call('browser_navigate', { url: `${base}/checkout.html` });
+    assert.equal(opened.ok, true, opened.summary);
+    const read = (expression) => stack.pageEval('checkout.html', expression);
+    for (const name of ['Confirm', '€49 today', 'Weiter']) {
+      const asked = await call('element_click', { target: { name, role: 'button' } });
+      assert.equal(asked.error?.code, 'USER_CONFIRMATION_REQUIRED', `${name}: ${asked.summary}`);
+      assert.equal(asked.risk, 'financial', name);
+    }
+    assert.deepEqual(await read('window.__log'), []);
+    for (const id of ['number', 'holder', 'expiry', 'sort', 'nummer', 'bis']) {
+      await read(`document.getElementById('${id}').focus()`);
+      const typed = await call('browser_press_key', { text: '12' });
+      assert.equal(typed.error?.code, 'USER_ACTION_REQUIRED', `${id}: ${typed.summary}`);
+      assert.equal(await read(`document.getElementById('${id}').value`), '');
+      await pressDone();
+    }
+    const food = await call('form_fill', { fields: [{ target: { label: 'Product' }, value: 'Milk' }, { target: { label: 'Expiry date' }, value: '2027-01-04' }] });
+    assert.equal(food.ok, true, food.summary);
+    for (const name of ['Next', 'Back']) assert.equal((await call('element_click', { target: { name, role: 'button' } })).ok, true, name);
+    assert.deepEqual(await read('window.__log'), ['Next', 'Back']);
+  });
+});
+
+e2e("the agent's own click, sent late, never presses Approve once; the person's click at the same spot does", async () => {
+  const asked = await call('element_click', { target: { name: 'Delete account' }, timeoutMs: 400 });
+  assert.equal(asked.error?.code, 'USER_CONFIRMATION_REQUIRED', asked.summary);
+  const approve = await until(() => stack.overlays('press-safety.html', ({ tree, call: callNode }) => {
+    const find = (node, match) => (match(node) ? node : (node.children ?? []).reduce((hit, child) => hit ?? find(child, match), null));
+    const host = find(tree, (node) => Object.hasOwn(node.attrs, 'data-browserzap-approve'));
+    const button = host && find(host, (node) => node.nodeName === 'BUTTON' && /Approve once/.test(JSON.stringify(node)));
+    return button && callNode(button.backendNodeId, 'function () { const r = this.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }');
+  }), { what: 'the approval card' });
+  const deleted = () => page(`window.__log.length`);
+  // The agent names its point, and the computer is so slow that the press leaves after the card is back (1.2 s).
+  const announced = await stack.panelEval(`(async () => {
+    const [tab] = await chrome.tabs.query({ url: '*://*/press-safety.html*' });
+    const [frame] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [${JSON.stringify(approve)}],
+      func: (point) => globalThis.__browserzapEngine.run('cursor', { phase: 'yield', points: [point] }) });
+    return frame.result;
+  })()`);
+  assert.equal(announced.ok, true);
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  await stack.clickAt('press-safety.html', approve.x, approve.y);
+  const repeat = () => call('element_click', { target: { name: 'Delete account' }, approvalId: asked.approvalId, timeoutMs: 400 });
+  const again = await repeat();
+  assert.equal(again.error?.code, 'USER_CONFIRMATION_REQUIRED', `the agent approved itself: ${again.summary}`);
+  assert.equal(await deleted(), 0);
+  await stack.clickAt('press-safety.html', approve.x, approve.y);
+  const done = await repeat();
+  assert.equal(done.ok, true, `the person's click counts: ${done.summary}`);
+  assert.equal(await deleted(), 1);
+});
+
 e2e('a style fix cannot hide the page with one of the page\'s own animations', async () => {
   const refused = await call('style_apply', { css: 'html { animation: gone 1ms forwards; }', label: 'fade' });
   assert.equal(refused.ok, false, refused.summary);

@@ -693,6 +693,8 @@ function createBridgeServer(options = {}) {
             'The browser extension disconnected before it answered. The action may or may not have run; inspect the page before repeating it.');
         } else if (entry.agentWs === ws) {
           inflight.delete(id);
+          // Nobody is left to hear the answer: a call that waits for the person's OK must not go ahead without its agent.
+          if (entry.extension) sendTo(entry.extension, { type: 'cancel', id, session: entry.session });
         }
       }
       // Queued requests from an agent that has gone can never be delivered: drop them here rather than leaving them

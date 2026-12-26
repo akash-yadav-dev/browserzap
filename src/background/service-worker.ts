@@ -27,6 +27,7 @@ import {
   newTabRefusal,
   releaseDebugger,
   runEngine,
+  BOOKKEEPING_TIMEOUT_MS,
   type ActionContext,
 } from '../actions/browser-actions';
 import type {
@@ -59,12 +60,12 @@ import { TOOLBAR_KEY, toolbarIcon } from '../theme/tokens';
 import { BYPASS_EXPIRY_ALARM, cachedBypass, currentBypass, handleBypassAlarm, onBypassChanged } from './bypass';
 import { connectBroadcast, broadcastState } from './broadcast';
 import { connectCalls, inflight, finishing, reply, send, tabNotes, waitForFinish, withTabLock } from './calls';
-import { clearedChallenges, handlePause, handleResume, handOffSensitive, pauseWaiters } from './handoff';
+import { clearedChallenges, connectHandoff, handlePause, handleResume, handOffSensitive, pauseWaiters } from './handoff';
 import { clearAgentOverlays, finishedNote, hideApproval, hideNote, indicator, cursor, docIdNow, drawPrompt } from './overlays';
 import { handleProfileAction } from './profile-probe';
 import { handleRuntimeMessage, type RuntimeMessageKit } from './runtime-messages';
 import { forgetMode, handleSetMode, inBypass, loadMode, lockMode, onQuestionWindowClosed, resetMode } from './session-mode';
-import { PANEL_SESSION_ID, SESSIONS_KEY, forgetSavedSession, forgetControl, loadControl, persistSessions, saveControl, sessions, type StoredSession } from './session-store';
+import { PANEL_SESSION_ID, SESSIONS_KEY, controlSaved, forgetSavedSession, forgetControl, loadControl, persistSessions, saveControl, sessions, type StoredSession } from './session-store';
 import {
   adoptTab, autoJoinOnPanelOpen, getSessionTab, groupLabel, helperReminder, promoteMainTab, remindedTabs,
   scheduleIdleTrim, sessionTabs, tabBelongs, trimSessionTabs, trimTimers, workspaceTitles,
@@ -237,7 +238,7 @@ workflowPanel = createWorkflowPanel({
   connected: () => bridge.status === 'connected',
   changed: (urgent) => broadcastState(urgent),
   // A run that ended (cancelled, failed, completed) can no longer use its approval: the card goes (R2-02).
-  runEnded: () => dropPendingApprovals(PANEL_SESSION_ID),
+  runEnded: () => dropApprovals(PANEL_SESSION_ID),
   log: (action, details, status = 'success') => { addLog({ source: 'user', action, details, status }); },
 });
 
@@ -545,7 +546,8 @@ restoreTabOwners();
 
 // ─── Approvals (consequential actions): src/background/approvals.ts ───────────
 
-const { approvals, approvalsFor, makeApprover, decideApproval, dropPendingApprovals } = createApprovals({ addLog, broadcastState });
+const { approvals, approvalsFor, makeApprover, decideApproval, dropApprovals } = createApprovals({ addLog, broadcastState });
+connectHandoff({ dropApprovals });
 
 /**
  * The toolbar badge: visible while a person's answer is waiting for them — an
@@ -763,6 +765,7 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
   // the person took control (Stop, or the control switch) and no hand-off is open would bring the tab to the front, draw
   // a prompt and, when the person pressed Done, hand control back to an agent they had stopped (SEC-H4).
   if (session.controlMode === 'user' && !(message.action === 'pause' && session.pause)) {
+    await controlSaved();
     reply(sessionId, failed(message.id, 'USER_ACTION_REQUIRED',
       'The user currently has control of this session.', {
         nextAction: session.pause ? 'Call task_resume to wait for the user.' : 'Wait for the user to hand control back.',
@@ -973,7 +976,14 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
   // The agent is told when the person's permissions let a final action go
   // ahead without asking (D-0.8-12), the same way it is told when one is blocked.
   // B's first-call approval hold (perf wave 1, B7) applies only while the person has this tab's side panel open.
-  const approver = makeApprover(session, signal, { watched: () => panelTabs.has(tabId) });
+  const approver = makeApprover(session, signal, {
+    watched: () => panelTabs.has(tabId),
+    tabId,
+    gone: async (ref) => {
+      const old = await runEngine<{ ok: boolean; code?: string }>(tabId, 'resolve', { target: { ref }, purpose: 'probe', scroll: false }, BOOKKEEPING_TIMEOUT_MS).catch(() => null);
+      return old?.ok === false && old.code === 'STALE_SNAPSHOT';
+    },
+  });
   await currentBypass();
   const bypassActive = inBypass(session);
   let allowedBySettings = false;
