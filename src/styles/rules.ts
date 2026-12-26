@@ -25,6 +25,8 @@ export interface StyleFix {
   label: string;
   enabled: boolean;
   createdAt: number;
+  /** Set on previously saved fixes disabled by tightened security rules (external url() / @keyframes) so they are kept visible instead of dropped. */
+  disabledReason?: string;
 }
 
 /**
@@ -325,8 +327,15 @@ function hasKeyframes(css: string): boolean {
 
 export type CssChecked = { ok: true; css: string } | { ok: false; message: string };
 
-/** What `style_apply` accepts: non-empty CSS, within the cap, never aimed at our overlays. */
-export function validateCss(raw: unknown): CssChecked {
+/** Extra restriction message for CSS rules disallowed in style fixes (external url() or @keyframes), or null. */
+function restrictedCssReason(css: string): string | null {
+  if (hasExternalUrl(css)) return 'External http(s) url() values are not allowed in a style fix.';
+  if (hasKeyframes(css)) return '@keyframes is not allowed in a style fix.';
+  return null;
+}
+
+/** Structural check: non-empty string, within 64 KB, no @import, never targeting our overlays. */
+function validateCssStructure(raw: unknown): CssChecked {
   if (typeof raw !== 'string') return { ok: false, message: 'css must be a string of CSS.' };
   const css = raw.trim();
   if (!css) return { ok: false, message: 'The CSS is empty.' };
@@ -335,12 +344,6 @@ export function validateCss(raw: unknown): CssChecked {
   }
   if (importsCss(css)) {
     return { ok: false, message: '@import is not allowed in a style fix: write the rules out here.' };
-  }
-  if (hasExternalUrl(css)) {
-    return { ok: false, message: 'External http(s) url() values are not allowed in a style fix.' };
-  }
-  if (hasKeyframes(css)) {
-    return { ok: false, message: '@keyframes is not allowed in a style fix.' };
   }
   if (selectorTargetsOverlay(css)) {
     return {
@@ -351,19 +354,30 @@ export function validateCss(raw: unknown): CssChecked {
   return { ok: true, css };
 }
 
+/** What `style_apply` accepts: non-empty CSS, within the cap, never aimed at our overlays or external URLs. */
+export function validateCss(raw: unknown): CssChecked {
+  const base = validateCssStructure(raw);
+  if (!base.ok) return base;
+  const restricted = restrictedCssReason(base.css);
+  if (restricted) return { ok: false, message: restricted };
+  return base;
+}
+
 function normalizeFix(raw: unknown): StyleFix | null {
   if (!raw || typeof raw !== 'object') return null;
   const entry = raw as Record<string, unknown>;
   if (typeof entry.id !== 'string' || !ID_PATTERN.test(entry.id)) return null;
-  const checked = validateCss(entry.css);
+  const checked = validateCssStructure(entry.css);
   if (!checked.ok) return null;
+  const restricted = restrictedCssReason(checked.css);
   const createdAt = Number(entry.createdAt);
   return {
     id: entry.id,
     css: checked.css,
     label: normalizeLabel(entry.label),
-    enabled: entry.enabled !== false,
+    enabled: restricted ? false : entry.enabled !== false,
     createdAt: Number.isFinite(createdAt) ? createdAt : 0,
+    ...(restricted ? { disabledReason: `Disabled after security update: ${restricted}` } : {}),
   };
 }
 
@@ -467,6 +481,7 @@ export function findStyle(store: StyleStore, id: string): { origin: string; fix:
 export function setStyleEnabled(store: StyleStore, id: string, enabled: boolean): StyleStore {
   const found = findStyle(store, id);
   if (!found) return store;
+  if (enabled && restrictedCssReason(found.fix.css)) return store;
   return {
     version: 1,
     sites: {

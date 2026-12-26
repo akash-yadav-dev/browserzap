@@ -106,6 +106,8 @@ const watcher = new MutationObserver((records) => {
   }
 });
 let watching = false;
+const MODAL_CACHE_TTL_MS = 100;
+let lastModalCheck: { docId: string; mutations: number; vw: number; vh: number; sx: number; sy: number; at: number; modal: { role: string; name: string | null } | null } | null = null;
 
 /** Watch the page for changes (again). Every engine operation calls it, so an agent action always has it on. */
 export function watchChanges(): void {
@@ -166,9 +168,6 @@ export function changesSince(since: number): { count: number; quietMs: number | 
   }
   return { count, quietMs: latest === null ? null : Math.round(now - latest) };
 }
-
-const MODAL_CACHE_TTL_MS = 100;
-let lastModalCheck: { docId: string; mutations: number; vw: number; vh: number; sx: number; sy: number; at: number; modal: { role: string; name: string | null } | null } | null = null;
 
 export function observe(args: Record<string, unknown>) {
   let target: Record<string, unknown> | undefined;

@@ -957,8 +957,6 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
     // Read live from cachedBypass() so a timed bypass expiring mid-wait never carries over.
     bypass: {
       get active() { return isBypassActive(cachedBypass()); },
-      get includePayments() { return cachedBypass().includePayments; },
-      get includeSensitive() { return cachedBypass().includeSensitive; },
     },
     approve: async (request, approvalId) => {
       const decision = await approver(request, approvalId);

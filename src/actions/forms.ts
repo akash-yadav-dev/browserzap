@@ -100,9 +100,8 @@ export async function doFill(id: string, ctx: ActionContext, params: Params): Pr
   // The prepare changes nothing except focus and selection (or reports a
   // toggle / special input); the text is typed by this layer through Chrome.
   // A failed prepare writes nothing, so polling for a late field is safe.
-  const allowSensitive = Boolean(ctx.bypass?.active && ctx.bypass.includeSensitive);
   const waited = await untilTargetReady<FillPrep | EngineFailure>(
-    ctx, 'fillPrepare', { target: params.target, allowSensitive }, Math.max(0, targetWait(params) - settledMs), { failFast: mayFailFast(params) },
+    ctx, 'fillPrepare', { target: params.target }, Math.max(0, targetWait(params) - settledMs), { failFast: mayFailFast(params) },
   );
   let prep = waited.result;
   const waitedForTargetMs = waited.waitedMs >= TARGET_POLL_START_MS ? waited.waitedMs : undefined;
@@ -112,7 +111,6 @@ export async function doFill(id: string, ctx: ActionContext, params: Params): Pr
     const [role, ...rest] = prep.staleFingerprint.split('|');
     const retry = await engine<FillPrep | EngineFailure>(ctx.tabId, 'fillPrepare', {
       target: { role, name: rest.join('|'), within: prep.staleContext || undefined },
-      allowSensitive,
     });
     // As resolveTarget: a stale ref is refreshed on its own only when the control is not consequential. A checkbox
     // named "Delete my account" that was replaced is a new control the person has not approved.
@@ -333,27 +331,47 @@ export async function doFill(id: string, ctx: ActionContext, params: Params): Pr
   }, await pageState(ctx.tabId));
 }
 
+type SelectResult = {
+  ok: true;
+  ref: string;
+  name: string;
+  docId?: string;
+  challenge?: ResolvedTarget['challenge'];
+  selected: { label: string; value: string };
+  changed: boolean;
+  verified: boolean;
+  sensitive?: string | null;
+  point?: { x: number; y: number };
+  pageRect?: { x: number; y: number; width: number; height: number };
+};
+
 export async function doSelect(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
   await checkPage(ctx);
   const { settledMs } = await settleUnlessCanvas(ctx);
   // Also covers options that arrive late (a list filled by a network request).
-  const { result, waitedMs, busyMs, slowestSeen } = await untilTargetReady<{
-    ok: true;
-    ref: string;
-    name: string;
-    docId?: string;
-    challenge?: ResolvedTarget['challenge'];
-    selected: { label: string; value: string };
-    changed: boolean;
-    verified: boolean;
-    sensitive?: string | null;
-    point?: { x: number; y: number };
-    pageRect?: { x: number; y: number; width: number; height: number };
-  }>(
+  const { result: first, waitedMs: firstWaitMs, busyMs: firstBusyMs, slowestSeen: firstSlowest } = await untilTargetReady<SelectResult>(
     ctx, 'selectOption', { target: params.target, option: params.option }, Math.max(0, targetWait(params) - settledMs),
   );
-  if (!result.ok) throw fromEngine(result);
-  if (result.challenge && result.docId) gateChallenge(ctx, { challenge: result.challenge, docId: result.docId });
+  if (!first.ok) throw fromEngine(first);
+  let result: SelectResult = first;
+  let waitedMs = firstWaitMs;
+  let busyMs = firstBusyMs;
+  let slowestSeen = firstSlowest;
+  if (result.challenge && result.docId) {
+    gateChallenge(ctx, { challenge: result.challenge, docId: result.docId });
+    // The person already cleared this challenge: re-run selectOption with challengeCleared so the option is actually selected.
+    const cleared = await untilTargetReady<SelectResult>(
+      ctx, 'selectOption', { target: params.target, option: params.option, challengeCleared: true },
+      Math.max(0, targetWait(params) - settledMs - waitedMs),
+    );
+    if (!cleared.result.ok) throw fromEngine(cleared.result);
+    result = cleared.result;
+    waitedMs += cleared.waitedMs;
+    busyMs += cleared.busyMs;
+    if (cleared.slowestSeen && (!slowestSeen || cleared.slowestSeen.ageMs > slowestSeen.ageMs)) {
+      slowestSeen = cleared.slowestSeen;
+    }
+  }
   if (result.point) {
     drawCursor(ctx, {
       phase: 'type',

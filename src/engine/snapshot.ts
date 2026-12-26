@@ -315,6 +315,7 @@ export function resolve(args: Record<string, unknown>): ResolvedTarget | EngineF
     url: location.href,
     hidden: pageHidden(),
     mayNavigate: mayNavigate(el),
+    ...(el instanceof HTMLIFrameElement ? { isIframe: true } : {}),
   };
 
   // A probe (screenshot, file input) may target an element with no visible box,

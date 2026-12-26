@@ -8,6 +8,7 @@ import { CONFIRMATION_RISKS, type ResolvedTarget, type Risk } from '../types/eng
 import { type ActionContext, pageState, type Params, timed } from './context';
 import { ActionFailure, completed, failed } from './results';
 import { BOOKKEEPING_TIMEOUT_MS, engine, Navigating } from './engine-client';
+import { poll } from './polling';
 import { sendInput, typeTrusted } from './input';
 import { ensureDebuggerAttached } from './debugger';
 import { describeKey, isSubmitKey, KEY_GRAMMAR, MODIFIER_BITS, parseKey, putsText } from '../input/key-spec';
@@ -45,6 +46,12 @@ function refuseSensitive(context: KeyContext): never {
 }
 
 const ENTER_KEY = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, modifiers: 0 };
+const SPREADSHEET_ENTER_SETTLE_MS = 60;
+
+function higherRisk(a: Risk | null, b: Risk): Risk {
+  const rank = (r: Risk | null) => (r === 'financial' ? 3 : r === 'destructive' ? 2 : r === 'external_side_effect' ? 1 : 0);
+  return rank(b) > rank(a) ? b : (a ?? b);
+}
 
 /**
  * browser_press_key with `text`: type a whole text at the caret through Chrome's trusted input, in one call
@@ -61,15 +68,15 @@ async function doTypeText(id: string, ctx: ActionContext, text: string): Promise
   const spaced = text.includes(' ');
   const context = await engine<KeyContext>(ctx.tabId, 'keyContext', { key: lines.length > 1 ? 'Enter' : spaced ? 'Space' : '' });
   const spaceContext = lines.length > 1 && spaced ? await engine<KeyContext>(ctx.tabId, 'keyContext', { key: 'Space' }) : context;
-  const allowSensitive = Boolean(ctx.bypass?.active && ctx.bypass.includeSensitive);
   if (context.challenge) gateChallenge(ctx, { challenge: context.challenge, docId: context.docId });
-  if (context.sensitive && !allowSensitive) refuseSensitive(context);
+  if (context.sensitive) refuseSensitive(context);
   if (context.focused === false && !canvas) {
     throw new ActionFailure('TARGET_NOT_FOUND', 'Nothing on the page has the keyboard focus, so there is nowhere to type.', {
       nextAction: 'Click the field or editor first (or use field_fill for a form field), then type.',
     });
   }
-  const bypassCovers = (risk: Risk) => Boolean(ctx.bypass?.active && (risk !== 'financial' || ctx.bypass.includePayments));
+  const bypassCovers = (risk: Risk) => Boolean(ctx.bypass?.active && risk !== 'financial');
+  let approvedRisk: Risk | null = null;
   if (lines.length > 1 && context.submits) {
     const decision = bypassCovers(context.risk)
       ? await ctx.approve({
@@ -79,12 +86,19 @@ async function doTypeText(id: string, ctx: ActionContext, text: string): Promise
         risk: context.risk,
       })
       : null;
+    if (decision?.status === 'blocked') {
+      throw new ActionFailure('POLICY_BLOCKED',
+        `Type line break (Enter), which ${context.submits.action ?? 'submits'} ${context.submits.role} "${context.submits.name}" is blocked by the user's settings (BrowserZap Settings → Permissions).`, {
+          nextAction: 'Do not retry. Tell the user this kind of action is blocked in their BrowserZap permissions; they can change it there.',
+        });
+    }
     if (decision?.status !== 'approved') {
       throw new ActionFailure('INVALID_ARGUMENT',
         `A line break presses Enter, which would submit ${context.submits.role} "${context.submits.name}" here.`, {
           nextAction: 'Type the text without line breaks, then press Enter with browser_press_key key "Enter" (it asks for approval when needed).',
         });
     }
+    approvedRisk = higherRisk(approvedRisk, context.risk);
   }
   // A space presses the focused control (a "Delete account" button, a "Send" checkbox): only a control that a click
   // would ask about is refused. Spaces in a text field, an editor or a canvas app are typing and never come here.
@@ -97,12 +111,19 @@ async function doTypeText(id: string, ctx: ActionContext, text: string): Promise
         risk: spaceContext.risk,
       })
       : null;
+    if (decision?.status === 'blocked') {
+      throw new ActionFailure('POLICY_BLOCKED',
+        `Type space, which ${spaceContext.submits.action ?? 'presses'} ${spaceContext.submits.role} "${spaceContext.submits.name}" is blocked by the user's settings (BrowserZap Settings → Permissions).`, {
+          nextAction: 'Do not retry. Tell the user this kind of action is blocked in their BrowserZap permissions; they can change it there.',
+        });
+    }
     if (decision?.status !== 'approved') {
       throw new ActionFailure('INVALID_ARGUMENT',
         `A space in this text presses ${spaceContext.submits.role} "${spaceContext.submits.name}", which needs the user's approval.`, {
           nextAction: 'Click a text field or editor first, then type. To press that control, use browser_press_key key "Space" (it asks for approval).',
         });
     }
+    approvedRisk = higherRisk(approvedRisk, spaceContext.risk);
   }
   try {
     await ensureDebuggerAttached(ctx.tabId);
@@ -121,16 +142,25 @@ async function doTypeText(id: string, ctx: ActionContext, text: string): Promise
   }
   for (let i = 0; i < lines.length; i += 1) {
     if (i > 0) {
+      const beforeEnter = spreadsheet ? await engine<{ mutations?: number }>(ctx.tabId, 'observe', {}, BOOKKEEPING_TIMEOUT_MS).catch(() => null) : null;
       await Promise.all([
         sendInput(ctx.tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', ...ENTER_KEY, text: '\r', unmodifiedText: '\r' }),
         sendInput(ctx.tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...ENTER_KEY }),
       ]);
       // Spreadsheets commit the cell and move selection to the next row asynchronously after Enter.
-      if (spreadsheet) await new Promise((resolve) => setTimeout(resolve, 60));
+      // Bounded, cancellable poll exits early on DOM change (same-origin Sheets) or after SPREADSHEET_ENTER_SETTLE_MS
+      // for cross-origin iframes (Excel Online) (D-0.10-2).
+      if (spreadsheet) {
+        await poll<true>({ budgetMs: SPREADSHEET_ENTER_SETTLE_MS, intervalMs: 20, sleepFirst: true, signal: ctx.signal }, async () => {
+          if (typeof beforeEnter?.mutations !== 'number') return { done: false };
+          const now = await engine<{ mutations?: number }>(ctx.tabId, 'observe', {}, BOOKKEEPING_TIMEOUT_MS).catch(() => null);
+          return { done: typeof now?.mutations === 'number' && now.mutations !== beforeEnter.mutations, value: true };
+        });
+      }
     }
     // Spreadsheets (Excel Online, Google Sheets) require a real initial keydown to transition from Ready mode to Edit
     // mode and brief pacing so early characters are not dropped while the cell editor activates.
-    if (spreadsheet) await typeTrusted(ctx.tabId, lines[i], { paceFirst: true });
+    if (spreadsheet) await typeTrusted(ctx.tabId, lines[i], { paceFirst: true, signal: ctx.signal });
     // A non-spreadsheet canvas editor's hidden input (Google Docs) takes a whole line through Chrome's text input at
     // once; per-character key events cost about 0.1 s each there (102 characters took 13 s in Google Docs, E-16).
     else if (canvas && !context.point && lines[i]) await sendInput(ctx.tabId, 'Input.insertText', { text: lines[i] });
@@ -140,6 +170,7 @@ async function doTypeText(id: string, ctx: ActionContext, text: string): Promise
   evidence.input = 'trusted';
   evidence.typedChars = Array.from(text).length;
   if (lines.length > 1) evidence.lineBreaks = lines.length - 1;
+  if (approvedRisk) evidence.risk = approvedRisk;
   if (settledMs > 0) evidence.waitedForSettleMs = settledMs;
   const breaks = lines.length > 1 ? ` and ${lines.length - 1} line break(s)` : '';
   if (canvas) {
@@ -187,8 +218,7 @@ export async function doPressKey(id: string, ctx: ActionContext, params: Params)
   if (context.challenge) gateChallenge(ctx, { challenge: context.challenge, docId: context.docId });
   // Same rule as field_fill: BrowserZap never types into a password, one-time-code or card field, so a key
   // that would put text there (a character, Space, or a paste shortcut) is the person's to press.
-  const allowSensitive = Boolean(ctx.bypass?.active && ctx.bypass.includeSensitive);
-  if (context.sensitive && putsText(parsed) && !allowSensitive) refuseSensitive(context);
+  if (context.sensitive && putsText(parsed)) refuseSensitive(context);
   if (context.submits && CONFIRMATION_RISKS.has(context.risk)) {
     await requireApproval(ctx, {
       fingerprint: context.submits.fingerprint,
@@ -270,6 +300,7 @@ export async function doPressKey(id: string, ctx: ActionContext, params: Params)
   const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, url: before.url, acted, ...(submit ? { networkSinceMs: pressStartedAt } : {}) }, undefined, watchMs);
   evidence.input = input;
   evidence.key = pressed;
+  if (context.submits && CONFIRMATION_RISKS.has(context.risk)) evidence.risk = context.risk;
   if (keyResult.defaultAction) evidence.defaultAction = keyResult.defaultAction;
   if (keyResult.prevented) evidence.pagePreventedDefault = true;
   if (settledMs > 0) evidence.waitedForSettleMs = settledMs;

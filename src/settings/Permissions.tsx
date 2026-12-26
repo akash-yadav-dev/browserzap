@@ -67,7 +67,7 @@ function BypassModeBox() {
   }, []);
 
   const active = isBypassActive(bypass);
-  const apply = async (next: { enabled: boolean; includePayments?: boolean; includeSensitive?: boolean; durationMs?: number | null }) => {
+  const apply = async (next: { enabled: boolean; durationMs?: number | null }) => {
     if (busy) return;
     setBusy(true);
     try {
@@ -84,18 +84,18 @@ function BypassModeBox() {
       <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div class="min-w-0">
           <p class="m-0 flex items-center gap-2 text-[13px] font-semibold">
-            Bypass mode (allow all)
+            Bypass mode (allow prompts)
             <span class={`pill ${active ? 'pill-warn' : 'pill-ok'}`}>{active ? 'ON' : 'OFF'}</span>
           </p>
           <p class="hint m-0">
-            Lets agents run submit, delete, upload and dialog confirmations without asking. Automatically resets when Chrome closes. The Stop button always stays active, and no agent can enable this setting.
+            Lets agents run submit, delete, upload and confirm dialogs without asking. Automatically resets when Chrome closes. Block rules, payments, sensitive fields and the Stop button always stay protected, and no agent can enable this setting.
           </p>
         </div>
         <button id="bypass-toggle-btn" type="button" disabled={busy}
           class={`btn shrink-0 ${active ? 'btn-danger' : 'btn-primary'}`}
           onClick={() => void apply(active
             ? { enabled: false }
-            : { enabled: true, includePayments: bypass.includePayments, includeSensitive: bypass.includeSensitive, durationMs: chosenMs })}>
+            : { enabled: true, durationMs: chosenMs })}>
           {active ? 'Turn off' : 'Enable bypass'}
         </button>
       </div>
@@ -108,26 +108,6 @@ function BypassModeBox() {
         {active && bypass.expiresAt && (
           <span class="text-fg-2">Expires at {new Date(bypass.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
         )}
-      </div>
-      <div class="flex flex-col gap-1.5 text-[12px]">
-        <label class="flex cursor-pointer items-center gap-2">
-          <input id="bypass-payments" type="checkbox" checked={bypass.includePayments} disabled={busy}
-            onChange={(e) => {
-              const checked = (e.target as HTMLInputElement).checked;
-              if (active) void apply({ enabled: true, includePayments: checked, includeSensitive: bypass.includeSensitive, durationMs: bypass.expiresAt ? Math.max(1000, bypass.expiresAt - Date.now()) : null });
-              else setBypass((cur) => ({ ...cur, includePayments: checked }));
-            }} />
-          <span>Also allow payment actions (Pay, Buy, Subscribe)</span>
-        </label>
-        <label class="flex cursor-pointer items-center gap-2">
-          <input id="bypass-sensitive" type="checkbox" checked={bypass.includeSensitive} disabled={busy}
-            onChange={(e) => {
-              const checked = (e.target as HTMLInputElement).checked;
-              if (active) void apply({ enabled: true, includePayments: bypass.includePayments, includeSensitive: checked, durationMs: bypass.expiresAt ? Math.max(1000, bypass.expiresAt - Date.now()) : null });
-              else setBypass((cur) => ({ ...cur, includeSensitive: checked }));
-            }} />
-          <span>Also allow typing into sensitive fields (passwords, OTP, card numbers)</span>
-        </label>
       </div>
     </div>
   );
@@ -186,8 +166,8 @@ export function PermissionsSection({ permissions, onChange }: { permissions: Per
       </div>
 
       <div class="rounded-xl border border-line bg-bg-0 p-3">
-        <p class="m-0 text-[13px] font-semibold">Always yours by default</p>
-        <p class="hint m-0">Passwords, one-time codes and card numbers: the agent never types them by default. The page asks you, you type, and press Done (only overridden if you explicitly opt in under Bypass mode above).</p>
+        <p class="m-0 text-[13px] font-semibold">Always yours</p>
+        <p class="hint m-0">Passwords, one-time codes and card numbers: the agent never types them. The page asks you, you type, and press Done. No setting changes this.</p>
       </div>
 
       <button id="perm-reset" type="button" class="btn btn-ghost self-start" onClick={() => onChange(DEFAULT_PERMISSIONS)}>Reset to defaults</button>

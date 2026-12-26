@@ -100,8 +100,6 @@ export function cachedBypass(): BypassState {
 
 export async function setBypassMode(input: {
   enabled: boolean;
-  includePayments?: boolean;
-  includeSensitive?: boolean;
   durationMs?: number | null;
 }): Promise<BypassState> {
   await load();
@@ -115,8 +113,6 @@ export async function setBypassMode(input: {
       : null;
     cached = normalizeBypass({
       enabled: true,
-      includePayments: input.includePayments === true,
-      includeSensitive: input.includeSensitive === true,
       enabledAt: now,
       expiresAt: durationMs !== null ? now + durationMs : null,
     });

@@ -284,7 +284,7 @@ e2e('browser_press_key accepts printable characters and chords, and refuses a ba
 
   // A bad grammar is refused before the page is touched.
   const before = await page('input-events.html', `window.__state.keydowns`);
-  const bad = await call('browser_press_key', { key: 'F12' });
+  const bad = await call('browser_press_key', { key: 'F13' });
   assert.equal(bad.ok, false);
   assert.equal(bad.error.code, 'INVALID_ARGUMENT');
   assert.match(bad.summary, /single printable character/);

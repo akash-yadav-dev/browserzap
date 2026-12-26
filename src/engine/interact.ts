@@ -160,7 +160,7 @@ export function fillPrepare(args: Record<string, unknown>) {
   const resolved = resolve({ target: args.target, purpose: 'fill', scroll: true });
   if (!resolved.ok) return resolved;
   const el = resolveRef(resolved.ref) as Entry;
-  if (resolved.sensitive && args.allowSensitive !== true) {
+  if (resolved.sensitive) {
     // `sensitive` rides along so the service worker can ask the person in the
     // right words ("your password", "your one-time code"): a kind, never a value.
     return fail('USER_ACTION_REQUIRED',
@@ -407,7 +407,7 @@ export function fillVerify(args: Record<string, unknown>) {
 export function selectOption(args: Record<string, unknown>) {
   const resolved = resolve({ target: args.target, purpose: 'select', scroll: true });
   if (!resolved.ok) return resolved;
-  if (resolved.challenge) {
+  if (resolved.challenge && args.challengeCleared !== true) {
     return {
       ok: true,
       ref: resolved.ref,

@@ -459,10 +459,10 @@ const TYPE_ACK_MAX_MS = 30_000;
  * Above the limit one Input.insertText carries the whole value. The value is
  * never logged or returned.
  */
-/** Brief settle after the first keystroke in a spreadsheet so Ready -> Edit activation finishes before chars 2..N. */
+/** Max bound after the first keystroke in a spreadsheet so Ready -> Edit activation finishes before chars 2..N (D-0.10-2). */
 const SPREADSHEET_FIRST_KEY_SETTLE_MS = 50;
 
-export async function typeTrusted(tabId: number, text: string, options: { paceFirst?: boolean } = {}): Promise<void> {
+export async function typeTrusted(tabId: number, text: string, options: { paceFirst?: boolean; signal?: AbortSignal } = {}): Promise<void> {
   if (!text) return;
   const chars = Array.from(text);
   if (chars.length > TYPE_PER_CHAR_MAX && !options.paceFirst) {
@@ -492,12 +492,18 @@ export async function typeTrusted(tabId: number, text: string, options: { paceFi
   };
   let startIndex = 0;
   // Spreadsheets (Excel Online, Google Sheets) switch from cell selection to an inline editor asynchronously on the
-  // first printable keydown. Waiting for that first keystroke to settle prevents characters 2..N from being dropped.
+  // first printable keydown. Bounded, cancellable poll exits early as soon as a DOM mutation lands (same-origin Sheets)
+  // or after SPREADSHEET_FIRST_KEY_SETTLE_MS for cross-origin iframes (Excel Online) (D-0.10-2).
   if (options.paceFirst && chars.length > 1) {
+    const before = await engine<{ mutations?: number }>(tabId, 'observe', {}, BOOKKEEPING_TIMEOUT_MS).catch(() => null);
     const first = Promise.all(sendChar(chars[0]));
     first.catch(() => {});
     await bounded(first, INPUT_ACK_MS);
-    await new Promise((resolve) => setTimeout(resolve, SPREADSHEET_FIRST_KEY_SETTLE_MS));
+    await poll<true>({ budgetMs: SPREADSHEET_FIRST_KEY_SETTLE_MS, intervalMs: 25, sleepFirst: true, signal: options.signal }, async () => {
+      if (typeof before?.mutations !== 'number') return { done: false };
+      const now = await engine<{ mutations?: number }>(tabId, 'observe', {}, BOOKKEEPING_TIMEOUT_MS).catch(() => null);
+      return { done: typeof now?.mutations === 'number' && now.mutations !== before.mutations, value: true };
+    });
     startIndex = 1;
     if (chars.length - startIndex > TYPE_PER_CHAR_MAX) {
       await sendInput(tabId, 'Input.insertText', { text: chars.slice(startIndex).join('') });

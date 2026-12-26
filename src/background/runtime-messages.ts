@@ -340,18 +340,11 @@ export function handleRuntimeMessage(
       // Human-only toggle (Settings / Side Panel). Never reachable from the bridge, MCP tools or page scripts.
       setBypassMode({
         enabled: message.enabled === true,
-        includePayments: message.includePayments === true,
-        includeSensitive: message.includeSensitive === true,
         durationMs: typeof message.durationMs === 'number' ? message.durationMs : null,
       }).then((bypass) => {
-        const scope = [
-          bypass.includePayments ? 'payments' : null,
-          bypass.includeSensitive ? 'sensitive fields' : null,
-        ].filter(Boolean).join(', ');
         addLog({
           source: 'user',
           action: bypass.enabled ? 'Bypass Mode turned ON' : 'Bypass Mode turned OFF',
-          details: bypass.enabled && scope ? `Includes: ${scope}` : undefined,
           status: 'success',
         });
         broadcastState(true);
