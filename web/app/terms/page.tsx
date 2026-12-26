@@ -1,4 +1,8 @@
-export const metadata = { title: 'Software licence', robots: { index: false, follow: true } };
+export const metadata = {
+  title: 'Software licence (AGPL-3.0)',
+  description: 'BrowserZap is free software under the GNU Affero General Public License, version 3. Commercial use is allowed; what to do when you share or host a changed copy.',
+  alternates: { canonical: 'https://browserzap.com/terms' },
+};
 
 export default function TermsPage() {
   return (

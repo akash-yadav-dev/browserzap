@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import { DocsPage } from '@/components/docs-nav';
 
 export const metadata: Metadata = {
-  title: 'Changelog',
-  description: 'What changed in each BrowserZap release.',
+  title: 'Changelog: what is new in each release',
+  description: 'What changed in each BrowserZap release: the two modes, approvals, new tools, fixes and the look of the side panel, newest first.',
   alternates: { canonical: 'https://browserzap.com/docs/changelog' },
 };
 

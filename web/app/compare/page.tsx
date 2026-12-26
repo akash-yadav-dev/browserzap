@@ -7,7 +7,7 @@ import {
   COMPETITORS,
   COMPARE_PATH,
   MATRIX,
-  SITE,
+  OG_IMAGES, SITE,
   type Faq,
   vsPath,
 } from '@/lib/site';
@@ -20,7 +20,7 @@ export const metadata: Metadata = {
   title: { absolute: TITLE },
   description: DESCRIPTION,
   alternates: { canonical: `${SITE.url}${COMPARE_PATH}` },
-  openGraph: { type: 'article', title: TITLE, description: DESCRIPTION, url: `${SITE.url}${COMPARE_PATH}` },
+  openGraph: { type: 'article', images: OG_IMAGES, title: TITLE, description: DESCRIPTION, url: `${SITE.url}${COMPARE_PATH}` },
 };
 
 const FAQS: Faq[] = [

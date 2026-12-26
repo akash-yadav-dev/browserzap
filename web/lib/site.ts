@@ -35,6 +35,9 @@ export const SITE = {
   license: 'AGPL-3.0-only',
 } as const;
 
+/** The share image. A page with its own `openGraph` does not inherit it, so it names it again. */
+export const OG_IMAGES = [{ url: '/og.png', width: 1200, height: 630, alt: `${SITE.name}: ${SITE.tagline}` }];
+
 /** The launch film on the home page (`public/film/`). `date` is the day it is first public: set it on release day. */
 export const FILM = {
   name: 'BrowserZap launch film',

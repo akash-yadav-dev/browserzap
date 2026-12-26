@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { JsonLd } from '@/components/json-ld';
 import { articleSchema, breadcrumbSchema, itemListSchema } from '@/lib/schema';
-import { SITE, USE_CASES } from '@/lib/site';
+import { OG_IMAGES, SITE, USE_CASES } from '@/lib/site';
 
 const TITLE = 'BrowserZap use cases: real browser work for AI agents';
 const DESCRIPTION =
@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   title: { absolute: TITLE },
   description: DESCRIPTION,
   alternates: { canonical: `${SITE.url}/use-cases` },
-  openGraph: { type: 'article', title: TITLE, description: DESCRIPTION, url: `${SITE.url}/use-cases` },
+  openGraph: { type: 'article', images: OG_IMAGES, title: TITLE, description: DESCRIPTION, url: `${SITE.url}/use-cases` },
 };
 
 const CRUMBS = [
