@@ -76,13 +76,22 @@ function manifestTargets({ platform = process.platform, home = os.homedir(), dir
   ];
 }
 
+function posixQuote(value) {
+  return `'${String(value).replace(/'/g, "'\\''")}'`;
+}
+
 function launcherContents({ platform = process.platform, nodePath = process.execPath, hostScript = NATIVE_HOST_SCRIPT } = {}) {
   if (platform === 'win32') {
+    for (const p of [nodePath, hostScript]) {
+      if (/["%\r\n\0]/.test(String(p))) {
+        throw new Error(`Refusing to write native-host launcher with unsafe path characters: ${String(p)}`);
+      }
+    }
     // %* forwards Chrome's arguments: the caller origin (argv[2]) and
     // --parent-window. Quotes matter: Node may live under "Program Files".
     return `@echo off\r\n"${nodePath}" "${hostScript}" %*\r\n`;
   }
-  return `#!/bin/sh\nexec "${nodePath}" "${hostScript}" "$@"\n`;
+  return `#!/bin/sh\nexec ${posixQuote(nodePath)} ${posixQuote(hostScript)} "$@"\n`;
 }
 
 /** The manifest Chrome reads. `path` is the launcher, so any Node version can run it. */
@@ -120,10 +129,20 @@ function defaultRegistryRunner(argv) {
 
 /**
  * The Node binary and host script a launcher runs: the first two quoted paths
- * in it (`"node" "native-host.js" %*` on Windows, `exec "node" "…" "$@"` elsewhere).
+ * in it (`"node" "native-host.js" %*` on Windows, `exec 'node' '…' "$@"` or
+ * legacy `exec "node" "…" "$@"` elsewhere).
  */
 function launcherTargets(text) {
-  const quoted = [...String(text).matchAll(/"([^"]+)"/g)].map((m) => m[1]).filter((p) => p !== '$@');
+  const quoted = [];
+  const re = /"([^"]+)"|((?:'[^']*'(?:\\')*)+)/g;
+  for (const match of String(text).matchAll(re)) {
+    if (match[1] !== undefined) {
+      if (match[1] !== '$@') quoted.push(match[1]);
+    } else if (match[2] !== undefined) {
+      const value = match[2].slice(1, -1).replace(/'\\''/g, "'");
+      if (value !== '$@') quoted.push(value);
+    }
+  }
   return { node: quoted[0] ?? null, script: quoted[1] ?? null };
 }
 

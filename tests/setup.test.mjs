@@ -803,8 +803,8 @@ test('doctor: an npx entry on Windows is a batch shim and is started through cmd
   };
   await mcpHandshake({ command: 'npx', args: ['-y', 'browserzap@latest', 'mcp'], spawnProcess: fake, batch: true, timeoutMs: 200 });
   assert.match(seen.command, /cmd(\.exe)?$/i);
-  assert.deepEqual(seen.args.slice(0, 3), ['/d', '/s', '/c']);
-  assert.equal(seen.args[3], '"npx -y browserzap@latest mcp"');
+  assert.deepEqual(seen.args.slice(0, 4), ['/d', '/v:off', '/s', '/c']);
+  assert.equal(seen.args[4], '"npx -y browserzap@latest mcp"');
   assert.equal(seen.options.windowsVerbatimArguments, true);
   fs.rmSync(dir, { recursive: true, force: true });
 });

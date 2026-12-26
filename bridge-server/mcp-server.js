@@ -37,7 +37,7 @@ const crypto = require('crypto');
 
 const { DEFAULT_PORT, sanitizeSessionName } = require('./constants');
 const { CALL_DEADLINE_MS, MAX_STREAM_MESSAGES, MAX_STORAGE_ITEMS } = require('./limits');
-const { MCP_TOOLS, LOCAL_TOOLS, validateArguments, configuredProfile, toolsForProfile, publishedTools } = require('./tools');
+const { TOOL_BY_NAME, LOCAL_TOOLS, validateArguments, configuredProfile, toolsForProfile, publishedTools } = require('./tools');
 const { planViewport } = require('./viewport');
 const { errorEnvelope, executeStep, createActionClient } = require('./executor');
 const { createSessionLog, describeArgs, describeResult } = require('./session-log');
@@ -49,7 +49,7 @@ const { createBridgeLink } = require('./mcp-bridge-link');
 const { createAutoLaunch } = require('./mcp-auto-launch');
 const { createProfileTools } = require('./mcp-profile-tools');
 const { createStatusTool } = require('./mcp-status');
-const { createDownloadTools, harJsonOf, saveHarFile, MAX_INLINE_HAR_BYTES, checkUpload } = require('./mcp-file-tools');
+const { createDownloadTools, harJsonOf, saveHarFileAsync, MAX_INLINE_HAR_BYTES, checkUpload } = require('./mcp-file-tools');
 const { createFeedbackTools, unreadFeedbackNote } = require('./mcp-feedback');
 const { createWorkflowTools } = require('./mcp-workflow-tools');
 const { createCompositeCalls } = require('./mcp-composite-calls');
@@ -281,7 +281,7 @@ async function callToolWith(progress, requestId, toolName, args) {
     return toolResult(env, extraContent);
   };
 
-  const tool = MCP_TOOLS.find((t) => t.name === toolName);
+  const tool = TOOL_BY_NAME.get(toolName);
   if (!tool) return null;
 
   const problem = validateArguments(tool, args);
@@ -387,7 +387,7 @@ async function callToolWith(progress, requestId, toolName, args) {
       const json = harJsonOf(env);
       const tooBig = json !== null && Buffer.byteLength(json, 'utf8') > MAX_INLINE_HAR_BYTES;
       if (args.save === true || tooBig) {
-        saveHarFile(env);
+        await saveHarFileAsync(env);
         if (env.harPath) {
           delete env.har;
           if (env.data) delete env.data.har;
@@ -494,11 +494,13 @@ async function executeTool(toolName, args, { allowedOrigins = ALLOWED_ORIGINS, o
   // is saved locally like screenshot_capture, and only its path stays in the
   // text envelope so the base64 is never duplicated.
   if (Array.isArray(env.screenshots)) {
+    const valid = env.screenshots.filter((shot) => shot && typeof shot.data === 'string');
+    const files = await Promise.all(valid.map((shot) => saveScreenshot(shot.data, shot.format === 'png' ? 'png' : 'jpeg')));
     const saved = [];
-    for (const shot of env.screenshots) {
-      if (!shot || typeof shot.data !== 'string') continue;
+    for (let i = 0; i < valid.length; i += 1) {
+      const shot = valid[i];
       const format = shot.format === 'png' ? 'png' : 'jpeg';
-      const file = await saveScreenshot(shot.data, format);
+      const file = files[i];
       const device = typeof shot.device === 'string' ? shot.device : null;
       saved.push({ device, format, path: file });
       extra.push({ type: 'text', text: `${device ?? 'Screenshot'}: ${file}` });
@@ -629,4 +631,4 @@ log('server_started', {
 // A bridge that cannot be started is not fatal: the stdio server keeps serving, and every browser call answers
 // BRIDGE_DISCONNECTED with what to run (E5). Never leave the failure as an unhandled rejection.
 ensureBridge().catch((err) => log('bridge_start_failed', { message: err.message }));
-log('ready', { tools: MCP_TOOLS.length, allowedOrigins: ALLOWED_ORIGINS ? ALLOWED_ORIGINS.length : 0 });
+log('ready', { tools: TOOL_BY_NAME.size, allowedOrigins: ALLOWED_ORIGINS ? ALLOWED_ORIGINS.length : 0 });

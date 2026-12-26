@@ -143,14 +143,16 @@ async function doSweep(id: string, ctx: ActionContext, devices: ViewportDevice[]
 }
 
 export async function doViewport(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
-  await checkPage(ctx);
   const device = (params.device ?? null) as ViewportDevice | null;
   const devices = Array.isArray(params.sweep) ? (params.sweep as ViewportDevice[]) : null;
   const zoom = typeof params.zoom === 'number' ? params.zoom : null;
+  const isReset = params.reset === true || (!device && !devices && zoom === null);
+  // SEC-H5 parity with page_emulate: resetting what BrowserZap set works even if the tab navigated away.
+  if (!isReset) await checkPage(ctx);
 
   if (devices) return doSweep(id, ctx, devices);
 
-  if (params.reset === true || (!device && zoom === null)) {
+  if (isReset) {
     const { wasActive, held, complete } = await resetViewport(ctx.tabId, true);
     if (held) releaseDebugger(ctx.tabId);
     if (!complete) throw new ActionFailure('INTERNAL', 'Chrome did not fully reset the tab. Retry page_viewport with reset: true.');

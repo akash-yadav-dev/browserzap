@@ -11,7 +11,6 @@
 import { onCdpEvent } from '../actions/cdp-events';
 import type { ActionResult } from '../types/protocol';
 import { CONFIRMATION_RISKS, type ResolvedTarget, type Risk, type Target } from '../types/engine';
-import { LIMITS } from '../types/limits';
 import type { ActionContext, ApprovalRequest } from '../actions/context';
 import { pageState } from '../actions/context';
 import { engine } from '../actions/engine-client';

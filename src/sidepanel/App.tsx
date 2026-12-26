@@ -12,6 +12,7 @@ import { Chat, type SentMessage } from './Chat';
 import { Composer, Sessions } from './Dock';
 import { ConnectionNotice, Header, PANEL_SESSION, connectionOf } from './Header';
 import { Workflows, startRecording, useLibrary } from './Workflows';
+import { isBypassActive } from '../permissions/bypass';
 import { STYLES_KEY, normalizeStyles, siteStyles as fixesForSite } from '../styles/rules';
 
 type Workspace = 'activity' | 'workflows';
@@ -41,7 +42,7 @@ function useSentMessages(): [SentMessage[], (text: string, info?: { live?: boole
  * The tabs in this panel's tab group (its workspace), refreshed with every state change; null when the panel is not
  * scoped to one tab. An ungrouped tab is a group of one.
  */
-function useGroupTabs(state: unknown): Set<number> | null {
+function useGroupTabs(sessionKey: string): Set<number> | null {
   const [tabs, setTabs] = useState<Set<number> | null>(PANEL_TAB === null ? null : new Set([PANEL_TAB]));
   useEffect(() => {
     if (PANEL_TAB === null) return;
@@ -57,7 +58,7 @@ function useGroupTabs(state: unknown): Set<number> | null {
       })
       .catch(() => {});
     return () => { live = false; };
-  }, [state]);
+  }, [sessionKey]);
   return tabs;
 }
 
@@ -154,7 +155,8 @@ export function App() {
   const hereIds = new Set(here.map((s) => s.id));
   // This panel's conversation: entries that happened in its tab group, plus events that belong to no tab. A reply
   // from an agent that answered a message written here counts even when it does not own the tab (B-15).
-  const groupTabs = useGroupTabs(state);
+  const groupKey = all.map((s) => `${s.id}:${s.tabGroupId ?? ''}:${(s.tabIds ?? []).join(',')}`).join('|');
+  const groupTabs = useGroupTabs(groupKey);
   const inGroup = (tabId: number | undefined) => tabId !== undefined && PANEL_TAB !== null
     && (tabId === PANEL_TAB || groupTabs === null || groupTabs.has(tabId));
   const log = (state?.actionLog ?? []).filter((e) => !e.session || PANEL_TAB === null
@@ -211,10 +213,22 @@ export function App() {
     if (!state?.recording) setRecordError(await startRecording());
   };
 
+  const bypassOn = Boolean(state?.bypass && isBypassActive(state.bypass));
+
   return (
     <div id="app-shell" class="flex h-screen flex-col">
       <Header connection={connection} />
       <ConnectionNotice connection={connection} detail={detail} />
+      {bypassOn && (
+        <div id="bypass-notice" class="notice flex shrink-0 items-center justify-between gap-2 border-warn/40 bg-warn/10">
+          <span class="text-[12px]">
+            <strong>Bypass mode ON</strong>
+            <span class="text-fg-2"> · actions run without asking</span>
+          </span>
+          <button id="bypass-off-btn" class="btn shrink-0" type="button"
+            onClick={() => void sendToBackground('set_bypass_mode', { enabled: false })}>Turn off</button>
+        </div>
+      )}
       {profileLine && (
         <p id="profile-line" class="shrink-0 border-b border-line px-3 py-1 text-[11px] text-fg-2">{profileLine}</p>
       )}

@@ -23,8 +23,8 @@ export const MAX_KEY_LENGTH = 32;
 
 export const KEY_GRAMMAR =
   'a named key (Enter, Tab, Escape, Backspace, Delete, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, ' +
-  'Home, End, PageUp, PageDown, Space), one printable character, or either with modifiers joined by "+" ' +
-  '(ctrl, alt, shift, meta): e.g. ctrl+b, ctrl+k, ctrl+a, ctrl+alt+1, ctrl+enter, meta+shift+t';
+  'Home, End, PageUp, PageDown, Space, F1..F12), one printable character, or either with modifiers joined by "+" ' +
+  '(ctrl, alt, shift, meta): e.g. ctrl+b, ctrl+k, ctrl+a, ctrl+alt+1, ctrl+enter, meta+shift+t, F2';
 
 interface NamedKey {
   name: string;
@@ -48,6 +48,18 @@ const NAMED_LIST: NamedKey[] = [
   { name: 'PageUp', code: 'PageUp', keyCode: 33 },
   { name: 'PageDown', code: 'PageDown', keyCode: 34 },
   { name: 'Space', code: 'Space', keyCode: 32, text: ' ' },
+  { name: 'F1', code: 'F1', keyCode: 112 },
+  { name: 'F2', code: 'F2', keyCode: 113 },
+  { name: 'F3', code: 'F3', keyCode: 114 },
+  { name: 'F4', code: 'F4', keyCode: 115 },
+  { name: 'F5', code: 'F5', keyCode: 116 },
+  { name: 'F6', code: 'F6', keyCode: 117 },
+  { name: 'F7', code: 'F7', keyCode: 118 },
+  { name: 'F8', code: 'F8', keyCode: 119 },
+  { name: 'F9', code: 'F9', keyCode: 120 },
+  { name: 'F10', code: 'F10', keyCode: 121 },
+  { name: 'F11', code: 'F11', keyCode: 122 },
+  { name: 'F12', code: 'F12', keyCode: 123 },
 ];
 
 const NAMED = new Map(NAMED_LIST.map((key) => [key.name.toLowerCase(), key]));
@@ -117,6 +129,17 @@ export interface KeyParseError {
 
 export function isControlCharacter(text: string): boolean {
   return /[\u0000-\u001f\u007f]/.test(text);
+}
+
+const UNSHIFTED_PUNCTUATION: Record<string, string> = {
+  '!': '1', '@': '2', '#': '3', '$': '4', '%': '5', '^': '6', '&': '7', '*': '8', '(': '9', ')': '0',
+  '_': '-', '+': '=', '{': '[', '}': ']', '|': '\\', ':': ';', '"': "'", '<': ',', '>': '.', '?': '/', '~': '`',
+};
+
+/** The unshifted base character on a US layout (used for CDP `unmodifiedText` on shifted keys). */
+export function unshiftedChar(char: string): string {
+  if (/^[A-Z]$/.test(char)) return char.toLowerCase();
+  return Object.hasOwn(UNSHIFTED_PUNCTUATION, char) ? UNSHIFTED_PUNCTUATION[char] : char;
 }
 
 export function printableSpec(char: string): PrintableGeometry {

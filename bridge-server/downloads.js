@@ -268,15 +268,31 @@ async function waitFor(dir, sinceMs, waitMs, { sleep = (ms) => new Promise((r) =
  * opens a "Save as" dialog BrowserZap cannot answer. Read from the Preferences of
  * the profile Chrome used last (Local State), or the one named. Null when unknown.
  */
-function asksWhereToSave({ dataDir, profileDir = null, readFile = (f) => fs.readFileSync(f, 'utf8') } = {}) {
+let asksCache = { file: '', mtimeMs: -1, ctimeMs: -1, size: -1, ino: -1, value: null };
+
+function asksWhereToSave({ dataDir, profileDir = null, readFile } = {}) {
   if (!dataDir) return null;
+  const read = readFile ?? ((f) => fs.readFileSync(f, 'utf8'));
   try {
     let dir = profileDir;
     if (!dir) {
-      const state = JSON.parse(readFile(path.join(dataDir, 'Local State')));
+      const state = JSON.parse(read(path.join(dataDir, 'Local State')));
       dir = state?.profile?.last_used || 'Default';
     }
-    const prefs = JSON.parse(readFile(path.join(dataDir, dir, 'Preferences')));
+    const prefsPath = path.join(dataDir, dir, 'Preferences');
+    // Cache the parsed Preferences result by stat fingerprint when reading from disk (Chrome Preferences can be several MB).
+    if (!readFile) {
+      const st = fs.statSync(prefsPath);
+      if (asksCache.file === prefsPath && asksCache.mtimeMs === st.mtimeMs && asksCache.ctimeMs === st.ctimeMs
+        && asksCache.size === st.size && asksCache.ino === st.ino) {
+        return asksCache.value;
+      }
+      const prefs = JSON.parse(read(prefsPath));
+      const value = prefs?.download?.prompt_for_download === true;
+      asksCache = { file: prefsPath, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, size: st.size, ino: st.ino, value };
+      return value;
+    }
+    const prefs = JSON.parse(read(prefsPath));
     return prefs?.download?.prompt_for_download === true;
   } catch {
     return null;

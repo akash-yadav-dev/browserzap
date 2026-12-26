@@ -27,9 +27,10 @@
 import { onCdpEvent } from './cdp-events';
 import type { ActionResult } from '../types/protocol';
 import type { EngineFailure } from '../types/engine';
-import { originAllowed, originOf, pageState, type ActionContext, type Params } from './context';
+import { pageState, type ActionContext, type Params } from './context';
 import { cdp, ensureDebuggerAttached } from './debugger';
 import { engine } from './engine-client';
+import { checkPage } from './policy';
 import { redactCssUrls, redactUrl } from './secret-redact';
 import { ActionFailure, completed, failed, fromEngine } from './results';
 import { clip } from './text';
@@ -244,31 +245,6 @@ function ruleOrigin(value: string | undefined): RuleOrigin {
   return 'unknown';
 }
 
-/** The page must be a real http(s) page the session may act on — the same gate every page action uses. */
-async function requirePage(ctx: ActionContext): Promise<{ url: string; origin: string }> {
-  let tab: chrome.tabs.Tab;
-  try {
-    tab = await chrome.tabs.get(ctx.tabId);
-  } catch {
-    throw new ActionFailure('NO_ACTIVE_TAB', 'The session tab no longer exists.');
-  }
-  const url = tab.url ?? '';
-  if (!/^https?:/i.test(url)) {
-    throw new ActionFailure(
-      'UNSUPPORTED_PAGE',
-      url === 'about:blank' || !url
-        ? 'This tab has no web page yet.'
-        : `BrowserZap only reads styles on http(s) pages; this tab shows ${url.split(':')[0]}:.`,
-      { nextAction: 'Call browser_navigate with an http(s) URL.' },
-    );
-  }
-  const origin = originOf(url);
-  if (!originAllowed(ctx, origin)) {
-    throw new ActionFailure('POLICY_BLOCKED', `${origin} is outside the allowed origins for this session.`);
-  }
-  return { url, origin };
-}
-
 // ─── Resolving the target to a DOM node ──────────────────────────────────────
 
 /** The border box's size, in CSS pixels, from DOM.getBoxModel's quad. */
@@ -394,7 +370,7 @@ async function locateNode(
  * properties that appear.
  */
 export async function doStyles(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
-  await requirePage(ctx);
+  await checkPage(ctx);
   const tabId = ctx.tabId;
 
   // The same resolver element_click and page_measure use: exact, and an
@@ -431,11 +407,14 @@ export async function doStyles(id: string, ctx: ActionContext, params: Params): 
   let computedStyle: ComputedEntry[] = [];
   try {
     await cdp(tabId, 'DOM.enable');
-    // One full read of the tree, before anything else: every later DOM.getDocument would invalidate the node ids
-    // getNodeForLocation hands back, and a node the front end has not been sent has no box model to compare.
-    const { root } = await cdp<{ root: DomNode }>(tabId, 'DOM.getDocument', { depth: -1, pierce: false });
-    const located = await nodeByPath(tabId, root.nodeId, measured.path ?? null, box)
-      ?? await locateNode(tabId, box, parentIndex(root));
+    // Fast path (perf audit P-6): depth 0 is enough for DOM.querySelector (`nodeByPath`). Only pull the full tree
+    // (`depth: -1`) when path lookup misses and `locateNode` needs ancestor traversal.
+    const { root: shallow } = await cdp<{ root: DomNode }>(tabId, 'DOM.getDocument', { depth: 0, pierce: false });
+    let located: { nodeId: number; how: 'path' | 'point' | 'ancestor' } | null = await nodeByPath(tabId, shallow.nodeId, measured.path ?? null, box);
+    if (!located) {
+      const { root } = await cdp<{ root: DomNode }>(tabId, 'DOM.getDocument', { depth: -1, pierce: false });
+      located = await locateNode(tabId, box, parentIndex(root));
+    }
     await cdp(tabId, 'CSS.enable');
     matched = await cdp<MatchedStyles>(tabId, 'CSS.getMatchedStylesForNode', { nodeId: located.nodeId });
     const computed = await cdp<{ computedStyle?: ComputedEntry[] }>(tabId, 'CSS.getComputedStyleForNode', { nodeId: located.nodeId });

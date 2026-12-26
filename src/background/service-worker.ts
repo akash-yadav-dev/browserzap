@@ -54,6 +54,8 @@ import { emulationDetached, reapplyZoom, resetViewport, viewportList } from '../
 import { forgetDialogs } from '../actions/dialogs';
 import { isAgentTabUrl, createAgentTab } from './agent-tab-urls';
 import { actionLog, addLog, clearActivity, currentActivity, describeActivity, redactParams, setActivity } from './action-log';
+import { isBypassActive } from '../permissions/bypass';
+import { BYPASS_EXPIRY_ALARM, cachedBypass, currentBypass, handleBypassAlarm, onBypassChanged } from './bypass';
 import { connectBroadcast, broadcastState } from './broadcast';
 import { connectCalls, inflight, finishing, reply, send, tabNotes, waitForFinish, withTabLock } from './calls';
 import { clearedChallenges, handlePause, handleResume, handOffSensitive, pauseWaiters } from './handoff';
@@ -99,13 +101,13 @@ let nativeHostAvailable: boolean | null = null;
 function getState(): ExtensionState {
   return {
     connected: bridge.status === 'connected',
-    sessions: Array.from(sessions.values()).map(({ ownedTabIds: _, ...rest }) => ({
+    sessions: Array.from(sessions.values()).map(({ ownedTabIds, workspaceGroups, ...rest }) => ({
       ...rest,
       approvals: approvalsFor(rest.id),
       ownedTabIds: new Set<number>(),
       // The side panel shows a session only in the panels of its own tabs.
-      tabIds: [...sessions.get(rest.id)!.ownedTabIds],
-      workspaceGroups: sessions.get(rest.id)!.workspaceGroups ?? [],
+      tabIds: [...ownedTabIds],
+      workspaceGroups: workspaceGroups ?? [],
     })),
     actionLog,
     activity: currentActivity(),
@@ -124,6 +126,7 @@ function getState(): ExtensionState {
     ...(workflowPanel?.state() ?? {}),
     comments: commentMode?.view(),
     viewports: viewportList(),
+    bypass: cachedBypass(),
   };
 }
 
@@ -225,6 +228,7 @@ const bridge = new WebSocketBridge(
 // (phase 6f); nothing can call them before this line runs.
 connectCalls(bridge);
 connectBroadcast({ updateBadge, getState, applyUpdateWhenIdle });
+onBypassChanged(() => broadcastState(true));
 
 workflowPanel = createWorkflowPanel({
   send: (message) => bridge.send(message),
@@ -552,7 +556,7 @@ function updateBadge(): void {
     for (const tabId of session.ownedTabIds) tabs.set(tabId, (tabs.get(tabId) ?? 0) + waiting);
   }
   for (const tabId of panelTabs) if (!tabs.has(tabId)) tabs.set(tabId, 0);
-  drawTabBadges(tabs);
+  drawTabBadges(tabs, isBypassActive(cachedBypass()));
   // The global badge is not used: a number with no tab would not say where to look.
   chrome.action.setBadgeText({ text: '' }).catch(() => {});
 }
@@ -942,14 +946,24 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
   // ahead without asking (D-0.8-12), the same way it is told when one is blocked.
   // B's first-call approval hold (perf wave 1, B7) applies only while the person has this tab's side panel open.
   const approver = makeApprover(session, signal, { watched: () => panelTabs.has(tabId) });
+  await currentBypass();
+  const bypassActive = isBypassActive(cachedBypass());
   let allowedBySettings = false;
+  let allowedByBypass = false;
   const ctx: ActionContext = {
     tabId,
     signal,
     allowedOrigins: allowed,
+    // Read live from cachedBypass() so a timed bypass expiring mid-wait never carries over.
+    bypass: {
+      get active() { return isBypassActive(cachedBypass()); },
+      get includePayments() { return cachedBypass().includePayments; },
+      get includeSensitive() { return cachedBypass().includeSensitive; },
+    },
     approve: async (request, approvalId) => {
       const decision = await approver(request, approvalId);
       if (decision.status === 'approved' && decision.by === 'setting') allowedBySettings = true;
+      if (decision.status === 'approved' && decision.by === 'bypass') allowedByBypass = true;
       return decision;
     },
     challengeCleared: (docId) => clearedChallenges.get(docId) === sessionId,
@@ -960,7 +974,7 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
   // idle. A screenshot is the exception: it must show the page and nothing of
   // ours, so they stay down until the next action draws them again.
   const drawing = message.action !== 'screenshot';
-  if (drawing) indicator(tabId, 'show');
+  if (drawing) indicator(tabId, 'show', bypassActive);
   let result: ActionResult | 'busy';
   // Hold the tab this action really runs on. The call-level hold covers the
   // session's tab when the call started, which is none on a session's first
@@ -979,7 +993,7 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
         indicator(tabId, 'hide');
         cursor(tabId, 'hide');
       } else {
-        indicator(tabId, 'idle');
+        indicator(tabId, 'idle', bypassActive);
         cursor(tabId, 'idle');
       }
     }
@@ -997,13 +1011,31 @@ async function routeAction(message: AgentAction, session: AgentSession, signal: 
   // the agent can inspect before carrying on.
   const changes = diffTabState(previousSnapshot, preSnapshot);
   if (changes) attachTabChanges(result, changes);
-  if (allowedBySettings && result.data) {
+  if (allowedByBypass && result.data) {
+    result.data.summary = `${String(result.data.summary ?? '')} Allowed by Bypass Mode (Settings → Permissions); nobody was asked.`.trim();
+    result.data.evidence = { ...((result.data.evidence as Record<string, unknown> | undefined) ?? {}), allowedByBypass: true };
+  } else if (allowedBySettings && result.data) {
     result.data.summary = `${String(result.data.summary ?? '')} Allowed by the user's settings (Settings → Permissions); nobody was asked.`.trim();
     result.data.evidence = { ...((result.data.evidence as Record<string, unknown> | undefined) ?? {}), allowedBySettings: true };
   }
-  // The baseline for the next action's "since you were last here" note. Read now, but not waited for: the agent's
-  // result does not depend on it, and the next action on this tab waits for it before comparing (A2, D-0.8-11).
-  rememberTabSnapshotLater(sessionId, tabId, preSnapshot);
+  // The baseline for the next action's "since you were last here" note. Read-only actions do not mutate page fields,
+  // so storing `preSnapshot` directly avoids a redundant executeScript round trip (perf audit P-4).
+  const READ_ONLY_PAGE_ACTIONS = new Set([
+    'inspect', 'console', 'network', 'measure', 'check', 'styles', 'storage',
+    'request_detail', 'streams', 'har', 'style_list', 'screenshot',
+  ]);
+  if (READ_ONLY_PAGE_ACTIONS.has(message.action)) {
+    if (preSnapshot) {
+      let byTab = tabSnapshots.get(sessionId);
+      if (!byTab) {
+        byTab = new Map();
+        tabSnapshots.set(sessionId, byTab);
+      }
+      byTab.set(tabId, preSnapshot);
+    }
+  } else {
+    rememberTabSnapshotLater(sessionId, tabId, preSnapshot);
+  }
   // A refused sensitive fill is not the end of the agent's job: it is the
   // person's turn. Start the same hand-off task_pause uses, and tell the agent
   // exactly what to do next — never what was offered as the value.
@@ -1044,10 +1076,14 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
   //
   // A prompt that was drawn into a background tab is put on screen the moment
   // the person brings that tab forward.
+  let drew = false;
   for (const session of sessions.values()) {
-    if (session.activeTabId === activeInfo.tabId && session.pause && !session.pause.done) void drawPrompt(session);
+    if (session.activeTabId === activeInfo.tabId && session.pause && !session.pause.done) {
+      void drawPrompt(session);
+      drew = true;
+    }
   }
-  broadcastState();
+  if (drew) broadcastState();
 });
 
 chrome.tabs.onUpdated.addListener((tabId, info) => {
@@ -1289,6 +1325,7 @@ initPanelScope();
 chrome.alarms.create('bz-history-prune', { periodInMinutes: 24 * 60 });
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === 'bz-history-prune') void pruneTranscripts();
+  if (alarm.name === BYPASS_EXPIRY_ALARM) void handleBypassAlarm();
 });
 void pruneTranscripts();
 

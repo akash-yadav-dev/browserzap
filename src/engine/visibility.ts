@@ -42,7 +42,19 @@ export function isDisabled(el: Element): boolean {
   }
 }
 
+/** Hosted cross-origin payment/card/auth iframe providers where typing must still require the person (SEC H-2). */
+const SENSITIVE_IFRAME_HOST = /(^|\.)(js\.stripe\.com|checkout\.stripe\.com|hooks\.stripe\.com|braintreegateway\.com|paypal\.com|adyen\.com|squareup\.com|checkout\.com|recurly\.com|chargebee\.com|auth0\.com)$/i;
+
 export function sensitivity(el: Element, name: string): string | null {
+  if (el instanceof HTMLIFrameElement) {
+    const src = el.getAttribute('src') ?? '';
+    try {
+      if (src && SENSITIVE_IFRAME_HOST.test(new URL(src, location.href).hostname)) return 'hosted payment or login frame';
+    } catch { /* ignore invalid src */ }
+    const frameHint = [name, el.getAttribute('title'), el.getAttribute('name'), el.getAttribute('aria-label')].join(' ');
+    const frameMatch = frameHint.match(SENSITIVE_RE);
+    return frameMatch ? `hosted frame looks like "${frameMatch[0].toLowerCase()}"` : null;
+  }
   if (!isFormField(el) && !(el as HTMLElement).isContentEditable) return null;
   const type = (el.getAttribute('type') ?? '').toLowerCase();
   if (type === 'password') return 'password field';

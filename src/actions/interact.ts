@@ -59,7 +59,7 @@ export async function doClick(id: string, ctx: ActionContext, params: Params): P
   // network no longer add up. Nothing is clicked before the settle is over, and a target found while the page was
   // still busy is looked up again afterwards, so the click uses where it is now.
   const startedAt = Date.now();
-  const [{ settledMs, canvas, watchMs }, first] = await Promise.all([
+  const [{ settledMs, canvas, iframe, watchMs }, first] = await Promise.all([
     settleUnlessCanvas(ctx),
     resolveTarget(ctx, target, 'click', targetWait(params), mayFailFast(params)),
   ]);
@@ -107,7 +107,9 @@ export async function doClick(id: string, ctx: ActionContext, params: Params): P
   let pressUnseen: boolean | undefined;
   for (let attempt = 0; ; attempt += 1) {
     try {
-      ({ via: clickVia, guardPending, guardId, pressUnseen } = await clickResolved(ctx, resolved, cursorLabel('click', resolved.name, resolved.sensitive), !params.offset, true, variant));
+      // Cross-origin iframe surfaces (e.g. Excel Online WacFrame) absorb pointer events inside the child frame, so
+      // frame 0's hit guard cannot observe the press. Still aims and yields overlays via aimAndCheck.
+      ({ via: clickVia, guardPending, guardId, pressUnseen } = await clickResolved(ctx, resolved, cursorLabel('click', resolved.name, resolved.sensitive), !params.offset && !iframe, true, variant));
       break;
     } catch (err) {
       const left = targetWait(params) - (Date.now() - startedAt);

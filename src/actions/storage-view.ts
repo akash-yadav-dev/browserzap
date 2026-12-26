@@ -18,9 +18,10 @@
  */
 
 import type { ActionResult } from '../types/protocol';
-import { originAllowed, originOf, pageState, type ActionContext, type Params } from './context';
+import { pageState, type ActionContext, type Params } from './context';
 import { cdp, ensureDebuggerAttached, ensureNetworkDomain } from './debugger';
-import { ActionFailure, completed, failed } from './results';
+import { checkPage } from './policy';
+import { completed, failed } from './results';
 import { clip } from './text';
 
 /** Rows returned when the call does not ask: 50, as in the schema (bridge-server/limits.js DEFAULT_STORAGE_ITEMS). */
@@ -93,31 +94,6 @@ function sameSiteOf(value: string | undefined): string | null {
   return typeof value === 'string' && value ? value.toLowerCase() : null;
 }
 
-/** The page must be a real http(s) page the session may act on — the same gate every page action uses. */
-async function requirePage(ctx: ActionContext): Promise<{ url: string; origin: string }> {
-  let tab: chrome.tabs.Tab;
-  try {
-    tab = await chrome.tabs.get(ctx.tabId);
-  } catch {
-    throw new ActionFailure('NO_ACTIVE_TAB', 'The session tab no longer exists.');
-  }
-  const url = tab.url ?? '';
-  if (!/^https?:/i.test(url)) {
-    throw new ActionFailure(
-      'UNSUPPORTED_PAGE',
-      url === 'about:blank' || !url
-        ? 'This tab has no web page yet.'
-        : `BrowserZap only reads storage on http(s) pages; this tab shows ${url.split(':')[0]}:.`,
-      { nextAction: 'Call browser_navigate with an http(s) URL.' },
-    );
-  }
-  const origin = originOf(url);
-  if (!originAllowed(ctx, origin)) {
-    throw new ActionFailure('POLICY_BLOCKED', `${origin} is outside the allowed origins for this session.`);
-  }
-  return { url, origin };
-}
-
 /** Every cookie Chrome would send to this URL — without their values. */
 async function readCookies(tabId: number, url: string): Promise<CdpCookie[]> {
   const read = async (): Promise<CdpCookie[]> => {
@@ -165,7 +141,7 @@ export async function doStorage(id: string, ctx: ActionContext, params: Params):
     ? Math.min(Math.floor(requested), MAX_LIMIT)
     : DEFAULT_LIMIT;
 
-  const page = await requirePage(ctx);
+  const page = await checkPage(ctx);
   try {
     await ensureDebuggerAttached(ctx.tabId);
   } catch (err) {

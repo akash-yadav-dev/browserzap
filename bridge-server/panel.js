@@ -117,7 +117,7 @@ function createPanelRunner({ deliver, toExtension, isSessionLive = () => true, o
     const env = await executeStep(startAction, 'screenshot_capture', {}, {});
     if (!env.ok || typeof env.screenshot !== 'string') return null;
     try {
-      return screenshots.save(env.screenshot, env.format || 'jpeg');
+      return await screenshots.saveAsync(env.screenshot, env.format || 'jpeg');
     } catch {
       return null;
     }

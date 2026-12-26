@@ -1596,11 +1596,15 @@ function validateArguments(tool, args) {
   return crossFieldProblem(tool.name, args ?? {});
 }
 
+/** O(1) lookup by tool name (perf audit P-18). */
+const TOOL_BY_NAME = new Map(MCP_TOOLS.map((t) => [t.name, t]));
+
 module.exports = {
   FORM_FILL_MAX_FIELDS,
   TASK_RESUME_MAX_WAIT_MS,
   RESUME_CHUNK_MS,
   MCP_TOOLS,
+  TOOL_BY_NAME,
   TOOL_TO_ACTION,
   INTERNAL_ACTIONS,
   PAGE_TOOLS,

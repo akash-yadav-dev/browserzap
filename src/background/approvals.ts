@@ -9,6 +9,8 @@ import type { ApprovalDecision, ApprovalRequest } from '../actions/browser-actio
 import type { ActionLogEntry, AgentSession, PendingApproval } from '../types/protocol';
 import { LIMITS } from '../types/limits';
 import { canAllowOnSite, categoryOf, describeCategory, permissionFor, type PermissionCategory } from '../permissions/rules';
+import { bypassAllowsCategory } from '../permissions/bypass';
+import { currentBypass } from './bypass';
 import { allowOnSite, currentPermissions } from './permissions';
 
 const APPROVAL_TTL_MS = 5 * 60_000;
@@ -134,9 +136,17 @@ export function createApprovals({ addLog, broadcastState }: {
         return { status: 'pending', approvalId: existing.id };
       }
 
-      // The person's permissions (Settings → Permissions) decide first: an
-      // allowed kind of action goes ahead without a prompt, a blocked one never runs.
+      // Human-only Bypass Mode (chrome.storage.session): skips confirmation prompts while preserving `risk` in
+      // evidence so workflow replay still never auto-retries consequential steps.
       const category = categoryOf(request.risk, request.category);
+      const bypass = await currentBypass();
+      if (bypassAllowsCategory(bypass, category)) {
+        addLog({ source: 'system', session: session.id, action: 'Allowed by Bypass Mode', details: `${request.summary} (${describeCategory(category)})`, status: 'success' });
+        return { status: 'approved', by: 'bypass' };
+      }
+
+      // The person's permissions (Settings → Permissions) decide next: an
+      // allowed kind of action goes ahead without a prompt, a blocked one never runs.
       const choice = permissionFor(await currentPermissions(), category, request.origin);
       if (choice === 'allow') {
         addLog({ source: 'system', session: session.id, action: 'Allowed by your settings', details: `${request.summary} (${describeCategory(category)})`, status: 'success' });

@@ -77,15 +77,17 @@ function createFeedbackTools({ session: SESSION_ID, updateChatTab, updateListeni
     // Whoever read it answers in the tab it was written from (a reply with no tab would show in no panel at all).
     if (Number.isInteger(batch.tabId)) updateChatTab(batch.tabId);
     const extra = [];
+    let images = 0;
     let bytes = 0;
     if (args.images !== false) {
       for (const c of batch.comments) {
         for (const file of [c.screenshot, ...c.attachments].filter(Boolean)) {
-          if (extra.length >= FEEDBACK_INLINE_IMAGES) break;
+          if (images >= FEEDBACK_INLINE_IMAGES) break;
           try {
             const data = fs.readFileSync(file);
             if (bytes + data.length > FEEDBACK_INLINE_BYTES) continue;
             bytes += data.length;
+            images += 1;
             extra.push({ type: 'text', text: `Comment ${c.n}: ${file === c.screenshot ? 'the element' : 'image the person attached'}` });
             extra.push({ type: 'image', data: data.toString('base64'), mimeType: MIME_BY_EXT[path.extname(file).slice(1)] ?? 'image/png' });
           } catch { /* pruned meanwhile: the path is still listed */ }
@@ -128,7 +130,9 @@ function createFeedbackTools({ session: SESSION_ID, updateChatTab, updateListeni
         }
         const left = deadline - Date.now();
         if (left <= 0) break;
-        const pause = feedback.wakeableDelay(Math.min(FEEDBACK_POLL_MS, left));
+        // When the bridge pushes `feedback_new` events, widen the fallback disk poll so we don't re-read up to 50 JSON files twice a second.
+        const pollMs = pendingFeedback.trusted ? Math.max(FEEDBACK_POLL_MS, 3000) : FEEDBACK_POLL_MS;
+        const pause = feedback.wakeableDelay(Math.min(pollMs, left));
         wake = pause.wake;
         await pause.promise;
         wake = null;

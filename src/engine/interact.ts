@@ -5,7 +5,7 @@
 import type { Candidate } from '../types/engine';
 import { clean, clip, composedContains, norm, pageHidden, textOf } from './dom';
 import type { Entry } from './entries';
-import { fail, match, notInteractable, quoted, resolveRef } from './match';
+import { fail, notInteractable, quoted, resolveRef } from './match';
 import { resolve } from './snapshot';
 import { state } from './state';
 import { clickProxy, controlState, firstRect } from './visibility';
@@ -160,7 +160,7 @@ export function fillPrepare(args: Record<string, unknown>) {
   const resolved = resolve({ target: args.target, purpose: 'fill', scroll: true });
   if (!resolved.ok) return resolved;
   const el = resolveRef(resolved.ref) as Entry;
-  if (resolved.sensitive) {
+  if (resolved.sensitive && args.allowSensitive !== true) {
     // `sensitive` rides along so the service worker can ask the person in the
     // right words ("your password", "your one-time code"): a kind, never a value.
     return fail('USER_ACTION_REQUIRED',
@@ -407,6 +407,18 @@ export function fillVerify(args: Record<string, unknown>) {
 export function selectOption(args: Record<string, unknown>) {
   const resolved = resolve({ target: args.target, purpose: 'select', scroll: true });
   if (!resolved.ok) return resolved;
+  if (resolved.challenge) {
+    return {
+      ok: true,
+      ref: resolved.ref,
+      name: resolved.name,
+      docId: resolved.docId,
+      challenge: resolved.challenge,
+      selected: { label: '', value: '' },
+      changed: false,
+      verified: false,
+    };
+  }
   const entry = resolveRef(resolved.ref) as Entry;
   const el = entry.el;
   if (!(el instanceof HTMLSelectElement)) {

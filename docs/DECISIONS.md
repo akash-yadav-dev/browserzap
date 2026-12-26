@@ -215,6 +215,7 @@ repetitive work (deleting dummy data on staging) need fewer prompts, while publi
 the person. Rules by button name and per-site categories were considered and left out until real users ask.
 
 **Do not:** let an agent change permissions, add a global "allow everything" switch, or let payments be allowed.
+*(Updated by D-0.10-1 below: an explicit, human-only, browser-session-scoped Bypass Mode is permitted under strict guardrails.)*
 
 ## D-0.8-13 · Merging is not releasing; publishing is a manual run, and CI minutes are spent once (2026-11-05, owner)
 
@@ -322,3 +323,22 @@ about 3 s. The approval card and Done decide something for the person, so a pres
 the agent approve itself or take control back: they keep the unbounded step-aside. Do not give them a limit, and do not
 add a limit to the pill's single-press window (a click is still never routed to Stop). Tests:
 `tests/overlay-parts.test.mjs` ("SEC-C1 / 2b").
+
+
+## D-0.10-1 · Human-only Bypass Mode is browser-session scoped and keeps Stop and risk intact (2026-12-26, owner)
+
+By owner request, Settings → Permissions includes an explicit **Bypass mode (allow all)** toggle (`src/permissions/bypass.ts`,
+`src/background/bypass.ts`) for unattended agent runs. It refines D-0.8-12 with strict guardrails:
+
+1. **Browser-session only (`chrome.storage.session`).** Bypass Mode automatically resets to OFF when Chrome closes, and
+   also supports optional auto-reset timers (30 minutes, 2 hours).
+2. **Human-only toggle.** Only `settings.html` and `sidepanel.html` (`isOwnExtensionPage(sender)`) can write
+   `set_bypass_mode`. No MCP tool, bridge message or page script can enable or extend it.
+3. **Stop, risk and non-approval guards stay intact.** The Stop pill (`D-0.9-4`), Chrome Cancel, tab isolation,
+   `BROWSERZAP_ALLOWED_ORIGINS`, CAPTCHA/MFA hand-off, and `upload-guard.js` local-secret blocks remain active.
+   `evidence.risk` is never downgraded to `reversible`, so workflow replay (`resolvers.js`, `workflow-runner.js`) still
+   never auto-retries consequential commits.
+4. **Opt-in sub-toggles.** Payments and sensitive fields stay protected by default even when Bypass Mode is ON, unless
+   the person explicitly checks those sub-options.
+5. **Unmistakable visibility.** Active Bypass Mode shows an amber indicator pill on controlled pages (`BrowserZap · Bypass ON`),
+   an amber `ALL` toolbar badge, a persistent side-panel warning bar with one-click **Turn off**, and `evidence.allowedByBypass: true`.

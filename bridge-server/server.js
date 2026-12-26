@@ -434,10 +434,20 @@ function createBridgeServer(options = {}) {
     let rateWindowStart = Date.now();
     let rateCount = 0;
 
+    /** Close a misbehaving socket with its code, then force-terminate if the peer ignores the Close frame (SEC M-2). */
+    const rejectSocket = (code, reason) => {
+      try { ws.close(code, reason); } catch { /* already closed */ }
+      const killer = setTimeout(() => {
+        if (ws.readyState !== WebSocket.CLOSED) ws.terminate();
+      }, 500);
+      if (typeof killer.unref === 'function') killer.unref();
+      ws.once('close', () => clearTimeout(killer));
+    };
+
     const handshakeTimer = setTimeout(() => {
       if (!identified) {
         log('Closing connection: no handshake within timeout');
-        ws.close(CLOSE_UNAUTHORIZED, 'handshake-timeout');
+        rejectSocket(CLOSE_UNAUTHORIZED, 'handshake-timeout');
       }
     }, HANDSHAKE_TIMEOUT_MS);
 
@@ -449,14 +459,14 @@ function createBridgeServer(options = {}) {
       }
       if (++rateCount > (role === 'extension' ? MAX_EXTENSION_MESSAGES_PER_SECOND : MAX_MESSAGES_PER_SECOND)) {
         log('Closing connection: rate limit exceeded');
-        ws.close(CLOSE_PROTOCOL, 'rate-limit');
+        rejectSocket(CLOSE_PROTOCOL, 'rate-limit');
         return;
       }
 
       const cap = !identified ? MAX_PRE_AUTH_FRAME_BYTES : role === 'extension' ? MAX_EXTENSION_FRAME_BYTES : MAX_FRAME_BYTES;
       if (data.length > cap) {
         log(`Closing connection: ${data.length}-byte frame exceeds the ${cap}-byte cap`);
-        ws.close(1009, 'frame-too-large');
+        rejectSocket(1009, 'frame-too-large');
         return;
       }
 
@@ -471,7 +481,11 @@ function createBridgeServer(options = {}) {
         if (head && pending && pending.extension === ws && pending.session === head.session && agent && !agent.builtIn &&
           agent.ws === pending.agentWs) {
           inflight.delete(head.id);
-          if (agent.ws && agent.ws.readyState === WebSocket.OPEN) agent.ws.send(data, { binary: false });
+          trace('bridge.from_ext', head.id);
+          if (agent.ws && agent.ws.readyState === WebSocket.OPEN) {
+            trace('bridge.to_agent', head.id);
+            agent.ws.send(data, { binary: false });
+          }
           return;
         }
       }
@@ -487,7 +501,7 @@ function createBridgeServer(options = {}) {
       if (!identified) {
         if (!msg || msg.type !== 'hello') {
           log('Closing connection: first frame was not a hello');
-          ws.close(CLOSE_UNAUTHORIZED, 'handshake-required');
+          rejectSocket(CLOSE_UNAUTHORIZED, 'handshake-required');
           return;
         }
         // Two ways in: the install token the user pasted, or — on a fresh
@@ -498,13 +512,13 @@ function createBridgeServer(options = {}) {
         const mayPair = !tokenOk && wantsPairing && pairInstanceId !== null && pairing.canAutoPair(pairInstanceId);
         if (!tokenOk && !mayPair) {
           log(wantsPairing ? 'Closing connection: pairing is closed on this install' : 'Closing connection: bad pairing token');
-          ws.close(CLOSE_UNAUTHORIZED, 'unauthorized');
+          rejectSocket(CLOSE_UNAUTHORIZED, 'unauthorized');
           return;
         }
         if (msg.protocolVersion !== PROTOCOL_VERSION) {
           log(`Closing connection: protocol version ${msg.protocolVersion} (bridge speaks ${PROTOCOL_VERSION})`);
           const reason = `Version mismatch: this bridge speaks protocol ${PROTOCOL_VERSION}, the client sent ${msg.protocolVersion}. Rebuild and reload.`;
-          ws.close(CLOSE_VERSION, reason.slice(0, 120));
+          rejectSocket(CLOSE_VERSION, reason.slice(0, 120));
           return;
         }
         clearTimeout(handshakeTimer);
@@ -524,7 +538,7 @@ function createBridgeServer(options = {}) {
         } else if (role === 'agent') {
           acceptAgent(ws, msg);
         } else {
-          ws.close(CLOSE_PROTOCOL, 'unknown-role');
+          rejectSocket(CLOSE_PROTOCOL, 'unknown-role');
         }
         return;
       }
@@ -576,7 +590,8 @@ function createBridgeServer(options = {}) {
         }
         if (agent.ws && agent.ws.readyState === WebSocket.OPEN) {
           if (msg.type === 'result') trace('bridge.to_agent', msg.id);
-          agent.ws.send(data.toString());
+          // Forward the validated UTF-8 buffer directly without decoding a second time (perf audit P-18).
+          agent.ws.send(data, { binary: false });
         }
         return;
       }

@@ -222,3 +222,15 @@ test('SEC-H6: a list of strings under a credential name goes whole, and other li
   assert.equal(redactText('{"items":["a","b"]}'), '{"items":["a","b"]}');
   assert.ok(!redactText('{"data":[{"password":"SECRETVAL7"}]}').includes('SECRETVAL7'), 'an object inside a list is still read');
 });
+
+test('SEC M-4: large SAML inputs, provider tokens, percent-encoded Bearer and extra secret names are redacted', () => {
+  const saml = 'A'.repeat(4000);
+  const html = `<input type="hidden" name="SAMLResponse" value="${saml}">`;
+  assert.ok(!redactText(html).includes(saml), '4 KB SAMLResponse input redacted');
+  assert.ok(!redactText('token=ghp_1234567890abcdefghij1234567890abcd').includes('ghp_1234'));
+  assert.ok(!redactText('aws AKIAIOSFODNN7EXAMPLE here').includes('AKIAIOSFODNN7EXAMPLE'));
+  assert.ok(!redactText('stripe sk_live_51H7abcDEF1234567890').includes('sk_live_51H7'));
+  assert.ok(!redactUrl('https://app.test/?auth=Bearer%20secretTokenValue123').includes('secretTokenValue123'));
+  assert.equal(isSecretName('jwt'), true);
+  assert.equal(isSecretName('iban'), true);
+});

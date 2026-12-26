@@ -29,6 +29,7 @@ test('not a popup: not pinned, hidden, our own overlay, too small, or not on top
 test('a full-screen app shell that holds most of the controls is the page, not a popup', () => {
   assert.equal(isBlockingLayer(layer({ controlsInside: 38, controlsOnPage: 40 })), false);
   assert.equal(isBlockingLayer(layer({ controlsInside: 20, controlsOnPage: 40 })), true, 'half is still a popup');
+  assert.equal(isBlockingLayer(layer({ controlsInside: 0, controlsOnPage: 10, embeddedApp: true })), false, 'a full-screen embedded app iframe/canvas is not a popup');
 });
 
 const control = (over = {}) => ({ label: '×', hint: '', classAndId: '', clickable: true, visible: true, width: 26, height: 26, ...over });

@@ -94,7 +94,7 @@ function mcpHandshake({ command, args = [], timeoutMs = MCP_INITIALIZE_TIMEOUT_M
     const timer = setTimeout(() => finish({ ok: false, reason: `no answer in ${Math.round(timeoutMs / 1000)} s` }), timeoutMs);
     try {
       child = batch
-        ? spawnProcess(cmdExecutable(), ['/d', '/s', '/c', `"${[command, ...args].map(cmdArg).join(' ')}"`],
+        ? spawnProcess(cmdExecutable(), ['/d', '/v:off', '/s', '/c', `"${[command, ...args].map(cmdArg).join(' ')}"`],
           { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, windowsVerbatimArguments: true })
         : spawnProcess(command, args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
     } catch (error) {

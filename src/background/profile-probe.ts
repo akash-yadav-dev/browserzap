@@ -52,6 +52,11 @@ function hostOf(url: string | undefined): string | null {
  * answers in one pass.
  */
 async function profileInfo(): Promise<Record<string, unknown>> {
+  // Respect the person's "Keep this profile out of agent searches" opt-out here too (SEC H-4).
+  const optOut = await chrome.storage.local.get(PROBE_OPT_OUT_KEY).catch(() => ({} as Record<string, unknown>));
+  if (optOut[PROBE_OPT_OUT_KEY] === true) {
+    throw new ProfileProbeFailure('POLICY_BLOCKED', 'The person keeps this profile out of agent searches (BrowserZap Settings in that profile).');
+  }
   const tabs = await chrome.tabs.query({});
   const perHost = new Map<string, number>();
   for (const tab of tabs.slice(0, PROFILE_SCAN_TABS)) {

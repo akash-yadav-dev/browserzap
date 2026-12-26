@@ -14,7 +14,7 @@ import { clickResolved, cursorLabel, deleteSelectionTrusted, drawCursor, selectA
 import { ensureDebuggerAttached } from './debugger';
 import type { FillApplied, Observation } from './verify';
 import { networkState } from './network';
-import { settleBeforeAction } from './settle';
+import { settleUnlessCanvas } from './canvas';
 import { describeFormat, readFormat } from '../selection/actions';
 import { checkPage, gateChallenge, requireApproval } from './policy';
 import { describeResolved, elementOf, mayFailFast, targetWait, waitEvidence } from './targeting';
@@ -70,7 +70,7 @@ async function verifyTypedFill(ctx: ActionContext, prep: FillPrep, value: string
     blockExists: true, blockCount: prep.blockCount ?? 0,
   };
   let acceptedAt: number | null = null;
-  await poll<true>({ budgetMs, intervalMs: 40, signal: ctx.signal }, async () => {
+  await poll<true>({ budgetMs, intervalMs: 40, maxIntervalMs: 120, signal: ctx.signal }, async () => {
     latest = await engine<FillReadback>(ctx.tabId, 'fillVerify', {
       ref: prep.ref,
       value,
@@ -96,12 +96,13 @@ export async function doFill(id: string, ctx: ActionContext, params: Params): Pr
     throw new ActionFailure('INVALID_ARGUMENT', `value is longer than ${MAX_FILL_CHARS} characters.`);
   }
 
-  const settledMs = await settleBeforeAction(ctx);
+  const { settledMs } = await settleUnlessCanvas(ctx);
   // The prepare changes nothing except focus and selection (or reports a
   // toggle / special input); the text is typed by this layer through Chrome.
   // A failed prepare writes nothing, so polling for a late field is safe.
+  const allowSensitive = Boolean(ctx.bypass?.active && ctx.bypass.includeSensitive);
   const waited = await untilTargetReady<FillPrep | EngineFailure>(
-    ctx, 'fillPrepare', { target: params.target }, Math.max(0, targetWait(params) - settledMs), { failFast: mayFailFast(params) },
+    ctx, 'fillPrepare', { target: params.target, allowSensitive }, Math.max(0, targetWait(params) - settledMs), { failFast: mayFailFast(params) },
   );
   let prep = waited.result;
   const waitedForTargetMs = waited.waitedMs >= TARGET_POLL_START_MS ? waited.waitedMs : undefined;
@@ -111,6 +112,7 @@ export async function doFill(id: string, ctx: ActionContext, params: Params): Pr
     const [role, ...rest] = prep.staleFingerprint.split('|');
     const retry = await engine<FillPrep | EngineFailure>(ctx.tabId, 'fillPrepare', {
       target: { role, name: rest.join('|'), within: prep.staleContext || undefined },
+      allowSensitive,
     });
     // As resolveTarget: a stale ref is refreshed on its own only when the control is not consequential. A checkbox
     // named "Delete my account" that was replaced is a new control the person has not approved.
@@ -333,12 +335,14 @@ export async function doFill(id: string, ctx: ActionContext, params: Params): Pr
 
 export async function doSelect(id: string, ctx: ActionContext, params: Params): Promise<ActionResult> {
   await checkPage(ctx);
-  const settledMs = await settleBeforeAction(ctx);
+  const { settledMs } = await settleUnlessCanvas(ctx);
   // Also covers options that arrive late (a list filled by a network request).
   const { result, waitedMs, busyMs, slowestSeen } = await untilTargetReady<{
     ok: true;
     ref: string;
     name: string;
+    docId?: string;
+    challenge?: ResolvedTarget['challenge'];
     selected: { label: string; value: string };
     changed: boolean;
     verified: boolean;
@@ -349,6 +353,7 @@ export async function doSelect(id: string, ctx: ActionContext, params: Params): 
     ctx, 'selectOption', { target: params.target, option: params.option }, Math.max(0, targetWait(params) - settledMs),
   );
   if (!result.ok) throw fromEngine(result);
+  if (result.challenge && result.docId) gateChallenge(ctx, { challenge: result.challenge, docId: result.docId });
   if (result.point) {
     drawCursor(ctx, {
       phase: 'type',

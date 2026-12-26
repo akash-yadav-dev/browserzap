@@ -151,13 +151,13 @@ function nodePidsOnPort(port) {
       const lines = execFileSync(systemExecutable('netstat'), ['-ano', '-p', 'TCP'], { encoding: 'utf8', windowsHide: true }).split(/\r?\n/);
       for (const line of lines) {
         const cols = line.trim().split(/\s+/);
-        if (cols[1] === `${BIND_HOST}:${port}` && cols[3] === 'LISTENING') pids.add(cols[4]);
+        if (cols[1] === `${BIND_HOST}:${port}` && cols[3] === 'LISTENING' && /^\d+$/.test(cols[4]) && Number(cols[4]) > 0) pids.add(cols[4]);
       }
       return [...pids].filter((pid) => /node\.exe/i.test(execFileSync(systemExecutable('tasklist'), ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true })));
     }
-    for (const pid of execFileSync('lsof', ['-ti', `tcp:${port}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).split(/\s+/).filter(Boolean)) {
+    for (const pid of execFileSync('lsof', ['-ti', `tcp:${port}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).split(/\s+/).filter((p) => /^\d+$/.test(p) && Number(p) > 0)) {
       // `comm` can be Node's thread name ("MainThread") on Linux; the command line names node.
-      if (/(^|\/)node(\.exe)?(\s|$)/i.test(execFileSync('ps', ['-p', pid, '-o', 'args='], { encoding: 'utf8' }).trim())) pids.add(pid);
+      if (/^([^\s]*\/)?node(\.exe)?(\s|$)/i.test(execFileSync('ps', ['-p', pid, '-o', 'args='], { encoding: 'utf8' }).trim())) pids.add(pid);
     }
   } catch { /* netstat/lsof missing or nothing found */ }
   return [...pids];

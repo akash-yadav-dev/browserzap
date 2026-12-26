@@ -10,6 +10,7 @@
  * for the moment before the rename.
  */
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
@@ -20,17 +21,23 @@ const path = require('path');
  * @param {number} [options.mode=0o600]  Mode of the new file.
  * @param {boolean} [options.keepMode]   When the file already exists, give the new one its mode (`mode` is then only for a new file).
  * @param {boolean | number} [options.dir]  Create the file's directory first: `true` with the default mode, a number with that mode.
- * @param {boolean} [options.unique]     Add the time to the temporary name (two writes of one file in one process).
+ * @param {boolean} [options.unique]     Kept for backwards compatibility; every temp file now gets a random suffix.
  */
-function writeFileAtomic(file, content, { mode = 0o600, keepMode = false, dir = false, unique = false } = {}) {
+function writeFileAtomic(file, content, { mode = 0o600, keepMode = false, dir = false } = {}) {
   if (dir === true) fs.mkdirSync(path.dirname(file), { recursive: true });
   else if (typeof dir === 'number') fs.mkdirSync(path.dirname(file), { recursive: true, mode: dir });
   if (keepMode) {
     try { mode = fs.statSync(file).mode & 0o777; } catch { /* new file: `mode` stays */ }
   }
-  const tmp = unique ? `${file}.${process.pid}.${Date.now()}.tmp` : `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, content, { mode });
-  fs.renameSync(tmp, file);
+  const suffix = crypto.randomBytes(6).toString('hex');
+  const tmp = `${file}.${process.pid}.${suffix}.tmp`;
+  fs.writeFileSync(tmp, content, { mode, flag: 'wx' });
+  try {
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    try { fs.unlinkSync(tmp); } catch { /* best-effort cleanup */ }
+    throw err;
+  }
 }
 
 module.exports = { writeFileAtomic };

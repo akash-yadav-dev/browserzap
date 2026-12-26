@@ -203,6 +203,126 @@ function importsCss(css: string): boolean {
   return /@import\b/i.test(cleanCss(css));
 }
 
+/** Decode a CSS string starting at quote index `i` (handling escapes and `\\\r?\n` line continuations). */
+function readCssString(css: string, i: number): { value: string; next: number } {
+  const quote = css[i];
+  let j = i + 1;
+  let value = '';
+  while (j < css.length) {
+    const c = css[j];
+    if (c === quote) return { value, next: j + 1 };
+    if (NEWLINE.test(c)) return { value, next: j };
+    if (c === '\\') {
+      if (css[j + 1] === undefined) return { value, next: j + 1 };
+      if (NEWLINE.test(css[j + 1])) {
+        j += css[j + 1] === '\r' && css[j + 2] === '\n' ? 3 : 2;
+      } else {
+        const e = escapeAt(css, j);
+        value += e.char;
+        j = e.next;
+      }
+      continue;
+    }
+    value += c;
+    j += 1;
+  }
+  return { value, next: j };
+}
+
+/** Decode an unquoted CSS `url(...)` argument starting at `i` up to the closing `)`. */
+function readUnquotedUrl(css: string, i: number): { value: string; next: number } {
+  let j = i;
+  let value = '';
+  while (j < css.length && css[j] !== ')') {
+    if (isEscape(css, j)) {
+      const e = escapeAt(css, j);
+      value += e.char;
+      j = e.next;
+    } else {
+      value += css[j];
+      j += 1;
+    }
+  }
+  return { value, next: Math.min(j + 1, css.length) };
+}
+
+const EXTERNAL_URL_TARGET = /^\s*(?:https?:|\/\/)/i;
+
+/**
+ * True when CSS contains an external network URL in `url(...)`, `src(...)` or `image-set(...)` (including escapes,
+ * comments and `\\\n` string continuations), while ignoring plain strings like `content: "url(https://...)"`.
+ */
+function hasExternalUrl(css: string): boolean {
+  let i = 0;
+  let imageSetDepth = 0;
+  const skipWsAndComments = () => {
+    while (i < css.length) {
+      if (SPACE.test(css[i])) { i += 1; continue; }
+      if (css[i] === '/' && css[i + 1] === '*') {
+        const end = css.indexOf('*/', i + 2);
+        i = end < 0 ? css.length : end + 2;
+        continue;
+      }
+      break;
+    }
+  };
+  while (i < css.length) {
+    const c = css[i];
+    if (c === '/' && css[i + 1] === '*') {
+      const end = css.indexOf('*/', i + 2);
+      i = end < 0 ? css.length : end + 2;
+    } else if (c === '"' || c === "'") {
+      const str = readCssString(css, i);
+      i = str.next;
+      if (imageSetDepth > 0 && EXTERNAL_URL_TARGET.test(str.value)) return true;
+    } else if (c === '(') {
+      if (imageSetDepth > 0) imageSetDepth += 1;
+      i += 1;
+    } else if (c === ')') {
+      if (imageSetDepth > 0) imageSetDepth -= 1;
+      i += 1;
+    } else if (isNameChar(c) || isEscape(css, i)) {
+      const start = i;
+      let name = '';
+      while (i < css.length) {
+        if (isNameChar(css[i])) { name += css[i]; i += 1; }
+        else if (isEscape(css, i)) { const e = escapeAt(css, i); name += isNameChar(e.char) ? e.char : '\uFFFD'; i = e.next; }
+        else break;
+      }
+      const before = css[start - 1];
+      const lower = name.toLowerCase();
+      if (css[i] === '(' && before !== '#' && before !== '@') {
+        if (lower === 'url' || lower === 'src') {
+          i += 1;
+          skipWsAndComments();
+          if (css[i] === '"' || css[i] === "'") {
+            // Balance the matching `)` of `url("...")` when nested inside `image-set(...)`.
+            if (imageSetDepth > 0) imageSetDepth += 1;
+            const str = readCssString(css, i);
+            i = str.next;
+            if (EXTERNAL_URL_TARGET.test(str.value)) return true;
+          } else {
+            const raw = readUnquotedUrl(css, i);
+            i = raw.next;
+            if (EXTERNAL_URL_TARGET.test(raw.value)) return true;
+          }
+        } else if (lower === 'image-set' || lower === '-webkit-image-set') {
+          imageSetDepth += 1;
+          i += 1;
+        }
+      }
+    } else {
+      i += 1;
+    }
+  }
+  return false;
+}
+
+/** `@keyframes` can animate `<html>` off-screen after the synchronous `rootLook()` check finishes. */
+function hasKeyframes(css: string): boolean {
+  return /@(?:-webkit-)?keyframes\b/i.test(cleanCss(css));
+}
+
 export type CssChecked = { ok: true; css: string } | { ok: false; message: string };
 
 /** What `style_apply` accepts: non-empty CSS, within the cap, never aimed at our overlays. */
@@ -215,6 +335,12 @@ export function validateCss(raw: unknown): CssChecked {
   }
   if (importsCss(css)) {
     return { ok: false, message: '@import is not allowed in a style fix: write the rules out here.' };
+  }
+  if (hasExternalUrl(css)) {
+    return { ok: false, message: 'External http(s) url() values are not allowed in a style fix.' };
+  }
+  if (hasKeyframes(css)) {
+    return { ok: false, message: '@keyframes is not allowed in a style fix.' };
   }
   if (selectorTargetsOverlay(css)) {
     return {

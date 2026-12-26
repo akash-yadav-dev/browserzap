@@ -136,3 +136,18 @@ test('printable characters carry the key a person presses, with Shift where a US
   assert.equal(printableSpec('é').keyCode, 0);
   assert.equal(printableSpec('…').keyCode, 0);
 });
+
+test('function keys F1-F12 and unshiftedChar work for spreadsheets (Excel / Sheets)', async () => {
+  const { unshiftedChar } = await import('../src/input/key-spec.ts');
+  const f2 = ok('F2');
+  assert.equal(f2.named, true);
+  assert.equal(f2.code, 'F2');
+  assert.equal(f2.keyCode, 113);
+  assert.equal(ok('f4').keyCode, 115);
+  assert.equal(ok('F12').keyCode, 123);
+  assert.equal(unshiftedChar('A'), 'a');
+  assert.equal(unshiftedChar('('), '9');
+  assert.equal(unshiftedChar('$'), '4');
+  assert.equal(unshiftedChar('+'), '=');
+  assert.equal(unshiftedChar('a'), 'a');
+});

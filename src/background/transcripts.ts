@@ -13,6 +13,7 @@
  * whose tab is not still there at the same address is treated as closed first.
  */
 
+import { redactUrl } from '../actions/secret-redact';
 import {
   decodeEntries,
   encodeEntries,
@@ -41,12 +42,22 @@ const FLUSH_MS = 1000;
 const keyOf = (tabId: number): string => `${KEY_PREFIX}${tabId}`;
 const validTab = (tabId: number): boolean => Number.isInteger(tabId) && tabId >= 0;
 
-/** The person's retention choice; anything odd falls back to the default. */
+let cachedHistoryDays: number | null = null;
+chrome.storage?.onChanged?.addListener((changes, area) => {
+  if (area === 'local' && changes[HISTORY_DAYS_KEY]) {
+    const days = Number(changes[HISTORY_DAYS_KEY].newValue);
+    cachedHistoryDays = Number.isFinite(days) && days >= 0 && days <= 365 ? days : DEFAULT_HISTORY_DAYS;
+  }
+});
+
+/** The person's retention choice; cached in memory and synced via storage.onChanged (perf audit P-13). */
 export async function historyDays(): Promise<number> {
+  if (cachedHistoryDays !== null) return cachedHistoryDays;
   try {
     const stored = await chrome.storage.local.get(HISTORY_DAYS_KEY);
     const days = Number(stored[HISTORY_DAYS_KEY]);
-    return Number.isFinite(days) && days >= 0 && days <= 365 ? days : DEFAULT_HISTORY_DAYS;
+    cachedHistoryDays = Number.isFinite(days) && days >= 0 && days <= 365 ? days : DEFAULT_HISTORY_DAYS;
+    return cachedHistoryDays;
   } catch {
     return DEFAULT_HISTORY_DAYS;
   }
@@ -54,6 +65,7 @@ export async function historyDays(): Promise<number> {
 
 export async function setHistoryDays(days: number): Promise<void> {
   const clean = Number.isFinite(days) && days >= 0 && days <= 365 ? Math.round(days) : DEFAULT_HISTORY_DAYS;
+  cachedHistoryDays = clean;
   await chrome.storage.local.set({ [HISTORY_DAYS_KEY]: clean });
   await pruneTranscripts();
 }
@@ -154,7 +166,8 @@ function ensureBoot(): Promise<void> {
     // a restart). Everything else is a closed conversation waiting for its tab to come back.
     for (const { key, record } of await storedTranscripts()) {
       const tab = live.get(record.tabId);
-      const same = tab && restoreKey(tab.url) !== null && restoreKey(tab.url) === restoreKey(record.url);
+      const tabUrl = tab?.url ? redactUrl(tab.url) : undefined;
+      const same = tab && restoreKey(tabUrl) !== null && restoreKey(tabUrl) === restoreKey(record.url);
       if (!same) await moveToClosed(key, record, record.updatedAt ?? Date.now());
     }
     const maxAgeMs = (await historyDays()) * 86_400_000;
@@ -166,7 +179,7 @@ function ensureBoot(): Promise<void> {
     for (const tab of live.values()) {
       if (tab.id === undefined || kept.has(tab.id)) continue;
       // Tabs Chrome restored at start: any age within the retention (they come back however long Chrome was shut).
-      await restoreInto(tab.id, tab.url, { maxAgeMs, taken, closed });
+      await restoreInto(tab.id, tab.url ? redactUrl(tab.url) : undefined, { maxAgeMs, taken, closed });
     }
     await chrome.storage.session.set({ [BOOT_KEY]: Date.now() }).catch(() => {});
   })().catch(() => {});
@@ -197,9 +210,9 @@ async function restoreInto(
 
 // ─── The tab's life ──────────────────────────────────────────────────────────
 
-/** The tab's address changed; kept with its conversation so a restore can find it. */
+/** The tab's address changed; kept redacted with its conversation so a restore can find it without persisting query secrets (SEC M-3). */
 export function noteTabUrl(tabId: number, url: string | undefined): void {
-  if (validTab(tabId) && restoreKey(url)) urls.set(tabId, url as string);
+  if (validTab(tabId) && restoreKey(url)) urls.set(tabId, redactUrl(url as string));
 }
 
 /** The tab closed: its conversation is put aside for a restore and shown for no tab id. */
@@ -222,13 +235,14 @@ export async function closeTranscript(tabId: number): Promise<void> {
  * this is that tab and it gets its conversation back. The caller rules out tabs opened by a site or by an agent.
  */
 export async function reopenTranscript(tabId: number, url: string | undefined): Promise<boolean> {
-  if (!validTab(tabId) || !restoreKey(url)) return false;
+  const safeUrl = url ? redactUrl(url) : undefined;
+  if (!validTab(tabId) || !restoreKey(safeUrl)) return false;
   await ensureBoot();
   return enqueue(tabId, async () => {
     const key = keyOf(tabId);
     const stored = await chrome.storage.local.get(key).catch((): Record<string, unknown> => ({}));
     if (stored[key] || cache.get(tabId)?.length) return false;
-    return restoreInto(tabId, url, { maxAgeMs: REOPEN_MAX_MS });
+    return restoreInto(tabId, safeUrl, { maxAgeMs: REOPEN_MAX_MS });
   }).catch(() => false);
 }
 
@@ -290,7 +304,17 @@ const itemsWith = (all: Record<string, unknown>, prefix: string): Item[] => Obje
   .filter((item) => item.record && typeof item.record === 'object');
 
 async function readEverything(): Promise<Record<string, unknown>> {
-  return chrome.storage.local.get(null).catch(() => ({} as Record<string, unknown>));
+  try {
+    // Use getKeys() when available (Chrome 130+) so bridgeToken and other unrelated keys are never read here (SEC M-3).
+    const area = chrome.storage.local as chrome.storage.LocalStorageArea & { getKeys?: () => Promise<string[]> };
+    if (typeof area.getKeys === 'function') {
+      const keys = (await area.getKeys()).filter((k) => k.startsWith(KEY_PREFIX) || k.startsWith(CLOSED_PREFIX));
+      return keys.length ? await chrome.storage.local.get(keys) : {};
+    }
+    return await chrome.storage.local.get(null);
+  } catch {
+    return {};
+  }
 }
 
 /** Conversations of open tabs. */
@@ -314,7 +338,8 @@ export async function pruneTranscripts(now = Date.now()): Promise<void> {
   const days = await historyDays();
   // Write what is still debounced first: pruning must not drop a conversation waiting to be saved.
   for (const tabId of [...cache.keys()]) await flushNow(tabId);
-  const items = [...await storedTranscripts(), ...await closedTranscripts()];
+  const { stored, closed } = await storedAndClosed();
+  const items = [...stored, ...closed];
   let total = 0;
   const kept: Item[] = [];
   for (const item of items) {

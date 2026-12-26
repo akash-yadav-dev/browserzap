@@ -130,13 +130,28 @@ function pageControls(): Entry[] {
   return list;
 }
 
+/** True when `layer` houses a full-size embedded app iframe or canvas (e.g. Excel Online WacFrame), not a popup. */
+function hasEmbeddedApp(layer: Element): boolean {
+  const box = layer.getBoundingClientRect();
+  const area = box.width * box.height;
+  if (area <= 0) return false;
+  const targets = layer.matches('iframe,canvas') ? [layer] : Array.from(layer.querySelectorAll('iframe,canvas'));
+  for (const el of targets) {
+    if (!isVisible(el)) continue;
+    const r = el.getBoundingClientRect();
+    if ((r.width * r.height) / area >= 0.5) return true;
+  }
+  return false;
+}
+
 /**
  * Whether `layer` is a popup over the page: geometry first, then the count of controls it holds. `pointsHit` is how
  * many sample points it won.
  */
 function blockingVerdict(layer: Element, pointsHit: number): boolean {
   const box = boxOf(layer);
-  const base = { pinned: true, visible: isVisible(layer), overlay: isOverlayNode(layer), widthShare: box.widthShare, heightShare: box.heightShare, pointsHit, pointsTotal: SAMPLES.length };
+  const embeddedApp = hasEmbeddedApp(layer);
+  const base = { pinned: true, visible: isVisible(layer), overlay: isOverlayNode(layer), embeddedApp, widthShare: box.widthShare, heightShare: box.heightShare, pointsHit, pointsTotal: SAMPLES.length };
   // Geometry first: most pages stop here without counting anything.
   if (!isBlockingLayer({ ...base, controlsInside: 0, controlsOnPage: 0 })) return false;
   // Counting walks the whole page. `observe` asks up to 25 times a second while an action is verified, and a
@@ -274,6 +289,10 @@ function appShellOf(el: Element): boolean {
   const now = Date.now();
   const cached = shells.get(el);
   if (cached && now - cached.at < VERDICT_TTL_MS) return cached.shell;
+  if (hasEmbeddedApp(el)) {
+    shells.set(el, { at: now, shell: true });
+    return true;
+  }
   const controls = pageControls();
   const inside = controls.filter((e) => composedContains(el, e.el)).length;
   const shell = controls.length > 0 && inside / controls.length > MAX_CONTROL_SHARE;
