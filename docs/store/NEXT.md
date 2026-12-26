@@ -15,6 +15,7 @@ change carry a tag. Nothing planned goes in (rule 5).
 |---|---|---|
 | CHANGED | Extension package | 0.9.3 candidate, pending owner review and packaging |
 | REPLACE | Description, second paragraph | Replace the 0.9.2 paragraph with the text below |
+| REPLACE | Description, the "Free during early access … Pro (planned)" bullet | Pro is retired (D-0.9-5); use the bullet below |
 
 No new extension permissions. Keep the current images and other listing fields.
 
@@ -23,6 +24,10 @@ No new extension permissions. Keep the current images and other listing fields.
 **REPLACE** the second paragraph of the 0.9.2 description with this text.
 
 > New in 0.9.3. BrowserZap keeps your Stop and handoff choices across extension worker restarts, handles approval prompts more reliably on busy pages, and tells you when Chrome could not fully reset a device preview. You can retry Reset from the side panel.
+
+**REPLACE** the bullet that starts "Free during early access" with this one.
+
+> • Free and open source, with no limit on saved workflows. Run one workflow over many rows, unattended, with a report of anything that needs your attention.
 
 ## Privacy practices tab — rows that change
 

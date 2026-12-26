@@ -69,3 +69,14 @@ Outside changes require review by @akash-yadav-dev. See [Contributing](../CONTRI
 - Keep tokens, signing keys, private data and environment files out of Git.
 
 - `artifacts/` is generated and git-ignored; regenerate it with the commands in AGENTS.md.
+
+## 5. Dependency updates and the lockfile
+
+- **Never resolve a `package-lock.json` conflict by hand**, GitHub's web editor included. One such merge left invalid JSON
+  and `npm ci` failed on every runner (#116).
+- On a Dependabot pull request, comment `@dependabot rebase`. If the branch has commits of its own, use
+  `@dependabot recreate`, which replaces them.
+- On your own branch: `git checkout origin/main -- package-lock.json`, then `npm install --package-lock-only`, then `npm ci`.
+- For a build-tool update, compare the sha256 of `npm run package:store` with the one from `main`'s latest *Store package*
+  run. The same hash means the extension did not change.
+- A package bundled into the extension must be in `BUNDLED_PACKAGES` (`webpack.config.js`) so its licence ships too.

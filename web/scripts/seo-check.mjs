@@ -199,7 +199,7 @@ if (fs.existsSync(readmePath)) {
   const readme = fs.readFileSync(readmePath, 'utf8');
   for (const [phrase, reason] of [
     ['macOS and Linux are not supported yet', 'macOS and Linux are supported since 0.8.6'],
-    ['up to 10 saved workflows', 'saved workflows are unlimited in early access since 0.8.0'],
+    ['up to 10 saved workflows', 'saved workflows are unlimited since 0.8.0'],
     ['after a minute idle', 'DEBUGGER_IDLE_MS is 5 minutes since 0.7.0'],
   ]) {
     if (readme.includes(phrase)) problems.push(`README.md: retired claim "${phrase}" (${reason})`);

@@ -1,4 +1,4 @@
--- The planned Pro features shown on /ideas. Safe to run again (fixed ids, INSERT OR IGNORE).
+-- The planned features shown on /ideas. Safe to run again (fixed ids, INSERT OR IGNORE).
 INSERT OR IGNORE INTO ideas (id, title, detail, status) VALUES
   (1, 'Run a workflow over many rows, unattended', 'Feed a CSV or JSON list and come back to a report of what finished and what needs you.', 'planned'),
   (2, 'Background runs', 'Start a batch and keep using Chrome; a one-line status and a notification when it ends.', 'planned'),

@@ -6,6 +6,10 @@
 - **Reset reports incomplete emulation cleanup.** If Chrome refuses a change, you can retry the remaining conditions. A failed zoom reset stays visible after debugger detach.
 - **Background batches send their completion notice before disconnecting** when the client closes its input during a run.
 - **On Windows, both uninstall commands honor `--no-registry`.** This includes the legacy `--uninstall` flag.
+- **One licence file.** BrowserZap is AGPL-3.0-only. The MIT notice for the Open Browser Control code it started from is now only in
+  `THIRD_PARTY_NOTICES.md`; the duplicate `LICENSE-UPSTREAM` is gone from the package and the extension.
+- **The extension carries the licence texts of what it bundles** (Preact, Lucide, Tailwind CSS, webpack, the Inter font) in `licenses/`.
+- **No paid plan.** BrowserZap Pro is retired: every feature is free.
 
 - **The agent's tabs all close when its task ends.** If one of them had just been closed (by you, or by the site), Chrome stopped
   at that tab and the agent's remaining tabs stayed open. Each tab is now closed on its own.

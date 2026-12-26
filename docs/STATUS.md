@@ -4,7 +4,7 @@
 
 ## Current development
 
-The open-source transition is tracked in [PR #113](https://github.com/akash-yadav-dev/browserzap/pull/113). The source uses [AGPL-3.0-only](../LICENSE). The bridge includes batch runs, version history, restore and local reports without activation. Deleting a workflow keeps its saved versions. See [workflow storage](WORKFLOWS.md).
+BrowserZap is open source since [PR #113](https://github.com/akash-yadav-dev/browserzap/pull/113), under one licence, [AGPL-3.0-only](../LICENSE), with no paid tier ([D-0.9-5](DECISIONS.md)). The bridge includes batch runs, version history, restore and local reports without activation. Deleting a workflow keeps its saved versions. See [workflow storage](WORKFLOWS.md).
 
 Settings → Help links to public issues, private vulnerability reporting and the source repository. External changes need owner review. Dependabot covers npm dependencies in the root and website, plus GitHub Actions.
 

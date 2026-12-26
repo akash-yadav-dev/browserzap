@@ -286,8 +286,8 @@ export const WHATS_NEW_0_8 = [
     body: 'The panel no longer sticks on Connecting, the bridge comes back by itself after Chrome updates the extension, and profile names stay the same across reconnects.',
   },
   {
-    title: 'Unlimited workflows in early access',
-    body: 'No limit on saved workflows while BrowserZap is in early access, and clearer approvals: the card says you press Approve once, then the agent presses the button.',
+    title: 'Unlimited workflows',
+    body: 'No limit on saved workflows, and clearer approvals: the card says you press Approve once, then the agent presses the button.',
   },
 ];
 

@@ -1,10 +1,9 @@
 # Who is responsible for what — destructive actions and the shared-responsibility model
 
-**Applies to:** BrowserZap core and BrowserZap Pro · **Last reviewed:** 2026-10-26
+**Applies to:** BrowserZap · **Last reviewed:** 2026-12-23
 
 > This document states how BrowserZap is designed and what it does and does not take responsibility for. It is not legal
-> advice. Before BrowserZap Pro is sold, have the *Terms of Service* and this text reviewed by a lawyer for the countries
-> you sell in, and link the terms from the checkout and from the extension listing.
+> advice.
 
 ## 1. The model in one paragraph
 
@@ -22,7 +21,7 @@ that was named, or to refuse and say why.
 | **The AI agent / model provider** (Claude, ChatGPT/Codex, Gemini, Copilot, Cursor, …) | Deciding which actions to request and in what order; interpreting page content; honouring BrowserZap's refusals and `nextAction`; its own data handling (page content sent to the model) | — |
 | **BrowserZap** | Acting only on the element that was exactly named, or refusing (`TARGET_AMBIGUOUS`, nothing done); never reporting success without evidence; asking the user before consequential actions; never typing into sensitive fields; staying on allowed origins; keeping data local; documenting limits honestly | Outcomes of actions the user approved or the agent requested; the content or correctness of an agent's plan; third-party site behaviour; data the agent sends to its model provider; losses from a site changing after a workflow was recorded, once BrowserZap has stopped and reported it |
 
-The MIT licence of the core and the Pro terms disclaim warranties and liability. This document explains the
+The AGPL-3.0-only licence disclaims warranties and limits liability (sections 15 and 16). This document explains the
 engineering that makes that position honest: every irreversible step needs a human decision.
 
 ## 3. Destructive and consequential actions: what BrowserZap enforces
@@ -65,7 +64,7 @@ hand-off:
 
 ## 4. What we tell users (product copy)
 
-Use this wording in the README, the extension listing and the Pro checkout:
+Use this wording in the README and the extension listing:
 
 > BrowserZap lets the AI agent you choose operate your own browser. You stay in charge: BrowserZap asks you before anything
 > that submits, sends, pays or deletes, and never types passwords. When only you can do a step, the page itself tells you

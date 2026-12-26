@@ -41,6 +41,15 @@ class E2EMarkerPlugin {
   }
 }
 
+/**
+ * Packages whose code, styles or font end up inside the extension. Their
+ * licences ask for the full text to travel with them, so the build copies each
+ * package's own LICENSE to licenses/ (always the text of the installed version;
+ * a missing file fails the build). tests/store-package.test.mjs fails when a
+ * bundled package is not listed here.
+ */
+const BUNDLED_PACKAGES = ['preact', 'lucide-preact', '@fontsource-variable/inter', 'tailwindcss', 'webpack'];
+
 module.exports = (env, argv) => {
   const e2e = Boolean(env && env.e2e);
 
@@ -72,7 +81,8 @@ module.exports = (env, argv) => {
       ...(e2e ? [new E2EMarkerPlugin()] : []),
       new CopyPlugin({
         patterns: [
-          ...['LICENSE', 'LICENSE-UPSTREAM', 'THIRD_PARTY_NOTICES.md'].map((name) => ({ from: name, to: name.startsWith('LICENSE') ? name + '.txt' : name })),
+          ...['LICENSE', 'THIRD_PARTY_NOTICES.md'].map((name) => ({ from: name, to: name === 'LICENSE' ? 'LICENSE.txt' : name })),
+          ...BUNDLED_PACKAGES.map((name) => ({ from: `node_modules/${name}/LICENSE`, to: `licenses/${name.replace('@', '').replace('/', '-')}.txt` })),
           { from: 'src/manifest.json', to: 'manifest.json' },
           { from: 'src/sidepanel/sidepanel.html', to: 'sidepanel.html' },
           { from: 'src/settings/settings.html', to: 'settings.html' },

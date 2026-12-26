@@ -4,20 +4,17 @@ Short records of choices that look odd out of context, or that another change co
 was decided, why, and what not to do. Larger design decisions stay in `docs/ADR/`. Code that depends on one of these
 cites its id (e.g. `D-0.8-3`) in a comment.
 
-## D-0.8-1 · No cap on saved workflows during early access (2026-11-03, owner)
+## D-0.8-1 · No cap on saved workflows (2026-11-03, owner; kept by D-0.9-5)
 
-`FREE_LIMITS` in `bridge-server/entitlements.js` is empty: the free plan saves any number of workflows. The website
-promises that every shipped feature is free during early access (`SITE.earlyAccess` in `web/lib/site.ts`).
+Any number of workflows can be saved, and the website says so. The limit mechanism and `entitlements.js` were removed
+when BrowserZap became open source.
 
-- Do not reintroduce a limit without the website saying so first; the promise is public.
-- The limit mechanism (`limits.workflows`, `proGate('workflow.unlimited')`) stays, so a cap can return in one line.
-- Bulk, background and history features are still Pro (`FEATURE_REQUIRES_PRO`): they ship in `@browserzap/pro`, which
-  is not distributed, so the free package does not contain them. That is "planned", not "taken away".
+- Do not reintroduce a limit: the promise is public.
 
 ## D-0.8-2 · Two-way chat ships in 0.8 and every message is addressed (2026-11-03, owner)
 
 `chat_reply` and `feedback_wait` are ordinary tools (no `BROWSERZAP_EXPERIMENTAL`). The 2026-11-02 "chat is Pro" plan
-is on hold with the rest of Pro (D-0.8-1).
+was dropped with the rest of Pro (D-0.9-5).
 
 - A message or note batch carries `session`: the agent session that owned the panel's tab when it was sent (null when
   no agent owned it). `feedback_get`, `feedback_list`, `feedback_wait` and the "call feedback_get" reminder only see
@@ -324,6 +321,16 @@ the agent approve itself or take control back: they keep the unbounded step-asid
 add a limit to the pill's single-press window (a click is still never routed to Stop). Tests:
 `tests/overlay-parts.test.mjs` ("SEC-C1 / 2b").
 
+## D-0.9-5 · BrowserZap Pro is retired; everything is free under one licence (2026-12-23, owner)
+
+BrowserZap runs on the person's own computer and we host no service for it, so there is nothing to charge for. Every
+feature ships free under AGPL-3.0-only: batch and background runs, history, reports, and whatever comes next.
+
+- Do not add a paid tier, licence keys, activation or a feature gate. ADR-006 records the same for the code.
+- One licence file, `LICENSE`, at the root. The MIT notice of Open Browser Control stays in `THIRD_PARTY_NOTICES.md`: its
+  licence requires that. Lint INV-8 checks both.
+- Older ADRs, release notes, submitted store listings, reports and `docs/archive/` still mention Pro. They are records of
+  their time and are not edited.
 
 ## D-0.10-1 · Human-only Bypass Mode is browser-session scoped and keeps Block, payments, passwords, Stop and risk intact (2026-12-26, owner)
 

@@ -229,3 +229,21 @@ test('the E2E webpack build writes to its own folder and emits the marker the pa
   assert.deepEqual(emitted, [E2E_MARKER_FILE], 'the marker name is the one package-store checks');
   assert.ok(!prod.plugins.some((p) => p.constructor.name === 'E2EMarkerPlugin'), 'a production build carries no marker');
 });
+
+test('the extension carries the licence text of every package bundled into it', () => {
+  const configure = createRequire(import.meta.url)('../webpack.config.js');
+  const copy = configure({}, { mode: 'production' }).plugins.find((plugin) => Array.isArray(plugin.patterns));
+  const packageOf = (spec) => spec.split('/').slice(0, spec.startsWith('@') ? 2 : 1).join('/');
+  const fromModules = copy.patterns.map(({ from }) => from).filter((from) => from.startsWith('node_modules/')).map((from) => from.slice('node_modules/'.length));
+  const licensed = new Set(fromModules.filter((from) => from.endsWith('/LICENSE')).map(packageOf));
+
+  // Bundled: what src/ imports, files copied out of node_modules (the font), and the two tools whose own output ships.
+  const bundled = new Set(['tailwindcss', 'webpack', ...fromModules.filter((from) => !from.endsWith('/LICENSE')).map(packageOf)]);
+  for (const file of fs.readdirSync(path.join(repo, 'src'), { recursive: true })) {
+    if (!/\.tsx?$/.test(file)) continue;
+    const source = fs.readFileSync(path.join(repo, 'src', file), 'utf8');
+    for (const [, spec] of source.matchAll(/^\s*(?:import|export)\b(?:[^'"`;]*\bfrom)?\s*['"]([^'"\s.][^'"\s]*)['"]/gm)) bundled.add(packageOf(spec));
+  }
+  assert.ok(bundled.has('preact') && bundled.has('lucide-preact'), 'the scan of src/ found the known imports');
+  assert.deepEqual([...bundled].filter((name) => !licensed.has(name)), [], 'add these to BUNDLED_PACKAGES in webpack.config.js');
+});

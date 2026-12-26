@@ -34,7 +34,6 @@
     "README.md",
     "CHANGELOG.md",
     "LICENSE",
-    "LICENSE-UPSTREAM",
     "THIRD_PARTY_NOTICES.md"
   ],
   "engines": {
@@ -88,19 +87,19 @@
     "release:internal": "node scripts/release-internal.mjs"
   },
   "devDependencies": {
-    "@fontsource-variable/inter": "5.3.0",
+    "@fontsource-variable/inter": "5.3.2",
     "@resvg/resvg-js": "2.6.2",
-    "@tailwindcss/cli": "4.3.0",
-    "@types/chrome": "^0.1.38",
+    "@tailwindcss/cli": "4.3.5",
+    "@types/chrome": "^0.3.10",
     "axe-core": "^4.10.2",
     "copy-webpack-plugin": "^14.0.0",
     "lucide-preact": "^1.66.0",
     "preact": "^10.29.8",
-    "tailwindcss": "4.3.0",
+    "tailwindcss": "4.3.5",
     "ts-loader": "^9.5.1",
     "typescript": "^5.6.3",
     "webpack": "^5.96.1",
-    "webpack-cli": "^5.1.4"
+    "webpack-cli": "^7.3.3"
   },
   "dependencies": {
     "ws": "^8.23.2"
