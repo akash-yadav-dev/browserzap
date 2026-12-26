@@ -13,6 +13,19 @@ export default function Changelog() {
       <p className="eyebrow">Docs</p>
       <h1>Changelog</h1>
 
+      <h2>0.9.3</h2>
+      <ul>
+        <li><strong>Two modes.</strong> In default mode your agent asks before it submits, sends, deletes or pays. In bypass mode it goes ahead, except for payments and anything you blocked. Tell your agent which one to start in: bypass mode needs your yes in Chrome, and your agent cannot change the mode once it has started. A switch in Settings → Permissions turns bypass mode on for every agent, until Chrome closes or after 30 minutes or 2 hours. Card and bank details stay with you in both modes.</li>
+        <li><strong>Your agent waits for you.</strong> When it asks for approval or says “Your turn”, it stays there until you answer, then goes on by itself. Before, it asked and stopped, and your click did nothing until you told it to continue.</li>
+        <li><strong>Logins without stopping.</strong> In bypass mode your agent can type a password or code you gave it, for example on a test site. In default mode those fields are still yours.</li>
+        <li><strong>A new look, light and dark.</strong> The approval card is smaller, light on a light page and dark on a dark one. The side panel and Settings follow your browser, or pick a look yourself.</li>
+        <li><strong>Rows into Google Sheets.</strong> Typing waits for the cell editor, so no letter or row is lost. Your agent can also press <code>F1</code> to <code>F12</code>, for example <code>F2</code> to edit a cell.</li>
+        <li><strong>Your secrets, better protected.</strong> More credentials are redacted in network results, more credential files are refused for upload, and the page is checked again after you approve an upload.</li>
+        <li><strong>Choosing from a list works after a CAPTCHA</strong> is solved. Stop and hand-offs now survive a restart of the extension’s background worker with any number of agents connected.</li>
+        <li><strong>Style fixes</strong> refuse external addresses and <code>@keyframes</code>. A saved fix that uses them stays in your list, switched off, with the reason.</li>
+        <li><strong>Everything is free</strong> and open source under AGPL-3.0. 56 tools. No new permissions.</li>
+      </ul>
+
       <h2>0.9.2 · 14 December 2026</h2>
       <ul>
         <li><strong>Pages are ready sooner.</strong> Navigation returns once the page is usable instead of giving images and scripts up to 1.5 s more.</li>

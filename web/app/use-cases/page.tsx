@@ -77,8 +77,8 @@ export default function UseCasesPage() {
         <h2>What stays the same in every use case</h2>
         <ul>
           <li>One exact element is targeted; an ambiguous match is refused with candidates.</li>
-          <li>Submits, sends, deletions and payments wait for your approval.</li>
-          <li>Passwords, card numbers and one-time codes are handed to you, never typed.</li>
+          <li>Submits, sends, deletions and payments wait for your approval. In bypass mode, only payments do.</li>
+          <li>Card and bank details are handed to you, never typed. So are passwords and one-time codes in default mode.</li>
           <li>Stop takes control at any moment; there is no arbitrary JavaScript tool.</li>
           <li>Everything runs locally: no cloud browser, no telemetry.</li>
         </ul>

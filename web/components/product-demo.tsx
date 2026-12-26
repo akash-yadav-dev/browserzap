@@ -10,7 +10,7 @@ import { DemoAutoplay } from '@/components/demo-autoplay';
 const TABS = [
   { id: 'click', label: 'Click', caption: 'Three look-alike buttons. The agent names the one in "Trail Runner 2" and BrowserZap checks the cart changed.' },
   { id: 'approve', label: 'Approve', caption: 'Paying, sending, deleting and submitting wait for you, on the page and in the panel. Nothing is clicked until you approve.' },
-  { id: 'handoff', label: 'Your turn', caption: 'Passwords, card numbers and one-time codes are never typed by the agent. It hands you the field, you press Done.' },
+  { id: 'handoff', label: 'Your turn', caption: 'In default mode passwords, codes and card numbers are yours to type. The agent hands you the field and waits until you press Done.' },
   { id: 'point', label: 'Point at page', caption: 'Click what is wrong and leave a note. Your agent gets each note with the element, its component and a screenshot.' },
   { id: 'replay', label: 'Replay', caption: 'Record a task once, replay it with new values. Each step is verified; a risky step still waits for you.' },
 ] as const;

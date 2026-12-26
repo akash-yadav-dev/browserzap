@@ -3,7 +3,7 @@
  * Organization, the product and the FAQ stay identical across the site.
  */
 
-import { SITE, type Faq } from './site';
+import { FILM, SITE, type Faq } from './site';
 
 const ORG_ID = `${SITE.url}/#organization`;
 const SITE_ID = `${SITE.url}/#website`;
@@ -33,6 +33,21 @@ export function websiteSchema() {
     name: SITE.name,
     url: `${SITE.url}/`,
     description: SITE.description,
+    inLanguage: 'en',
+    publisher: { '@id': ORG_ID },
+  };
+}
+
+export function filmSchema() {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'VideoObject',
+    name: FILM.name,
+    description: FILM.description,
+    thumbnailUrl: `${SITE.url}${FILM.poster}`,
+    contentUrl: `${SITE.url}${FILM.file}`,
+    uploadDate: FILM.date,
+    duration: FILM.duration,
     inLanguage: 'en',
     publisher: { '@id': ORG_ID },
   };
