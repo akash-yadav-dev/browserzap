@@ -13,7 +13,7 @@ the **Submission** rows marked "to fill" are open; after that, do not edit this 
 | Release commit | `722d1354abbaad10e8d8c11819d19c0bc53a98ad` on `main` (merge of PR #119) |
 | Package **CHANGED** | `browserzap-extension-0.9.3.zip` from the `store-package.yml` run `52075130691` on that commit (artifact `store-package-v0.9.3-722d135`) |
 | Package sha256 | `93f4669ec5d2df2e911e73952af2c6dcc6eae05f9c1942af64e5bb3991aeaca3` |
-| Submitted on | to fill |
+| Submitted on | 2026-12-27 |
 | Visibility | Public (as 0.9.2) |
 | Permissions changed since the last submission | **No** — same set as 0.9.2; protocol 4 unchanged |
 
@@ -169,7 +169,7 @@ changed, built from the commit that was already online (`8837ba8`) and deployed 
 
 | Item | Value |
 |---|---|
-| Status | Prepared, not submitted |
+| Status | Submitted, in review |
 | Decided on | — |
 | Reviewer notes | — |
 | Published on | — |
