@@ -8,7 +8,7 @@ export function LaunchFilm() {
   return (
     <section id="film" className="wrap scroll-mt-20 pb-20 text-center sm:pb-24" aria-labelledby="film-title">
       <h2 id="film-title" className="display text-[32px] leading-[1.1] sm:text-[42px]">The whole story in {FILM.spoken}</h2>
-      <p className="lede mx-auto mt-3 max-w-2xl">One real job, from ìjust askî to your approval: submitting a product to a launch directory. With sound and captions.</p>
+      <p className="lede mx-auto mt-3 max-w-2xl">One real job, from ‚Äújust ask‚Äù to your approval: submitting a product to a launch directory. With sound and captions.</p>
       <video controls playsInline preload="none" poster={FILM.poster} width={1920} height={1080} aria-label={FILM.name} className="ring-card mt-8 aspect-video h-auto w-full bg-black">
         <source src={FILM.file} type="video/mp4" />
         <track kind="captions" srcLang="en" label="English" src={FILM.captions} />

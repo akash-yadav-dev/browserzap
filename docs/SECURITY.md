@@ -208,8 +208,9 @@ Built (tests: `tests/contract.test.mjs`, `tests/e2e/scenarios.e2e.mjs`):
   actions, bound to element + origin and single use; sensitive-field refusal; CAPTCHA/MFA gate;
   optional origin allowlist re-checked after redirects; per-tab locks; user "take control" aborts
   in-flight actions; Chrome's debugging-bar *Cancel* is respected. This closes most of T-03/T-04's
-  residual risk: a manipulated model can still choose a wrong *reversible* action, but cannot submit,
-  pay, delete or type secrets without the user.
+  residual risk: in default mode a manipulated model can still choose a wrong *reversible* action, but cannot submit,
+  pay, delete or type secrets without the user. In bypass mode, which only the person can turn on, just the payment rules
+  and what the person blocked still stand (D-0.10-1, D-0.10-5).
 - **Redaction**: no field values in snapshots, results or logs; MCP logs are structured and carry
   no arguments.
 - **Surface reduction**: no content script on every page; session ids validated and HTML-escaped in

@@ -40,6 +40,12 @@ is left is listed under [Still to do](#still-to-do).
 Owner's idea: a list of sites, such as `localhost` or a staging address, where bypass mode is on by itself, so a test with a local
 login never stops. Only the person can add a site. Payments still ask there. Not built; see D-0.10-5.
 
+## After this release: a question behind another tab
+
+An agent works in a tab in the background, and **Approve once** does not bring that tab to the front ("Your turn" does). Someone who is
+looking at another tab sees only the badge on the toolbar icon; the owner missed one that way on 27 December. Decided for 0.9.3: leave it. To
+think about: bring the tab forward only while the person is not in Chrome, so nothing they type lands on the wrong page.
+
 ## After this release: a new design for the side panel
 
 Owner, 26 December 2026: the side panel looks generic. 0.9.3 gave it the website's colours, not a design. What is wrong with it:
@@ -78,7 +84,7 @@ and dark, for the owner to choose from; code after that.
 | Adds the right shoe to your cart, fills in forms | Yes | |
 | Repeats a job up to fifty times | Yes, up to 50 rows a run | |
 | Your own Chrome, already logged in | Yes | |
-| Reads your website and fills in every detail | To prove with one real run | The run against LaunchBuda |
+| Reads your website and fills in every detail | Yes: a full run on 27 December, with real file uploads | |
 | It stops and asks before Submit | Yes | |
 | Default mode asks before it submits, deletes, or pays | Yes | |
 | Bypass mode doesn't stop to ask, except for payments | In 0.9.3, not released | The release |
