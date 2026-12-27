@@ -49,13 +49,13 @@ No new extension permissions. Keep the other listing fields.
 
 ## Privacy practices tab — rows that change
 
-No changes proposed to the 0.9.2 privacy answers.
+Two more data boxes, because bypass mode can type a password or an ID number: see [0.9.3/LISTING.md](0.9.3/LISTING.md#privacy-practices-tab).
 
 ## Review
 
 | Item | Value |
 |---|---|
-| Status | Draft — no package submitted |
+| Status | Ready: the text to paste, the package and the pictures are in [0.9.3/LISTING.md](0.9.3/LISTING.md) |
 | Decided on | — |
 | Reviewer notes | — |
 | Live on | — |
