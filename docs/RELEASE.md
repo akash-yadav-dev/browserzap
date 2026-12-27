@@ -39,9 +39,11 @@ The store is reviewed and the npm tag is not, so the store comes first:
 | 1 | anyone | Merge the PR to `main`. Merging means the release is verified. **Nothing tags or publishes on a merge.** | CI green |
 | 2 | CI | `store-package.yml` builds `browserzap-extension-<version>.zip` plus its `.sha256` from that commit and uploads them as a workflow artifact | Artifact present; the job summary prints the version, the commit, the zip size and its sha256 |
 | 3 | owner | Download the artifact (or `npm run build && npm run package:store` and compare the sha256), upload it in the dashboard (Package → Upload new package) and submit for review | Google review passes and the store shows the version Published |
+| 3b | owner | Once it is Published: merge the release-day PR (the dates in RELEASE_CHECKLIST.md §5, `released: true`). Nothing is deployed by the merge | the Release run refuses to start publishing while `web/lib/site.ts` says the version is not out |
 | 4 | owner | **Run Release by hand** once the store shows the version Published: Actions → *Release* → *Run workflow* on `main`, `version` = the version, tick `store_published`; or `gh workflow run release.yml --ref main -f version=<version> -f store_published=true` | `release.yml` takes the **latest `main`**, refuses another branch, a version that does not match `package.json`, an existing tag, or an unticked box; runs `release:check` and builds the zip |
 | 5 | CI | Publishing action 1: creates tag `v<version>` on that commit and the GitHub release with the zip and its `.sha256` | the release's sha256 equals the store record's |
 | 6 | owner → CI | Publishing action 2: approve the `npm-release` environment; npm publishes | `npm view browserzap version` matches; `npm pack browserzap@<version>` has no `extension/` |
+| 7 | CI | Publishing action 3: the `website` job builds browserzap.com from the same commit and uploads it, only after npm has the version | the job reads the live site until it shows the version |
 
 **Pushing a tag by hand no longer starts anything**, and nobody tags from a laptop: the tag is created by the
 Release run, on the commit it checked.
@@ -173,8 +175,23 @@ merge. Tags carry no attribution line — the tag message is the product and ver
 
 The manual Release run (`release.yml`, `workflow_dispatch`) runs the checks, adds a **"Check the npm package boundary"** step (`npm pack
 --dry-run --json` fails on any `extension/` path, any `*.map`, or a missing `bridge-server/index.js`), and then stops at
-the protected **`npm-release`** environment. The owner approves it — the approval text says *"Approve only when the
-Chrome Web Store shows version X Published"* — and the publish job runs.
+the protected **`npm-release`** environment until the owner approves it: Actions → the run → **Review deployments** →
+`npm-release` → **Approve and deploy**. Then the publish job runs, and the website job after it.
+
+The settings behind this (GitHub → Settings → Environments; checked 2026-12-27):
+
+| Environment | Who approves | Runs from | Secrets |
+|---|---|---|---|
+| `npm-release` | @akash-yadav-dev only, administrators cannot skip it | `main` | none (npm Trusted Publishing) |
+| `website` | nobody: it runs only after the approved npm job | `main` | `CLOUDFLARE_API_TOKEN` (Cloudflare Pages: Edit, nothing else), `CLOUDFLARE_ACCOUNT_ID` |
+
+Check them before a release: `gh api repos/akash-yadav-dev/browserzap/environments --jq '.environments[] | {name, protection_rules}'`.
+An approval is given by the person, in the browser; an agent never approves a run. If the website job fails, npm is
+already out: fix it and re-run that job, or deploy by hand with `npm run deploy:site`.
+
+Other settings that keep releases safe: `main` changes only through a pull request with the three `verify` checks and
+the owner's review, `v*` tags cannot be moved or deleted, workflows may use GitHub's own actions only, a pull request
+from outside waits for the owner before any workflow runs, and secret scanning with push protection is on.
 
 Approve it in the GitHub UI once the store shows the version. By hand, from the tagged commit, in the owner's own
 terminal (npm asks for the two-factor code there; Claude Code's shell cannot answer it):

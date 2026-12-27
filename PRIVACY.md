@@ -1,8 +1,8 @@
 # Privacy Policy — BrowserZap
 
-**Status:** covers 0.9.1 (Chrome Web Store extension and the npm companion) · last reviewed 2026-11-19.
+**Status:** covers 0.9.3 (Chrome Web Store extension and the npm companion) · last reviewed 2026-12-27.
 The public version of this policy is <https://browserzap.com/privacy>. The paths it describes are exercised by the
-automated suites (488 unit/integration tests and 245 real-Chromium end-to-end tests, including checks that typed
+automated suites (877 unit/integration tests and 397 real-Chromium end-to-end tests, including checks that typed
 values never reach logs, results or reports, and that a planted credential never comes back from the debugging tools).
 Branded Chrome with a real profile is checked by hand before each release; see `docs/TESTING.md` → *Manual check*.
 
@@ -35,7 +35,7 @@ MCP client (Claude Code, Codex CLI, Cursor, …)
 BrowserZap MCP server (local Node process)
    │ WebSocket on 127.0.0.1:9334, authenticated with a per-install pairing token
    ▼
-Chrome extension (MV3, loaded unpacked)
+Chrome extension (MV3, from the Chrome Web Store)
    │ chrome.debugger API (CDP 1.3)
    ▼
 The user's real, authorised tab
@@ -260,7 +260,7 @@ privacy email address must be added here before a Chrome Web Store submission.
 
 ## 11. Changes to this policy
 
-This policy is a pre-release draft. It must be re-checked against the shipped `src/manifest.json`, the
+This policy must be re-checked against the shipped `src/manifest.json`, the
 bridge security model and the logging rules before any release, and again whenever a feature makes a
 network request.
 
@@ -268,4 +268,5 @@ network request.
 |---|---|
 | 2026-10-22 | 0.3.0: workflows, run reports and the offline licence file (§1, §3a, §9); status updated; contact set |
 | 2026-11-19 | 0.9.1: §3b — the debugging tools (network responses, live messages, HAR, storage metadata, styles, emulation, dialogs) and their credential redaction. No new destination: still only the companion on your computer and the AI app you chose |
+| 2026-12-27 | 0.9.3: in bypass mode, which only you can turn on, the agent can type a password, code or ID number you gave it. It is not logged and goes nowhere but the page. Card and bank fields stay with you in both modes |
 | 2026-10-28 | 0.4.0: no new data or destination. A workflow step that fails keeps a screenshot in the existing screenshots folder; a finished batch shows a desktop notification with counts only; run reports keep `{{placeholders}}`, never parameter values |

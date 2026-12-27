@@ -89,14 +89,17 @@ For trying work on the owner's own machine before it is public. **It must never 
 - [ ] No open or draft pull request belongs to this release (`gh pr list`); stale ones are merged or closed with a
       reason, and their branches deleted.
 - [ ] Nothing that goes into the extension was merged to `main` after the store zip was built (docs-only merges are fine) (or the Release run's sha256 equals the store record's).
+- [ ] The release-day PR is merged, because the Release run deploys the site from `main`: `web/lib/site.ts` `released: true` and
+      `releasedAt` / `lastUpdated` = the publish date (while it is `false` the banner reads "<version> is in final
+      testing"), and three more dates by hand: `FILM.date` in the same file (only the first time the film is public),
+      "Effective" in `web/app/privacy/page.tsx` when its text changed (it did for 0.9.3), and the version's heading in
+      `web/app/docs/changelog/page.tsx`.
+- [ ] The `npm-release` environment asks for the owner's approval (docs/RELEASE.md §3a).
 - [ ] Run **Release** by hand on `main` (`gh workflow run release.yml --ref main -f version=<version> -f store_published=true`).
       It creates the tag and the GitHub release; never push a `v*` tag from a laptop.
-- [ ] Approve the `npm-release` environment; check `npm view browserzap version` and that `npm pack browserzap@<version>`
+- [ ] The owner approves the `npm-release` environment in the browser; check `npm view browserzap version` and that `npm pack browserzap@<version>`
       has no `extension/`.
-- [ ] The site follows the release, so only now: set `web/lib/site.ts` `released: true` and `releasedAt` /
-      `lastUpdated` to the publish date (while it is `false` the banner reads "<version> is in final testing"). Set
-      three more dates by hand: `FILM.date` in the same file (only the first time the film is public), "Effective" in
-      `web/app/privacy/page.tsx` when its text changed (it did for 0.9.3), and the version's heading in
-      `web/app/docs/changelog/page.tsx`. Then `npm run build:site`, the SEO check, `npm run deploy:site`, and open the live site.
+- [ ] The site follows by itself: the run's last job builds it, runs the SEO check, uploads it and reads the live site. Open
+      browserzap.com. If the job failed, re-run it, or `npm run build:site`, the SEO check and `npm run deploy:site` by hand.
 - [ ] STATUS.md and the roadmap say the version is released; the internal scope items that shipped are moved out.
 - [ ] Announce (X first). Then start `docs/store/NEXT.md` for the following release.

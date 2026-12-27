@@ -64,7 +64,7 @@ npm --prefix web run seo:check
 broken internal links, a sitemap that does not match the pages, JSON-LD that does not parse, a missing agent-readable
 file, or a robots.txt without the sitemap and AI crawlers.
 
-Then deploy with `npm run deploy:site` (the owner runs it; it publishes `web/out` to Cloudflare Pages).
+The Release run does both and then deploys (docs/RELEASE.md §3a). Between releases: `npm run deploy:site`.
 
 ## After a deploy: indexing checklist
 

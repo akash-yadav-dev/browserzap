@@ -40,7 +40,7 @@ web/
 
 The Cloudflare Pages project is `browserzap` (account **Akashdev**) and it serves
 `browserzap.com`, `www.browserzap.com` and `browserzap.pages.dev`. It was created by
-**direct upload**, not by a Git integration, so every deploy is an explicit command:
+**direct upload**, not by a Git integration. The Release run uploads it after npm (`docs/RELEASE.md` §3a); by hand:
 
 ```cmd
 npm run deploy:site
@@ -49,7 +49,7 @@ npm run deploy:site
 That runs `next build` (static export to `web/out`) and then:
 
 ```cmd
-wrangler pages deploy web/out --project-name browserzap --branch main
+wrangler pages deploy --branch main      :: from web/, the version pinned in web/package.json
 ```
 
 Preview without touching the live domain:

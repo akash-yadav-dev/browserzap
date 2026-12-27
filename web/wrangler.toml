@@ -1,5 +1,6 @@
-# Cloudflare Pages project for browserzap.com: the static export in out/ plus the
-# early-access API in functions/. Deploy from web/: `npm run deploy`.
+# Cloudflare Pages project for browserzap.com: the static export in out/. The Release run
+# deploys it (.github/workflows/release.yml); by hand, from web/: `npm run deploy`.
+# The database holds the earlier sign-ups; only scripts/site-data.mjs still reads it.
 name = "browserzap"
 pages_build_output_dir = "out"
 compatibility_date = "2026-09-15"

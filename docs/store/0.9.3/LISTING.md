@@ -160,9 +160,9 @@ changed, built from the commit that was already online (`8837ba8`) and deployed 
 ## After publication (release order: store → npm → site)
 
 1. When the dashboard shows 0.9.3 as live: fill in **Review** below and the history row in `docs/store/README.md`.
-2. `gh workflow run release.yml --ref main -f version=0.9.3 -f store_published=true`, compare the run's zip sha256 with the one above, approve
-   `npm-release`, check `npm view browserzap version` = 0.9.3.
-3. Site: the dates in `docs/RELEASE_CHECKLIST.md`, build, SEO check, deploy.
+2. Merge the release-day PR (the dates in `docs/RELEASE_CHECKLIST.md` §5).
+3. `gh workflow run release.yml --ref main -f version=0.9.3 -f store_published=true`, compare the run's zip sha256 with the one above; the
+   owner approves `npm-release`; check `npm view browserzap version` = 0.9.3. The same run then deploys the site.
 4. STATUS says 0.9.3 is released; start `docs/store/NEXT.md` for the next version. Then the launch film is posted.
 
 ## Review
