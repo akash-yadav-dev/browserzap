@@ -12,8 +12,8 @@ is left is listed under [Still to do](#still-to-do).
 2. Build the items below and fix the open release blockers.
 3. One reviewer checks every promise in the film against the product.
 4. Release everything together: Chrome Web Store, npm, website, README, film.
-   The film goes into the README as a player: upload the small file to GitHub on release day, then add the block from
-   `README-section.md` in the film's export folder. The owner has watched the voice version and approved it.
+   The film is in the README (a picture that opens it) and on the home page of the website. The owner has watched the voice
+   version and approved it.
 
 ## 1. Session mode: default or bypass (built, D-0.10-3)
 

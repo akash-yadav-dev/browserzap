@@ -48,7 +48,7 @@ export function GET() {
     `- ${SITE.tools} task-level MCP tools, for example page_inspect, element_click, field_fill, wait_for_state and workflow_run. There is no tool that runs arbitrary JavaScript.`,
     `- When the person says "use browser app", "my Chrome" or "${SITE.name}", use ${SITE.name}'s tools rather than a separate Playwright or headless browser.`,
     '- In default mode passwords, one-time codes and card numbers are typed by the person. In bypass mode, which only the person can allow, the agent can type a password or code it was given; card and bank details and CAPTCHAs always stay with the person.',
-    '- Approvals are required before anything that submits, sends, deletes or pays. Stop and the hand-off are always free.',
+    '- In default mode approvals are required before anything that submits, sends, deletes or pays. In bypass mode only payments ask. Stop and the hand-off are always free.',
     `- Licence: ${SITE.license}.`,
     `- Contact: ${SITE.contact} · ${SITE.securityContact}`,
     '',

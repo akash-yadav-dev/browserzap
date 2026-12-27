@@ -1,4 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { FILM } from '@/lib/site';
+
+/** The spoken lines, read from the captions file while the site is built, so the two cannot differ. */
+const lines = readFileSync(join(process.cwd(), 'public', FILM.captions), 'utf8')
+  .split(/\r?\n/)
+  .filter((line) => line && line !== 'WEBVTT' && !/^\d+$/.test(line) && !line.includes('-->'));
 
 /**
  * The launch film, right under the interactive demo. Nothing loads until the visitor presses play (`preload="none"`),
@@ -14,6 +21,10 @@ export function LaunchFilm() {
         <track kind="captions" srcLang="en" label="English" src={FILM.captions} />
         <a href={FILM.file}>Watch the film</a>
       </video>
+      <details className="mx-auto mt-5 max-w-2xl text-left text-[14px] text-muted">
+        <summary className="cursor-pointer text-center">Read the words of the film</summary>
+        <p className="mt-3">{lines.join(' ')}</p>
+      </details>
     </section>
   );
 }

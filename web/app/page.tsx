@@ -79,7 +79,7 @@ export default function HomePage() {
       <section className="wrap pb-24 sm:pb-32" aria-labelledby="what-is">
         <div className="ring-card mx-auto max-w-3xl p-6 sm:p-8">
           <h2 id="what-is" className="text-[20px] font-semibold tracking-[-0.01em]">What is BrowserZap?</h2>
-          <p className="mt-3 text-muted">BrowserZap is an MCP server plus a Chrome extension that lets an AI agent work in the browser you already use. It targets one exact element, refuses ambiguity, asks before anything that submits, sends, deletes or pays, and hands passwords and one-time codes to you. Everything runs on your computer.</p>
+          <p className="mt-3 text-muted">BrowserZap is an MCP server plus a Chrome extension that lets an AI agent work in the browser you already use. It targets one exact element and refuses ambiguity. In default mode it asks before anything that submits, sends, deletes or pays, and hands passwords and one-time codes to you. Everything runs on your computer.</p>
           <div className="mt-6 grid gap-2 sm:grid-cols-3">
             {[
               { href: '/use-cases', label: 'What people use it for' },

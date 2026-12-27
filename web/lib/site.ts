@@ -10,9 +10,9 @@ export const SITE = {
   domain: 'browserzap.com',
   tagline: 'MCP browser automation in your own Chrome',
   description:
-    'MCP browser automation for Claude Code, Codex, Cursor or any AI agent — in your own Chrome, with approval before risky actions and replayable workflows. Free on npm.',
+    'MCP browser automation for Claude Code, Codex, Cursor or any AI agent, in your own Chrome, with approval before risky actions and replayable workflows. Free.',
   longDescription:
-    'BrowserZap lets an AI agent (Claude Code, Codex CLI, Cursor or any MCP client) work in the Chrome you already use, with your logins and under your approval. It targets one exact element and refuses ambiguity, asks before anything that submits, sends, deletes or pays, hands passwords and one-time codes to you, and records a task once so it can be replayed with new values. A Chrome extension, a loopback bridge and an MCP server run locally: there is no BrowserZap server and no telemetry. Version 0.6 added a resolver engine that waits for what a step is blocked on and retries that step in place, learned per-step timing, recorded step expectations and re-runs that resume at the failed step. Version 0.7 installs the extension from the Chrome Web Store (npm ships the companion program only), gives each tab its own side panel, lets you hand the agent the tab you are on, and hands a tab back the moment you close its panel. Version 0.8 lets you chat with your agent in the side panel of each tab (it can listen and reply there at once), keeps every conversation with its own tab, and keeps the connection up through extension updates and reconnects. Version 0.8.5 types through Chrome’s own input at the caret, so rich text editors keep what the agent writes, lets preparation go ahead while a final action still asks (with Always allow on this site and per-category Allow / Ask / Block), and moves Settings to its own page. Version 0.9 adds drag and drop, canvas editors such as Google Docs, selecting and formatting text, cookie banner and popup handling, and work in a background tab. Version 0.9.1 adds debugging reads for your own app (one request’s headers and response, live WebSocket and server-sent messages, a HAR export, the CSS rules behind an element, and cookie and storage metadata, with credentials redacted), page dialogs, network / CPU / location emulation, and finding the right Chrome profile. Version 0.9.2 makes pages ready sooner and clicks surer: a click in a web app returns with its result, an alert opened after a click is answered at once, every press is checked where it lands, and a whole form fills in one call. Version 0.9.3 adds two modes (default mode asks first; bypass mode, which only you can allow, goes ahead except for payments and blocked actions), an agent that waits for your answer, a new light and dark look and surer typing in Google Sheets, and makes every feature free under AGPL-3.0.',
+    'BrowserZap lets an AI agent (Claude Code, Codex CLI, Cursor or any MCP client) work in the Chrome you already use, with your logins and under your approval. It targets one exact element and refuses ambiguity. In default mode it asks before anything that submits, sends, deletes or pays, and hands passwords and one-time codes to you. It records a task once so it can be replayed with new values. A Chrome extension, a loopback bridge and an MCP server run locally: there is no BrowserZap server and no telemetry. Version 0.6 added a resolver engine that waits for what a step is blocked on and retries that step in place, learned per-step timing, recorded step expectations and re-runs that resume at the failed step. Version 0.7 installs the extension from the Chrome Web Store (npm ships the companion program only), gives each tab its own side panel, lets you hand the agent the tab you are on, and hands a tab back the moment you close its panel. Version 0.8 lets you chat with your agent in the side panel of each tab (it can listen and reply there at once), keeps every conversation with its own tab, and keeps the connection up through extension updates and reconnects. Version 0.8.5 types through Chrome’s own input at the caret, so rich text editors keep what the agent writes, lets preparation go ahead while a final action still asks (with Always allow on this site and per-category Allow / Ask / Block), and moves Settings to its own page. Version 0.9 adds drag and drop, canvas editors such as Google Docs, selecting and formatting text, cookie banner and popup handling, and work in a background tab. Version 0.9.1 adds debugging reads for your own app (one request’s headers and response, live WebSocket and server-sent messages, a HAR export, the CSS rules behind an element, and cookie and storage metadata, with credentials redacted), page dialogs, network / CPU / location emulation, and finding the right Chrome profile. Version 0.9.2 makes pages ready sooner and clicks surer: a click in a web app returns with its result, an alert opened after a click is answered at once, every press is checked where it lands, and a whole form fills in one call. Version 0.9.3 adds two modes (default mode asks first; bypass mode, which only you can allow, goes ahead except for payments and blocked actions), an agent that waits for your answer, a new light and dark look and surer typing in Google Sheets, and makes every feature free under AGPL-3.0.',
   version: '0.9.3',
   released: false,
   previousVersion: '0.9.2',
@@ -94,7 +94,7 @@ export interface Faq {
 export const FAQS: Faq[] = [
   {
     q: 'What is BrowserZap?',
-    a: 'BrowserZap is an MCP server plus a Chrome extension that lets an AI agent work in the Chrome you already use. It targets one exact element, refuses ambiguity, asks before anything that submits, sends, deletes or pays, and hands passwords and one-time codes to you. Everything runs on your computer.',
+    a: 'BrowserZap is an MCP server plus a Chrome extension that lets an AI agent work in the Chrome you already use. It targets one exact element and refuses ambiguity. In default mode it asks before anything that submits, sends, deletes or pays, and hands passwords and one-time codes to you. Everything runs on your computer.',
   },
   {
     q: 'Which AI agents work with BrowserZap?',
@@ -106,7 +106,7 @@ export const FAQS: Faq[] = [
   },
   {
     q: 'How does BrowserZap keep the agent safe?',
-    a: 'Submits, sends, deletions and payments wait for your approval on the page card or in the side panel (configurable in Settings → Permissions; payments always ask); password, card and one-time-code fields are handed to you; Stop takes control at any moment; there is no arbitrary JavaScript tool; and the bridge is loopback-only and authenticated.',
+    a: 'In default mode submits, sends, deletions and payments wait for your approval on the page card or in the side panel (configurable in Settings → Permissions), and passwords and one-time codes are handed to you. Only you can allow bypass mode, which goes ahead and can type a password you gave it. In both modes payments ask, and card and bank details are yours to type. Stop takes control at any moment; there is no arbitrary JavaScript tool; and the bridge is loopback-only and authenticated.',
   },
   {
     q: 'Who is responsible for what the agent does?',
@@ -217,7 +217,7 @@ export const USE_CASES: UseCase[] = [
     slug: 'regulated-actions',
     title: 'Let an agent act, but not on its own',
     audience: 'Finance, healthcare and anyone with a login',
-    body: 'A click that submits, sends, deletes or pays waits for your approval, and the agent never types passwords, cards or one-time codes. Stop is always available, and no tool runs arbitrary JavaScript.',
+    body: 'In default mode a click that submits, sends, deletes or pays waits for your approval, and passwords and one-time codes are yours to type. Card and bank details are yours to type in every mode. Stop is always available, and no tool runs arbitrary JavaScript.',
     example: 'Prepare the refund but do not send it; show me the amount and wait for my approval.',
     docs: '/docs/how-it-works',
   },
@@ -443,7 +443,7 @@ export const COMPETITORS: Competitor[] = [
     bestFor: 'Cross-browser testing, scripted automation and coding agents that need a rich Playwright toolbox.',
     browserzapWins: [
       'Every consequential action waits for your approval; Playwright MCP has no risk classification for submit, pay or delete.',
-      'Passwords, one-time codes and card fields are handed to you rather than typed by the agent.',
+      'In default mode passwords and one-time codes are handed to you rather than typed by the agent; card and bank fields always are.',
       'A recorded task becomes a workflow you replay with new values, from the side panel, the agent or the terminal.',
       'There is no arbitrary-JavaScript tool at all, so a page cannot talk the agent into running code.',
     ],
@@ -659,7 +659,7 @@ export const COMPETITORS: Competitor[] = [
     bestFor: 'Autonomous multi-step tasks, data extraction and running browser agents at cloud scale.',
     browserzapWins: [
       'A person approves submits, sends, payments and deletions; Browser Use runs autonomously.',
-      'A password hand-off instead of the agent handling credentials.',
+      'In default mode, a password hand-off instead of the agent handling credentials.',
       'Deterministic exact targeting with ambiguity refusal, rather than a model choosing the next click.',
       'No cloud browser and no model key needed for the browser layer: the agent you already use stays in charge.',
     ],

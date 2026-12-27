@@ -34,7 +34,7 @@ const FAQS: Faq[] = [
   },
   {
     q: 'Which is safest for actions that spend money or send data?',
-    a: 'BrowserZap is built around that case: a click that submits, sends, deletes or pays waits for your approval, passwords and one-time codes are handed to you, and a consequential action is never retried automatically. Claude in Chrome, Gemini in Chrome and the MCP servers rely on their own safeguards, the model or your code for that control.',
+    a: 'BrowserZap is built around that case: in default mode a click that submits, sends, deletes or pays waits for your approval and passwords and one-time codes are handed to you, card and bank details are yours to type in every mode, and a consequential action is never retried automatically. Claude in Chrome, Gemini in Chrome and the MCP servers rely on their own safeguards, the model or your code for that control.',
   },
   {
     q: 'Why is BrowserZap not open source?',

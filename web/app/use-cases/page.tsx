@@ -5,7 +5,7 @@ import { OG_IMAGES, SITE, USE_CASES } from '@/lib/site';
 
 const TITLE = 'BrowserZap use cases: real browser work for AI agents';
 const DESCRIPTION =
-  'Concrete workflows for Claude Code, Codex and Cursor: fill a form for every row, switch accounts, use legacy portals, review a UI and debug a page, with approvals.';
+  'Workflows for Claude Code, Codex and Cursor: fill a form for every row, switch accounts, use legacy portals, review a UI and debug a page, with approvals.';
 
 export const metadata: Metadata = {
   title: { absolute: TITLE },
