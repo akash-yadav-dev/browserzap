@@ -145,7 +145,8 @@ a code or an ID number the person gave their agent, so two more boxes are ticked
 | Financial and payment information | no (as before) | Card and bank fields are refused in both modes |
 | All others | no (as before) | |
 
-The three certifications stay ticked. The privacy policy must describe bypass mode before this is submitted.
+The three certifications stay ticked. The live privacy page has described bypass mode since 2026-12-27: only that page was
+changed, built from the commit that was already online (`8837ba8`) and deployed from `3325e10` on branch `site/privacy-0.9.3`.
 
 ## Changes against 0.9.2, itemised
 
