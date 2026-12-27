@@ -3,8 +3,8 @@
 Decided by the owner on 26 December 2026. The launch film is made first. It is **not posted** until every line in it is
 true in the product. The product changes and the film go out together.
 
-**Where it stands:** the film is finished and approved, sections 1 and 2 are built, and the release blockers are fixed. What
-is left is listed under [Still to do](#still-to-do).
+**Where it stands (27 December 2026):** the film is finished and approved, everything it promises is built, and all checks pass.
+Only the release itself is left: see [Still to do](#still-to-do).
 
 ## Order
 
@@ -94,9 +94,10 @@ and dark, for the owner to choose from; code after that.
 
 ## Still to do
 
-- [ ] The full browser suite on the finished code, then once more with production timers.
-- [ ] The headed walkthrough (`npm run demo`) and one real run in the owner's Chrome.
-- [ ] The approval card in the film redrawn to look like the product's card, and the film rendered again.
+- [x] The full browser suite on the finished code, then once more with production timers.
+- [x] The headed walkthrough (`npm run demo`) and one real run in the owner's Chrome.
+- [x] The approval card in the film redrawn to look like the product's card, and the film rendered again.
 - [x] New store screenshots in the new look (approved by the owner; picture 1 again after the side panel redesign).
 - [x] One reviewer checks every promise in the table above (ready after fixes; fixes in).
-- [ ] The release checklists (security and SEO), then the release.
+- [x] The release checklists (security and SEO): [0.9.3 checklist](releases/0.9.3-release-checklist.md).
+- [ ] The release: Chrome Web Store, then npm, then the website, then the film is posted.
