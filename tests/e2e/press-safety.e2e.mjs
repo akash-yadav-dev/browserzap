@@ -89,6 +89,15 @@ e2e('a dropdown with an empty sheet behind it (Base UI, shadcn): its options are
   assert.equal(await page(`document.getElementById('pricing').textContent`), 'Freemium');
 });
 
+e2e('a dropdown and a switch built from a <button> are named by their label, not by the value they show', async () => {
+  const snap = await call('page_inspect', { includeText: false });
+  const named = (role) => snap.snapshot.elements.filter((e) => e.role === role).map((e) => e.name);
+  assert.deepEqual([named('combobox'), named('switch')], [['Pricing'], ['Email alerts']]);
+  const flipped = await call('element_click', { target: { label: 'Email alerts' } });
+  assert.equal(flipped.ok, true, flipped.summary);
+  assert.equal(await page(`document.getElementById('alerts').getAttribute('aria-checked')`), 'true', 'pressed once');
+});
+
 e2e('file_upload: a file input hidden in a 1 px box under a heading, emptied by the page at once, is reported as taken', async () => {
   const done = await call('file_upload', { target: { label: 'Upload logo' }, path: logo });
   assert.equal(done.ok, true, done.summary);

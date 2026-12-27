@@ -149,7 +149,7 @@ export function match(target: Target): Entry | EngineFailure {
   const wantedName = target.name ?? target.label ?? target.text;
   if (target.label) {
     const label = norm(target.label);
-    tiers.push({ label: 'label', pick: (e) => isFormField(e.el) && e.source !== 'placeholder' && norm(e.name) === label });
+    tiers.push({ label: 'label', pick: (e) => (isFormField(e.el) || e.source === 'label') && e.source !== 'placeholder' && norm(e.name) === label });
   }
   if (target.href) {
     const href = target.href;

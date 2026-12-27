@@ -563,15 +563,16 @@ e2e('the side panel has no serious accessibility violations (axe-core from a loc
   try {
     for (const look of ['light', 'dark']) {
       await wear(look);
-      const result = await stack.layout('sidepanel', 420, `Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime < 5000).map((a) => a.finished.catch(() => {}))).then(() => axe.run(document, {
+      // Colours fade when the look changes. End the fades here: a tab that is not in front never runs them to their end.
+      const result = await stack.layout('sidepanel', 420, `(document.getAnimations().forEach((a) => { if (Number.isFinite(Number(a.effect?.getComputedTiming().endTime))) a.finish(); }), axe.run(document, {
         runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] },
-      })).then((r) => ({
+      }).then((r) => ({
         violations: r.violations
           .filter((v) => v.impact === 'serious' || v.impact === 'critical')
           .map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.map((n) => ({ target: n.target.join(' '), why: n.any.map((a) => a.message).join('; ').slice(0, 160) })) })),
         contrastPassed: (r.passes.find((p) => p.id === 'color-contrast')?.nodes ?? []).map((n) => n.html),
         background: getComputedStyle(document.body).backgroundColor,
-      }))`);
+      })))`);
       assert.deepEqual(result.violations, [], `${look}: serious violations: ${JSON.stringify(result.violations)}`);
       assert.ok(result.contrastPassed.some((html) => /pill-muted/.test(html) && /never run/i.test(html)),
         `${look}: axe checked the never-run pill and its contrast passed`);

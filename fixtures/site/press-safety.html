@@ -20,7 +20,9 @@
 <!-- What 0.9.3 found on a real shadcn-style site and in its security review (tests/e2e/press-safety.e2e.mjs). -->
 <h1>Press safety</h1>
 
-<button type="button" id="pricing" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-label="Pricing">Choose pricing</button>
+<button type="button" id="pricing" role="combobox" aria-haspopup="listbox" aria-expanded="false">Choose pricing</button>
+<label for="pricing">Pricing</label>
+<p><button type="button" id="alerts" role="switch" aria-checked="false" style="width:40px;height:20px"></button> <label for="alerts">Email alerts</label></p>
 
 <div style="position:relative">
   <input type="file" id="logo" class="sr-only" aria-label="Upload logo">
@@ -72,6 +74,7 @@
     $('logo').value = '';
   });
   $('send').addEventListener('click', () => log('sent'));
+  $('alerts').addEventListener('click', () => $('alerts').setAttribute('aria-checked', String($('alerts').getAttribute('aria-checked') !== 'true')));
   $('menu-file').addEventListener('click', () => {
     const input = document.createElement('input');
     input.type = 'file';

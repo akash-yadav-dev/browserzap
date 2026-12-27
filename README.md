@@ -2,6 +2,10 @@
 
 **Let the AI agent on your computer use your own Chrome — your tab, your logins — while you watch and stay in control.**
 
+[![Watch the BrowserZap launch film: an AI agent fills in a launch form in your own Chrome and stops to ask before it submits](https://raw.githubusercontent.com/akash-yadav-dev/browserzap/main/web/public/film/browserzap-launch.webp)](https://github.com/akash-yadav-dev/browserzap/blob/main/web/public/film/browserzap-launch.mp4)
+
+[Watch the film](https://github.com/akash-yadav-dev/browserzap/blob/main/web/public/film/browserzap-launch.mp4) (1 minute 9 seconds, with sound)
+
 Website and docs: <https://browserzap.com/docs> · Contact: <hello@browserzap.com> · Security: <security@browserzap.com>
 
 BrowserZap connects an MCP agent (Claude Code, Codex CLI, Cursor, …) to the Chrome you already use. There is no cloud

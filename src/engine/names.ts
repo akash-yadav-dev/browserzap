@@ -48,9 +48,11 @@ export function isFormField(el: Element): el is HTMLInputElement | HTMLSelectEle
 }
 
 export function labelsOf(el: Element): HTMLLabelElement[] {
-  if (isFormField(el) && el.labels) return Array.from(el.labels);
+  if ((isFormField(el) || el instanceof HTMLButtonElement) && el.labels) return Array.from(el.labels);
   return [];
 }
+
+const labelText = (el: Element): string => clean(labelsOf(el).map((label) => textOf(label, true)).join(' '));
 
 export function accessibleName(el: Element): { name: string; source: string } {
   const labelledBy = clean(el.getAttribute('aria-labelledby'));
@@ -79,7 +81,7 @@ export function accessibleName(el: Element): { name: string; source: string } {
   }
 
   if (isFormField(el)) {
-    const fromLabels = clean(labelsOf(el).map((label) => textOf(label, true)).join(' '));
+    const fromLabels = labelText(el);
     if (fromLabels) return { name: fromLabels, source: 'label' };
   }
 
@@ -92,6 +94,13 @@ export function accessibleName(el: Element): { name: string; source: string } {
   if (NAME_FROM_CONTENT.has(role) || el.tagName === 'SUMMARY') {
     const text = textOf(el);
     if (text) return { name: text, source: 'content' };
+  }
+
+  // A dropdown, switch or checkbox built from a <button> has no name in its own words (a dropdown's are its value, and
+  // they change), so its <label for> names it. A button that says what it does keeps its own words.
+  if (el instanceof HTMLButtonElement) {
+    const fromLabels = labelText(el);
+    if (fromLabels) return { name: fromLabels, source: 'label' };
   }
 
   const title = clean(el.getAttribute('title'));

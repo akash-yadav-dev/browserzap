@@ -43,7 +43,8 @@
   not only for the element your agent named. Typed text stops when a line break moves on to another control.
 - **`file_upload` works with more upload boxes.** A file field hidden in a tiny box is found, and a file the page takes at once is
   reported as taken instead of missing. A button that sends something is never pressed to see whether it opens a file picker.
-- **Dropdown lists built with Base UI and shadcn are listed** and their options can be picked.
+- **Dropdown lists built with Base UI and shadcn are listed** and their options can be picked. A dropdown or switch built from a
+  button is found by its label ("Pricing"), not only by the value it shows.
 - **`select_option` works after a CAPTCHA is solved.** It used to leave the list unchanged.
 - **Typed text and Enter that submit a form report their risk**, so a workflow never repeats such a step.
 - **Style fixes refuse external addresses and `@keyframes`.** A saved fix that uses them stays in your list, switched off, with the reason.
