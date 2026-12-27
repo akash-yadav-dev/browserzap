@@ -30,10 +30,15 @@ showing real BrowserZap result shapes.
 
 ```cmd
 npm run build:site                                    :: web/ → web/out
-npx --yes wrangler@4.20.0 login                       :: once: opens Cloudflare in your browser
-npx --yes wrangler@4.20.0 pages project create browserzap --production-branch main   :: once
-npm run deploy:site                                   :: build + upload web/out
+npm --prefix web exec -- wrangler login               :: once: opens Cloudflare in your browser
+npm --prefix web exec -- wrangler pages project create browserzap --production-branch main   :: once
+npm run deploy:site                                   :: build + upload web/out, by hand
 ```
+
+Since 0.9.3 the Release run deploys the site by itself after npm (`website` job, docs/RELEASE.md §3a); the command above
+stays for a text fix between releases. Its Cloudflare token is an owner-made user token with **Cloudflare Pages: Edit** on
+this account only, saved as `CLOUDFLARE_API_TOKEN` in the GitHub environment `website`. To replace it: make a new one,
+save it there, delete the old one in Cloudflare.
 
 Then in **Workers & Pages → browserzap → Custom domains**: add `browserzap.com` and `www.browserzap.com`. Cloudflare
 creates the DNS records and certificates by itself.
@@ -69,7 +74,7 @@ npm run site:data -- approve 12         :: show suggestion 12 on /ideas  (reject
 
 Every "Add to Chrome" button links to the store with `utm_source=browserzap.com&utm_campaign=<placement>` and fires
 a Minilytics goal (`store_click`, `pro_notify`, `idea_vote`, `idea_suggest`). Deploy with `npm run deploy:site`
-(`web/`: `next build` then `wrangler pages deploy`, which uploads `out/` and `functions/` together).
+(`web/`: `next build` then `wrangler pages deploy`).
 
 Send `www` to the main address: **Rules → Redirect Rules → Create** → *When* hostname equals `www.browserzap.com`,
 *Then* dynamic redirect to `concat("https://browserzap.com", http.request.uri.path)`, status 301, preserve query string.

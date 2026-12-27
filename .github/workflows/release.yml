@@ -8,8 +8,9 @@ name: Release
 #
 # It always takes the latest commit on main, checks and packages it, then, as two
 # separate jobs, creates the tag `vX.Y.Z` with the GitHub release, and publishes the
-# bridge to npm. Pushing a tag by hand no longer starts anything. Merging to main never
-# tags or publishes.
+# bridge to npm. browserzap.com follows npm: the last job builds the site from the same
+# commit and uploads it. Pushing a tag by hand no longer starts anything. Merging to main
+# never tags, publishes or deploys.
 #
 # Store first (WP10, F14): the extension is installed from the Chrome Web Store and Google
 # reviews every upload, so npm must never publish a bridge whose matching extension is not
@@ -17,6 +18,10 @@ name: Release
 # protected `npm-release` environment. No token is stored: npm publish uses Trusted
 # Publishing (id-token), and the npm trusted-publisher settings must keep matching this
 # workflow file name (release.yml) and this environment (owner step O11, docs/RELEASE.md §3a).
+#
+# The two environments (docs/RELEASE.md §3a) are settings of the repository, not of this file:
+# `npm-release` waits for the owner, the only reviewer; `website` holds the Cloudflare token.
+# Both accept runs from main only.
 on:
   workflow_dispatch:
     inputs:
@@ -80,6 +85,16 @@ jobs:
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
+      # The site is deployed by the last job, so a page that still says "in final testing"
+      # has to stop the run here, before anything is published.
+      - name: Check that the website says this version is out
+        shell: bash
+        run: |
+          set -euo pipefail
+          for line in "  version: '$VERSION'," "  released: true,"; do
+            grep -qF -- "$line" web/lib/site.ts || { echo "::error::web/lib/site.ts does not have \"$line\". Merge the release-day dates first (docs/RELEASE_CHECKLIST.md)."; exit 1; }
+          done
+
       - run: npm ci
 
       - run: npm run release:check
@@ -142,7 +157,7 @@ jobs:
             echo "| SHA-256 | \`$sha\` |"
             echo ""
             echo "Compare this hash with the store record (docs/store/$VERSION/LISTING.md). A different hash is a different build."
-            echo "Next: the tag job, then the npm job after the \`npm-release\` approval."
+            echo "Next: the tag job, then the npm job after the \`npm-release\` approval, then the website."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -154,7 +169,7 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-  # Publishing action 1 of 2: the tag and the GitHub release (with the store zip and its sha256).
+  # Publishing action 1 of 3: the tag and the GitHub release (with the store zip and its sha256).
   tag:
     name: Tag v${{ needs.release.outputs.version }} and GitHub release
     needs: release
@@ -192,7 +207,7 @@ jobs:
           awk "/^## $version /{f=1;next} /^## /{f=0} f" CHANGELOG.md > notes.md
           gh release create "v$version" "$zip" "$zip.sha256" --title "BrowserZap $version" --notes-file notes.md --verify-tag
 
-  # Publishing action 2 of 2: npm. Waits for the owner's approval of `npm-release`.
+  # Publishing action 2 of 3: npm. Waits for the owner's approval of `npm-release`.
   publish:
     name: Publish browserzap@${{ needs.release.outputs.version }} to npm
     needs: [release, tag]
@@ -231,3 +246,54 @@ jobs:
             echo "| Tag | \`v$version\` |"
             echo "| Commit | \`${{ needs.release.outputs.sha }}\` |"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # Publishing action 3 of 3: browserzap.com, only after npm has the version. The Cloudflare
+  # token is given to the upload step alone, never to the install or the build.
+  website:
+    name: Deploy browserzap.com
+    needs: [release, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: website
+      url: https://browserzap.com
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.release.outputs.sha }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - run: npm ci
+      - run: npm run build
+      - run: npm run seo:check
+
+      - name: Upload to Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: npx --no-install wrangler pages deploy --branch main
+
+      - name: Check that the live site shows this version
+        shell: bash
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          for try in $(seq 1 20); do
+            if curl -fsS "https://browserzap.com/llms.txt" | grep -F "Version $VERSION is out" >/dev/null; then
+              echo "browserzap.com shows $VERSION." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "Not there yet ($try of 20)."; sleep 6
+          done
+          echo "::error::browserzap.com does not show $VERSION yet."; exit 1
