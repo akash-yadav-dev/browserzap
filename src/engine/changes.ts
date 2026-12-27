@@ -64,9 +64,34 @@ class ChangeRing {
 
 export const changeLog = new ChangeRing();
 
-export function churning(node: Node, now: number): boolean {
+/**
+ * When the agent acted, latest last (`raw`: the service worker's clock, `at`: this page's). What changed right after an
+ * earlier action is that action's doing, not the page ticking on its own: a counter pressed three times is not a clock.
+ */
+const actions: Array<{ raw: number; at: number }> = [];
+const ACTIONS_MAX = 8;
+/** How long after an action a change still counts as its effect: the pointer's glide plus the page's answer. */
+const OWN_EFFECT_MS = 1000;
+
+/** Note an action (once) and answer when it happened on this page's clock. */
+function actionTime(raw: number, now: number): number {
+  const known = actions.find((action) => action.raw === raw);
+  if (known) return known.at;
+  const at = Math.min(now, now - (Date.now() - raw));
+  actions.push({ raw, at });
+  if (actions.length > ACTIONS_MAX) actions.shift();
+  return at;
+}
+
+/** Whether a change at `time` was the effect of an action before the one at `current`. */
+const byEarlierAction = (time: number, current: number) =>
+  actions.some(({ at }) => at < current && time >= at && time < current && time - at < OWN_EFFECT_MS);
+
+export function churning(node: Node, now: number, actionAt = -Infinity): boolean {
   const a = activity.get(node);
-  return Boolean(a && a.bursts.length >= CHURN_BURSTS && now - a.bursts[0] < CHURN_WINDOW_MS && now - a.last < CHURN_WINDOW_MS);
+  if (!a || now - a.last >= CHURN_WINDOW_MS) return false;
+  const own = a.bursts.filter((time) => !byEarlierAction(time, actionAt));
+  return own.length >= CHURN_BURSTS && now - own[0] < CHURN_WINDOW_MS;
 }
 
 /**
@@ -135,22 +160,25 @@ watchChanges();
 /**
  * Changes after change number `since`, not counting nodes that keep changing
  * on their own: how many distinct nodes changed, and how long ago the latest
- * of those changes was (ms; null when there was none).
+ * of those changes was (ms; null when there was none). `sinceAt` is when the action began (Date.now()); without it
+ * the time of change number `since` stands in, which is only right on a page that is never quiet for long.
  */
-export function changesSince(since: number): { count: number; quietMs: number | null } {
+export function changesSince(since: number, sinceAt?: number): { count: number; quietMs: number | null } {
   if (since >= state.mutations) return { count: 0, quietMs: null };
   const now = performance.now();
   // The log no longer reaches back that far: far too much happened to call it "no change".
   if (changeLog.length && changeLog.at(0).seq > since + 1) return { count: CHANGE_LOG_MAX, quietMs: 0 };
-  // When the action happened: the time of change number `since` (or now, if
-  // nothing had changed since the engine started watching).
-  let actionAt = now;
+  // When the action happened: as told, else the time of change number `since`
+  // (or now, if nothing had changed since the engine started watching).
+  const told = sinceAt === undefined ? null : actionTime(sinceAt, now);
+  let actionAt = told ?? now;
   const before = new Set<Node>();
   for (let i = changeLog.length - 1; i >= 0; i--) {
     const entry = changeLog.at(i);
     if (entry.seq > since) continue;
-    if (actionAt === now) actionAt = entry.at;
+    if (told === null && actionAt === now) actionAt = entry.at;
     if (entry.at < actionAt - ALREADY_ACTIVE_MS) break;
+    if (told !== null && byEarlierAction(entry.at, told)) continue;
     const node = entry.node.deref();
     if (node) before.add(node);
   }
@@ -161,7 +189,7 @@ export function changesSince(since: number): { count: number; quietMs: number | 
     const node = changeLog.at(i).node.deref();
     if (!node || seen.has(node)) continue;
     seen.add(node);
-    if (before.has(node) || churning(node, now)) continue;
+    if (before.has(node) || churning(node, now, told ?? undefined)) continue;
     count++;
     const last = activity.get(node)?.last ?? now;
     if (latest === null || last > latest) latest = last;
@@ -185,10 +213,11 @@ export function observe(args: Record<string, unknown>) {
     title: document.title,
     readyState: document.readyState,
     mutations: state.mutations,
+    at: Date.now(),
     target,
   };
   if (typeof args.since === 'number') {
-    const changes = changesSince(args.since);
+    const changes = changesSince(args.since, typeof args.sinceAt === 'number' ? args.sinceAt : undefined);
     out.changes = changes.count;
     out.changeQuietMs = changes.quietMs;
   }

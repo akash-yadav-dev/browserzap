@@ -94,7 +94,9 @@ For trying work on the owner's own machine before it is public. **It must never 
 - [ ] Approve the `npm-release` environment; check `npm view browserzap version` and that `npm pack browserzap@<version>`
       has no `extension/`.
 - [ ] The site follows the release, so only now: set `web/lib/site.ts` `released: true` and `releasedAt` /
-      `lastUpdated` to the publish date (while it is `false` the banner reads "<version> is in final testing"). Then
-      `npm run build:site`, the SEO check, `npm run deploy:site`, and open the live site.
+      `lastUpdated` to the publish date (while it is `false` the banner reads "<version> is in final testing"). Set
+      three more dates by hand: `FILM.date` in the same file (only the first time the film is public), "Effective" in
+      `web/app/privacy/page.tsx` when its text changed (it did for 0.9.3), and the version's heading in
+      `web/app/docs/changelog/page.tsx`. Then `npm run build:site`, the SEO check, `npm run deploy:site`, and open the live site.
 - [ ] STATUS.md and the roadmap say the version is released; the internal scope items that shipped are moved out.
 - [ ] Announce (X first). Then start `docs/store/NEXT.md` for the following release.

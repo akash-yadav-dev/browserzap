@@ -1,14 +1,50 @@
 # Changelog
 
-## Unreleased (0.9.3)
+## 0.9.3 — two modes, a new look, spreadsheet typing and safer defaults
 
-- **Bypass mode, off by default.** Settings → Permissions has a switch that lets agents act without asking you each time. Only you can
-  turn it on, and it ends when Chrome closes or after 30 minutes or 2 hours if you choose a timer. Anything you set to **Block** stays
-  blocked, payments still ask, and passwords, one-time codes and card numbers are still never typed by an agent. While it is on, the
+- **Two modes, and you can ask for one.** In **default mode** your agent asks before it submits, sends, deletes or pays. In
+  **bypass mode** it goes ahead, logins included, except for payments. Tell your agent which one you want: it asks for that mode before it starts
+  (`browser_set_mode`), and for bypass mode BrowserZap asks you to confirm in a small window. The mode then holds for that task.
+  Your agent cannot change it halfway, and a no is not asked again. The side panel always shows the mode, and its switch wins.
+- **Your agent waits for you.** When a step needs your OK or says **Your turn**, the agent's call now stays open until you press
+  **Approve once**, **Always allow on this site**, **Deny** or **Done**, and then goes on by itself. Before, it asked and came back
+  at once, so an agent that ended its turn there never saw your click. One call waits for up to 58 seconds and the agent is told to
+  keep waiting after that; if it has stopped anyway, BrowserZap tells you, and your OK still counts for five minutes.
+- **"Your turn" never covers the field you have to fill.** On a small window the card moves to the top when that field is under it.
+- **An OK is for one button on one page, once.** The question is now remembered with its row or section, its page and its tab. An OK
+  your agent has not used yet ends when you take over the tab, when you set that kind of action to Block, or when the page changes.
+- **Nothing is pressed for an agent that has gone.** When its connection drops, a call that was waiting for you is cancelled.
+- **Taking over holds through a restart of the extension**, from the moment your agent is told that you have the tab.
+- **Pressing the same button again is seen as a change.** A counter such as "Add one" was reported as "no page change" from the second
+  press on, which could make an agent or a workflow press it once more.
+- **A new look, light and dark.** The side panel, Settings and the cards on a page share the look of browserzap.com. A card is light
+  on a light page and dark on a dark one. The side panel and Settings follow your browser, or pick Light or Dark yourself with the
+  button in the side panel's header or in Settings → General. The toolbar icon turns light for
+  a dark toolbar once you have opened the side panel or Settings.
+- **A smaller approval card**, the same as on browserzap.com: what will be pressed, on which site and where, **Approve once** and
+  **Deny**. **Always allow on this site** is a red, underlined link under them, because it is the one that stops the questions.
+- **Bypass mode signs in for you.** The agent can type a password or a one-time code you gave it, so a test with a local login runs
+  without stopping. In default mode those fields are still yours. Card and bank fields are never typed by an agent, in any mode, and
+  a password typed in bypass mode is never kept in a recorded workflow.
+- **Payments are recognised in more languages** (German, French, Spanish, Italian, Portuguese, Dutch, Hindi, Chinese, Japanese and
+  others), and the button of a form that takes card details counts as a payment whatever it says, also when the form does not tell the
+  browser that its fields are for a card. "Book now", "Start my subscription", "Cash out" and refunds count as payments too.
+- **The page asks again after an earlier hand-off.** When the agent carried on without checking that you had finished one, the next
+  field that needed you was refused without asking you.
+- **Bypass mode for every agent, off by default.** Settings → Permissions has a switch that lets agents act without asking you each
+  time. Only you can turn it on, and it ends when Chrome closes or after 30 minutes or 2 hours if you choose a timer. Anything you set to **Block** stays
+  blocked, payments still ask, and card details are still yours to type. While it is on, the
   page, the toolbar badge and the side panel say so, and the side panel can turn it off.
-- **Typing in Excel Online and Google Sheets.** BrowserZap recognises Excel Online as a canvas editor and waits briefly for the cell
-  editor to open after the first key, and between rows. Shifted keys now send the right base character.
+- **Typing rows into a spreadsheet.** In Google Sheets, BrowserZap waits briefly for the cell editor to open after the first key, and
+  between rows, so letters and rows are not lost. Shifted keys now send the right base character. Excel Online is recognised in the same
+  way; that part is new and has not been checked on the live site yet.
 - **`browser_press_key` accepts F1 to F12**, for example `F2` to edit a cell.
+- **A press is judged by what it would really hit.** A click, drag or text selection asks for the button that lies under its point,
+  not only for the element your agent named. Typed text stops when a line break moves on to another control.
+- **`file_upload` works with more upload boxes.** A file field hidden in a tiny box is found, and a file the page takes at once is
+  reported as taken instead of missing. A button that sends something is never pressed to see whether it opens a file picker.
+- **Dropdown lists built with Base UI and shadcn are listed** and their options can be picked. A dropdown or switch built from a
+  button is found by its label ("Pricing"), not only by the value it shows.
 - **`select_option` works after a CAPTCHA is solved.** It used to leave the list unchanged.
 - **Typed text and Enter that submit a form report their risk**, so a workflow never repeats such a step.
 - **Style fixes refuse external addresses and `@keyframes`.** A saved fix that uses them stays in your list, switched off, with the reason.

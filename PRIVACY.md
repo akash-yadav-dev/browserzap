@@ -184,7 +184,8 @@ isolated world the page cannot read (`scripting`).
 
 What the agent receives from a page: element roles and names, headings and visible text (bounded).
 It never receives the **contents of form fields** — only whether a field is filled — and BrowserZap
-never types into password, one-time-code, card or government-ID fields. Typed values are not logged
+types into password, one-time-code and government-ID fields only in bypass mode, which only you can turn on,
+and never into card or bank fields. Typed values are not logged
 anywhere (the side-panel log shows `value=<N chars>`). Screenshots are taken only when the agent asks,
 saved in BrowserZap's screenshots folder on your computer (7-day retention), and returned to the agent; BrowserZap
 uploads nothing.

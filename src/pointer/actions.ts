@@ -10,7 +10,7 @@
 
 import { onCdpEvent } from '../actions/cdp-events';
 import type { ActionResult } from '../types/protocol';
-import { CONFIRMATION_RISKS, type ResolvedTarget, type Risk, type Target } from '../types/engine';
+import type { ResolvedTarget, Target } from '../types/engine';
 import type { ActionContext, ApprovalRequest } from '../actions/context';
 import { pageState } from '../actions/context';
 import { engine } from '../actions/engine-client';
@@ -18,14 +18,14 @@ import { cdp, ensureDebuggerAttached } from '../actions/debugger';
 import { sendInput, yieldAt } from '../actions/input';
 import { ActionFailure, completed, fromEngine } from '../actions/results';
 import { observeAfter, type Observation } from '../actions/verify';
-import { expandPath, interpolate, lateDragWaitMs, MAX_PATH_POINTS, type Point } from './rules';
+import { dragAsks, type DragEnds, expandPath, interpolate, lateDragWaitMs, MAX_PATH_POINTS, type Point } from './rules';
 import { poll } from '../actions/polling';
 
 type Params = Record<string, unknown>;
 
 /** What the drag borrows from the action dispatcher. */
 export interface PointerKit {
-  checkPage(ctx: ActionContext): Promise<{ origin: string }>;
+  checkPage(ctx: ActionContext): Promise<{ origin: string; url: string }>;
   settle(ctx: ActionContext): Promise<{ settledMs: number; canvas: string | null; watchMs: number }>;
   resolve(ctx: ActionContext, target: Target, waitMs: number): Promise<ResolvedTarget>;
   targetWait(params: Params): number;
@@ -54,7 +54,11 @@ function onScreen(p: Point): boolean {
   return p.x >= 0 && p.y >= 0;
 }
 
-const normName = (name: string) => name.replace(/\s+/g, ' ').trim().toLowerCase();
+/** The controls under the first and last point of a drag. */
+async function underEnds(ctx: ActionContext, waypoints: Point[]): Promise<DragEnds> {
+  const { start, end, same } = await engine<{ ok: true } & DragEnds>(ctx.tabId, 'pressTarget', { start: waypoints[0], end: waypoints[waypoints.length - 1] });
+  return { start, end, same };
+}
 
 export async function doDrag(id: string, ctx: ActionContext, params: Params, kit: PointerKit): Promise<ActionResult> {
   const t0 = Date.now();
@@ -105,23 +109,30 @@ export async function doDrag(id: string, ctx: ActionContext, params: Params, kit
     if (!to) waypoints = [start, end];
   }
 
-  // Dropping onto something that deletes, pays or sends ("Trash", "Archive") is that action: it asks first.
-  // Only a drop target that is itself an action counts: a button or link, or a short-labelled zone ("Delete item",
-  // "Move to trash"). A content card whose text happens to hold a risky word ("Beta invite list · Jordan") is a
-  // place in a list, not a command (found making the 0.9 store screenshots).
-  const actsOnDrop = to !== null && (['button', 'link', 'menuitem'].includes(to.role) || to.name.trim().split(/\s+/).length <= 4);
-  if (to && actsOnDrop && CONFIRMATION_RISKS.has(to.risk as Risk)) {
-    await kit.approve(ctx, {
-      fingerprint: `drag|${to.role}|${normName(to.name)}`,
-      origin: page.origin,
-      summary: `Drag ${kit.describe(from)} onto ${kit.describe(to)}`,
-      risk: to.risk,
-    }, params.approvalId as string | undefined, to.ref);
+  // Dropping onto something that deletes, pays or sends is that action: it asks first (`dragAsks`). The ends are judged
+  // by what is under the pointer too, not only by the names the agent gave: a drag that comes back to where it started
+  // is a click, and one that ends on a menu item can choose it.
+  const ends = await underEnds(ctx, waypoints);
+  const asks = dragAsks({ from, to, ...ends }, kit.describe);
+  if (asks.length > 1) {
+    throw new ActionFailure('INVALID_ARGUMENT', `This drag would do two things that each need the user's approval (${asks.map((a) => a.summary).join('; ')}), so nothing was dragged.`, {
+      nextAction: 'Start or end the drag somewhere else, or do the two things one at a time.',
+    });
+  }
+  const ask = asks[0];
+  if (ask) {
+    await kit.approve(ctx, { fingerprint: ask.fingerprint, origin: page.origin, summary: ask.summary, risk: ask.risk, docId: from.docId, url: page.url }, params.approvalId as string | undefined, ask.ref);
     // The approval may have been held for a while: both ends are measured again, and a page that renamed, replaced
     // or removed either element in the meantime is STALE_SNAPSHOT, so the drop never goes where the person did not look.
     if (pair) {
       const measured = await pair();
       waypoints = [measured.start, measured.end];
+    }
+    const now = dragAsks({ from, to, ...await underEnds(ctx, waypoints) }, kit.describe);
+    if (now.length !== 1 || now[0].fingerprint !== ask.fingerprint) {
+      throw new ActionFailure('STALE_SNAPSHOT', 'The page changed while waiting for approval, so the drag would do something else now. Nothing was dragged.', {
+        nextAction: 'Run page_inspect and start the drag again.',
+      });
     }
   }
 
@@ -155,8 +166,9 @@ export async function doDrag(id: string, ctx: ActionContext, params: Params, kit
   const tDropped = Date.now();
   if (!from.hidden) engine(ctx.tabId, 'cursor', { phase: 'click', point: end, label: 'drop', marker: 'arrow' }, 1500).catch(() => {});
 
-  const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, url: before.url }, undefined, watchMs);
+  const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, at: before.at, url: before.url }, undefined, watchMs);
   evidence.input = 'trusted';
+  if (ask) evidence.risk = ask.risk;
   evidence.drag = html5 ? 'html5' : 'mouse';
   evidence.points = moves.length + 1;
   // Where the time went, so a slow drag can be told apart from a slow page (milliseconds).

@@ -2,7 +2,7 @@
 
 Used in the home page demo (`components/product-demo.tsx`) for the fictional shop. Downloaded 2026-11-03,
 cropped to 480×360 and converted to WebP. Licence: [Unsplash License](https://unsplash.com/license) (free to use,
-commercial use allowed, no attribution required; credited here anyway). Chosen without visible brand logos.
+commercial use allowed, no attribution required; credited here anyway). No visible brand logos: one was painted out of `shoe-3.webp`.
 
 | File | Source |
 |---|---|

@@ -21,11 +21,14 @@
  * worker chose to show.
  */
 
-import { clean, clip } from './dom';
+import { approvalText } from '../types/approval-text';
+import { clean, clip, parentOf } from './dom';
 import { state } from './state';
-import { APPROVE_HOST_ATTR, type Host, accent, element, ensureHost, pointerYield, reducedMotion, restoreHost, setStyle, suppressHost, swallow } from './overlay';
+import { pillBox } from './indicator';
+import { behind, dress } from './look';
+import { APPROVE_HOST_ATTR, FONT, type Host, cardBadge, cardButton, element, ensureHost, pointerYield, pressedByAgent, reducedMotion, restoreHost, setStyle, suppressHost, swallow } from './overlay';
 
-const CARD_MAX_WIDTH = 300;
+const CARD_MAX_WIDTH = 256;
 const CARD_GAP = 8;
 const SUMMARY_MAX = 200;
 /** A card never outlives the question (the approval itself expires in 5 min). */
@@ -36,7 +39,7 @@ const yielder = pointerYield();
 interface Parts {
   card: HTMLElement;
   summary: HTMLElement;
-  risk: HTMLElement;
+  meta: HTMLElement;
   approve: HTMLButtonElement;
   deny: HTMLButtonElement;
   /** "Always allow on this site" (Settings → Permissions); hidden for payments. */
@@ -59,9 +62,16 @@ let follow: (() => void) | null = null;
 let followFrame = 0;
 let hideTimer: ReturnType<typeof setTimeout> | null = null;
 
-function riskWords(risk: string): string {
-  const clean = risk.replace(/_/g, ' ').trim();
-  return clean ? `Risk: ${clean}` : 'Needs your OK';
+/** What kind of step this is, in the words Settings uses; an unknown kind says nothing. */
+const KIND: Record<string, string> = {
+  financial: 'Payment',
+  destructive: 'Delete or remove',
+  external_side_effect: 'Submit or send',
+};
+
+/** "Payment · shop.example · in “Your cart”": the kind of step, the site, and where on the page. */
+function metaLine(risk: string, place: string): string {
+  return [KIND[risk], location.hostname.replace(/^www\./, ''), place].filter(Boolean).join(' · ');
 }
 
 function decide(approvalId: string, approve: boolean, remember = false): void {
@@ -72,40 +82,21 @@ function decide(approvalId: string, approve: boolean, remember = false): void {
   }
 }
 
-function button(colours: { strong: string; ink: string }, text: string, primary: boolean, link = false): HTMLButtonElement {
-  const el = document.createElement('button');
-  el.type = 'button';
-  // Never in the tab order: a trusted Tab + Enter must not press it.
-  el.tabIndex = -1;
-  el.textContent = text;
-  setStyle(el, {
-    appearance: 'none',
-    margin: '0',
-    padding: link ? '2px 0' : '6px 14px',
-    border: primary || link ? '0' : '1px solid rgba(255, 255, 255, 0.35)',
-    'border-radius': '999px',
-    background: primary ? colours.strong : 'transparent',
-    color: primary ? colours.ink : link ? colours.strong : '#ffffff',
-    font: `${link ? 600 : 700} ${link ? 11.5 : 12}px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif`,
-    'text-decoration': link ? 'underline' : 'none',
-    cursor: 'pointer',
-    // No `pointer-events` here: a button that opts in itself stays clickable while the card has stepped aside. It
-    // inherits the card's value, so the card yielding makes it dead too.
-  });
+function button(text: string, kind: 'primary' | 'ghost' | 'risky'): HTMLButtonElement {
+  const el = cardButton(text, kind);
   el.addEventListener('pointerdown', swallow);
   el.addEventListener('mousedown', swallow);
   el.addEventListener('click', (event) => {
     swallow(event);
-    if (!event.isTrusted) return;
+    if (!event.isTrusted || pressedByAgent(event)) return;
     const always = el === parts?.always;
     decide(pending?.approvalId ?? '', el === parts?.approve || always, always);
   });
   return el;
 }
 
+/** The card on browserzap.com's demo (web/components/product-demo.tsx): small, shown only while the person has to decide. */
 function createParts(root: ShadowRoot): Parts {
-  const colours = accent();
-
   const card = element({
     position: 'absolute',
     left: '0',
@@ -114,48 +105,27 @@ function createParts(root: ShadowRoot): Parts {
     'box-sizing': 'border-box',
     display: 'flex',
     'flex-direction': 'column',
-    'align-items': 'flex-start',
-    gap: '6px',
-    padding: '10px 13px 11px',
-    'border-radius': '11px',
-    background: 'rgba(17, 17, 17, 0.96)',
-    color: '#ffffff',
-    border: `1px solid ${colours.strong}`,
-    'box-shadow': '0 12px 32px rgba(0, 0, 0, 0.42)',
-    font: '500 12.5px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
+    padding: '12px',
+    'border-radius': '12px',
+    background: 'var(--bz-surface)',
+    color: 'var(--bz-fg)',
+    border: '1px solid var(--bz-warnLine)',
+    'box-shadow': 'var(--bz-shadow)',
+    font: `400 12px/1.45 ${FONT}`,
+    'text-align': 'left',
     'pointer-events': 'auto',
   });
 
-  const heading = element({
-    font: '700 11.5px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
-    'letter-spacing': '0.06em',
-    'text-transform': 'uppercase',
-  }, 'Your agent wants to do this');
-
-  const summary = element({ 'overflow-wrap': 'anywhere' });
-  const risk = element({
-    opacity: '0.7',
-    font: '500 11px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
-  });
-
-  // People pressed the page's own button instead (0.8 scope): say who presses it.
-  const how = element({
-    opacity: '0.85',
-    font: '500 11.5px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
-  }, 'Press Approve once here — the agent then presses the button itself.');
-
-  const row = element({
-    display: 'flex',
-    gap: '8px',
-    'align-items': 'center',
-    'margin-top': '3px',
-  });
-
-  const approve = button(colours, 'Approve once', true);
-  const deny = button(colours, 'Deny', false);
+  const heading = cardBadge('Needs your approval', 'warn');
+  const summary = element({ 'margin-top': '8px', font: `500 13px/1.45 ${FONT}`, 'overflow-wrap': 'anywhere' });
+  const meta = element({ color: 'var(--bz-muted)', 'overflow-wrap': 'anywhere' });
+  const row = element({ display: 'grid', 'grid-template-columns': '1fr 1fr', gap: '8px', 'margin-top': '10px' });
+  const approve = button('Approve once', 'primary');
+  const deny = button('Deny', 'ghost');
   row.append(approve, deny);
-  const always = button(colours, 'Always allow on this site', false, true);
-  card.append(heading, summary, risk, how, row, always);
+  const always = button('Always allow on this site', 'risky');
+  setStyle(always, { 'margin-top': '5px', 'align-self': 'center' });
+  card.append(heading, summary, meta, row, always);
 
   if (!reducedMotion()) {
     card.animate(
@@ -168,7 +138,7 @@ function createParts(root: ShadowRoot): Parts {
   }
   root.append(card);
   yielder.apply(card);
-  return { card, summary, risk, approve, deny, always };
+  return { card, summary, meta, approve, deny, always };
 }
 
 /** The element the ring marks: the ref the service worker sent. */
@@ -200,13 +170,15 @@ interface Box { left: number; top: number; right: number; bottom: number }
 
 /**
  * What the card must not cover, measured once per placement: the marked element itself (the person needs to see what
- * they approve) first, then every other visible control on the page. A placement tries many spots, and walking the
+ * they approve) first, then the Stop pill and every other visible control on the page. A placement tries many spots, and walking the
  * page's controls again for each one cost over a second on a page with thousands of them (perf 3b-1).
  */
 function obstaclesFor(target: Element): Box[] {
   const boxes: Box[] = [];
   const t = target.getBoundingClientRect();
   boxes.push({ left: t.left, top: t.top, right: t.right, bottom: t.bottom });
+  const pill = pillBox();
+  if (pill) boxes.push({ left: pill.left, top: pill.top, right: pill.right, bottom: pill.bottom });
   for (const el of document.querySelectorAll(CONTROL_SELECTOR)) {
     if (el === target || target.contains(el) || el.contains(target)) continue;
     // Skip what cannot be covered before asking for its style: a big page has
@@ -326,9 +298,15 @@ function paint(): Record<string, unknown> {
   }
   if (!parts) parts = createParts(fresh.root);
   const p = parts;
-  p.summary.textContent = clip(clean(current.summary), SUMMARY_MAX);
-  p.risk.textContent = riskWords(current.risk);
+  const text = approvalText(clip(clean(current.summary), SUMMARY_MAX));
+  p.summary.textContent = text.title;
+  p.meta.textContent = metaLine(current.risk, text.place);
   p.always.style.display = current.canRemember ? 'inline-block' : 'none';
+  // The surface the marked button lies on decides light or dark, not the button's own colour.
+  dress(p.card, () => {
+    const target = targetFor(current.ref);
+    return target ? parentOf(target) : behind(innerWidth / 2, innerHeight - 60);
+  });
   // Measured after the text is in, so the card knows its own size.
   place();
   yielder.apply(p.card);

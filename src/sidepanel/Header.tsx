@@ -2,8 +2,10 @@
 
 import { useState } from 'preact/hooks';
 import type { ExtensionState } from '../types/protocol';
+import { chooseTheme, useTheme } from '../theme/page';
 import { copyText } from './api';
-import { IconSettings } from './icons';
+import { IconMoon, IconSettings, IconSun } from './icons';
+import { Mark } from './mark';
 
 
 /** The built-in workflow runner (bridge-server/panel.js) is not an agent. */
@@ -109,11 +111,23 @@ export function connectionOf(state: ExtensionState | null, port: number, agents:
   };
 }
 
-export function Header({ connection }: { connection: Connection }) {
+/** One press to the other look. "Automatic" is in Settings, next to Light and Dark. */
+function ThemeButton() {
+  const { look } = useTheme();
+  const other = look === 'dark' ? 'light' : 'dark';
+  return (
+    <button id="theme-btn" class="icon-btn" type="button" title={`Switch to the ${other} look`} aria-label={`Switch to the ${other} look`}
+      onClick={() => chooseTheme(other)}>
+      {look === 'dark' ? <IconSun /> : <IconMoon />}
+    </button>
+  );
+}
+
+export function Header({ connection, bypass }: { connection: Connection; bypass: boolean }) {
   return (
     <header id="header" class="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-bg-1 px-3 py-2">
       <div class="flex min-w-0 items-center gap-2">
-        <img src="logo.svg" width={20} height={20} alt="" class="size-5 shrink-0" />
+        <Mark class="size-5 shrink-0" />
         <div class="flex min-w-0 flex-col leading-tight">
           <span class="text-[13px] font-semibold tracking-[-0.01em]">BrowserZap</span>
           <span class="flex min-w-0 items-center gap-1.5 text-[11px] text-fg-2">
@@ -123,6 +137,13 @@ export function Header({ connection }: { connection: Connection }) {
         </div>
       </div>
       <div class="flex shrink-0 items-center gap-1">
+        {/* The mode this tab's agent works in; Settings explains and changes it. */}
+        <button id="mode-pill" type="button" class={`pill cursor-pointer ${bypass ? 'pill-warn' : 'pill-muted'}`}
+          title={bypass ? 'Bypass mode: your agent acts without asking you, except for payments' : 'Default mode: your agent asks you before it submits, deletes or pays'}
+          onClick={() => { void chrome.runtime.openOptionsPage(); }}>
+          {bypass ? 'Bypass mode' : 'Default mode'}
+        </button>
+        <ThemeButton />
         {/* Settings live on their own page (settings.html, the options page): room for permissions and every field. */}
         <button id="settings-btn" class="icon-btn" type="button" title="Settings" aria-label="Open settings"
           onClick={() => { void chrome.runtime.openOptionsPage(); }}>

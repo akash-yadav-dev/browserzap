@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Look</title>
+  <!-- A light page, and with ?dark the same page dark, its colours written the way Tailwind v4 writes them (oklch). -->
+  <style>
+    body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #fff; color: oklch(0.2 0 0); }
+    main { max-width: 640px; margin: 72px auto; padding: 24px; border: 1px solid oklch(0.92 0 0); border-radius: 14px; }
+    button { font: inherit; padding: 8px 16px; border-radius: 8px; border: 1px solid oklch(0.85 0 0); background: transparent; color: inherit; }
+    .dark body { background: oklch(0.145 0 0); color: oklch(0.985 0 0); }
+    .dark main, .dark button { border-color: oklch(0.3 0 0); }
+  </style>
+  <script>
+    if (location.search === '?dark') document.documentElement.className = 'dark';
+    window.__log = [];
+  </script>
+</head>
+<body>
+  <main>
+    <h1>Order 4182</h1>
+    <p>Two items, sent on Monday.</p>
+    <button type="button" onclick="window.__log.push('deleted')">Delete order</button>
+  </main>
+</body>
+</html>

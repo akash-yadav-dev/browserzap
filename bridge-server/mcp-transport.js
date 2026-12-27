@@ -147,6 +147,13 @@ function createStdioServer({
             // Perf wave 1 (B11): an agent must be able to end a task without ending the MCP process.
             'When the person asks to close the tab or the task is done, call browser_close_tab (all: true closes ' +
             'everything); the next browser call starts a new task in the same profile. ' +
+            // Session mode (D-0.10-3): the person names the mode, the agent asks for it before the first page call.
+            'BrowserZap has two modes, default mode (the person approves a submit, send, delete or payment) and bypass mode ' +
+            '(only payments ask, and passwords the person gave you are typed). When the person asks for one, call browser_set_mode before the first page call; it holds for that task ' +
+            'and only the person can change it later. ' +
+            // D-0.10-6: an agent that ends its turn at a question never sees the answer.
+            'A call that needs the person (an approval, a hand-off) waits for them. When it comes back unanswered, make the call its ' +
+            'nextAction names at once and keep waiting; do not end your turn to ask, they already see the question in Chrome. ' +
             // Perf wave 1 (B6/B7): fewer turns for forms and after a click.
             'Fill a form in one call with form_fill. A click or key press lists the elements it added and removed ' +
             '(evidence.changes); inspect again only when that is not enough. ' +

@@ -3,6 +3,7 @@
 # /.well-known/security.txt.
 User-agent: *
 Allow: /
+Disallow: /api/
 
 User-agent: Googlebot
 Allow: /

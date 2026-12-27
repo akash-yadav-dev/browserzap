@@ -85,6 +85,8 @@ const VALID_AGENT_ACTIONS = new Set([
   'request_detail', 'streams', 'har', 'dialogs', 'emulate', 'styles', 'storage',
   // Perf wave 1: browser_close_tab { all: true } releases this session's tabs and starts a fresh task. Additive.
   'finish_task',
+  // Session mode (D-0.10-3): choose default or bypass mode before the task begins. Additive.
+  'set_mode',
 ]);
 
 const VALID_MESSAGE_TYPES = new Set([
@@ -691,6 +693,8 @@ function createBridgeServer(options = {}) {
             'The browser extension disconnected before it answered. The action may or may not have run; inspect the page before repeating it.');
         } else if (entry.agentWs === ws) {
           inflight.delete(id);
+          // Nobody is left to hear the answer: a call that waits for the person's OK must not go ahead without its agent.
+          if (entry.extension) sendTo(entry.extension, { type: 'cancel', id, session: entry.session });
         }
       }
       // Queued requests from an agent that has gone can never be delivered: drop them here rather than leaving them

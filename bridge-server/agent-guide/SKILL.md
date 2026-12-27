@@ -36,10 +36,15 @@ downloads. The tools come from the `browserzap` MCP server (in some clients they
 - Big page: `page_inspect` with `within` (a section, form, dialog or row).
 - A name that ends in "…" was clipped by the snapshot: prefer its `ref`. A missing name on a quiet page fails after
   about 1 s; pass `timeoutMs` when the control is still coming (a timer, an animation).
-- `USER_CONFIRMATION_REQUIRED`: ask the person to press **Approve once** in Chrome, then repeat the call with
-  the `approvalId`. Never work around an approval.
+- A call that needs the person waits for them: they see **Approve once** / **Deny** or **Your turn** in Chrome. When it
+  comes back as `USER_CONFIRMATION_REQUIRED` or `needs_user`, they have not answered yet: make the call in `nextAction`
+  at once, with the `approvalId`. Do not end your turn to ask. Never work around an approval.
+- Two modes. In default mode the person approves a submit, send, delete or payment. In bypass mode only payments
+  ask. When the person asks for a mode, call `browser_set_mode` **before the first page call**; for bypass mode they
+  confirm in a small Chrome window, so tell them. It holds for that task, and only they can change it.
 - `USER_ACTION_REQUIRED` (a password, CAPTCHA, MFA): the person is asked in the page; call `task_resume` until
-  they finish. For a sign-in you need, `task_pause` hands them the tab. Never type a password yourself.
+  they finish. For a sign-in you need, `task_pause` hands them the tab. Type a password or code
+  yourself only in bypass mode, and only one the person gave you. Card and bank details are always theirs.
 - `evidence.pendingDialog` in a result: call `page_dialog` first.
 - One main tab per session. `browser_new_tab` only for a side trip; close it with `browser_close_tab`.
 - Right click, double click or a click with Ctrl/Shift: `element_click` with `button`, `clickCount` or

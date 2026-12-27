@@ -417,9 +417,9 @@ e2e('a consequential submit needs side-panel approval, then completes and is ver
   assert.ok(first.approvalId);
   assert.match(await page('form.html', `document.getElementById('form-status').textContent`), /nothing submitted/);
 
-  // Asking again supersedes the first prompt, so only one is ever shown.
+  // Asking again without the id is the same question, so only one is ever shown (D-0.10-6).
   const again = await call('element_click', { target: { name: 'Submit Registration' } });
-  assert.notEqual(again.approvalId, first.approvalId);
+  assert.equal(again.approvalId, first.approvalId);
   assert.equal(await stack.panelEval(`document.querySelectorAll('.approval-alert').length`), 1);
   await approveInPanel(again.approvalId);
   const done = await call('element_click', {
@@ -524,8 +524,7 @@ e2e('a pending approval asks on the page: a script cannot press it, the person c
   assert.ok(first.approvalId);
 
   const card = await until(() => approvalCard('form.html'), { what: 'the on-page approval card' });
-  assert.match(card.text, /Your agent wants to do this/);
-  assert.match(card.text, /Press Approve once here/);
+  assert.match(card.text, /Needs your approval/);
   assert.match(card.text, /Approve once/);
   assert.match(card.text, /Deny/);
   assert.match(card.text, /Submit Registration/, 'the card names what is being asked about');
@@ -696,8 +695,9 @@ e2e('a scroll that moves the approval card onto a live press point leaves it dea
   const shown = await engineOp('form.html', 'approval', { phase: 'show', approvalId: 'scroll-card', summary: 'x', risk: 'r', ref });
   assert.equal(shown.ok, true);
   const atTop = await restingCardBox('form.html');
-  // Scroll further than the card is tall, so the spot it moves to does not overlap where it rests.
-  const step = Math.ceil(atTop.bottom - atTop.top) + 40;
+  // At the top the field is below the screen and the card rests at the bottom edge. Scroll until the field is well inside
+  // the screen, so the card moves up with it and its new spot does not overlap where it rested.
+  const step = 400 + Math.ceil(atTop.bottom - atTop.top);
 
   // Where the card sits after that scroll.
   await page('form.html', `window.scrollTo(0, ${step}); true`);
@@ -1460,14 +1460,7 @@ e2e('Stop on the page: a script cannot press it, the person can, and the agent i
       what: 'the indicator to go when the user takes control',
     });
   } finally {
-    // Hand control back the way the side panel does.
-    await until(() => stack.panelEval(`!!document.querySelector('.mode-btn[data-mode="collaborative"]')`), {
-      what: 'the side panel control switch',
-    });
-    await stack.panelEval(`document.querySelector('.mode-btn[data-mode="collaborative"]').click()`);
-    await until(async () => (await call('page_inspect', {})).ok === true, {
-      timeout: 10000, what: 'the agent to get control back',
-    });
+    await handBackWithModeButton();
   }
 });
 
@@ -1676,6 +1669,9 @@ async function takeOverInPanel() {
   await stack.panelEval(`document.querySelector('.mode-btn[data-mode="user"]').click()`);
 }
 async function handBackWithModeButton() {
+  // The person never got control: the test failed before that, and its own error is the one to show.
+  if (await stack.panelEval(`!!document.querySelector('.mode-btn[data-mode="user"]')`)
+    && (await call('page_inspect', {})).error?.code !== 'USER_ACTION_REQUIRED') return;
   await until(() => stack.panelEval(`!!document.querySelector('.mode-btn[data-mode="collaborative"]')`), { what: 'the Hand back button' });
   await stack.panelEval(`document.querySelector('.mode-btn[data-mode="collaborative"]').click()`);
   await until(async () => (await call('page_inspect', {})).ok === true, { timeout: 10000, what: 'the agent to get control back' });

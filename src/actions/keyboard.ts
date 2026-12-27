@@ -5,6 +5,7 @@
 
 import type { ActionResult } from '../types/protocol';
 import { CONFIRMATION_RISKS, type ResolvedTarget, type Risk } from '../types/engine';
+import { bypassTypesInto } from '../types/sensitive';
 import { type ActionContext, pageState, type Params, timed } from './context';
 import { ActionFailure, completed, failed } from './results';
 import { BOOKKEEPING_TIMEOUT_MS, engine, Navigating } from './engine-client';
@@ -32,10 +33,13 @@ interface KeyContext {
   field?: { ref: string; role: string; name: string } | null;
 }
 
-function refuseSensitive(context: KeyContext): never {
+/** A password or a code is typed in bypass mode; a card or bank field never is (D-0.10-5). */
+function refuseSensitive(ctx: ActionContext, context: KeyContext): void {
+  const bypass = ctx.bypass?.active === true;
+  if (!context.sensitive || (bypass && bypassTypesInto(context.sensitive))) return;
   throw new ActionFailure(
     'USER_ACTION_REQUIRED',
-    `The focused field is a ${context.sensitive}. BrowserZap never types into it; ask the user to type it.`,
+    `The focused field is sensitive (${context.sensitive}), so it is for the user to type. ${bypass ? 'Card and bank fields are never typed by an agent.' : 'BrowserZap types into it only in bypass mode.'}`,
     {
       evidence: { sensitive: context.sensitive },
       // The same hand-off as a refused field_fill starts from this (service worker, handOffSensitive).
@@ -48,9 +52,30 @@ function refuseSensitive(context: KeyContext): never {
 const ENTER_KEY = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, modifiers: 0 };
 const SPREADSHEET_ENTER_SETTLE_MS = 60;
 
-function higherRisk(a: Risk | null, b: Risk): Risk {
-  const rank = (r: Risk | null) => (r === 'financial' ? 3 : r === 'destructive' ? 2 : r === 'external_side_effect' ? 1 : 0);
-  return rank(b) > rank(a) ? b : (a ?? b);
+/**
+ * Why typing must stop here, or null to go on. Each line is judged where it lands, not only where the text began: an
+ * Enter can move the focus to the next field (a password box), submit a form or replace the page, and the lines after
+ * it would then go to a place nobody looked at. `next` is the key about to be sent: Enter, or Space for a line that
+ * holds one (it presses a focused button).
+ */
+async function stopTyping(
+  ctx: ActionContext, docId: string, next: 'Enter' | 'Space' | '', canvas: boolean, submits: string | null,
+): Promise<string | null> {
+  let now: KeyContext;
+  try {
+    now = await engine<KeyContext>(ctx.tabId, 'keyContext', { key: next });
+  } catch (err) {
+    if (err instanceof Navigating) return 'the page moved on';
+    throw err;
+  }
+  if (now.docId !== docId) return 'the page moved on';
+  if (now.sensitive) return `the focus moved to a sensitive field (${now.sensitive}), which this text was not meant for`;
+  if (now.focused === false && !canvas) return 'nothing has the keyboard focus any more';
+  if (next === 'Enter' && (now.submits?.fingerprint ?? null) !== submits) {
+    return now.submits ? `Enter would now ${now.submits.action === 'presses' ? 'press' : 'submit'} ${now.submits.role} "${now.submits.name}"` : 'Enter would no longer do what was approved';
+  }
+  if (next === 'Space' && now.submits && CONFIRMATION_RISKS.has(now.risk)) return `a space would now press ${now.submits.role} "${now.submits.name}"`;
+  return null;
 }
 
 /**
@@ -69,16 +94,17 @@ async function doTypeText(id: string, ctx: ActionContext, text: string): Promise
   const context = await engine<KeyContext>(ctx.tabId, 'keyContext', { key: lines.length > 1 ? 'Enter' : spaced ? 'Space' : '' });
   const spaceContext = lines.length > 1 && spaced ? await engine<KeyContext>(ctx.tabId, 'keyContext', { key: 'Space' }) : context;
   if (context.challenge) gateChallenge(ctx, { challenge: context.challenge, docId: context.docId });
-  if (context.sensitive) refuseSensitive(context);
+  refuseSensitive(ctx, context);
   if (context.focused === false && !canvas) {
     throw new ActionFailure('TARGET_NOT_FOUND', 'Nothing on the page has the keyboard focus, so there is nowhere to type.', {
       nextAction: 'Click the field or editor first (or use field_fill for a form field), then type.',
     });
   }
-  const bypassCovers = (risk: Risk) => Boolean(ctx.bypass?.active && risk !== 'financial');
   let approvedRisk: Risk | null = null;
   if (lines.length > 1 && context.submits) {
-    const decision = bypassCovers(context.risk)
+    // Enter submits here. Only as the very last character: whatever comes after it would be typed into the next page.
+    const submitsLast = lines.length === 2 && lines[1] === '';
+    const decision = submitsLast && ctx.bypass?.active && context.risk !== 'financial'
       ? await ctx.approve({
         fingerprint: context.submits.fingerprint,
         origin: page.origin,
@@ -98,32 +124,16 @@ async function doTypeText(id: string, ctx: ActionContext, text: string): Promise
           nextAction: 'Type the text without line breaks, then press Enter with browser_press_key key "Enter" (it asks for approval when needed).',
         });
     }
-    approvedRisk = higherRisk(approvedRisk, context.risk);
+    approvedRisk = context.risk;
   }
   // A space presses the focused control (a "Delete account" button, a "Send" checkbox): only a control that a click
   // would ask about is refused. Spaces in a text field, an editor or a canvas app are typing and never come here.
+  // Bypass mode changes nothing here: words typed at a button are a mistake, and every space in them would press it.
   if (spaced && spaceContext.submits && CONFIRMATION_RISKS.has(spaceContext.risk)) {
-    const decision = bypassCovers(spaceContext.risk)
-      ? await ctx.approve({
-        fingerprint: spaceContext.submits.fingerprint,
-        origin: page.origin,
-        summary: `Type space, which ${spaceContext.submits.action ?? 'presses'} ${spaceContext.submits.role} "${spaceContext.submits.name}"`,
-        risk: spaceContext.risk,
-      })
-      : null;
-    if (decision?.status === 'blocked') {
-      throw new ActionFailure('POLICY_BLOCKED',
-        `Type space, which ${spaceContext.submits.action ?? 'presses'} ${spaceContext.submits.role} "${spaceContext.submits.name}" is blocked by the user's settings (BrowserZap Settings → Permissions).`, {
-          nextAction: 'Do not retry. Tell the user this kind of action is blocked in their BrowserZap permissions; they can change it there.',
-        });
-    }
-    if (decision?.status !== 'approved') {
-      throw new ActionFailure('INVALID_ARGUMENT',
-        `A space in this text presses ${spaceContext.submits.role} "${spaceContext.submits.name}", which needs the user's approval.`, {
-          nextAction: 'Click a text field or editor first, then type. To press that control, use browser_press_key key "Space" (it asks for approval).',
-        });
-    }
-    approvedRisk = higherRisk(approvedRisk, spaceContext.risk);
+    throw new ActionFailure('INVALID_ARGUMENT',
+      `A space in this text presses ${spaceContext.submits.role} "${spaceContext.submits.name}", which needs the user's approval.`, {
+        nextAction: 'Click a text field or editor first, then type. To press that control, use browser_press_key key "Space" (it asks for approval).',
+      });
   }
   try {
     await ensureDebuggerAttached(ctx.tabId);
@@ -140,8 +150,15 @@ async function doTypeText(id: string, ctx: ActionContext, text: string): Promise
     const moved = await engine<{ mutations?: number }>(ctx.tabId, 'cursor', { phase: 'move', point: context.point }, 1500).catch(() => null);
     if (moved && typeof moved.mutations === 'number') before.mutations = moved.mutations;
   }
+  const submits = context.submits?.fingerprint ?? null;
+  let stopped: string | null = null;
+  /** What has gone to the page so far. */
+  let typed = '';
   for (let i = 0; i < lines.length; i += 1) {
+    if (ctx.signal?.aborted) throw new ActionFailure('CANCELLED', `The call was cancelled after ${Array.from(typed).length} character(s) were typed.`);
     if (i > 0) {
+      stopped = await stopTyping(ctx, before.docId, 'Enter', Boolean(canvas), submits);
+      if (stopped) break;
       const beforeEnter = spreadsheet ? await engine<{ mutations?: number }>(ctx.tabId, 'observe', {}, BOOKKEEPING_TIMEOUT_MS).catch(() => null) : null;
       await Promise.all([
         sendInput(ctx.tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', ...ENTER_KEY, text: '\r', unmodifiedText: '\r' }),
@@ -157,6 +174,9 @@ async function doTypeText(id: string, ctx: ActionContext, text: string): Promise
           return { done: typeof now?.mutations === 'number' && now.mutations !== beforeEnter.mutations, value: true };
         });
       }
+      typed += '\n';
+      stopped = lines[i] ? await stopTyping(ctx, before.docId, lines[i].includes(' ') ? 'Space' : '', Boolean(canvas), submits) : null;
+      if (stopped) break;
     }
     // Spreadsheets (Excel Online, Google Sheets) require a real initial keydown to transition from Ready mode to Edit
     // mode and brief pacing so early characters are not dropped while the cell editor activates.
@@ -165,13 +185,22 @@ async function doTypeText(id: string, ctx: ActionContext, text: string): Promise
     // once; per-character key events cost about 0.1 s each there (102 characters took 13 s in Google Docs, E-16).
     else if (canvas && !context.point && lines[i]) await sendInput(ctx.tabId, 'Input.insertText', { text: lines[i] });
     else await typeTrusted(ctx.tabId, lines[i]);
+    typed += lines[i];
   }
-  const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, url: before.url }, undefined, watchMs);
+  const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, at: before.at, url: before.url }, undefined, watchMs);
   evidence.input = 'trusted';
-  evidence.typedChars = Array.from(text).length;
-  if (lines.length > 1) evidence.lineBreaks = lines.length - 1;
+  evidence.typedChars = Array.from(typed).length;
+  if (lines.length > 1) evidence.lineBreaks = typed.split('\n').length - 1;
   if (approvedRisk) evidence.risk = approvedRisk;
+  if (context.sensitive) evidence.sensitive = context.sensitive;
   if (settledMs > 0) evidence.waitedForSettleMs = settledMs;
+  if (stopped) {
+    evidence.typingStopped = true;
+    return failed(id, 'POSTCONDITION_NOT_MET', `Typed the first ${evidence.typedChars} character(s) and stopped: ${stopped}. The rest was not typed.`, {
+      evidence,
+      nextAction: 'Look at the page with page_inspect, put the focus where the rest of the text belongs, and type only the rest. Do not type the whole text again.',
+    }, await pageState(ctx.tabId));
+  }
   const breaks = lines.length > 1 ? ` and ${lines.length - 1} line break(s)` : '';
   if (canvas) {
     evidence.canvasEditor = canvas;
@@ -216,15 +245,17 @@ export async function doPressKey(id: string, ctx: ActionContext, params: Params)
   // that form's submit button. Ctrl+Enter often sends: same rule.
   const context = await engine<KeyContext>(ctx.tabId, 'keyContext', { key: submit ? 'Enter' : parsed.base, remember: !canvas });
   if (context.challenge) gateChallenge(ctx, { challenge: context.challenge, docId: context.docId });
-  // Same rule as field_fill: BrowserZap never types into a password, one-time-code or card field, so a key
-  // that would put text there (a character, Space, or a paste shortcut) is the person's to press.
-  if (context.sensitive && putsText(parsed)) refuseSensitive(context);
+  // Same rule as field_fill: a key that would put text into a password, one-time-code or card field (a character, Space,
+  // or a paste shortcut) is the person's to press, but for the ones bypass mode types.
+  if (putsText(parsed)) refuseSensitive(ctx, context);
   if (context.submits && CONFIRMATION_RISKS.has(context.risk)) {
     await requireApproval(ctx, {
       fingerprint: context.submits.fingerprint,
       origin: page.origin,
       summary: `Press ${describeKey(parsed)}, which ${context.submits.action ?? 'submits'} ${context.submits.role} "${context.submits.name}"`,
       risk: context.risk,
+      docId: context.docId,
+      url: page.url,
     }, params.approvalId as string | undefined, context.ref);
     // The approval may have been held for a while, and focus can move meanwhile (the page, or the person's own Tab).
     // The key goes only to the control that was approved: anything else is looked at again from the start.
@@ -297,7 +328,7 @@ export async function doPressKey(id: string, ctx: ActionContext, params: Params)
   // Like a click, a submitting key (Enter, Ctrl+Enter) in a web app is not reported settled while the requests it started
   // are loading: the result (the search's rows) is drawn when they end. Bounded by the same budget as a click's hold
   // (LIMITS.NAVIGATION_FOLLOW_MS). Ordinary keys do not hold: typing into an autosuggest box must stay quick.
-  const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, url: before.url, acted, ...(submit ? { networkSinceMs: pressStartedAt } : {}) }, undefined, watchMs);
+  const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, at: before.at, url: before.url, acted, ...(submit ? { networkSinceMs: pressStartedAt } : {}) }, undefined, watchMs);
   evidence.input = input;
   evidence.key = pressed;
   if (context.submits && CONFIRMATION_RISKS.has(context.risk)) evidence.risk = context.risk;

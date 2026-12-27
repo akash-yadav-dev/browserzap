@@ -36,11 +36,20 @@ export async function checkPage(ctx: ActionContext): Promise<{ url: string; orig
   return { url, origin, title: tab.title ?? '' };
 }
 
+/**
+ * Whether a verification page stops the agent here. A CAPTCHA always does, until the person has cleared it. A page that
+ * asks for a one-time code does not in bypass mode, where the agent types the code it was given (D-0.10-5).
+ */
+export function challengeStops(ctx: ActionContext, challenge: { kind: string } | null | undefined, docId: string): boolean {
+  if (!challenge || ctx.challengeCleared(docId)) return false;
+  return !(challenge.kind === 'mfa' && ctx.bypass?.active);
+}
+
 export function gateChallenge(ctx: ActionContext, resolved: { challenge: ResolvedTarget['challenge']; docId: string }): void {
-  if (resolved.challenge && !ctx.challengeCleared(resolved.docId)) {
+  if (resolved.challenge && challengeStops(ctx, resolved.challenge, resolved.docId)) {
     throw new ActionFailure(
       'USER_ACTION_REQUIRED',
-      `This looks like a verification page (${resolved.challenge.evidence}). BrowserZap does not automate CAPTCHA or MFA steps.`,
+      `This looks like a verification page (${resolved.challenge.evidence}). ${resolved.challenge.kind === 'mfa' ? 'The code is for the user to enter; an agent types it only in bypass mode.' : 'BrowserZap does not solve CAPTCHAs.'}`,
       {
         evidence: { challenge: resolved.challenge },
         nextAction: 'Call task_pause with a message asking the user to complete verification, then task_resume.',
@@ -60,7 +69,7 @@ export async function requireApproval(
   // stays up — the service worker clears it when the person decides, and the
   // engine clears it after two minutes on its own.
   if (ringRef) engine(ctx.tabId, 'indicator', { phase: 'ring', ref: ringRef }, 1500).catch(() => {});
-  const decision = await ctx.approve(request, approvalId);
+  const decision = await ctx.approve({ ...request, ref: ringRef }, approvalId);
   // Cancelled while it waited: nothing is pressed, even when the answer was yes, and no card or ring is left behind.
   if (ctx.signal?.aborted) {
     if (ringRef) engine(ctx.tabId, 'indicator', { phase: 'ringHide' }, 1500).catch(() => {});
@@ -100,12 +109,12 @@ export async function requireApproval(
   }
   throw new ActionFailure(
     'USER_CONFIRMATION_REQUIRED',
-    `${request.summary} is a ${request.risk.replace(/_/g, ' ')} action and needs the user's approval — ` +
+    `${request.summary} is ${request.risk === 'external_side_effect' ? 'an external side effect' : `a ${request.risk}`} action and needs the user's approval — ` +
       'on the card next to the element or in the BrowserZap side panel. ' +
       'By default only final actions (submit, send, delete, pay) ask; the user can change that in Settings → Permissions.',
     {
       payload: { approvalId: decision.approvalId, risk: request.risk },
-      nextAction: 'Tell the user to press Approve once on the page card (or in the BrowserZap side panel), then repeat this exact call with approvalId.',
+      nextAction: 'Repeat this exact call now with approvalId: it waits for the user, who sees the question on the page and in the side panel, and goes ahead when they press Approve once. Do not end your turn to ask.',
     },
   );
 }

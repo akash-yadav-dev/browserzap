@@ -53,6 +53,7 @@ const { createDownloadTools, harJsonOf, saveHarFileAsync, MAX_INLINE_HAR_BYTES, 
 const { createFeedbackTools, unreadFeedbackNote } = require('./mcp-feedback');
 const { createWorkflowTools } = require('./mcp-workflow-tools');
 const { createCompositeCalls } = require('./mcp-composite-calls');
+const { createPersonWait } = require('./person-wait');
 const { createStdioServer, createProgress, toolResult } = require('./mcp-transport');
 
 const BRIDGE_PORT = parseInt(process.env.BROWSERZAP_BRIDGE_PORT || process.env.BRIDGE_PORT || String(DEFAULT_PORT), 10);
@@ -169,12 +170,16 @@ const { downloadFolder, downloadWatch, noteDownloads, downloadsTool } = download
 const feedbackTools = createFeedbackTools({ session: SESSION_ID, updateChatTab, updateListening, inflightByRequest, log });
 const { feedbackTool, feedbackWait, pendingFeedbackCount } = feedbackTools;
 
+/** A call that needs the person waits for them (D-0.10-6). */
+const waitForPerson = createPersonWait({ executeTool });
+
 const workflowTools = createWorkflowTools({
   session: SESSION_ID,
   log,
   sessionLog,
   allowedOrigins: ALLOWED_ORIGINS,
   executeTool,
+  waitForPerson,
   startAction,
   inflightByRequest,
   stdinClosed: () => stdinClosed,
@@ -207,6 +212,7 @@ const { statusTool, connectedExtensionVersion } = createStatusTool({
 
 const { formFillTool, resumeTool } = createCompositeCalls({
   executeTool,
+  waitForPerson,
   nextTraceId: () => `${SESSION_ID}-t${++traceSeq}`,
   sessionLog,
   observeRecording,
@@ -377,7 +383,13 @@ async function callToolWith(progress, requestId, toolName, args) {
     // A click or Enter may start a download (downloadWatch: a folder watcher, or one directory read before and after).
     const watchDownloads = toolName === 'element_click' || toolName === 'browser_press_key';
     const downloadsBefore = watchDownloads ? downloadWatch.before() : null;
-    const { env, extra } = await executeTool(toolName, toolArgs, { onStart: (c) => { call.cancel = c.cancel; } });
+    // A cancel reaches the step in flight, also one that starts after it: a call that waits for the person is several.
+    let step = null;
+    call.cancel = () => { call.cancelled = true; step?.cancel(); };
+    const execOptions = { onStart: (c) => { step = c; if (call.cancelled) c.cancel(); } };
+    const { env, extra, byPerson } = await waitForPerson(await executeTool(toolName, toolArgs, execOptions), {
+      tool: toolName, args: toolArgs, execOptions, cancelled: () => call.cancelled, progress, startedAt: started,
+    });
     // D2/D3: a snapshot that hit its bound says what to do, and a first screenshot says what it left out.
     noteReadingOrder(toolName, env);
     if (downloadsBefore && env.ok) noteDownloads(env, downloadsBefore);
@@ -397,7 +409,8 @@ async function callToolWith(progress, requestId, toolName, args) {
         }
       }
     }
-    observeRecording(toolName, args, env);
+    // What the person did themselves is not what these arguments say: such a call is never recorded.
+    if (!byPerson) observeRecording(toolName, args, env);
     return finish(env, extra);
   } finally {
     inflightByRequest.delete(requestId);

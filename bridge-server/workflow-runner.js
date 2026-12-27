@@ -329,8 +329,8 @@ async function run(wf, {
       let next = env.nextAction ? mask(String(env.nextAction)) : null;
       if (code === 'USER_CONFIRMATION_REQUIRED') {
         record.approvalId = env.approvalId;
-        next = `Ask the user to approve "${mask(String(env.summary))}" in the BrowserZap side panel, then call workflow_run with ` +
-          `startAt: ${i}, approvalId: "${env.approvalId}" and the same params.`;
+        next = `The person has to approve "${mask(String(env.summary))}" and sees the question in Chrome. Call workflow_run again now with ` +
+          `startAt: ${i}, approvalId: "${env.approvalId}" and the same params: it waits for them. Do not end your turn to ask.`;
       } else if (code === 'USER_ACTION_REQUIRED') {
         next = `Call task_pause so the user can finish this step, then workflow_run with startAt: ${i + 1} once page_inspect shows it is done.`;
       } else if (['TARGET_NOT_FOUND', 'TARGET_AMBIGUOUS', 'STALE_SNAPSHOT', 'TARGET_NOT_INTERACTABLE'].includes(code)) {

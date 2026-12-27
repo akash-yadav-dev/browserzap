@@ -88,6 +88,14 @@ export function categoryOf(risk: Risk, explicit?: PermissionCategory): Permissio
   return 'submit';
 }
 
+/**
+ * "Remove payment method" is judged as a payment, and it deletes too: a Block on deleting must stop it as well.
+ * `label` is what the person would be asked about (the control's role and name, or the dialog's words).
+ */
+export function blockedAsDelete(permissions: Permissions, category: PermissionCategory, label: string, deletes: RegExp): boolean {
+  return category === 'payment' && permissions.categories.delete === 'block' && deletes.test(label);
+}
+
 /** Allow, ask or block this category on this site. Block wins; payments are never allowed. */
 export function permissionFor(permissions: Permissions, category: PermissionCategory, origin: string): PermissionChoice {
   const choice = permissions.categories[category];

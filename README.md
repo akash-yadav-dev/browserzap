@@ -2,6 +2,10 @@
 
 **Let the AI agent on your computer use your own Chrome — your tab, your logins — while you watch and stay in control.**
 
+[![Watch the BrowserZap launch film: an AI agent fills in a launch form in your own Chrome and stops to ask before it submits](https://raw.githubusercontent.com/akash-yadav-dev/browserzap/main/docs/images/launch-film.webp)](https://github.com/akash-yadav-dev/browserzap/blob/main/web/public/film/browserzap-launch.mp4)
+
+[Watch the film](https://github.com/akash-yadav-dev/browserzap/blob/main/web/public/film/browserzap-launch.mp4) (1 minute 9 seconds, with sound)
+
 Website and docs: <https://browserzap.com/docs> · Contact: <hello@browserzap.com> · Security: <security@browserzap.com>
 
 BrowserZap connects an MCP agent (Claude Code, Codex CLI, Cursor, …) to the Chrome you already use. There is no cloud
@@ -12,8 +16,12 @@ browser, no copied cookies and no new login: the agent works in your real tab, a
 - **You approve what matters.** Submits, payments, deletions and posts wait for your approval on a card beside the button
   and in the side panel (with per-site and **Settings → Permissions** rules; payments always ask). File uploads refuse
   secret files and can require per-file approval in Settings.
-- **Your passwords stay yours.** The agent never types a password, one-time code or card number. The page asks you
-  to (**Your turn** → **Done**), and what you type is never logged.
+- **Two modes.** In **default mode** your agent asks first, as above. In **bypass mode** it goes ahead without asking, logins
+  included, except for payments and anything you blocked. Tell your agent which one to start in; bypass mode needs your yes in Chrome, and your
+  agent cannot change the mode once it has started. You can always change it in Settings.
+- **Your passwords stay yours.** In default mode the page asks you to type a password or one-time code yourself (**Your turn** →
+  **Done**). In bypass mode the agent can type one you gave it, for example a local test login, and ID numbers too. Fields for card
+  and bank details are yours to type in both modes. Nothing typed is ever logged or saved.
 - **Stop at any time.** A pill on the page and a switch in the side panel take the tab back at once.
 - **Comment mode.** Click what is wrong on any page, write a note, and send every note to your coding agent at once —
   with the component, source file and a screenshot of each element.
@@ -172,7 +180,8 @@ page goes to the AI client you connected, under that client's terms. Full policy
 - Cross-origin frames (some cookie banners, embedded widgets) are not inspected; the agent may need you for that step.
 - The agent's tab works in the background while you use Chrome; ask your agent to show you and it brings its tab to the
   front.
-- Risk detection is heuristic. Approvals are there for that reason.
+- Payments, card fields and bank fields are recognised by their words, in English and the main other languages, and a button in the
+  same form as a card field counts as a payment. Unusual words can be missed, so stay close when bypass mode is on near a checkout.
 
 ## Licence
 

@@ -8,7 +8,7 @@ import {
   COMPETITORS,
   COMPARE_PATH,
   MATRIX,
-  SITE,
+  OG_IMAGES, SITE,
   ZAP_LIMITS,
   vsPath,
 } from '@/lib/site';
@@ -31,7 +31,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     title: { absolute: title },
     description: entry.metaDescription,
     alternates: { canonical: `${SITE.url}${path}` },
-    openGraph: { type: 'article', title, description: entry.metaDescription, url: `${SITE.url}${path}` },
+    openGraph: { type: 'article', images: OG_IMAGES, title, description: entry.metaDescription, url: `${SITE.url}${path}` },
   };
 }
 

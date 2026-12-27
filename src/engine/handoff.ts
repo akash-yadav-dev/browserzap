@@ -4,7 +4,7 @@
  * A refused sensitive fill and task_pause both ask the person to do one step in
  * the page. Until now only the side panel said so; the page itself stayed
  * silent. This draws the ask where the person is looking: a card at the bottom
- * centre with the reason and a **Done** button, and — when the step names a
+ * centre (at the top when it would cover the field) with the reason and a **Done** button, and — when the step names a
  * field — a pulsing ring around that field plus focus, so they can type at once.
  *
  * It lives in a closed shadow root like the other overlays: the page sees an
@@ -22,14 +22,17 @@
  */
 
 import type { Target } from '../types/engine';
-import { clean, clip } from './dom';
+import { clean, clip, parentOf } from './dom';
 import { match } from './match';
 import { state } from './state';
-import { HANDOFF_HOST_ATTR, type Host, accent, element, ensureHost, pointerYield, reducedMotion, restoreHost, setStyle, suppressHost, swallow } from './overlay';
+import { behind, dress } from './look';
+import { FONT, HANDOFF_HOST_ATTR, type Host, cardBadge, cardButton, element, ensureHost, pointerYield, pressedByAgent, reducedMotion, restoreHost, setStyle, suppressHost, swallow } from './overlay';
 import { deepActiveElement, editableOf } from './interact';
 
 const PULSE_MS = 1100;
-const CARD_MAX_WIDTH = 440;
+const CARD_MAX_WIDTH = 380;
+/** Space between the card and the edge of the page area. */
+const CARD_EDGE = 28;
 /** Long messages are the agent's own words; the side panel shows them in full. */
 const MESSAGE_MAX = 420;
 /** How long Done stays out of the way of one agent click. */
@@ -69,59 +72,37 @@ function noteTyping(event: Event): void {
 }
 
 function createParts(root: ShadowRoot): Parts {
-  const colours = accent();
-
   const card = element({
     position: 'absolute',
     left: '50%',
-    bottom: '28px',
+    bottom: `${CARD_EDGE}px`,
     transform: 'translateX(-50%)',
     width: `min(${CARD_MAX_WIDTH}px, calc(100vw - 32px))`,
     'box-sizing': 'border-box',
     display: 'flex',
     'flex-direction': 'column',
     'align-items': 'flex-start',
-    gap: '7px',
-    padding: '12px 15px 13px',
-    'border-radius': '12px',
-    background: 'rgba(17, 17, 17, 0.96)',
-    color: '#ffffff',
-    border: `1px solid ${colours.strong}`,
-    'box-shadow': '0 12px 36px rgba(0, 0, 0, 0.42)',
-    font: '500 13px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
+    gap: '8px',
+    padding: '12px 14px 14px',
+    'border-radius': '14px',
+    background: 'var(--bz-surface)',
+    color: 'var(--bz-fg)',
+    border: '1px solid var(--bz-brandLine)',
+    'box-shadow': 'var(--bz-shadow)',
+    font: `400 13px/1.5 ${FONT}`,
+    'text-align': 'left',
     'pointer-events': 'none',
   });
 
-  // White bold on the near-black card: the accent carries the border and the
-  // button, so the text stays readable on any page behind it.
-  const heading = element({
-    font: '700 12px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
-    'letter-spacing': '0.06em',
-    'text-transform': 'uppercase',
-  }, 'Your turn');
+  const heading = cardBadge('Your turn', 'brand');
 
   const message = element({
     'overflow-wrap': 'anywhere',
     'white-space': 'pre-wrap',
   });
 
-  const done = document.createElement('button');
-  done.type = 'button';
-  // Never in the tab order: a trusted Tab press must not land on Done and let
-  // the next Enter hand control back to the agent.
-  done.tabIndex = -1;
-  done.textContent = 'Done';
-  setStyle(done, {
-    appearance: 'none',
-    margin: '2px 0 0',
-    padding: '6px 20px',
-    border: '0',
-    'border-radius': '999px',
-    background: colours.strong,
-    color: colours.ink,
-    font: '700 12.5px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
-    cursor: 'pointer',
-  });
+  const done = cardButton('Done', 'primary');
+  setStyle(done, { 'min-width': '88px' });
   // Done is the one part of the card that takes pointer events (the card itself is transparent, so the page under it
   // stays usable). The yielder owns the property, so an agent's click can never press it (`handoffStepAside`).
   yielder.apply(done);
@@ -129,7 +110,7 @@ function createParts(root: ShadowRoot): Parts {
   done.addEventListener('mousedown', swallow);
   done.addEventListener('click', (event) => {
     swallow(event);
-    if (!event.isTrusted) return;
+    if (!event.isTrusted || pressedByAgent(event)) return;
     try {
       // The service worker confirms the hand-off is still open, for this tab,
       // before handing control back — exactly like the side panel's own button.
@@ -158,9 +139,9 @@ function createParts(root: ShadowRoot): Parts {
     position: 'absolute',
     inset: '0',
     'box-sizing': 'border-box',
-    border: `2px solid ${colours.strong}`,
+    border: '2px solid var(--bz-brand)',
     'border-radius': '8px',
-    'box-shadow': `0 0 0 3px ${colours.soft}`,
+    'box-shadow': '0 0 0 3px color-mix(in srgb, var(--bz-brand) 24%, transparent)',
     opacity: '0.9',
   });
   frame.append(box);
@@ -195,9 +176,22 @@ function hideRing(): void {
   }
 }
 
+/** Never on top of the field the person has to fill: the card moves to the top when that field is under it. */
+function placeCard(field: Element | null): void {
+  if (!parts) return;
+  const { offsetWidth: width, offsetHeight: height } = parts.card;
+  const rect = field?.isConnected ? field.getBoundingClientRect() : null;
+  const top = innerHeight - CARD_EDGE - height;
+  const covers = rect !== null && rect.bottom > top - 8 && rect.top < innerHeight
+    && rect.right > (innerWidth - width) / 2 && rect.left < (innerWidth + width) / 2;
+  const roomAbove = rect !== null && rect.top - 8 > CARD_EDGE + height;
+  setStyle(parts.card, covers && roomAbove ? { top: `${CARD_EDGE}px`, bottom: 'auto' } : { top: 'auto', bottom: `${CARD_EDGE}px` });
+}
+
 function markField(field: Element | null): void {
   if (!parts) return;
   hideRing();
+  placeCard(field);
   if (!field || !field.isConnected) return;
   const p = parts;
   const paintRing = (): void => {
@@ -209,6 +203,7 @@ function markField(field: Element | null): void {
       transform: `translate3d(${Math.round(rect.left - 3)}px, ${Math.round(rect.top - 3)}px, 0)`,
       opacity: '1',
     });
+    placeCard(field);
   };
   paintRing();
   follow = paintRing;
@@ -255,6 +250,9 @@ function paint(): Record<string, unknown> {
   // where it actually is.
   const focused = focusField(field);
   markField(field);
+  const { card } = parts;
+  dress(card, () => { const at = card.getBoundingClientRect(); return behind(innerWidth / 2, at.top + at.height / 2); });
+  dress(parts.frame, () => (current.field ? parentOf(current.field) : null));
   return { ok: true, ringed: Boolean(field), focused };
 }
 

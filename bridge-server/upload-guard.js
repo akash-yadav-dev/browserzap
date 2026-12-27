@@ -66,11 +66,11 @@ function secretLooking(file, configDir) {
   const name = path.posix.basename(lower);
   const config = normalise(realConfigDir(configDir));
   if (lower === config || lower.startsWith(`${config}/`) || sameFolderAs(file, configDir)) return 'BrowserZap\'s own data (pairing secret, workflows)';
-  if (/\/\.(ssh|gnupg|aws|azure|kube|docker|password-store|claude|codex|gemini|cursor|config\/(gcloud|gh|opencode))\//.test(lower)) return 'a credentials folder';
+  if (/\/\.(ssh|gnupg|aws|azure|kube|docker|password-store|claude|codex|gemini|cursor|codeium|commandcode|browserzap-(extension|licensing)|config\/(gcloud|gh|opencode))\//.test(lower)) return 'a credentials folder';
   if (/\/(\.cargo\/credentials(\.toml)?|\.composer\/auth\.json|\.m2\/settings\.xml)$/.test(lower)) return 'a key or credentials file';
   if (/\/(library\/keychains|appdata\/(roaming|local)\/microsoft\/(credentials|protect|vault)|\.local\/share\/keyrings)\//.test(lower)) return 'a credentials store (keychain or vault)';
   if (isBrowserProfile(lower)) return 'a browser profile (cookies, saved passwords)';
-  if (/^(id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|known_hosts|authorized_keys|\.netrc|\.npmrc|\.pypirc|\.pgpass|\.bzkey|\.git-credentials|credentials(\.json)?|secrets\.(json|ya?ml)|\.env(\..+)?)$/.test(name)) return 'a key or credentials file';
+  if (/^(id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|known_hosts|authorized_keys|\.netrc|\.npmrc|\.pypirc|\.pgpass|\.bzkey|\.git-credentials|credentials(\.json)?|secrets\.(json|ya?ml)|\.env(\..+)?|\.claude\.json(\..+)?|claude_desktop_config\.json)$/.test(name)) return 'a key or credentials file';
   if (/\.(pem|key|p12|pfx|jks|keystore|kdbx|ppk|ovpn|keychain|keychain-db|tfvars)$/.test(name)) return 'a private key or password store';
   return null;
 }

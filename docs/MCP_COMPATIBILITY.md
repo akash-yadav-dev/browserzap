@@ -33,13 +33,15 @@ npm run config -- cursor       :: one client: claude-code, codex, claude-desktop
 | Claude Code | `npm run test:clients` (a real agent completes a task) | PASS, 24 tools (2026-10-22) |
 | OpenAI Codex CLI | `npm run test:clients` | PASS, 24 tools (2026-10-22) |
 | Contract tests | `tests/mcp-stdio.test.mjs`: negotiation, optional methods, annotations, cancellation | PASS |
+| Cursor, Gemini CLI | By hand, by the owner | Work (confirmed 2026-12-26) |
 
-Claude Desktop, Cursor, VS Code, Gemini CLI, Windsurf and Cline use the same stdio launch and are expected to work;
-their config formats are in `npm run config`, but they have not been driven end to end by this project yet.
+The three counts of 24 tools are from the first release; there are 56 now, listed the same way. Claude Desktop, VS Code, Windsurf
+and Cline use the same stdio launch and are expected to work; their config formats are in `npm run config`, but they have not been
+driven end to end by this project yet.
 
 ## Notes for client authors and power users
 
-- **54 tools (0.9.1) cost about 20 k tokens** in every request's tool list (measured 2026-11-17: the 54 tool schemas and
+- **54 tools (0.9.1; 56 since 0.9.3) cost about 20 k tokens** in every request's tool list (measured 2026-11-17: the 54 tool schemas and
   descriptions are ~80 KB of JSON). A leaner profile is planned (design/RECORD_ONCE_REPLAY_MANY.md §6); until then a
   client with a small context budget should expect that overhead.
 - Every page action is bounded. A call's own waits can be up to 120 s (`timeoutMs`); the MCP server waits for each

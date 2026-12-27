@@ -13,12 +13,16 @@ export interface ApprovalRequest {
   origin: string;
   summary: string;
   risk: Risk;
+  /** The page and the control the person is asked about: two "Delete" buttons share a name, and an answer is for one. */
+  docId?: string;
+  url?: string;
+  ref?: string;
   /** Permission category (Settings → Permissions); derived from `risk` when absent. */
   category?: PermissionCategory;
 }
 
 export type ApprovalDecision =
-  /** `setting`: allowed by the person's permissions; `bypass`: allowed by Bypass Mode. */
+  /** `setting`: allowed by the person's permissions; `bypass`: allowed by bypass mode. */
   | { status: 'approved'; by?: 'person' | 'setting' | 'bypass' }
   | { status: 'pending'; approvalId: string }
   | { status: 'denied'; approvalId: string }
@@ -31,7 +35,7 @@ export interface ActionContext {
   allowedOrigins: string[] | null;
   approve(request: ApprovalRequest, approvalId?: string): Promise<ApprovalDecision>;
   challengeCleared(docId: string): boolean;
-  /** Live Bypass Mode state for this call (human-only session setting; never bypasses Block, payments or sensitive fields). */
+  /** Whether this agent works in bypass mode right now, read live (it never passes Block, payments or card fields). */
   bypass?: { active: boolean };
   /** Per-phase times of this call in ms (perf wave 1, A1), filled by the handler; reported as `evidence.timings`. */
   timings?: Partial<Record<TimingPhase, number>>;

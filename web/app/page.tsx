@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
 import { JsonLd } from '@/components/json-ld';
-import { faqSchema, softwareApplicationSchema } from '@/lib/schema';
+import { faqSchema, filmSchema, softwareApplicationSchema } from '@/lib/schema';
 import { CopyCommand } from '@/components/copy-command';
+import { LaunchFilm } from '@/components/launch-film';
 import { ProductDemo } from '@/components/product-demo';
-import { COMPETITORS, FAQS, releaseChip, SITE, storeLink, USE_CASES, WHATS_NEW_0_9_2, vsPath } from '@/lib/site';
+import { COMPETITORS, FAQS, releaseChip, SITE, storeLink, USE_CASES, WHATS_NEW_0_9_3, vsPath } from '@/lib/site';
 
 export const metadata: Metadata = {
   title: { absolute: `${SITE.name}: ${SITE.tagline}` },
@@ -14,7 +15,7 @@ export const metadata: Metadata = {
 export default function HomePage() {
   return (
     <main id="main">
-      <JsonLd data={[softwareApplicationSchema(), faqSchema(FAQS)]} />
+      <JsonLd data={[softwareApplicationSchema(), filmSchema(), faqSchema(FAQS)]} />
 
       {/* Hero */}
       <section className="relative overflow-hidden">
@@ -30,7 +31,7 @@ export default function HomePage() {
           <p className="lede mx-auto mt-4 max-w-2xl">Your AI agent works in your own signed-in Chrome, with exact clicks and your approval before anything risky.</p>
           <div className="mx-auto mt-7 flex max-w-sm flex-col gap-3 sm:max-w-none sm:flex-row sm:justify-center">
             <a href={storeLink('hero')} className="btn-primary w-full sm:w-auto" data-ml-goal="store_click" data-ml-goal-place="hero" rel="noopener">Add to Chrome, free <span aria-hidden="true">→</span></a>
-            <a href="#demo" className="btn-ghost w-full sm:w-auto">See it work</a>
+            <a href="#film" className="btn-ghost w-full sm:w-auto"><span aria-hidden="true">▶ </span>Watch the film</a>
           </div>
           <p className="mt-3 text-[14px] text-muted">
             New here? <a href="/docs" className="font-medium text-brand no-underline hover:underline" data-ml-goal="signup_click">Read the five-minute setup guide →</a>
@@ -39,6 +40,8 @@ export default function HomePage() {
       </section>
 
       <ProductDemo />
+
+      <LaunchFilm />
 
       {/* Get started: clients, the one command, what stays local */}
       <section className="wrap pb-20 text-center sm:pb-24" aria-label="Get started">
@@ -76,7 +79,7 @@ export default function HomePage() {
       <section className="wrap pb-24 sm:pb-32" aria-labelledby="what-is">
         <div className="ring-card mx-auto max-w-3xl p-6 sm:p-8">
           <h2 id="what-is" className="text-[20px] font-semibold tracking-[-0.01em]">What is BrowserZap?</h2>
-          <p className="mt-3 text-muted">BrowserZap is an MCP server plus a Chrome extension that lets an AI agent work in the browser you already use. It targets one exact element, refuses ambiguity, asks before anything that submits, sends, deletes or pays, and hands passwords and one-time codes to you. Everything runs on your computer.</p>
+          <p className="mt-3 text-muted">BrowserZap is an MCP server plus a Chrome extension that lets an AI agent work in the browser you already use. It targets one exact element and refuses ambiguity. In default mode it asks before anything that submits, sends, deletes or pays, and hands passwords and one-time codes to you. Everything runs on your computer.</p>
           <div className="mt-6 grid gap-2 sm:grid-cols-3">
             {[
               { href: '/use-cases', label: 'What people use it for' },
@@ -128,7 +131,7 @@ export default function HomePage() {
           </div>
           <div className="bento">
             <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Passwords stay yours</h3>
-            <p className="mt-1.5 text-muted">Never types passwords, card numbers or one-time codes. It pauses, you finish, it carries on.</p>
+            <p className="mt-1.5 text-muted">In default mode you type passwords, codes and card numbers. It waits, you press Done, it carries on. Card details stay yours in bypass mode too.</p>
           </div>
           <div className="bento lg:col-span-2">
             <h3 className="text-[19px] font-semibold tracking-[-0.01em]">Comment mode</h3>
@@ -152,14 +155,14 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* What's new in 0.9.2 */}
+      {/* What's new in 0.9.3 */}
       <section className="border-y border-line bg-surface">
         <div className="wrap py-24 sm:py-28">
-          <p className="text-center"><span className="badge-ok">New in 0.9.2</span></p>
-          <h2 className="display mx-auto mt-3 max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Faster pages, surer clicks and one-call forms</h2>
-          <p className="lede mx-auto mt-5 max-w-xl text-center">0.9.2 returns as soon as pages are usable, checks where every press lands, answers post-click dialogs without freezing, and fills a form in one call.</p>
+          <p className="text-center"><span className="badge-ok">New in 0.9.3</span></p>
+          <h2 className="display mx-auto mt-3 max-w-2xl text-center text-[38px] leading-[1.08] sm:text-[52px]">Two modes, a new look and safer defaults</h2>
+          <p className="lede mx-auto mt-5 max-w-xl text-center">0.9.3 lets you choose whether your agent asks first, matches the light or dark page you are on, types rows into Google Sheets, and is free in full.</p>
           <div className="mx-auto mt-12 grid max-w-4xl gap-4 sm:grid-cols-2">
-            {WHATS_NEW_0_9_2.map((item) => (
+            {WHATS_NEW_0_9_3.map((item) => (
               <div className="bento" key={item.title}>
                 <h3 className="text-[17px] font-semibold tracking-[-0.01em]">{item.title}</h3>
                 <p className="mt-1.5 text-[14px] text-muted">{item.body}</p>

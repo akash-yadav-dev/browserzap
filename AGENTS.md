@@ -15,8 +15,8 @@ user guide is `README.md` and the developer guide `docs/DEVELOPMENT.md`.
 - `README.md` is the user guide and the npm package page; `docs/DEVELOPMENT.md` is the developer guide (build, scripts, layout); `CHANGELOG.md` holds the release notes.
 - `docs/STATUS.md` — **current status**: phases, defect log (D-20…D-34), the audit summary, latest
   results, pending work in priority order, decisions needed. Update it when any of those change.
-- `docs/TOOL_CONTRACT.md` — 55 tools, result envelope, 28-code error taxonomy, target matching.
-- `docs/DECISIONS.md` — **decisions that are easy to undo by accident** (D-0.8-1…12, D-0.9-1…5): everything free with no Pro tier and no workflow cap (D-0.9-5), addressed chat messages, choices vs risky words, stored profile names, 0.8 public, the site follows the store, trusted input at the caret (D-0.8-10), the three tab rules (D-0.8-11) , the style-fix guardrails (D-0.9-1) and the settle filter (D-0.9-2). Read before touching those areas.
+- `docs/TOOL_CONTRACT.md` — 56 tools, result envelope, 28-code error taxonomy, target matching.
+- `docs/DECISIONS.md` — **decisions that are easy to undo by accident** (D-0.8-1…12, D-0.9-1…5, D-0.10-1…6): everything free with no Pro tier and no workflow cap (D-0.9-5), addressed chat messages, choices vs risky words, stored profile names, 0.8 public, the site follows the store, trusted input at the caret (D-0.8-10), the three tab rules (D-0.8-11) , the style-fix guardrails (D-0.9-1), the settle filter (D-0.9-2), bypass mode (D-0.10-1), an agent's own choice of mode (D-0.10-3), the shared look (D-0.10-4), passwords in bypass mode (D-0.10-5) and calls that wait for the person (D-0.10-6). Read before touching those areas.
 - `docs/AUTO_LAUNCH.md` — the first browser call opens the user's Chrome when none is connected; opt-out,
   limits, errors (`EXTENSION_NOT_CONNECTED`, `CHROME_NOT_FOUND`).
 - `docs/RELEASE_CHECKLIST.md` — **public vs internal releases** and the checklist every public release passes.
@@ -65,7 +65,7 @@ npm run release:check                   :: version/protocol agreement + verify +
 npm run build                           :: webpack -> extension/
 npm run build:e2e                       :: webpack --env e2e -> extension-e2e/ (test timers only; never shipped)
 npm run test:e2e:fast                   :: ~11 min before a commit (needs build:e2e)
-npm run test:e2e                        :: 368 real-browser tests in thirty-three files, E2E build, 24 min at one worker, 13.5 min at two (before a PR); two files at once only with 4.5 GB free and 8+ CPUs, or --workers=N
+npm run test:e2e                        :: 397 real-browser tests in thirty-six files, E2E build, 24 min at one worker, 13.5 min at two (before a PR); two files at once only with 4.5 GB free and 8+ CPUs, or --workers=N
 npm run test:e2e:parallel               :: the same, two files at a time (wants 4.5 GB free: 1.5 GB reserve + 1.5 GB per file; scripts/e2e-workers.mjs)
 npm run test:e2e:per-file               :: the same, one process per file, one at a time (a busy or small machine; same result)
 npm run test:e2e:real-timers            :: the same suite against production timers, ~15 min+ (nightly/release)
@@ -90,6 +90,8 @@ node bridge-server/index.js --uninstall [--purge]
 |---|---|
 | `src/engine/page-engine.ts` | Isolated-world snapshot, exact matching, container naming (rows, cards), modal scoping, refs, visibility, risk, in-page click |
 | `src/engine/{overlay,cursor,indicator,handoff,approval,note}.ts` | Person-facing overlays: the synthetic cursor and its text caret, the "agent in control" border and Stop pill, the approval ring, the hand-off prompt (**Your turn** + Done), the **Approve once / Deny** card, and the "the agent finished" note. Closed shadow roots; ignored by change tracking, snapshots and targeting |
+| `src/theme/`, `src/engine/look.ts` | One look with browserzap.com, light and dark (D-0.10-4): `tokens.ts` the colours (`tests/theme.test.mjs` compares the three copies), `brightness.ts` whether a background is dark, `page.ts` the extension's own pages and the toolbar icon, `look.ts` the parts drawn on a page |
+| `src/engine/under-point.ts` | What a press at a point would really hit: a click, drag, text selection and caret click are judged by that control, not only by the element the agent named |
 | `src/selection/` | Select a phrase like a person (`text_select`): pure match rules, the page-side ops (`selectTextPrepare`, `selectTextCheck`, `formatAtCaret`), the action; reports formatting at the caret |
 | `src/pointer/` | Drag and click-at-a-point (0.9): pure rules, the page-side `pointerPoints` op, `element_drag` with trusted mouse and drag events; borrows target/approval rules through a kit, imports no other feature |
 | `src/actions/browser-actions.ts` | The dispatcher only: `HANDLERS`, `executeAction`, the dialog race (`raceDialog`, `lingering`), per-call timings, the kits handed to `src/pointer` and `src/selection`, and the exports the service worker imports |
@@ -109,6 +111,7 @@ node bridge-server/index.js --uninstall [--purge]
 | `src/background/handoff.ts` | Who has control of a tab: `takeControl` (Stop, the control switch), `handBack` (Done), `beginHandoff` (`task_pause`, a refused sensitive fill), `task_resume`; owns the pause waiters and the verification pages the person cleared |
 | `src/background/{session-store,session-tabs,tab-ownership,tab-snapshots}.ts` | `session-store`: the `sessions` map and what survives a worker restart (tab group in storage.local, control state in storage.session, SEC-H10); `session-tabs`: main and helper tabs, adopt, trim, workspaces, joining or being given a tab (D-21, D-38); `tab-ownership`: the shared tabs and each tab's last agent, restored at start-up (`restoreSharedTabs`, `restoreTabOwners`); `tab-snapshots`: the state after each action for "since you were last here" (D-0.8-11) |
 | `src/background/{calls,overlays,action-log,broadcast}.ts` | `calls`: running calls (`inflight`), the per-tab lock, `send`/`reply` and the notes for the next result; `overlays`: indicator, cursor, approval card, hand-off prompt and finished note on the page; `action-log`: the activity log, the status line and the redaction that keeps values out of both; `broadcast`: the throttled state delta to the panel. `calls` and `broadcast` are given the bridge and three worker functions once, right after the bridge is created (`connectCalls`, `connectBroadcast`) |
+| `src/background/session-mode.ts`, `src/background/bypass.ts`, `src/permissions/bypass.ts`, `src/mode/` | The two modes (D-0.10-1, D-0.10-3). `session-mode`: `browser_set_mode`, the question window and its answer, the lock at the first page call, the person's switch over every agent. `bypass`: the person's own switch and its timer. `src/mode/` is the window itself (`mode.html`); only a trusted click there says yes |
 | `src/background/profile-probe.ts` | `profile_info` and `profile_probe` (B4, B6): hosts only, a background probe tab, never a value or page text; `PROBE_READY_MS` is mirrored in the bridge (contract test) |
 | `bridge-server/server.js` | Authenticated loopback-only WebSocket bridge: listener, loopback/Host/Origin checks, token and pairing, protocol check, rate and size limits, the rule that a profile answers only for its own calls (SEC-M1), call queue and delivery, agent sessions |
 | `bridge-server/profile-router.js` | The profile side of the bridge (`createProfileRouter`, built by server.js): connected profiles and their names, aliases and build, which session is bound to which profile, name matching, `profile_info` / `profile_probe` questions and replies, `profiles` broadcasts. Sole writer of a session's `profile`; never sees the pairing token |
@@ -124,6 +127,7 @@ node bridge-server/index.js --uninstall [--purge]
 | `bridge-server/mcp-bridge-link.js`, `mcp-auto-launch.js` | The WebSocket to the bridge (hello with the pairing secret, session, `bridgeRequest`, reconnect, goodbye; the only module that touches the socket, tells the rest through hooks); and starting Chrome when no extension is connected (profile-count cache, bounded wait) |
 | `bridge-server/mcp-profile-tools.js`, `mcp-status.js` | `browser_list/select_profile`, `_profile_info`, `_profile_probe` and the profile remembered per client and folder; `browser_status` |
 | `bridge-server/mcp-file-tools.js`, `mcp-feedback.js` | Downloads, saved HARs and `file_upload` checks; `feedback_list`/`_get`/`_wait` and the unread count |
+| `bridge-server/person-wait.js` | A call that needs the person waits for them (D-0.10-6): repeats the same call, or `task_resume`, until they answer or 58 s are over. Tests set `BROWSERZAP_PERSON_WAIT_MS=0` unless they test the wait |
 | `bridge-server/mcp-workflow-tools.js`, `mcp-composite-calls.js`, `mcp-transport.js` | The `workflow_*` tools, the recording and background runs (every step through `executeTool`); `form_fill` and `task_resume` built from ordinary calls; JSON-RPC over stdio (framing, `initialize`, progress, cancellation) |
 | `bridge-server/tools.js` | Tool schemas, validator, `LOCAL_TOOLS` (answered by the MCP server) |
 | `src/engine/comment.ts`, `src/background/comment-mode.ts`, `bridge-server/feedback.js` | Comment mode: picker and pins in the page, component read + element screenshot, batches stored for `feedback_get` (docs/COMMENT_MODE.md) |
@@ -205,6 +209,9 @@ JavaScript and test hooks: keep them.
   cursor before a click) so the agent's own trusted click can never press it. The toolbar badge
   (`chrome.action.setBadgeText`, `updateBadge` in the service worker) shows while an approval or a
   hand-off waits and clears after. Removing any one of these lets an agent approve itself.
+- **Our own buttons also ask whose click it was.** Approve, Deny, Always allow, Done and Stop ignore a click `pressedByAgent`
+  recognises (`src/engine/overlay.ts`): a press the agent announced that arrives after the 1.2 s step-aside is still the agent's. A
+  new button that decides something for the person needs the same check beside `event.isTrusted`.
 - **A hand-off brings the tab to the front.** That is deliberate (the person is asked to type), and it
   means the old "this call used the background-tab path" assumptions can break: in the E2E suite, put
   the tab back with `stack.background(fragment)` before asserting `clickVia: "dom"` or `input: "dom"`.

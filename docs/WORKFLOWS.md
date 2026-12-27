@@ -40,7 +40,7 @@ the steps (remove any you did not mean), name it, optionally keep what you typed
 workflow*.
 - Only your own clicks, typing, choices and Enter presses are recorded (`isTrusted` events). A page cannot add steps.
 - Each target is checked to be unique when recorded, and flagged **check** when it is not.
-- Passwords and other sensitive fields are never recorded. They become "you type this during the run".
+- Passwords and other sensitive fields are never recorded, whoever typed them. They become "you type this during the run".
 - Navigations are followed: a click that opened another page verifies it arrived there.
 
 **Run for many:** under *Start*, open *Run for many*, paste a CSV whose first row names the parameters (or, for
@@ -93,7 +93,7 @@ pause by itself.
 
 **Never stored:** refs, approval ids, page content, screenshots, values for sensitive fields. `workflow_save` refuses
 a literal value next to a target named like a password, one-time code, card number, CVV, IBAN, SSN or passport
-(a `{{parameter}}` is allowed, and the extension still refuses to type into the field at run time).
+(a `{{parameter}}` is allowed; at run time the extension types it only in bypass mode, and a card or bank field never).
 
 ## 4. How a run is kept safe
 

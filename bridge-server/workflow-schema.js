@@ -62,7 +62,7 @@ const STEP_TOOLS = new Set([
  * contract test keeps the two identical). A literal value next to one is
  * refused at save time.
  */
-const SENSITIVE_SOURCE = String.raw`pass(word|code|phrase)?\b|\bpwd\b|\bpin\b|\botp\b|one[-\s]?time|2fa|\bmfa\b|security code|verification code|\bcvv\b|\bcvc\b|\bcsc\b|card ?number|credit ?card|social security|\bssn\b|\biban\b|routing number|account number|tax id|national id|passport`;
+const SENSITIVE_SOURCE = String.raw`pass(word|code|phrase)?\b|\bpwd\b|\bpin\b|\botp\b|one[-\s]?time|2fa|\bmfa\b|security code|verification code|\bcvv\b|\bcvc\b|\bcsc\b|card[\s_-]?(number|pin\b|holder|verification|cv[cv]|exp(\b|_|ir|[my]))|name on (the |your )?card|(credit|debit)[\s_-]?card|social security|\bssn\b|\biban\b|routing number|account number|\ba\/?c\.? ?(no|number)\b|sort[\s_-]?code|\bbsb\b|\bifsc\b|kartennummer|kreditkarte|karteninhaber|prüfnummer|numéro de (la )?carte|titulaire de la carte|cryptogramme|número de (la )?tarjeta|titular de la tarjeta|código de seguridad|numero (della )?carta|titolare della carta|número do cartão|titular do cartão|código de segurança|kaartnummer|numer karty|номер карты|kart numarası|卡号|卡號|信用卡|カード番号|카드 ?번호|कार्ड नंबर|tax id|national id|passport`;
 const SENSITIVE_TARGET = new RegExp(SENSITIVE_SOURCE, 'i');
 
 class WorkflowError extends Error {

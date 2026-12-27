@@ -1,4 +1,10 @@
-export const metadata = { title: 'Suggest an improvement' };
+import type { Metadata } from 'next';
+
+export const metadata: Metadata = {
+  title: 'Suggest an improvement or report a bug',
+  description: 'Tell us what you want your agent to do in Chrome and where it gets stuck. Open an issue on GitHub, or report a security problem in private.',
+  alternates: { canonical: '/ideas' },
+};
 
 export default function IdeasPage() {
   return (

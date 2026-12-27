@@ -248,26 +248,29 @@ function readUnquotedUrl(css: string, i: number): { value: string; next: number 
   return { value, next: Math.min(j + 1, css.length) };
 }
 
-const EXTERNAL_URL_TARGET = /^\s*(?:https?:|\/\/)/i;
+/**
+ * Whether a url() value would make a request to another place: anything but `data:`, a fragment (`#id`) and a path on
+ * the page's own site. Read the way a URL parser reads it: tabs and newlines are dropped anywhere, spaces and control
+ * characters at the start are dropped, and a backslash is a slash (`\\host` and `/\host` name another host).
+ */
+function isExternalUrl(value: string): boolean {
+  const url = value.replace(/[\t\n\r]/g, '').replace(/^[\u0000-\u0020]+/, '');
+  if (/^[\\/]{2}/.test(url)) return true;
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url);
+  return scheme !== null && scheme[1].toLowerCase() !== 'data';
+}
+
+/** Functions whose result is only known in the page, so an address built with them inside `image-set()` cannot be checked. */
+const UNREADABLE_IN_IMAGE_SET = /^(?:var|attr|env|if|--.*)$/;
 
 /**
  * True when CSS contains an external network URL in `url(...)`, `src(...)` or `image-set(...)` (including escapes,
- * comments and `\\\n` string continuations), while ignoring plain strings like `content: "url(https://...)"`.
+ * comments and `\\\n` string continuations), or an `image-set()` whose address cannot be read here, while ignoring plain
+ * strings like `content: "url(https://...)"`.
  */
 function hasExternalUrl(css: string): boolean {
   let i = 0;
   let imageSetDepth = 0;
-  const skipWsAndComments = () => {
-    while (i < css.length) {
-      if (SPACE.test(css[i])) { i += 1; continue; }
-      if (css[i] === '/' && css[i + 1] === '*') {
-        const end = css.indexOf('*/', i + 2);
-        i = end < 0 ? css.length : end + 2;
-        continue;
-      }
-      break;
-    }
-  };
   while (i < css.length) {
     const c = css[i];
     if (c === '/' && css[i + 1] === '*') {
@@ -276,7 +279,7 @@ function hasExternalUrl(css: string): boolean {
     } else if (c === '"' || c === "'") {
       const str = readCssString(css, i);
       i = str.next;
-      if (imageSetDepth > 0 && EXTERNAL_URL_TARGET.test(str.value)) return true;
+      if (imageSetDepth > 0 && isExternalUrl(str.value)) return true;
     } else if (c === '(') {
       if (imageSetDepth > 0) imageSetDepth += 1;
       i += 1;
@@ -296,21 +299,32 @@ function hasExternalUrl(css: string): boolean {
       if (css[i] === '(' && before !== '#' && before !== '@') {
         if (lower === 'url' || lower === 'src') {
           i += 1;
-          skipWsAndComments();
+          // White space only: after `url(` a `/*` is not a comment but the start of the address, which ends at the next `)`.
+          // `src(` is an ordinary function, so its comments are skipped like anywhere else.
+          for (;;) {
+            if (i < css.length && SPACE.test(css[i])) i += 1;
+            else if (lower === 'src' && css[i] === '/' && css[i + 1] === '*') {
+              const end = css.indexOf('*/', i + 2);
+              i = end < 0 ? css.length : end + 2;
+            } else break;
+          }
           if (css[i] === '"' || css[i] === "'") {
             // Balance the matching `)` of `url("...")` when nested inside `image-set(...)`.
             if (imageSetDepth > 0) imageSetDepth += 1;
             const str = readCssString(css, i);
             i = str.next;
-            if (EXTERNAL_URL_TARGET.test(str.value)) return true;
+            if (isExternalUrl(str.value)) return true;
           } else {
             const raw = readUnquotedUrl(css, i);
             i = raw.next;
-            if (EXTERNAL_URL_TARGET.test(raw.value)) return true;
+            // `src(var(--x))`: an address only known in the page.
+            if (isExternalUrl(raw.value) || (lower === 'src' && raw.value.includes('('))) return true;
           }
         } else if (lower === 'image-set' || lower === '-webkit-image-set') {
           imageSetDepth += 1;
           i += 1;
+        } else if (imageSetDepth > 0 && UNREADABLE_IN_IMAGE_SET.test(lower)) {
+          return true;
         }
       }
     } else {
@@ -332,7 +346,7 @@ type CssStructure = { ok: true; css: string; clean: string } | { ok: false; mess
 
 /** Extra restriction message for CSS rules disallowed in style fixes (external url() or @keyframes), or null. */
 function restrictedCssReason(css: string, clean = cleanCss(css)): string | null {
-  if (hasExternalUrl(css)) return 'External http(s) url() values are not allowed in a style fix.';
+  if (hasExternalUrl(css)) return 'A style fix may only use data: addresses, #fragments and paths on the same site in url(), src() and image-set().';
   if (hasKeyframes(clean)) return '@keyframes is not allowed in a style fix.';
   return null;
 }

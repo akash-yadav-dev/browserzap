@@ -64,7 +64,11 @@ if (await portInUse(BRIDGE_PORT)) {
   await bridge.ready;
 }
 
-const mcp = startMcpServer(process.execPath, [path.join(ROOT, 'bridge-server', 'index.js')], { cwd: ROOT });
+// Questions to the person come back at once here (D-0.10-6 would hold the call until they answer): this script checks the
+// refusal itself, and prints what to press before it waits.
+const mcp = startMcpServer(process.execPath, [path.join(ROOT, 'bridge-server', 'index.js')], {
+  cwd: ROOT, env: { ...process.env, BROWSERZAP_PERSON_WAIT_MS: '0' },
+});
 await mcp.initialize('browserzap-real-chrome-check');
 const call = async (name, args = {}) => {
   const r = await mcp.call(name, args);

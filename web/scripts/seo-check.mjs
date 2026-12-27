@@ -86,7 +86,7 @@ for (const file of files) {
     if (href.startsWith('/_next/') || href.startsWith('//')) continue;
     const target = href.split('#')[0].split('?')[0];
     if (!target) continue;
-    if (/\.(png|svg|jpg|jpeg|webp|ico|woff2?|js|css|xml|txt|md)$/.test(target)) {
+    if (/\.(png|svg|jpg|jpeg|webp|ico|woff2?|js|css|xml|txt|md|webmanifest|mp4|vtt)$/.test(target)) {
       if (!fs.existsSync(path.join(out, target.replace(/^\//, '')))) problems.push(`${url}: broken asset ${target}`);
       continue;
     }

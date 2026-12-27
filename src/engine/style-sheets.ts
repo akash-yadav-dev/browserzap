@@ -67,6 +67,8 @@ function rootLook(): string {
     s.maskImage, (s as CSSStyleDeclaration & { zoom?: string }).zoom ?? '', s.translate, s.scale, s.rotate,
     s.contain, s.perspective, (s as CSSStyleDeclaration & { backdropFilter?: string }).backdropFilter ?? '',
     s.willChange,
+    // A fix that starts one of the page's own animations on <html> would hide it a moment after this check.
+    s.animationName,
   ].join('|');
 }
 
@@ -167,9 +169,11 @@ export function styleSync(args: Record<string, unknown>): { ok: true; results: S
     else pageSheets.push(sheet);
   }
 
-  // Transitions and animations off while fixes go in and are measured, so values read are final.
+  // Transitions and animations off while fixes go in and are measured, so values read are final. Not the animations of
+  // <html> itself: the root check has to see one that a fix puts there.
   const still = new CSSStyleSheet();
-  still.replaceSync('*, *::before, *::after { transition: none !important; animation: none !important; }');
+  still.replaceSync('*, *::before, *::after { transition: none !important; } '
+    + '*:not(:root), *::before, *::after { animation: none !important; }');
   const ours: CSSStyleSheet[] = [];
   const results: StyleOutcome[] = [];
   document.adoptedStyleSheets = [...pageSheets, still];

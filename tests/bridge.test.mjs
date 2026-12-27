@@ -946,6 +946,11 @@ test('SEC-H3: secretLooking names browser profiles on every system, credential s
     ['/home/a/.ssh/config', /credentials folder/],
     ['/home/a/.pgpass', /credentials file/],
     ['/home/a/work/.bzkey', /credentials file/],
+    ['C:\\Users\\a\\.claude.json', /credentials file/],
+    ['/home/a/.claude.json.backup', /credentials file/],
+    ['C:\\Users\\a\\AppData\\Roaming\\Claude\\claude_desktop_config.json', /credentials file/],
+    ['/home/a/.codeium/windsurf/mcp_config.json', /credentials folder/],
+    ['/home/a/.browserzap-extension/notes.txt', /credentials folder/],
     [path.join(config, 'bridge-secret'), /BrowserZap's own data/],
     [`${config}${path.sep}${path.sep}bridge-secret`, /BrowserZap's own data/],
   ];
@@ -1157,6 +1162,17 @@ test('spoof: a cancel naming another session\'s call does not stop that call fro
   assert.equal(s.extIn.filter((m) => m.type === 'cancel').length, 0, 'the extension was never told to cancel the victim\'s call');
   s.ext.close();
   await until(() => s.victim.raw.some((m) => m.type === 'result' && m.id === 'victim-v1'), 2000);
+});
+
+test('an agent that drops takes its running calls with it: the extension is told to cancel them, and only them', async (t) => {
+  // A call may be waiting for the person's OK. Pressed after the agent has gone, it must do nothing.
+  const s = await stack(t);
+  for (const who of [s.victim, s.asker]) who.ws.send(JSON.stringify({ type: 'action', action: 'click', id: 'v1', params: {} }));
+  await until(() => s.extIn.filter((m) => m.type === 'action').length === 2);
+  s.victim.ws.terminate();
+  await until(() => s.extIn.some((m) => m.type === 'cancel'));
+  await settle();
+  assert.deepEqual(s.extIn.filter((m) => m.type === 'cancel').map((m) => [m.id, m.session]), [['victim-v1', 'victim']]);
 });
 
 test('a session\'s own cancel still ends its call: nothing is failed on a later extension drop', async (t) => {

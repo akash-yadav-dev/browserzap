@@ -13,7 +13,7 @@ import { resolveRef } from './match';
 
 export const UPLOAD_MARK_ATTR = 'data-browserzap-upload';
 
-function isFileInput(el: Element | null | undefined): el is HTMLInputElement {
+export function isFileInput(el: Element | null | undefined): el is HTMLInputElement {
   return el instanceof HTMLInputElement && el.type === 'file';
 }
 
@@ -49,13 +49,35 @@ function fileInputFor(el: Element): Element {
   return onlyFileInput(document) ?? el;
 }
 
+/**
+ * What the page was handed on the input marked last. Many upload widgets take the file in their change handler and
+ * empty the input at once (so the same file can be picked again), or replace it: the input alone would then say that
+ * nothing arrived, and an agent would upload the file twice. Names only.
+ */
+let received: { mark: string; names: string[]; stop(): void } | null = null;
+
+function watchReceived(el: HTMLInputElement, mark: string): void {
+  received?.stop();
+  const names: string[] = [];
+  // On the window, in the capture phase: before any handler of the page can clear the input.
+  const note = (event: Event) => {
+    if (event.composedPath()[0] !== el) return;
+    for (const file of Array.from(el.files ?? [])) if (names.length < 10 && !names.includes(file.name)) names.push(file.name);
+  };
+  const types = ['input', 'change'];
+  types.forEach((type) => window.addEventListener(type, note, true));
+  received = { mark, names, stop: () => types.forEach((type) => window.removeEventListener(type, note, true)) };
+}
+
 export function fileInput(args: Record<string, unknown>): unknown {
   const phase = String(args.phase ?? 'mark');
   const mark = String(args.mark ?? '');
   if (phase === 'unmark') {
     document.querySelectorAll(`[${UPLOAD_MARK_ATTR}]`).forEach((el) => el.removeAttribute(UPLOAD_MARK_ATTR));
+    received?.stop();
     return { ok: true };
   }
+  if (phase === 'received') return { ok: true, names: mark && received?.mark === mark ? received.names : [] };
   const entry = resolveRef(String(args.ref));
   if ('ok' in entry) return entry;
   const el = fileInputFor(entry.el);
@@ -75,6 +97,9 @@ export function fileInput(args: Record<string, unknown>): unknown {
   if (phase === 'check') {
     return { ok: true, files: el.files?.length ?? 0, names: Array.from(el.files ?? []).map((f) => f.name).slice(0, 10) };
   }
-  if (mark) el.setAttribute(UPLOAD_MARK_ATTR, mark);
+  if (mark) {
+    el.setAttribute(UPLOAD_MARK_ATTR, mark);
+    watchReceived(el, mark);
+  }
   return { ok: true, multiple: el.multiple, accept: el.accept || null, files: el.files?.length ?? 0 };
 }

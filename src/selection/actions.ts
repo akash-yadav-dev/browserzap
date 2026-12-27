@@ -7,7 +7,7 @@
  */
 
 import type { ActionResult } from '../types/protocol';
-import type { ResolvedTarget, Target } from '../types/engine';
+import { CONFIRMATION_RISKS, type PressedControl, type ResolvedTarget, type Target } from '../types/engine';
 import type { ActionContext } from '../actions/context';
 import { pageState } from '../actions/context';
 import { engine } from '../actions/engine-client';
@@ -57,11 +57,16 @@ export async function doSelectText(id: string, ctx: ActionContext, params: Param
 
   let method: 'field' | 'mouse' | 'set' = 'field';
   let selectedChars = 0;
+  let onControl = false;
   if (prep.mode === 'field') {
     selectedChars = prep.selectedChars;
   } else {
+    // A press and a release on one control is a click on it. Words on a button that submits, deletes or pays are
+    // selected directly instead, so selecting text never presses anything that needs an approval.
+    const under = await engine<{ ok: true; start: PressedControl | null; end: PressedControl | null }>(ctx.tabId, 'pressTarget', { start: prep.start, end: prep.end });
+    onControl = [under.start, under.end].some((control) => control !== null && CONFIRMATION_RISKS.has(control.risk));
     method = 'mouse';
-    try {
+    if (!onControl) try {
       await ensureDebuggerAttached(ctx.tabId);
       // Press on the first character, move across, let go on the last: the editor sees a person selecting.
       if (!target.hidden) await engine(ctx.tabId, 'cursor', { phase: 'move', point: prep.start, marker: 'arrow' }, 1500).catch(() => null);
@@ -88,7 +93,7 @@ export async function doSelectText(id: string, ctx: ActionContext, params: Param
 
   const format = await readFormat(ctx.tabId);
   const formatWords = describeFormat(format);
-  const how = method === 'mouse' ? 'with the mouse' : method === 'set' ? 'directly (the mouse selected a different span)' : 'in the field';
+  const how = method === 'mouse' ? 'with the mouse' : method === 'set' ? `directly (${onControl ? 'a mouse press there would press a control' : 'the mouse selected a different span'})` : 'in the field';
   return completed(id, `Selected ${selectedChars} character(s) in ${kit.describe(target)} ${how}.` +
     `${formatWords ? ` It is ${formatWords}.` : ''} Shortcuts (ctrl+b, ctrl+i, ctrl+k) and the editor's toolbar now act on it; typing replaces it.`, {
     evidence: { method, selectedChars, ...(format ? { format } : {}), ...(occurrence > 1 ? { occurrence } : {}) },

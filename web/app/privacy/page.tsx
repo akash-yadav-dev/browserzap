@@ -66,9 +66,10 @@ export default function PrivacyPolicyPage() {
             a field is filled.
           </li>
           <li>
-            It never types into{' '}
-            <strong>password, one-time-code, card or government-ID fields</strong>; those steps are
-            handed to you.
+            It never types into <strong>card or bank fields</strong>. Password, one-time-code and
+            government-ID fields are handed to you as well, unless you allowed bypass mode; then the
+            agent can type what you gave it for them. A typed secret is never logged or kept in
+            a workflow.
           </li>
           <li>
             <strong>Screenshots</strong> are taken only when your agent asks for one, or when you save a

@@ -53,10 +53,13 @@ export default function SecurityPage() {
               <td>The agent submits, deletes or pays on its own</td>
               <td>
                 Consequential clicks and Enter-submits need your approval on the page card or in the
-                side panel, bound to that element and site, valid five minutes. You can allow a
+                side panel. An OK is for that button on that page, once, for five minutes, and it ends when you
+                take over the tab. You can allow a
                 non-payment category per site or configure <strong>Allow / Ask / Block</strong> in{' '}
                 <strong>Settings → Permissions</strong>; Block always wins, payments always ask, and
-                the agent can never change these settings.
+                the agent can never change these settings. An optional bypass mode, off by default, skips the
+                other approvals. Only you can turn it on, in Settings or by confirming in a BrowserZap window
+                before a task starts; an agent cannot switch to it halfway.
               </td>
             </tr>
             <tr>
@@ -79,8 +82,17 @@ export default function SecurityPage() {
             <tr>
               <td>Secrets end up in logs</td>
               <td>
-                Typed values, cookies, tokens and URL query strings are never logged. BrowserZap
-                never types into password, card or one-time-code fields.
+                Typed values, cookies, tokens and URL query strings are never logged. Fields for card
+                and bank details are yours to type; passwords, one-time codes and ID numbers too, unless
+                you allowed bypass mode. These fields are recognised by their labels, in many languages.
+              </td>
+            </tr>
+            <tr>
+              <td>An agent pays for something in bypass mode</td>
+              <td>
+                Payments ask in every mode. A payment is recognised by the words on its button, in
+                many languages, or by a card field in the same form. A page could word it in a way
+                BrowserZap does not know, so watch checkouts, or use default mode there.
               </td>
             </tr>
             <tr>

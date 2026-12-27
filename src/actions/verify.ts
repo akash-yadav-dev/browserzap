@@ -13,6 +13,8 @@ import { ActionFailure } from './results';
 export interface Before {
   docId: string;
   mutations: number;
+  /** When the action began (Date.now()), so a change long before it is not taken for the page moving on its own. */
+  at?: number;
   url: string;
   ref?: string;
   state?: Record<string, unknown>;
@@ -43,6 +45,8 @@ export interface Observation {
   title: string;
   readyState: string;
   mutations: number;
+  /** When this was read (Date.now()). */
+  at?: number;
   /** Distinct nodes changed since the action, not counting nodes that keep changing on their own. */
   changes?: number;
   /** ms since the latest of those changes. */
@@ -140,7 +144,7 @@ export async function observeAfter(
   const outcome = await poll<boolean>({ budgetMs: timeoutMs, intervalMs: POLL_MS, maxIntervalMs: MAX_POLL_MS, signal: ctx.signal, sleepFirst: true }, async () => {
     let obs: Observation;
     try {
-      obs = await engine<Observation>(ctx.tabId, 'observe', { ref: before.ref, expect: probeExpect, since: before.mutations, modal: appeared === null });
+      obs = await engine<Observation>(ctx.tabId, 'observe', { ref: before.ref, expect: probeExpect, since: before.mutations, sinceAt: before.at, modal: appeared === null });
     } catch (err) {
       if (err instanceof Navigating) {
         navigated = true;

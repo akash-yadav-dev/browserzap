@@ -87,12 +87,36 @@ export default function HowItWorks() {
         submit/send, delete, payments) to <strong>Allow</strong>, <strong>Ask</strong> or <strong>Block</strong>{' '}
         (payments only Ask or Block). Block always wins, payments are never allowed without asking, and the agent can never change these settings.
       </p>
+      <p>
+        That is <strong>default mode</strong>. In <strong>bypass mode</strong> agents act without asking, logins
+        included, except for payments and anything you set to Block. There are two ways to use it:
+      </p>
+      <ul>
+        <li>
+          <strong>For one task.</strong> Tell your agent to work in bypass mode. Before it opens a page, BrowserZap asks
+          you to confirm in a small window. The mode holds for that task, and your agent cannot change it halfway.
+        </li>
+        <li>
+          <strong>For every agent.</strong> Turn it on in <strong>Settings → Permissions</strong>. It ends when Chrome
+          closes, or after 30 minutes or 2 hours if you choose a timer.
+        </li>
+      </ul>
+      <p>
+        The page, the toolbar icon and the side panel show the mode, and the side panel takes you back to default mode at
+        any time.
+      </p>
       <h3>Hand-offs</h3>
       <p>
-        BrowserZap never types into password, one-time-code, card or government-ID fields, and never solves
-        CAPTCHAs. When the agent reaches one, the page shows <strong>Your turn</strong>, focuses the field and
-        rings it; you type, press <strong>Done</strong>, and the agent carries on. What you type is never seen or
-        logged. An agent can also hand you a step on purpose (<code>task_pause</code>).
+        In default mode BrowserZap never types into password, one-time-code, card or government-ID fields. When the
+        agent reaches one, the page shows <strong>Your turn</strong>, focuses the field and rings it; you type, press{' '}
+        <strong>Done</strong>, and the agent, which waited, carries on. What you type is never seen or logged. In bypass
+        mode the agent can type what you gave it for such a field, for example a password; card and bank fields are still
+        handed to you. CAPTCHAs are never solved, in any mode. An agent can also hand you a step on purpose
+        (<code>task_pause</code>).
+      </p>
+      <p>
+        A payment is recognised by the words on its button or by a card field in the form, so keep an eye on checkouts in
+        bypass mode.
       </p>
       <h3>Stop</h3>
       <p>

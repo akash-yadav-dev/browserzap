@@ -5,7 +5,7 @@ import { SiteHeader } from '@/components/site-header';
 import { SiteFooter } from '@/components/site-footer';
 import { JsonLd } from '@/components/json-ld';
 import { organizationSchema, websiteSchema } from '@/lib/schema';
-import { SITE } from '@/lib/site';
+import { OG_IMAGES, SITE } from '@/lib/site';
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE.url),
@@ -19,21 +19,12 @@ export const metadata: Metadata = {
   creator: SITE.author.name,
   publisher: SITE.name,
   category: 'Developer tools',
-  icons: { icon: '/favicon.svg', apple: '/apple-touch-icon.png' },
-  openGraph: {
-    type: 'website',
-    siteName: SITE.name,
-    url: `${SITE.url}/`,
-    locale: 'en_US',
-    title: `${SITE.name}: ${SITE.tagline}`,
-    description: SITE.description,
-    images: [{ url: '/og.png', width: 1200, height: 630, alt: `${SITE.name} — ${SITE.tagline}` }],
-  },
+  icons: { icon: [{ url: '/favicon.ico', sizes: '48x48' }, { url: '/favicon.svg', type: 'image/svg+xml' }], apple: '/apple-touch-icon.png' },
+  // Title, description and address come from each page: './' is the page's own path.
+  openGraph: { type: 'website', siteName: SITE.name, url: './', locale: 'en_US', images: OG_IMAGES },
   twitter: {
     card: 'summary_large_image',
     creator: SITE.social.handle,
-    title: `${SITE.name}: ${SITE.tagline}`,
-    description: SITE.description,
     images: ['/og.png'],
   },
 };

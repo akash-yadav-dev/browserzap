@@ -1,17 +1,17 @@
 import type { Metadata } from 'next';
 import { JsonLd } from '@/components/json-ld';
 import { articleSchema, breadcrumbSchema, itemListSchema } from '@/lib/schema';
-import { SITE, USE_CASES } from '@/lib/site';
+import { OG_IMAGES, SITE, USE_CASES } from '@/lib/site';
 
 const TITLE = 'BrowserZap use cases: real browser work for AI agents';
 const DESCRIPTION =
-  'Concrete workflows for Claude Code, Codex and Cursor: fill a form for every row, switch accounts, use legacy portals, review a UI and debug a page, with approvals.';
+  'Workflows for Claude Code, Codex and Cursor: fill a form for every row, switch accounts, use legacy portals, review a UI and debug a page, with approvals.';
 
 export const metadata: Metadata = {
   title: { absolute: TITLE },
   description: DESCRIPTION,
   alternates: { canonical: `${SITE.url}/use-cases` },
-  openGraph: { type: 'article', title: TITLE, description: DESCRIPTION, url: `${SITE.url}/use-cases` },
+  openGraph: { type: 'article', images: OG_IMAGES, title: TITLE, description: DESCRIPTION, url: `${SITE.url}/use-cases` },
 };
 
 const CRUMBS = [
@@ -77,8 +77,8 @@ export default function UseCasesPage() {
         <h2>What stays the same in every use case</h2>
         <ul>
           <li>One exact element is targeted; an ambiguous match is refused with candidates.</li>
-          <li>Submits, sends, deletions and payments wait for your approval.</li>
-          <li>Passwords, card numbers and one-time codes are handed to you, never typed.</li>
+          <li>Submits, sends, deletions and payments wait for your approval. In bypass mode, only payments do.</li>
+          <li>Card and bank details are handed to you, never typed. So are passwords and one-time codes in default mode.</li>
           <li>Stop takes control at any moment; there is no arbitrary JavaScript tool.</li>
           <li>Everything runs locally: no cloud browser, no telemetry.</li>
         </ul>

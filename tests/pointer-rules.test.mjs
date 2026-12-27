@@ -4,7 +4,10 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DRAG_STEPS, MAX_STEP_PX, adaptiveWatchMs, expandPath, interpolate, lateDragWaitMs, offsetProblem } from '../src/pointer/rules.ts';
+import { register } from 'node:module';
+
+register('./helpers/ts-hooks.mjs', import.meta.url);
+const { DRAG_STEPS, MAX_STEP_PX, adaptiveWatchMs, dragAsks, expandPath, interpolate, lateDragWaitMs, offsetProblem } = await import('../src/pointer/rules.ts');
 
 test('a drag moves in short steps and ends exactly at the target', () => {
   const moves = interpolate({ x: 0, y: 0 }, { x: 100, y: 0 });
@@ -43,4 +46,35 @@ test('a late browser drag gets a moment only when Chrome was slow to acknowledge
   assert.equal(lateDragWaitMs(60), 120);
   assert.equal(lateDragWaitMs(150), 300, 'capped');
   assert.equal(lateDragWaitMs(Number.NaN), 0);
+});
+
+const card = { ref: 'e1', role: 'clickable', name: 'Card one', risk: 'reversible' };
+const ctl = (role, name, risk, over = {}) => ({ ref: 'e2', role, name, risk, ...over });
+const say = (c) => `${c.role} "${c.name}"`;
+const asks = (over) => dragAsks({ from: card, to: null, start: null, end: null, same: false, ...over }, say);
+
+test('a drag that comes back to one risky control is a click on it', () => {
+  const pay = ctl('button', 'Pay now', 'financial');
+  assert.deepEqual(asks({ start: pay, end: pay, same: true }).map((a) => a.risk), ['financial']);
+  assert.match(asks({ start: pay, end: pay, same: true })[0].summary, /^Click button "Pay now"/);
+  const thumb = ctl('slider', 'Volume', 'reversible');
+  assert.deepEqual(asks({ start: thumb, end: thumb, same: true }), [], 'a slider thumb asks nothing');
+});
+
+test('dropping on an action asks, whether the agent named it or it lies under the last point', () => {
+  const trash = ctl('clickable', 'Move to trash and delete', 'destructive');
+  const bin = ctl('clickable', 'Delete item', 'destructive');
+  assert.equal(asks({ to: bin }).length, 1);
+  assert.equal(asks({ end: bin }).length, 1, 'reached with by { dx, dy } or a path');
+  assert.equal(asks({ to: bin, end: bin }).length, 1, 'one question, not two');
+  assert.equal(asks({ to: trash }).length, 0, 'five words read as a card, as before');
+  assert.equal(asks({ end: ctl('menuitem', 'Delete the whole project now please', 'destructive') }).length, 1, 'menu items act on release');
+  assert.equal(asks({ end: ctl('button', 'Pay rent', 'financial', { draggable: true }) }).length, 0, 'another card of the same list');
+});
+
+test('pressing a payment button to start a drag asks; a draggable card does not', () => {
+  assert.equal(asks({ start: ctl('button', 'Buy now', 'financial') }).length, 1);
+  assert.equal(asks({ start: ctl('button', 'Pay rent', 'financial', { draggable: true }) }).length, 0);
+  assert.equal(asks({ start: ctl('button', 'Delete', 'destructive') }).length, 0, 'letting go elsewhere is no click');
+  assert.equal(asks({ start: ctl('button', 'Buy now', 'financial'), end: ctl('button', 'Delete', 'destructive') }).length, 2, 'two things to approve: refused by the action');
 });

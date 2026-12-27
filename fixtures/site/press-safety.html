@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Press safety fixture</title>
+<style>
+  body { margin: 0; padding: 16px; font: 16px system-ui, sans-serif; }
+  h2 { margin: 16px 0 8px; font-size: 16px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+  .card { width: 320px; height: 90px; display: grid; place-items: center; border: 1px solid #999; }
+  .board { position: relative; width: 320px; height: 90px; border: 1px solid #999; }
+  .board button { position: absolute; left: 4px; top: 4px; }
+  [role=listbox] { position: fixed; left: 40px; top: 60px; z-index: 50; background: #fff; border: 1px solid #333; padding: 4px; }
+  [role=option] { padding: 6px 16px; cursor: default; }
+  /* The page's own animation: a style fix that puts it on <html> would hide every overlay a moment later. */
+  @keyframes gone { to { opacity: 0; visibility: hidden; } }
+</style>
+</head>
+<body>
+<!-- What 0.9.3 found on a real shadcn-style site and in its security review (tests/e2e/press-safety.e2e.mjs). -->
+<h1>Press safety</h1>
+
+<button type="button" id="pricing" role="combobox" aria-haspopup="listbox" aria-expanded="false">Choose pricing</button>
+<label for="pricing">Pricing</label>
+<p><button type="button" id="alerts" role="switch" aria-checked="false" style="width:40px;height:20px"></button> <label for="alerts">Email alerts</label></p>
+
+<div style="position:relative">
+  <input type="file" id="logo" class="sr-only" aria-label="Upload logo">
+  <h2>Logo and screenshots</h2>
+</div>
+<p><button type="button" id="send">Send message</button> <button type="button" id="menu-file">Pick a picture</button></p>
+
+<div role="button" tabindex="0" aria-label="Invoice 12" class="card" id="card"><button type="button" id="delete-invoice">Delete invoice</button></div>
+<div role="button" tabindex="0" aria-label="Order summary" class="board" id="board"><button type="button" id="pay">Pay now</button></div>
+<p><button type="button" id="delete-account">Delete account</button></p>
+
+<p><label>User name <input id="user" autocomplete="off"></label> <label>Password <input id="password" type="password" autocomplete="off"></label></p>
+<form id="search"><label>Find <input id="q" name="q" autocomplete="off"></label> <button type="submit">Send request</button></form>
+<p><label>Notes <textarea id="notes" rows="4"></textarea></label></p>
+<!-- A second file input, so a button is never taken for "the only file input on the page". -->
+<input type="file" aria-label="Attachment" hidden>
+
+<script>
+  window.__log = [];
+  const log = (what) => window.__log.push(what);
+  const $ = (id) => document.getElementById(id);
+
+  // A dropdown like Base UI's: an empty sheet over the page, and the list above it in its own layer.
+  $('pricing').addEventListener('click', () => {
+    const sheet = document.createElement('div');
+    sheet.setAttribute('role', 'presentation');
+    sheet.setAttribute('data-base-ui-inert', '');
+    sheet.style.cssText = 'position:fixed;inset:0;user-select:none';
+    const list = document.createElement('div');
+    list.setAttribute('role', 'listbox');
+    list.setAttribute('aria-label', 'Pricing');
+    const close = () => { sheet.remove(); list.remove(); $('pricing').setAttribute('aria-expanded', 'false'); };
+    for (const name of ['Free', 'Freemium', 'Paid']) {
+      const option = document.createElement('div');
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', 'false');
+      option.textContent = name;
+      option.addEventListener('click', () => { $('pricing').textContent = name; close(); });
+      list.append(option);
+    }
+    sheet.addEventListener('click', close);
+    document.body.append(sheet, list);
+    $('pricing').setAttribute('aria-expanded', 'true');
+  });
+
+  // An upload widget that takes the file and empties its input, so the same file can be picked again.
+  $('logo').addEventListener('change', () => {
+    for (const file of $('logo').files) log(`logo ${file.name}`);
+    $('logo').value = '';
+  });
+  $('send').addEventListener('click', () => log('sent'));
+  $('alerts').addEventListener('click', () => $('alerts').setAttribute('aria-checked', String($('alerts').getAttribute('aria-checked') !== 'true')));
+  $('menu-file').addEventListener('click', () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.addEventListener('change', () => log(`picture ${input.files[0]?.name}`));
+    input.click();
+  });
+
+  $('card').addEventListener('click', () => log('card'));
+  $('delete-invoice').addEventListener('click', () => log('invoice deleted'));
+  $('board').addEventListener('click', () => log('board'));
+  $('pay').addEventListener('click', () => log('paid'));
+  $('delete-account').addEventListener('click', () => log('account deleted'));
+
+  $('user').addEventListener('keydown', (event) => { if (event.key === 'Enter') $('password').focus(); });
+  $('search').addEventListener('submit', (event) => { event.preventDefault(); log(`searched ${$('q').value}`); });
+</script>
+</body>
+</html>
