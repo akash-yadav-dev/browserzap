@@ -31,7 +31,7 @@ export const SITE = {
   platforms: 'Windows 10/11, macOS and Linux with Google Chrome, tested on all three; Microsoft Edge and WSL work too',
   node: 'Node.js 22 or newer',
   tools: 56,
-  tests: 381,
+  tests: 397,
   license: 'AGPL-3.0-only',
 } as const;
 
