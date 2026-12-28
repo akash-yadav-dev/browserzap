@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.3 — two modes, a new look, spreadsheet typing and safer defaults
+## 0.9.3 — two modes, a new look, spreadsheet typing and safer defaults (2026-12-28)
 
 - **Two modes, and you can ask for one.** In **default mode** your agent asks before it submits, sends, deletes or pays. In
   **bypass mode** it goes ahead, logins included, except for payments. Tell your agent which one you want: it asks for that mode before it starts

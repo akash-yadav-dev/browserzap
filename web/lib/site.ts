@@ -14,10 +14,10 @@ export const SITE = {
   longDescription:
     'BrowserZap lets an AI agent (Claude Code, Codex CLI, Cursor or any MCP client) work in the Chrome you already use, with your logins and under your approval. It targets one exact element and refuses ambiguity. In default mode it asks before anything that submits, sends, deletes or pays, and hands passwords and one-time codes to you. It records a task once so it can be replayed with new values. A Chrome extension, a loopback bridge and an MCP server run locally: there is no BrowserZap server and no telemetry. Version 0.6 added a resolver engine that waits for what a step is blocked on and retries that step in place, learned per-step timing, recorded step expectations and re-runs that resume at the failed step. Version 0.7 installs the extension from the Chrome Web Store (npm ships the companion program only), gives each tab its own side panel, lets you hand the agent the tab you are on, and hands a tab back the moment you close its panel. Version 0.8 lets you chat with your agent in the side panel of each tab (it can listen and reply there at once), keeps every conversation with its own tab, and keeps the connection up through extension updates and reconnects. Version 0.8.5 types through Chrome’s own input at the caret, so rich text editors keep what the agent writes, lets preparation go ahead while a final action still asks (with Always allow on this site and per-category Allow / Ask / Block), and moves Settings to its own page. Version 0.9 adds drag and drop, canvas editors such as Google Docs, selecting and formatting text, cookie banner and popup handling, and work in a background tab. Version 0.9.1 adds debugging reads for your own app (one request’s headers and response, live WebSocket and server-sent messages, a HAR export, the CSS rules behind an element, and cookie and storage metadata, with credentials redacted), page dialogs, network / CPU / location emulation, and finding the right Chrome profile. Version 0.9.2 makes pages ready sooner and clicks surer: a click in a web app returns with its result, an alert opened after a click is answered at once, every press is checked where it lands, and a whole form fills in one call. Version 0.9.3 adds two modes (default mode asks first; bypass mode, which only you can allow, goes ahead except for payments and blocked actions), an agent that waits for your answer, a new light and dark look and surer typing in Google Sheets, and makes every feature free under AGPL-3.0.',
   version: '0.9.3',
-  released: false,
+  released: true,
   previousVersion: '0.9.2',
-  releasedAt: '2026-12-14',
-  lastUpdated: '2026-12-14',
+  releasedAt: '2026-12-28',
+  lastUpdated: '2026-12-28',
   npm: 'browserzap',
   npmUrl: 'https://www.npmjs.com/package/browserzap',
   storeUrl: 'https://chromewebstore.google.com/detail/bbnmhaonicbmljhbahimpgfafbjoijpe',
@@ -47,7 +47,7 @@ export const FILM = {
   captions: '/film/browserzap-launch.vtt',
   duration: 'PT1M9S',
   spoken: 'a minute',
-  date: '2026-12-27',
+  date: '2026-12-28',
 } as const;
 
 /** What the banner, hero chip and llms.txt say about availability. */

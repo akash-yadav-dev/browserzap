@@ -15,7 +15,7 @@ export default function PrivacyPolicyPage() {
       <article className="prose-doc max-w-3xl">
         <h1>Privacy policy</h1>
         <p className="text-muted">
-          Effective 14 December 2026 · applies to the BrowserZap Chrome extension, the BrowserZap
+          Effective 28 December 2026 · applies to the BrowserZap Chrome extension, the BrowserZap
           bridge and MCP server, and browserzap.com.
         </p>
 
@@ -180,10 +180,11 @@ export default function PrivacyPolicyPage() {
               <td>They are never uploaded by BrowserZap</td>
             </tr>
             <tr>
-              <td>Comment mode batches (7 days)</td>
+              <td>Comment mode notes and side panel messages (7 days, at most 50)</td>
               <td>
-                The notes you wrote, the page address, element names and positions, the component and source
-                file on development builds, element screenshots and images you added
+                The notes and chat messages you wrote, the page address, element names and positions, the
+                component and source file on development builds, element screenshots and images you added.
+                Ones older than 7 days are removed when you next send one
               </td>
               <td>Form values; password, card and code fields are covered in screenshots</td>
             </tr>

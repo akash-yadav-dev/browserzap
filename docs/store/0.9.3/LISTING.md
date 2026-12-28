@@ -169,7 +169,7 @@ changed, built from the commit that was already online (`8837ba8`) and deployed 
 
 | Item | Value |
 |---|---|
-| Status | Submitted, in review |
+| Status | **Approved and Published** |
 | Decided on | — |
 | Reviewer notes | — |
-| Published on | — |
+| Published on | 2026-12-28: Google's update server served 0.9.3 on that day |
