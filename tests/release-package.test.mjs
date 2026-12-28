@@ -193,6 +193,11 @@ test('the package ships what a user needs, and none of what must stay home', () 
   }
 });
 
+test('package.json names the repository npm checks the publish provenance against', () => {
+  // Without it `npm publish` from the Release run fails with E422, after the tag exists (0.9.3).
+  assert.equal(pkg.repository?.url, 'git+https://github.com/akash-yadav-dev/browserzap.git');
+});
+
 test('the package ships no extension', () => {
   const { paths } = npmPack(release.root);
 
