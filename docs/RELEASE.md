@@ -211,7 +211,9 @@ The notes for each version are in `CHANGELOG.md`; paste them into the GitHub rel
 Without it the workflow's publish step fails with `E404 Not Found - PUT https://registry.npmjs.org/browserzap` (an
 unauthenticated publish, not a package problem) and the GitHub release is not created. Publish by hand as above, then
 re-run the failed workflow (`gh run rerun <id>`): it skips the already-published version and creates the release with
-the extension zip. This is what happened for 0.4.0. **Since 0.5.0 Trusted Publishing is set up and validated**: the
+the extension zip. This is what happened for 0.4.0. Since the repository is public (0.9.3), npm also signs each publish with provenance and refuses it with `E422` unless
+`package.json` `repository.url` names this repository (`tests/release-package.test.mjs` checks it).
+**Since 0.5.0 Trusted Publishing is set up and validated**: the
 Release run publishes (`_npmUser` is GitHub Actions); the by-hand path above is only the fallback. Since 0.7.0 the
 trusted publisher must accept the `npm-release` environment too — check that setting whenever the workflow changes.
 Since 2026-11-05 the run is started by hand (`workflow_dispatch`), not by a tag push; npm's trusted-publisher check
