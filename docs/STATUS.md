@@ -10,9 +10,9 @@ Settings → Help links to public issues, private vulnerability reporting and th
 
 ## Verification and release
 
-**0.9.3 is not released.** Its first part is on `main` ([PR #118](https://github.com/akash-yadav-dev/browserzap/pull/118)); the rest comes with `feature/release-0.9.3`: an agent can ask to start in bypass mode (D-0.10-3), one light and dark look for the page, the side panel and Settings (D-0.10-4), and more careful presses. npm and the store are on 0.9.2. All checks pass, and it goes out in one step with the launch film. What is left is the release itself: upload the store zip named in [store/NEXT.md](store/NEXT.md), the manual Release run once the store shows 0.9.3 Published, then the website, then the film is posted. Excel Online typing is not checked on the live site. Evidence: [0.9.3 checklist](releases/0.9.3-release-checklist.md).
+**0.9.3 is released** (28 December 2026): Chrome Web Store, npm and browserzap.com. The launch film is on the home page. The Release run's first npm publish was refused (`E422`: `package.json` had no `repository`, which npm's provenance needs now that the repository is public), so the owner published the package built from `v0.9.3` by hand (the same checksum as the run's, without provenance), and re-running the run deployed the site. Left for the owner: post the film, and add the `www` redirect in Cloudflare. Excel Online typing is not checked on the live site. Evidence: [0.9.3 checklist](releases/0.9.3-release-checklist.md) and [store record](store/0.9.3/LISTING.md).
 
-The local release check for 0.9.3 passed 877 unit and integration tests and four package tests. Browser checks and hosted CI are separate. Consult the PR for the final results before release. Merging source does not publish the npm package, extension or website.
+The release check for 0.9.3 passed 877 unit and integration tests and four package tests. Browser checks and hosted CI are separate. Merging source does not publish the npm package, extension or website.
 
 ## Historical records
 

@@ -3,8 +3,8 @@
 Decided by the owner on 26 December 2026. The launch film is made first. It is **not posted** until every line in it is
 true in the product. The product changes and the film go out together.
 
-**Where it stands (27 December 2026):** the film is finished and approved, everything it promises is built, and all checks pass.
-Only the release itself is left: see [Still to do](#still-to-do).
+**Where it stands (28 December 2026):** 0.9.3 is released: the store, npm and the website. Only posting the film is left:
+see [Still to do](#still-to-do).
 
 ## Order
 
@@ -87,8 +87,8 @@ and dark, for the owner to choose from; code after that.
 | Reads your website and fills in every detail | Yes: a full run on 27 December, with real file uploads | |
 | It stops and asks before Submit | Yes | |
 | Default mode asks before it submits, deletes, or pays | Yes | |
-| Bypass mode doesn't stop to ask, except for payments | In 0.9.3, not released | The release |
-| You can ask your agent for the mode you need | In 0.9.3, not released | The release |
+| Bypass mode doesn't stop to ask, except for payments | Yes, since 0.9.3 | |
+| You can ask your agent for the mode you need | Yes, since 0.9.3 | |
 | Works with Claude, Codex, Gemini, Cursor, and more | Yes: Claude Code and Codex by test, Gemini CLI and Cursor by the owner | |
 | Free and open source | Yes, AGPL-3.0 | |
 
@@ -100,4 +100,5 @@ and dark, for the owner to choose from; code after that.
 - [x] New store screenshots in the new look (approved by the owner; picture 1 again after the side panel redesign).
 - [x] One reviewer checks every promise in the table above (ready after fixes; fixes in).
 - [x] The release checklists (security and SEO): [0.9.3 checklist](releases/0.9.3-release-checklist.md).
-- [ ] The release: Chrome Web Store, then npm, then the website, then the film is posted.
+- [x] The release: Chrome Web Store, then npm, then the website (28 December 2026).
+- [ ] The film is posted (owner).
