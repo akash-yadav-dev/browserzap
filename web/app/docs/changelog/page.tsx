@@ -13,7 +13,7 @@ export default function Changelog() {
       <p className="eyebrow">Docs</p>
       <h1>Changelog</h1>
 
-      <h2>0.9.3</h2>
+      <h2>0.9.3 · 28 December 2026</h2>
       <ul>
         <li><strong>Two modes.</strong> In default mode your agent asks before it submits, sends, deletes or pays. In bypass mode it goes ahead, except for payments and anything you blocked. Tell your agent which one to start in: bypass mode needs your yes in Chrome, and your agent cannot change the mode once it has started. A switch in Settings → Permissions turns bypass mode on for every agent, until Chrome closes or after 30 minutes or 2 hours. Card and bank details stay with you in both modes.</li>
         <li><strong>Your agent waits for you.</strong> When it asks for approval or says “Your turn”, it stays there until you answer, then goes on by itself. Before, it asked and stopped, and your click did nothing until you told it to continue.</li>

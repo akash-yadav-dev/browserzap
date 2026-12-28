@@ -109,6 +109,7 @@ elsewhere, or `$BROWSERZAP_HOME`), written with mode `0600`:
 | `bridge-secret` | The pairing token | — |
 | `workflows\<name>.json` | A workflow **you or your agent chose to save**: tool names, element names/labels, URLs, option labels, and `{{parameter}}` placeholders for typed text | Typed values (unless you asked to keep them as defaults with `keepValues`), passwords and other sensitive-field values, cookies, page content, screenshots, approval ids |
 | `workflows\.history\<name>\vN.json` | Earlier versions of a workflow | Same as above |
+| `feedback\<id>\` | Comment mode notes and the messages you typed in the side panel chat, with the page address, element names and positions, element screenshots and images you added. Ones older than 7 days are removed when you next send one (`BROWSERZAP_FEEDBACK_DAYS`); at most 50 are kept | Form values; password, card and code fields are covered in screenshots |
 | `screenshots\screenshot-<time>-<id>.jpg` | A screenshot the agent asked for | Kept 7 days by default, at most 200 (`BROWSERZAP_SCREENSHOT_DAYS`) |
 | `runs\…json` | One report per run and per batch: each step's tool, its target as the workflow names it, outcome and timing; for a failed step its message and likely cause; batch labels you chose | Parameter values, typed values |
 | `workflow-history\<name>.json` | How long each step of a workflow took in its last 20 successful runs: numbers only | Values, targets, page content |
