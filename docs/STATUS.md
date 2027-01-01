@@ -16,7 +16,9 @@ TypeScript stays at 5.9.3. #125 broke the test transpiler's ESNext access on all
 On the 0.9.4 build with #124, release:check passed with 921 tests and the fast browser lane passed
 190 cases in 12 files. The first run exposed a wall-clock race in the queue test. Commit 5b7ba6b
 uses an explicit completion gate. License checks and the production dependency audit passed.
-The site consistency check passed on the existing 0.9.3 export. CI builds it from scratch.
+The website audit on PR #127 flagged Miniflare’s pinned ws 8.23.1. A scoped override selects
+8.23.4. Remove it when the Wrangler dependency tree resolves a patched version unaided.
+A fresh website install, audit, production build and all 28 page checks passed locally.
 Local evidence is in artifacts/approval-094/verify27.log. The complete browser runs with both
 timer configurations, headed walkthrough and real workflow trials remain public-release work.
 Checkpoint refs, machine-specific logs and recovery bundles below are local only. The branch
