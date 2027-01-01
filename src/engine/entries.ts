@@ -3,6 +3,7 @@
  */
 
 import { widgetIsChallenge } from './challenge-rules';
+import { isHelpDisclosure } from './disclosure';
 import { isChipRemove } from './chip-rules';
 import { consentChoice, looksLikeConsent } from './popup-rules';
 import type { Candidate, ChallengeInfo, Risk } from '../types/engine';
@@ -148,6 +149,11 @@ export function describe(entry: Entry): Candidate {
 
 // ─── Risk ────────────────────────────────────────────────────────────────────
 
+/** A field named "method" masks form.method. Use the browser's own getter. */
+export function posts(form: HTMLFormElement): boolean {
+  return Reflect.get(HTMLFormElement.prototype, 'method', form) === 'post';
+}
+
 export function riskOf(el: Element, role: string, name: string): Risk {
   if (isFormField(el) && TEXT_ROLES.has(role)) return 'reversible';
   // Text inside an editor: a click only puts the caret there. Its words ("I post
@@ -162,51 +168,49 @@ export function riskOf(el: Element, role: string, name: string): Risk {
   const consent = consentChoice(name);
   if (consent && insideConsentBanner(el)) return consent === 'accept' ? 'external_side_effect' : 'reversible';
   // The "×" on a chip in a form being filled ("Remove Tool"): editing the form, not deleting anything (E-8).
-  if (DESTRUCTIVE_RE.test(name) && chipRemove(el, name)) return 'reversible';
+  const destructive = DESTRUCTIVE_RE.test(name);
+  if (destructive && chipRemove(el, name)) return 'reversible';
   // Money first: a payment always asks, so words that also read as a delete never make it anything less.
-  if (FINANCIAL_RE.test(name)) return 'financial';
+  const financial = FINANCIAL_RE.test(name);
   const isSubmit =
     (el instanceof HTMLButtonElement && el.type === 'submit' && el.form !== null) ||
     (el instanceof HTMLInputElement && (el.type === 'submit' || el.type === 'image') && el.form !== null);
   // A script-driven "Continue" beside the card fields sends the payment on as surely as the form's own submit button.
-  const commits = isSubmit || ((role === 'button' || role === 'link') && (CARD_FORM_COMMIT_RE.test(name) || SIDE_EFFECT_RE.test(name)));
-  if (commits && takesCard(cardScope(el))) return 'financial';
-  if (DESTRUCTIVE_RE.test(name)) return 'destructive';
-  if (SIDE_EFFECT_RE.test(name)) return 'external_side_effect';
+  const sideEffect = SIDE_EFFECT_RE.test(name);
+  const commits = isSubmit || ((role === 'button' || role === 'link') && (sideEffect || CARD_FORM_COMMIT_RE.test(name)));
+  const wordRisk = financial ? 'financial' : destructive ? 'destructive'
+    : sideEffect ? 'external_side_effect' : null;
+  const disclosure = wordRisk && !isSubmit && isHelpDisclosure(el, role, name);
+  if (financial && !disclosure) return 'financial';
+  if ((commits || disclosure) && takesCard(cardScope(el))) return 'financial';
+  if (disclosure) return 'reversible';
+  if (wordRisk) return wordRisk;
 
   if (isSubmit) {
-    const form = (el as HTMLButtonElement | HTMLInputElement).form!;
-    return form.method.toLowerCase() === 'post' ? 'external_side_effect' : 'reversible';
+    const button = el as HTMLButtonElement | HTMLInputElement;
+    // A submitter can opt into POST even when its owner defaults to GET.
+    return button.formMethod === 'post' || posts(button.form!) ? 'external_side_effect' : 'reversible';
   }
   return 'reversible';
 }
 
 const FIELD_SELECTOR = 'input:not([type=hidden]):not([type=button]):not([type=submit]),textarea,select,[contenteditable="true"],[role=combobox],[role=textbox]';
 
-/** The facts isChipRemove decides on, measured around `el`. */
 function chipRemove(el: Element, name: string): boolean {
-  const rect = el.getBoundingClientRect();
-  const ownText = clean(textOf(el)).length;
-  let chipHeight: number | null = null;
-  let chipLabelLength = 0;
-  let chip: Element | null = null;
-  // The chip: the nearest box (two levels up at most) with a label of its own beside the button.
-  for (let node = el.parentElement, depth = 0; node && depth < 2; node = node.parentElement, depth += 1) {
-    const label = clean(textOf(node)).length - ownText;
-    if (label > 0) {
-      chip = node;
-      chipHeight = node.getBoundingClientRect().height;
-      chipLabelLength = label;
-      break;
-    }
-  }
-  let inForm = Boolean(el.closest('form'));
-  for (let node = chip?.parentElement ?? null, depth = 0; !inForm && node && depth < 5; node = node.parentElement, depth += 1) {
-    if (node.querySelector(FIELD_SELECTOR)) inForm = true;
-  }
   const submit = (el instanceof HTMLButtonElement && el.type === 'submit' && el.form !== null) ||
     (el instanceof HTMLInputElement && (el.type === 'submit' || el.type === 'image'));
-  return isChipRemove({ name, submit, width: rect.width, height: rect.height, chipHeight, chipLabelLength, inForm });
+  return isChipRemove(name, submit, el, chipTextLength, nearField);
+}
+
+function chipTextLength(node: Element): number {
+  return clean(textOf(node)).length;
+}
+
+function nearField(chip: Element): boolean {
+  for (let node = chip.parentElement, depth = 0; node && depth < 5; node = node.parentElement, depth += 1) {
+    if (node.querySelector(FIELD_SELECTOR)) return true;
+  }
+  return false;
 }
 
 /** True when a block within a few levels above `el` talks about cookies or consent. */

@@ -308,3 +308,68 @@ e2e('a style fix cannot hide the page with one of the page\'s own animations', a
   assert.equal(box.ok, true, 'an element\'s own animation is fine');
   await call('style_remove', { id: box.style.id });
 });
+
+e2e('FAQ disclosures and in-page help links describe a topic, even inside a POST form', async () => {
+  await page(`(() => {
+    document.body.innerHTML = '<form method="post"><h3><button type="button" id="credits" slot="trigger" aria-expanded="false" aria-controls="answer"><span>When do my ElevenLabs credits reset, do they roll over, and can I top up?</span></button></h3><div id="answer" role="group" aria-labelledby="credits" aria-hidden="true" hidden>Monthly</div></form>' +
+      '<details><summary>How do I delete my account?</summary>Instructions</details>' +
+      '<a href="#sharing">How can I share a recording?</a><h2 id="sharing">Instructions</h2>';
+    const button = document.querySelector('button');
+    button.onclick = () => {
+      const panel = document.getElementById('answer');
+      panel.hidden = !panel.hidden;
+      panel.setAttribute('aria-hidden', String(panel.hidden));
+      button.setAttribute('aria-expanded', String(!panel.hidden));
+    };
+    document.querySelector('form').onsubmit = e => { e.preventDefault(); window.__log.push('submit'); };
+  })()`);
+  const click = async (name) => {
+    const result = await call('element_click', { target: { name } });
+    assert.equal(result.ok, true, result.summary);
+    assert.equal(result.evidence.risk, 'reversible');
+  };
+  await click('When do my ElevenLabs credits reset, do they roll over, and can I top up?');
+  assert.equal(await page('document.getElementById("answer").hidden'), false);
+  const close = await call('browser_press_key', { key: 'Enter' });
+  assert.equal(close.ok, true, close.summary);
+  assert.equal(await page('document.getElementById("answer").hidden'), true);
+  await click('How do I delete my account?');
+  assert.equal(await page('document.querySelector("details").open'), true);
+  await click('How can I share a recording?');
+  assert.equal(await page('location.hash'), '#sharing');
+  assert.deepEqual(await log(), []);
+});
+
+e2e('disclosure clues cannot excuse a commit, a missing panel or a payment in bypass', async () => {
+  await page(`(() => {
+    document.body.innerHTML = '<div id="panel" hidden>Answer</div><form id="save" method="post"></form>' +
+      '<h3><button form="save" aria-expanded="false" aria-controls="panel">How do I share this?</button></h3>' +
+      '<h3><button type="button" aria-expanded="false" aria-controls="missing">How can I delete this?</button></h3>' +
+      '<h3><button type="button" aria-expanded="false" aria-controls="panel">Pay now?</button></h3>' +
+      '<h3><button type="button" aria-expanded="false" aria-controls="panel">Delete account</button></h3>' +
+      '<h3><button type="button" aria-expanded="false" aria-controls="visible">How do I pay?</button></h3><div id="visible" aria-hidden="false">Open</div>' +
+      '<h3><button type="button" id="other" aria-expanded="false" aria-controls="wrong">How can I buy credits?</button></h3><div id="wrong" aria-labelledby="credits" hidden>Other panel</div>' +
+      '<h3><button type="button" aria-expanded="true" aria-controls="panel">Where can I pay?</button></h3>' +
+      '<button form="owner" formmethod="post">Continue now</button><form id="owner" method="get"><input id="focus" name="elements"></form><form method="post"><input name="method"><button>Finish editing</button></form>';
+    document.getElementById('focus').focus();
+    document.addEventListener('click', e => { e.preventDefault(); window.__log.push('pressed'); });
+  })()`);
+  const check = async (name, risk) => {
+    const result = await call('element_click', { target: { name } });
+    assert.equal(result.error?.code, 'USER_CONFIRMATION_REQUIRED', result.summary);
+    assert.equal(result.risk, risk, name);
+    assert.deepEqual(await log(), []);
+  };
+  const enter = await call('browser_press_key', { key: 'Enter' });
+  assert.equal(enter.error?.code, 'USER_CONFIRMATION_REQUIRED', enter.summary);
+  assert.deepEqual(await log(), []);
+  await check('Where can I pay?', 'financial');
+  await check('How can I buy credits?', 'financial');
+  await check('How do I pay?', 'financial');
+  await check('How do I share this?', 'external_side_effect');
+  await check('How can I delete this?', 'destructive');
+  await check('Delete account', 'destructive');
+  await check('Finish editing', 'external_side_effect');
+  await check('Continue now', 'external_side_effect');
+  await withBypass(() => check('Pay now?', 'financial'));
+});

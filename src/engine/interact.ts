@@ -45,7 +45,7 @@ export function dispatchDomClick(el: Element): void {
 }
 
 export function click(args: Record<string, unknown>) {
-  const entry = resolveRef(String(args.ref));
+  const entry = resolveRef(String(args.ref), args.expectedRisk);
   if ('ok' in entry) return entry;
   const proxy = clickProxy(entry.el);
   if (!proxy) return notInteractable(quoted(entry.name), 'is not visible.');

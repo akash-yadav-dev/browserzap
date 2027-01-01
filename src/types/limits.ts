@@ -6,7 +6,7 @@
  *
  * `__BROWSERZAP_E2E__` is substituted at compile time by webpack
  * (webpack.config.js): `npm run build:e2e` compiles `extension-e2e/` with the
- * four long timers at 2–5 s so the E2E lane can prove the same state
+ * four long timers at 2.5–8 s so the E2E lane can prove the same state
  * transitions without waiting out production values. A normal build gets
  * `false`, so there is no runtime switch in a shipped extension.
  */
@@ -73,7 +73,8 @@ export const E2E_LIMITS = {
   ...PRODUCTION_LIMITS,
   DEBUGGER_IDLE_MS: 2_500,
   TAB_TRIM_IDLE_MS: 3_000,
-  SESSION_GRACE_MS: 2_000,
+  // Allow the 2 s bridge poll and session handshake to complete before orphan cleanup.
+  SESSION_GRACE_MS: 8_000,
   // The bridge keeps allowing the production 20 s for it: its deadline is an upper bound, so a shorter hold always fits.
   APPROVAL_HOLD_MS: 5_000,
 } as const;

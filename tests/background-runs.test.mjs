@@ -136,7 +136,8 @@ test('20 sets in the background: the agent makes 3 calls and gets under 6 KB; a 
   assert.ok(fs.existsSync(problem.screenshot), 'the failure screenshot is on disk');
   assert.ok(fs.existsSync(env.reportPath), 'the batch report is on disk');
   const report = JSON.parse(fs.readFileSync(env.reportPath, 'utf8'));
-  assert.equal(report.runs[6].failedStep.screenshot, problem.screenshot);
+  assert.equal(report.runs[6].failedStep.screenshot, undefined);
+  assert.equal(JSON.stringify(report).includes(problem.screenshot), false);
   assert.match(env.nextAction, /rerunFailed: "run_/);
 
   // Budget: one start, one look, one result (the polls in between are this test's, not an agent's).

@@ -13,11 +13,15 @@
 'use strict';
 
 const { LIMITS, RUN_DEADLINE_MS, MAX_STEP_RESOLVE_MS, MAX_RESOLVER_ATTEMPTS, MAX_INPLACE_CLICK_RETRIES } = require('./limits');
-const { classify, mayRetryInPlace, resolveBudget, resolverById, waitArgsFor, waitForRecordedExpectation, expectBudgetMs } = require('./resolvers');
+const { ACTION_DID_NOT_RUN_CODES, classify, mayRetryInPlace, resolveBudget, resolverById, waitArgsFor } = require('./resolvers');
+const { verifyOutcome } = require('./workflow-outcome');
 const { DEFAULT_STEP_TIMEOUT_MS, SENSITIVE_TARGET, WorkflowError, targetWords, resolveParams, substitute } = require('./workflow-schema');
 
 /** When nothing is configured: two group retries per run, after 2 s and then 5 s (a configured pace, not a wait for luck). */
 const DEFAULT_GROUP_RETRY_DELAYS_MS = [2000, 5000];
+// A debounced write can start after an initially quiet click. Keep observing
+// before the resolver samples the network checkpoint, within its own budget.
+const CLICK_RETRY_OBSERVATION_MS = 2000;
 /** Failures a group retry may recover from. */
 const GROUP_RETRY_CODES = new Set(['SITE_ERROR', 'TARGET_NOT_FOUND', 'TIMEOUT']);
 /** Steps whose success can change the page, so a later failure may be replayed from them. */
@@ -85,10 +89,18 @@ const CAPTURE_CODES = new Set([
  * before anything ran.
  */
 async function run(wf, {
-  params = {}, startAt = 0, approvalId, execute, allowedOrigins = null, signal, deadlineMs = RUN_DEADLINE_MS, now = Date.now,
+  params = {}, startAt = 0, approvalId, execute: dispatch, allowedOrigins = null, signal, deadlineMs = RUN_DEADLINE_MS, now = Date.now,
   history = null, retryDelaysMs = RETRY_DELAYS_MS, groupRetryDelaysMs = DEFAULT_GROUP_RETRY_DELAYS_MS, onStep = () => {},
   capture = null,
 }) {
+  // Waits, retries and cleanup all pass through this last synchronous check.
+  // An already dispatched action cannot be undone by cancelling its caller.
+  function execute(tool, args, context) {
+    if (!signal?.aborted) return dispatch(tool, args, context);
+    const summary = 'Workflow cancelled before dispatch.';
+    return { ok: false, state: 'failed', summary, error: { code: 'CANCELLED', message: summary }, evidence: {} };
+  }
+
   const values = resolveParams(wf, params);
   // The page's error message repeats the substituted target ("No element
   // matches text=\"AA-10003\""); a step record keeps the placeholder instead.
@@ -192,7 +204,7 @@ async function run(wf, {
     if (CONFIRMATION_RISKS.has(env.evidence?.risk)) unsafe.set(i, `step ${i + 1} (${step.tool}) needed the user's approval`);
     let retries = 0;
     // An optional step is not worth waiting twice for: it is skipped instead.
-    while (step.onFail !== 'skip' && shouldRetry(step.tool, env) && retries < retryDelaysMs.length && !signal?.aborted
+    while (step.onFail !== 'skip' && !unsafe.has(i) && shouldRetry(step.tool, env) && retries < retryDelaysMs.length && !signal?.aborted
       && activeMs() + retryDelaysMs[retries] < deadlineMs) {
       await pause(retryDelaysMs[retries], signal);
       retries += 1;
@@ -207,37 +219,17 @@ async function run(wf, {
     // the SAME step is retried in place — never a group, never a blind repeat.
     // A recorded expectation is checked first: the step is done when what it
     // produced is there, not merely when the click landed.
-    if (env.ok && step.expect) {
-      const expected = waitForRecordedExpectation(step.expect);
-      if (expected) {
-        // `maxWaitMs` when the person set one, else the settle the recorder
-        // measured for this step, else the default — the budget of a bounded
-        // poll, never a pause (A6-10).
-        const budget = expectBudgetMs(step.expect, step.maxWaitMs);
-        const met = await execute('wait_for_state', { ...expected, timeoutMs: budget }, { allowedOrigins: origins, signal, index: i });
-        personMs += Number(met.evidence?.waitedForPersonMs) || 0;
-        if (met.ok) {
-          env = { ...env, evidence: { ...env.evidence, expectationMet: true, ...(met.evidence?.elapsedMs ? { expectationWaitedMs: met.evidence.elapsedMs } : {}) } };
-        } else {
-          // The step's own summary describes a success; the failure has to say
-          // what was missing, or the run report tells the person the step worked.
-          const message = `The step ran, but what it produced did not appear: ${met.summary}`;
-          env = {
-            ...env,
-            ok: false,
-            state: 'failed',
-            summary: message,
-            error: { code: 'POSTCONDITION_NOT_MET', message },
-            evidence: { ...env.evidence, expectationMet: false, ...(met.evidence?.notReady ? { notReady: met.evidence.notReady } : {}) },
-          };
-        }
-      }
-    }
+    const waitForOutcome = async waitArgs => {
+      const met = await execute('wait_for_state', waitArgs, { allowedOrigins: origins, signal, index: i });
+      personMs += Number(met.evidence?.waitedForPersonMs) || 0;
+      return met;
+    };
+    env = await verifyOutcome(step, env, waitForOutcome, signal);
     const resolver = { by: null, attempts: 0, waitedMs: 0, spentMs: 0 };
-    if (step.onFail !== 'skip' && !unsafe.has(i)) {
+    if (step.onFail !== 'skip' && !unsafe.has(i) && env.evidence?.expectationMet !== false) {
       for (let attempt = 1; attempt <= MAX_RESOLVER_ATTEMPTS; attempt++) {
         if (signal?.aborted) break;
-        const ineffective = step.tool === 'element_click' && env.ok && env.evidence?.noObservableChange === true;
+        const ineffective = step.tool === 'element_click' && env.ok && !env.evidence?.expectationMet && env.evidence?.noObservableChange === true;
         if (env.ok && !ineffective) break;
         const hit = classify(env, step, {
           learnedMs: usualMs,
@@ -247,13 +239,24 @@ async function run(wf, {
         });
         if (!hit || hit.then !== 'retry_step' || !mayRetryInPlace(hit, env, step)) break;
         if (hit.id === 'click_no_effect' && resolver.attempts >= MAX_INPLACE_CLICK_RETRIES) break;
-        const budget = Math.min(hit.budgetMs, MAX_STEP_RESOLVE_MS - resolver.spentMs);
-        if (budget < 250 || activeMs() + budget >= deadlineMs) break;
+        const observationMs = hit.id === 'click_no_effect' ? CLICK_RETRY_OBSERVATION_MS : 0;
+        const budget = Math.min(hit.budgetMs, MAX_STEP_RESOLVE_MS - resolver.spentMs) - observationMs;
+        if (budget < 250 || activeMs() + observationMs + budget >= deadlineMs) break;
         resolver.by = hit.id;
         resolver.attempts += 1;
         onStep({ index: i, tool: step.tool, retry: resolver.attempts, resolving: hit.id });
+        if (observationMs) {
+          await pause(observationMs, signal);
+          if (signal?.aborted) return stopped('CANCELLED', `Cancelled while observing step ${i + 1}.`, i, null);
+          resolver.waitedMs += observationMs;
+          resolver.spentMs += observationMs;
+        }
         const waited = await execute('wait_for_state', { ...hit.wait, timeoutMs: budget }, { allowedOrigins: origins, signal, index: i });
         personMs += Number(waited.evidence?.waitedForPersonMs) || 0;
+        if (signal?.aborted) {
+          env = { ok: false, state: 'failed', summary: 'Cancelled during recovery.', error: { code: 'CANCELLED' } };
+          break;
+        }
         // `waitedMs` is the time the resolver waited (what a report shows);
         // `spentMs` also counts the retried step, so it bounds the resolve budget.
         const waitedMs = Number(waited.evidence?.elapsedMs) || 0;
@@ -261,12 +264,28 @@ async function run(wf, {
         resolver.spentMs += waitedMs;
         // The blocker did not clear: keep the step's own failure, and say what it was waiting on.
         if (!waited.ok) break;
+        if (hit.id === 'click_no_effect') {
+          const checkpoint = env.evidence?.retryCheckpoint;
+          if (!checkpoint || checkpoint !== waited.evidence?.retryCheckpoint) {
+            const message = 'Network activity changed or tracking was interrupted after the click. Check the result before continuing.';
+            env = { ...env, ok: false, state: 'failed', summary: message, error: { code: 'POSTCONDITION_NOT_MET', message } };
+            break;
+          }
+        }
         const retryStarted = Date.now();
         env = await execute(step.tool, args, { allowedOrigins: origins, signal, index: i });
         personMs += Number(env.evidence?.waitedForPersonMs) || 0;
+        env = await verifyOutcome(step, env, waitForOutcome, signal);
         resolver.spentMs += Date.now() - retryStarted;
         if (CONFIRMATION_RISKS.has(env.evidence?.risk)) unsafe.set(i, `step ${i + 1} (${step.tool}) needed the user's approval`);
+        if (env.evidence?.expectationMet !== undefined) break;
       }
+    }
+    // Group recovery can revisit earlier steps, including optional ones.
+    // A successful press is never a safe restart point, even on a local DOM change.
+    if (PAGE_CHANGE_TOOLS.has(step.tool) && !unsafe.has(i)
+        && (env.ok || !ACTION_DID_NOT_RUN_CODES.has(env.error?.code))) {
+      unsafe.set(i, `step ${i + 1} (${step.tool}) may already have acted`);
     }
     const record = {
       index: i,
@@ -307,7 +326,7 @@ async function run(wf, {
       resolved: Boolean(record.resolved),
       ok: env.ok && !(step.expectChange && env.evidence?.noObservableChange),
     });
-    if (env.ok) {
+    if (env.ok && !(step.expectChange && env.evidence?.noObservableChange)) {
       completed.add(i);
       if (env.evidence?.navigated || env.evidence?.domChanged) pageChanged.add(i);
       const activeStepMs = record.ms - (Number(env.evidence?.waitedForPersonMs) || 0);
@@ -360,11 +379,23 @@ async function run(wf, {
         onStep({ index: i, tool: step.tool, retry: recovery.attempt, recovered: true });
         if (recovery.backoffMs > 0) await pause(recovery.backoffMs, signal);
         if (signal?.aborted) return stopped('CANCELLED', `Cancelled while recovering from step ${i + 1}.`, i, null);
-        // Cleanup (e.g. press Escape, close the dialog) is best effort: the retry itself decides.
         for (const cleanup of recovery.before) {
+          let result;
           try {
-            await execute(cleanup.tool, substitute(cleanup.args, values), { allowedOrigins: origins, signal, index: recovery.from });
-          } catch { /* cleanup must never fail the recovery */ }
+            result = await execute(cleanup.tool, substitute(cleanup.args, values), { allowedOrigins: origins, signal, index: recovery.from });
+          } catch {
+            result = { ok: false };
+          }
+          if (signal?.aborted || !result.ok) {
+            const failure = signal?.aborted ? 'CANCELLED' : result.error?.code ?? 'INTERNAL';
+            return stopped(failure, `Recovery stopped during ${cleanup.tool} before step ${i + 1}. Check the page before continuing.`, i, null, result.state);
+          }
+          // Every configured range includes its failing step. Remember cleanup
+          // presses there so another failure cannot repeat them.
+          if (PAGE_CHANGE_TOOLS.has(cleanup.tool) || CONFIRMATION_RISKS.has(result.evidence?.risk)
+              || (cleanup.tool === 'field_fill' && SENSITIVE_TARGET.test(targetWords(cleanup.args.target)))) {
+            unsafe.set(i, `cleanup for step ${i + 1} may already have acted`);
+          }
         }
         recoveries.push({ at: i, code, from: recovery.from, attempt: recovery.attempt, cause: recovery.cause });
         pendingRecovery = { from: recovery.from, attempt: recovery.attempt, cause: recovery.cause };
@@ -387,6 +418,8 @@ async function run(wf, {
       }
       record.ok = false;
       record.code = 'POSTCONDITION_NOT_MET';
+      record.state = 'failed';
+      record.summary = 'The recorded change was not observed. Check the page before resuming.';
       await captureFailure(record, 'POSTCONDITION_NOT_MET');
       return stopped('POSTCONDITION_NOT_MET',
         `Step ${i + 1} (${step.tool}) changed the page when it was recorded, but nothing changed now. Stopped.`, i,

@@ -217,7 +217,7 @@ test('AU-08: a click is repeated in place only when it provably did not run, or 
     { ok: true, evidence: { noObservableChange: true, risk: 'reversible', requestsStarted: 0 } },
     click,
   );
-  assert.equal(mayRetryInPlace(noEffect, { evidence: { risk: 'reversible' } }, click), true);
+  assert.equal(mayRetryInPlace(noEffect, { evidence: { risk: 'reversible' } }, click), false);
 
   const fill = classify(failure('TIMEOUT', { pendingRequests: 1 }), step('field_fill', { target, value: 'x' }));
   assert.equal(mayRetryInPlace(fill, failure('TIMEOUT'), step('field_fill', {})), true);

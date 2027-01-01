@@ -46,6 +46,8 @@ function createBridgeLink({
 
   let ws = null;
   let sessionStarted = false;
+  // Only this live MCP process remembers where its actions ran. Never persist a binding across tasks.
+  let resumeProfile;
   /** The bridge's package version (null from bridges before 0.3.1). */
   let bridgeVersion = null;
   let lastCloseCode = null;
@@ -78,6 +80,8 @@ function createBridgeLink({
         token: pairingToken(),
         protocolVersion: PROTOCOL_VERSION,
         session: SESSION_ID,
+        trackProfile: true,
+        resumeProfile,
         name: getSessionName(),
       }));
     });
@@ -100,6 +104,10 @@ function createBridgeLink({
         const entry = bridgeReplies.get(msg.id);
         bridgeReplies.delete(msg.id);
         entry.resolve(msg);
+        return;
+      }
+      if (msg.type === 'session_profile' && typeof msg.profile === 'string') {
+        resumeProfile = msg.profile;
         return;
       }
       if (msg.type === 'session_started') {

@@ -20,6 +20,14 @@ test.after(() => {
   fs.rmSync(sandbox, { recursive: true, force: true });
 });
 
+test('standard logs omit personal target context and slow request paths', () => {
+  const url = 'https://example.org/private-example';
+  const target = { name: 'private-example', label: 'private-example', within: 'private-example', href: url };
+  const args = log.describeArgs({ target, from: target, to: target, url, within: 'private-example' });
+  const result = log.describeResult({ page: { url }, evidence: { slowestRequest: { url } } });
+  assert.equal(JSON.stringify({ args, result }).includes('private-example'), false);
+});
+
 test('arguments are described without values, query strings, parameter values or approval ids', () => {
   const described = log.describeArgs({
     target: { role: 'button', name: 'Pay', within: 'Order 12' },
@@ -35,8 +43,8 @@ test('arguments are described without values, query strings, parameter values or
     assert.equal(text.includes(secret), false, `${secret} must not be logged`);
   }
   assert.deepEqual(described, {
-    target: { role: 'button', name: 'Pay', within: 'Order 12' },
-    url: 'https://shop.example/checkout',
+    target: { role: 'button' },
+    url: 'https://shop.example',
     valueLength: 14,
     option: ['label'],
     timeoutMs: 6000,
@@ -53,11 +61,12 @@ test('results carry outcome and evidence; page text only in verbose mode', () =>
   };
   const standard = log.describeResult(env);
   assert.deepEqual(standard, {
-    ok: false, state: 'failed', code: 'POSTCONDITION_NOT_MET', page: 'https://a.example/x',
+    ok: false, state: 'failed', code: 'POSTCONDITION_NOT_MET', page: 'https://a.example',
     evidence: { waitedForTargetMs: 1200, clickVia: 'dom', risk: 'financial' },
   });
   process.env.BROWSERZAP_LOG = 'verbose';
   assert.equal(log.describeResult(env).summary, env.summary);
+  assert.equal(log.describeArgs({ target: { name: 'Pay' } }).target.name, 'Pay');
   delete process.env.BROWSERZAP_LOG;
 });
 

@@ -84,7 +84,7 @@ function originAndPath(value) {
 
 /**
  * @param {object} deps
- * @param {Map<string, { ws: WebSocket | null, name: string, profile: string | null, builtIn?: boolean, acted?: boolean }>} deps.agentSessions
+ * @param {Map<string, { ws: WebSocket | null, name: string, profile: string | null, builtIn?: boolean, acted?: boolean, trackProfile?: boolean }>} deps.agentSessions
  *   server.js's session Map, shared by reference. Only `bindSession` writes `profile`.
  * @param {string | null} deps.labelsFile  Where profile names are kept; null keeps them in memory (tests).
  * @param {(msg: string) => void} deps.log
@@ -471,6 +471,10 @@ function createProfileRouter({ agentSessions, labelsFile, log, sendTo, safeSend,
     const session = agentSessions.get(sessionId);
     if (!session || session.profile === profileId) return;
     if (session.profile) sendTo(profileSocket(session.profile), { type: 'session_end', session: sessionId });
+    // A confirmed switch after the first action changes the reconnect destination too.
+    if (session.profile && session.trackProfile && session.acted) {
+      sendTo(session.ws, { type: 'session_profile', profile: profileId });
+    }
     session.profile = profileId;
     sendTo(profileSocket(profileId), { type: 'session_start', session: sessionId, name: session.name });
     log(`Agent "${session.name}" acts in profile "${profiles.get(profileId)?.label}" (session: ${sessionId})`);

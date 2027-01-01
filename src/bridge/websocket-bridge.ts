@@ -55,7 +55,7 @@ export interface BridgeCallbacks {
   onMessage: (message: AgentMessage) => void | Promise<void>;
   /** Panel replies and run progress (protocol 3). */
   onPanel?: (message: PanelResponseMessage | PanelEventMessage) => void;
-  onStatusChange: (status: ConnectionStatus, reason?: string) => void;
+  onStatusChange: (status: ConnectionStatus, reason: string | undefined, previous: ConnectionStatus) => void;
   /** The bridge paired this profile and handed over the install token. Persist it. */
   onPaired?: (token: string) => void;
   /** Did the native messaging host answer? false means `npx browserzap setup` is needed. */
@@ -210,9 +210,10 @@ export class WebSocketBridge {
 
   private setStatus(status: ConnectionStatus, reason?: string) {
     if (this._status === status && this.conflictReason === (reason ?? null)) return;
+    const previous = this._status;
     this._status = status;
     this.conflictReason = reason ?? null;
-    this.callbacks.onStatusChange(status, reason);
+    this.callbacks.onStatusChange(status, reason, previous);
   }
 
   /** Start polling for the bridge. Call once on startup. */

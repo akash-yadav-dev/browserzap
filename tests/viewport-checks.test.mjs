@@ -82,6 +82,33 @@ test('small text starts below 12 px', () => {
   assert.equal(isSmallText(Number.NaN), false);
 });
 
+test('indexed tap checks agree with an exhaustive scan across cell and distance boundaries', () => {
+  let seed = 42;
+  const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  for (const count of [12, 63, 64, 65, 150, 500]) {
+    const boxes = Array.from({ length: count }, () => ({
+      x: rand() * 800 - 400, y: rand() * 800 - 400,
+      width: rand() * 50, height: rand() * 50, inline: rand() < 0.1,
+    }));
+    boxes.push({ x: -5000, y: 40, width: 10000, height: 8, inline: true });
+    for (const x of [0, 24, 47.999, 72, 96.001]) boxes.push({ x, y: 900, width: 8, height: 8, inline: false });
+    const visible = b => b.width > 1 && b.height > 1;
+    const small = b => visible(b) && !b.inline && isSmallTapTarget(b.width, b.height);
+    const expected = [];
+    boxes.forEach((b, i) => {
+      if (!small(b)) return;
+      const x = b.x + b.width / 2, y = b.y + b.height / 2;
+      if (boxes.some((o, j) => {
+        if (i === j || !visible(o)) return false;
+        const dx = Math.max(o.x - x, 0, x - (o.x + o.width));
+        const dy = Math.max(o.y - y, 0, y - (o.y + o.height));
+        return Math.hypot(dx, dy) < 12 || (small(o) && Math.hypot(x - (o.x + o.width / 2), y - (o.y + o.height / 2)) < 24);
+      })) expected.push(i);
+    });
+    assert.deepEqual(failingTapTargets(boxes), expected);
+  }
+});
+
 test('a tap target counts as small below 24 px in either direction', () => {
   assert.equal(isSmallTapTarget(23.9, 40), true);
   assert.equal(isSmallTapTarget(40, 23.9), true);

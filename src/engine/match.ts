@@ -7,7 +7,7 @@ import { collectClickable, clickableLeafMatches, effectiveName, effectiveRole, p
 import { containerChain, nearestContainer } from './context';
 import { clip, composedContains, norm, textOf } from './dom';
 import { interactiveLayer } from './popup';
-import { type Entry, collectByRole, collectInteractive, describe, fingerprint, visibleOf } from './entries';
+import { type Entry, collectByRole, collectInteractive, describe, fingerprint, riskOf, visibleOf } from './entries';
 import { isFormField } from './names';
 import { state } from './state';
 import { INTERACTIVE_ROLES, MAX_AMBIGUOUS_CANDIDATES, MAX_CANDIDATES } from './vocabulary';
@@ -95,7 +95,7 @@ export function withinMatches(entries: Entry[], within: string): Entry[] {
   return [];
 }
 
-export function resolveRef(ref: string): Entry | EngineFailure {
+export function resolveRef(ref: string, expectedRisk?: unknown): Entry | EngineFailure {
   const record = state.refs.get(ref);
   const el = record?.el.deref();
   if (!record || !el) {
@@ -109,6 +109,10 @@ export function resolveRef(ref: string): Entry | EngineFailure {
   }
   const role = effectiveRole(el);
   const { name, source } = effectiveName(el, role);
+  // A disclosure can become a submitter without changing its name or position.
+  if (expectedRisk !== undefined && riskOf(el, role, name) !== expectedRisk) {
+    return fail('STALE_SNAPSHOT', 'The action changed before the press. Run page_inspect again.');
+  }
   if (fingerprint(role, name) !== record.fingerprint) {
     return fail('STALE_SNAPSHOT', `The element behind ${ref} changed (now ${role} "${clip(name, 40)}"). Run page_inspect again.`, {
       staleFingerprint: record.fingerprint,

@@ -57,6 +57,7 @@ test('B-10: a paired extension asks the helper to start the bridge after a faile
   let server = null;
   let helperCalls = 0;
   const statuses = [];
+  const transitions = [];
 
   const startServer = () => new Promise((resolve, reject) => {
     server = new WebSocketServer({ host: '127.0.0.1', port });
@@ -89,7 +90,10 @@ test('B-10: a paired extension asks the helper to start the bridge after a faile
 
   const bridge = new WebSocketBridge({
     onMessage: () => {},
-    onStatusChange: (status) => statuses.push(status),
+    onStatusChange: (status, reason, previous) => {
+      statuses.push(status);
+      transitions.push([previous, status, bridge.status]);
+    },
   }, { browser: 'chrome', instanceId: 'test-instance', token: 'paired-token' }, port, { nativeHello });
 
   try {
@@ -103,6 +107,9 @@ test('B-10: a paired extension asks the helper to start the bridge after a faile
     // While connected it must not keep spawning the helper.
     await new Promise((resolve) => setTimeout(resolve, 2500));
     assert.equal(helperCalls, 1, 'no helper call while the connection is healthy');
+    bridge.disconnect();
+    assert.deepEqual(transitions.at(-1), ['connected', 'disconnected', 'disconnected']);
+    assert.equal(transitions.filter(([from]) => from === 'connected').length, 1);
   } finally {
     bridge.disconnect();
     await new Promise((resolve) => server?.close(resolve) ?? resolve());

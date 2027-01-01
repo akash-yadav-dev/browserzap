@@ -70,6 +70,16 @@ test('modules that need only the port, the loopback host or the protocol number 
 
 // ─── Static contract ─────────────────────────────────────────────────────────
 
+test('local dispatch has a known owner and only workflow tools route to workflows', () => {
+  const { localHandler, TOOL_FAMILIES } = require('../bridge-server/tools.js');
+  const owners = new Set(['session', 'profiles', 'feedback', 'feedbackWait', 'downloads', 'workflow']);
+  for (const tool of LOCAL_TOOLS) assert.ok(owners.has(localHandler(tool)), tool);
+  assert.deepEqual([...LOCAL_TOOLS].filter(name => localHandler(name) === 'workflow').sort(), [...TOOL_FAMILIES.workflow].sort());
+  assert.equal(localHandler('feedback_wait'), 'feedbackWait');
+  assert.equal(localHandler('chat_reply'), undefined);
+  assert.equal(localHandler('constructor'), undefined);
+});
+
 test('MCP tools, the bridge allowlist and the extension allowlist agree', () => {
   const protocolSource = fs.readFileSync(path.join(root, 'src', 'types', 'protocol.ts'), 'utf8');
   const block = protocolSource.match(/AGENT_ACTIONS = \[([\s\S]*?)\] as const/);
@@ -378,7 +388,7 @@ test('the compile-time E2E build shortens exactly four timers, and nothing else'
   assert.ok(block, 'E2E_LIMITS must be declared in src/types/limits.ts');
   assert.match(block[1], /\.\.\.PRODUCTION_LIMITS/, 'everything else comes from the production values');
   const overrides = Object.fromEntries([...block[1].matchAll(/([A-Z_]+):\s*([\d_]+)/g)].map((m) => [m[1], Number(m[2].replace(/_/g, ''))]));
-  assert.deepEqual(overrides, { DEBUGGER_IDLE_MS: 2500, TAB_TRIM_IDLE_MS: 3000, SESSION_GRACE_MS: 2000, APPROVAL_HOLD_MS: 5000 });
+  assert.deepEqual(overrides, { DEBUGGER_IDLE_MS: 2500, TAB_TRIM_IDLE_MS: 3000, SESSION_GRACE_MS: 8000, APPROVAL_HOLD_MS: 5000 });
   assert.match(source, /LIMITS = __BROWSERZAP_E2E__ \? E2E_LIMITS : PRODUCTION_LIMITS/, 'one compile-time choice, no runtime switch');
 
   const webpackConfig = fs.readFileSync(path.join(root, 'webpack.config.js'), 'utf8');
@@ -407,13 +417,14 @@ test('only these files send a mouse press, and each of them asks the page to ste
   const pressers = walk(path.join(root, 'src')).filter((f) => /\.tsx?$/.test(f) && fs.readFileSync(f, 'utf8').includes('mousePressed'))
     .map((f) => path.relative(root, f).replaceAll('\\', '/')).sort();
   // A new file here means a new way to press: it must call yieldAt() (or aimAndCheck) before the press, and be added to this list.
-  assert.deepEqual(pressers, ['src/actions/input.ts', 'src/pointer/actions.ts', 'src/selection/actions.ts']);
+  assert.deepEqual(pressers, ['src/actions/input.ts']);
   const text = (f) => fs.readFileSync(path.join(root, f), 'utf8');
   for (const f of ['src/pointer/actions.ts', 'src/selection/actions.ts']) {
-    assert.match(text(f), /await yieldAt\(/, `${f} presses the mouse and must yield first`);
+    assert.match(text(f), /await beginMouseGesture\(/, `${f} starts presses through the guarded operation`);
   }
   const input = text('src/actions/input.ts');
   const body = (name) => input.slice(input.indexOf(name), input.indexOf('\n}\n', input.indexOf(name)));
+  assert.match(body('export async function beginMouseGesture'), /await yieldAt\([\s\S]*await sendInput\([^;]*mouseMoved[\s\S]*await sendInput\([^;]*mousePressed/);
   assert.match(body('export async function trustedClickPoint'), /await yieldAt\(/);
   assert.match(body('export async function clickResolved'), /'aimAndCheck'/, 'a click is aimed (and yielded) before it is pressed');
   // The page side: both the aim and the dispatch-time check name their point to the overlays.

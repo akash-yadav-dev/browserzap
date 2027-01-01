@@ -12,6 +12,7 @@ import { CHAT_ENABLED } from './features';
 import { PANEL_SESSION } from './Header';
 import type { TranscriptEntry } from '../utils/transcript';
 import { Markdown } from './markdown';
+import { ToolCall } from './ToolCall';
 
 export interface SentMessage {
   at: number;
@@ -31,45 +32,7 @@ const STARTERS = [
 ];
 
 const timeOf = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-const LOG_DOT: Record<string, string> = { success: 'bg-ok', error: 'bg-danger', pending: 'bg-warn animate-pulse motion-reduce:animate-none' };
 
-/**
- * The log keeps the wire names (`fill`, `target=Email value=<12 chars>`); the
- * conversation says what happened in words. Display only: nothing new is read.
- */
-function describe(action: string, details?: string): { text: string; detail: string } {
-  const target = /target=(.+?)(?= within=| value=| onto=|$)/.exec(details ?? '')?.[1];
-  const onto = /onto=(.+?)(?= target=| within=|$)/.exec(details ?? '')?.[1];
-  const what = target ? `“${target}”` : '';
-  const url = action === 'navigate' ? (details ?? '').replace(/^https?:\/\//, '') : '';
-  const words: Record<string, string> = {
-    inspect: 'Read the page',
-    click: what ? `Clicked ${what}` : 'Clicked',
-    fill: what ? `Typed into ${what}` : 'Typed into a field',
-    select_option: what ? `Chose an option in ${what}` : 'Chose an option',
-    wait_for: 'Waited for the page',
-    navigate: url ? `Opened ${url}` : 'Opened a page',
-    screenshot: 'Took a screenshot',
-    upload: what ? `Attached a file to ${what}` : 'Attached a file',
-    console: 'Read the console',
-    network: 'Read the network requests',
-    press_key: /^text=/.test(details ?? '') ? 'Typed text at the cursor'
-      : `Pressed ${(details ?? '').replace(/target=.*$/, '').trim() || 'a key'}`,
-    drag: what ? `Dragged ${what}${onto ? ` onto “${onto}”` : ''}` : 'Dragged',
-    select_text: what ? `Selected text in ${what}` : 'Selected text',
-    hover: what ? `Pointed at ${what}` : 'Pointed at an element',
-    scroll: 'Scrolled',
-    new_tab: 'Opened a helper tab',
-    close_tab: 'Closed a helper tab',
-    'Needs approval': 'Asked for your approval',
-    'Needs the user to type it': 'Asked you to type this yourself',
-    pause: 'Handed the tab to you',
-  };
-  const text = words[action] ?? action.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
-  // Keep a detail only when it adds something the sentence does not already say.
-  const known = action in words && action !== 'Needs approval' && action !== 'Needs the user to type it' && action !== 'pause';
-  return { text, detail: known ? '' : details ?? '' };
-}
 
 /**
  * Noise the person does not need in a conversation: the built-in runner coming and going, and connection
@@ -127,18 +90,6 @@ function runsOf(entries: ActionLogEntry[]): Run[] {
   return runs;
 }
 
-function Step({ e }: { e: ActionLogEntry }) {
-  const { text, detail } = describe(e.action, e.details);
-  return (
-    <div class="log-entry log-source ai msg" title={`${timeOf(e.timestamp)} · ${e.action}`}>
-      <span class={`log-status ${e.status} mt-1.5 size-1.5 shrink-0 rounded-full ${LOG_DOT[e.status] ?? 'bg-fg-2'}`} />
-      <div class="min-w-0 flex-1">
-        <div class="break-words">{text}</div>
-        {detail && <div class="text-[11px] text-fg-2">{detail}</div>}
-      </div>
-    </div>
-  );
-}
 
 /** A run of steps: the last few, with the earlier ones one click away (a failed step is never folded away). */
 function StepRun({ steps }: { steps: ActionLogEntry[] }) {
@@ -152,7 +103,9 @@ function StepRun({ steps }: { steps: ActionLogEntry[] }) {
           {folded.length} earlier steps
         </button>
       )}
-      {steps.filter((e) => folded.length <= 1 || !hidden.has(e)).map((e, k) => <Step key={`${e.timestamp}-${k}`} e={e} />)}
+      {steps.map((e, k) => folded.length > 1 && hidden.has(e) ? null : (
+        <ToolCall key={`${e.timestamp}-${k}`} entry={e} onInspect={() => setOpen(true)} />
+      ))}
     </>
   );
 }
@@ -184,11 +137,12 @@ function dedupe<T>(list: T[], key: (item: T) => string): T[] {
   });
 }
 
-export function Chat({ log, sent, history, sessions, scroller, hidden, onClear }: {
+export function Chat({ clearedAt, log, sent, history, sessions, scroller, hidden, onClear }: {
+  clearedAt: number;
   log: ActionLogEntry[]; sent: SentMessage[]; history: TranscriptEntry[]; sessions: AgentSession[];
   scroller: { current: HTMLElement | null }; hidden: boolean; onClear: () => void;
 }) {
-  const [clearedAt, setClearedAt] = useState(0);
+
   const { items, conversation } = useMemo(() => {
     const names = new Map(sessions.map((s) => [s.id, s.name]));
     const allLog = dedupe([...restoredLog(history), ...log], (e) => `${e.timestamp}|${e.action}|${e.details ?? ''}`);
@@ -202,15 +156,15 @@ export function Chat({ log, sent, history, sessions, scroller, hidden, onClear }
   const pinned = useRef(true);
   useEffect(() => {
     const el = scroller.current;
-    if (!el) return;
+    if (!el || hidden) return;
     const onScroll = () => { pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48; };
     el.addEventListener('scroll', onScroll, { passive: true });
     return () => el.removeEventListener('scroll', onScroll);
-  }, [scroller.current]);
+  }, [scroller.current, hidden]);
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [items.length, log[log.length - 1]?.status]);
+    if (!hidden && el && pinned.current) el.scrollTop = el.scrollHeight;
+  }, [hidden, items.length, log[log.length - 1]?.status]);
 
   return (
     <section id="log-panel" class="workspace-pane flex min-h-full flex-col" role="tabpanel" aria-labelledby="workspace-tab-activity" tabIndex={0} hidden={hidden}>
@@ -244,7 +198,7 @@ export function Chat({ log, sent, history, sessions, scroller, hidden, onClear }
       </div>
       {items.length > 0 && (
         <div class="mt-auto flex justify-center pb-2">
-          <button id="clear-log-btn" class="btn btn-ghost text-[11px]" onClick={() => { setClearedAt(Date.now()); onClear(); }}>Clear conversation</button>
+          <button id="clear-log-btn" class="btn btn-ghost text-[11px]" onClick={onClear}>Clear conversation</button>
         </div>
       )}
     </section>

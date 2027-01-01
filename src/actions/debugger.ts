@@ -260,12 +260,17 @@ function clearSession(tabId: number, { forgetCancel = false }: { forgetCancel?: 
   if (forgetCancel) setUserDetached(tabId, false);
   attachedAt.delete(tabId);
   // `attaching` is left alone: an attach in flight removes its own entry when it ends (ensureDebuggerAttached).
-  networkOn.delete(tabId);
-  bodiesOn.delete(tabId);
-  networkEnabling.delete(tabId);
+  resetNetworkDomain(tabId);
   clearTimeout(idleTimers.get(tabId));
   idleTimers.delete(tabId);
   inUse.delete(tabId);
+}
+
+function resetNetworkDomain(tabId: number): void {
+  networkOn.delete(tabId);
+  bodiesOn.delete(tabId);
+  networkEnabling.delete(tabId);
+  untrackTab(tabId);
 }
 
 /**
@@ -295,7 +300,6 @@ export function onSessionCleanup(cleanup: SessionCleanup): void {
 export function markDetached(tabId: number): void {
   clearSession(tabId, { forgetCancel: true });
   bodiesWanted.delete(tabId);
-  untrackTab(tabId);
   devlogDetached(tabId);
   for (const cleanup of sessionCleanups) cleanup.forgotten(tabId);
   for (const hook of releaseHooks) {
@@ -317,7 +321,6 @@ const idleTimers = new Map<number, ReturnType<typeof setTimeout>>();
 /** Detach now. Safe on a tab that is not attached; keeps a "Cancel" the person pressed. */
 export async function detachDebugger(tabId: number): Promise<void> {
   clearSession(tabId);
-  untrackTab(tabId);
   // Chrome turns the console domains off with the session: capture goes on again at the next attach.
   consoleDetached(tabId);
   for (const cleanup of sessionCleanups) cleanup.detached(tabId);
@@ -380,7 +383,6 @@ chrome.debugger.onDetach.addListener((source, reason) => {
   // A cancel within moments of our own attach is Chrome's bar quirk, not the person (E-12): the next action attaches again.
   const sinceAttach = Date.now() - (attachedAt.get(source.tabId) ?? 0);
   clearSession(source.tabId);
-  untrackTab(source.tabId);
   devlogDetached(source.tabId);
   // Chrome clears its emulation overrides with the debugger: the record must go too.
   for (const cleanup of sessionCleanups) cleanup.detached(source.tabId);
@@ -397,6 +399,9 @@ export async function cdp<T = unknown>(tabId: number, method: string, params: Re
   } catch (err) {
     if (!(err instanceof Error) || !/Debugger is not attached/i.test(err.message)) throw err;
     attachedTabs.delete(tabId);
+    // Chrome can drop a session before onDetach arrives. Retain the action
+    // hold, but never carry the old request baseline into a new session.
+    resetNetworkDomain(tabId);
     await ensureDebuggerAttached(tabId);
     return cdpOnce<T>(tabId, method, params);
   }

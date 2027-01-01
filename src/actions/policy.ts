@@ -95,6 +95,7 @@ export async function requireApproval(
       approvalId: decision.approvalId,
       summary: request.summary,
       risk: request.risk,
+      category,
       ref: ringRef,
       canRemember: canAllowOnSite(category),
     }, 1500).catch(() => {});

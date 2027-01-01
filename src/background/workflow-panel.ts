@@ -42,7 +42,9 @@ type StoredStep = RecordedStep & { id?: string; at: number; navigated?: boolean 
 
 export function createWorkflowPanel(deps: Deps) {
   let run: PanelRun | null = null;
-  let recording: { tabId: number; startedAt: number; url: string; stopped: boolean; steps: StoredStep[] } | null = null;
+  let recording: { draftId: string; tabId: number; startedAt: number; url: string; stopped: boolean; steps: StoredStep[] } | null = null;
+  let starting = false;
+  let saving = false;
   const typed = new Map<string, string>();
   const pending = new Map<string, { resolve: (r: PanelResponseMessage) => void; timer: ReturnType<typeof setTimeout> }>();
   let seq = 0;
@@ -84,7 +86,18 @@ export function createWorkflowPanel(deps: Deps) {
   // ─── Recording ─────────────────────────────────────────────────────────────
 
   async function startRecording(tabId: number): Promise<{ ok: boolean; error?: string }> {
-    if (recording && !recording.stopped) return { ok: false, error: 'Already recording. Stop or discard it first.' };
+    if (recording || starting) {
+      return { ok: false, error: 'Save or discard the current recording first.' };
+    }
+    starting = true;
+    try {
+      return await beginRecording(tabId);
+    } finally {
+      starting = false;
+    }
+  }
+
+  async function beginRecording(tabId: number): Promise<{ ok: boolean; error?: string }> {
     // Pressing Record while the page is still loading: wait for it (bounded).
     let tab = await chrome.tabs.get(tabId).catch(() => null);
     for (let i = 0; tab && tab.status !== 'complete' && i < 50; i++) {
@@ -95,6 +108,7 @@ export function createWorkflowPanel(deps: Deps) {
     if (!/^https?:/i.test(url)) return { ok: false, error: 'Open the web page you want to start from, then press Record.' };
     typed.clear();
     recording = {
+      draftId: crypto.randomUUID(),
       tabId,
       startedAt: Date.now(),
       url,
@@ -104,7 +118,11 @@ export function createWorkflowPanel(deps: Deps) {
     try {
       await runEngine(tabId, 'recordStart');
     } catch (err) {
-      recording = null;
+      if (recording?.stopped) deps.changed();
+      else {
+        recording = null;
+        typed.clear();
+      }
       return { ok: false, error: `BrowserZap cannot record on this page: ${err instanceof Error ? err.message : String(err)}` };
     }
     deps.log('Recording started', new URL(url).host);
@@ -114,8 +132,10 @@ export function createWorkflowPanel(deps: Deps) {
 
   async function stopRecording(): Promise<void> {
     if (!recording) return;
-    recording.stopped = true;
-    await runEngine(recording.tabId, 'recordStop').catch(() => {});
+    const draft = recording;
+    draft.stopped = true;
+    await runEngine(draft.tabId, 'recordStop').catch(() => {});
+    if (recording !== draft) return;
     deps.log('Recording stopped', `${recording.steps.length} step(s)`);
     deps.changed();
   }
@@ -222,15 +242,26 @@ export function createWorkflowPanel(deps: Deps) {
 
   async function saveRecording(name: string, description: string, keepValues: boolean, overwrite: boolean): Promise<PanelResponseMessage> {
     if (!recording) return { type: 'panel_response', id: '', ok: false, error: { code: 'INVALID_ARGUMENT', message: 'Nothing has been recorded.' } };
-    if (!recording.stopped) await stopRecording();
-    const reply = await request('save', { definition: definition(name, description, keepValues), overwrite });
-    if (reply.ok) {
-      deps.log('Workflow saved', name);
-      recording = null;
-      typed.clear();
-      deps.changed();
+    if (saving) return { type: 'panel_response', id: '', ok: false, error: { code: 'TAB_BUSY', message: 'A recording is being saved.' } };
+    const draft = recording;
+    saving = true;
+    try {
+      if (!draft.stopped) await stopRecording();
+      if (draft !== recording) return { type: 'panel_response', id: '', ok: false, error: { code: 'CANCELLED', message: 'Recording discarded.' } };
+      const count = draft.steps.length;
+      const reply = await request('save', { definition: definition(name, description, keepValues), overwrite });
+      // A slow reply belongs only to the snapshot submitted. A stopped draft
+      // can still lose steps through Remove while the bridge is saving.
+      if (reply.ok && draft === recording && count === draft.steps.length) {
+        deps.log('Workflow saved', name);
+        recording = null;
+        typed.clear();
+        deps.changed();
+      }
+      return reply;
+    } finally {
+      saving = false;
     }
-    return reply;
   }
 
   function state(): { workflowRun: PanelRun | null; recording: RecordingState | null } {
@@ -238,9 +269,10 @@ export function createWorkflowPanel(deps: Deps) {
       workflowRun: run,
       recording: recording
         ? {
+            draftId: recording.draftId,
             tabId: recording.tabId,
             startedAt: recording.startedAt,
-            // No ids or values reach the panel; it shows labels and flags only.
+            // No page step ids or typed values reach the panel.
             steps: recording.steps.map(({ id: _i, at: _a, navigated: _n, ...s }) => s),
             ...(recording.stopped ? { stopped: true } : {}),
           } as RecordingState
@@ -248,5 +280,9 @@ export function createWorkflowPanel(deps: Deps) {
     };
   }
 
-  return { request, onBridge, startRecording, stopRecording, discardRecording, removeStep, onRecorderMessage, onTabUpdated, onTabRemoved, saveRecording, state };
+  function ownsDraft(id: unknown): boolean {
+    return recording !== null && recording.draftId === id;
+  }
+
+  return { ownsDraft, request, onBridge, startRecording, stopRecording, discardRecording, removeStep, onRecorderMessage, onTabUpdated, onTabRemoved, saveRecording, state };
 }

@@ -12,7 +12,7 @@ import { engine, TARGET_POLL_START_MS } from './engine-client';
 import { clickResolved, clickVariantOf, cursorLabel, drawCursor, movedAtClick, NotClicked, sendInput } from './input';
 import { ensureDebuggerAttached } from './debugger';
 import { type Observation, observeAfter } from './verify';
-import { networkState } from './network';
+import { networkState, retryCheckpoint } from './network';
 import { settleBeforeAction } from './settle';
 import { offsetPoints } from '../pointer/actions';
 import { concludeReads, describeSiteError, SITE_ERROR_NEXT } from './site';
@@ -108,7 +108,7 @@ export async function doClick(id: string, ctx: ActionContext, params: Params): P
     if (!again.ok) throw fromEngine(again);
     resolved = again;
     const now = await pressedBy(ctx, resolved, offset);
-    if (pressPrint(now) !== pressPrint(pressed)) {
+    if (now.risk !== pressed.risk || pressPrint(now) !== pressPrint(pressed)) {
       throw new ActionFailure('STALE_SNAPSHOT', `The page changed while waiting for approval: ${describeResolved(pressed)} is no longer where the click would land, so nothing was clicked.`, {
         nextAction: 'Run page_inspect and click the control again.',
       });
@@ -143,7 +143,7 @@ export async function doClick(id: string, ctx: ActionContext, params: Params): P
       waitedMs += again.waitedMs;
       // What the click would press now needs the same answer as before: anything else that needs one is not clicked.
       const now = await pressedBy(ctx, resolved, offset);
-      if (CONFIRMATION_RISKS.has(now.risk) && !(consequential && pressPrint(now) === pressPrint(pressed))) throw err;
+      if (CONFIRMATION_RISKS.has(now.risk) && !(consequential && now.risk === pressed.risk && pressPrint(now) === pressPrint(pressed))) throw err;
       pressed = now;
     }
   }
@@ -156,6 +156,8 @@ export async function doClick(id: string, ctx: ActionContext, params: Params): P
     ref: resolved.ref,
     state: resolved.state,
     networkStarted,
+    networkTrackingId: netBefore.trackingId,
+    networkOutbound: netBefore.outbound,
     networkNavigations: netBefore.navigations,
     networkWrites: netBefore.writes,
     mayNavigate: resolved.mayNavigate,
@@ -168,6 +170,9 @@ export async function doClick(id: string, ctx: ActionContext, params: Params): P
   if (settledMs > 0) evidence.waitedForSettleMs = settledMs;
   Object.assign(evidence, waitEvidence(waitedMs, busyMs, slowestSeen));
   evidence.risk = pressed.risk;
+  if (evidence.noObservableChange && evidence.requestsStarted === 0 && pressed.risk === 'reversible') {
+    evidence.retryCheckpoint = retryCheckpoint(netBefore.trackingId, netBefore.outbound);
+  }
   if (pressed.ref !== resolved.ref) evidence.pressed = { ref: pressed.ref, role: pressed.role, name: pressed.name };
   evidence.clickVia = clickVia;
   if (variant.button !== 'left' || variant.clickCount !== 1 || variant.modifiers) {

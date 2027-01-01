@@ -212,6 +212,43 @@ test('bad run input is refused before any step runs', async () => {
 
 // ─── Recorder ────────────────────────────────────────────────────────────────
 
+test('a recorder with retention disabled never caches text or exposes a default', () => {
+  const rec = new wfs.Recorder({ name: 'no-cache', retainValues: false });
+  rec.observe('field_fill', { target: { label: 'Name' }, value: 'Sample name' }, ok({ evidence: { length: 11 } }));
+  rec.observe('browser_press_key', { text: 'Sample note' }, ok({ evidence: { typedChars: 11 } }));
+  assert.deepEqual(rec.values, {});
+  assert.equal(JSON.stringify(rec.definition({ keepValues: true })).includes('Sample'), false);
+});
+
+test('MCP recording requires process opt-in and a stop request to keep defaults', async (t) => {
+  const { createWorkflowTools } = require('../bridge-server/mcp-workflow-tools.js');
+  const key = 'BROWSERZAP_ALLOW_RECORDED_DEFAULTS';
+  const prior = process.env[key];
+  t.after(() => {
+    if (prior === undefined) delete process.env[key];
+    else process.env[key] = prior;
+  });
+  for (const [name, flag, keep] of [['private-fill', '0', false], ['ordinary-fill', '1', true], ['no-default', '1', false]]) {
+    process.env[key] = flag;
+    const tools = createWorkflowTools({ log() {} });
+    const record = (args) => tools.workflowTool(1, 'trace', 'workflow_record', args);
+    assert.equal((await record({ action: 'start', name })).ok, true);
+    const page = { url: ORIGIN + '/form' };
+    tools.observe('browser_navigate', { url: page.url }, ok({ page }));
+    tools.observe('field_fill', { target: { label: 'City' }, value: 'Lisbon' }, ok({ page, evidence: { length: 6 } }));
+    tools.observe('field_fill', { target: { label: 'Other' }, value: 'Private' }, ok({ page }));
+    if (flag === '0') {
+      assert.equal((await record({ action: 'stop', keepValues: true })).ok, false);
+      assert.equal(wfs.exists(name), false);
+      assert.equal(tools.recording(), name);
+    }
+    assert.equal((await record({ action: 'stop', keepValues: keep })).ok, true);
+    const wf = wfs.load(name);
+    assert.equal(wf.params.city.default, keep ? 'Lisbon' : undefined);
+    assert.equal(JSON.stringify(wf).includes('Private'), false);
+  }
+});
+
 test('the recorder turns refs into role + name, values into parameters, and navigations into postconditions', () => {
   const rec = new wfs.Recorder({ name: 'rec' });
   rec.observe('browser_navigate', { url: `${ORIGIN}/form.html` }, ok({ page: { url: `${ORIGIN}/form.html` } }));
@@ -333,12 +370,40 @@ const plainClick = (name = 'no-effect') => wfs.normalise({
   ],
 }, { name });
 
+test('cancelling during the no-effect observation never sends the wait or another click', async () => {
+  const controller = new AbortController();
+  const { calls, execute } = scripted([
+    ok(),
+    ok({ evidence: { noObservableChange: true, risk: 'reversible', requestsStarted: 0, retryCheckpoint: 'initial' } }),
+  ]);
+  const result = await wfs.run(plainClick(), {
+    execute, signal: controller.signal,
+    onStep: ({ resolving }) => { if (resolving === 'click_no_effect') queueMicrotask(() => controller.abort()); },
+  });
+  assert.equal(result.error.code, 'CANCELLED');
+  assert.equal(calls.length, 2);
+});
+
+test('a delayed request or lost tracking prevents the repeat click after a resolver wait', async () => {
+  for (const retryCheckpoint of ['later', undefined]) {
+    const { calls, execute } = scripted([
+      ok(),
+      ok({ evidence: { noObservableChange: true, risk: 'reversible', requestsStarted: 0, retryCheckpoint: 'initial' } }),
+      ok({ evidence: { retryCheckpoint } }),
+    ]);
+    const result = await wfs.run(plainClick(), { execute });
+    assert.equal(result.ok, false);
+    assert.equal(result.error.code, 'POSTCONDITION_NOT_MET');
+    assert.equal(calls.filter(call => call.tool === 'element_click').length, 1);
+  }
+});
+
 test('a reversible click that changed nothing is retried in place after its wait, and the record says so', async () => {
   const wf = plainClick();
   const { calls, execute } = scripted([
     ok(), // navigate
-    ok({ evidence: { noObservableChange: true, risk: 'reversible', requestsStarted: 0 } }),
-    ok({ evidence: { elapsedMs: 60 } }), // wait_for_state: actionable + networkQuiet
+    ok({ evidence: { noObservableChange: true, risk: 'reversible', requestsStarted: 0, retryCheckpoint: 'same' } }),
+    ok({ evidence: { elapsedMs: 60, retryCheckpoint: 'same' } }), // wait_for_state: actionable + networkQuiet
     ok({ evidence: { domChanged: true, risk: 'reversible', elapsedMs: 4000 } }), // the same click, again
   ]);
   const result = await wfs.run(wf, { execute });
@@ -350,7 +415,7 @@ test('a reversible click that changed nothing is retried in place after its wait
   assert.deepEqual(calls[3].args, calls[1].args, 'the same step, unchanged');
   assert.equal(result.evidence.steps[1].resolved.by, 'click_no_effect');
   assert.equal(result.evidence.steps[1].resolved.attempt, 1);
-  assert.equal(result.evidence.steps[1].resolved.waitedMs, 60, 'the time the resolver waited, not the retried step');
+  assert.equal(result.evidence.steps[1].resolved.waitedMs, 2060, 'observation plus actionable wait, excluding the retried step');
   assert.match(result.summary, /Resolved 1 step\(s\) in place/);
 });
 
@@ -897,7 +962,7 @@ test('a site error page is recovered by going back to the last navigation, and t
     pace: undefined,
     steps: [
       { tool: 'browser_navigate', args: { url: `${ORIGIN}/slow-api.html` } },
-      { tool: 'element_click', args: { target: { name: 'Select an Account' } } },
+      { tool: 'wait_for_state', args: { text: 'Account' } },
       { tool: 'wait_for_state', args: { text: 'Records per page' } },
     ],
   }), { name: 'paced' });
@@ -911,28 +976,29 @@ test('a site error page is recovered by going back to the last navigation, and t
   assert.deepEqual(result.evidence.recoveries, [{ at: 2, code: 'SITE_ERROR', from: 0, attempt: 1, cause: 'site_error' }]);
   const restarted = result.evidence.steps.find((s) => s.index === 0 && s.recovered);
   assert.deepEqual(restarted.recovered, { from: 0, attempt: 1, cause: 'site_error' });
-  assert.equal(calls.length, 6, 'the navigation, the click and the wait ran again');
+  assert.equal(calls.length, 6, 'the navigation, the first wait and the wait ran again');
   assert.equal(result.evidence.completedSteps, 3, 'steps count once however often they were replayed');
 });
 
-test('a missing target after a click that changed the page is replayed from that click', async () => {
-  const wf = wfs.normalise({
-    name: 'group', origins: [ORIGIN],
-    steps: [
-      { tool: 'browser_navigate', args: { url: `${ORIGIN}/account-picker.html` } },
-      { tool: 'element_click', args: { target: { name: 'Open' } } },
-      { tool: 'element_click', args: { target: { name: 'Load more' } } },
-    ],
-  }, { name: 'group' });
-  const { calls, execute } = scripted([
-    ok(), ok({ evidence: { domChanged: true } }), fail('TARGET_NOT_FOUND'),
-    ok({ evidence: { domChanged: true } }), ok(),
-  ]);
-  const result = await wfs.run(wf, { execute, groupRetryDelaysMs: [0, 0] });
-  assert.equal(result.ok, true, result.summary);
-  assert.deepEqual(result.evidence.recoveries, [{ at: 2, code: 'TARGET_NOT_FOUND', from: 1, attempt: 1, cause: 'page_changed' }]);
-  assert.equal(calls[3].tool, 'element_click', 'the click that changed the page ran again');
-  assert.equal(calls.length, 5);
+test('default and configured recovery never repeat an earlier click', async () => {
+  for (const retry of [undefined, { from: 1, attempts: 1, backoffMs: [0] }]) {
+    for (const requestsStarted of [1, 0, undefined]) {
+      const wf = wfs.normalise({
+        name: 'group', origins: [ORIGIN],
+        steps: [
+          { tool: 'browser_navigate', args: { url: ORIGIN } },
+          { tool: 'element_click', args: { target: { name: 'Open' } } },
+          { tool: 'wait_for_state', args: { text: 'Ready' }, ...(retry ? { retry } : {}) },
+        ],
+      }, { name: 'group' });
+      const { calls, execute } = scripted([
+        ok(), ok({ evidence: { domChanged: true, risk: 'reversible', requestsStarted } }), fail('TARGET_NOT_FOUND'),
+      ]);
+      const result = await wfs.run(wf, { execute, groupRetryDelaysMs: [0] });
+      assert.equal(result.retrySkipped.from, 1);
+      assert.equal(calls.length, 3);
+    }
+  }
 });
 
 test('a recovery never repeats a step that needed approval, a sensitive fill, or a click that may have submitted', async () => {
@@ -957,9 +1023,9 @@ test('a recovery never repeats a step that needed approval, a sensitive fill, or
     name: 'sensitive', origins: [ORIGIN],
     steps: [
       { tool: 'browser_navigate', args: { url: `${ORIGIN}/form.html` } },
-      { tool: 'element_click', args: { target: { name: 'Open' } } },
+      { tool: 'wait_for_state', args: { text: 'Open' } },
       { tool: 'field_fill', args: { target: { label: 'Password' }, value: '{{pw}}' } },
-      { tool: 'wait_for_state', args: { text: 'Never appears' } },
+      { tool: 'wait_for_state', args: { text: 'Never appears' }, retry: { from: 1, attempts: 1 } },
     ],
     params: { pw: { description: 'Password' } },
   }, { name: 'sensitive' });
@@ -977,13 +1043,13 @@ test('a configured retry repeats exactly its range, after its cleanup steps, at 
     name: 'configured', origins: [ORIGIN],
     steps: [
       { tool: 'browser_navigate', args: { url: `${ORIGIN}/index.html` } },
-      { tool: 'element_click', args: { target: { name: 'Open' } } },
+      { tool: 'wait_for_state', args: { text: 'Open' } },
       {
         tool: 'wait_for_state',
         args: { text: 'Ready' },
         retry: {
           from: 1, attempts: 2, backoffMs: [0],
-          before: [{ tool: 'browser_press_key', args: { key: 'Escape' } }],
+          before: [{ tool: 'wait_for_state', args: { text: 'Ready for retry' } }],
         },
       },
     ],
@@ -994,7 +1060,7 @@ test('a configured retry repeats exactly its range, after its cleanup steps, at 
   ]);
   const result = await wfs.run(wf, { execute });
   assert.equal(result.ok, true, result.summary);
-  assert.equal(calls[3].tool, 'browser_press_key', 'cleanup runs before the retry');
+  assert.equal(calls[3].args.text, 'Ready for retry', 'cleanup runs before the retry');
   assert.equal(calls[3].opts.index, 1, 'cleanup acts at the step it is preparing');
   assert.deepEqual(result.evidence.recoveries, [{ at: 2, code: 'TARGET_NOT_FOUND', from: 1, attempt: 1, cause: 'page_changed' }]);
 
@@ -1008,6 +1074,26 @@ test('a configured retry repeats exactly its range, after its cleanup steps, at 
   assert.equal(exhausted.error.code, 'TARGET_NOT_FOUND');
   assert.equal(exhausted.evidence.recoveries.length, 2, 'attempts: 2 means two retries');
   assert.equal(always.calls.length, 9);
+});
+
+test('recovery stops on cleanup refusal or cancellation and never repeats a cleanup press', async () => {
+  const wf = wfs.normalise({
+    name: 'cleanup', origins: [ORIGIN],
+    steps: [
+      { tool: 'browser_navigate', args: { url: ORIGIN } },
+      { tool: 'wait_for_state', args: { text: 'Ready' }, retry: {
+        from: 1, attempts: 2, backoffMs: [0], before: [{ tool: 'element_click', args: { target: { name: 'Close' } } }],
+      } },
+    ],
+  }, { name: 'cleanup' });
+  for (const code of ['USER_DENIED', 'CANCELLED', null]) {
+    const cleanup = code ? fail(code) : ok({ evidence: { risk: 'reversible', requestsStarted: 1 } });
+    const { calls, execute } = scripted([ok(), fail('TARGET_NOT_FOUND'), cleanup, fail('TARGET_NOT_FOUND')]);
+    const result = await wfs.run(wf, { execute, retryDelaysMs: [] });
+    assert.equal(result.error.code, code ?? 'TARGET_NOT_FOUND');
+    assert.equal(calls.length, code ? 3 : 4);
+    assert.equal(calls.filter(c => c.tool === 'element_click').length, 1);
+  }
 });
 
 test('the workflow list is cached per file, re-read when a file is edited, and forgets a deleted one (AU-22)', () => {
@@ -1113,8 +1199,7 @@ test('a step that finally fails leaves a screenshot path and the site error stat
   assert.equal(r.evidence.steps.at(-1).screenshot, undefined);
 });
 
-test('a replay whose start step has gone (its dialog closed) goes back to the step that opened it', async () => {
-  // The gonimo shape: open a dialog, search, pick a row, switch; the switch did nothing, so the URL never changed.
+test('a missing outcome cannot reopen an already used account switcher', async () => {
   const wf = optional([
     { tool: 'browser_navigate', args: { url: `${ORIGIN}/a.html` } },
     { tool: 'element_click', args: { target: { name: 'Select an Account' } } },
@@ -1125,38 +1210,37 @@ test('a replay whose start step has gone (its dialog closed) goes back to the st
     { tool: 'wait_for_state', args: { urlContains: '/{{account}}' } },
   ]);
   const changed = () => ok({ evidence: { domChanged: true } });
-  const { calls, execute } = scripted([
-    ok(), changed(), ok(), ok(), changed(), changed(), fail('TIMEOUT'),
-    fail('TARGET_NOT_FOUND'),                                   // replay from "Change Account": the dialog is gone
-    changed(), ok(), ok(), changed(), changed(), ok(),          // replay from "Select an Account": all good
-  ]);
+  const { calls, execute } = scripted([ok(), changed(), ok(), ok(), changed(), changed(), fail('TIMEOUT')]);
   const result = await wfs.run(wf, { execute, params: { account: 'AA-1' }, retryDelaysMs: [], groupRetryDelaysMs: [0, 0] });
-  assert.equal(result.ok, true, result.summary);
-  assert.deepEqual(result.evidence.recoveries.map(({ at, from }) => [at, from]), [[6, 5], [5, 1]]);
-  assert.equal(calls.length, 14);
+  assert.equal(result.retrySkipped.from, 5);
+  assert.equal(calls.length, 7);
 });
 
 test('a replay that stops before the step that first failed names that step in the run and the batch report', async () => {
   const wf = optional([
     { tool: 'browser_navigate', args: { url: `${ORIGIN}/a.html` } },
-    { tool: 'element_click', args: { target: { name: 'Open' } } },
-    { tool: 'element_click', args: { target: { name: 'Change' } } },
-    { tool: 'wait_for_state', args: { urlContains: '/done' } },
+    { tool: 'element_hover', args: { target: { name: 'Open' } } },
+    { tool: 'element_hover', args: { target: { name: 'Change' } } },
+    { tool: 'wait_for_state', args: { urlContains: '/done' }, retry: { from: 1, attempts: 1 } },
   ]);
   const changed = () => ok({ evidence: { domChanged: true } });
-  const { execute } = scripted([ok(), changed(), changed(), fail('TIMEOUT'), fail('TARGET_NOT_FOUND'), fail('TARGET_NOT_FOUND')]);
+  const { execute } = scripted([ok(), changed(), changed(), fail('TIMEOUT'), fail('TARGET_NOT_FOUND')]);
   const result = await wfs.run(wf, { execute, retryDelaysMs: [], groupRetryDelaysMs: [0, 0] });
   assert.equal(result.ok, false);
   assert.match(result.summary, /while retrying after step 4 failed with TIMEOUT/);
 
   const configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'browserzap-replay-report-'));
   try {
-    const pro = require('../bridge-server/workflow-archive.js').createArchive({ configDir, workflows: wfs });
-    const batch = await pro.runBulk({ wf, paramSets: [{}], runOnce: async () => result });
+    const pro = require('../bridge-server/workflow-archive.js').createArchive({ configDir: () => configDir, workflows: wfs });
+    const batch = await pro.runBulk({ wf, labels: ['private-example'], paramSets: [{}], runOnce: async () => result });
+    assert.equal(batch.evidence.runs[0].label, 'private-example');
+    const persisted = pro.report(batch.evidence.report);
+    assert.equal(persisted.runs[0].name, '#1');
+    assert.equal(JSON.stringify(persisted).includes('private-example'), false);
     const [set] = batch.evidence.runs;
     assert.equal(set.failedStep.number, 4, 'the step that first failed');
     assert.equal(set.failedStep.code, 'TIMEOUT');
-    assert.deepEqual(set.failedStep.replayStoppedAt, { number: 2, tool: 'element_click', code: 'TARGET_NOT_FOUND' });
+    assert.deepEqual(set.failedStep.replayStoppedAt, { number: 2, tool: 'element_hover', code: 'TARGET_NOT_FOUND' });
     assert.match(set.problem, /^step 4 \(wait_for_state .*\) TIMEOUT.*; the retry stopped at step 2 \(TARGET_NOT_FOUND\)$/);
   } finally {
     fs.rmSync(configDir, { recursive: true, force: true });
@@ -1250,4 +1334,56 @@ test('a dropped bridge connection is retried for safe steps only, never for a cl
   const result = await wfs.run(wf, { execute: click.execute, retryDelaysMs: [0, 0], groupRetryDelaysMs: [] });
   assert.equal(result.error.code, 'BRIDGE_DISCONNECTED');
   assert.equal(click.calls.length, 2, 'a click that may have reached the page is not sent twice');
+});
+
+test('individual run reports retain structured diagnostics without live details', () => {
+  const { createArchive } = require('../bridge-server/workflow-archive.js');
+  const configDir = fs.mkdtempSync(path.join(sandbox, 'private-report-'));
+  const archive = createArchive({ configDir: () => configDir, workflows: wfs });
+  const marker = 'private-fixture';
+  const step = {
+    index: 0, tool: 'field_fill', ok: false, code: 'TARGET_NOT_FOUND', ms: 120,
+    target: marker, error: { message: marker }, screenshot: marker, summary: marker,
+    blocker: { by: 'target_not_ready', attempt: 1, details: marker }, likelyCause: 'not_on_page',
+  };
+  const report = archive.recordRun({
+    wf: { name: 'redaction', version: 1, steps: [{}] }, params: { city: marker },
+    startedAt: new Date().toISOString(), result: { ok: false, evidence: { steps: [step] } },
+  });
+  const raw = fs.readFileSync(archive.reportPath(report.id), 'utf8');
+  assert.equal(raw.includes(marker), false);
+  assert.deepEqual(JSON.parse(raw).steps[0], {
+    index: 0, tool: 'field_fill', ok: false, code: 'TARGET_NOT_FOUND', ms: 120,
+    blocker: { by: 'target_not_ready', attempt: 1 }, likelyCause: 'not_on_page',
+  });
+  assert.equal(step.error.message, marker, 'the live result is unchanged');
+});
+
+test('the report limit spans runs and batches and leaves non-JSON files alone', async () => {
+  const { createArchive } = require('../bridge-server/workflow-archive.js');
+  const home = fs.mkdtempSync(path.join(sandbox, 'report-limit-'));
+  const dir = path.join(home, 'runs');
+  fs.mkdirSync(dir);
+  for (let i = 0; i < 500; i++) {
+    const stamp = new Date(i * 1000).toISOString().replace(/[:.]/g, '-');
+    fs.writeFileSync(path.join(dir, stamp + (i % 2 ? '-run.json' : '-batch.json')), '{}');
+  }
+  fs.writeFileSync(path.join(dir, '0-note.txt'), 'keep');
+  const archive = createArchive({ configDir: () => home, workflows: wfs });
+  const report = archive.recordRun({
+    wf: { name: 'test', version: 1, steps: [] }, result: { ok: true },
+    startedAt: new Date().toISOString(),
+  });
+  assert.equal(fs.readdirSync(dir).filter(name => name.endsWith('.json')).length, 500);
+  assert.equal(fs.existsSync(path.join(dir, '1970-01-01T00-00-00-000Z-batch.json')), false);
+  assert.equal(fs.readFileSync(path.join(dir, '0-note.txt'), 'utf8'), 'keep');
+  assert.equal(archive.report(report.id).ok, true);
+  const batch = await archive.runBulk({
+    wf: { name: 'test', version: 1, steps: [] }, paramSets: [{}],
+    runOnce: async () => ok({ evidence: { steps: [], completedSteps: 0 } }),
+  });
+  assert.equal(archive.report(batch.evidence.report).kind, 'batch');
+  assert.equal(fs.readdirSync(dir).filter(name => name.endsWith('.json')).length, 500);
+  assert.equal(fs.existsSync(path.join(dir, '1970-01-01T00-00-01-000Z-run.json')), false);
+  assert.equal(fs.readFileSync(path.join(dir, '0-note.txt'), 'utf8'), 'keep');
 });

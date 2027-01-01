@@ -421,6 +421,7 @@ e2e('a consequential submit needs side-panel approval, then completes and is ver
   const again = await call('element_click', { target: { name: 'Submit Registration' } });
   assert.equal(again.approvalId, first.approvalId);
   assert.equal(await stack.panelEval(`document.querySelectorAll('.approval-alert').length`), 1);
+  assert.match(await stack.panelEval(`document.querySelector('.approval-alert').textContent`), /May submit or send information/);
   await approveInPanel(again.approvalId);
   const done = await call('element_click', {
     target: { name: 'Submit Registration' },
@@ -525,6 +526,7 @@ e2e('a pending approval asks on the page: a script cannot press it, the person c
 
   const card = await until(() => approvalCard('form.html'), { what: 'the on-page approval card' });
   assert.match(card.text, /Needs your approval/);
+  assert.match(card.text, /May submit or send information/);
   assert.match(card.text, /Approve once/);
   assert.match(card.text, /Deny/);
   assert.match(card.text, /Submit Registration/, 'the card names what is being asked about');
@@ -1884,11 +1886,14 @@ e2e('the parked arrow scrolls with the page, so it stays on the element it acted
 // ─── Disconnect and reconnect (keep last: it restarts the bridge) ────────────
 
 e2e('bridge restart: clear disconnected error, then automatic recovery', async () => {
+  const lastTransition = () => stack.panelEval(`chrome.runtime.sendMessage({ source: 'sidepanel', type: 'get_state' })
+    .then(s => s.actionLog.filter(e => e.action === 'Disconnected from bridge' || e.action === 'Connected to bridge').at(-1)?.action)`);
   await stack.stopBridge();
   const down = await call('browser_status', {});
   assert.equal(down.ok, false);
   assert.equal(down.error.code, 'BRIDGE_DISCONNECTED');
   assert.ok(down.nextAction);
+  await until(async () => (await lastTransition()) === 'Disconnected from bridge', { what: 'worker observed disconnect' });
 
   await stack.restartBridge();
   const up = await until(async () => {
@@ -1896,5 +1901,41 @@ e2e('bridge restart: clear disconnected error, then automatic recovery', async (
     return s.ok && s.evidence.extension === 'connected' ? s : null;
   }, { timeout: 20000, interval: 500, what: 'reconnect after bridge restart' });
   assert.equal(up.ok, true);
+  assert.equal(await lastTransition(), 'Connected to bridge');
   await go('about.html');
+});
+
+e2e('Chat keeps an inspected tool expanded and Log survives clearing Chat', async () => {
+  const ui = stack.panelEval;
+  await ui("document.getElementById('workspace-tab-activity').click()");
+  await ui("document.getElementById('clear-log-btn')?.click()");
+  await go('form.html');
+  const selector = '#action-log details.log-entry';
+  await until(() => ui(`!!document.querySelector('${selector} summary')`), { what: 'a tool summary in Chat' });
+  await ui(`document.querySelector('${selector} summary').focus()`);
+  await stack.userInput('sidepanel.html', [{ key: 'Enter' }]);
+  await until(() => ui(`!!document.querySelector('${selector}[open]')`), { what: 'keyboard expanded tool' });
+  for (let i = 0; i < 4; i++) await call('page_inspect', {});
+  await until(() => ui(`document.querySelectorAll('${selector}').length >= 5`), { what: 'new steps beside the inspected step' });
+  assert.equal(await ui(`document.activeElement.closest('details')?.open`), true);
+  await ui("document.getElementById('clear-log-btn').click()");
+  await until(() => ui(`!document.querySelector('${selector}')`), { what: 'Chat cleared' });
+  assert.deepEqual(await ui("chrome.storage.session.get('bz_sent_any').then(s => s.bz_sent_any)"), []);
+  await ui("document.getElementById('workspace-tab-events').click()");
+  await until(() => ui("!!document.querySelector('#events-panel details .success')"), { what: 'live log remains' });
+  await ui("document.querySelector('#events-panel input').click()");
+  await until(() => ui("!document.querySelector('#events-panel details .success')"), { what: 'successful events filtered' });
+});
+
+e2e('a help accordion that turns into a same-name submitter is stale before a press', async () => {
+  await go('choices.html');
+  await page('choices.html', `document.body.innerHTML =
+    '<form method="post"><h3><button type="button" aria-expanded="false" aria-controls="answer">How can I pay?</button></h3><div id="answer" hidden>Help</div></form>'`);
+  const resolved = await engineOp('choices.html', 'resolve', { target: { name: 'How can I pay?' }, purpose: 'click' });
+  assert.equal(resolved.risk, 'reversible');
+  await page('choices.html', `document.querySelector('button').type = 'submit'`);
+  for (const op of ['hitCheck', 'click']) {
+    const result = await engineOp('choices.html', op, { ref: resolved.ref, expectedRisk: resolved.risk, point: resolved.point });
+    assert.equal(result.code, 'STALE_SNAPSHOT', op);
+  }
 });

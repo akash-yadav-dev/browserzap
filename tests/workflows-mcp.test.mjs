@@ -271,7 +271,9 @@ test('a batch report says which set failed, at which step, on what and why — n
 
   const cli = spawnSync(process.execPath, [path.join(root, 'bridge-server', 'index.js'), '--runs', '5'], { env: { ...process.env, BROWSERZAP_HOME: s.home }, encoding: 'utf8' });
   assert.match(cli.stdout, /BATCH {2}"people" v1 {2}NEEDS ATTENTION/);
-  assert.match(cli.stdout, /✗ #2 \(Bea\) {2}stopped at step 2 of 2: field_fill "Full name"/);
+  assert.match(cli.stdout, /✗ #2 {2}stopped at step 2 of 2: field_fill\r?\n/);
+  assert.doesNotMatch(cli.stdout, /next:\s+undefined/);
+  assert.doesNotMatch(text, /Bea|Full name/);
   assert.match(cli.stdout, /error: TARGET_NOT_FOUND \(likely not_on_page\)/);
 });
 
@@ -289,10 +291,10 @@ test('run reports are kept locally: where each run stopped and why, never parame
   assert.deepEqual(latest.paramNames, ['full_name']);
   const onDisk = fs.readdirSync(path.join(s.home, 'runs')).map((f) => fs.readFileSync(path.join(s.home, 'runs', f), 'utf8')).join('');
   assert.equal(onDisk.includes('Report Secret'), false, 'a parameter value is never stored');
-  // AU-19: the failed step is named as the workflow names it, with its error, so the user can see where it stopped.
   const stopped = earlier.steps.find((st) => !st.ok);
-  assert.equal(stopped.target, '"Submit Registration"');
-  assert.match(stopped.error.message, /Approve the click/);
+  assert.equal(stopped.tool, 'element_click');
+  assert.equal(stopped.code, 'USER_CONFIRMATION_REQUIRED');
+  assert.doesNotMatch(onDisk, /Submit Registration|Approve the click/);
   assert.equal(latest.steps.some((st) => st.error), false, 'successful steps carry no message');
 });
 
@@ -313,4 +315,35 @@ test('a workflow run reports progress per step when the client asks for it (AU-0
   const quiet = s.notifications.length;
   await s.call('workflow_list', {});
   assert.equal(s.notifications.length, quiet, 'no progress without a progressToken');
+});
+
+test('recording defaults require consent in this MCP process and on this save', async t => {
+  const open = async enabled => {
+    const s = await startStdioStack({
+      sandbox, home: fs.mkdtempSync(path.join(sandbox, 'consent-')), onAction: fakeSite,
+      env: { BROWSERZAP_ALLOW_RECORDED_DEFAULTS: enabled ? '1' : '0' },
+    });
+    t.after(() => s.stop());
+    return s;
+  };
+  const optedIn = await open(true);
+  const ordinary = await open(false);
+  async function record(s, name) {
+    assert.ok((await s.call('workflow_record', { action: 'start', name })).envelope.ok);
+    assert.ok((await s.call('browser_navigate', { url: ORIGIN + '/form.html' })).envelope.ok);
+    assert.ok((await s.call('field_fill', { target: { label: 'Full name' }, value: 'Consent Fixture' })).envelope.ok);
+  }
+  const stop = async (s, keepValues) => (await s.call('workflow_record', { action: 'stop', keepValues })).envelope;
+  const saved = (s, name) => JSON.parse(fs.readFileSync(path.join(s.home, 'workflows', name + '.json'), 'utf8'));
+  await record(optedIn, 'enabled');
+  await record(ordinary, 'ordinary');
+  assert.equal((await stop(ordinary, true)).error.code, 'INVALID_ARGUMENT');
+  assert.equal(fs.existsSync(path.join(ordinary.home, 'workflows', 'ordinary.json')), false);
+  assert.ok((await stop(optedIn, true)).ok);
+  assert.equal(saved(optedIn, 'enabled').params.full_name.default, 'Consent Fixture');
+  assert.ok((await stop(ordinary, false)).ok);
+  assert.doesNotMatch(JSON.stringify(saved(ordinary, 'ordinary')), /Consent Fixture/);
+  await record(optedIn, 'explicit');
+  assert.ok((await stop(optedIn, false)).ok);
+  assert.doesNotMatch(JSON.stringify(saved(optedIn, 'explicit')), /Consent Fixture/);
 });

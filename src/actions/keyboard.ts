@@ -328,7 +328,14 @@ export async function doPressKey(id: string, ctx: ActionContext, params: Params)
   // Like a click, a submitting key (Enter, Ctrl+Enter) in a web app is not reported settled while the requests it started
   // are loading: the result (the search's rows) is drawn when they end. Bounded by the same budget as a click's hold
   // (LIMITS.NAVIGATION_FOLLOW_MS). Ordinary keys do not hold: typing into an autosuggest box must stay quick.
-  const evidence = await observeAfter(ctx, { docId: before.docId, mutations: before.mutations, at: before.at, url: before.url, acted, ...(submit ? { networkSinceMs: pressStartedAt } : {}) }, undefined, watchMs);
+  const evidence = await observeAfter(ctx, {
+    docId: before.docId,
+    mutations: before.mutations,
+    at: before.at,
+    url: before.url,
+    acted,
+    ...(submit ? { networkSinceMs: pressStartedAt } : { ordinaryKey: true }),
+  }, undefined, watchMs);
   evidence.input = input;
   evidence.key = pressed;
   if (context.submits && CONFIRMATION_RISKS.has(context.risk)) evidence.risk = context.risk;

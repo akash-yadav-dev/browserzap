@@ -395,7 +395,7 @@ export function hitCheck(args: Record<string, unknown>): unknown {
 }
 
 function measureHit(args: Record<string, unknown>): unknown {
-  const entry = resolveRef(String(args.ref));
+  const entry = resolveRef(String(args.ref), args.expectedRisk);
   if ('ok' in entry) return entry;
   const what = `${entry.role} ${quoted(entry.name)}`;
   if (isDisabled(entry.el)) return notInteractable(what, 'is disabled.');

@@ -6,6 +6,8 @@
  *   npm run build && npm run test:e2e
  */
 
+
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -54,15 +56,25 @@ async function save(definition) {
   assert.equal(reply.ok, true, JSON.stringify(reply.error));
 }
 
+// Refresh leaves the old controls mounted but disabled. Check and click in
+// one panel evaluation so a second refresh cannot race the click.
+async function clickEnabled(selector) {
+  await until(() => panel(`(() => {
+    const button = document.querySelector(${JSON.stringify(selector + ':enabled')});
+    if (!button) return false;
+    button.click();
+    return true;
+  })()`), { what: `enabled ${selector}` });
+}
+
 async function runFromPanel(name, values = {}) {
   await panel(`document.getElementById('wf-refresh-btn').click()`);
-  await until(() => panel(`!!document.querySelector('.wf-open[data-name="${name}"]')`), { what: `${name} in the library` });
-  await panel(`document.querySelector('.wf-open[data-name="${name}"]').click()`);
-  await until(() => panel(`!!document.querySelector('.wf-start[data-name="${name}"]')`), { what: 'parameter form' });
+  await clickEnabled(`.wf-open[data-name="${name}"]`);
+  await until(() => panel(`!!document.querySelector('.wf-start[data-name="${name}"]:enabled')`), { what: 'parameter form' });
   for (const [key, value] of Object.entries(values)) {
     await panel(`document.querySelector('input[data-param="${key}"]').value = ${JSON.stringify(value)}`);
   }
-  await panel(`document.querySelector('.wf-start[data-name="${name}"]').click()`);
+  await clickEnabled(`.wf-start[data-name="${name}"]`);
 }
 
 const runStatus = async (wanted, timeout = 20000) =>
@@ -97,8 +109,13 @@ e2e('workspace tabs keep the panel focused and remain keyboard accessible', asyn
   assert.match(welcome, /Cancel/);
   assert.match(welcome, /stops? the agent/i);
 
-  // Point at page replaces the old Comment tab: two workspaces only.
-  assert.equal(await panel(`document.querySelectorAll('[data-workspace-tab]').length`), 2);
+  // Chat and Log are separate views of this tab's activity.
+  assert.equal(await panel(`document.querySelectorAll('[data-workspace-tab]').length`), 3);
+  await panel(`document.getElementById('workspace-tab-events').click()`);
+  await until(() => panel(`!document.getElementById('events-panel').hidden`), { what: 'Log shown' });
+  assert.equal(await panel(`document.getElementById('log-panel').hidden`), true);
+  await panel(`document.querySelector('#events-panel input').click()`);
+  await until(() => panel(`!document.querySelector('#events-panel .success')`), { what: 'Errors only' });
   // The message box is on in the internal 0.8 builds (src/sidepanel/features.ts), next to Point at page.
   assert.equal(await panel(`!!document.getElementById('message-input')`), true);
   assert.equal(await panel(`!!document.getElementById('composer-comment-btn')`), true);
@@ -120,6 +137,21 @@ e2e('workspace tabs keep the panel focused and remain keyboard accessible', asyn
 });
 
 // ─── Library ─────────────────────────────────────────────────────────────────
+
+e2e('library refuses a stale version before dispatching single or batch runs', async () => {
+  const definition = {
+    name: 'review-version',
+    steps: [{ tool: 'browser_navigate', args: { url: `${base}/about.html` } }],
+  };
+  await save(definition);
+  const { version } = (await bg('panel', { op: 'get', args: { name: definition.name } })).data.workflow;
+  await save({ ...definition, description: 'New version' });
+  for (const op of ['run', 'run_batch', 'continue']) {
+    const result = await bg('panel', { op, args: { name: definition.name, expectedVersion: version } });
+    assert.equal(result.ok, false);
+    assert.match(result.error.message, /workflow changed/i);
+  }
+});
 
 e2e('library: a saved workflow runs from the side panel with a typed value, no agent connected', async () => {
   await save({
@@ -188,7 +220,13 @@ e2e('library: a sensitive step stops for the person; Continue finishes the run',
 e2e('library: Cancel stops a waiting run and nothing is clicked', async () => {
   await runFromPanel('submit-form');
   await runStatus(['awaiting_approval']);
+  const stale = await bg('panel', { op: 'cancel', args: { runId: 'outdated-run' } });
+  assert.equal(stale.ok, false);
+  await panel(`document.getElementById('workspace-tab-events').click()`);
+  await until(() => panel(`!document.getElementById('events-panel').hidden`), { what: 'Log during approval' });
+  assert.equal(await panel(`document.querySelector('.wf-cancel').closest('#workspace') === null`), true);
   await panel(`document.querySelector('.wf-cancel').click()`);
+  await panel(`document.getElementById('workspace-tab-workflows').click()`);
   const run = await runStatus(['cancelled', 'failed']);
   assert.equal(run.code, 'CANCELLED');
   assert.match(await page('form.html', `document.getElementById('form-status').textContent`), /nothing submitted/);
@@ -203,8 +241,8 @@ e2e('library: Cancel stops a waiting run and nothing is clicked', async () => {
 e2e('teach by demonstration: real clicks and typing become a workflow that replays with new values', async () => {
   const tabId = await panel(`chrome.tabs.create({ url: ${JSON.stringify(`${base}/form.html?teach=1`)}, active: true }).then((t) => t.id)`);
   await until(() => page('teach=1', `!!document.getElementById('submit-registration') && document.readyState === 'complete'`), { what: 'teaching tab' });
-  const started = await bg('record_start', { tabId });
-  assert.equal(started.ok, true, started.error);
+  const starts = await Promise.all([bg('record_start', { tabId }), bg('record_start', { tabId })]);
+  assert.equal(starts.filter(reply => reply.ok).length, 1, 'only one concurrent start succeeds');
 
   await stack.userInput('teach=1', [
     { click: '#full-name' }, { type: 'Demo Person' },
@@ -218,9 +256,12 @@ e2e('teach by demonstration: real clicks and typing become a workflow that repla
   await until(() => page('submit-result.html', `document.readyState === 'complete'`), { what: 'submit navigation' });
   // The navigation is recorded only once the tab reports it finished loading.
   await until(async () => ((await state()).recording?.steps?.length ?? 0) >= 5, { what: 'the recorded steps' });
-  await bg('record_stop');
+  await bg('record_stop', { draftId: (await state()).recording.draftId });
 
   const rec = (await state()).recording;
+  const replacement = await bg('record_start', { tabId });
+  assert.equal(replacement.ok, false, 'reviewing a stopped recording protects the draft');
+  assert.deepEqual((await state()).recording, rec);
   assert.equal(rec.stopped, true);
   const tools = rec.steps.map((s) => `${s.tool}:${JSON.stringify(s.args.target ?? s.args.url ?? '')}`);
   assert.deepEqual(rec.steps.map((s) => s.tool), ['browser_navigate', 'field_fill', 'field_fill', 'field_fill', 'element_click'], tools.join('\n'));
@@ -230,7 +271,7 @@ e2e('teach by demonstration: real clicks and typing become a workflow that repla
   assert.equal(JSON.stringify(rec).includes('Demo Person'), false, 'typed values never reach the panel state');
   assert.equal(JSON.stringify(rec).includes('injected'), false, 'synthetic page events are ignored');
 
-  const saved = await bg('record_save', { name: 'demo-registration', description: 'Taught by demonstration' });
+  const saved = await bg('record_save', { draftId: rec.draftId, name: 'demo-registration', description: 'Taught by demonstration' });
   assert.equal(saved.ok, true, JSON.stringify(saved.error));
   const stored = JSON.parse(fs.readFileSync(path.join(stack.home, 'workflows', 'demo-registration.json'), 'utf8'));
   assert.deepEqual(Object.keys(stored.params).sort(), ['email_address', 'full_name']);
@@ -260,10 +301,19 @@ e2e('teach by demonstration: Enter in a field records the value first, then the 
   await bg('record_start', { tabId });
   await stack.userInput('enter=1', [{ click: '#nickname' }, { type: 'nick' }, { key: 'Enter' }]);
   await until(async () => ((await state()).recording?.steps?.length ?? 0) >= 3, { what: 'the recorded steps' });
-  await bg('record_stop');
+  const { draftId } = (await state()).recording;
+  await bg('record_stop', { draftId });
   const steps = (await state()).recording.steps;
   assert.deepEqual(steps.slice(1, 3).map((s) => s.tool), ['field_fill', 'browser_press_key']);
-  await bg('record_discard');
+  await bg('record_discard', { draftId });
+  await bg('record_start', { tabId });
+  const newer = (await state()).recording;
+  assert.notEqual(newer.draftId, draftId);
+  for (const type of ['record_stop', 'record_discard', 'record_remove_step', 'record_save']) {
+    assert.equal((await bg(type, { draftId, index: 1, name: 'stale' })).ok, false);
+  }
+  assert.deepEqual((await state()).recording, newer);
+  await bg('record_discard', { draftId: newer.draftId });
   assert.equal((await state()).recording, null);
 });
 
@@ -287,12 +337,12 @@ e2e('Run for many: a pasted list runs unattended, the failed row shows its step 
   const openMany = async () => {
     await panel(`document.querySelector('.wf-close')?.click()`);
     await panel(`document.getElementById('wf-refresh-btn').click()`);
-    await until(() => panel(`!!document.querySelector('.wf-open[data-name="panel-pick"]')`), { what: 'panel-pick in the library' });
-    await panel(`document.querySelector('.wf-open[data-name="panel-pick"]').click()`);
+    await clickEnabled(`.wf-open[data-name="panel-pick"]`);
     await until(() => panel(`!!document.querySelector('.wf-many-text')`), { what: 'Run for many box' });
-    await panel(`document.querySelector('.wf-many').open = true`);
+    await panel(`document.querySelector('.wf-many').click()`);
+    await until(() => panel(`!!document.querySelector('.wf-start-many') && !document.querySelector('.wf-start')`), { what: 'one batch action' });
     await panel(`document.querySelector('.wf-many-text').value = ${JSON.stringify(['account', 'AC-03', 'AC-LATE', 'AC-05'].join('\n'))}`);
-    await panel(`document.querySelector('.wf-start-many').click()`);
+    await clickEnabled(`.wf-start-many`);
   };
 
   try {
@@ -425,6 +475,12 @@ e2e('Settings: the Save bar is always there; the port waits for Save; the menu f
   assert.equal(await settings(`document.getElementById('settings-save-btn').disabled`), true, 'Save is off until something changes');
   assert.equal(await settings(`document.getElementById('settings-save-status').textContent`), 'All changes saved');
 
+  await settings(`(() => { const input = document.getElementById('find-setting'); input.value = 'bridge port'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await until(() => settings(`document.querySelector('[role="search"] button')?.textContent === 'Bridge port'`), { what: 'port search result' });
+  await settings(`document.querySelector('[role="search"] button').click()`);
+  assert.equal(await settings(`document.activeElement.id`), 'port-input');
+  assert.equal(await settings(`document.getElementById('settings-save-btn').disabled`), true);
+
   // The bridge port is part of the draft: nothing is stored or reconnected until Save; Discard puts it back.
   const storedPort = () => settings(`chrome.storage.local.get('bridgePort').then((s) => s.bridgePort ?? null)`);
   const before = await storedPort();
@@ -433,6 +489,14 @@ e2e('Settings: the Save bar is always there; the port waits for Save; the menu f
   assert.equal(await settings(`document.getElementById('settings-save-status').textContent`), 'You have unsaved changes');
   assert.equal(await storedPort(), before, 'the port waits for Save');
   assert.equal(await settings(`!!document.getElementById('save-port-btn') || !!document.getElementById('save-token-btn')`), false, 'no Save buttons of their own');
+  await settings(`(() => { const el = document.getElementById('port-input'); el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await until(() => settings(`document.getElementById('settings-save-btn').disabled`), { what: 'empty port blocks Save' });
+  await settings(`(() => { const el = document.getElementById('port-input'); el.value = '9444'; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await until(() => settings(`!document.getElementById('settings-save-btn').disabled`), { what: 'corrected port enables Save' });
+  await settings(`(() => { const el = document.getElementById('port-input'); el.value = '80'; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await until(() => settings(`document.getElementById('settings-save-btn').disabled`), { what: 'invalid port blocks the whole save' });
+  assert.equal(await settings(`document.getElementById('port-input').getAttribute('aria-invalid')`), 'true');
+  assert.equal(await storedPort(), before);
   await settings(`document.getElementById('settings-discard-btn').click()`);
   await until(async () => (await settings(`document.getElementById('port-input').value`)) === String(before ?? 9334), { what: 'Discard to restore the port' });
   assert.equal(await settings(`document.getElementById('settings-save-btn').disabled`), true);
@@ -601,9 +665,9 @@ e2e('the side panel has no serious accessibility violations while a run is activ
   });
   const axeSource = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
   await stack.layout('sidepanel', 420, `${axeSource}\n;'injected'`);
-  // Earlier tests can leave the library scrolled past the run card. Bring Cancel into view at the audit width.
+  // Cancel stays visible above the scrolling library.
   const result = await stack.layout('sidepanel', 420, `
-    document.querySelector('.wf-cancel').scrollIntoView({ block: 'center', behavior: 'instant' });
+    document.getElementById("workspace").scrollTop = 10000;
     axe.run(document, {
     runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] },
   }).then((r) => ({
@@ -651,6 +715,32 @@ e2e('keyboard: a workspace tab takes focus and Enter switches the panel', async 
     what: 'Workflows opened from the keyboard',
   });
   assert.equal(await panel(`document.getElementById('workspace-tab-workflows').getAttribute('aria-selected')`), 'true');
+});
+
+e2e('worker restart drops an unsaved recording and rejects a late save against a fresh draft', async (t) => {
+  const url = base + '/form.html?draftrestart=1';
+  const tabId = await panel(`chrome.tabs.create({ url: ${JSON.stringify(url)}, active: true }).then(t => t.id)`);
+  t.after(async () => {
+    const draft = (await state())?.recording;
+    if (draft?.tabId === tabId) await bg('record_discard', { draftId: draft.draftId });
+    await panel(`chrome.tabs.remove(${tabId})`);
+  });
+  await until(() => page('draftrestart=1', 'document.readyState === "complete"'), { what: 'recording tab' });
+  assert.equal((await bg('record_start', { tabId })).ok, true);
+  const { draftId } = (await state()).recording;
+  await bg('record_stop', { draftId });
+  assert.equal((await state()).recording.stopped, true);
+  await stack.suspendServiceWorker();
+  await until(async () => (await state())?.recording === null, { timeout: 15000, what: 'worker with no saved draft' });
+  assert.equal((await bg('record_start', { tabId })).ok, true);
+  const fresh = (await state()).recording.draftId;
+  assert.notEqual(fresh, draftId);
+  const late = await bg('record_save', { draftId, name: 'stale-after-restart' });
+  assert.equal(late.error?.code, 'INVALID_ARGUMENT');
+  const current = (await state()).recording;
+  assert.equal(current.draftId, fresh);
+  assert.equal(Boolean(current.stopped), false);
+  assert.equal(fs.existsSync(path.join(stack.home, 'workflows', 'stale-after-restart.json')), false);
 });
 
 e2e('the service worker may be suspended mid-session: the next panel message is answered', async () => {

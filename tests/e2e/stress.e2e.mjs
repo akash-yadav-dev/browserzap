@@ -56,15 +56,12 @@ const go = async (file) => {
   return result;
 };
 
-/** Wait for a page the person closed to leave the target list, instead of a fixed pause. */
-const pageGone = (fragment) => until(async () => {
-  try {
-    await page(fragment, '1');
-    return false;
-  } catch {
-    return true;
-  }
-}, { what: `the ${fragment} page to close` });
+// Ask Chrome from the surviving panel. Attaching to a closing target can leave
+// Runtime.evaluate pending after the renderer disappears.
+const pageGone = (fragment) => until(
+  async () => (await stack.tabActive(fragment)) === null,
+  { what: `the ${fragment} page to close` },
+);
 
 async function panelDecide(approvalId, decision) {
   const selector = `.approval-btn[data-decision="${decision}"][data-approval="${approvalId}"]`;

@@ -359,7 +359,10 @@ function createBridgeServer(options = {}) {
     inflight.set(msg.id, { agentWs, session: msg.session, extension: ext });
     // This session has really worked in its profile: moving it elsewhere now closes tabs (B5).
     const session = agentSessions.get(msg.session);
-    if (session) session.acted = true;
+    if (session && !session.acted) {
+      session.acted = true;
+      if (session.trackProfile) safeSend(agentWs, { type: 'session_profile', profile: session.profile });
+    }
     // Tracing (BROWSERZAP_TRACE): ask the extension to report when it received the call.
     if (traceEnabled) msg.trace = true;
     trace('bridge.to_ext', msg.id);
@@ -758,12 +761,18 @@ function createBridgeServer(options = {}) {
     const sessionId = requested ?? crypto.randomUUID().slice(0, 8);
     const name = sanitizeSessionName(hello.name) ?? 'Agent';
 
-    agentSessions.set(sessionId, { ws, name, profile: null });
+    // A restarted bridge may see the agent before its extension. Reserve the exact
+    // previous profile, even when a different one is the only one connected.
+    const trackProfile = hello.trackProfile === true;
+    const resume = requested && trackProfile && typeof hello.resumeProfile === 'string'
+      && SESSION_ID_RE.test(hello.resumeProfile) ? hello.resumeProfile : null;
+    agentSessions.set(sessionId, { ws, name, profile: null, trackProfile, acted: Boolean(resume) });
     socketToSession.set(ws, sessionId);
     log(`Agent "${name}" connected (session: ${sessionId})`);
 
     // With exactly one profile connected, the session acts there (as before multi-profile).
-    if (profileCount() === 1) bindSession(sessionId, firstProfileId());
+    if (resume) bindSession(sessionId, resume);
+    else if (profileCount() === 1) bindSession(sessionId, firstProfileId());
     // `events: true` (additive, perf wave 1): this bridge pushes `profiles_changed` and `feedback_new` (also when unread
     // messages are released to "any agent"), so the MCP server may skip its per-call checks.
     safeSend(ws, { type: 'session_started', session: sessionId, name, bridgeVersion: BRIDGE_VERSION, profiles: profileCount(), events: true });

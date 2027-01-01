@@ -387,6 +387,7 @@ export interface RecordedStep {
 }
 
 export interface RecordingState {
+  draftId: string;
   tabId: number;
   startedAt: number;
   steps: RecordedStep[];

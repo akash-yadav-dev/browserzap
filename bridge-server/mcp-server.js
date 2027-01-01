@@ -37,7 +37,7 @@ const crypto = require('crypto');
 
 const { DEFAULT_PORT, sanitizeSessionName } = require('./constants');
 const { CALL_DEADLINE_MS, MAX_STREAM_MESSAGES, MAX_STORAGE_ITEMS } = require('./limits');
-const { TOOL_BY_NAME, LOCAL_TOOLS, validateArguments, configuredProfile, toolsForProfile, publishedTools } = require('./tools');
+const { TOOL_BY_NAME, localHandler, validateArguments, configuredProfile, toolsForProfile, publishedTools } = require('./tools');
 const { planViewport } = require('./viewport');
 const { errorEnvelope, executeStep, createActionClient } = require('./executor');
 const { createSessionLog, describeArgs, describeResult } = require('./session-log');
@@ -308,7 +308,8 @@ async function callToolWith(progress, requestId, toolName, args) {
     return finish(errorEnvelope(traceId, 'INVALID_ARGUMENT', 'checks needs at least one check.'));
   }
 
-  if (toolName === 'browser_set_session_name') {
+  const owner = localHandler(toolName);
+  if (owner === 'session') {
     sessionName = sanitizeSessionName(args.name) ?? sessionName;
     updateSessionName(sessionName);
     return finish({
@@ -318,24 +319,24 @@ async function callToolWith(progress, requestId, toolName, args) {
 
   if (toolName === 'browser_status') return finish(await statusTool(traceId, args));
 
-  if (toolName === 'browser_list_profiles' || toolName === 'browser_select_profile'
-    || toolName === 'browser_profile_info' || toolName === 'browser_profile_probe') {
+  if (owner === 'profiles') {
     return finish(await profileTool(traceId, toolName, args));
   }
 
-  if (toolName === 'browser_downloads') return finish(await downloadsTool(traceId, args));
+  if (owner === 'downloads') return finish(await downloadsTool(traceId, args));
 
-  if (toolName === 'feedback_list' || toolName === 'feedback_get') {
+  if (owner === 'feedback') {
     const { env, extra } = feedbackTool(traceId, toolName, args);
     return finish(env, extra);
   }
 
-  if (toolName === 'feedback_wait') {
+  if (owner === 'feedbackWait') {
     const { env, extra } = await feedbackWait(requestId, traceId, args, progress);
     return finish(env, extra);
   }
 
-  if (LOCAL_TOOLS.has(toolName)) return finish(await workflowTool(requestId, traceId, toolName, args, progress));
+  if (owner === 'workflow') return finish(await workflowTool(requestId, traceId, toolName, args, progress));
+  if (owner) return finish(errorEnvelope(traceId, 'INTERNAL', 'Missing local tool handler.'));
   // A background run is driving this session's tab: reading is fine, acting would interleave with its steps.
   const running = backgroundRuns.active();
   if (running && !READ_WHILE_RUNNING.has(toolName)) {

@@ -40,6 +40,8 @@ function createWorkflowTools({
 }) {
   /** The active recording for this MCP session, if any. In memory only. */
   let recorder = null;
+  // The person configures this outside tool arguments, before the MCP process starts.
+  const allowRecordedDefaults = process.env.BROWSERZAP_ALLOW_RECORDED_DEFAULTS === '1';
 
   /** History and reports: shared with the side-panel runner. */
   const service = createWorkflowService({ log });
@@ -116,7 +118,9 @@ function createWorkflowTools({
           return errorEnvelope(traceId, 'INVALID_ARGUMENT', `A workflow named "${args.name}" already exists.`,
             'Pass overwrite: true to record a new version, or choose another name.');
         }
-        recorder = new Recorder({ name: args.name, description: args.description, overwrite: args.overwrite === true });
+        recorder = new Recorder({
+          name: args.name, description: args.description, overwrite: args.overwrite === true, retainValues: allowRecordedDefaults,
+        });
         return okEnvelope(traceId,
           `Recording "${args.name}". Successful navigate, click, fill, select, key, scroll and wait calls are added until you stop.`,
           { recording: recorder.status() });
@@ -131,6 +135,11 @@ function createWorkflowTools({
       }
       case 'stop': {
         if (!recorder) return errorEnvelope(traceId, 'INVALID_ARGUMENT', 'Nothing is being recorded.', 'Start with workflow_record action "start".');
+        if (args.keepValues === true && !allowRecordedDefaults) {
+          return errorEnvelope(traceId, 'INVALID_ARGUMENT',
+            'Saving recorded values is disabled. The recording is still active.',
+            'Stop without keepValues to save parameters, or discard the recording. Only the person should enable BROWSERZAP_ALLOW_RECORDED_DEFAULTS=1 in the MCP environment.');
+        }
         const definition = recorder.definition({ keepValues: args.keepValues === true });
         const { wf } = saveWorkflow(traceId, definition, recorder.overwrite);
         recorder = null;

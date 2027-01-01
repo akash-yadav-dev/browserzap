@@ -113,6 +113,9 @@ const watcher = new MutationObserver((records) => {
   let batch: Set<Node> | null = null;
   for (const record of records) {
     if (onlyOverlayNodes(record)) continue;
+    // These caches cannot be reused after a watched change. Drop old DOM
+    // references once per batch, even if no further action follows.
+    if (!batch) clearPageCaches();
     state.mutations += 1;
     const node = record.target;
     if (batch?.has(node)) continue;
@@ -137,9 +140,7 @@ let lastModalCheck: { docId: string; mutations: number; vw: number; vh: number; 
 /** Watch the page for changes (again). Every engine operation calls it, so an agent action always has it on. */
 export function watchChanges(): void {
   if (watching) return;
-  invalidateIndex();
-  invalidateClickable();
-  lastModalCheck = null;
+  clearPageCaches();
   watcher.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
   watching = true;
 }
@@ -153,6 +154,13 @@ export function unwatchChanges(): void {
   if (!watching) return;
   watcher.disconnect();
   watching = false;
+  clearPageCaches();
+}
+
+function clearPageCaches(): void {
+  invalidateIndex();
+  invalidateClickable();
+  lastModalCheck = null;
 }
 
 watchChanges();

@@ -4,9 +4,8 @@
  *   workflow.history  every saved version under workflows/.history/<name>/v<N>.json
  *   workflow.bulk     one workflow over many parameter sets, unattended: a failing
  *                     set is reported and the next one runs (batch report)
- *   workflow.reports  a local report per run under runs/: each step's tool, target as
- *                     named, outcome and timing, and for a failed step its error and
- *                     likely cause. Never parameter or typed values.
+ *   workflow.reports  a local report per run under runs/: tool, outcome, timing and structured
+ *                     diagnostics only. Live messages, targets and screenshot paths stay out.
  */
 
 'use strict';
@@ -17,6 +16,9 @@ const path = require('path');
 const crypto = require('crypto');
 
 const MAX_REPORTS = 500;
+// Only the codes from src/actions/diagnosis.ts may reach a saved report.
+const CAUSES = new Set(['server_slow', 'server_error', 'still_rendering', 'downloading',
+  'page_busy', 'not_on_page', 'site_error', 'press_unconfirmed', 'unknown']);
 /** A whole batch, unattended (each run has its own 10-minute active-time limit). */
 const BULK_DEADLINE_MS = 60 * 60_000;
 
@@ -89,11 +91,9 @@ function createArchive({ configDir, workflows }) {
    *
    * Unattended by default (`onError: "continue"`): a set that fails, or that
    * needs a person (an approval, a password, a CAPTCHA), is recorded and the
-   * next set runs. The result and the saved batch report say, per set, where
-   * it stopped and why, and how to run just that set again (docs/AUDIT.md
-   * AU-19). `onError: "stop"` stops at the first set that does not complete.
-   * Labels name the sets in the report ("row 5", "Alex"); parameter values are
-   * never stored.
+   * next set runs. The live result includes labels and retry instructions.
+   * Saved reports identify sets by row number. onError "stop" ends the batch
+   * at the first set that does not complete.
    */
   async function runBulk({
     wf, paramSets, runOnce, signal, now = Date.now, onError = 'continue', labels = [], resume = [],
@@ -279,13 +279,26 @@ function createArchive({ configDir, workflows }) {
       startedAt,
       finishedAt: new Date().toISOString(),
       ok: result.ok,
-      summary: result.summary,
+      summary: `${result.evidence.completedRuns} of ${result.evidence.paramSets} completed. ${result.evidence.needAttention} need attention. ${result.evidence.notRun} not run.`,
       paramSets: result.evidence.paramSets,
       completedRuns: result.evidence.completedRuns,
       needAttention: result.evidence.needAttention,
       notRun: result.evidence.notRun,
       elapsedMs: result.evidence.elapsedMs,
-      runs: result.evidence.runs.map(({ approvalId: _a, ...run }) => run),
+      // Live labels, target descriptions, approval ids and retry instructions
+      // can identify a person. Keep only structural diagnostics on disk.
+      runs: result.evidence.runs.map(run => ({
+        index: run.index, name: `#${run.index + 1}`, label: null,
+        ok: run.ok, state: run.state, code: run.code, completedSteps: run.completedSteps,
+        totalSteps: run.totalSteps, stoppedAt: run.stoppedAt, elapsedMs: run.elapsedMs,
+        startAt: run.startAt, checkpoint: run.checkpoint, recoveries: run.recoveries,
+        skipped: run.skipped, resolvedSteps: run.resolvedSteps,
+        failedStep: run.failedStep && {
+          number: run.failedStep.number, tool: run.failedStep.tool, code: run.failedStep.code,
+          likelyCause: CAUSES.has(run.failedStep.likelyCause) ? run.failedStep.likelyCause : null, siteErrorStatus: run.failedStep.siteErrorStatus,
+          replayStoppedAt: run.failedStep.replayStoppedAt,
+        },
+      })),
     };
     try {
       writeAtomic(path.join(reportsDir(), `${id}.json`), report);
@@ -312,17 +325,14 @@ function createArchive({ configDir, workflows }) {
       elapsedMs: result.evidence?.elapsedMs ?? null,
       paramNames: Object.keys(params ?? {}),
       kind: 'run',
-      steps: (result.evidence?.steps ?? []).map(({ index, tool, ok, code, ms, target, retries, resolved, blocker, likelyCause, error, skipped, screenshot, siteErrorStatus }) => ({
+      steps: (result.evidence?.steps ?? []).map(({ index, tool, ok, code, ms, retries, resolved, blocker, likelyCause, skipped, siteErrorStatus }) => ({
         index, tool, ok, code, ms,
-        ...(target ? { target } : {}),
         ...(retries ? { retries } : {}),
-        ...(resolved ? { resolved } : {}),
-        ...(blocker ? { blocker } : {}),
-        ...(likelyCause ? { likelyCause } : {}),
-        ...(error ? { error } : {}),
+        ...(resolved ? { resolved: { by: resolved.by, attempt: resolved.attempt, waitedMs: resolved.waitedMs } } : {}),
+        ...(blocker ? { blocker: { by: blocker.by, attempt: blocker.attempt } } : {}),
+        ...(CAUSES.has(likelyCause) ? { likelyCause } : {}),
         ...(skipped ? { skipped } : {}),
         ...(siteErrorStatus ? { siteErrorStatus } : {}),
-        ...(screenshot ? { screenshot } : {}),
       })),
     };
     writeAtomic(path.join(reportsDir(), `${report.id}.json`), report);

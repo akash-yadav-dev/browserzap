@@ -11,8 +11,13 @@ const STORAGE_KEY = 'bz_instance_id';
 /** The key used before 0.3.1 (named after the original project); moved once, so the bridge still recognises this install (audit AU-29). */
 const LEGACY_STORAGE_KEY = 'obc_instance_id';
 
-export async function getInstanceId(): Promise<string> {
-  const stored = await chrome.storage.local.get([STORAGE_KEY, LEGACY_STORAGE_KEY]);
+/** Read the install identity alongside the settings needed by the same operation. */
+export async function readInstall(keys: string[]) {
+  const stored = await chrome.storage.local.get([STORAGE_KEY, LEGACY_STORAGE_KEY, ...keys]);
+  return { stored, instanceId: await resolveInstanceId(stored) };
+}
+
+async function resolveInstanceId(stored: Record<string, unknown>): Promise<string> {
   const existing = stored[STORAGE_KEY];
   if (typeof existing === 'string' && existing) return existing;
   const legacy = stored[LEGACY_STORAGE_KEY];

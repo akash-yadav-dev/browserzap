@@ -133,7 +133,7 @@ export async function doFill(id: string, ctx: ActionContext, params: Params): Pr
     }
     const want = TRUE_WORDS.has(word);
     const alreadyDone = async (current: FillPrep): Promise<ActionResult> => completed(id, `${what} was already ${want ? 'checked' : 'unchecked'}.`, {
-      evidence: { changed: false, verified: true, waitedForTargetMs, waitedForSettleMs: settledMs || undefined, ...slow },
+      evidence: { fieldKind: 'toggle', changed: false, verified: true, waitedForTargetMs, waitedForSettleMs: settledMs || undefined, ...slow },
       payload: { ref: current.ref, element: elementOf(current) },
     }, await pageState(ctx.tabId));
     // Already as asked: nothing is clicked, so nothing asks.
@@ -177,7 +177,7 @@ export async function doFill(id: string, ctx: ActionContext, params: Params): Pr
     }
     return completed(id, `${want ? 'Checked' : 'Unchecked'} ${what} and verified it.`, {
       evidence: {
-        changed: true, verified: true, input: clickVia, risk: control.risk, reResolvedStaleRef: reResolved || undefined,
+        fieldKind: 'toggle', changed: true, verified: true, input: clickVia, risk: control.risk, reResolvedStaleRef: reResolved || undefined,
         waitedForTargetMs, waitedForSettleMs: settledMs || undefined, ...slow,
       },
       payload: { ref: control.ref, element: elementOf(control) },

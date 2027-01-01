@@ -6,8 +6,9 @@ import type { Candidate, Expectation } from '../types/engine';
 import { LIMITS } from '../types/limits';
 import { type ActionContext, mark, timed } from './context';
 import { Navigating, engine } from './engine-client';
-import { MAX_POLL_MS, POLL_MS, poll } from './polling';
+import { type Clock, MAX_POLL_MS, POLL_MS, poll } from './polling';
 import { networkState, requestsSince } from './network';
+import { requestCount } from './request-count';
 import { ActionFailure } from './results';
 
 export interface Before {
@@ -20,8 +21,12 @@ export interface Before {
   state?: Record<string, unknown>;
   /** The action itself is known to have had an effect the DOM does not show (focus moved, page scrolled). */
   acted?: boolean;
+  /** A non-submitting key with no navigation or request hold. */
+  ordinaryKey?: boolean;
   /** Tracked requests started when the action began, to tell "nothing happened" from "a request went out". */
   networkStarted?: number;
+  networkTrackingId?: number;
+  networkOutbound?: number;
   /** Main-frame navigation signals counted when the action began (network.ts `navigations`). */
   networkNavigations?: number;
   /** Main-frame XHR/fetch requests that may write, counted when the action began (network.ts `writes`). */
@@ -37,6 +42,7 @@ export interface Before {
 
 /** After the action's own requests end, how long the page gets to draw what they brought before it counts as settled. */
 const REQUEST_QUIET_MS = 150;
+const DOM_QUIET_MS = 150;
 
 export interface Observation {
   ok: true;
@@ -125,6 +131,7 @@ export async function observeAfter(
   before: Before,
   expect: Expectation | undefined,
   timeoutMs: number,
+  clock?: Clock,
 ): Promise<Record<string, unknown>> {
   const start = Date.now();
   let navigated = false;
@@ -141,7 +148,7 @@ export async function observeAfter(
   // URL-only expectations need no page probe; the engine call does the rest.
   const probeExpect = expect && (expect.text !== undefined || expect.target || expect.targetGone) ? expect : undefined;
   const watchStarted = Date.now();
-  const outcome = await poll<boolean>({ budgetMs: timeoutMs, intervalMs: POLL_MS, maxIntervalMs: MAX_POLL_MS, signal: ctx.signal, sleepFirst: true }, async () => {
+  const outcome = await poll<boolean>({ clock, budgetMs: timeoutMs, intervalMs: POLL_MS, maxIntervalMs: MAX_POLL_MS, signal: ctx.signal, sleepFirst: true }, async () => {
     let obs: Observation;
     try {
       obs = await engine<Observation>(ctx.tabId, 'observe', { ref: before.ref, expect: probeExpect, since: before.mutations, sinceAt: before.at, modal: appeared === null });
@@ -172,7 +179,7 @@ export async function observeAfter(
     if (navigated && obs.readyState === 'complete') return { done: true, value: false };
     // Settled: no change that counts for 150 ms (a ticker elsewhere does not keep the click waiting).
     const quietMs = obs.changes !== undefined && domChanged ? (obs.changeQuietMs ?? 0) : Date.now() - lastChange;
-    if ((domChanged || targetStateChanged || acted) && quietMs > 150) {
+    if ((domChanged || targetStateChanged || acted) && quietMs > DOM_QUIET_MS) {
       // The page's own requests from this action are still loading, or just ended: what they bring (an SPA's panel,
       // drawn by the lazy script its fetch pulled in) is not on the page yet. Wait for them, bounded by the budget
       // main spent on its navigation follow after any request, so a click is never held longer than it was on main.
@@ -184,6 +191,11 @@ export async function observeAfter(
         }
       }
       return { done: true, value: false };
+    }
+    // Once a key has changed the page, probe again when it can first be quiet.
+    // A later mutation restarts the quiet period. Submits keep their request checks.
+    if (before.ordinaryKey && domChanged && !navigated && obs.changeQuietMs != null) {
+      return { done: false, retryInMs: DOM_QUIET_MS + 1 - Math.max(0, quietMs) };
     }
     // Something is happening: look again soon, so a settled page is noticed at once.
     return changedNow && domChanged ? { done: false, retryInMs: POLL_MS } : { done: false };
@@ -214,8 +226,8 @@ export async function observeAfter(
   function evidence(verified: boolean | undefined): Record<string, unknown> {
     const url = (last as Observation | null)?.url ?? before.url;
     const requestsStarted = before.networkStarted === undefined
-      ? 0
-      : Math.max(0, networkState(ctx.tabId).started - before.networkStarted);
+      ? undefined
+      : requestCount(before, networkState(ctx.tabId));
     const out: Record<string, unknown> = {
       navigated,
       urlChanged: url !== before.url,
@@ -224,7 +236,7 @@ export async function observeAfter(
       elapsedMs: Date.now() - start,
     };
     if (verified !== undefined) out.expectationMet = verified;
-    if (requestsStarted) out.requestsStarted = requestsStarted;
+    if (requestsStarted !== undefined) out.requestsStarted = requestsStarted;
     if (appeared) out.appeared = appeared;
     // A request that went out is reported separately: a replay's in-place click
     // rule needs "no effect AND no request started", while `expectChange` keeps
