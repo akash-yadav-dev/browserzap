@@ -114,7 +114,7 @@ export async function requireApproval(
       'on the card next to the element or in the BrowserZap side panel. ' +
       'By default only final actions (submit, send, delete, pay) ask; the user can change that in Settings → Permissions.',
     {
-      payload: { approvalId: decision.approvalId, risk: request.risk },
+      payload: { approvalId: decision.approvalId, risk: request.risk, category: categoryOf(request.risk, request.category) },
       nextAction: 'Repeat this exact call now with approvalId: it waits for the user, who sees the question on the page and in the side panel, and goes ahead when they press Approve once. Do not end your turn to ask.',
     },
   );

@@ -47,6 +47,7 @@ const DOM_QUIET_MS = 150;
 
 export interface Observation {
   disclosureExpanded?: boolean;
+  disclosureFallback?: string;
   ok: true;
   docId: string;
   url: string;
@@ -146,7 +147,9 @@ export async function observeAfter(
   const acted = before.acted === true;
   // When the page first looked settled while requests the action started were still loading (F1), or null.
   let heldSince: number | null = null;
+  let panelSince: number | null = null;
   let verifiedToggle: boolean | undefined;
+  let disclosureFallback: string | undefined;
 
   // URL-only expectations need no page probe; the engine call does the rest.
   const probeExpect = expect && (expect.text !== undefined || expect.target || expect.targetGone) ? expect : undefined;
@@ -163,6 +166,7 @@ export async function observeAfter(
       throw err;
     }
     last = obs;
+    disclosureFallback = obs.disclosureFallback;
     // A dialog often opens only after the request the action started, so keep
     // looking until one shows up (the `modal` probe costs one query while none has).
     if (!appeared && obs.modal) appeared = obs.modal;
@@ -196,6 +200,19 @@ export async function observeAfter(
       if (before.disclosureToken !== undefined && !appeared && !navigated && obs.url === before.url
         && obs.readyState === 'complete' && obs.target?.connected === true) {
         verifiedToggle = obs.disclosureExpanded;
+        // Focus or an unrelated mutation is not evidence that the panel opened.
+        // Allow a delayed handler to run within the existing observation budget.
+        if (disclosureFallback === 'state-unchanged' && !followWorthwhile(ctx, before)) {
+          return { done: false };
+        }
+        // A CSS transition or lazy panel can outlast DOM quiet. Spend only
+        // time already reserved for following a write, never a second budget.
+        if (disclosureFallback === 'panel-not-ready' && followWorthwhile(ctx, before)) {
+          panelSince ??= Date.now();
+          heldSince ??= panelSince;
+          const left = LIMITS.NAVIGATION_FOLLOW_MS - (Date.now() - heldSince);
+          if (left > 0) return { done: false, retryInMs: Math.min(left, 120) };
+        }
       }
       return { done: true, value: false };
     }
@@ -209,7 +226,9 @@ export async function observeAfter(
   });
   mark(ctx, 'observe', Date.now() - watchStarted);
   const heldMs = heldSince === null ? 0 : Date.now() - heldSince;
-  if (heldMs > 0) mark(ctx, 'requests', heldMs);
+  const panelMs = panelSince === null || heldSince === null ? 0 : heldMs - (panelSince - heldSince);
+  if (panelMs > 0) mark(ctx, 'panelWait', panelMs);
+  if (heldMs > panelMs) mark(ctx, 'requests', heldMs - panelMs);
   if (outcome.value === true) return evidence(true);
 
   // The page settled, but the click started a request: a form POST in a
@@ -229,6 +248,7 @@ export async function observeAfter(
         delete result.noObservableChange;
         return { ...result, disclosureExpanded: verifiedToggle, navigationPending: true, targetStateChanged: true };
       }
+      if (before.disclosureToken !== undefined) disclosureFallback ??= verifiedToggle === undefined ? 'page-unsettled' : 'network-changed';
       const follow = await timed(ctx, 'follow', followNavigation(ctx, before, followBudget));
       if (follow.obs) last = follow.obs;
       if (follow.navigated) navigated = true;
@@ -243,6 +263,7 @@ export async function observeAfter(
       ? undefined
       : requestCount(before, networkState(ctx.tabId));
     const out: Record<string, unknown> = {
+      ...(!navigated && !appeared && url === before.url && disclosureFallback ? { disclosureFallback } : {}),
       navigated,
       urlChanged: url !== before.url,
       domChanged,
@@ -310,11 +331,12 @@ export async function finishDisclosure(ctx: ActionContext, action: string): Prom
   const pending = pendingDisclosures.get(ctx.tabId);
   if (!pending) return;
   const left = pending.deadline - Date.now();
+  if (action === 'measure' || action === 'check' || action === 'console' || action === 'style_list') return;
   if (action === 'inspect') {
     if (left <= 0) forgetDisclosure(ctx.tabId);
     return;
   }
-  if (left > 0) await sleep(left, ctx.signal);
+  if (left > 0) await timed(ctx, 'navigationGuard', sleep(left, ctx.signal));
   const tab = await chrome.tabs.get(ctx.tabId);
   const current = networkState(ctx.tabId);
   if (pendingDisclosures.get(ctx.tabId) !== pending || ctx.signal?.aborted) {

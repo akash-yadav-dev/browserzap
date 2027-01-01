@@ -77,6 +77,8 @@ export async function doClick(id: string, ctx: ActionContext, params: Params): P
     settleUnlessCanvas(ctx),
     resolveTarget(ctx, target, 'click', targetWait(params), mayFailFast(params)),
   ]);
+  const settleLimit = settledMs >= LIMITS.SETTLE_MAX_MS
+    ? (networkState(ctx.tabId).settle.pending ? 'pending-requests' : 'continuous-activity') : undefined;
   let { resolved, reResolved, waitedMs, busyMs, slowestSeen } = first;
   if (settledMs > 0) {
     const again = await resolveTarget(ctx, target, 'click', Math.max(0, targetWait(params) - (Date.now() - startedAt)));
@@ -169,6 +171,10 @@ export async function doClick(id: string, ctx: ActionContext, params: Params): P
     // the click is not reported settled while they load (F1).
     networkSinceMs: clickStartedAt,
   }, expect, canvas && !expect && params.timeoutMs === undefined ? watchMs : watchBudget(params, expect, waitedMs + settledMs));
+  if (settleLimit) evidence.settleLimit = settleLimit;
+  if (ctx.timings?.follow && resolved.disclosureToken === undefined && resolved.state?.expanded !== undefined) {
+    evidence.disclosureFallback = 'ineligible-trigger';
+  }
   if (reResolved) evidence.reResolvedStaleRef = true;
   if (waitedMs >= TARGET_POLL_START_MS) evidence.waitedForTargetMs = waitedMs;
   if (settledMs > 0) evidence.waitedForSettleMs = settledMs;
@@ -247,6 +253,11 @@ export async function doClick(id: string, ctx: ActionContext, params: Params): P
       nextAction: consequential
         ? 'Do NOT click again — the action may still be in progress. Check with wait_for_state or page_inspect first.'
         : 'Check the page with page_inspect before trying again.',
+    }, state);
+  }
+  if (evidence.disclosureFallback === 'state-unchanged') {
+    return completed(id, `Clicked ${what}, but the disclosure state did not change. Inspect the page before trying again.`, {
+      evidence, payload: { ref: resolved.ref, element: elementOf(resolved) },
     }, state);
   }
   const summary = expect

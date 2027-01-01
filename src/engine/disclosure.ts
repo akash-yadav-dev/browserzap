@@ -75,11 +75,13 @@ export function rememberDisclosure(el: Element): number | undefined {
   return sequence;
 }
 
-export function changedDisclosure(el: Element, token: number): boolean | undefined {
+export function changedDisclosure(el: Element, token: number): boolean | string {
   const saved = disclosures.get(el);
-  if (saved?.token !== token || guarded(el) || el.closest('a[href],form') || (el instanceof HTMLButtonElement && el.form)) return;
+  if (saved?.token !== token || guarded(el) || el.closest('a[href],form') || (el instanceof HTMLButtonElement && el.form)) return 'trigger-changed';
   const panel = disclosurePanel(el);
-  if (!panel || panel !== saved.panel.deref()) return;
+  if (!panel) return 'panel-unlinked';
+  if (panel !== saved.panel.deref()) return 'panel-replaced';
   const expanded = expandedState(panel, el);
-  return expanded !== saved.expanded ? expanded : undefined;
+  if (expanded === undefined) return 'panel-not-ready';
+  return expanded !== saved.expanded ? expanded : 'state-unchanged';
 }

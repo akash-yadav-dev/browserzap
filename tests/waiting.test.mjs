@@ -189,6 +189,13 @@ test('settle: waits for an XHR to end and then SETTLE_QUIET_MS of quiet', async 
   assert.equal(ctx.timings.settle, waited);
 });
 
+test('settle: catch a narrow quiet window between bursts without shortening it', async () => {
+  const clock = fakeClock();
+  const start = clock.now();
+  const read = () => net({ settle: { pending: 0, quietMs: (clock.now() - start) % (LIMITS.SETTLE_QUIET_MS + 15) } });
+  assert.equal(await settleBeforeAction({ tabId: 1 }, { read, clock }), LIMITS.SETTLE_QUIET_MS);
+});
+
 test('settle: a page that never goes quiet is bounded by SETTLE_MAX_MS', async () => {
   const clock = fakeClock();
   const start = clock.now();

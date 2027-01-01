@@ -358,6 +358,7 @@ e2e('disclosure clues cannot excuse a commit, a missing panel or a payment in by
     const result = await call('element_click', { target: { name } });
     assert.equal(result.error?.code, 'USER_CONFIRMATION_REQUIRED', result.summary);
     assert.equal(result.risk, risk, name);
+    assert.equal(result.category, ({ financial: 'payment', destructive: 'delete', external_side_effect: 'submit' })[risk]);
     assert.deepEqual(await log(), []);
   };
   const enter = await call('browser_press_key', { key: 'Enter' });
@@ -409,6 +410,7 @@ e2e('a replaced disclosure panel cannot shorten the POST follow', async () => {
   const result = await toggleInfo();
   assert.ok(result.ok, result.summary);
   assert.equal(result.evidence.disclosureExpanded, undefined);
+  assert.equal(result.evidence.disclosureFallback, 'panel-replaced');
   assert.ok(result.evidence.timings.follow > 0);
 });
 
@@ -451,4 +453,50 @@ e2e('a full redirect after disclosure never presses a button on the destination'
   } else {
     assert.equal(result.evidence.navigated, true);
   }
+});
+
+e2e('a panel that animates into view can finish inside the original POST window', async () => {
+  await disclosureFixture("panel.style.opacity = '0'; setTimeout(() => panel.style.opacity = '1', 480);");
+  const result = await toggleInfo();
+  assert.equal(result.evidence.disclosureExpanded, true, JSON.stringify(result.evidence));
+  assert.equal(result.evidence.timings.follow, undefined);
+  assert.equal(result.evidence.disclosureFallback, undefined);
+});
+
+e2e('measuring during a pending navigation leaves the next press protected', async () => {
+  await disclosureFixture("setTimeout(() => history.pushState({}, '', '#later'), 750);");
+  const result = await toggleInfo();
+  assert.equal(result.evidence.navigationPending, true);
+  const measured = await call('page_measure', { target: { name: 'Next section' } });
+  assert.ok(measured.ok, measured.summary);
+  const next = await call('element_click', { target: { name: 'Next section' } });
+  assert.equal(next.error?.code, 'NAVIGATION_FAILED');
+  assert.deepEqual(await log(), []);
+});
+
+e2e('unrelated page activity cannot stand in for a disclosure opening', async () => {
+  await disclosureFixture();
+  await page(`document.querySelector('#toggle').onclick = () => {
+    window.__log.push('clicked');
+    document.querySelector('#next').textContent = 'Updated elsewhere';
+  }; true`);
+  const result = await toggleInfo();
+  assert.match(result.summary, /disclosure state did not change/);
+  assert.equal(result.evidence.disclosureFallback, 'state-unchanged');
+  assert.deepEqual(await log(), ['clicked']);
+});
+
+e2e('a delayed disclosure handler gets the existing observation window', async () => {
+  await disclosureFixture();
+  await page(`document.querySelector('#toggle').onclick = () => {
+    document.querySelector('#next').textContent = 'Updated elsewhere';
+    setTimeout(() => {
+      document.querySelector('#toggle').setAttribute('aria-expanded', 'true');
+      document.querySelector('#answer').hidden = false;
+    }, 550);
+  }; true`);
+  const result = await toggleInfo();
+  assert.ok(result.ok, result.summary);
+  assert.equal(result.evidence.disclosureFallback, undefined);
+  assert.equal(await page('document.querySelector("#answer").hidden'), false);
 });

@@ -207,7 +207,7 @@ export function changesSince(since: number, sinceAt?: number): { count: number; 
 }
 
 export function observe(args: Record<string, unknown>) {
-  let disclosureExpanded: boolean | undefined;
+  let disclosureExpanded: boolean | string | undefined;
   let target: Record<string, unknown> | undefined;
   if (typeof args.ref === 'string') {
     const record = state.refs.get(args.ref);
@@ -228,7 +228,8 @@ export function observe(args: Record<string, unknown>) {
     mutations: state.mutations,
     at: Date.now(),
     target,
-    disclosureExpanded,
+    disclosureExpanded: typeof disclosureExpanded === 'boolean' ? disclosureExpanded : undefined,
+    disclosureFallback: typeof disclosureExpanded === 'string' ? disclosureExpanded : undefined,
   };
   if (typeof args.since === 'number') {
     const changes = changesSince(args.since, typeof args.sinceAt === 'number' ? args.sinceAt : undefined);

@@ -48,7 +48,14 @@ async function settleWait(ctx: Pick<ActionContext, 'tabId' | 'signal'>, deps: Se
 
   const outcome = await poll<true>(
     { budgetMs: LIMITS.SETTLE_MAX_MS, intervalMs: SETTLE_POLL_MS, maxIntervalMs: SETTLE_POLL_MAX_MS, signal: ctx.signal, clock: deps.clock },
-    async () => ({ done: quiet() }),
+    async (elapsed) => {
+      const { pending, quietMs } = deps.read(ctx.tabId).settle;
+      if (pending) return { done: false };
+      // Wake at the first eligible instant. Backoff can otherwise miss a
+      // whole quiet window between two bursts of background activity.
+      const remaining = LIMITS.SETTLE_QUIET_MS - quietMs;
+      return remaining <= 0 ? { done: true, value: true } : { done: false, retryInMs: Math.max(1, Math.min(remaining, LIMITS.SETTLE_MAX_MS - elapsed)) };
+    },
   );
   return outcome.done ? outcome.elapsedMs : LIMITS.SETTLE_MAX_MS;
 }
