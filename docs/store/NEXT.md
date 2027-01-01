@@ -9,4 +9,10 @@ change carry a tag. Nothing planned goes in (rule 5).
 
 ## What changes against 0.9.3's listing
 
-Nothing yet.
+| Tag | Field | Change |
+|---|---|---|
+| CHANGED | Description, approvals | BrowserZap recognizes help questions in common accordions and links to headings on the same page. A question about paying or deleting can open without a prompt. The page and side panel explain what the action may do. Payments still require approval or stay blocked. |
+| CHANGED | Privacy, local workflow reports | New run reports omit targets, messages and screenshot paths. Batch reports use row numbers instead of custom labels. |
+| CHANGED | Description, speed | BrowserZap can report an accordion opening or closing sooner while it still checks for delayed navigation before another action. |
+| CHANGED | Description, page checks | Measure and check the page while BrowserZap waits for possible navigation after an accordion click. |
+| CHANGED | Description, Stop | Repeated clicks beneath Stop wait for the user’s opportunity to stop the agent before aiming again. |

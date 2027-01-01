@@ -38,6 +38,7 @@ it in the workflow's tab, then press Continue. Each workflow shows its last resu
 **Teach by demonstration:** open the page where the task starts → *Record* → do the task once as usual → *Stop*. Review
 the steps (remove any you did not mean), name it, optionally keep what you typed as default values, then *Save
 workflow*.
+- Save before closing Chrome. Unsaved drafts live in the extension worker and disappear if it restarts. A delayed Save cannot overwrite a newer draft.
 - Only your own clicks, typing, choices and Enter presses are recorded (`isTrusted` events). A page cannot add steps.
 - Each target is checked to be unique when recorded, and flagged **check** when it is not.
 - Passwords and other sensitive fields are never recorded, whoever typed them. They become "you type this during the run".
@@ -80,7 +81,7 @@ While recording, every **successful** call to `browser_navigate`, `element_click
 | Recorded call | Stored as |
 |---|---|
 | Target given as `ref` | `role` + `name` + `within` (nearest container) of the element it acted on. If that cannot be stated, `stop` refuses to save and says which step |
-| Text typed by `field_fill` | A `{{parameter}}` named after the field (`Full name` → `full_name`). The value stays in memory only; pass `keepValues: true` to `stop` to keep it as the parameter's default |
+| Text typed by `field_fill` | A `{{parameter}}` named after the field (`Full name` → `full_name`). The value stays in memory only; saving ordinary defaults requires both `BROWSERZAP_ALLOW_RECORDED_DEFAULTS=1` in the MCP process environment and `keepValues: true` on `stop`. Without opt-in, retry without `keepValues` or discard. The setting covers all recordings in that process and does not restrict manually authored workflows |
 | Checkbox / radio `true`/`false`, option labels, keys, URLs | Literal |
 | `approvalId` | Dropped. Each run asks the user again |
 | A click that changed the page | `expectChange: true`: on replay it must change the page again |
@@ -138,10 +139,9 @@ key press or navigation whose result is such a page returns `ok: false` with cod
 `snapshot.siteError`; and a `wait_for_state` that times out on one says `likelyCause: "site_error"`
 (docs/TOOL_CONTRACT.md §4d).
 
-**Step-group recovery (free).** When a step meets `SITE_ERROR` — or a `TARGET_NOT_FOUND` / `TIMEOUT`
-right after a click that changed the page — the run does not stop. It repeats a group of steps from an
-**anchor**, after a backoff, and every repeated step goes through the live tool path again (approvals,
-sensitive fields, ambiguity and origin checks all apply):
+**Step-group recovery (free).** On `SITE_ERROR`, `TARGET_NOT_FOUND` or `TIMEOUT`, the runner checks
+the proposed restart range before any cleanup or backoff. Only a safe range runs again. Every repeated
+step uses the live tool path with its usual approval, sensitive-field, ambiguity and origin checks.
 
 | Setting | Where | Meaning |
 |---|---|---|
@@ -154,18 +154,26 @@ sensitive fields, ambiguity and origin checks all apply):
 The settle itself is not a setting: it is a condition with fixed bounds (500 ms quiet, 5 s at most), so
 `pace` accepts only `waitBeforeMs` — a `settleMs` would be a hidden sleep again.
 
-When nothing is configured, recovery uses the defaults: at most **2** group retries per run, after
-**2 s** and then **5 s**; the anchor for a `SITE_ERROR` is the last `browser_navigate` (or the failing
-navigation itself), and for a missing/timed-out target the last earlier click that changed the page. If that
-click cannot be found when it is replayed, the dialog or panel it lived in has closed, so the next retry starts
-from the run's **first** click that changed the page, the one that opened it (found live on gonimo: the switch did
-nothing, the dialog closed, and re-clicking *Change Account* could never work).
+By default the runner considers at most **2** group retries after **2 s** and **5 s**. A site error can
+restart at the last navigation only if the whole range is safe. For example, if clicking an
+account picker leads to a 500 page, the row needs attention. The click may have taken effect.
+The batch continues with the remaining rows unless you chose to stop on error. Inspect the
+account before explicitly retrying that row. A missing target may point back to an earlier page-changing press,
+but a press that already succeeded blocks replay. Check the page before restarting manually.
+A cleanup failure stops recovery. After a cleanup press, the same cleanup cannot run again.
+This applies to configured ranges too. A click, key or drag can be revisited by group recovery
+only when the failure proves it never ran. The separate in-place no-effect exception requires
+an explicit zero request count. An absent count is insufficient.
 
 **Never repeated.** If the range to repeat contains a step that needed the user's approval, a step whose
 risk is not `reversible`, or a fill into a sensitive field, nothing is repeated: the run stops with the
 original failure and `retrySkipped: { from, reason }` plus a "Not retried: …" sentence. A range also
 never reaches back before a resumed run's `startAt`. Time spent in `waitBeforeMs` and in a backoff counts
 toward the run's 10 minutes of active time (time waiting for a person still does not).
+
+New saved batch reports use row numbers and count summaries. Live labels, retry instructions,
+free-form problems and failed-step targets and messages stay out of those files. Use the live
+result for those details. Older reports retain the information saved by their original version.
 
 A step record carries `recovered: { from, attempt, cause }` when that step's result came from a recovery;
 the failed attempt says `recoveredBy: { from, attempt }`; and the run evidence lists every recovery in
@@ -211,7 +219,7 @@ attempts per step, at most 45 s of resolving, all inside the run's own deadline.
 | Blocker | Waits for | Then |
 |---|---|---|
 | `expectation_unmet` | the step's recorded expectation (`appears`, `request`) | the step stays failed (`POSTCONDITION_NOT_MET`); never a second click |
-| `click_no_effect` | the target actionable and the network quiet | retry the **reversible** click (at most 2) |
+| `click_no_effect` | the target actionable and the network quiet | retry the **reversible** click only while the same observation remains quiet (at most 2) |
 | `target_not_ready` | the target visible, enabled, uncovered and stable | retry the step |
 | `target_late` | the target to appear, while the page is still busy | retry the step |
 | `api_pending` | the step's recorded request, otherwise network quiet | retry the step |
@@ -227,6 +235,16 @@ field is never retried. A click or key press is retried only when the action pro
 `TARGET_NOT_INTERACTABLE`, `STALE_SNAPSHOT`) or under `click_no_effect`'s narrow rule: reversible, nothing visible
 changed, **and no request started**. A click that started a request is never repeated. A person, a policy refusal and
 an ambiguous target are never auto-resolved.
+
+The bridge requires an explicit zero and reserves two seconds of the resolver budget
+to observe delayed writes before rechecking activity and readiness. A budget below
+2.25 seconds disables this retry, as does missing evidence on older extensions. Page heartbeats,
+socket opens and sends can prevent a retry. The retry check ignores extension URLs
+and the observed Kaspersky injection host on unrelated pages only when the HTTP
+or HTTPS scheme matches the page and the port is the default. It counts requests
+to other vendor APIs. The tab debugger may miss worker traffic and activity after the observation
+window. For a step that can commit changes, use an explicit outcome and check the site
+before repeating it.
 
 The step record says `resolved: { by, attempt, waitedMs }` when a resolver cleared it, or `blocker: { by, attempt }`
 when it was tried and the condition never came. The summary says "Resolved N step(s) in place", and the batch report
@@ -318,7 +336,7 @@ stopping** when one of them goes wrong (`onError: "continue"`, the default). A s
   "labels": ["row 1", "row 2", "row 3"] }
 ```
 
-The result, and a batch report saved in `<config dir>\runs\`, say for each set: whether it completed and, if not,
+The live result tells you whether each set completed and, if not,
 **which step** stopped (number, tool, and the element as the workflow names it, e.g. `field_fill "Email" in "Signup"`),
 the **error** (code, the step's message, `likelyCause`), and **how to run just that set again** (`startAt`, plus the
 `approvalId` for an approval). That is enough for you to finish it by hand, or for an AI agent to retry it.
@@ -333,19 +351,16 @@ npm run runs -- --json             :: one JSON report per line, for an agent
 
 ```
 2026-10-23 14:02  BATCH  "onboard-customer" v3  NEEDS ATTENTION  (6 min)
-  Ran "onboard-customer" for 10 of 10 parameter set(s): 8 completed; 2 need attention (#5 (row 5), #9 (row 9)).
-  ✓ #1 (row 1)  4/4 steps
-  ✗ #5 (row 5)  stopped at step 3 of 4: field_fill "Email" in "Signup"
-      error: TARGET_NOT_FOUND (likely not_on_page) — No textbox labelled "Email" (waited 5000 ms).
-      next:  workflow_run with this set's params and startAt: 2
+  8 of 10 completed. 2 need attention. 0 not run.
+  ✓ #1  4/4 steps
+  ✗ #5  stopped at step 3 of 4: field_fill
+      error: TARGET_NOT_FOUND (likely not_on_page)
 ```
 
-**What a report holds (docs/AUDIT.md AU-19).** Tool names, targets as the workflow names them (parameters stay as
-`{{placeholders}}`), URLs as origin + path, outcomes, timings, and for a failed step its message and likely cause.
-**Never** parameter values or typed values. `labels` are stored, so use a reference ("row 5"), not private data.
-
-Each set in the report also lists its skipped optional steps (`skipped: [{ step, code }]`) and, for a failed step,
-the `screenshot` path and `siteErrorStatus` (§4.9).
+**What a report holds.** New local reports keep workflow and parameter names, step numbers, tool names,
+outcomes, timings, retries and diagnostic codes. Batches identify rows by number. Use the live result
+for targets, messages, screenshot paths, labels and retry instructions. Older reports retain their
+original contents. Screenshot files have their own retention rules (§4.9).
 
 **Limits.** A fresh set starts at the workflow's first step, so begin workflows with a `browser_navigate`; a set that
 failed half-way does not leave the next one on the wrong page. **Re-run failed resumes** (0.6.0): a set that did not

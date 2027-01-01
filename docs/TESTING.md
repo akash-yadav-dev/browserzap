@@ -3,6 +3,24 @@
 Four layers, from fastest to most realistic. Run the first two before every commit; run the browser
 suite after any change under `src/`.
 
+## Approval and workflow regression checks for 0.9.4
+
+On 1 January 2027, the feature build passed 921 unit checks and 413 browser cases with test timers.
+334 browser cases passed on the interrupted run. All 79 cases in the two files affected by
+startup timeouts passed on a sequential rerun. The full production-timer suite remains a release check.
+See the [workflow trial plan](releases/0.9.4-plan.md#handover-for-workflow-trials).
+
+After building the E2E extension, run these checks in Git Bash from the worktree root.
+
+```sh
+BROWSERZAP_E2E_LIMITS=1 node --test --test-concurrency=1 --test-name-pattern='disclosure|animates into view|measuring during|Under the pill|under the Stop pill|FAQ disclosures|disclosure clues|help accordion|a consequential submit|a pending approval asks|worker restart drops' tests/e2e/press-safety.e2e.mjs tests/e2e/press-unseen.e2e.mjs tests/e2e/scenarios.e2e.mjs tests/e2e/panel.e2e.mjs
+node --test --test-concurrency=1 tests/sensitive-fields.test.mjs tests/workflows.test.mjs tests/workflows-mcp.test.mjs
+```
+
+The accordion test uses a local React Aria-style button and panel. It verifies expansion, keyboard collapse and
+absence of submissions. The paired negative cases check that genuine actions and conflicting panel labels
+still ask. The report tests use disposable homes and inspect saved JSON as well as the in-memory response.
+
 ## Check the machine before the browser suite (this is not optional)
 
 The full suite starts its own Chromium and **needs about 3 GB free**. On a laptop that is also running Chrome, Docker
@@ -158,12 +176,13 @@ the run lists every failed file with the command that re-runs it alone. `npm run
   a parallel-isolation bug (fix it, or add the file to `SERIAL` with the measured reason), not a flake to ignore.
 
 `npm run build:e2e` compiles the same extension into `extension-e2e/` with exactly four timers at
-test values: `DEBUGGER_IDLE_MS` 2.5 s, `TAB_TRIM_IDLE_MS` 3 s, `SESSION_GRACE_MS` 2 s and `APPROVAL_HOLD_MS` 5 s. It is a
+test values: `DEBUGGER_IDLE_MS` 2.5 s, `TAB_TRIM_IDLE_MS` 3 s, `SESSION_GRACE_MS` 8 s and `APPROVAL_HOLD_MS` 5 s. It is a
 webpack `--env e2e` define, so a shipped build has no runtime switch that can shorten them
 (`tests/contract.test.mjs` pins the production values and the four overrides).
 `DEFAULT_SETTLE_MS` and every other production value are untouched. The runner refuses to start a
 lane whose build is missing instead of letting every file skip.
 
+The test grace period allows the 2 s reconnect poll and the session handshake to finish before cleanup.
 On the bridge side only the session grace period is shortened, where the harness creates the
 bridge: `createBridgeServer({ limits })` is a test-only seam;
 production callers pass none.

@@ -35,16 +35,16 @@ file in `evidence.sessionLog`.
 | `kind` | `tool` (an agent call), `workflow_step`, `workflow_run` (a side-panel run's result) |
 | `tool`, `workflow`, `traceId` | What ran; the trace id matches the result the agent received |
 | `via` | Set when the call was one step of a composite tool: `form_fill` writes one line per field (`via: "form_fill"`) plus its own line with `fields` (a count) and `submit` |
-| `args` | The target **as named** (role, name, label, text, within, ref, href without query), URL as origin + path, `valueLength` instead of the value, parameter **names**, `approval: true` instead of the id, timeouts and options |
+| `args` | Target role and URL origin, `valueLength` instead of the value, parameter **names**, `approval: true` instead of the id, timeouts and options |
 | `ok`, `state`, `code`, `ms` | Outcome and duration |
-| `page` | Origin + path of the page after the call |
+| `page` | Origin of the page after the call |
 | `evidence` | `waitedForTargetMs`, `waitedForSettleMs`, `clickVia`, `risk`, `navigated`, `noObservableChange`, `expectationMet`, `stoppedAt`, … |
-| `evidence.timings` | Milliseconds per phase of an acting call — `settle`, `resolve`, `attach`, `glide`, `act`, `observe`, `follow`, `conclude`, `total` — and `engineCalls`. Only known keys with whole, non-negative, bounded numbers are kept |
-| Why it was slow | `likelyCause` (`server_slow`, `server_error`, `still_rendering`, `downloading`, `page_busy`, `not_on_page`, `unknown`), `slowestRequest` (origin + path, type, age), `pendingRequests`, `pageBusyMs`, `readyState`; for navigation `loaded`, `httpStatus`, `retryable`, `ttfbMs`, `domContentLoadedMs`, `loadMs`, `waitingFor`; for runs `slowSteps`. The page's own loading label (`busyIndicator`) is page text and is written only with `BROWSERZAP_LOG=verbose` |
+| `evidence.timings` | Milliseconds per phase of an acting call — `settle`, `resolve`, `attach`, `glide`, `act`, `observe`, `requests`, `panelWait`, `navigationGuard`, `follow`, `conclude`, `total` — and `engineCalls`. Only known keys with whole, non-negative, bounded numbers are kept |
+| Why it was slow | `likelyCause` (`server_slow`, `server_error`, `still_rendering`, `downloading`, `page_busy`, `not_on_page`, `unknown`), `slowestRequest` (verbose only), `pendingRequests`, `pageBusyMs`, `readyState`; for navigation `loaded`, `httpStatus`, `retryable`, `ttfbMs`, `domContentLoadedMs`, `loadMs`, `waitingFor`; for runs `slowSteps`. The page's own loading label (`busyIndicator`) is page text and is written only with `BROWSERZAP_LOG=verbose` |
 
-**Element names are kept** (decision AU-19, 2026-10-23): the target as named (role, name, label, `within`, clipped to
-80 characters) is what makes a log or run report say *where* something went wrong. They can contain page text, such
-as a row named after a customer; the log stays on this device (`0600`, 14 days).
+**Standard logging** omits target names, labels, text, surrounding rows and URL paths. The detailed
+examples above require verbose logging. Turn it off after diagnosis. Existing files are unchanged.
+New single-run reports omit targets, messages and screenshot paths. Persisted batch reports identify rows by number. Live results can still show supplied row labels.
 
 **Never written:** typed values, parameter values, URL query strings or fragments, approval ids, page text,
 screenshots, cookies, tokens.
