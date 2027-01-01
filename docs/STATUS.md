@@ -4,11 +4,21 @@
 
 ## Current development
 
-### 0.9.4 feature branch handover · 1 January 2027
+### 0.9.4 internal release · 1 January 2027
 
-Use feature/release-0.9.4 for real workflow trials. The branch starts at c1ae276 and carries
-the runtime and tests from local checkpoint 26e. The manifest and package still say 0.9.3.
-No release approval yet. Start with the [decision log and trial plan](releases/0.9.4-plan.md#handover-for-workflow-trials).
+The owner approved merging 0.9.4 into main for local trials only. The public version remains 0.9.3.
+Keep 0.9.5 internal too. Decide later between 0.9.6 and 1.0.0 for the next public release.
+Do not dispatch Release, tag, deploy the website or submit a store build for either internal version.
+The [decision log and trial plan](releases/0.9.4-plan.md#handover-for-workflow-trials) covers approval behavior and open risks.
+The 26e evidence below predates the version bump and the routine dependency updates in #124.
+TypeScript stays at 5.9.3. #125 broke the test transpiler's ESNext access on all three CI platforms.
+#126 broke website alias resolution. Test those migrations separately before adopting TypeScript 7.
+On the 0.9.4 build with #124, release:check passed with 921 tests and the fast browser lane passed
+190 cases in 12 files. The first run exposed a wall-clock race in the queue test. Commit 5b7ba6b
+uses an explicit completion gate. License checks and the production dependency audit passed.
+The site consistency check passed on the existing 0.9.3 export. CI builds it from scratch.
+Local evidence is in artifacts/approval-094/verify27.log. The complete browser runs with both
+timer configurations, headed walkthrough and real workflow trials remain public-release work.
 Checkpoint refs, machine-specific logs and recovery bundles below are local only. The branch
 history is sufficient to recover the source on another machine. The work log below is chronological.
 The release of 0.9.3 on 28 December supersedes older submission notes.

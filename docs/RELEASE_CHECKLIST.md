@@ -12,19 +12,20 @@ there; the pull request is the record of what was checked. How each step is done
 
 For trying work on the owner's own machine before it is public. **It must never publish by accident.**
 
-- [ ] Work merged into `release/<minor>` (e.g. `release/0.8`), never into `main`.
+- [ ] Use `release/<minor>` by default. The owner approved merging 0.9.4 into `main` for internal testing on 1 January 2027.
 - [ ] `npm run verify` and the fast E2E lane are green; any failure is logged in the internal scope file.
-- [ ] Version: `0.8.0-internal.N` style or a plain bump on the release branch, never pushed as a `v*` tag (that runs
-      `release.yml` and publishes to npm). Use a tag like `internal-0.8.0` if a marker is wanted.
+- [ ] Version: `0.8.0-internal.N` style or a plain bump on the release branch, no public tag. A merge to main can build a ZIP. Keep the manual Release workflow off.
 - [ ] Install from the checkout: `npm run build`, `npm install -g .`, `browserzap setup --dev`,
       `browserzap restart-bridge`, then Load unpacked `extension/` in the profile you test with (turn the store copy
       off in that profile).
 - [ ] Findings and bugs go into the internal scope file for that release, to be fixed before the next public release.
-- [ ] Nothing in `web/`, `docs/store/` or the store dashboard changes for an internal release.
+- [ ] No website deployment or dashboard submission. For 0.9.4 the existing store notes are a draft for a future public release.
 
 ## Public release
 
 ### 1. Scope and changes
+
+- [ ] When moving beyond internal 0.9.4 and 0.9.5, remove the root package’s private flag only for an approved public version. Update the website to match. The internal website check pins the public site to 0.9.3 for these two trials.
 
 - [ ] The list of changes since the last public release is written from git, not from memory:
       `git log --oneline v<last>..HEAD` and the merged pull requests. Every item is either in the CHANGELOG or
