@@ -40,6 +40,7 @@ import {
   valuesFromStorage,
 } from './draft';
 import { PermissionsSection } from './Permissions';
+import { FindSetting } from './FindSetting';
 import { ProfileSearchSection } from './ProfileSearch';
 import { StyleFixesSection } from './StyleFixes';
 import { STYLES_KEY, normalizeStyles, type StyleStore } from '../styles/rules';
@@ -157,14 +158,12 @@ function General({ connected, label, profileLabel, historyDays, profileDraft, al
   );
 }
 
-function Advanced({ port, onPort, token, onToken, onReconnect }: {
-  port: number; onPort: (port: number) => void;
+function Advanced({ portText, portValid, savedPort, onPort, token, onToken, onReconnect }: {
+  portText: string; portValid: boolean; savedPort: number; onPort: (text: string) => void;
   token: string; onToken: (token: string) => void;
   onReconnect: () => void;
 }) {
   const [paired, setPaired] = useState(false);
-  const [portText, setPortText] = useState(String(port));
-  useEffect(() => { setPortText(String(port)); }, [port]);
   useEffect(() => {
     // Say a token is configured without ever rendering its value.
     chrome.storage.local.get('bridgeToken').then((s) => setPaired(typeof s.bridgeToken === 'string' && s.bridgeToken !== '')).catch(() => {});
@@ -174,7 +173,6 @@ function Advanced({ port, onPort, token, onToken, onReconnect }: {
     chrome.storage.onChanged.addListener(onChange);
     return () => chrome.storage.onChanged.removeListener(onChange);
   }, []);
-  const portValid = /^\d+$/.test(portText) && Number(portText) >= 1024 && Number(portText) <= 65535;
   return (
     <div class="flex max-w-md flex-col gap-4">
       <Field label="Pairing token" htmlFor="token-input" hint="Only needed when setup cannot run. Applied when you save; stored in this browser profile and never logged.">
@@ -183,13 +181,9 @@ function Advanced({ port, onPort, token, onToken, onReconnect }: {
       </Field>
       <Field label="Bridge port" htmlFor="port-input" hint={portValid ? 'Applied when you save; BrowserZap reconnects on the new port.' : 'A port from 1024 to 65535.'}>
         <input type="number" id="port-input" min={1024} max={65535} value={portText} aria-invalid={portValid ? 'false' : 'true'}
-          onInput={(e) => {
-            const text = (e.target as HTMLInputElement).value;
-            setPortText(text);
-            if (/^\d+$/.test(text) && Number(text) >= 1024 && Number(text) <= 65535) onPort(Number(text));
-          }} />
+            onInput={(e) => onPort(e.currentTarget.value)} />
       </Field>
-      <button id="reconnect-btn" class="btn self-start" type="button" onClick={onReconnect}>Reconnect</button>
+      <button id="reconnect-btn" class="btn self-start" type="button" onClick={onReconnect}>Reconnect on saved port {savedPort}</button>
       <p class="hint">Not connecting? Run <code>browserzap doctor</code> in a terminal.</p>
     </div>
   );
@@ -202,6 +196,8 @@ export function SettingsApp() {
   const [active, setActive] = useState<string>(SECTIONS[0].id);
   const [model, setModel] = useState<{ saved: SettingsValues; draft: SettingsValues }>({ saved: DEFAULT_SETTINGS, draft: DEFAULT_SETTINGS });
   const [saving, setSaving] = useState(false);
+  const [invalidPort, setInvalidPort] = useState<string | null>(null);
+  const portValid = invalidPort === null;
   const [saveError, setSaveError] = useState('');
   const [savedNote, setSavedNote] = useState(false);
   /** A pasted pairing token: applied on Save, never stored in the draft or shown again. */
@@ -244,9 +240,9 @@ export function SettingsApp() {
     };
   }, []);
 
-  const dirty = isDirty(model.draft, model.saved) || pendingToken.trim() !== '';
+  const dirty = !portValid || isDirty(model.draft, model.saved) || pendingToken.trim() !== '';
   const changed = new Set<string>(dirtySections(model.draft, model.saved));
-  if (pendingToken.trim()) changed.add('advanced');
+  if (!portValid || pendingToken.trim()) changed.add('advanced');
 
   // The draft is a dependency too: a change made while Save was writing leaves `dirty` true across the save, and the
   // "Saved" note must not stay up for it.
@@ -264,7 +260,7 @@ export function SettingsApp() {
   }, [dirty]);
 
   const save = async () => {
-    if (saving) return;
+    if (saving || !portValid) return;
     setSaving(true);
     setSaveError('');
     const target: SettingsValues = {
@@ -303,6 +299,7 @@ export function SettingsApp() {
 
   const discard = () => {
     setSaveError('');
+    setInvalidPort(null);
     setPendingToken('');
     setModel((current) => ({ saved: current.saved, draft: current.saved }));
   };
@@ -319,7 +316,11 @@ export function SettingsApp() {
   const updateStyles = (styles: StyleStore) => {
     setModel((current) => ({ ...current, draft: { ...current.draft, styles } }));
   };
-  const updatePort = (bridgePort: number) => {
+  const updatePort = (text: string) => {
+    const bridgePort = Number(text);
+    const valid = /^\d+$/.test(text) && bridgePort === normalizeBridgePort(bridgePort);
+    setInvalidPort(valid ? null : text);
+    if (!valid) return;
     setModel((current) => ({ ...current, draft: { ...current.draft, bridgePort } }));
   };
   const reconnectNow = async () => {
@@ -407,6 +408,7 @@ export function SettingsApp() {
         </nav>
 
         <main class="flex min-w-0 flex-col gap-5">
+          <FindSetting />
           <Card id="general" title="General">
             <General connected={connection.ok} label={connection.label} profileLabel={state?.profile?.label ?? model.saved.profileLabel}
               historyDays={model.draft.historyDays} profileDraft={model.draft.profileLabel} aliasesDraft={model.draft.profileAliases}
@@ -431,7 +433,7 @@ export function SettingsApp() {
             </ul>
           </Card>
           <Card id="advanced" title="Advanced">
-            <Advanced port={model.draft.bridgePort} onPort={updatePort} token={pendingToken} onToken={setPendingToken} onReconnect={() => void reconnectNow()} />
+            <Advanced portText={invalidPort ?? String(model.draft.bridgePort)} portValid={portValid} savedPort={model.saved.bridgePort} onPort={updatePort} token={pendingToken} onToken={setPendingToken} onReconnect={() => void reconnectNow()} />
           </Card>
         </main>
       </div>
@@ -440,11 +442,14 @@ export function SettingsApp() {
         role="region" aria-label="Save settings" data-dirty={dirty ? 'true' : 'false'}>
         <div class="mx-auto flex max-w-5xl flex-wrap items-center justify-end gap-x-3 gap-y-2">
           <p id="settings-save-status" class={`m-0 mr-auto text-[13px] ${dirty ? 'font-medium text-fg-0' : 'text-fg-2'}`} aria-live="polite">
-            {dirty ? 'You have unsaved changes' : savedNote ? 'Saved' : 'All changes saved'}
+            {!portValid ? 'Correct the bridge port in Advanced' : dirty ? 'You have unsaved changes' : savedNote ? 'Saved' : 'All changes saved'}
           </p>
+          {dirty && changed.size > 0 && <span class="hint" aria-label="Changed sections">
+            {SECTIONS.filter(section => changed.has(section.id)).map(section => section.label).join(' · ')}
+          </span>}
           {saveError && <span class="text-[12px] text-danger" role="alert">{saveError}</span>}
           <button id="settings-discard-btn" class="btn btn-ghost" type="button" onClick={discard} disabled={!dirty || saving}>Discard</button>
-          <button id="settings-save-btn" class="btn btn-primary" type="button" onClick={save} disabled={!dirty || saving}>{saving ? 'Saving…' : 'Save'}</button>
+          <button id="settings-save-btn" class="btn btn-primary" type="button" onClick={save} disabled={!dirty || saving || !portValid}>{saving ? 'Saving…' : 'Save'}</button>
         </div>
       </div>
     </div>

@@ -7,6 +7,7 @@ import { canvasEditor } from './canvas';
 import { invalidateClickable } from './clickable';
 import { detectChallenge, invalidateIndex } from './entries';
 import type { Target } from '../types/engine';
+import { changedDisclosure } from './disclosure';
 import { isOverlayNode } from './overlay';
 import { clean, clip, norm } from './dom';
 import { visibleOf } from './entries';
@@ -113,6 +114,9 @@ const watcher = new MutationObserver((records) => {
   let batch: Set<Node> | null = null;
   for (const record of records) {
     if (onlyOverlayNodes(record)) continue;
+    // These caches cannot be reused after a watched change. Drop old DOM
+    // references once per batch, even if no further action follows.
+    if (!batch) clearPageCaches();
     state.mutations += 1;
     const node = record.target;
     if (batch?.has(node)) continue;
@@ -137,9 +141,7 @@ let lastModalCheck: { docId: string; mutations: number; vw: number; vh: number; 
 /** Watch the page for changes (again). Every engine operation calls it, so an agent action always has it on. */
 export function watchChanges(): void {
   if (watching) return;
-  invalidateIndex();
-  invalidateClickable();
-  lastModalCheck = null;
+  clearPageCaches();
   watcher.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
   watching = true;
 }
@@ -153,6 +155,13 @@ export function unwatchChanges(): void {
   if (!watching) return;
   watcher.disconnect();
   watching = false;
+  clearPageCaches();
+}
+
+function clearPageCaches(): void {
+  invalidateIndex();
+  invalidateClickable();
+  lastModalCheck = null;
 }
 
 watchChanges();
@@ -198,10 +207,14 @@ export function changesSince(since: number, sinceAt?: number): { count: number; 
 }
 
 export function observe(args: Record<string, unknown>) {
+  let disclosureExpanded: boolean | string | undefined;
   let target: Record<string, unknown> | undefined;
   if (typeof args.ref === 'string') {
     const record = state.refs.get(args.ref);
     const el = record?.el.deref();
+    if (el?.isConnected && typeof args.disclosureToken === 'number') {
+      disclosureExpanded = changedDisclosure(el, args.disclosureToken);
+    }
     target = el && el.isConnected ? { connected: true, ...controlState(el) } : { connected: false };
   }
   // Polled every 40 ms while verifying an action, so it reports only what the
@@ -215,6 +228,8 @@ export function observe(args: Record<string, unknown>) {
     mutations: state.mutations,
     at: Date.now(),
     target,
+    disclosureExpanded: typeof disclosureExpanded === 'boolean' ? disclosureExpanded : undefined,
+    disclosureFallback: typeof disclosureExpanded === 'string' ? disclosureExpanded : undefined,
   };
   if (typeof args.since === 'number') {
     const changes = changesSince(args.since, typeof args.sinceAt === 'number' ? args.sinceAt : undefined);

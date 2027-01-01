@@ -4,39 +4,25 @@
  * hand-offs, the message box, and saved workflows.
  */
 
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AgentSession } from '../types/protocol';
-import type { TranscriptEntry } from '../utils/transcript';
+import { useConversation } from './useConversation';
 import { PANEL_TAB, sendToBackground, useExtensionState } from './api';
-import { Chat, type SentMessage } from './Chat';
+import { Chat } from './Chat';
+import { EventLog } from './EventLog';
+import { WorkflowControls } from './WorkflowControls';
 import { Composer, Sessions } from './Dock';
 import { ConnectionNotice, Header, PANEL_SESSION, connectionOf } from './Header';
 import { Workflows, startRecording, useLibrary } from './Workflows';
 import { DEFAULT_BYPASS, bypassFor, isBypassActive } from '../permissions/bypass';
 import { STYLES_KEY, normalizeStyles, siteStyles as fixesForSite } from '../styles/rules';
 
-type Workspace = 'activity' | 'workflows';
+type Workspace = 'activity' | 'events' | 'workflows';
 const TABS: Array<{ id: Workspace; label: string; panel: string }> = [
   { id: 'activity', label: 'Chat', panel: 'log-panel' },
+  { id: 'events', label: 'Log', panel: 'events-panel' },
   { id: 'workflows', label: 'Workflows', panel: 'workflows-panel' },
 ];
-
-/** Messages the person sent from this panel, kept for this browser session only (never on disk). */
-const SENT_KEY = `bz_sent_${PANEL_TAB ?? 'any'}`;
-const MAX_SENT = 50;
-
-function useSentMessages(): [SentMessage[], (text: string, info?: { live?: boolean; agent?: string; batchId?: string }) => void] {
-  const [sent, setSent] = useState<SentMessage[]>([]);
-  useEffect(() => {
-    chrome.storage.session.get(SENT_KEY).then((s) => { if (Array.isArray(s[SENT_KEY])) setSent(s[SENT_KEY]); }).catch(() => {});
-  }, []);
-  const add = (text: string, info?: { live?: boolean; agent?: string; batchId?: string }) => setSent((prev) => {
-    const next = [...prev, { at: Date.now(), text, tab: PANEL_TAB, ...info }].slice(-MAX_SENT);
-    chrome.storage.session.set({ [SENT_KEY]: next }).catch(() => {});
-    return next;
-  });
-  return [sent, add];
-}
 
 /**
  * The tabs in this panel's tab group (its workspace), refreshed with every state change; null when the panel is not
@@ -127,47 +113,40 @@ export function App() {
   const [workspace, setWorkspace] = useState<Workspace>('activity');
   const [recordError, setRecordError] = useState('');
   const styleFixCount = useSiteStyleCount();
-  const [sent, addSent] = useSentMessages();
-  // This tab's stored conversation, so closing and reopening the panel (or Chrome) shows it again (D-0.8-7).
-  const [history, setHistory] = useState<TranscriptEntry[]>([]);
-  useEffect(() => {
-    if (PANEL_TAB === null) return;
-    let live = true;
-    sendToBackground<TranscriptEntry[]>('get_transcript', { tabId: PANEL_TAB })
-      .then((entries) => { if (live && Array.isArray(entries)) setHistory(entries); })
-      .catch(() => {});
-    return () => { live = false; };
-  }, []);
-  const clearConversation = () => {
-    setHistory([]);
-    if (PANEL_TAB !== null) void sendToBackground('clear_transcript', { tabId: PANEL_TAB });
-  };
+  const { sent, addSent, history, clearConversation, clearedAt } = useConversation();
   const scroller = useRef<HTMLElement>(null);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
-  const all = state?.sessions ?? [];
-  const agents = all.filter((s) => s.id !== PANEL_SESSION);
-  // The built-in workflow runner is not an agent: it shows only when it needs the person.
-  const runner = all.filter((s) => s.id === PANEL_SESSION && ((s.approvals ?? []).length > 0 || s.pendingUserAction));
-  const inThisTab = (s: AgentSession) => PANEL_TAB === null || (s.tabIds ?? []).includes(PANEL_TAB);
-  const here = [...agents.filter(inThisTab), ...runner];
-  const elsewhere = agents.filter((s) => !inThisTab(s));
-  const hereIds = new Set(here.map((s) => s.id));
+  const { agents, localAgents, here, elsewhere, hereIds, groupKey } = useMemo(() => {
+    const all = state?.sessions ?? [];
+    const agents = all.filter((s) => s.id !== PANEL_SESSION);
+    // The built-in workflow runner is not an agent: it shows only when it needs the person.
+    const runner = all.filter((s) => s.id === PANEL_SESSION && ((s.approvals ?? []).length > 0 || s.pendingUserAction));
+    const inThisTab = (s: AgentSession) => PANEL_TAB === null || (s.tabIds ?? []).includes(PANEL_TAB);
+    const localAgents = agents.filter(inThisTab);
+    const here = [...localAgents, ...runner];
+    const elsewhere = agents.filter((s) => !inThisTab(s));
+    const hereIds = new Set(here.map((s) => s.id));
+    const groupKey = all.map((s) => `${s.id}:${s.tabGroupId ?? ''}:${(s.tabIds ?? []).join(',')}`).join('|');
+    return { agents, localAgents, here, elsewhere, hereIds, groupKey };
+  }, [state?.sessions]);
+
   // This panel's conversation: entries that happened in its tab group, plus events that belong to no tab. A reply
   // from an agent that answered a message written here counts even when it does not own the tab (B-15).
-  const groupKey = all.map((s) => `${s.id}:${s.tabGroupId ?? ''}:${(s.tabIds ?? []).join(',')}`).join('|');
   const groupTabs = useGroupTabs(groupKey);
-  const inGroup = (tabId: number | undefined) => tabId !== undefined && PANEL_TAB !== null
-    && (tabId === PANEL_TAB || groupTabs === null || groupTabs.has(tabId));
-  const log = (state?.actionLog ?? []).filter((e) => !e.session || PANEL_TAB === null
-    || inGroup(e.tabId) || (e.tabId === undefined && hereIds.has(e.session)));
+  const log = useMemo(() => {
+    const inGroup = (tabId: number | undefined) => tabId !== undefined && PANEL_TAB !== null
+      && (tabId === PANEL_TAB || groupTabs === null || groupTabs.has(tabId));
+    return (state?.actionLog ?? []).filter((e) => !e.session || PANEL_TAB === null
+      || inGroup(e.tabId) || (e.tabId === undefined && hereIds.has(e.session)));
+  }, [state?.actionLog, groupTabs, hereIds]);
   const listening = here.find((s) => s.listening)?.name ?? null;
 
   // What the agent is doing right now (src/background/action-log.ts, activity) — the one-line status under the chat.
   const activity = state?.activity ?? null;
   const workingSession = activity ? here.find((s) => s.id === activity.sessionId) : undefined;
   const working = workingSession && activity ? { name: workingSession.name, text: activity.text } : null;
-  const agentName = agents.filter(inThisTab)[0]?.name ?? null;
+  const agentName = localAgents[0]?.name ?? null;
   // The last message's fate, until an answer lands: honest about whether an agent was there to take it.
   const lastSent = sent.length > 0 ? sent[sent.length - 1] : null;
   const answered = lastSent ? log.some((e) => e.source === 'ai' && e.action === 'message' && e.timestamp > lastSent.at) : false;
@@ -181,7 +160,7 @@ export function App() {
     : null;
 
   const port = state?.bridgePort ?? 9334;
-  const connection = connectionOf(state, port, agents.length, agents.filter(inThisTab).length);
+  const connection = connectionOf(state, port, agents.length, localAgents.length);
   const detail = state?.authorizationError ?? state?.conflictReason ?? '';
   // Which Chrome profile this panel is in, and how many are connected (A4). Both
   // arrive with the handshake and the bridge's profiles list (service-worker.ts,
@@ -192,6 +171,7 @@ export function App() {
     : null;
 
   const activate = (id: Workspace, focus = false) => {
+    if (workspace !== id && scroller.current) scroller.current.scrollTop = 0;
     setWorkspace(id);
     if (focus) tabRefs.current[id]?.focus();
   };
@@ -251,8 +231,12 @@ export function App() {
           </button>
         ))}
       </nav>
+      <WorkflowControls key={`${state?.recording?.draftId ?? ''}/${state?.workflowRun?.runId ?? ''}`} state={state} review={() => activate('workflows', true)} />
       <main id="workspace" ref={scroller} class="min-h-0 flex-1 overflow-y-auto">
-        <Chat log={log} sent={sent} history={history} sessions={here} scroller={scroller} hidden={workspace !== 'activity'} onClear={clearConversation} />
+        <Chat clearedAt={clearedAt} log={log} sent={sent} history={history} sessions={here} scroller={scroller} hidden={workspace !== 'activity'} onClear={clearConversation} />
+        <section id="events-panel" role="tabpanel" aria-labelledby="workspace-tab-events" tabIndex={0} hidden={workspace !== 'events'}>
+          {workspace === 'events' && <EventLog entries={log} />}
+        </section>
         <Workflows state={state} library={library} hidden={workspace !== 'workflows'} notice={recordError} />
       </main>
       <Sessions sessions={here} elsewhere={elsewhere} tabId={PANEL_TAB} connected={Boolean(state?.connected)} activity={activity}

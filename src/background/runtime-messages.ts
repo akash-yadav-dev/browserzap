@@ -12,7 +12,7 @@ import { resetViewport } from '../actions/emulation';
 import { isValidPort, type WebSocketBridge } from '../bridge/websocket-bridge';
 import { PROFILE_ALIASES_KEY, normalizeAliases } from '../settings/aliases';
 import type { ControlMode, ExtensionState } from '../types/protocol';
-import { getInstanceId } from '../utils/instance-id';
+import { readInstall } from '../utils/instance-id';
 import { addLog } from './action-log';
 import type { createApprovals } from './approvals';
 import { setBypassMode } from './bypass';
@@ -123,6 +123,12 @@ export function handleRuntimeMessage(
   // `!sender.tab`: the panel and Settings are opened as tabs too (the options page, the E2E harness).
   if (sender.id !== chrome.runtime.id || message?.source !== 'sidepanel' || !isOwnExtensionPage(sender)) return false;
 
+  if (['record_stop', 'record_discard', 'record_remove_step', 'record_save'].includes(message.type)
+      && !workflowPanel?.ownsDraft(message.draftId)) {
+    sendResponse({ ok: false, error: { code: 'INVALID_ARGUMENT', message: 'This recording has changed. Review the current draft.' } });
+    return false;
+  }
+
   switch (message.type) {
     case 'get_state':
       sendResponse(getState());
@@ -145,8 +151,8 @@ export function handleRuntimeMessage(
       // the name. A message without `aliases` (an older page) keeps what is stored.
       const label = typeof message.label === 'string' ? message.label.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 40) : '';
       const aliasesGiven = Array.isArray(message.aliases);
-      Promise.all([getInstanceId(), chrome.storage.local.get(['bridgeToken', PROFILE_ALIASES_KEY])])
-        .then(async ([instanceId, stored]) => {
+      readInstall(['bridgeToken', PROFILE_ALIASES_KEY])
+        .then(async ({ instanceId, stored }) => {
           const aliases = aliasesGiven ? normalizeAliases(message.aliases) : normalizeAliases(stored[PROFILE_ALIASES_KEY]);
           kit.profileAliases = aliases;
           await chrome.storage.local.set({ bz_profile_label: label, [PROFILE_ALIASES_KEY]: aliases });
@@ -169,7 +175,7 @@ export function handleRuntimeMessage(
       // We store it and reconnect. The value is never logged and never echoed
       // back to the side panel.
       const token = typeof message.token === 'string' ? message.token.trim() : '';
-      getInstanceId().then(async (instanceId) => {
+      readInstall([]).then(async ({ instanceId }) => {
         await chrome.storage.local.set({ bridgeToken: token });
         const stored = await chrome.storage.local.get(['bz_profile_label', PROFILE_ALIASES_KEY]);
         kit.profileAliases = normalizeAliases(stored[PROFILE_ALIASES_KEY]);

@@ -137,21 +137,52 @@ function distanceToBox(px: number, py: number, box: TapBox): number {
  */
 export function failingTapTargets(boxes: TapBox[]): number[] {
   const half = TAP_TARGET_MIN_PX / 2;
-  const centre = (b: TapBox) => [b.x + b.width / 2, b.y + b.height / 2];
-  const visible = boxes.map((b) => b.width > 1 && b.height > 1);
+  const visible = boxes.map(b => b.width > 1 && b.height > 1);
   const small = boxes.map((b, i) => visible[i] && !b.inline && isSmallTapTarget(b.width, b.height));
+  if (!small.some(Boolean)) return [];
+  const cx = boxes.map(b => b.x + b.width / 2);
+  const cy = boxes.map(b => b.y + b.height / 2);
+  const cells = new Map<string, number[]>();
+  const globalCandidates: number[] = [];
+  const cell = (n: number) => Math.floor(n / (2 * TAP_TARGET_MIN_PX));
+
+  // Index a conservative envelope. Each centre then needs just one bucket.
+  // Very large rectangles and small lists cost less as a direct scan.
+  boxes.forEach((b, j) => {
+    if (!visible[j]) return;
+    if (boxes.length < 64) {
+      globalCandidates.push(j);
+      return;
+    }
+    const margin = small[j] ? TAP_TARGET_MIN_PX : half;
+    const left = cell(b.x - margin);
+    const right = cell(b.x + b.width + margin);
+    const top = cell(b.y - margin);
+    const bottom = cell(b.y + b.height + margin);
+    if (![left, right, top, bottom].every(Number.isSafeInteger)
+        || (right - left + 1) * (bottom - top + 1) > 16) {
+      globalCandidates.push(j);
+      return;
+    }
+    for (let x = left; x <= right; x++) {
+      for (let y = top; y <= bottom; y++) {
+        const key = `${x}:${y}`;
+        const list = cells.get(key);
+        if (list) list.push(j);
+        else cells.set(key, [j]);
+      }
+    }
+  });
+
   const failing: number[] = [];
-  boxes.forEach((box, i) => {
-    if (!small[i]) return;
-    const [cx, cy] = centre(box);
-    const crowded = boxes.some((other, j) => {
-      if (j === i || !visible[j]) return false;
-      if (distanceToBox(cx, cy, other) < half) return true;
-      if (!small[j]) return false;
-      const [ox, oy] = centre(other);
-      return Math.hypot(cx - ox, cy - oy) < TAP_TARGET_MIN_PX;
-    });
-    if (crowded) failing.push(i);
+  small.forEach((check, i) => {
+    if (!check) return;
+    const collides = (j: number) => i !== j && (
+      distanceToBox(cx[i], cy[i], boxes[j]) < half ||
+      (small[j] && Math.hypot(cx[i] - cx[j], cy[i] - cy[j]) < TAP_TARGET_MIN_PX)
+    );
+    const nearby = cells.size && cells.get(`${cell(cx[i])}:${cell(cy[i])}`);
+    if ((nearby && nearby.some(collides)) || globalCandidates.some(collides)) failing.push(i);
   });
   return failing;
 }

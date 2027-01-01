@@ -108,7 +108,10 @@ e2e('an OK is for the button on this page: taking over ends it, and so does anot
       assert.equal(asked.error?.code, 'USER_CONFIRMATION_REQUIRED', `${why}: ${asked.summary}`);
       return asked;
     };
-    const go = async (query) => assert.equal((await quick.call('browser_navigate', { url: `${base}/press-safety.html?${query}` })).ok, true);
+    const go = async (query) => {
+      const result = await quick.call('browser_navigate', { url: `${base}/press-safety.html?${query}` });
+      assert.equal(result.ok, true, `${query}: ${result.error?.code ?? ''} ${result.summary}`);
+    };
     const log = (query) => stack.pageEval(`press-safety.html?${query}`, 'window.__log');
     await go('order=1');
     await pending('first');

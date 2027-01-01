@@ -229,6 +229,7 @@ function createPanelRunner({ deliver, toExtension, isSessionLive = () => true, o
       const runs = result.evidence?.runs ?? [];
       // null when every set completed: nothing is kept then, values included.
       lastBatch = keepForRerun({ wf, paramSets: batch.paramSets, labels: batch.labels, runs });
+      if (lastBatch) Object.assign(lastBatch, { profile, version: wf.version, runId: current.runId });
       const unfinishedCount = lastBatch ? lastBatch.unfinished.length : 0;
       // What the person needs to find each problem: step, cause, screenshot. Never values.
       const attention = runs.filter((r) => !r.ok).map((r) => ({
@@ -312,6 +313,14 @@ function createPanelRunner({ deliver, toExtension, isSessionLive = () => true, o
     return null;
   }
 
+  function loadReviewed(name, version) {
+    const wf = workflows.load(String(name));
+    if (version !== undefined && version !== wf.version) {
+      throw Object.assign(new Error('The workflow changed. Refresh the library and review it again.'), { code: 'INVALID_ARGUMENT' });
+    }
+    return wf;
+  }
+
   /** Handle one side-panel request. Never throws. */
   async function handle(op, args = {}, { profile = null } = {}) {
     try {
@@ -332,7 +341,7 @@ function createPanelRunner({ deliver, toExtension, isSessionLive = () => true, o
         case 'run_batch': {
           const blocked = busy(profile);
           if (blocked) return blocked;
-          const wf = workflows.load(String(args.name));
+          const wf = loadReviewed(args.name, args.expectedVersion);
           const { paramSets, labels } = parseParamSets(args.text, wf);
           paramSets.forEach((set, i) => {
             try {
@@ -350,7 +359,10 @@ function createPanelRunner({ deliver, toExtension, isSessionLive = () => true, o
           if (!lastBatch || lastBatch.unfinished.length === 0) {
             return { ok: false, error: { code: 'INVALID_ARGUMENT', message: 'There are no failed sets to run again (they are kept until the bridge restarts).' } };
           }
-          const wf = workflows.load(lastBatch.workflow);
+          if (lastBatch.profile !== profile || (args.runId !== undefined && lastBatch.runId !== args.runId)) {
+            return { ok: false, error: { code: 'INVALID_ARGUMENT', message: 'This batch is no longer available in this profile.' } };
+          }
+          const wf = loadReviewed(lastBatch.workflow, lastBatch.version);
           const paramSets = lastBatch.unfinished.map((i) => lastBatch.paramSets[i]);
           const labels = lastBatch.unfinished.map((i) => lastBatch.labels[i] ?? `#${i + 1}`);
           const resume = lastBatch.unfinished.map((i) => lastBatch.resumeByIndex?.[i] ?? null);
@@ -361,7 +373,7 @@ function createPanelRunner({ deliver, toExtension, isSessionLive = () => true, o
         case 'continue': {
           const blocked = busy(profile);
           if (blocked) return blocked;
-          const wf = workflows.load(String(args.name));
+          const wf = loadReviewed(args.name, args.expectedVersion);
           const params = args.params && typeof args.params === 'object' ? args.params : {};
           workflows.resolveParams(wf, params); // refuse bad input before anything runs
           const startAt = op === 'continue' ? Number(args.startAt) : 0;
@@ -372,6 +384,9 @@ function createPanelRunner({ deliver, toExtension, isSessionLive = () => true, o
           return { ok: true, data: { runId: current.runId } };
         }
         case 'cancel':
+          if (args.runId !== undefined && (current?.runId !== args.runId || current?.profile !== profile)) {
+            return { ok: false, error: { code: 'INVALID_ARGUMENT', message: 'This run is no longer active.' } };
+          }
           // A side panel cancels only a run it started.
           if (current && current.profile === profile) current.controller.abort();
           return { ok: true, data: {} };

@@ -211,14 +211,15 @@ if (args.includes('--runs')) {
         const fs_ = run.failedStep;
         process.stdout.write(`  ✗ ${run.name}  stopped at step ${fs_ ? fs_.number : '?'} of ${run.totalSteps}${fs_ ? `: ${fs_.tool}${fs_.target ? ` ${fs_.target}` : ''}` : ''}\n`);
         process.stdout.write(`      error: ${run.code}${fs_?.likelyCause ? ` (likely ${fs_.likelyCause})` : ''}${fs_?.message ? ` — ${fs_.message}` : ''}\n`);
-        process.stdout.write(`      next:  ${run.retry}\n`);
+        if (run.retry) process.stdout.write(`      next:  ${run.retry}\n`);
       }
     } else {
       const failed = (r.steps ?? []).find((st) => !st.ok);
       process.stdout.write(`\n${when}  RUN    "${r.workflow}" v${r.version}  ${r.ok ? 'completed' : 'FAILED'}  ${r.completedSteps}/${r.totalSteps} steps (${mins(r.elapsedMs)})\n`);
       if (failed) {
+        const cause = failed.likelyCause ?? failed.error?.likelyCause;
         process.stdout.write(`  ✗ step ${failed.index + 1}: ${failed.tool}${failed.target ? ` ${failed.target}` : ''}\n`);
-        process.stdout.write(`      error: ${failed.code}${failed.error?.likelyCause ? ` (likely ${failed.error.likelyCause})` : ''}${failed.error?.message ? ` — ${failed.error.message}` : ''}\n`);
+        process.stdout.write(`      error: ${failed.code}${cause ? ` (likely ${cause})` : ''}${failed.error?.message ? ` — ${failed.error.message}` : ''}\n`);
       }
     }
   }

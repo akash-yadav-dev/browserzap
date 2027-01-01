@@ -32,7 +32,8 @@ function slug(text, fallback) {
  * password or code field (bypass mode, D-0.10-5) never does, whatever is asked.
  */
 class Recorder {
-  constructor({ name, description = '', overwrite = false }) {
+  constructor({ name, description = '', overwrite = false, retainValues = true }) {
+    this.retainValues = retainValues;
     checkName(name);
     this.name = name;
     this.description = description;
@@ -132,10 +133,19 @@ class Recorder {
       for (let n = 2; Object.hasOwn(this.params, key); n++) key = `typed_text_${n}`;
       this.params[key] = { description: 'Text typed at the caret' };
       if (env.evidence?.sensitive) this.secrets.add(key);
-      else this.values[key] = args.text;
+      else if (this.retainValues) this.values[key] = args.text;
       stepArgs.text = `{{${key}}}`;
     }
-    if (tool === 'field_fill' && typeof env.evidence?.length === 'number') {
+    // Only a verified toggle may keep a literal switch state. Missing text
+    // readback metadata must never turn an ordinary fill into a literal.
+    const evidence = env.evidence;
+    // Earlier extensions identify toggles by change evidence alone.
+    const legacyToggle = evidence?.fieldKind === undefined && typeof evidence?.changed === 'boolean'
+      && evidence.length === undefined;
+    const toggle = tool === 'field_fill' && evidence?.verified === true && !evidence.sensitive
+      && (evidence.fieldKind === 'toggle' || legacyToggle)
+      && /^(true|false|yes|no|on|off|checked|unchecked|1|0)$/i.test(String(args.value).trim());
+    if (tool === 'field_fill' && !toggle) {
       // A text value: store a parameter, keep the value in memory only. Name it
       // after the field itself, not its container ("full_name", not "full_name_account_details").
       const t = stepArgs.target || {};
@@ -143,8 +153,8 @@ class Recorder {
       let key = slug(label, `value_${this.steps.length + 1}`);
       for (let n = 2; Object.hasOwn(this.params, key); n++) key = `${slug(label, 'value')}_${n}`;
       this.params[key] = { description: label ? `Value for "${label.slice(0, 150)}"` : '' };
-      if (env.evidence?.sensitive) this.secrets.add(key);
-      else this.values[key] = String(args.value);
+      if (env.evidence?.sensitive || typeof env.evidence?.length !== 'number') this.secrets.add(key);
+      else if (this.retainValues) this.values[key] = String(args.value);
       stepArgs.value = `{{${key}}}`;
     }
     // A slow site while recording is a slow site on replay: give the step room
@@ -207,7 +217,8 @@ class Recorder {
     }
     const params = {};
     for (const [key, spec] of Object.entries(this.params)) {
-      params[key] = keepValues && !this.secrets.has(key) ? { ...spec, default: this.values[key] } : spec;
+      params[key] = keepValues && !this.secrets.has(key) && Object.hasOwn(this.values, key)
+        ? { ...spec, default: this.values[key] } : spec;
     }
     return { name: this.name, description: this.description, origins: [...this.origins], params, steps: this.steps };
   }

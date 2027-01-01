@@ -43,7 +43,7 @@ import { createWorkflowPanel } from './workflow-panel';
 import { createCommentMode } from './comment-mode';
 import { initPanelScope, drawTabBadges } from './panel-scope';
 import { createApprovals, notify } from './approvals';
-import { getInstanceId } from '../utils/instance-id';
+import { readInstall } from '../utils/instance-id';
 import { closeTranscript, noteTabUrl, pruneTranscripts, reopenTranscript, replaceTranscriptTab } from './transcripts';
 import { diffTabState, type TabChanges } from './tab-changes';
 import { panelCloseAction } from './panel-release';
@@ -174,8 +174,8 @@ const bridge = new WebSocketBridge(
       connectedProfiles = profiles;
       broadcastState();
     },
-    onStatusChange: (status, reason) => {
-      const wasConnected = getState().connected;
+    onStatusChange: (status, reason, previous) => {
+      const wasConnected = previous === 'connected';
       const isConnected = status === 'connected';
 
       conflictReason = status === 'conflict' ? (reason ?? 'Port already claimed by another extension') : null;
@@ -1368,16 +1368,9 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 });
 void pruneTranscripts();
 
-// The toolbar button's icon goes back to the black mark with every start of Chrome. The panel and Settings noted whether
-// the browser is dark (src/theme/page.ts).
-void chrome.storage.local.get(TOOLBAR_KEY)
-  .then((stored) => (stored[TOOLBAR_KEY] === true ? chrome.action.setIcon({ path: toolbarIcon(true) }) : undefined))
-  .catch(() => {});
-
-Promise.all([
-  chrome.storage.local.get(['bridgePort', 'bridgeToken', 'bz_profile_label', PROFILE_ALIASES_KEY]),
-  getInstanceId(),
-]).then(([storage, instanceId]) => {
+// Restore the toolbar and bridge from one storage snapshot. Icon work must never delay connection.
+void readInstall([TOOLBAR_KEY, 'bridgePort', 'bridgeToken', 'bz_profile_label', PROFILE_ALIASES_KEY]).then(({ stored: storage, instanceId }) => {
+  if (storage[TOOLBAR_KEY] === true) void chrome.action.setIcon({ path: toolbarIcon(true) }).catch(() => {});
   if (typeof storage.bridgePort === 'number') {
     bridge.setPort(storage.bridgePort as number);
   }

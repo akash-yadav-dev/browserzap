@@ -668,7 +668,7 @@ const MCP_TOOLS = [
     description:
       'Record this session\'s successful navigate/click/fill/select/key/scroll/wait calls as a reusable ' +
       'workflow. action "start" begins (give a name), "stop" saves, "discard" throws it away, "status" reports ' +
-      'progress. Fill values become {{parameters}} unless keepValues. Targets are by role + name or label.',
+      'progress. Fill values become {{parameters}}. Targets are by role + name or label.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -678,7 +678,7 @@ const MCP_TOOLS = [
         name: { type: 'string', maxLength: 64, description: 'Workflow name for "start": lowercase letters, digits, - and _.' },
         description: { type: 'string', maxLength: 500 },
         overwrite: { type: 'boolean', description: 'Save as a new version if the name already exists.' },
-        keepValues: { type: 'boolean', description: '"stop" only: store the recorded fill values as parameter defaults.' },
+        keepValues: { type: 'boolean', description: '"stop" only: save non-sensitive text defaults only with prior MCP environment opt-in (BROWSERZAP_ALLOW_RECORDED_DEFAULTS=1).' },
       },
     },
   },
@@ -1250,14 +1250,27 @@ for (const tool of MCP_TOOLS) {
   tool.description = `${OWN_BROWSER_CLAUSE} ${tool.description}`;
 }
 
-/** Tools handled entirely in the MCP server (no extension action). */
-const LOCAL_TOOLS = new Set([
-  'browser_set_session_name', 'browser_list_profiles', 'browser_select_profile',
-  'browser_profile_info', 'browser_profile_probe',
-  'feedback_list', 'feedback_get', 'feedback_wait', 'browser_downloads',
-  'workflow_record', 'workflow_save', 'workflow_list', 'workflow_get', 'workflow_run',
-  'workflow_delete', 'workflow_history', 'workflow_reports', 'workflow_status',
-]);
+/** Tools handled entirely in the MCP server, grouped by dispatch owner. */
+const LOCAL_HANDLERS = Object.freeze({
+  session: ['browser_set_session_name'],
+  profiles: ['browser_list_profiles', 'browser_select_profile', 'browser_profile_info', 'browser_profile_probe'],
+  feedback: ['feedback_list', 'feedback_get'],
+  feedbackWait: ['feedback_wait'],
+  downloads: ['browser_downloads'],
+  workflow: [
+    'workflow_record', 'workflow_save', 'workflow_list', 'workflow_get', 'workflow_run',
+    'workflow_delete', 'workflow_history', 'workflow_reports', 'workflow_status',
+  ],
+});
+const localRoutes = new Map();
+for (const [owner, names] of Object.entries(LOCAL_HANDLERS)) {
+  for (const name of names) {
+    if (localRoutes.has(name) || !MCP_TOOLS.some(tool => tool.name === name)) throw new Error(`Invalid local tool registration: ${name}`);
+    localRoutes.set(name, owner);
+  }
+}
+const LOCAL_TOOLS = new Set(localRoutes.keys());
+const localHandler = name => localRoutes.get(name);
 
 /** Tool → extension action. browser_status and browser_set_session_name are handled locally or specially. */
 const TOOL_TO_ACTION = {
@@ -1624,6 +1637,7 @@ module.exports = {
   INTERNAL_ACTIONS,
   PAGE_TOOLS,
   LOCAL_TOOLS,
+  localHandler,
   TOOL_FAMILIES,
   TOOL_PROFILES,
   PROFILE_NAMES,

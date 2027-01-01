@@ -98,7 +98,7 @@ e2e('a click inside the API window lands on the app\'s own 500 page: SITE_ERROR,
   assert.match(wait.summary, /error page/);
 });
 
-e2e('the account-switching workflow completes 5/5 for five accounts, recovering where replay hit the window', async () => {
+e2e('account switching stops the cold row after a press, continues four rows and accepts an explicit retry', async () => {
   // Arm the cold window once for this tab: the first set is fast enough to hit
   // it, and the failed call warms the fixture's backend so the retry works.
   await call('browser_navigate', { url: `${base}/slow-api.html?cold=1&coldMs=30000` });
@@ -121,21 +121,30 @@ e2e('the account-switching workflow completes 5/5 for five accounts, recovering 
   const saved = (await call('workflow_get', { name: 'switch-account' })).workflow;
   assert.equal(saved.steps.length, 9);
 
-    const bulk = await call('workflow_run', {
-      name: 'switch-account',
-      paramSets: ACCOUNTS.map((account) => ({ account })),
-      labels: ACCOUNTS.map((_, i) => `row ${i + 1}`),
-    }, { timeoutMs: 240000 });
-    assert.equal(bulk.ok, true, bulk.summary);
-    assert.equal(bulk.evidence.completedRuns, 5);
-    assert.equal(bulk.evidence.needAttention, 0);
-    const recovered = bulk.evidence.runs.filter((run) => run.recoveries?.length);
-    assert.ok(recovered.length >= 1, `a set that hit the window recorded its recovery: ${JSON.stringify(bulk.evidence.runs)}`);
-    assert.equal(recovered[0].recoveries[0].cause, 'site_error');
-    assert.equal(recovered[0].recoveries[0].from, 0, 'the replay went back to the navigation');
+  const bulk = await call('workflow_run', {
+    name: 'switch-account',
+    paramSets: ACCOUNTS.map((account) => ({ account })),
+    labels: ACCOUNTS.map((_, i) => `row ${i + 1}`),
+  }, { timeoutMs: 240000 });
+  // The picker was pressed before the 500. A site error cannot prove a press did nothing.
+  assert.equal(bulk.ok, false, bulk.summary);
+  assert.equal(bulk.evidence.completedRuns, 4);
+  assert.equal(bulk.evidence.needAttention, 1);
+  const [cold, ...warm] = bulk.evidence.runs;
+  assert.equal(cold.ok, false);
+  assert.equal(cold.failedStep.code, 'SITE_ERROR');
+  assert.equal(cold.failedStep.number, 3);
+  assert.equal(cold.failedStep.tool, 'element_click');
+  assert.equal(cold.failedStep.siteErrorStatus, 500);
+  assert.equal(cold.recoveries, undefined);
+  assert.ok(warm.every(run => run.ok && run.completedSteps === 9));
 
   assert.equal(await page('slow-api.html', `document.getElementById('current').textContent`), 'Current account: AP-10172');
   assert.match(await page('slow-api.html', `location.hash`), /AP-10172$/);
+  // Only this fixture tells us the failed picker had no side effect.
+  const retry = await call('workflow_run', { name: 'switch-account', params: { account: ACCOUNTS[0] } });
+  assert.equal(retry.ok, true, retry.summary);
+  assert.equal(await page('slow-api.html', 'location.hash'), '#/' + ACCOUNTS[0]);
 });
 
 e2e('a retry range that contains an approval-gated click is not repeated, and the run says why', async () => {

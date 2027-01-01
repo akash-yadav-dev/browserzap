@@ -88,10 +88,7 @@ const RESOLVERS = Object.freeze([
     budgetMs: { floor: 500, default: 3000, ceiling: 10000 },
     // The narrow AU-08 exception: reversible, nothing visible changed, and no
     // request went out. A click that started a request is waited on instead.
-    matches: ({ evidence, step }) => step.tool === 'element_click'
-      && evidence.noObservableChange === true
-      && evidence.risk === 'reversible'
-      && Number(evidence.requestsStarted ?? 0) === 0,
+    matches: ({ evidence, step }) => safeNoEffect(step, evidence),
     wait: ({ step }) => ({ actionable: step.args.target, networkQuiet: true }),
   },
   {
@@ -261,12 +258,17 @@ function mayRetryInPlace(resolver, env, step) {
   if (!step || !RETRYABLE_TOOLS.has(step.tool)) return false;
   const { code, evidence } = normalise(env);
   if (CONSEQUENTIAL_RISKS.has(evidence.risk)) return false;
-  if (resolver.id === 'click_no_effect') return true;
+  if (resolver.id === 'click_no_effect') return safeNoEffect(step, evidence);
   // A drag can drop something somewhere: like a click, repeated only when it provably did not run.
   if (step.tool === 'element_click' || step.tool === 'browser_press_key' || step.tool === 'element_drag') {
     return ACTION_DID_NOT_RUN_CODES.has(code);
   }
   return true;
+}
+
+function safeNoEffect(step, evidence) {
+  return step.tool === 'element_click' && evidence.noObservableChange === true
+    && evidence.risk === 'reversible' && evidence.requestsStarted === 0;
 }
 
 module.exports = {

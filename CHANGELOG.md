@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+## 0.9.4 — internal workflow trial (2027-01-01)
+
+Local builds only. The public version remains 0.9.3.
+
+- Repeated clicks under Stop wait for the person’s 600 ms window before aiming. A disclosure that stays closed now reports its unchanged state.
+- Verified accordion clicks can return sooner after a background POST. The next action still checks for delayed navigation.
+- Opening an English help question in a recognized accordion, native disclosure or link to a heading can proceed
+  without approval, even when the question mentions payments or deletion. The page and side panel explain the possible effect.
+- Click and Enter checks include external form buttons and POST overrides. BrowserZap stops if a direct click target
+  changes risk during the final check.
+- New workflow reports keep step numbers and diagnostic codes. Target details, error messages, screenshot paths
+  and custom row labels stay in the live result. Previously saved reports are unchanged.
+
 ## 0.9.3 — two modes, a new look, spreadsheet typing and safer defaults (2026-12-28)
 
 - **Two modes, and you can ask for one.** In **default mode** your agent asks before it submits, sends, deletes or pays. In

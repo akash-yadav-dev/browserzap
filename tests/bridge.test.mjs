@@ -220,12 +220,12 @@ async function profileExtension(port, instanceId, label, extra = {}) {
   return { ws, received, actions: () => received.filter((m) => m.type === 'action') };
 }
 
-async function agentSocket(port, session) {
+async function agentSocket(port, session, extra = {}) {
   const ws = connect(port);
   await new Promise((resolve) => ws.on('open', resolve));
   const received = [];
   ws.on('message', (d) => received.push(JSON.parse(d.toString())));
-  ws.send(JSON.stringify({ type: 'hello', role: 'agent', token: TEST_SECRET, protocolVersion: PROTOCOL_VERSION, session, name: session }));
+  ws.send(JSON.stringify({ type: 'hello', role: 'agent', token: TEST_SECRET, protocolVersion: PROTOCOL_VERSION, session, name: session, ...extra }));
   await waitFor(() => received.some((m) => m.type === 'session_started'));
   return { ws, received, send: (m) => ws.send(JSON.stringify(m)) };
 }
@@ -247,6 +247,24 @@ async function waitForValue(fn, ms = 3000) {
   }
   throw new Error('condition not met in time');
 }
+
+test('a resumed session waits for its own profile and preserves the rebind guard', async t => {
+  const { server, port } = await startBridge();
+  t.after(() => server.close());
+  const other = await profileExtension(port, 'other', 'Other');
+  const agent = await agentSocket(port, 'returning', { trackProfile: true, resumeProfile: 'original' });
+  assert.equal(other.received.some(m => m.session === 'returning'), false);
+  agent.send({ type: 'profile_select', id: 'switch', profile: 'other' });
+  const reply = await waitForValue(() => agent.received.find(m => m.id === 'switch'));
+  assert.equal(reply.error.code, 'REBIND_REQUIRED');
+  const original = await profileExtension(port, 'original', 'Original');
+  await waitFor(() => original.received.some(m => m.type === 'session_start' && m.session === 'returning'));
+  agent.send({ type: 'action', action: 'inspect', id: 'returning-1', params: {} });
+  await waitFor(() => original.actions().length === 1);
+  assert.equal(other.actions().length, 0);
+  agent.send({ type: 'profile_select', id: 'confirm', profile: 'other', rebind: true });
+  await waitFor(() => agent.received.some(m => m.type === 'session_profile' && m.profile === 'other'));
+});
 
 test('two Chrome profiles stay connected side by side; the connected event names each', async (t) => {
   const { server, port } = await startBridge();

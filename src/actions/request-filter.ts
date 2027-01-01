@@ -125,6 +125,30 @@ export function requestPathMatches(path: string, pattern: string): boolean {
   return true;
 }
 
+function injectedSource(url: URL): boolean {
+  if (INJECTED_SCHEMES.has(url.protocol.toLowerCase())) return true;
+  const host = url.hostname.toLowerCase();
+  return INJECTED_HOSTS.some((known) => host === known || host.endsWith(`.${known}`));
+}
+
+/**
+ * Retry safety needs a narrower exception than page readiness. A normal
+ * site can submit to a vendor API. Ignore only the observed injection host
+ * on unrelated pages, never the general list of security vendor domains.
+ */
+export function isInjectedRequest(rawUrl: string, documentURL?: string): boolean {
+  try {
+    const url = new URL(rawUrl);
+    if (INJECTED_SCHEMES.has(url.protocol)) return true;
+    if (!documentURL || url.host !== 'gc.kes.v2.scr.kaspersky-labs.com') return false;
+    const page = new URL(documentURL);
+    if (page.protocol !== 'https:' && page.protocol !== 'http:') return false;
+    return url.protocol === page.protocol && !injectedSource(page);
+  } catch {
+    return false;
+  }
+}
+
 export function isInjectedOrStreaming(rawUrl: string, type: string): boolean {
   if (isStreamType(type)) return true;
   let url: URL;
@@ -133,9 +157,7 @@ export function isInjectedOrStreaming(rawUrl: string, type: string): boolean {
   } catch {
     return false;
   }
-  if (INJECTED_SCHEMES.has(url.protocol.toLowerCase())) return true;
-  const host = url.hostname.toLowerCase();
-  if (INJECTED_HOSTS.some((injected) => host === injected || host.endsWith(`.${injected}`))) return true;
+  if (injectedSource(url)) return true;
   const path = url.pathname.toLowerCase();
   return STREAMING_PATH_TOKENS.some((token) => path.includes(token));
 }

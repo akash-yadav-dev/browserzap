@@ -183,7 +183,7 @@ const realLoadDeps: LoadWaitDeps = {
  * outcomes comes first — or, when lifecycle events never arrive, DOM ready for DOM_GRACE_MS as before.
  * `waitUntil: "load"` skips the "dom" outcomes and waits for the load event only.
  */
-async function waitForLoad(ctx: ActionContext, signals: LoadSignals, budgetMs: number, untilLoad: boolean,
+export async function waitForLoad(ctx: ActionContext, signals: LoadSignals, budgetMs: number, untilLoad: boolean,
   deps: LoadWaitDeps = realLoadDeps): Promise<'full' | 'dom' | null> {
   const { clock } = deps;
   const deadline = clock.now() + budgetMs;
@@ -203,10 +203,14 @@ async function waitForLoad(ctx: ActionContext, signals: LoadSignals, budgetMs: n
       if (!untilLoad && signals.dcl && signals.almostIdle) return 'dom';
       if (signals.dcl) {
         domSince ||= now;
-      } else if (/^https?:/.test(tab.url ?? '') && now - lastProbe >= DOM_PROBE_MS) {
+      } else if (!untilLoad && now < deadline && /^https?:/.test(tab.url ?? '') && now - lastProbe >= DOM_PROBE_MS) {
         lastProbe = now;
-        const probeMs = Math.max(250, Math.min(2000, deadline - now));
-        domSince = (await deps.domReady(ctx.tabId, probeMs)) ? domSince || clock.now() : 0;
+        const probeMs = Math.min(2000, deadline - now);
+        const ready = await deps.domReady(ctx.tabId, probeMs);
+        if (ctx.signal?.aborted) break;
+        // A lifecycle event during the probe has no sleeping waiter to wake yet.
+        if (signals.dcl && signals.almostIdle) return 'dom';
+        domSince = ready || signals.dcl ? domSince || clock.now() : 0;
       }
       if (!untilLoad && domSince && clock.now() - domSince >= DOM_GRACE_MS) return 'dom';
     }

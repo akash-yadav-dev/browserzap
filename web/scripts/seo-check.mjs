@@ -137,10 +137,15 @@ const siteLibPath = path.join(root, 'lib', 'site.ts');
 const readmePath = path.join(repoRoot, 'README.md');
 
 if (fs.existsSync(pkgPath) && fs.existsSync(siteLibPath)) {
-  const pkgVersion = JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version;
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+  const pkgVersion = pkg.version;
+  // The public site stays on the store release during the two internal trials.
+  const internal = ['0.9.4', '0.9.5'].includes(pkgVersion);
+  if (internal && pkg.private !== true) problems.push('Internal packages must be marked private');
+  const expectedSiteVersion = internal ? '0.9.3' : pkgVersion;
   const siteLib = fs.readFileSync(siteLibPath, 'utf8');
   const siteVersion = /version:\s*'([^']+)'/.exec(siteLib)?.[1];
-  if (siteVersion !== pkgVersion) problems.push(`version mismatch: web/lib/site.ts has ${siteVersion}, package.json has ${pkgVersion}`);
+  if (siteVersion !== expectedSiteVersion) problems.push(`version mismatch: web/lib/site.ts has ${siteVersion}, expected ${expectedSiteVersion}`);
   if (fs.existsSync(manifestPath)) {
     const manifestVersion = JSON.parse(fs.readFileSync(manifestPath, 'utf8')).version;
     if (manifestVersion !== pkgVersion) problems.push(`version mismatch: src/manifest.json has ${manifestVersion}, package.json has ${pkgVersion}`);

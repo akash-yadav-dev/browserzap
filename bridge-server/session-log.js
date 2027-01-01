@@ -6,10 +6,10 @@
  * by the MCP server (agent calls, agent-run workflows) and the bridge's panel
  * runner (workflows run from the side panel).
  *
- * Recorded: time, session and client, tool, the target as it was named, the
+ * Recorded: time, session and client, tool, structural target information, the
  * outcome (ok, state, error code), timing, and evidence useful for debugging
  * (waited-for-target time, click path, risk, navigation, where a workflow
- * stopped), plus the page as origin + path.
+ * stopped), plus the page origin. Verbose mode also includes names and paths.
  *
  * Never recorded: typed values (only their length), parameter values (only
  * their names), URL query strings or fragments, page text, approval ids,
@@ -44,7 +44,7 @@ const EVIDENCE_KEYS = [
  * Per-phase timings an acting result carries (`evidence.timings`, perf wave 1): integer milliseconds per phase plus the
  * number of engine calls. Numbers only — anything else in the object is dropped, so no text can ride along into the log.
  */
-const TIMING_KEYS = ['settle', 'resolve', 'attach', 'glide', 'act', 'observe', 'requests', 'follow', 'conclude', 'total', 'prepare', 'extension', 'engineCalls'];
+const TIMING_KEYS = ['settle', 'resolve', 'attach', 'glide', 'act', 'observe', 'requests', 'panelWait', 'navigationGuard', 'follow', 'conclude', 'total', 'prepare', 'extension', 'engineCalls'];
 const MAX_TIMING_MS = 24 * 60 * 60 * 1000;
 const CLICK_MODIFIERS = new Set(['Alt', 'Control', 'Meta', 'Shift']);
 const PLAIN_ARGS = [
@@ -73,11 +73,21 @@ function safeUrl(raw) {
   }
 }
 
+function logUrl(raw) {
+  if (mode() === 'verbose') return safeUrl(raw);
+  try {
+    const url = new URL(raw);
+    if (url.protocol === 'http:' || url.protocol === 'https:') return url.origin;
+  } catch { /* malformed or templated URL: omit it */ }
+  return undefined;
+}
+
 function targetOf(target) {
   if (!target || typeof target !== 'object') return undefined;
   const out = {};
-  for (const key of ['ref', 'role', 'name', 'label', 'text', 'within']) if (typeof target[key] === 'string') out[key] = clip(target[key]);
-  if (typeof target.href === 'string') out.href = safeUrl(target.href) ?? clip(target.href);
+  const fields = mode() === 'verbose' ? ['ref', 'role', 'name', 'label', 'text', 'within'] : ['role'];
+  for (const key of fields) if (typeof target[key] === 'string') out[key] = clip(target[key]);
+  if (typeof target.href === 'string') out.href = logUrl(target.href);
   return out;
 }
 
@@ -90,11 +100,14 @@ function describeArgs(args = {}) {
   if (args.to) out.to = targetOf(args.to);
   if (Array.isArray(args.path)) out.pathPoints = args.path.length;
   if (args.expect && typeof args.expect === 'object') out.expect = Object.keys(args.expect);
-  if (args.url !== undefined) out.url = safeUrl(args.url);
+  if (args.url !== undefined) out.url = logUrl(args.url);
   if (args.value !== undefined) out.valueLength = String(args.value).length;
   if (typeof args.text === 'string') out.textLength = args.text.length;
   if (args.option && typeof args.option === 'object') out.option = Object.keys(args.option);
-  for (const key of PLAIN_ARGS) if (args[key] !== undefined && typeof args[key] !== 'object') out[key] = clip(args[key]);
+  for (const key of PLAIN_ARGS) {
+    if (mode() !== 'verbose' && (key === 'within' || key === 'name')) continue;
+    if (args[key] !== undefined && typeof args[key] !== 'object') out[key] = clip(args[key]);
+  }
   if (args.params && typeof args.params === 'object') out.params = Object.keys(args.params);
   if (Array.isArray(args.paramSets)) out.paramSets = args.paramSets.length;
   if (Array.isArray(args.steps)) out.steps = args.steps.length;
@@ -122,10 +135,13 @@ function timingsOf(raw) {
 function describeResult(env = {}) {
   const out = { ok: env.ok === true, state: env.state };
   if (env.error?.code) out.code = env.error.code;
-  const page = safeUrl(env.page?.url);
+  const page = logUrl(env.page?.url);
   if (page) out.page = page;
   const evidence = {};
-  for (const key of EVIDENCE_KEYS) if (env.evidence?.[key] !== undefined) evidence[key] = env.evidence[key];
+  for (const key of EVIDENCE_KEYS) {
+    if (key === 'slowestRequest' && mode() !== 'verbose') continue;
+    if (env.evidence?.[key] !== undefined) evidence[key] = env.evidence[key];
+  }
   const timings = timingsOf(env.evidence?.timings);
   if (timings) evidence.timings = timings;
   if (Object.keys(evidence).length) out.evidence = evidence;

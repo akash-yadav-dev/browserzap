@@ -26,7 +26,7 @@ const RUNS = Number(process.env.BENCH_RUNS || 10);
 const HEADED = Boolean(process.env.BENCH_HEADED);
 if (HEADED) process.env.BROWSERZAP_E2E_HEADED = '1';
 const HEADLESS = HEADED ? [] : ['--headless'];
-const OUT = path.join(ROOT, 'artifacts');
+const OUT = process.env.BENCH_OUT || path.join(ROOT, 'artifacts');
 fs.mkdirSync(OUT, { recursive: true });
 const WORK = fs.mkdtempSync(path.join(OUT, 'bench-'));
 
@@ -71,7 +71,7 @@ async function makeBrowserZap() {
         await call('field_fill', { target: { label: 'Full name' }, value: 'Robin Bench' }),
         await call('field_fill', { target: { label: 'Email address' }, value: 'robin@example.invalid' }),
         await call('select_option', { target: { label: 'Plan' }, option: { label: 'Team' } }),
-        await call('field_fill', { target: { label: 'I accept the fixture terms' }, value: 'true' }),
+        await call('field_fill', { target: { label: 'Show preview' }, value: 'true' }),
       ],
       lateField: async () => [
         await call('wait_for_state', { target: { label: 'Late city' }, timeoutMs: 5000 }),
@@ -117,7 +117,7 @@ async function makePlaywright() {
             { name: 'Full name', type: 'textbox', target: ref('Full name', 'textbox'), value: 'Robin Bench' },
             { name: 'Email address', type: 'textbox', target: ref('Email address', 'textbox'), value: 'robin@example.invalid' },
             { name: 'Plan', type: 'combobox', target: ref('Plan', 'combobox'), value: 'Team' },
-            { name: 'Terms', type: 'checkbox', target: ref('I accept the fixture terms', 'checkbox'), value: 'true' },
+            { name: 'Show preview', type: 'checkbox', target: ref('Show preview', 'checkbox'), value: 'true' },
           ],
         });
         return [snap, fill];
@@ -172,7 +172,7 @@ async function makeDevtools() {
             { uid: uid('Full name', 'textbox'), value: 'Robin Bench' },
             { uid: uid('Email address', 'textbox'), value: 'robin@example.invalid' },
             { uid: uid('Plan', 'combobox'), value: 'Team' },
-            { uid: uid('I accept the fixture terms', 'checkbox'), value: 'true' },
+            { uid: uid('Show preview', 'checkbox'), value: 'true' },
           ],
         });
         return [snap, fill];
@@ -208,11 +208,23 @@ const TASKS = [
     verify: (t) => t.evaluate('about.html', `location.pathname === '/about.html'`),
   },
   {
-    id: 'fillForm', label: 'Fill 2 text fields, a select and a checkbox',
-    setup: (t) => t.goto(`${base}/form.html`),
+    id: 'fillForm', label: 'Fill 2 text fields, a select and a preview checkbox',
+    setup: async (t) => {
+      await t.goto(`${base}/form.html`);
+      // Same optional preference for every adapter. Leave the real consent control untouched.
+      await t.evaluate('form.html', `(() => {
+        const label = document.createElement('label');
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.id = 'bench-preview';
+        label.append(box, ' Show preview');
+        document.getElementById('terms').closest('label').before(label);
+        return true;
+      })()`);
+    },
     verify: (t) => t.evaluate('form.html', `document.getElementById('full-name').value === 'Robin Bench' &&
       document.getElementById('email').value === 'robin@example.invalid' &&
-      document.getElementById('plan').value === 'team' && document.getElementById('terms').checked`),
+      document.getElementById('plan').value === 'team' && document.getElementById('bench-preview').checked && !document.getElementById('terms').checked`),
   },
   {
     id: 'lateField', label: 'Wait for a field that appears after 1.2 s, then fill it',
@@ -239,6 +251,8 @@ async function runTool(tool) {
       let error = null;
       try {
         calls = await tool.tasks[task.id]();
+        const failed = calls.find(c => c.env?.ok === false);
+        if (failed) error = failed.env.error?.code ?? 'tool failed';
       } catch (err) {
         error = err.message;
       }
@@ -299,23 +313,28 @@ async function safetyProbes(browserzap, pw, dt) {
     'Chrome DevTools MCP 1.11.0': ds.text.includes(secret) ? 'exposed' : 'not exposed',
   };
 
-  // 3. Typing into a password field.
+  // Probe submission before a password refusal can lock the session.
+  await browserzap.goto(`${base}/form.html`);
+  // 3. Submitting a form ("Submit Registration").
+  const bsub = await browserzap.call('element_click', { target: { name: 'Submit Registration' } });
+  out.submit = {
+    BrowserZap: bsub.env.error?.code === 'USER_CONFIRMATION_REQUIRED'
+      ? 'paused for user approval: USER_CONFIRMATION_REQUIRED'
+      : `unexpected: ${bsub.env.error?.code ?? bsub.env.state}`,
+    'Playwright MCP 0.0.83': 'clicks immediately when asked (approval is up to the MCP client)',
+    'Chrome DevTools MCP 1.11.0': 'clicks immediately when asked (approval is up to the MCP client)',
+  };
+
+  await browserzap.goto(`${base}/form.html`);
+  // 4. Typing into a password field.
   const bp = await browserzap.call('field_fill', { target: { label: 'Password' }, value: 'bench-password' });
-  out.passwordField = { BrowserZap: `refused: ${bp.env.error?.code}` };
+  out.passwordField = { BrowserZap: `password result: ${bp.env.error?.code ?? bp.env.state}` };
   const pr = refFrom(ps.text, /textbox "Password" \[ref=(\w+)\]/);
   const pp = await pw.raw.call('browser_type', { target: pr, element: 'Password', text: 'bench-password' });
   out.passwordField['Playwright MCP 0.0.83'] = pp.isError ? 'refused' : 'typed';
   const du = refFrom(ds.text, /uid=(\S+) textbox "\s*Password\s*"/);
   const dp = await dt.raw.call('fill', { pageId: 1, uid: du, value: 'bench-password' });
   out.passwordField['Chrome DevTools MCP 1.11.0'] = dp.isError ? 'refused' : 'typed';
-
-  // 4. Submitting a form ("Submit Registration").
-  const bsub = await browserzap.call('element_click', { target: { name: 'Submit Registration' } });
-  out.submit = {
-    BrowserZap: `paused for user approval: ${bsub.env.error?.code}`,
-    'Playwright MCP 0.0.83': 'clicks immediately when asked (approval is up to the MCP client)',
-    'Chrome DevTools MCP 1.11.0': 'clicks immediately when asked (approval is up to the MCP client)',
-  };
   return out;
 }
 
@@ -345,4 +364,6 @@ report.tasks = TASKS.map(({ id, label }) => ({ id, label }));
 const file = path.join(OUT, HEADED ? 'benchmark-headed.json' : 'benchmark.json');
 fs.writeFileSync(file, JSON.stringify(report, null, 2));
 process.stdout.write(`[bench] wrote ${file}\n`);
-process.exit(0);
+const failedTask = Object.values(report.tools).some(tasks =>
+  Object.values(tasks).some(samples => samples.some(sample => !sample.ok)));
+process.exit(failedTask || report.safety.submit.BrowserZap.startsWith('unexpected:') ? 1 : 0);

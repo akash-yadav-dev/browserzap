@@ -20,3 +20,12 @@ export function approvalText(summary: string): ApprovalText {
   const plain = summary.match(PLAIN);
   return { title: plain ? `${plain[1]} “${plain[2]}”` : summary, place: '' };
 }
+
+/** Describe the possible effect without claiming to know a site's click handler. */
+export function approvalReason(risk: string, category?: string): string {
+  if (risk === 'financial' || category === 'payment') return 'May start a payment';
+  if (risk === 'destructive' || category === 'delete') return 'May delete or remove something';
+  if (category === 'upload') return 'May share a file with this site';
+  if (risk === 'external_side_effect' || category === 'submit') return 'May submit or send information';
+  return 'Needs your approval';
+}

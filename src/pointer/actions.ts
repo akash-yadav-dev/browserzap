@@ -15,7 +15,7 @@ import type { ActionContext, ApprovalRequest } from '../actions/context';
 import { pageState } from '../actions/context';
 import { engine } from '../actions/engine-client';
 import { cdp, ensureDebuggerAttached } from '../actions/debugger';
-import { sendInput, yieldAt } from '../actions/input';
+import { beginMouseGesture, sendInput } from '../actions/input';
 import { ActionFailure, completed, fromEngine } from '../actions/results';
 import { observeAfter, type Observation } from '../actions/verify';
 import { dragAsks, type DragEnds, expandPath, interpolate, lateDragWaitMs, MAX_PATH_POINTS, type Point } from './rules';
@@ -208,9 +208,7 @@ async function dispatchDrag(tabId: number, start: Point, moves: Point[], onMove?
   try {
     // Stop, the approval card and Done step aside where the button goes down. A release over one of them after a press
     // elsewhere is no click on it (a click needs both on the same element), so only the press needs it.
-    await yieldAt(tabId, [start]);
-    await sendInput(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: start.x, y: start.y });
-    await sendInput(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: start.x, y: start.y, button: 'left', buttons: 1, clickCount: 1 });
+    await beginMouseGesture(tabId, start);
     // Each move waits for Chrome's acknowledgement (bounded): a fast page moves at full speed, a slow one paces it.
     let ackTotal = 0;
     let acks = 0;

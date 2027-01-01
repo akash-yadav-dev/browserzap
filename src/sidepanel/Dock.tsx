@@ -6,8 +6,7 @@
 
 import { useRef, useState } from 'preact/hooks';
 import type { AgentSession, CommentItem, CommentState, ControlMode } from '../types/protocol';
-import { CATEGORY_INFO } from '../permissions/rules';
-import { approvalText } from '../types/approval-text';
+import { approvalReason, approvalText } from '../types/approval-text';
 import { panelTab, sendToBackground } from './api';
 import { CHAT_ENABLED } from './features';
 import { IconClose, IconPin, IconRecord, IconSend } from './icons';
@@ -99,23 +98,23 @@ function SessionCard({ session, activity }: { session: AgentSession; activity?: 
       {(session.approvals ?? []).map((a) => {
         const { title, place } = approvalText(a.summary);
         return (
-        <div key={a.id} class="user-action-alert approval-alert chat-alert border border-warn-line bg-bg-1">
-          <h3 class="pill pill-warn m-0 self-start">Needs your approval</h3>
-          <p class="m-0 text-[13px] font-medium break-words">{title}</p>
-          <p class="meta m-0 break-words">{[a.category ? CATEGORY_INFO[a.category].label : a.risk.replace(/_/g, ' '), hostOf(a.origin), place].filter(Boolean).join(' · ')}</p>
-          <div class="mt-1 flex gap-2">
-            <button class="btn btn-primary approval-btn flex-1" data-session={session.id} data-approval={a.id} data-decision="approve"
-              onClick={() => sendToBackground('decide_approval', { sessionId: session.id, approvalId: a.id, approve: true })}>Approve once</button>
-            <button class="btn approval-btn flex-1" data-session={session.id} data-approval={a.id} data-decision="deny"
-              onClick={() => sendToBackground('decide_approval', { sessionId: session.id, approvalId: a.id, approve: false })}>Deny</button>
+          <div key={a.id} class="user-action-alert approval-alert chat-alert border border-warn-line bg-bg-1">
+            <h3 class="pill pill-warn m-0 self-start">Needs your approval</h3>
+            <p class="m-0 text-[13px] font-medium break-words">{title}</p>
+            <p class="meta m-0 break-words">{[approvalReason(a.risk, a.category), hostOf(a.origin), place].filter(Boolean).join(' · ')}</p>
+            <div class="mt-1 flex gap-2">
+              <button class="btn btn-primary approval-btn flex-1" data-session={session.id} data-approval={a.id} data-decision="approve"
+                onClick={() => sendToBackground('decide_approval', { sessionId: session.id, approvalId: a.id, approve: true })}>Approve once</button>
+              <button class="btn approval-btn flex-1" data-session={session.id} data-approval={a.id} data-decision="deny"
+                onClick={() => sendToBackground('decide_approval', { sessionId: session.id, approvalId: a.id, approve: false })}>Deny</button>
+            </div>
+            {a.canRemember && (
+              <button class="approval-always self-center px-2 py-1 text-[12px] font-medium text-danger underline underline-offset-[3px]" type="button" data-session={session.id} data-approval={a.id}
+                onClick={() => sendToBackground('decide_approval', { sessionId: session.id, approvalId: a.id, approve: true, remember: true })}>
+                Always allow on {hostOf(a.origin)}
+              </button>
+            )}
           </div>
-          {a.canRemember && (
-            <button class="approval-always self-center px-2 py-1 text-[12px] font-medium text-danger underline underline-offset-[3px]" type="button" data-session={session.id} data-approval={a.id}
-              onClick={() => sendToBackground('decide_approval', { sessionId: session.id, approvalId: a.id, approve: true, remember: true })}>
-              Always allow on {hostOf(a.origin)}
-            </button>
-          )}
-        </div>
         );
       })}
       {session.pendingUserAction && (

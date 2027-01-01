@@ -184,16 +184,18 @@ test('a drain does not forget a newer operation: one queued while an earlier one
   const queue = createOrderedQueue();
   const events = [];
   const hold = gate();
+  const second = gate();
   queue('k', async () => { events.push('1 start'); await hold.promise; events.push('1 end'); });
-  queue('k', async () => { events.push('2 start'); await tick(100); events.push('2 end'); });
+  queue('k', async () => { events.push('2 start'); await second.promise; events.push('2 end'); });
   // Operation 1 ends while 2 is queued behind it. Its cleanup must not remove the entry that now belongs to 2,
   // or the operation queued next would start beside 2 instead of after it.
   hold.resolve();
-  await tick(40);
+  await new Promise(setImmediate);
   assert.deepEqual(events, ['1 start', '1 end', '2 start'], 'operation 2 is running');
   queue('k', async () => { events.push('3 start'); });
-  await tick(40);
+  await new Promise(setImmediate);
   assert.deepEqual(events, ['1 start', '1 end', '2 start'], 'operation 3 waits for 2');
-  await tick(150);
+  second.resolve();
+  await new Promise(setImmediate);
   assert.deepEqual(events, ['1 start', '1 end', '2 start', '2 end', '3 start']);
 });

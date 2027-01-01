@@ -187,7 +187,7 @@ export function drawCursor(ctx: ActionContext, args: Record<string, unknown>): v
 async function clickInPage(ctx: ActionContext, resolved: ResolvedTarget): Promise<ClickOutcome> {
   let result: { ok: boolean; method?: string; state?: Record<string, unknown> } | undefined;
   try {
-    result = await engine<{ ok: boolean; method?: string; state?: Record<string, unknown> }>(ctx.tabId, 'click', { ref: resolved.ref });
+    result = await engine<{ ok: boolean; method?: string; state?: Record<string, unknown> }>(ctx.tabId, 'click', { ref: resolved.ref, expectedRisk: resolved.risk });
   } catch (err) {
     // A link or submit can tear down the frame before executeScript replies.
     // The click was dispatched; observeAfter verifies what happened next.
@@ -242,7 +242,7 @@ export async function clickResolved(
   // Each attempt arms its guard under its own id (V3-1), so a late aim or disarm of a refused attempt cannot touch it.
   const guardId = recheck ? nextGuardId() : undefined;
   const aimed = await engine<{ mutations?: number; check?: HitCheck | EngineFailure | null }>(ctx.tabId, 'aimAndCheck', {
-    point: resolved.point, label, marker: 'arrow', ref: recheck ? resolved.ref : undefined, remember, guard: recheck,
+    point: resolved.point, label, marker: 'arrow', ref: recheck ? resolved.ref : undefined, expectedRisk: resolved.risk, remember, guard: recheck,
     ...(guardId !== undefined ? { guardId } : {}),
   }, AIM_TIMEOUT_MS).catch(() => null);
   mark(ctx, 'glide', Date.now() - glideStarted);
@@ -265,6 +265,10 @@ export async function clickResolved(
       if (guardId !== undefined) disarmGuard(ctx, guardId);
       throw err;
     }
+  }
+  if (ctx.signal?.aborted) {
+    if (guardId !== undefined) disarmGuard(ctx, guardId);
+    throw new ActionFailure('CANCELLED', 'The click was cancelled before the press.');
   }
   await timed(ctx, 'act', mouseClick(ctx.tabId, resolved.point, variant));
   if (!aimed.check || guardId === undefined) return { via: 'trusted' };
@@ -355,7 +359,7 @@ async function stablePoint(
       // `guard: true` re-arms the hit guard at the point this sample measured, so the guard always sits where the
       // press will be sent (the last sample's point), not at the aim-time point (R2-01).
       again = await engine<HitCheck | EngineFailure>(ctx.tabId, 'hitCheck', {
-        ref: resolved.ref, point: latest, guard: true, ...(guardId !== undefined ? { guardId } : {}),
+        ref: resolved.ref, expectedRisk: resolved.risk, point: latest, guard: true, ...(guardId !== undefined ? { guardId } : {}),
       }, BOOKKEEPING_TIMEOUT_MS);
     } catch (err) {
       if (err instanceof ActionFailure && err.code === 'CANCELLED') throw err;
@@ -388,6 +392,13 @@ export async function yieldAt(tabId: number, points: Array<{ x: number; y: numbe
       nextAction: 'The page is busy. Retry, or check the page with page_inspect first.',
     });
   }
+}
+
+/** Start a left-button gesture. The caller owns movement and release. */
+export async function beginMouseGesture(tabId: number, point: { x: number; y: number }): Promise<void> {
+  await yieldAt(tabId, [point]);
+  await sendInput(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y });
+  await sendInput(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', buttons: 1, clickCount: 1 });
 }
 
 /** A trusted click at a viewport point (a caret in a rich editor, the button behind a file chooser). */

@@ -13,6 +13,7 @@ import { keepRendering } from './input';
 import { cdp, ensureDebuggerAttached } from './debugger';
 import { checkPage } from './policy';
 import { resolveTarget } from './targeting';
+import { fitsFullPage } from './capture-budget';
 
 const MAX_SCREENSHOT_BASE64 = 6 * 1024 * 1024;
 const SCREENSHOT_TIMEOUT_MS = 10_000;
@@ -105,6 +106,13 @@ export async function doScreenshot(id: string, ctx: ActionContext, params: Param
       // are why a page too big for one image gets the viewport instead.
       try {
         const size = await documentSize(ctx);
+        // Scale is optional metadata. Its timeout must not consume the capture
+        // timeout or bypass the viewport fallback.
+        const info = await engine<{ devicePixelRatio: number }>(ctx.tabId, 'viewportInfo', {}, CAPTURE_FRAME_MS)
+          .catch(() => ({ devicePixelRatio: NaN }));
+        if (!fitsFullPage(size.width, size.height, info.devicePixelRatio)) {
+          throw new Error('the estimated bitmap exceeds the full-page pixel budget or the scale is unknown');
+        }
         data = (await capture({
           ...shot,
           clip: { x: 0, y: 0, width: size.width, height: size.height, scale: 1 },

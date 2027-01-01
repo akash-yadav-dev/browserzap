@@ -79,7 +79,7 @@ export function isAlive(pid) {
 /**
  * Which build the lanes run (T2): the normal build keeps production timers;
  * `extension-e2e/` is the same code compiled with four long timers at
- * 2–5 s (`npm run build:e2e`). The runner sets this from `--e2e-limits` /
+ * 2.5–8 s (`npm run build:e2e`). The runner sets this from `--e2e-limits` /
  * `--real-timers`; nothing in a shipped build can switch it at runtime.
  */
 export const E2E_LIMITS = process.env.BROWSERZAP_E2E_LIMITS === '1';
@@ -89,7 +89,8 @@ const EXTENSION_DIR = E2E_LIMITS ? path.join(ROOT, 'extension-e2e') : path.join(
 export const E2E_LIMIT_OVERRIDES = Object.freeze({
   DEBUGGER_IDLE_MS: 2_500,
   TAB_TRIM_IDLE_MS: 3_000,
-  SESSION_GRACE_MS: 2_000,
+  // Allow the 2 s bridge poll and session handshake to complete before orphan cleanup.
+  SESSION_GRACE_MS: 8_000,
   APPROVAL_HOLD_MS: 5_000,
 });
 
@@ -160,23 +161,38 @@ export async function until(fn, { timeout = 10000, interval = 100, what = 'condi
 
 // ─── Minimal CDP client (flattened sessions over one socket) ────────────────
 
-class Cdp {
+export class Cdp {
   constructor(ws) {
     this.ws = ws;
     this.nextId = 1;
     this.pending = new Map();
     this.eventHandlers = new Set();
+    ws.once('close', () => this.rejectPending('Browser socket closed'));
     ws.on('message', (data) => {
       const msg = JSON.parse(data.toString());
       if (msg.id && this.pending.has(msg.id)) {
-        const { resolve, reject } = this.pending.get(msg.id);
+        const { resolve, reject, timer } = this.pending.get(msg.id);
+        clearTimeout(timer);
         this.pending.delete(msg.id);
         if (msg.error) reject(new Error(`${msg.error.message} (${msg.error.code})`));
         else resolve(msg.result);
         return;
       }
+      // A popup can close on mouse release before Chrome acknowledges the command.
+      if (msg.method === 'Target.detachedFromTarget' && msg.params?.sessionId) {
+        this.rejectPending('Target detached', msg.params.sessionId);
+      }
       if (msg.method) for (const handler of this.eventHandlers) handler(msg);
     });
+  }
+
+  rejectPending(reason, sessionId) {
+    for (const [id, call] of this.pending) {
+      if (sessionId && sessionId !== call.sessionId) continue;
+      clearTimeout(call.timer);
+      this.pending.delete(id);
+      call.reject(new Error(reason + ' during ' + call.method));
+    }
   }
 
   /** Listen to protocol events (console, exceptions, target attach/detach). */
@@ -194,11 +210,22 @@ class Cdp {
     return new Cdp(ws);
   }
 
-  send(method, params = {}, sessionId) {
+  send(method, params = {}, sessionId, timeoutMs = 60000) {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+      if (this.ws.readyState !== WebSocket.OPEN) return reject(new Error('Browser socket closed'));
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error('Timed out waiting for ' + method));
+      }, timeoutMs);
+      this.pending.set(id, { resolve, reject, timer, sessionId, method });
+      try {
+        this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+      } catch (error) {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        reject(error);
+      }
     });
   }
 

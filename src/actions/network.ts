@@ -11,7 +11,7 @@
  */
 
 import { onCdpEvent } from './cdp-events';
-import { isInjectedOrStreaming, isTelemetry } from './request-filter';
+import { isInjectedOrStreaming, isInjectedRequest, isTelemetry } from './request-filter';
 
 /** Request types that hold up what a page shows. Images, media and fonts never block a step. */
 const TRACKED_TYPES = new Set(['Document', 'XHR', 'Fetch', 'Script', 'Stylesheet']);
@@ -60,6 +60,8 @@ interface Pending {
 const RECENT_ENDED_MAX = 32;
 
 interface TabNetwork {
+  trackingId: number;
+  outbound: number;
   pending: Map<string, Pending>;
   /** When the last tracked request started or ended. */
   lastActivity: number;
@@ -95,8 +97,20 @@ interface TabNetwork {
 const READ_ONLY_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 const tabs = new Map<number, TabNetwork>();
+let nextTrackingId = 0;
+const workerInstance = crypto.randomUUID();
+
+/** Compare activity across a workflow wait, including worker or debugger restarts. */
+export function retryCheckpoint(trackingId?: number, outbound?: number): string | undefined {
+  if (trackingId === undefined || outbound === undefined) return undefined;
+  return `${workerInstance}:${trackingId}:${outbound}`;
+}
 
 export interface NetworkState {
+  /** Changes when the debugger detaches and starts a fresh request counter. */
+  trackingId?: number;
+  /** Includes traffic ignored by settle. Used only to rule out a no-effect retry. */
+  outbound?: number;
   /** False when the debugger is not attached to this tab: nothing is known. */
   tracked: boolean;
   pending: number;
@@ -144,6 +158,8 @@ function looksRegular(times: number[]): boolean {
 export function trackTab(tabId: number): void {
   if (!tabs.has(tabId)) {
     tabs.set(tabId, {
+      trackingId: ++nextTrackingId,
+      outbound: 0,
       pending: new Map(),
       lastActivity: Date.now(),
       lastSettleActivity: Date.now(),
@@ -222,7 +238,8 @@ export function networkState(tabId: number): NetworkState {
     if (!slowest || ageMs > slowest.ageMs) slowest = { url: p.url, type: p.type, ageMs };
   }
   const out: NetworkState = {
-    tracked: true, pending, quietMs: now - tab.lastActivity, started: tab.started, navigations: tab.navigations, writes: tab.writes,
+    tracked: true, trackingId: tab.trackingId, outbound: tab.outbound,
+    pending, quietMs: now - tab.lastActivity, started: tab.started, navigations: tab.navigations, writes: tab.writes,
     settle: { pending: settlePending, quietMs: now - tab.lastSettleActivity }, slowest,
   };
   if (tab.lastErrorStatus !== null) out.lastServerError = { status: tab.lastErrorStatus, ageMs: now - tab.lastErrorAt };
@@ -250,12 +267,16 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
 
 onCdpEvent([
   'Page.frameRequestedNavigation', 'Page.frameStartedLoading',
+  'Network.webSocketCreated', 'Network.webSocketFrameSent',
   'Network.requestWillBeSent', 'Network.responseReceived', 'Network.loadingFinished', 'Network.loadingFailed',
 ], (source, method, params) => {
   const tab = source.tabId === undefined ? undefined : tabs.get(source.tabId);
   if (!tab || !params) return;
+  // A beacon, a write to a polled URL or a socket send can act without
+  // affecting page readiness. Count the event without reading its payload.
+  if (method === 'Network.webSocketCreated' || method === 'Network.webSocketFrameSent') tab.outbound += 1;
   const p = params as {
-    requestId?: string; type?: string; frameId?: string;
+    requestId?: string; type?: string; frameId?: string; documentURL?: string;
     request?: { url?: string; method?: string };
     response?: { url?: string; status?: number };
   };
@@ -274,6 +295,9 @@ onCdpEvent([
       }
     }
   } else if (method === 'Network.requestWillBeSent') {
+    // Ignore known injected sources only. The page's own streams, beacons
+    // and requests to a polled endpoint still rule out an automatic retry.
+    if (!isInjectedRequest(p.request?.url ?? '', p.documentURL)) tab.outbound += 1;
     if (!p.requestId || !TRACKED_TYPES.has(p.type ?? '')) return;
     const url = p.request?.url ?? '';
     // Injected long-polls, streams and analytics beacons are not the page

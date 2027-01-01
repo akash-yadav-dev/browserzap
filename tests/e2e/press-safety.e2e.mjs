@@ -308,3 +308,195 @@ e2e('a style fix cannot hide the page with one of the page\'s own animations', a
   assert.equal(box.ok, true, 'an element\'s own animation is fine');
   await call('style_remove', { id: box.style.id });
 });
+
+e2e('FAQ disclosures and in-page help links describe a topic, even inside a POST form', async () => {
+  await page(`(() => {
+    document.body.innerHTML = '<form method="post"><h3><button type="button" id="credits" slot="trigger" aria-expanded="false" aria-controls="answer"><span>When do my ElevenLabs credits reset, do they roll over, and can I top up?</span></button></h3><div id="answer" role="group" aria-labelledby="credits" aria-hidden="true" hidden>Monthly</div></form>' +
+      '<details><summary>How do I delete my account?</summary>Instructions</details>' +
+      '<a href="#sharing">How can I share a recording?</a><h2 id="sharing">Instructions</h2>';
+    const button = document.querySelector('button');
+    button.onclick = () => {
+      const panel = document.getElementById('answer');
+      panel.hidden = !panel.hidden;
+      panel.setAttribute('aria-hidden', String(panel.hidden));
+      button.setAttribute('aria-expanded', String(!panel.hidden));
+    };
+    document.querySelector('form').onsubmit = e => { e.preventDefault(); window.__log.push('submit'); };
+  })()`);
+  const click = async (name) => {
+    const result = await call('element_click', { target: { name } });
+    assert.equal(result.ok, true, result.summary);
+    assert.equal(result.evidence.risk, 'reversible');
+  };
+  await click('When do my ElevenLabs credits reset, do they roll over, and can I top up?');
+  assert.equal(await page('document.getElementById("answer").hidden'), false);
+  const close = await call('browser_press_key', { key: 'Enter' });
+  assert.equal(close.ok, true, close.summary);
+  assert.equal(await page('document.getElementById("answer").hidden'), true);
+  await click('How do I delete my account?');
+  assert.equal(await page('document.querySelector("details").open'), true);
+  await click('How can I share a recording?');
+  assert.equal(await page('location.hash'), '#sharing');
+  assert.deepEqual(await log(), []);
+});
+
+e2e('disclosure clues cannot excuse a commit, a missing panel or a payment in bypass', async () => {
+  await page(`(() => {
+    document.body.innerHTML = '<div id="panel" hidden>Answer</div><form id="save" method="post"></form>' +
+      '<h3><button form="save" aria-expanded="false" aria-controls="panel">How do I share this?</button></h3>' +
+      '<h3><button type="button" aria-expanded="false" aria-controls="missing">How can I delete this?</button></h3>' +
+      '<h3><button type="button" aria-expanded="false" aria-controls="panel">Pay now?</button></h3>' +
+      '<h3><button type="button" aria-expanded="false" aria-controls="panel">Delete account</button></h3>' +
+      '<h3><button type="button" aria-expanded="false" aria-controls="visible">How do I pay?</button></h3><div id="visible" aria-hidden="false">Open</div>' +
+      '<h3><button type="button" id="other" aria-expanded="false" aria-controls="wrong">How can I buy credits?</button></h3><div id="wrong" aria-labelledby="credits" hidden>Other panel</div>' +
+      '<h3><button type="button" aria-expanded="true" aria-controls="panel">Where can I pay?</button></h3>' +
+      '<button form="owner" formmethod="post">Continue now</button><form id="owner" method="get"><input id="focus" name="elements"></form><form method="post"><input name="method"><button>Finish editing</button></form>';
+    document.getElementById('focus').focus();
+    document.addEventListener('click', e => { e.preventDefault(); window.__log.push('pressed'); });
+  })()`);
+  const check = async (name, risk) => {
+    const result = await call('element_click', { target: { name } });
+    assert.equal(result.error?.code, 'USER_CONFIRMATION_REQUIRED', result.summary);
+    assert.equal(result.risk, risk, name);
+    assert.equal(result.category, ({ financial: 'payment', destructive: 'delete', external_side_effect: 'submit' })[risk]);
+    assert.deepEqual(await log(), []);
+  };
+  const enter = await call('browser_press_key', { key: 'Enter' });
+  assert.equal(enter.error?.code, 'USER_CONFIRMATION_REQUIRED', enter.summary);
+  assert.deepEqual(await log(), []);
+  await check('Where can I pay?', 'financial');
+  await check('How can I buy credits?', 'financial');
+  await check('How do I pay?', 'financial');
+  await check('How do I share this?', 'external_side_effect');
+  await check('How can I delete this?', 'destructive');
+  await check('Delete account', 'destructive');
+  await check('Finish editing', 'external_side_effect');
+  await check('Continue now', 'external_side_effect');
+  await withBypass(() => check('Pay now?', 'financial'));
+});
+
+async function disclosureFixture(after = '') {
+  await page(`(() => {
+    document.body.innerHTML = '<h3><button id="toggle" type="button" aria-expanded="false" aria-controls="answer">More information</button></h3>' +
+      '<div id="answer" hidden>Details here</div><button id="next" type="button">Next section</button>';
+    const button = document.querySelector('#toggle');
+    const panel = document.querySelector('#answer');
+    document.querySelector('#next').onclick = () => window.__log.push('next');
+    button.onclick = () => {
+      panel.hidden = !panel.hidden;
+      button.setAttribute('aria-expanded', String(!panel.hidden));
+      fetch('/__count', {method:'POST', body:'{}'}).then(r => r.text());
+      ${after}
+    };
+  })()`);
+}
+
+const toggleInfo = () => call('element_click', { target: { name: 'More information' } });
+
+e2e('verified disclosure with a POST finishes without a blocking navigation follow', async () => {
+  await disclosureFixture();
+  for (const expanded of [true, false]) {
+    const result = await toggleInfo();
+    assert.ok(result.ok, result.summary);
+    assert.equal(result.evidence.disclosureExpanded, expanded);
+    assert.equal(result.evidence.timings.follow, undefined);
+    assert.equal(result.evidence.navigationPending, true);
+    assert.equal(await page('document.querySelector("#answer").hidden'), !expanded);
+  }
+});
+
+e2e('a replaced disclosure panel cannot shorten the POST follow', async () => {
+  await disclosureFixture('panel.replaceWith(panel.cloneNode(true));');
+  const result = await toggleInfo();
+  assert.ok(result.ok, result.summary);
+  assert.equal(result.evidence.disclosureExpanded, undefined);
+  assert.equal(result.evidence.disclosureFallback, 'panel-replaced');
+  assert.ok(result.evidence.timings.follow > 0);
+});
+
+e2e('a delayed route change after disclosure prevents the next press', async () => {
+  await disclosureFixture("setTimeout(() => history.pushState({}, '', '#new-route'), 650);");
+  const result = await toggleInfo();
+  assert.ok(result.ok, result.summary);
+  const second = await call('element_click', { target: { name: 'Next section' } });
+  assert.equal(second.error?.code, 'NAVIGATION_FAILED', second.summary);
+  assert.deepEqual(await log(), []);
+});
+
+e2e('native disclosure verifies the same details element after a POST', async () => {
+  await page(`(() => {
+    document.body.innerHTML = '<details><summary>Read the guide</summary>Helpful text</details>';
+    document.querySelector('summary').onclick = () => fetch('/__count', {method:'POST',body:'{}'}).then(r => r.text());
+  })()`);
+  const result = await call('element_click', { target: { name: 'Read the guide' } });
+  assert.ok(result.ok, result.summary);
+  assert.equal(await page("document.querySelector('details').open"), true);
+  assert.equal(result.evidence.disclosureExpanded, true);
+});
+
+e2e('an explicit expectation on a disclosure wins over the toggle', async () => {
+  await disclosureFixture("setTimeout(() => panel.textContent = 'Loaded answer', 800);");
+  const result = await call('element_click', { target: { name: 'More information' }, expect: { text: 'Loaded answer' } });
+  assert.ok(result.ok, result.summary);
+  assert.equal(result.evidence.expectationMet, true);
+  assert.equal(result.evidence.navigationPending, undefined);
+  assert.equal(await page("document.querySelector('#answer').textContent"), 'Loaded answer');
+});
+
+e2e('a full redirect after disclosure never presses a button on the destination', async () => {
+  await disclosureFixture("setTimeout(() => location.href = '/about.html', 800);");
+  const result = await toggleInfo();
+  assert.ok(result.ok, result.summary);
+  if (result.evidence.navigationPending) {
+    const second = await call('element_click', { target: { name: 'Next section' } });
+    assert.equal(second.error?.code, 'NAVIGATION_FAILED', second.summary);
+  } else {
+    assert.equal(result.evidence.navigated, true);
+  }
+});
+
+e2e('a panel that animates into view can finish inside the original POST window', async () => {
+  await disclosureFixture("panel.style.opacity = '0'; setTimeout(() => panel.style.opacity = '1', 480);");
+  const result = await toggleInfo();
+  assert.equal(result.evidence.disclosureExpanded, true, JSON.stringify(result.evidence));
+  assert.equal(result.evidence.timings.follow, undefined);
+  assert.equal(result.evidence.disclosureFallback, undefined);
+});
+
+e2e('measuring during a pending navigation leaves the next press protected', async () => {
+  await disclosureFixture("setTimeout(() => history.pushState({}, '', '#later'), 750);");
+  const result = await toggleInfo();
+  assert.equal(result.evidence.navigationPending, true);
+  const measured = await call('page_measure', { target: { name: 'Next section' } });
+  assert.ok(measured.ok, measured.summary);
+  const next = await call('element_click', { target: { name: 'Next section' } });
+  assert.equal(next.error?.code, 'NAVIGATION_FAILED');
+  assert.deepEqual(await log(), []);
+});
+
+e2e('unrelated page activity cannot stand in for a disclosure opening', async () => {
+  await disclosureFixture();
+  await page(`document.querySelector('#toggle').onclick = () => {
+    window.__log.push('clicked');
+    document.querySelector('#next').textContent = 'Updated elsewhere';
+  }; true`);
+  const result = await toggleInfo();
+  assert.match(result.summary, /disclosure state did not change/);
+  assert.equal(result.evidence.disclosureFallback, 'state-unchanged');
+  assert.deepEqual(await log(), ['clicked']);
+});
+
+e2e('a delayed disclosure handler gets the existing observation window', async () => {
+  await disclosureFixture();
+  await page(`document.querySelector('#toggle').onclick = () => {
+    document.querySelector('#next').textContent = 'Updated elsewhere';
+    setTimeout(() => {
+      document.querySelector('#toggle').setAttribute('aria-expanded', 'true');
+      document.querySelector('#answer').hidden = false;
+    }, 550);
+  }; true`);
+  const result = await toggleInfo();
+  assert.ok(result.ok, result.summary);
+  assert.equal(result.evidence.disclosureFallback, undefined);
+  assert.equal(await page('document.querySelector("#answer").hidden'), false);
+});

@@ -189,6 +189,13 @@ test('settle: waits for an XHR to end and then SETTLE_QUIET_MS of quiet', async 
   assert.equal(ctx.timings.settle, waited);
 });
 
+test('settle: catch a narrow quiet window between bursts without shortening it', async () => {
+  const clock = fakeClock();
+  const start = clock.now();
+  const read = () => net({ settle: { pending: 0, quietMs: (clock.now() - start) % (LIMITS.SETTLE_QUIET_MS + 15) } });
+  assert.equal(await settleBeforeAction({ tabId: 1 }, { read, clock }), LIMITS.SETTLE_QUIET_MS);
+});
+
 test('settle: a page that never goes quiet is bounded by SETTLE_MAX_MS', async () => {
   const clock = fakeClock();
   const start = clock.now();
@@ -327,9 +334,112 @@ async function setupFollow({ docAfter = 'doc-1', navigateAt = null } = {}) {
 }
 const before = (tabId, over = {}) => {
   const n = networkState(tabId);
-  return { docId: 'doc-1', mutations: 5, url: 'http://site.test/a', ref: 'e1', networkStarted: n.started, networkNavigations: n.navigations, networkWrites: n.writes, mayNavigate: false, ...over };
+  return { docId: 'doc-1', mutations: 5, url: 'http://site.test/a', ref: 'e1',
+    networkStarted: n.started, networkTrackingId: n.trackingId, networkOutbound: n.outbound,
+    networkNavigations: n.navigations, networkWrites: n.writes, mayNavigate: false, ...over };
 };
 const fetchStarted = (tabId, id = 'r1', method = 'GET') => cdpEvent(tabId, 'Network.requestWillBeSent', { requestId: id, type: 'Fetch', request: { url: 'http://site.test/api', method } });
+
+test('injected polling does not invalidate a quiet click, but a page socket does', async () => {
+  const tabId = await setupFollow();
+  const b = before(tabId);
+  for (const url of ['https://gc.kes.v2.scr.kaspersky-labs.com/id/longpooling', 'chrome-extension://example/file.js']) {
+    cdpEvent(tabId, 'Network.requestWillBeSent', { requestId: url, documentURL: 'https://shop.test/', type: 'Fetch', request: { url, method: 'GET' } });
+  }
+  assert.equal(networkState(tabId).outbound, b.networkOutbound);
+  cdpEvent(tabId, 'Network.webSocketCreated', { requestId: 'ws' });
+  assert.equal(networkState(tabId).outbound, b.networkOutbound + 1);
+});
+
+test('vendor API writes count on first-party, unrelated and unknown pages', async () => {
+  const tabId = await setupFollow();
+  for (const documentURL of ['https://account.eset.com/', 'https://shop.test/', undefined, 'about:blank']) {
+    for (const type of ['Fetch', 'Ping']) {
+      const b = before(tabId);
+      cdpEvent(tabId, 'Network.requestWillBeSent', {
+        requestId: String(b.networkOutbound), documentURL, type,
+        request: { url: 'https://api.eset.com/submit', method: 'POST' },
+      });
+      assert.equal(networkState(tabId).outbound, b.networkOutbound + 1);
+    }
+  }
+});
+
+test('injected polling follows the document scheme on HTTP and HTTPS pages', async () => {
+  const tabId = await setupFollow();
+  for (const scheme of ['http', 'https']) {
+    const b = before(tabId);
+    cdpEvent(tabId, 'Network.requestWillBeSent', {
+      requestId: scheme, documentURL: `${scheme}://shop.test/`, type: 'XHR',
+      request: { url: `${scheme}://gc.kes.v2.scr.kaspersky-labs.com/id/from`, method: 'GET' },
+    });
+    assert.equal(networkState(tabId).outbound, b.networkOutbound);
+  }
+});
+
+test('the retry exemption requires matching schemes, the exact host, default port and an unrelated page', async () => {
+  const tabId = await setupFollow();
+  const host = 'gc.kes.v2.scr.kaspersky-labs.com';
+  for (const [url, documentURL] of [
+    [`http://${host}/from`, 'https://shop.test/'],
+    [`https://${host}/from`, 'http://shop.test/'],
+    [`http://${host}:8080/from`, 'http://shop.test/'],
+    ['https://api.kaspersky-labs.com/submit', 'https://shop.test/'],
+    [`https://${host}:8443/submit`, 'https://shop.test/'],
+    [`https://${host}/submit`, 'https://www.kaspersky.com/'],
+    [`https://${host}/submit`, undefined],
+  ]) {
+    const b = before(tabId);
+    cdpEvent(tabId, 'Network.requestWillBeSent', {
+      requestId: url, documentURL, type: 'Fetch', request: { url, method: 'POST' },
+    });
+    assert.equal(networkState(tabId).outbound, b.networkOutbound + 1);
+  }
+});
+
+test('filtered traffic blocks zero-request evidence without delaying settle', async () => {
+  const tabId = await setupFollow();
+  for (const [method, params] of [
+    ['Network.requestWillBeSent', { requestId: 'beacon', type: 'Ping', request: { method: 'POST', url: 'http://site.test/log' } }],
+    ['Network.webSocketFrameSent', { requestId: 'socket' }],
+  ]) {
+    const b = before(tabId);
+    cdpEvent(tabId, method, params);
+    assert.equal(networkState(tabId).started, b.networkStarted);
+    assert.equal(networkState(tabId).outbound, b.networkOutbound + 1);
+    const ev = await observeAfter({ tabId, timings: {} }, b, undefined, 1500);
+    assert.equal(ev.requestsStarted, undefined);
+  }
+});
+
+test('a silent debugger disconnect starts a fresh network observation', async (t) => {
+  const { ensureDebuggerAttached, cdp, forgetClosedTab } = await import('../src/actions/debugger.ts');
+  const tabId = ++tabSeq;
+  const original = chromeStub.debugger.sendCommand;
+  t.after(() => {
+    forgetClosedTab(tabId);
+    chromeStub.debugger.sendCommand = original;
+    delete chromeStub.debugger.attach;
+  });
+  chromeStub.debugger.attach = (_target, _version, callback) => callback();
+  let enables = 0;
+  let drop = true;
+  chromeStub.debugger.sendCommand = (_target, method, _params, callback) => {
+    if (method === 'Network.enable') enables++;
+    if (method === 'Page.getFrameTree' && drop) {
+      drop = false;
+      chromeStub.runtime.lastError = { message: 'Debugger is not attached' };
+      try { callback(); } finally { delete chromeStub.runtime.lastError; }
+    } else callback({});
+  };
+  await ensureDebuggerAttached(tabId);
+  const initial = networkState(tabId);
+  assert.equal(initial.tracked, true);
+  await cdp(tabId, 'Page.getFrameTree');
+  assert.equal(enables, 2);
+  assert.equal(networkState(tabId).tracked, true);
+  assert.notEqual(networkState(tabId).trackingId, initial.trackingId);
+});
 
 test('follow: an SPA click that fetched data returns without the navigation follow (A4)', async () => {
   const tabId = await setupFollow();
@@ -400,4 +510,73 @@ test('follow: a plain button whose only request is a GET does not follow, even i
   assert.equal(ev.navigated, false);
   assert.equal(ctx.timings.follow, undefined, 'no follow ran');
   assert.ok(Date.now() - t0 < 900, `returned after ${Date.now() - t0} ms`);
+});
+
+const { waitForLoad } = await import('../src/actions/navigation.ts');
+
+test('full-load navigation ignores DOM probes and respects the original deadline', async () => {
+  const clock = fakeClock();
+  const signals = { dcl: false, almostIdle: false };
+  const result = await waitForLoad({ tabId: 1 }, signals, 10, true, {
+    clock,
+    tab: async () => {
+      clock.advance(5);
+      return { status: 'loading', url: 'https://site.test' };
+    },
+    domReady: () => assert.fail('a DOM probe cannot satisfy a full-load wait'),
+  });
+  assert.equal(result, null);
+});
+
+test('a navigation DOM probe stays within the time left and sees lifecycle events during the read', async () => {
+  const clock = fakeClock();
+  const signals = { dcl: false, almostIdle: false };
+  const result = await waitForLoad({ tabId: 1 }, signals, 80, false, {
+    clock,
+    tab: async () => ({ status: 'loading', url: 'https://site.test' }),
+    domReady: async (_, ms) => {
+      assert.equal(ms, 80);
+      clock.advance(ms);
+      signals.dcl = signals.almostIdle = true;
+      return false;
+    },
+  });
+  assert.equal(result, 'dom');
+});
+
+test('a changed ordinary key needs just one follow-up probe when the page stays quiet', async () => {
+  const clock = fakeClock();
+  const tabId = await setupFollow();
+  const calls = [];
+  engineHandler = () => {
+    const elapsed = clock.elapsedSince(1_000_000);
+    calls.push(elapsed);
+    return { ok: true, docId: 'doc-1', url: 'http://site.test/a', mutations: 6, changes: 1, changeQuietMs: elapsed };
+  };
+  const result = await observeAfter({ tabId, timings: {} }, {
+    docId: 'doc-1', url: 'http://site.test/a', mutations: 5, ordinaryKey: true,
+  }, undefined, 1500, clock);
+  assert.equal(result.domChanged, true);
+  assert.deepEqual(calls, [40, 151]);
+});
+
+test('a second change restarts the quiet interval after a key, without repeating the key', async () => {
+  const clock = fakeClock();
+  const tabId = await setupFollow();
+  const calls = [];
+  engineHandler = op => {
+    assert.equal(op, 'observe');
+    const elapsed = clock.elapsedSince(1_000_000);
+    calls.push(elapsed);
+    const later = elapsed >= 140;
+    return {
+      ok: true, docId: 'doc-1', url: 'http://site.test/a', mutations: later ? 7 : 6,
+      changes: later ? 2 : 1, changeQuietMs: elapsed - (later ? 140 : 0),
+    };
+  };
+  const evidence = await observeAfter({ tabId, timings: {} }, {
+    docId: 'doc-1', url: 'http://site.test/a', mutations: 5, ordinaryKey: true,
+  }, undefined, 1500, clock);
+  assert.equal(evidence.domChanged, true);
+  assert.deepEqual(calls, [40, 151, 291]);
 });

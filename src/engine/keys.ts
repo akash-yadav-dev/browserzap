@@ -6,7 +6,7 @@ import type { Risk, Target } from '../types/engine';
 import { effectiveName, effectiveRole, isClickableElement } from './clickable';
 import { containerLabel, nearestContainer } from './context';
 import { clip, elementsIn, pageHidden, topModalDialog } from './dom';
-import { detectChallenge, fingerprint, refFor, riskOf } from './entries';
+import { detectChallenge, fingerprint, posts, refFor, riskOf } from './entries';
 import { deepActiveElement, editableOf } from './interact';
 import { match } from './match';
 import { accessibleName, roleOf } from './names';
@@ -119,7 +119,7 @@ export function keyContext(args: Record<string, unknown>) {
   const name = submitter ? accessibleName(submitter).name : containerLabel(form) || 'form';
   const role = submitter ? roleOf(submitter) : 'form';
   const risk = submitter ? riskOf(submitter, role, name)
-    : form.method.toLowerCase() === 'post' ? 'external_side_effect' : 'reversible';
+    : posts(form) ? 'external_side_effect' : 'reversible';
   return {
     ...base,
     risk,
@@ -135,7 +135,23 @@ export function implicitSubmitForm(el: Element | null): HTMLFormElement | null {
 }
 
 export function defaultButton(form: HTMLFormElement): HTMLButtonElement | HTMLInputElement | null {
-  return form.querySelector('button[type=submit],button:not([type]),input[type=submit],input[type=image]');
+  // The default is the first submitter in tree order owned by this form.
+  // form.elements includes external controls but omits image inputs.
+  let first: HTMLButtonElement | HTMLInputElement | null = null;
+  const controls: HTMLFormControlsCollection = Reflect.get(HTMLFormElement.prototype, 'elements', form);
+  for (const control of controls) {
+    if ((control instanceof HTMLButtonElement || control instanceof HTMLInputElement) && control.type === 'submit') {
+      first = control;
+      break;
+    }
+  }
+  const root = form.id ? form.getRootNode() as Document | ShadowRoot : form;
+  for (const image of root.querySelectorAll<HTMLInputElement>('input[type="image"]')) {
+    if (image.form !== form) continue;
+    if (!first || (image.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING)) return image;
+    break;
+  }
+  return first;
 }
 
 export function isEditable(el: Element | null): boolean {

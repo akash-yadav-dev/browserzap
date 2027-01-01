@@ -21,7 +21,7 @@
  * worker chose to show.
  */
 
-import { approvalText } from '../types/approval-text';
+import { approvalReason, approvalText } from '../types/approval-text';
 import { clean, clip, parentOf } from './dom';
 import { state } from './state';
 import { pillBox } from './indicator';
@@ -49,7 +49,7 @@ interface Parts {
 interface Pending {
   approvalId: string;
   summary: string;
-  risk: string;
+  reason: string;
   ref?: string;
   canRemember: boolean;
 }
@@ -62,16 +62,9 @@ let follow: (() => void) | null = null;
 let followFrame = 0;
 let hideTimer: ReturnType<typeof setTimeout> | null = null;
 
-/** What kind of step this is, in the words Settings uses; an unknown kind says nothing. */
-const KIND: Record<string, string> = {
-  financial: 'Payment',
-  destructive: 'Delete or remove',
-  external_side_effect: 'Submit or send',
-};
-
-/** "Payment · shop.example · in “Your cart”": the kind of step, the site, and where on the page. */
-function metaLine(risk: string, place: string): string {
-  return [KIND[risk], location.hostname.replace(/^www\./, ''), place].filter(Boolean).join(' · ');
+/** Show the possible effect beside the site and section the person is acting on. */
+function metaLine(reason: string, place: string): string {
+  return [reason, location.hostname.replace(/^www\./, ''), place].filter(Boolean).join(' · ');
 }
 
 function decide(approvalId: string, approve: boolean, remember = false): void {
@@ -300,7 +293,7 @@ function paint(): Record<string, unknown> {
   const p = parts;
   const text = approvalText(clip(clean(current.summary), SUMMARY_MAX));
   p.summary.textContent = text.title;
-  p.meta.textContent = metaLine(current.risk, text.place);
+  p.meta.textContent = metaLine(current.reason, text.place);
   p.always.style.display = current.canRemember ? 'inline-block' : 'none';
   // The surface the marked button lies on decides light or dark, not the button's own colour.
   dress(p.card, () => {
@@ -377,7 +370,7 @@ export function approval(args: Record<string, unknown>): unknown {
   pending = {
     approvalId: String(args.approvalId ?? ''),
     summary: String(args.summary ?? 'This action needs your OK.'),
-    risk: String(args.risk ?? ''),
+    reason: approvalReason(String(args.risk ?? ''), String(args.category ?? '')),
     ref: args.ref === undefined ? undefined : String(args.ref),
     canRemember: args.canRemember === true,
   };

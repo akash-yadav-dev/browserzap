@@ -180,6 +180,9 @@ page goes to the AI client you connected, under that client's terms. Full policy
 - Cross-origin frames (some cookie banners, embedded widgets) are not inspected; the agent may need you for that step.
 - The agent's tab works in the background while you use Chrome; ask your agent to show you and it brings its tab to the
   front.
+- BrowserZap checks form ownership and panel links when deciding whether a click needs approval. An English
+  help question in a recognized accordion can mention paying or deleting without stopping the task. Custom
+  controls with missing or conflicting markup can still prompt. The card explains the possible effect.
 - Payments, card fields and bank fields are recognised by their words, in English and the main other languages, and a button in the
   same form as a card field counts as a payment. Unusual words can be missed, so stay close when bypass mode is on near a checkout.
 

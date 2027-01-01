@@ -11,7 +11,7 @@ import { MAX_POLL_MS, poll, POLL_MS } from './polling';
 import { engine, Navigating } from './engine-client';
 import { ensureDebuggerAttached } from './debugger';
 import { expectationMet, type Observation } from './verify';
-import { networkState } from './network';
+import { networkState, retryCheckpoint } from './network';
 import { describeSiteError, SITE_ERROR_NEXT, siteErrorOn } from './site';
 import { findRequests } from './devlog';
 import { checkPage } from './policy';
@@ -216,9 +216,13 @@ export async function doWaitFor(id: string, ctx: ActionContext, params: Params):
     }, await pageState(ctx.tabId));
   }
   if (state.completed) {
-    return completed(id, 'The expected state was reached.', {
-      evidence: { elapsedMs: outcome.elapsedMs, url: lastUrl },
-    }, await pageState(ctx.tabId));
+    const page = await pageState(ctx.tabId);
+    const evidence: Record<string, unknown> = { elapsedMs: outcome.elapsedMs, url: lastUrl };
+    if (expect.actionable && expect.networkQuiet) {
+      const net = networkState(ctx.tabId);
+      evidence.retryCheckpoint = retryCheckpoint(net.trackingId, net.outbound);
+    }
+    return completed(id, 'The expected state was reached.', { evidence }, page);
   }
   // The state will never come: the app replaced the page with its own error
   // page. Say so, so the reason a replay stopped is visible (D-34).

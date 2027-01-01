@@ -10,6 +10,13 @@ Before protocol 4 the bridge accepted one browser profile at a time and refused 
 selection accepts the person's own words, a read-only probe answers "which one am I logged into", and a session is told
 before it moves that moving closes the tabs it has open in the profile it leaves.
 
+## Reconnecting during a task (0.9.4 development)
+
+After the first action the MCP process remembers the profile ID in memory. A confirmed profile switch updates it.
+If the bridge restarts while the process is still running, the session waits for that same profile even if another
+profile connects first. The extension keeps its tabs for 30 seconds for the session to return. No action is replayed.
+This needs the updated bridge and MCP process. Older clients still use their existing handshake.
+
 ## Set it up
 
 1. In **each** Chrome profile: install BrowserZap from the Chrome Web Store. Every profile needs its own install.

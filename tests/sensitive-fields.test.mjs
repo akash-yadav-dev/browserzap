@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { bypassTypesInto } from '../src/types/sensitive.ts';
-import { approvalText } from '../src/types/approval-text.ts';
+import { approvalReason, approvalText } from '../src/types/approval-text.ts';
 import { register } from 'node:module';
 
 register('./helpers/ts-hooks.mjs', import.meta.url);
@@ -64,4 +64,12 @@ test('the card says what is pressed first and where it is second, and leaves eve
   for (const sentence of ['Press Enter, which submits button "Save"', 'Attach file "cv.pdf" (12 KB) to button "Upload"', 'Accept the confirm "Delete it?"']) {
     assert.deepEqual(approvalText(sentence), { title: sentence, place: '' });
   }
+});
+
+test('approval reasons describe possible effects and distinguish uploads from submissions', () => {
+  assert.match(approvalReason('financial'), /payment/);
+  assert.match(approvalReason('destructive'), /delete/);
+  assert.match(approvalReason('external_side_effect', 'upload'), /file/);
+  assert.match(approvalReason('external_side_effect'), /submit/);
+  assert.equal(approvalReason('unknown'), 'Needs your approval');
 });

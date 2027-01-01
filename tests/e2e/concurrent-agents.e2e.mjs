@@ -489,7 +489,7 @@ e2e('cleanupSession: session `p` ending (session_end) does NOT cancel the runnin
 });
 
 e2e('cleanupSession: `p` ending because its socket dropped (after the grace period) leaves `p-b`\'s running call alone too', async () => {
-  // The lane's own grace period (2 s in the e2e build, 30 s on production timers, read from the harness, which reads
+  // The lane's own grace period (8 s in the E2E build, 30 s on production timers, read from the harness, which reads
   // bridge-server/limits.js): p-b's wait must outlive it, so it runs for the grace period plus the usual 20 s.
   const graceMs = EFFECTIVE_LIMITS.SESSION_GRACE_MS;
   const { inner, outer, innerWait, pages } = await pair('cb', { waitMs: graceMs + 20000 });
