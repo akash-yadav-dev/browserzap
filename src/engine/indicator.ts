@@ -154,6 +154,10 @@ export function stepAside(): void {
   yielder.aside(parts.pill);
 }
 
+export function stopDelay(point: { x: number; y: number }): number {
+  return host?.el.isConnected && parts ? yielder.delayBeforeAim(point) : 0;
+}
+
 /** Where the Stop pill is, so the approval card does not cover it; null while it is not shown. */
 export function pillBox(): DOMRect | null {
   if (!host?.el.isConnected || !parts) return null;

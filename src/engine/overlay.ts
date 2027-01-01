@@ -157,6 +157,7 @@ function liveUntil(rect: DOMRect | null, now: number): number {
  * round. The approval card and Done decide something for the person, so they have no limit.
  */
 export interface PointerYield {
+  delayBeforeAim(point: { x: number; y: number }): number;
   aside(el: HTMLElement): void;
   apply(el: HTMLElement): void;
 }
@@ -219,6 +220,22 @@ export function pointerYield(limit?: YieldLimit): PointerYield {
     if (livePoints.length) retest();
   };
   return {
+    delayBeforeAim(point) {
+      if (!limit || !current?.isConnected) return 0;
+      const now = Date.now();
+      if (now >= liveGapUntil && (deadSince === null || now - deadSince < limit.deadMs - 200
+        || (freeSince !== null && now - freeSince >= limit.liveMs))) return 0;
+      const rect = current.getBoundingClientRect();
+      if (point.x < rect.left || point.x > rect.right || point.y < rect.top || point.y > rect.bottom) return 0;
+      // Don't register an expected agent press during the person's Stop window.
+      // If the next press could straddle the boundary, start that window early.
+      if (now >= liveGapUntil) {
+        liveGapUntil = now + limit.liveMs;
+        deadSince = null;
+        retest();
+      }
+      return liveGapUntil - now;
+    },
     aside(el) {
       current = el;
       retest();

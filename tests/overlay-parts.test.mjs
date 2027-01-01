@@ -209,3 +209,25 @@ test('perf 3b-1: findSpot walks the page controls once, not once per candidate s
   page([target]);
   assert.deepEqual(findSpot(target, target.getBoundingClientRect(), 300, 96), { left: 400, top: 338 });
 });
+
+test('a guarded click waits out Stop availability before aiming, never other points', (t) => {
+  mockClock(t);
+  const pill = fakeElement();
+  const yielder = pointerYield({ deadMs: 2500, liveMs: 600 });
+  yielder.apply(pill);
+  const point = { x: 50, y: 20 };
+  for (let i = 0; i < 4; i++) {
+    assert.equal(yielder.delayBeforeAim(point), 0);
+    noteYieldPoint(point, 1200);
+    yielder.aside(pill);
+    t.mock.timers.tick(600);
+  }
+  assert.equal(yielder.delayBeforeAim({ x: 400, y: 100 }), 0);
+  assert.equal(yielder.delayBeforeAim(point), 600);
+  assert.equal(pe(pill), 'auto');
+  t.mock.timers.tick(450);
+  assert.equal(yielder.delayBeforeAim(point), 150);
+  assert.equal(pe(pill), 'auto');
+  t.mock.timers.tick(151);
+  assert.equal(yielder.delayBeforeAim(point), 0);
+});

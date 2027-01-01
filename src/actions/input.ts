@@ -266,6 +266,10 @@ export async function clickResolved(
       throw err;
     }
   }
+  if (ctx.signal?.aborted) {
+    if (guardId !== undefined) disarmGuard(ctx, guardId);
+    throw new ActionFailure('CANCELLED', 'The click was cancelled before the press.');
+  }
   await timed(ctx, 'act', mouseClick(ctx.tabId, resolved.point, variant));
   if (!aimed.check || guardId === undefined) return { via: 'trusted' };
   return { via: 'trusted', guardId, ...await readGuard(ctx, guardId, resolved) };

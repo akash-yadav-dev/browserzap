@@ -32,7 +32,7 @@ import { commentCaptureEnd, commentCaptureStart, commentPin, commentStart, comme
 import { approval } from './approval';
 import { cursor } from './cursor';
 import { handoff } from './handoff';
-import { indicator } from './indicator';
+import { indicator, stopDelay } from './indicator';
 import { note } from './note';
 import { click, fillApply, fillPrepare, fillSelect, fillVerify, selectOption } from './interact';
 import { changeReport, hover, interactiveList, rememberControls, scrollState, tabState, targetInfo } from './fidelity';
@@ -56,7 +56,7 @@ declare global {
   var __browserzapEngine: { version: number; run: (op: string, args: Record<string, unknown>) => unknown } | undefined;
 }
 
-const ENGINE_VERSION = 30;
+const ENGINE_VERSION = 31;
 
 /**
  * Right before a trusted click, in one round trip (perf wave 1, A6 + A7): the cursor's `aim` first (Stop and the
@@ -65,6 +65,15 @@ const ENGINE_VERSION = 30;
  * between the two, after the aim and before the guard is armed.
  */
 async function aimAndCheck(args: Record<string, unknown>): Promise<unknown> {
+  // Wait before announcing a press or arming its guard. A navigation
+  // destroys this context. A moved or changed target is checked below.
+  if (args.guard === true && args.point) {
+    const delay = stopDelay(args.point as { x: number; y: number });
+    if (delay > 0) {
+      await new Promise<void>((resolve) => setTimeout(resolve, delay + 1));
+      resetMemos();
+    }
+  }
   const aimed = await cursor({ ...args, phase: 'aim' }) as { mutations?: number };
   // The controls before the click, for the change report (A9): taken here, so it costs no extra round trip. Taken
   // before the check arms the hit guard, so its time never eats into the guard's window (R2-06).
