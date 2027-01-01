@@ -14,6 +14,7 @@ import { isOverlayNode } from './overlay';
 import { isFileInput } from './upload';
 import { riskierUnder } from './under-point';
 import { armHitGuard, disarmHitGuard } from './hit-guard';
+import { rememberDisclosure } from './disclosure';
 import { yieldOverlays } from './yield';
 import { type ModalLayer, closeControlOf, consentControlsOf, modalLayers } from './popup';
 import { type ModalLayerRole, closeName } from './popup-rules';
@@ -319,6 +320,10 @@ export function resolve(args: Record<string, unknown>): ResolvedTarget | EngineF
     mayNavigate: mayNavigate(el),
     ...(el instanceof HTMLIFrameElement ? { isIframe: true } : {}),
   };
+
+  if (purpose === 'click' && result.risk === 'reversible' && role === 'button' && !result.mayNavigate) {
+    result.disclosureToken = rememberDisclosure(el);
+  }
 
   // A probe (screenshot, file input) may target an element with no visible box,
   // such as a file input styled away behind its label: no geometry then, and

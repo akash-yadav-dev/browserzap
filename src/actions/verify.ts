@@ -6,7 +6,7 @@ import type { Candidate, Expectation } from '../types/engine';
 import { LIMITS } from '../types/limits';
 import { type ActionContext, mark, timed } from './context';
 import { Navigating, engine } from './engine-client';
-import { type Clock, MAX_POLL_MS, POLL_MS, poll } from './polling';
+import { type Clock, MAX_POLL_MS, POLL_MS, poll, sleep } from './polling';
 import { networkState, requestsSince } from './network';
 import { requestCount } from './request-count';
 import { ActionFailure } from './results';
@@ -18,6 +18,7 @@ export interface Before {
   at?: number;
   url: string;
   ref?: string;
+  disclosureToken?: number;
   state?: Record<string, unknown>;
   /** The action itself is known to have had an effect the DOM does not show (focus moved, page scrolled). */
   acted?: boolean;
@@ -45,6 +46,7 @@ const REQUEST_QUIET_MS = 150;
 const DOM_QUIET_MS = 150;
 
 export interface Observation {
+  disclosureExpanded?: boolean;
   ok: true;
   docId: string;
   url: string;
@@ -144,6 +146,7 @@ export async function observeAfter(
   const acted = before.acted === true;
   // When the page first looked settled while requests the action started were still loading (F1), or null.
   let heldSince: number | null = null;
+  let verifiedToggle: boolean | undefined;
 
   // URL-only expectations need no page probe; the engine call does the rest.
   const probeExpect = expect && (expect.text !== undefined || expect.target || expect.targetGone) ? expect : undefined;
@@ -151,7 +154,7 @@ export async function observeAfter(
   const outcome = await poll<boolean>({ clock, budgetMs: timeoutMs, intervalMs: POLL_MS, maxIntervalMs: MAX_POLL_MS, signal: ctx.signal, sleepFirst: true }, async () => {
     let obs: Observation;
     try {
-      obs = await engine<Observation>(ctx.tabId, 'observe', { ref: before.ref, expect: probeExpect, since: before.mutations, sinceAt: before.at, modal: appeared === null });
+      obs = await engine<Observation>(ctx.tabId, 'observe', { ref: before.ref, disclosureToken: before.disclosureToken, expect: probeExpect, since: before.mutations, sinceAt: before.at, modal: appeared === null });
     } catch (err) {
       if (err instanceof Navigating) {
         navigated = true;
@@ -190,6 +193,10 @@ export async function observeAfter(
           if (Date.now() - heldSince < LIMITS.NAVIGATION_FOLLOW_MS) return { done: false, retryInMs: POLL_MS };
         }
       }
+      if (before.disclosureToken !== undefined && !appeared && !navigated && obs.url === before.url
+        && obs.readyState === 'complete' && obs.target?.connected === true) {
+        verifiedToggle = obs.disclosureExpanded;
+      }
       return { done: true, value: false };
     }
     // Once a key has changed the page, probe again when it can first be quiet.
@@ -215,6 +222,13 @@ export async function observeAfter(
   if (!expect && !navigated && before.networkStarted !== undefined && followBudget > 0 && followWorthwhile(ctx, before)) {
     const started = Math.max(0, networkState(ctx.tabId).started - before.networkStarted);
     if (started > 0) {
+      if (verifiedToggle !== undefined && deferDisclosure(ctx.tabId, before, followBudget)) {
+        const result = evidence(undefined);
+        // Report only what was verified. A late navigation is still possible.
+        delete result.navigated;
+        delete result.noObservableChange;
+        return { ...result, disclosureExpanded: verifiedToggle, navigationPending: true, targetStateChanged: true };
+      }
       const follow = await timed(ctx, 'follow', followNavigation(ctx, before, followBudget));
       if (follow.obs) last = follow.obs;
       if (follow.navigated) navigated = true;
@@ -265,4 +279,52 @@ function followWorthwhile(ctx: ActionContext, before: Before): boolean {
 export function stripConnected(target: Record<string, unknown>): Record<string, unknown> {
   const { connected: _ignored, ...rest } = target;
   return rest;
+}
+
+// Keep the rest of the normal POST follow window on this tab. No background
+// probes and no replay. A read can inspect the panel immediately.
+interface PendingDisclosure {
+  deadline: number;
+  url: string;
+  trackingId: number;
+  navigations: number;
+}
+const pendingDisclosures = new Map<number, PendingDisclosure>();
+
+function deferDisclosure(tabId: number, before: Before, budget: number): boolean {
+  const now = networkState(tabId);
+  if (before.mayNavigate !== false || before.networkTrackingId === undefined
+    || now.trackingId !== before.networkTrackingId || now.navigations !== before.networkNavigations
+    || before.networkSinceMs === undefined || requestsSince(tabId, before.networkSinceMs).pending) return false;
+  pendingDisclosures.set(tabId, {
+    deadline: Date.now() + budget, url: before.url, trackingId: now.trackingId, navigations: now.navigations,
+  });
+  return true;
+}
+
+export function forgetDisclosure(tabId: number): void {
+  pendingDisclosures.delete(tabId);
+}
+
+export async function finishDisclosure(ctx: ActionContext, action: string): Promise<void> {
+  const pending = pendingDisclosures.get(ctx.tabId);
+  if (!pending) return;
+  const left = pending.deadline - Date.now();
+  if (action === 'inspect') {
+    if (left <= 0) forgetDisclosure(ctx.tabId);
+    return;
+  }
+  if (left > 0) await sleep(left, ctx.signal);
+  const tab = await chrome.tabs.get(ctx.tabId);
+  const current = networkState(ctx.tabId);
+  if (pendingDisclosures.get(ctx.tabId) !== pending || ctx.signal?.aborted) {
+    throw new ActionFailure('CANCELLED', 'The tab was released before the next action.');
+  }
+  forgetDisclosure(ctx.tabId);
+  if (tab.url !== pending.url || tab.pendingUrl || tab.status === 'loading'
+    || current.trackingId !== pending.trackingId || current.navigations !== pending.navigations) {
+    throw new ActionFailure('NAVIGATION_FAILED', 'The page may have moved after the disclosure. The next action was not sent.', {
+      nextAction: 'Run page_inspect before acting again.',
+    });
+  }
 }

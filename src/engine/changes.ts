@@ -7,6 +7,7 @@ import { canvasEditor } from './canvas';
 import { invalidateClickable } from './clickable';
 import { detectChallenge, invalidateIndex } from './entries';
 import type { Target } from '../types/engine';
+import { changedDisclosure } from './disclosure';
 import { isOverlayNode } from './overlay';
 import { clean, clip, norm } from './dom';
 import { visibleOf } from './entries';
@@ -206,10 +207,14 @@ export function changesSince(since: number, sinceAt?: number): { count: number; 
 }
 
 export function observe(args: Record<string, unknown>) {
+  let disclosureExpanded: boolean | undefined;
   let target: Record<string, unknown> | undefined;
   if (typeof args.ref === 'string') {
     const record = state.refs.get(args.ref);
     const el = record?.el.deref();
+    if (el?.isConnected && typeof args.disclosureToken === 'number') {
+      disclosureExpanded = changedDisclosure(el, args.disclosureToken);
+    }
     target = el && el.isConnected ? { connected: true, ...controlState(el) } : { connected: false };
   }
   // Polled every 40 ms while verifying an action, so it reports only what the
@@ -223,6 +228,7 @@ export function observe(args: Record<string, unknown>) {
     mutations: state.mutations,
     at: Date.now(),
     target,
+    disclosureExpanded,
   };
   if (typeof args.since === 'number') {
     const changes = changesSince(args.since, typeof args.sinceAt === 'number' ? args.sinceAt : undefined);

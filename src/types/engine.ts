@@ -162,6 +162,7 @@ export interface ResolvedTarget {
   pageRect?: { x: number; y: number; width: number; height: number };
   /** A link, a submit control or anything inside a form: a click on it can load a new document (perf wave 1, A4). */
   mayNavigate?: boolean;
+  disclosureToken?: number;
   /** True when the resolved element itself is an <iframe> (e.g. Excel Online WacFrame surface). */
   isIframe?: boolean;
 }

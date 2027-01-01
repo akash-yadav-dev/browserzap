@@ -161,6 +161,10 @@ export async function doClick(id: string, ctx: ActionContext, params: Params): P
     networkNavigations: netBefore.navigations,
     networkWrites: netBefore.writes,
     mayNavigate: resolved.mayNavigate,
+    disclosureToken: !expect && !offset && !guardPending && !pressUnseen && clickVia === 'trusted'
+      && pressed.ref === resolved.ref && pressed.risk === 'reversible' && !params.approvalId
+      && variant.button === 'left' && variant.clickCount === 1 && !variant.modifiers
+      ? resolved.disclosureToken : undefined,
     // An SPA draws a click's result when the requests it started (a fetch, then the lazy script it pulls in) are done:
     // the click is not reported settled while they load (F1).
     networkSinceMs: clickStartedAt,

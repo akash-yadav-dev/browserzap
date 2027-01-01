@@ -373,3 +373,82 @@ e2e('disclosure clues cannot excuse a commit, a missing panel or a payment in by
   await check('Continue now', 'external_side_effect');
   await withBypass(() => check('Pay now?', 'financial'));
 });
+
+async function disclosureFixture(after = '') {
+  await page(`(() => {
+    document.body.innerHTML = '<h3><button id="toggle" type="button" aria-expanded="false" aria-controls="answer">More information</button></h3>' +
+      '<div id="answer" hidden>Details here</div><button id="next" type="button">Next section</button>';
+    const button = document.querySelector('#toggle');
+    const panel = document.querySelector('#answer');
+    document.querySelector('#next').onclick = () => window.__log.push('next');
+    button.onclick = () => {
+      panel.hidden = !panel.hidden;
+      button.setAttribute('aria-expanded', String(!panel.hidden));
+      fetch('/__count', {method:'POST', body:'{}'}).then(r => r.text());
+      ${after}
+    };
+  })()`);
+}
+
+const toggleInfo = () => call('element_click', { target: { name: 'More information' } });
+
+e2e('verified disclosure with a POST finishes without a blocking navigation follow', async () => {
+  await disclosureFixture();
+  for (const expanded of [true, false]) {
+    const result = await toggleInfo();
+    assert.ok(result.ok, result.summary);
+    assert.equal(result.evidence.disclosureExpanded, expanded);
+    assert.equal(result.evidence.timings.follow, undefined);
+    assert.equal(result.evidence.navigationPending, true);
+    assert.equal(await page('document.querySelector("#answer").hidden'), !expanded);
+  }
+});
+
+e2e('a replaced disclosure panel cannot shorten the POST follow', async () => {
+  await disclosureFixture('panel.replaceWith(panel.cloneNode(true));');
+  const result = await toggleInfo();
+  assert.ok(result.ok, result.summary);
+  assert.equal(result.evidence.disclosureExpanded, undefined);
+  assert.ok(result.evidence.timings.follow > 0);
+});
+
+e2e('a delayed route change after disclosure prevents the next press', async () => {
+  await disclosureFixture("setTimeout(() => history.pushState({}, '', '#new-route'), 650);");
+  const result = await toggleInfo();
+  assert.ok(result.ok, result.summary);
+  const second = await call('element_click', { target: { name: 'Next section' } });
+  assert.equal(second.error?.code, 'NAVIGATION_FAILED', second.summary);
+  assert.deepEqual(await log(), []);
+});
+
+e2e('native disclosure verifies the same details element after a POST', async () => {
+  await page(`(() => {
+    document.body.innerHTML = '<details><summary>Read the guide</summary>Helpful text</details>';
+    document.querySelector('summary').onclick = () => fetch('/__count', {method:'POST',body:'{}'}).then(r => r.text());
+  })()`);
+  const result = await call('element_click', { target: { name: 'Read the guide' } });
+  assert.ok(result.ok, result.summary);
+  assert.equal(await page("document.querySelector('details').open"), true);
+  assert.equal(result.evidence.disclosureExpanded, true);
+});
+
+e2e('an explicit expectation on a disclosure wins over the toggle', async () => {
+  await disclosureFixture("setTimeout(() => panel.textContent = 'Loaded answer', 800);");
+  const result = await call('element_click', { target: { name: 'More information' }, expect: { text: 'Loaded answer' } });
+  assert.ok(result.ok, result.summary);
+  assert.equal(result.evidence.expectationMet, true);
+  assert.equal(result.evidence.navigationPending, undefined);
+  assert.equal(await page("document.querySelector('#answer').textContent"), 'Loaded answer');
+});
+
+e2e('a full redirect after disclosure never presses a button on the destination', async () => {
+  await disclosureFixture("setTimeout(() => location.href = '/about.html', 800);");
+  const result = await toggleInfo();
+  assert.ok(result.ok, result.summary);
+  if (result.evidence.navigationPending) {
+    const second = await call('element_click', { target: { name: 'Next section' } });
+    assert.equal(second.error?.code, 'NAVIGATION_FAILED', second.summary);
+  } else {
+    assert.equal(result.evidence.navigated, true);
+  }
+});

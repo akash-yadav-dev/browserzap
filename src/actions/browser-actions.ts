@@ -23,6 +23,8 @@ import { doNavigate } from './navigation';
 import { withDiagnosis } from './diagnosis';
 import { doDrag, type PointerKit } from '../pointer/actions';
 import { doSelectText, type SelectionKit } from '../selection/actions';
+import { finishDisclosure, forgetDisclosure } from './verify';
+import { onTabReleased } from './debugger';
 import { dialogIsOpen, doDialogs, guardDialogs, pendingDialog, releaseDialogs, whenDialogOpens } from './dialogs';
 import { doHar, doRequestDetail, doStreams } from './network-detail';
 import { doStyles } from './css-styles';
@@ -69,6 +71,8 @@ const SELECTION_KIT: SelectionKit = {
 };
 
 // ─── Dispatcher ──────────────────────────────────────────────────────────────
+
+onTabReleased(forgetDisclosure);
 
 const HANDLERS: Record<string, (id: string, ctx: ActionContext, params: Params) => Promise<ActionResult>> = {
   inspect: doInspect,
@@ -237,6 +241,7 @@ export async function executeAction(action: AgentAction, ctx: ActionContext): Pr
 
 async function runHandler(handler: (id: string, ctx: ActionContext, params: Params) => Promise<ActionResult>, action: AgentAction, ctx: ActionContext): Promise<ActionResult> {
   try {
+    if (!DIALOG_SAFE_ACTIONS.has(action.action)) await finishDisclosure(ctx, action.action);
     return await handler(action.id, ctx, (action.params ?? {}) as Params);
   } catch (err) {
     const state = await pageState(ctx.tabId);
